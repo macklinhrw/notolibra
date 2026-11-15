@@ -25,7 +25,7 @@ pub mod popups;
 pub mod docs_view;
 pub mod service;
 pub mod settings;
-mod start;
+pub mod start;
 mod vim;
 
 pub use editor::{CodeEditor, Command, EditorEvent};
@@ -57,6 +57,8 @@ pub enum CodePaneEvent {
     OpenTerminal(PathBuf),
     /// A web page (a link in a hover's docs): a browser tab beside this one.
     OpenWeb(String),
+    /// Code home in this tab, at the folder of the file it showed.
+    OpenHome,
 }
 
 impl EventEmitter<CodePaneEvent> for CodePane {}
@@ -70,6 +72,7 @@ enum Content {
 }
 
 pub struct CodePane {
+    vault: PathBuf,
     path: Option<String>,
     /// Where the pane was drawn, for verification runs' pictures.
     pub bounds: std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>,
@@ -87,14 +90,7 @@ impl CodePane {
         let content = match &path {
             None => {
                 let start = cx.new(|cx| start::CodeStart::new(vault.clone(), window, cx));
-                subscriptions.push(cx.subscribe(&start, |_, _, event: &CodePaneEvent, cx| cx.emit(match event {
-                    CodePaneEvent::OpenFile { path, location } => CodePaneEvent::OpenFile { path: path.clone(), location: *location },
-                    CodePaneEvent::Notice(text) => CodePaneEvent::Notice(text.clone()),
-                    CodePaneEvent::OpenSettings => CodePaneEvent::OpenSettings,
-                    CodePaneEvent::Used => CodePaneEvent::Used,
-                    CodePaneEvent::OpenTerminal(folder) => CodePaneEvent::OpenTerminal(folder.clone()),
-                    CodePaneEvent::OpenWeb(url) => CodePaneEvent::OpenWeb(url.clone()),
-                })));
+                subscriptions.push(cx.subscribe(&start, |_, _, event: &CodePaneEvent, cx| cx.emit(event.clone())));
                 Content::Start(start)
             }
             // The notebook's file is a Code document like any code file:
@@ -151,7 +147,7 @@ impl CodePane {
                 Err(error) => Content::Failed(error),
             },
         };
-        CodePane { path, bounds: Default::default(), content, focus_handle: cx.focus_handle(), _subscriptions: subscriptions }
+        CodePane { vault, path, bounds: Default::default(), content, focus_handle: cx.focus_handle(), _subscriptions: subscriptions }
     }
 
     pub fn path(&self) -> Option<&str> {
@@ -251,6 +247,7 @@ impl CodePane {
     fn status_bar(&self, editor: &Entity<CodeEditor>, document: &Entity<CodeDocument>, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *::ui::colors(cx);
         let (line, column, selected) = editor.read(cx).position();
+        let home = home_button(cx);
         let indent = indent_menu(editor, document, cx);
         let document = document.read(cx);
         let plural = |count: usize, word: &str| format!("{count} {word}{}", if count == 1 { "" } else { "s" });
@@ -271,11 +268,14 @@ impl CodePane {
             .text_size(px(11.5))
             .whitespace_nowrap()
             .overflow_hidden()
+            // Back to Code home, at this file's folder.
+            .child(div().ml(px(-6.)).child(home))
             // Vim mode's badge and the keys typed so far (`d2`).
             .children(editor.read(cx).vim_badge().map(|(badge, pending)| div().flex().items_center().gap(px(6.)).child(badge).child(div().font_family(::ui::MONO).child(pending))))
             .child(format!("Ln {line}, Col {column}{}", if selected > 0 { format!(" ({selected} selected)") } else { String::new() }))
             .child(indent)
             .child(document.language.name);
+
         if errors > 0 || warnings > 0 {
             let next = editor.clone();
             let hover = c.foreground;
@@ -318,7 +318,23 @@ impl CodePane {
             bar = bar.child(service::language_menu("code-server", label, trouble, true, settings, cx));
         }
         let folder = document.absolute.parent().map(std::path::Path::to_owned);
-        bar.child(div().ml_auto().child(saved)).when_some(folder, |bar, folder| {
+        let marked = self.path.as_deref().is_some_and(|p| start::is_bookmarked(&self.vault, p, false));
+        bar.child(div().ml_auto().child(saved))
+            .when_some(self.path.clone(), |bar, path| {
+                bar.child(
+                    ::ui::Button::new("code-bookmark")
+                        .when(marked, |b| b.leading(::ui::Icon::filled("bookmark")))
+                        .when(!marked, |b| b.icon("bookmark"))
+                        .quiet()
+                        .xsmall()
+                        .tooltip(if marked { "Remove bookmark" } else { "Bookmark (Code home’s sidebar)" })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            start::toggle_bookmark(&this.vault, &path, false);
+                            cx.notify();
+                        })),
+                )
+            })
+            .when_some(folder, |bar, folder| {
             bar.child(
                 ::ui::Button::new("code-terminal")
                     .icon("square-terminal")
@@ -414,6 +430,12 @@ impl Render for CodePane {
             }
         }
     }
+}
+
+/// Code home in this tab: the status bar's first button, and the notebook
+/// toolbar's.
+pub(crate) fn home_button<T: EventEmitter<CodePaneEvent>>(cx: &mut Context<T>) -> ::ui::Button {
+    ::ui::Button::new("code-home").icon("house").quiet().xsmall().tooltip("Code home").on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenHome)))
 }
 
 /// The status bar's "Spaces: 4": a menu to indent with spaces or tabs, the

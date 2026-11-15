@@ -242,3 +242,14 @@ fn referenced_pages_are_named_as_electron_names_them() {
     assert!(collision.fallback().starts_with("A - B - ") && collision.fallback().len() == "A - B - ".len() + 8);
     assert_eq!(referenced_page(&page_link("Plain")).unwrap().content("Plain"), "# Plain\n\n");
 }
+
+// Scores open in the Score applet as code files open in Code
+// (docs/sheet-music.md): by name, by path, and as a Markdown link.
+#[test]
+fn scores_open_in_the_app() {
+    let v = Vault::new("scores", &[("Notes/Today.md", "x"), ("Scores/Lacrimosa - bars 1-8.ly", "{ c'1 }")]);
+    let score = Destination::Code { path: "Scores/Lacrimosa - bars 1-8.ly".into(), fragment: String::new() };
+    assert_eq!(v.resolve_plain("Notes/Today.md", &wiki("Lacrimosa - bars 1-8.ly")), Ok(score.clone()));
+    assert_eq!(v.resolve_plain("Notes/Today.md", &wiki("Scores/Lacrimosa - bars 1-8.ly")), Ok(score.clone()));
+    assert_eq!(v.resolve_plain("Notes/Today.md", "../Scores/Lacrimosa%20-%20bars%201-8.ly"), Ok(score));
+}

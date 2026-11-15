@@ -2024,6 +2024,8 @@ impl NotebookView {
             .border_b_1()
             .border_color(c.border)
             .bg(c.document)
+            .child(super::home_button(cx).ghost().small())
+            .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(c.border))
             .child(run_all)
             .when(running, |d| {
                 d.child(Button::new("nb-stop").icon("square").ghost().small().text_color(c.danger).tooltip("Stop").on_click(act(|v, _, _| v.interrupt())))

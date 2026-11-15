@@ -1740,12 +1740,21 @@ impl LineLayout {
             if to < row.source.start || from > row_end || (from == to) {
                 continue;
             }
+            // A range starting at a wrapped row's end starts on the next
+            // row. (A rendered link split over rows maps each part to its
+            // whole source, so the `)` after one starts where the first
+            // part's row ends: its bracket tint ran from there to the
+            // margin, November 14, 2026.)
+            if !last_row && from >= row_end && from > row.source.start {
+                continue;
+            }
             let start = from.max(row.source.start);
             let end = to.min(row_end);
             let (_, x0) = self.caret_in_row(index, start);
             let (_, mut x1) = self.caret_in_row(index, end);
             if last_row && through_end {
-                x1 = x1.max(x0) + px(6.);
+                // The line break's sliver, inside the text column.
+                x1 = (x1.max(x0) + px(6.)).min(line_right.max(x1.max(x0)));
             } else if !last_row && to > row_end {
                 x1 = line_right.max(x1);
             }
@@ -1771,5 +1780,46 @@ impl LineLayout {
             .last()
             .unwrap_or(row.start_x);
         (index, x)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fragment(source: SourceMap, x: f32, width: f32, len: u32) -> Fragment {
+        Fragment { x: px(x), width: px(width), pad_left: px(0.), kind: FragmentKind::Bullet, source, len, backdrop: None, underline: None, ascent: px(0.), descent: px(0.), shaping: None }
+    }
+
+    fn row(y: f32, source: Range<u32>, fragments: Vec<Fragment>) -> Row {
+        Row { y: px(y), height: px(24.), baseline: px(y + 18.), start_x: px(20.), fragments, source }
+    }
+
+    #[test]
+    fn a_range_after_a_link_split_over_rows_stays_on_its_row() {
+        // `(` at 0, a rendered link over 1..10 wrapped onto two rows, `)` at
+        // 10: each part of the link stands for its whole source (as Meditations'
+        // book note laid it out, November 14, 2026).
+        let link = |x, width| fragment(SourceMap::Atomic { from: 1, to: 10 }, x, width, 9);
+        let layout = LineLayout {
+            source: 0..11,
+            height: px(48.),
+            rows: vec![
+                row(0., 0..10, vec![fragment(SourceMap::Atomic { from: 0, to: 1 }, 400., 6., 1), link(406., 40.)]),
+                row(24., 1..11, vec![link(20., 100.), fragment(SourceMap::Atomic { from: 10, to: 11 }, 120., 6., 1)]),
+            ],
+            style: LineStyle::default(),
+            content_left: px(0.),
+            block: None,
+            chrome_top: px(0.),
+            signature: 0,
+        };
+        // The `)`'s tint: on the second row only, not from the first row's end to the margin.
+        assert_eq!(layout.selection_rects(10, 11, px(494.)), vec![(px(120.), px(24.), px(6.), px(24.))]);
+        // The `(`'s, and the link's own range over both rows.
+        assert_eq!(layout.selection_rects(0, 1, px(494.)), vec![(px(400.), px(0.), px(6.), px(24.))]);
+        assert_eq!(layout.selection_rects(1, 10, px(494.)), vec![(px(406.), px(0.), px(40.), px(24.)), (px(20.), px(24.), px(100.), px(24.))]);
+        // A selection on through the line break ends inside the text column.
+        assert_eq!(layout.selection_rects(10, 12, px(130.)), vec![(px(120.), px(24.), px(10.), px(24.))]);
     }
 }

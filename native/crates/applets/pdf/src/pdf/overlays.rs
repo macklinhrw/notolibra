@@ -113,9 +113,9 @@ impl PdfPane {
                     .child(
                         ::ui::Button::new("pdf-mark-to-chat")
                             .leading(::ui::Icon::new("message-square-plus"))
-                            .label("Add to chat")
+                            .label(crate::host::add_to_chat_label(cx))
                             .small()
-                            .tooltip("The picture and the page, in the chat")
+                            .tooltip(format!("The picture and the page, in the {}", crate::host::chat_target(cx)))
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(super::PdfPaneEvent::MarkedArea { chat: true }))),
                     )
                     .child(
@@ -142,7 +142,7 @@ impl PdfPane {
                     .child(self.swatches("pdf-highlight", Some(&last), cx, |this, color, cx| this.highlight(color, cx)))
                     .child(::ui::vertical_separator(cx).mx(px(4.)))
                     .child(::ui::Button::new("pdf-selection-copy").icon("copy").quiet().tooltip("Copy (⌘C)").on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
-                    .child(::ui::Button::new("pdf-selection-chat").icon("message-square-plus").quiet().tooltip("Add to chat (⌘L)").on_click(cx.listener(|this, _, window, cx| {
+                    .child(::ui::Button::new("pdf-selection-chat").icon("message-square-plus").quiet().tooltip(format!("{} (⌘L)", crate::host::add_to_chat_label(cx))).on_click(cx.listener(|this, _, window, cx| {
                         window.focus(&this.focus_handle.clone(), cx);
                         window.dispatch_action(Box::new(crate::host::AddToChat), cx);
                     })))

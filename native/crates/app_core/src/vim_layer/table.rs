@@ -33,7 +33,8 @@ pub const OWN_KEYS: &str = "VimOwnKeys";
 
 /// Views that read single letters themselves (§5.10, §5.11): the Artboard's
 /// PureRef keys, Drawing's tool letters, the Library's Eagle keys, Feeds'
-/// Google Reader keys, Learn's answer keys and the lightbox.
+/// Google Reader keys, Learn's answer keys, the lightbox, and the ribbon's
+/// control centre's letters (`ribbon::control`).
 /// Canvases where Space is the leader only when tapped: holding it and
 /// dragging pans, so the key goes to the canvas, which opens the leader on
 /// a quick release with no drag (`vim_layer::leader`).
@@ -44,7 +45,7 @@ pub fn taps_for_leader(contexts: &[KeyContext]) -> bool {
     contexts.iter().any(|c| TAP_LEADER_VIEWS.iter().any(|v| c.contains(v)))
 }
 
-pub const OWN_KEY_VIEWS: &[&str] = &["Artboard", "DrawingCanvas", "Library", "LibraryViewer", "FeedsPane", "LearnPane", "Lightbox"];
+pub const OWN_KEY_VIEWS: &[&str] = &["Artboard", "DrawingCanvas", "Library", "LibraryViewer", "FeedsPane", "LearnPane", "Lightbox", "ControlCentre"];
 
 /// Contexts whose focus takes typed text: every gpui-component field
 /// (`ui::TextInput` and the palette's, Settings' and dialogs' fields), the

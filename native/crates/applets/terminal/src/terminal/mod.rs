@@ -717,7 +717,7 @@ impl TerminalPane {
         // ⌘L's Add to chat, answered by the workspace from the terminal: the
         // selection with its lines, else the terminal's recent output.
         let focus = pane.read(cx).focus_handle.clone();
-        let label = if selected { "Add selection to chat" } else { "Add terminal to chat" };
+        let label = format!("{} to {}", if selected { "Add selection" } else { "Add terminal" }, crate::host::chat_target(cx));
         menu.action_context(focus)
             .menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat))
             .separator()

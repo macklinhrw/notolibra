@@ -191,6 +191,7 @@ impl EpubPane {
                 // being read aloud is.
                 worker.send(Command::Speaking(Some(cfi)));
             } else {
+                self.keep_in_view = None;
                 worker.send(Command::GoTo(Target::Cfi(epub::cfi::collapse_str(&cfi, false))));
             }
         }

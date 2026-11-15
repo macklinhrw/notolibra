@@ -39,10 +39,6 @@ Never write into the learner's workspace (`Assignments/<name>/`). Repair the ass
 
 Your report to the tutor: counts of verified, repaired and rejected questions per objective, with the rejections' reasons; and for each assignment, whether its checks, starter and rubric passed, and what you repaired.
 
-## Questions: the format
-
-The app's own specification of questions (docs/learn-questions.md), verbatim:
-
-{{doc:docs/learn-questions.md|## One question, every type|## Grading and results}}
+{{file:template/question-format.md}}
 
 {{file:template/evidence-fields.md}}

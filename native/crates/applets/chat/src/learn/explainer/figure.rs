@@ -108,14 +108,27 @@ impl Draw<'_> {
             self.part(part, frame.error.is_some(), inner, window, items);
         }
         if frame.drawing && frame.width > 0. && frame.height > 0. {
-            let draggable = frame.error.is_none() && frame.shapes.iter().any(has_handle);
+            // What its shapes answer to (none once the figure has stopped).
+            let all = self.page.live.kinds(place, &frame.shapes);
+            let kinds = if frame.error.is_none() { all } else { super::paint::Kinds { scene: all.scene, ..Default::default() } };
+            let folder = self.vault.as_ref().map(|vault| vault.join(self.page.path.rsplit_once('/').map_or("", |(folder, _)| folder)));
+            // Its 3D scenes read, and geometry they name for the first time fetched from the engine.
+            if kinds.scene
+                && let Some(engine) = self.loaded.engine.as_ref()
+            {
+                self.page.live.scenes.borrow_mut().prepare(place, &frame.shapes, engine);
+            }
             let drawing = Drawing {
-                shapes: Rc::new(frame.shapes.clone()),
+                shapes: frame.shapes.clone(),
                 width: frame.width,
                 height: frame.height,
                 palette: self.pal,
                 fonts: self.fonts.clone(),
-                drag: draggable.then(|| DragTarget { place, entity: self.entity.clone(), dragging: self.page.live.drag.clone(), drawn: self.page.live.drawings.clone() }),
+                sprites: super::paint::SpriteHost { cache: self.page.live.sprites.clone(), entity: self.entity.clone(), folder, scenes: self.page.live.scenes.clone(), place },
+                kinds,
+                shown: self.page.live.shown.clone(),
+                painted: self.page.live.painted.clone(),
+                drag: kinds.any().then(|| DragTarget { place, entity: self.entity.clone(), dragging: self.page.live.drag.clone(), drawn: self.page.live.drawings.clone(), pointer: self.page.live.pointer.clone() }),
             };
             items.push(Item::new(drawing, 0., 0.));
         }
@@ -177,7 +190,28 @@ impl Draw<'_> {
         for control in controls {
             match control {
                 Control::Button { id: cid, label, disabled, on } => row = row.child(button(label, *on, *disabled, id(cid, "b"), json!({ "k": "click", "control": cid }))),
-                Control::Play { id: cid, label, playing, .. } => row = row.child(button(&escape(label), *playing, false, id(cid, "p"), json!({ "k": "click", "control": cid }))),
+                Control::Play { id: cid, label, playing, scrub, .. } => {
+                    row = row.child(button(&escape(label), *playing, false, id(cid, "p"), json!({ "k": "click", "control": cid })));
+                    // `scrub`: a track to drag through the animation, with the second it shows.
+                    if let Some(scrub) = scrub.filter(|s| s.duration > 0.) {
+                        let (entity, control_id, duration) = (self.entity.clone(), cid.clone(), scrub.duration);
+                        // A thousandth of its length a step: fine enough to read as continuous.
+                        let track = ui::Slider::new(id(cid, "scrub"), scrub.time as f32).range(0., duration as f32).step((duration / 1000.) as f32).w(px(220.)).on_change(move |v, _, cx| {
+                            let event = json!({ "k": "input", "control": control_id, "value": (*v as f64).clamp(0., duration) });
+                            let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
+                        });
+                        let (bounds, name) = (self.page.live.bounds.clone(), format!("explainer-f{place}-{cid}-scrub"));
+                        let record = canvas(move |b, _, _| {
+                            bounds.borrow_mut().insert(name.clone(), b);
+                        }, |_, _, _, _| {})
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full();
+                        let clock = div().flex_none().whitespace_nowrap().text_size(self.sz(13.)).font_family(self.mono.clone()).text_color(pal.muted).child(format!("{:.1} / {:.1} s", scrub.time, duration));
+                        row = row.child(div().flex_none().flex().items_center().gap(px(8.)).child(div().relative().child(track).child(record)).child(clock));
+                    }
+                }
                 Control::Choice { id: cid, label, options, value } => {
                     if let Some(label) = label {
                         row = row.child(muted(label.clone()));
@@ -348,11 +382,6 @@ fn step_decimals(step: f64) -> i32 {
     text.split_once('.').map_or(0, |(_, d)| d.len() as i32).min(12)
 }
 
-/// A shape (or a shape in a group) that can be dragged.
-fn has_handle(shape: &Value) -> bool {
-    shape.get("drag").is_some_and(|d| !d.is_null()) || shape.get("children").and_then(Value::as_array).is_some_and(|c| c.iter().any(has_handle))
-}
-
 fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
@@ -365,18 +394,46 @@ pub struct Drawing {
     pub height: f32,
     pub palette: Palette,
     pub fonts: Fonts,
-    /// Its handles drag (when it has any).
+    /// Where its sprites are kept (`sprite`).
+    pub sprites: super::paint::SpriteHost,
+    /// Which kinds of handler its shapes carry.
+    pub kinds: super::paint::Kinds,
+    /// Where the scale it is drawn at is kept, by its place.
+    pub shown: Rc<RefCell<std::collections::HashMap<usize, f32>>>,
+    /// The frame it last painted, by its place (checks).
+    pub painted: Rc<RefCell<std::collections::HashMap<usize, usize>>>,
+    /// Where its pointer events go (when its shapes answer to any).
     pub drag: Option<DragTarget>,
 }
 
-/// Where a drawing's drags go.
+/// Where a drawing's pointer events go.
 pub struct DragTarget {
     pub place: usize,
     pub entity: WeakEntity<crate::learn::pane::LearnPane>,
     /// The handle being dragged, page-wide.
     pub dragging: Rc<RefCell<Option<(usize, Value)>>>,
-    /// Where each draggable drawing was drawn: its origin and scale.
+    /// Where each interactive drawing was drawn: its origin and scale.
     pub drawn: Rc<RefCell<std::collections::HashMap<usize, (Point<Pixels>, f32)>>>,
+    /// A press waiting to be a click, the hovered figure, the tooltip shown.
+    pub pointer: Rc<RefCell<super::live::Pointer>>,
+}
+
+/// How far the pointer may move between a press and its release and still click.
+const CLICK_SLOP: f32 = 4.;
+/// A pinch as a wheel: fingers that spread a picture to `s` times its size
+/// are sent as `dy = −ln s × PINCH_WHEEL`. A wheel's notch (`dy` 100) is 5%
+/// in OrbitControls, so this is 100 / ln(1 / 0.95): a pinch zooms a scene as
+/// far as the fingers moved.
+pub const PINCH_WHEEL: f32 = 1949.57;
+
+/// What is under a point of the figure's newest frame, for an event that
+/// names a handler. A drawing hears the pointer with the frame it was
+/// painted from, but the figure may have drawn again since (a hover before
+/// the press, the wheel's last turn, an animation), and a draw's handler
+/// ids are its own: the id from the painted frame would name nothing.
+fn newest_targets(entity: &WeakEntity<crate::learn::pane::LearnPane>, place: usize, painted: &Rc<Vec<Value>>, x: f32, y: f32, slack: f32, cx: &App) -> super::paint::Targets {
+    let newest = entity.upgrade().and_then(|pane| pane.read(cx).explainer.as_ref().and_then(|page| page.frame_for(place)).filter(|frame| frame.error.is_none()).map(|frame| frame.shapes.clone()));
+    super::paint::targets_at(newest.as_ref().unwrap_or(painted), x, y, slack)
 }
 
 impl IntoElement for Drawing {
@@ -422,10 +479,15 @@ impl Element for Drawing {
         let width = bounds.size.width.min(px(self.width));
         let bounds = Bounds::new(point(bounds.origin.x + (bounds.size.width - width) / 2., bounds.origin.y), size(width, width * (self.height / self.width)));
         let scale = f32::from(width) / self.width;
-        let canvas = super::paint::Canvas { origin: bounds.origin, scale, palette: &self.palette, fonts: &self.fonts };
+        self.shown.borrow_mut().insert(self.sprites.place, scale);
+        self.painted.borrow_mut().insert(self.sprites.place, Rc::as_ptr(&self.shapes) as usize);
         // Drawn only when in view.
         if window.content_mask().bounds.intersects(&bounds) {
-            window.with_content_mask(Some(ContentMask { bounds }), |window| super::paint::paint(&self.shapes, &canvas, window, cx));
+            // With 3D scenes: the frame whose scenes' pictures are ready (this one, unless they are still
+            // being made off the UI thread), so a scene and the 2D shapes over it are always of one frame.
+            let shapes = if self.kinds.scene { super::scene::resolve(&self.sprites.scenes, self.sprites.place, &self.shapes, scale * window.scale_factor(), &self.sprites.entity, cx) } else { self.shapes.clone() };
+            let canvas = super::paint::Canvas { origin: bounds.origin, scale, size: (self.width, self.height), palette: &self.palette, fonts: &self.fonts, sprites: Some(&self.sprites), frame: Some(&shapes) };
+            window.with_content_mask(Some(ContentMask { bounds }), |window| super::paint::paint(&shapes, &canvas, window, cx));
         }
         let (Some(target), Some(hitbox)) = (&self.drag, hitbox.clone()) else { return };
         // The pointer in the drawing's coordinates (the scale undone).
@@ -433,29 +495,126 @@ impl Element for Drawing {
         let to_drawing = move |p: Point<Pixels>| (f32::from(p.x - origin.x) / scale, f32::from(p.y - origin.y) / scale);
         let slack = 3. / scale.max(0.01);
         let place = target.place;
+        let kinds = self.kinds;
         target.drawn.borrow_mut().insert(place, (origin, scale));
         let dragging_here = target.dragging.borrow().as_ref().is_some_and(|(p, _)| *p == place);
         if dragging_here {
             window.set_cursor_style(CursorStyle::ClosedHand, &hitbox);
-        } else if hitbox.is_hovered(window) {
-            let (x, y) = to_drawing(window.mouse_position());
-            if super::paint::handle_at(&self.shapes, x, y, slack).is_some() {
-                window.set_cursor_style(CursorStyle::OpenHand, &hitbox);
-            }
+        } else if kinds.drag || kinds.click {
+            // Worked out as the pointer moves, not while drawing (the hover rules).
+            let shapes = self.shapes.clone();
+            window.set_cursor_style_with(&hitbox, move |pointer, _| {
+                let (x, y) = to_drawing(pointer);
+                let under = super::paint::targets_at(&shapes, x, y, slack);
+                if under.drag.is_some() {
+                    Some(CursorStyle::OpenHand)
+                } else if under.click.is_some() {
+                    Some(CursorStyle::PointingHand)
+                } else {
+                    None
+                }
+            });
         }
-        let shapes = self.shapes.clone();
-        let entity = target.entity.clone();
-        let down_hitbox = hitbox.clone();
-        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-            if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !down_hitbox.is_hovered(window) {
-                return;
-            }
-            let (x, y) = to_drawing(event.position);
-            if let Some(handle) = super::paint::handle_at(&shapes, x, y, slack) {
+        if kinds.drag || kinds.click {
+            // A press: a handle is grabbed; a shape with `click` waits for its release.
+            let (shapes, entity, pointer, down_hitbox) = (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone());
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !down_hitbox.is_hovered(window) {
+                    return;
+                }
+                let (x, y) = to_drawing(event.position);
+                let under = newest_targets(&entity, place, &shapes, x, y, slack, cx);
+                if under.drag.is_none() && under.click.is_none() {
+                    return;
+                }
+                // The press is the figure's: it starts no text selection.
                 cx.stop_propagation();
-                let _ = entity.update(cx, |pane, cx| pane.explainer_grab(place, handle, cx));
-            }
-        });
+                pointer.borrow_mut().press = under.click.is_some().then_some((place, event.position));
+                if let Some(handle) = under.drag {
+                    let _ = entity.update(cx, |pane, cx| pane.explainer_grab(place, handle, Some((x, y)), cx));
+                }
+            });
+        }
+        if kinds.click {
+            // A release where the press went down is a click on the shape there now
+            // (the figure may have drawn again since the press).
+            let (shapes, entity, pointer) = (self.shapes.clone(), target.entity.clone(), target.pointer.clone());
+            window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture || event.button != MouseButton::Left {
+                    return;
+                }
+                let Some((_, at)) = pointer.borrow_mut().press.take_if(|(p, _)| *p == place) else { return };
+                let moved = f32::from(event.position.x - at.x).hypot(f32::from(event.position.y - at.y));
+                let (x, y) = to_drawing(event.position);
+                if moved <= CLICK_SLOP
+                    && let Some(handle) = newest_targets(&entity, place, &shapes, x, y, slack, cx).click
+                {
+                    let _ = entity.update(cx, |pane, cx| pane.explainer_shape_press(place, handle, x, y, cx));
+                }
+            });
+        }
+        if kinds.hover || kinds.title {
+            // The shape under the pointer: its `hover` told where the pointer is (and when it
+            // leaves), its `title` shown. Only moves over this drawing, or off it, do anything.
+            let (shapes, entity, pointer, move_hitbox, dragging) = (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone(), target.dragging.clone());
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || dragging.borrow().is_some() {
+                    return;
+                }
+                let (hovered_here, tip_here) = {
+                    let pointer = pointer.borrow();
+                    (pointer.hovered == Some(place), pointer.tip.as_ref().is_some_and(|(p, _, _)| *p == place))
+                };
+                let inside = move_hitbox.is_hovered(window);
+                if !inside && !hovered_here && !tip_here {
+                    return;
+                }
+                let (x, y) = to_drawing(event.position);
+                let under = if inside { super::paint::targets_at(&shapes, x, y, slack) } else { Default::default() };
+                if under.hover.is_some() || hovered_here {
+                    let _ = entity.update(cx, |pane, cx| pane.explainer_shape_hover(place, under.hover, x, y, cx));
+                }
+                if under.title.is_some() || tip_here {
+                    let tip = under.title.map(|text| (text, event.position));
+                    let _ = entity.update(cx, |pane, cx| pane.explainer_tip(place, tip, cx));
+                }
+            });
+        }
+        if kinds.wheel {
+            // A scroll over a shape with `wheel` is the shape's: the page doesn't scroll. A shape that takes
+            // only a pinch (a 3D scene's orbit, by default) leaves a plain wheel to the page, and takes a ⌘-wheel.
+            let (shapes, entity, wheel_hitbox) = (self.shapes.clone(), target.entity.clone(), hitbox.clone());
+            window.on_mouse_event(move |event: &ScrollWheelEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || !wheel_hitbox.is_hovered(window) {
+                    return;
+                }
+                let (x, y) = to_drawing(event.position);
+                let under = newest_targets(&entity, place, &shapes, x, y, slack, cx);
+                let Some(handle) = under.wheel else { return };
+                if under.wheel_pinch && !(event.modifiers.platform || event.modifiers.control) {
+                    return;
+                }
+                cx.stop_propagation();
+                // As the DOM's deltaY: positive scrolls down.
+                let dy = -f32::from(event.delta.pixel_delta(px(16.)).y);
+                let _ = entity.update(cx, |pane, cx| pane.explainer_shape_wheel(place, handle, dy, x, y, cx));
+            });
+            // A pinch over a shape with `wheel` is the wheel that zooms as far (`PINCH_WHEEL`).
+            let (shapes, entity, pinch_hitbox) = (self.shapes.clone(), target.entity.clone(), hitbox.clone());
+            window.on_mouse_event(move |event: &PinchEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble || !pinch_hitbox.is_hovered(window) {
+                    return;
+                }
+                let (x, y) = to_drawing(event.position);
+                let Some(handle) = newest_targets(&entity, place, &shapes, x, y, slack, cx).wheel else { return };
+                cx.stop_propagation();
+                if event.delta == 0. || !(1. + event.delta > 0.) {
+                    return;
+                }
+                let dy = -(1. + event.delta).ln() * PINCH_WHEEL;
+                let _ = entity.update(cx, |pane, cx| pane.explainer_shape_wheel(place, handle, dy, x, y, cx));
+            });
+        }
         if dragging_here {
             let (entity, release) = (target.entity.clone(), target.entity.clone());
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {

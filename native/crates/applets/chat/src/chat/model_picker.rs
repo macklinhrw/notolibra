@@ -327,24 +327,80 @@ fn read_favorites() -> Vec<String> {
 
 /// A provider and model (`None`: the provider's default), kept as JSON
 /// beside the favourites.
-#[derive(PartialEq, serde::Serialize, serde::Deserialize)]
-struct ModelChoice {
-    provider: ProviderId,
+/// A model and its traits, as a chat starts on it (T3 Code's
+/// `ModelSelection` with its `options`): the model for new chats, the
+/// tutor's, and the one last used. `None` traits are the model's defaults.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ModelChoice {
+    pub provider: ProviderId,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    model: Option<String>,
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fast: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thinking: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<ContextWindow>,
 }
 
-fn read_choice(name: &str) -> Option<(ProviderId, Option<String>)> {
+/// Claude's default model and traits (a new chat before any was used).
+impl Default for ModelChoice {
+    fn default() -> ModelChoice {
+        ModelChoice { provider: ProviderId::Claude, model: None, effort: None, fast: None, thinking: None, context_window: None }
+    }
+}
+
+impl ModelChoice {
+    /// `model` on `provider` as just chosen: its traits start over.
+    pub fn chosen(provider: ProviderId, model: &str) -> ModelChoice {
+        ModelChoice { provider, model: Some(model.to_owned()), ..ModelChoice::default() }
+    }
+
+    pub fn of(settings: &ChatSettings) -> ModelChoice {
+        ModelChoice { provider: settings.provider(), model: settings.model.clone(), effort: settings.effort.clone(), fast: settings.fast, thinking: settings.thinking, context_window: settings.context_window }
+    }
+
+    /// As a chat's settings in `mode`.
+    pub fn settings(&self, mode: RuntimeMode) -> ChatSettings {
+        ChatSettings { mode, provider: Some(self.provider), model: self.model.clone(), effort: self.effort.clone(), fast: self.fast, thinking: self.thinking, context_window: self.context_window, ..Default::default() }
+    }
+
+    /// A new chat's settings in `mode`, every trait set (`None` included).
+    pub fn patch(&self, mode: RuntimeMode) -> SettingsPatch {
+        SettingsPatch { provider: Some(self.provider), mode: Some(mode), model: Some(self.model.clone()), effort: Some(self.effort.clone()), fast: Some(self.fast), context_window: Some(self.context_window), thinking: Some(self.thinking) }
+    }
+
+    /// Applies a trait menu's change.
+    pub fn with(mut self, patch: &SettingsPatch) -> ModelChoice {
+        if let Some(effort) = &patch.effort {
+            self.effort = effort.clone();
+        }
+        if let Some(fast) = patch.fast {
+            self.fast = fast;
+        }
+        if let Some(thinking) = patch.thinking {
+            self.thinking = thinking;
+        }
+        if let Some(window) = patch.context_window {
+            self.context_window = window;
+        }
+        self
+    }
+}
+
+fn read_choice(name: &str) -> Option<ModelChoice> {
     let bytes = std::fs::read(super::store_root().join(name)).ok()?;
-    serde_json::from_slice::<ModelChoice>(&bytes).ok().map(|c| (c.provider, c.model))
+    serde_json::from_slice::<ModelChoice>(&bytes).ok()
 }
 
-fn write_choice(name: &str, choice: Option<(ProviderId, Option<String>)>) {
+fn write_choice(name: &str, choice: Option<&ModelChoice>) {
     let file = super::store_root().join(name);
     let written = match choice {
-        Some((provider, model)) => {
+        Some(choice) => {
             let _ = std::fs::create_dir_all(file.parent().unwrap_or(&file));
-            std::fs::write(&file, serde_json::to_vec(&ModelChoice { provider, model }).unwrap_or_default())
+            std::fs::write(&file, serde_json::to_vec(choice).unwrap_or_default())
         }
         None => std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     };
@@ -355,29 +411,48 @@ fn write_choice(name: &str, choice: Option<(ProviderId, Option<String>)>) {
 
 const LAST_MODEL: &str = "chat-last-model.json";
 const NEW_CHAT_MODEL: &str = "chat-new-chat-model.json";
+const TUTOR_MODEL: &str = "learn-tutor-model.json";
 
-/// Remembers the model last chosen or sent with, for Automatic.
+/// Remembers the model and traits last chosen or sent with, for Automatic.
 pub fn remember_model(settings: &ChatSettings) {
-    let last = (settings.provider(), settings.model.clone());
+    let last = ModelChoice::of(settings);
     if read_choice(LAST_MODEL).as_ref() != Some(&last) {
-        write_choice(LAST_MODEL, Some(last));
+        write_choice(LAST_MODEL, Some(&last));
     }
 }
 
 /// Settings → Chat, "Model for new chats" (T3 Code's New threads → Model,
-/// `defaultModelSelection`): a fixed model, or `None` for Automatic.
-pub fn new_chat_setting() -> Option<(ProviderId, Option<String>)> {
-    read_choice(NEW_CHAT_MODEL)
+/// `defaultModelSelection`, with its effort and other options): a fixed
+/// model and traits, or `None` for Automatic.
+pub fn new_chat_setting() -> Option<ModelChoice> {
+    read_choice(NEW_CHAT_MODEL).filter(|c| c.model.is_some())
 }
 
-pub fn set_new_chat_setting(choice: Option<(ProviderId, String)>) {
-    write_choice(NEW_CHAT_MODEL, choice.map(|(provider, model)| (provider, Some(model))));
+pub fn set_new_chat_setting(choice: Option<ModelChoice>) {
+    write_choice(NEW_CHAT_MODEL, choice.as_ref());
 }
 
-/// The provider and model a new chat starts on: the setting's, else
+/// The model and traits a new chat starts on: the setting's, else
 /// (Automatic) the last used, else Claude's default.
-pub fn new_chat_model() -> (ProviderId, Option<String>) {
-    new_chat_setting().or_else(|| read_choice(LAST_MODEL)).unwrap_or((ProviderId::Claude, None))
+pub fn new_chat_model() -> ModelChoice {
+    new_chat_setting().or_else(|| read_choice(LAST_MODEL)).unwrap_or_default()
+}
+
+/// Settings → Chat, "Tutor model" (Macklin, November 11, 2026: changing the
+/// default model "doesn't seem to change default tutor model"): the model
+/// and traits every lesson's tutor chats start on, `None` for the same as
+/// new chats. Lessons don't record a model of their own.
+pub fn tutor_setting() -> Option<ModelChoice> {
+    read_choice(TUTOR_MODEL).filter(|c| c.model.is_some())
+}
+
+pub fn set_tutor_setting(choice: Option<ModelChoice>) {
+    write_choice(TUTOR_MODEL, choice.as_ref());
+}
+
+/// The model and traits a lesson's tutor chats start on.
+pub fn tutor_model() -> ModelChoice {
+    tutor_setting().unwrap_or_else(new_chat_model)
 }
 
 const NEW_CHAT_MODE: &str = "chat-new-chat-mode.json";
@@ -438,7 +513,7 @@ pub fn set_text_model_setting(feature: TextFeature, choice: Option<text_generati
 pub fn text_model_choice(feature: TextFeature) -> text_generation::TextModel {
     match feature {
         TextFeature::Suggestions => text_model_setting(TextFeature::Suggestions).unwrap_or_else(|| text_model_choice(TextFeature::Text)),
-        TextFeature::Text => text_model_setting(TextFeature::Text).unwrap_or_else(|| text_generation::TextModel::default_for(new_chat_model().0)),
+        TextFeature::Text => text_model_setting(TextFeature::Text).unwrap_or_else(|| text_generation::TextModel::default_for(new_chat_model().provider)),
     }
 }
 
@@ -471,11 +546,11 @@ pub fn new_chat_choices(cx: &mut App) -> Vec<(Option<(ProviderId, String)>, Stri
     let mut choices = vec![(None, "Automatic".to_owned())];
     if let Some(hub) = crate::appearance::vault(cx).map(Path::to_owned).and_then(|vault| super::hub(&vault, cx)) {
         let service = &hub.read(cx).service;
-        for provider in [ProviderId::Claude, ProviderId::Codex] {
+        for provider in [ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode] {
             choices.extend(service.status(provider).models.iter().map(|m| (Some((provider, m.id.clone())), format!("{} · {}", m.label, provider.name()))));
         }
     }
-    if let Some((provider, Some(model))) = new_chat_setting()
+    if let Some(ModelChoice { provider, model: Some(model), .. }) = new_chat_setting()
         && !choices.iter().any(|(c, _)| c.as_ref() == Some(&(provider, model.clone())))
     {
         choices.push((Some((provider, model.clone())), format!("{model} · {}", provider.name())));

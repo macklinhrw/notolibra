@@ -354,7 +354,7 @@ impl BrowserPane {
                     .shadow_md()
                     .text_size(px(12.))
                     .text_color(colors.foreground)
-                    .child(if annotation.chosen { "Add to chat or copy it · drag again to change the area · Esc to cancel" } else { "Drag to mark an area · click for the whole page · Esc to cancel" }),
+                    .child(if annotation.chosen { format!("{} or copy it · drag again to change the area · Esc to cancel", crate::host::add_to_chat_label(cx)) } else { "Drag to mark an area · click for the whole page · Esc to cancel".to_owned() }),
             );
         Some(overlay.child(hint).children(bar).into_any_element())
     }
@@ -387,9 +387,9 @@ impl BrowserPane {
             .child(
                 ::ui::Button::new("mark-to-chat")
                     .leading(::ui::Icon::new("message-square-plus"))
-                    .label("Add to chat")
+                    .label(crate::host::add_to_chat_label(cx))
                     .small()
-                    .tooltip_with(::ui::Tip::new("The picture and the page, in the chat").shortcut("↵"))
+                    .tooltip_with(::ui::Tip::new(format!("The picture and the page, in the {}", crate::host::chat_target(cx))).shortcut("↵"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.finish_annotation(MarkTarget::Chat, cx))),
             )
             .child(

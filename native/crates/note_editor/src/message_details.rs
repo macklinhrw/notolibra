@@ -1,4 +1,5 @@
-//! Collapsible `<details>` blocks and Mermaid diagrams in chat messages
+//! Collapsible `<details>` blocks, Mermaid diagrams and sheet music in chat
+//! messages
 //! (T3 Code's `ChatMarkdown` at 67eebaca2 renders both; November 5, 2026).
 //! A child of `message_markdown`, so it reads the doc's lines.
 //!
@@ -36,12 +37,24 @@ pub fn diagram_ready(key: u64, drawn: Diagram) {
     DIAGRAMS.with(|d| d.borrow_mut().finish(key, drawn));
 }
 
-/// A diagram to draw: its key, definition and colours.
+/// A diagram or music to draw: its key, source, colours and (music) width.
 pub struct DiagramRequest {
     pub key: u64,
+    pub kind: diagram::FenceKind,
     pub source: String,
     pub palette: diagrams::Palette,
+    pub width: f32,
 }
+
+impl DiagramRequest {
+    /// Draws it (off the UI thread).
+    pub fn render(&self, svg: &gpui::SvgRenderer) -> Diagram {
+        diagram::render_fence(self.kind, &self.source, &self.palette, self.width, svg)
+    }
+}
+
+/// The width music in chat replies is engraved at (narrowed to the reply).
+const CHAT_MUSIC_WIDTH: f32 = 560.;
 
 /// What the doc knows of its details blocks and diagrams.
 #[derive(Default)]
@@ -67,7 +80,7 @@ fn summary_in(line: &str) -> Option<String> {
 }
 
 impl MessageDoc {
-    /// Draws closed Mermaid fences in a parse of `text[start..]` (`chunk`)
+    /// Draws closed Mermaid and `lilypond` fences in a parse of `text[start..]` (`chunk`)
     /// whose diagrams are ready; asks for the others.
     pub(super) fn apply_diagrams(&mut self, chunk: &str, tree: &markdown::Tree, ranges: &[Range<u32>], split: &mut [LineDecorations], start: u32) {
         if !self.chat {
@@ -75,10 +88,10 @@ impl MessageDoc {
         }
         let Some(palette) = PALETTE.with(|p| p.borrow().clone()) else { return };
         for fence in diagram::fences_in(chunk, tree, 0..tree.len()) {
-            let key = DiagramCache::key(&fence.source, &palette);
+            let key = DiagramCache::fence_key(&fence, &palette, CHAT_MUSIC_WIDTH);
             let Some(drawn) = DIAGRAMS.with(|d| d.borrow().get(key)) else {
                 if DIAGRAMS.with(|d| d.borrow_mut().start(key)) {
-                    self.extras.requests.push(DiagramRequest { key, source: fence.source.clone(), palette: palette.clone() });
+                    self.extras.requests.push(DiagramRequest { key, kind: fence.kind, source: fence.source.clone(), palette: palette.clone(), width: CHAT_MUSIC_WIDTH });
                 }
                 self.extras.waiting.insert(key);
                 continue;

@@ -61,7 +61,7 @@ impl BlockSpec {
                     *source = moved(*source);
                 }
             }
-            BlockKind::Math { caret, .. } | BlockKind::Diagram { caret, .. } => *caret = moved(*caret),
+            BlockKind::Math { caret, .. } | BlockKind::Diagram { caret, .. } | BlockKind::Live { caret, .. } => *caret = moved(*caret),
         }
     }
 }
@@ -78,6 +78,11 @@ pub enum BlockKind {
     /// size in points, and where a click puts the caret (the definition's
     /// first line).
     Diagram { image: std::sync::Arc<gpui::RenderImage>, natural: (f32, f32), caret: u32 },
+    /// A view the note editor lays out and paints in the block's room (a
+    /// recording's piano roll, `score_editor::roll`): which, its block's
+    /// text, its height, and where its text starts (`</>` puts the caret
+    /// there).
+    Live { key: u64, source: std::rc::Rc<str>, height: f32, caret: u32 },
 }
 
 /// The cell being edited in place: its text and selection.
@@ -445,6 +450,17 @@ pub fn layout_block(
                 scroll: None,
             }
         }
+        BlockKind::Live { height, .. } => BlockLayout {
+            // Room only: the note editor paints the view in it.
+            height: px(*height + super::diagram::MARGIN * 2.),
+            items: Vec::new(),
+            targets: Vec::new(),
+            editing: None,
+            links: Vec::new(),
+            cells: Vec::new(),
+            body_lines: Vec::new(),
+            scroll: None,
+        },
         BlockKind::Diagram { image, natural, caret } => {
             // Centred, at its own size or narrowed to the column.
             let margin = px(super::diagram::MARGIN);

@@ -296,6 +296,9 @@ fn main() -> anyhow::Result<()> {
             } else if std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some() {
                 // The Piano applet's (an empty vault; a virtual MIDI keyboard).
                 checks::piano::check::scratch_vault()
+            } else if std::env::var_os("NOTOLIBRA_SCORE_TEST").is_some() {
+                // The Score applet's and live score embeds' (a note with a score).
+                checks::score::check::scratch_vault()
             } else if std::env::var_os("NOTOLIBRA_DESIGN_TEST").is_some() {
                 // The Design system gallery's (an empty vault).
                 design_check::scratch_vault()
@@ -401,7 +404,7 @@ fn main() -> anyhow::Result<()> {
         app_menus::register_actions(cx);
         host::set_menu_installer(app_menus::install_menus, cx);
         // Search by meaning follows its setting.
-        appearance::set_follower(embeddings::sync);
+        appearance::set_follower(follow_settings);
         appearance::init(&vault, cx);
         // What the applets ask of the app: agent strips, live web pages.
         host::set_agent_strip(app_tools::agent_control::strip, cx);
@@ -714,6 +717,15 @@ fn main() -> anyhow::Result<()> {
             })
             .detach();
         } else if let Some(path) = capture_path.clone()
+            && std::env::var_os("NOTOLIBRA_SCORE_TEST").is_some()
+        {
+            // The Score applet and live score embeds: see score::check.
+            cx.spawn(async move |cx| {
+                checks::score::check::run(workspace, window.into(), &path, cx).await;
+                let _ = cx.update(|cx| cx.quit());
+            })
+            .detach();
+        } else if let Some(path) = capture_path.clone()
             && std::env::var_os("NOTOLIBRA_PIANO_TEST").is_some()
         {
             // The Piano applet: see piano::check.
@@ -972,4 +984,11 @@ fn dirs_cache_root() -> PathBuf {
     // The browser engine's profile. (CEF's, until October 18, 2026, was
     // `…/cef` beside it; it is left as it was.)
     home.join("Library/Application Support/Notolibra Native Prototype/engine")
+}
+
+/// What follows the settings as they're applied: search by meaning, and
+/// what plays scores.
+fn follow_settings(cx: &App) {
+    embeddings::sync(cx);
+    workspace::score_host::follow_settings(cx);
 }

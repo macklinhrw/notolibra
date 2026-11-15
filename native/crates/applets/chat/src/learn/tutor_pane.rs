@@ -52,6 +52,8 @@ pub struct TutorPane {
     chat_events: Option<Subscription>,
     /// Chips for the composer, waiting for the chat pane to be made.
     pending: Vec<ContextRecord>,
+    /// Pictures for the composer (a marked area's), waiting likewise.
+    pending_images: Vec<(String, Vec<u8>)>,
     /// Add to Tutor came before the lessons were read: start its new chat once they are.
     fresh: bool,
     notice: Option<String>,
@@ -93,6 +95,7 @@ impl TutorPane {
             chat: None,
             chat_events: None,
             pending: Vec::new(),
+            pending_images: Vec::new(),
             fresh: false,
             notice: None,
             scanning: false,
@@ -273,6 +276,10 @@ impl TutorPane {
         if !pending.is_empty() {
             view.update(cx, |view, cx| view.insert_records(pending, window, cx));
         }
+        let images = std::mem::take(&mut self.pending_images);
+        if !images.is_empty() {
+            view.update(cx, |view, cx| view.add_images(images, cx));
+        }
         self.chat = Some(view);
     }
 
@@ -371,6 +378,17 @@ impl TutorPane {
             Some(view) => view.update(cx, |view, cx| view.insert_records(records, window, cx)),
             None => {
                 self.pending.extend(records);
+                cx.notify();
+            }
+        }
+    }
+
+    /// Pictures in the composer of the chat shown (a marked area's, in tutor mode).
+    pub fn add_images(&mut self, images: Vec<(String, Vec<u8>)>, cx: &mut Context<Self>) {
+        match self.chat.clone() {
+            Some(view) => view.update(cx, |view, cx| view.add_images(images, cx)),
+            None => {
+                self.pending_images.extend(images);
                 cx.notify();
             }
         }

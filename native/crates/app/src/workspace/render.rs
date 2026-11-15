@@ -594,6 +594,7 @@ pub(crate) fn icon_name(kind: &str) -> &'static str {
         "feeds" => "rss",
         "chat" => "messages-square",
         "piano" => "piano",
+        "score" => "music",
         "learn" => "graduation-cap",
         "tutor" => "message-circle-question-mark",
         "design-system" => "swatch-book",
@@ -961,6 +962,7 @@ impl Render for PaneWorkspace {
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(Self::on_split_right))
             .on_action(cx.listener(Self::on_add_to_chat))
+            .on_action(cx.listener(Self::on_toggle_tutor_mode))
             .on_action(cx.listener(Self::on_split_down))
             .on_action(cx.listener(Self::on_toggle_maximize))
             .on_action(cx.listener(Self::on_toggle_float))
@@ -1503,6 +1505,7 @@ impl PaneWorkspace {
             Some(PaneContent::Feeds(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Chat(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Piano(view)) => container.child(view.clone().cached(style())).into_any_element(),
+            Some(PaneContent::Score(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Learn(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Tutor(view)) => container.child(view.clone().cached(style())).into_any_element(),
             Some(PaneContent::Design(view)) => container.child(view.clone().cached(style())).into_any_element(),

@@ -40,7 +40,7 @@ struct Group {
 }
 
 /// The speaker icon for a level.
-fn speaker(level: Level) -> &'static str {
+pub(super) fn speaker(level: Level) -> &'static str {
     if level.muted || level.volume == 0 {
         "volume-x"
     } else if level.volume < 50 {
@@ -123,28 +123,7 @@ impl AudioPanel {
 
     /// A volume slider and its percentage, for the master or a pane.
     fn volume(&self, id: SharedString, target: Target, level: Level, cx: &mut Context<Self>) -> Div {
-        let c = *ui::colors(cx);
-        let (moved, released) = (target.clone(), target);
-        let this = cx.entity().downgrade();
-        let again = this.clone();
-        let slider = Slider::new(id, f32::from(level.volume))
-            .range(0., 100.)
-            .step(1.)
-            .w_full()
-            .on_change(move |value: &f32, _, cx| {
-                audio::set_volume(&moved, value.round() as i32, false, cx);
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-            .on_commit(move |value: &f32, _, cx| {
-                audio::set_volume(&released, value.round() as i32, true, cx);
-                let _ = again.update(cx, |_, cx| cx.notify());
-            });
-        div()
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .child(div().flex_1().min_w_0().child(slider))
-            .child(div().flex_none().w(px(34.)).text_right().text_style(Type::Caption).text_color(if level.muted { c.muted_foreground } else { c.foreground }).child(format!("{}%", level.volume)))
+        volume_slider(id, target, level, cx)
     }
 
     fn master_row(&self, cx: &mut Context<Self>) -> Div {
@@ -274,6 +253,34 @@ impl AudioPanel {
         let rows = self.groups(cx).into_iter().flat_map(|g| g.sources.into_iter().map(move |s| (s.key, g.pane.clone(), s.muted))).collect();
         (audio::master(cx), rows)
     }
+}
+
+/// A volume slider and its percentage, for the master or a pane, in any
+/// view (the Audio panel, the control centre's master row), which redraws
+/// as it moves.
+pub(super) fn volume_slider<V: 'static>(id: SharedString, target: Target, level: Level, cx: &mut Context<V>) -> Div {
+    let c = *ui::colors(cx);
+    let (moved, released) = (target.clone(), target);
+    let this = cx.entity().downgrade();
+    let again = this.clone();
+    let slider = Slider::new(id, f32::from(level.volume))
+        .range(0., 100.)
+        .step(1.)
+        .w_full()
+        .on_change(move |value: &f32, _, cx| {
+            audio::set_volume(&moved, value.round() as i32, false, cx);
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .on_commit(move |value: &f32, _, cx| {
+            audio::set_volume(&released, value.round() as i32, true, cx);
+            let _ = again.update(cx, |_, cx| cx.notify());
+        });
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(div().flex_1().min_w_0().child(slider))
+        .child(div().flex_none().w(px(34.)).text_right().text_style(Type::Caption).font_features(ui::tabular()).text_color(if level.muted { c.muted_foreground } else { c.foreground }).child(format!("{}%", level.volume)))
 }
 
 impl Focusable for AudioPanel {

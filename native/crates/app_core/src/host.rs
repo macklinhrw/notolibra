@@ -67,7 +67,31 @@ impl Global for LayoutEditing {}
 
 // ⌘L: the active pane's selection, or the document, into the chat (the
 // workspace's `chat_context`). Any pane's menu dispatches it.
-actions!(chat, [AddToChat]);
+actions!(chat, [AddToChat, ToggleTutorMode]);
+
+/// Tutor mode (docs/learn.md → Tutor mode): Add to chat, from anywhere,
+/// goes to the lesson's tutor instead of the Chat applet. Set by the
+/// workspace from the vault's Learn state; menus and buttons read it for
+/// their label.
+#[derive(Default)]
+pub struct TutorMode(pub bool);
+
+impl Global for TutorMode {}
+
+/// Whether tutor mode is on.
+pub fn tutor_mode(cx: &App) -> bool {
+    cx.try_global::<TutorMode>().is_some_and(|mode| mode.0)
+}
+
+/// Where Add to chat goes, for its labels: "tutor" in tutor mode, else "chat".
+pub fn chat_target(cx: &App) -> &'static str {
+    if tutor_mode(cx) { "tutor" } else { "chat" }
+}
+
+/// The name Add to chat's buttons and menu rows show: "Add to tutor" in tutor mode.
+pub fn add_to_chat_label(cx: &App) -> &'static str {
+    if tutor_mode(cx) { "Add to tutor" } else { "Add to chat" }
+}
 
 // Keeps the active tab (a preview becomes a kept tab); panes that take the
 // key first, such as a chat composer, capture it.

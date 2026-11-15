@@ -24,6 +24,14 @@
 //!   by the platform's PDF renderer (`super::platform`) at the embed's width
 //!   and up to 2x, darkened by `.pdf-region-embed img`'s CSS filter. A click
 //!   opens the PDF there.
+//! - **Sheet music** (`![[Song.musicxml]]`, `.mxl`; docs/sheet-music.md):
+//!   engraved by the `score` crate (Verovio) as wide as the column, in the
+//!   note's text colour, every page stacked, without the 70vh cap pictures
+//!   have; a resize across a 40px step or a theme change engraves it again.
+//! - **Live scores** (`![[Song.ly]]`): the box is reserved here at the
+//!   height the score editor last measured; the note editor lays out and
+//!   paints the editor itself in it (`NoteEditor::live_scores`), so it's
+//!   edited in place and scrolls with the text.
 //! - **Audio and video** (`<audio controls>`, `<video controls
 //!   preload="metadata">`): the player's box with its first frame and
 //!   Chromium's controls, playing through the platform's media framework
@@ -60,6 +68,8 @@ use std::{
 /// `createMediaLoader`'s cache limits.
 const CACHE_BYTES: usize = 32 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 12;
+/// A live score's box before its editor has measured itself.
+pub const LIVE_SCORE_HEIGHT: f32 = 120.;
 
 /// What an embed has loaded.
 #[derive(Debug)]
@@ -75,6 +85,11 @@ pub enum Content {
     Pdf { image: Arc<RenderImage>, width: f32, link: String },
     /// Audio or video.
     Media(MediaInfo),
+    /// An engraved score (MusicXML): its pages stacked, at its size in points.
+    Score { image: Arc<RenderImage>, natural: (f32, f32) },
+    /// A `.ly` score edited in place: its vault path and the height its
+    /// editor last measured.
+    LiveScore { path: String, height: f32 },
     Failed(String),
 }
 
@@ -179,6 +194,12 @@ pub struct MediaCache {
     retired: Vec<Arc<RenderImage>>,
     /// Resize mode, hover and players (`super::embed_ui`).
     pub(super) ui: super::embed_ui::EmbedUi,
+    /// The colour (`#rrggbb`) and width scores are engraved in.
+    score_style: (String, f32),
+    /// Whether the last refresh showed a score.
+    pub(super) has_scores: bool,
+    /// Live scores' heights, as their editors measured them.
+    pub(super) live_heights: HashMap<String, f32>,
 }
 
 impl MediaCache {
@@ -263,6 +284,11 @@ impl MediaChanges {
 }
 
 impl MediaCache {
+    /// The note's text colour and the column's music width, for scores.
+    pub fn set_score_style(&mut self, colour: String, width: f32) {
+        self.score_style = (colour, width);
+    }
+
     /// What changed for embeds since the last call.
     pub fn take_changed(&mut self, viewport_height: f32, near: Option<&Range<usize>>) -> MediaChanges {
         let resized = self.viewport != viewport_height;
@@ -643,6 +669,23 @@ impl MediaCache {
             }
             LoadPlan::Web { url, .. } => Job::Web { url },
             LoadPlan::Block { target } => Job::Block { vault, note: note.clone(), paths: self.paths.clone(), target },
+            LoadPlan::Attachment(target) if target.to_ascii_lowercase().ends_with(".ly") => {
+                let is_file = |path: &str| safe_path(&vault, path).is_some_and(|p| p.is_file());
+                let resolved = embeds::resolve_attachment(&note, &target, is_file, |name| files_named(&vault, &note, name));
+                let (key, content) = match resolved {
+                    Ok((path, _, _)) => {
+                        let height = self.live_heights.get(&path).copied().unwrap_or(LIVE_SCORE_HEIGHT);
+                        (format!("live-score\u{0}{path}\u{0}{height}"), Content::LiveScore { path, height })
+                    }
+                    Err(error) => (format!("failed\u{0}{}", error.message), Content::Failed(error.message.into())),
+                };
+                let (content, lines) = self.computed(key, move || (content, Vec::new()));
+                return (content, lines, String::new());
+            }
+            LoadPlan::Attachment(target) if embeds::media_type(&target).is_some_and(|(_, kind)| kind == MediaKind::Score) => {
+                self.has_scores = true;
+                Job::Score { vault, note: note.clone(), target, colour: self.score_style.0.clone(), width: self.score_style.1 }
+            }
             LoadPlan::Attachment(target) => Job::Attachment {
                 drawing: match self.drawings.get(&spec.target) {
                     Some(drawing) => drawing.clone(),
@@ -799,7 +842,7 @@ impl NoteEditor {
 
 fn retire(content: &Content, retired: &mut Vec<Arc<RenderImage>>) {
     match content {
-        Content::Image { image, .. } | Content::Pdf { image, .. } => retired.push(image.clone()),
+        Content::Image { image, .. } | Content::Pdf { image, .. } | Content::Score { image, .. } => retired.push(image.clone()),
         Content::Drawing(DrawingPreview { image: Some(image), .. }) => retired.push(image.clone()),
         Content::Media(MediaInfo { poster: Some(image), .. }) => retired.push(image.clone()),
         _ => {}
@@ -921,6 +964,14 @@ enum Job {
         width: Option<u32>,
         scale: f32,
     },
+    /// A MusicXML file, engraved in `colour`, `width` wide.
+    Score {
+        vault: PathBuf,
+        note: String,
+        target: String,
+        colour: String,
+        width: f32,
+    },
 }
 
 impl Job {
@@ -934,6 +985,7 @@ impl Job {
             Job::Block { target, .. } => format!("block:{target}"),
             // `pdfEmbed`'s crops are per width.
             Job::Pdf { target, width, .. } => format!("pdf:{target}|{width:?}"),
+            Job::Score { target, colour, width, .. } => format!("score:{target}|{colour}|{width}"),
         }
     }
 
@@ -959,6 +1011,7 @@ impl Job {
                 (content, 0, read.into_iter().collect())
             }
             Job::Pdf { vault, note, target, width, scale } => load_pdf(&vault, &note, &target, width, scale),
+            Job::Score { vault, note, target, colour, width } => load_score(&vault, &note, &target, colour, width, svg),
         }
     }
 }
@@ -1039,6 +1092,43 @@ fn load_attachment(vault: &Path, note: &str, target: &str, svg: &SvgRenderer) ->
     };
     let counted = data_url_len(mime, bytes.len());
     (decode(&bytes, Some(mime), svg), counted, read)
+}
+
+/// A MusicXML attachment, engraved (off the UI thread).
+fn load_score(vault: &Path, note: &str, target: &str, colour: String, width: f32, svg: &SvgRenderer) -> (Content, usize, Vec<PathBuf>) {
+    let is_file = |path: &str| safe_path(vault, path).is_some_and(|p| p.is_file());
+    let path = match embeds::resolve_attachment(note, target, is_file, |name| files_named(vault, note, name)) {
+        Ok((path, _, _)) => path,
+        Err(error) => {
+            let folder = note.rsplit_once('/').map(|(folder, _)| folder).unwrap_or("");
+            let read = [format!("{folder}/{target}"), target.to_owned()].iter().filter_map(|p| safe_path(vault, p.trim_start_matches('/'))).collect();
+            return (Content::Failed(error.message.into()), 0, read);
+        }
+    };
+    let Some(file) = safe_path(vault, &path) else {
+        return (Content::Failed("Choose a visible path inside this vault.".into()), 0, Vec::new());
+    };
+    let read = vec![file.clone()];
+    let bytes = match std::fs::read(&file) {
+        Ok(bytes) if bytes.len() as u64 > embeds::ATTACHMENT_LIMIT => return (Content::Failed(embeds::ATTACHMENT_TOO_LARGE.into()), 0, read),
+        Ok(bytes) => bytes,
+        Err(error) => return (Content::Failed(error.to_string()), 0, read),
+    };
+    let engraving = match score::engrave_musicxml(&bytes, &score::Palette { text: colour }, width) {
+        Ok(engraving) => engraving,
+        Err(message) => return (Content::Failed(message), 0, read),
+    };
+    let image = gpui::Image::from_bytes(gpui::ImageFormat::Svg, engraving.svg.into_bytes());
+    match image.to_image_data(svg.clone()) {
+        Ok(image) => {
+            let pixels = image.size(0);
+            let scale = gpui::SMOOTH_SVG_SCALE_FACTOR;
+            let natural = (pixels.width.0 as f32 / scale, pixels.height.0 as f32 / scale);
+            let counted = (pixels.width.0 * pixels.height.0 * 4) as usize;
+            (Content::Score { image, natural }, counted, read)
+        }
+        Err(error) => (Content::Failed(format!("This score can't be drawn: {error}")), 0, read),
+    }
 }
 
 /// Audio or video: its length and first frame (`loadedmetadata`), or the
@@ -1384,6 +1474,20 @@ fn layout_content(view: &EmbedView, max_width: Pixels, theme: &Theme, metrics: M
         Content::Block { title, result } => layout_block(view, title, result, max_width, theme, metrics, window),
         Content::Pdf { image, width, .. } => layout_pdf(view, image, *width, max_width),
         Content::Media(info) => layout_player(view, info, max_width, theme, metrics, window),
+        Content::LiveScore { height, .. } => {
+            // Room for the live editor, painted by the note editor.
+            let mut layout = EmbedLayout::new(max_width, px(*height + MARGIN * 2.), Vec::new());
+            layout.target = None;
+            layout
+        }
+        Content::Score { image, natural } => {
+            // As wide as it was engraved, narrowed to the column; never capped
+            // in height, so every page shows.
+            let scale = (f32::from(max_width) / natural.0).min(1.);
+            let shown = size(px(natural.0 * scale), px(natural.1 * scale));
+            let bounds = Bounds::new(point(px(0.), px(MARGIN)), shown);
+            EmbedLayout::new(shown.width, shown.height + px(MARGIN * 2.), vec![Item::Image { bounds, content: bounds, image: image.clone(), radius: px(0.) }])
+        }
     }
 }
 

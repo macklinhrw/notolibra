@@ -209,7 +209,10 @@ impl SchedulesDialog {
         };
         let (provider, model) = match self.models.get(form.model).and_then(|(c, _)| c.clone()) {
             Some((provider, model)) => (provider, Some(model)),
-            None => super::model_picker::new_chat_model(),
+            None => {
+                let choice = super::model_picker::new_chat_model();
+                (choice.provider, choice.model)
+            }
         };
         let target = match (&self.chat, form.in_chat) {
             (Some((id, _)), true) => ScheduleTarget::Chat { id: id.clone() },

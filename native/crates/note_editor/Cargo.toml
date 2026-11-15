@@ -10,6 +10,8 @@ app_core = { path = "../app_core" }
 chrono = "0.4"
 code_highlight = { path = "../code_highlight" }
 diagrams = { path = "../diagrams" }
+score = { path = "../score" }
+score_editor = { path = "../score_editor" }
 editor_core = { path = "../editor_core" }
 getrandom = "0.3"
 gpui-kit = { workspace = true }

@@ -100,7 +100,7 @@ impl MessageDoc {
             }
             // A Mermaid fence drawn as its diagram has no code header.
             let line = chunk[..node.from() as usize].matches('\n').count();
-            if split.get(line).and_then(|d| d.block.as_ref()).is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. })) {
+            if split.get(line).and_then(|d| d.block.as_ref()).is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. } | BlockKind::Live { .. })) {
                 continue;
             }
             let (from, to) = (node.from() as usize, node.to() as usize);

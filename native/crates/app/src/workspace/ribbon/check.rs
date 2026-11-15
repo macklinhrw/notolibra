@@ -12,13 +12,16 @@
 //! ⌥↑ ⌥↓, the ribbon's and the left pane toggle's menus, Settings → Ribbon
 //! (selecting, Add/Remove, dragging within the preview, from and back to
 //! the collection, cancelling, Delete, search, Reset), every action hidden
-//! with right-click and ⌘, recovery, the Pomodoro badge's redraws and the
-//! bell, and what each step left in the scratch vault's settings file.
+//! with right-click and ⌘, recovery, the control centre (opened by the bell
+//! and by ⌃⌘B, a toggle clicked, a stack fanned out, Vim mode's letters,
+//! closed by a second click and by Escape, its redraws with a session
+//! running, the session's ring round the bell), the Pomodoro badge's
+//! redraws, and what each step left in the scratch vault's settings file.
 //! Pictures go beside the capture path (`native-ribbon-<state>.png`), to
 //! compare with `archive/electron/scripts/native-editor/capture-electron-ribbon.mjs`'s.
 
 use super::{Ribbon, shown_ids};
-use crate::checks::code::check::{ALT, CMD, Driver};
+use crate::checks::code::check::{ALT, CMD, CTRL, Driver};
 use crate::clock;
 use crate::organize::service::Organize;
 use crate::workspace::PaneWorkspace;
@@ -38,13 +41,19 @@ pub fn scratch_vault() -> PathBuf {
     let vault = scratch_dir().join("Notes");
     let _ = std::fs::remove_dir_all(&vault);
     let now = clock::now_ms();
-    // A task that came due two minutes ago: the bell has one arrival.
-    let due = organize::time::local_hm(now - 2 * 60_000, clock::zone());
-    let today = organize::time::local_day(now - 2 * 60_000, clock::zone());
+    // Two tasks that came due two and three minutes ago (one stack of two
+    // in the control centre; times are whole minutes, so "three" can be
+    // nearly four, inside the five minutes before the first run that still
+    // arrive), and a reading an hour and a half from now (Next up, when
+    // that is still today).
+    let at = |offset: i64| (organize::time::local_day(now + offset, clock::zone()), organize::time::local_hm(now + offset, clock::zone()));
+    let (today, due) = at(-2 * 60_000);
+    let (earlier_day, earlier) = at(-3 * 60_000);
+    let (later_day, later) = at(90 * 60_000);
     for (path, text) in [
         ("Welcome.md".to_owned(), "# Welcome\n\nRibbon test.\n".to_owned()),
         ("Practice.md".to_owned(), "# Practice\n\nAnother note.\n".to_owned()),
-        ("Tasks/Inbox.md".to_owned(), format!("- [ ] Water the ferns 📅 {today} ⏰ {due}\n")),
+        ("Tasks/Inbox.md".to_owned(), format!("- [ ] Water the ferns 📅 {today} ⏰ {due}\n- [ ] Send invoice 📅 {earlier_day} ⏰ {earlier}\n- [ ] Tobira ch. 4 reading 📅 {later_day} ⏰ {later}\n")),
         (".second-brain/settings.md".to_owned(), SETTINGS.to_owned()),
     ] {
         let file = vault.join(path);
@@ -193,6 +202,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     menus(&mut r, cx).await;
     settings(&mut r, cx).await;
     recovery(&mut r, cx).await;
+    control(&mut r, cx).await;
     badges(&mut r, cx).await;
     let file = settings_file(&r.vault);
     r.d.ok("the settings file stays a flow map the Electron app reads, with the ribbon in it", file.starts_with("---\n{\n") && file.contains("  ribbon:\n    [\n      { id: ") && file.contains("theme: second-brain"), &file);
@@ -207,10 +217,12 @@ async fn defaults(r: &mut Run, cx: &mut AsyncApp) {
     // (October 19, 2026), Chat since the chat port, and Edit layout, between
     // References and Chat as in the Electron app, since layout mode's port
     // (October 20, 2026).
-    let expected = ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "notifications", "minimized", "workspaces", "settings"];
+    // Pomodoro, Audio, Minimized tabs and Tutor mode default hidden since
+    // the control centre holds them (November 10, 2026).
+    let expected = ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "notifications", "workspaces", "settings"];
     r.d.ok("a vault without a ribbon key shows Macklin's layout", shown == expected, format!("{shown:?}"));
     let layout = r.ribbon(cx, |_, cx| Ribbon::layout(cx));
-    r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == 30, format!("{layout:?}"));
+    r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == note_model::ribbon::RIBBON_IDS.len(), format!("{layout:?}"));
     let foot = r.button("settings", cx).map(|b| f32::from(b.bottom())).unwrap_or_default();
     let top = r.button("new-note", cx).map(|b| f32::from(b.top())).unwrap_or_default();
     r.d.ok("the first button sits 48px down and the last 8px above the foot", (top - 48.).abs() < 0.5 && (foot - 892.).abs() < 0.5, format!("{top} {foot}"));
@@ -621,31 +633,12 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
         r.d.ok("the Organize state runs", false, "none");
         return;
     };
-    // The bell: the task that came due before the run.
-    let unread = r.d.until(5000, cx, |cx| cx.update(|cx| r.ribbon.read(cx).bell_badge().read(cx).unread) == 1).await.is_some();
-    r.d.ok("the bell counts the arrived task", unread, unread);
+    // The Pomodoro button, hidden by default since the control centre, is
+    // shown for these steps.
+    let shown = note_model::ribbon::set_visible(&default_ribbon(), "pomodoro", true);
+    let _ = cx.update(|cx| crate::appearance::save_with(|old| note_model::settings::set_ribbon(old, &shown), cx));
+    r.d.frames(200, cx).await;
     let foot = Some(Bounds::new(point(px(0.), px(740.)), size(px(44.), px(160.))));
-    r.shot("bell-badge", foot, cx).await;
-    let bell = r.center("notifications", cx);
-    r.click(bell, cx);
-    r.d.frames(250, cx).await;
-    let panel = r.ribbon(cx, |r, _| r.bell_for_test());
-    let read = cx.update(|cx| r.ribbon.read(cx).bell_badge().read(cx).unread) == 0;
-    r.d.ok("the bell opens its list and marks it read", panel.is_some() && read, format!("{} {read}", panel.is_some()));
-    r.d.frames(800, cx).await;
-    r.shot("bell", Some(Bounds::new(point(px(0.), px(400.)), size(px(460.), px(500.)))), cx).await;
-    let drawn = panel.as_ref().map(|p| cx.update(|cx| p.read(cx).drawn.get()));
-    log::info!("ribbon: the bell's panel drawn at {drawn:?}");
-    let arrived = cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.iter().map(|a| a.item.id.clone()).collect::<Vec<_>>()));
-    if let (Some(panel), Some(id)) = (panel, arrived.first().cloned()) {
-        cx.update(|cx| panel.update(cx, |p, cx| p.dismiss(&id, cx)));
-        r.d.frames(120, cx).await;
-    }
-    let left = cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.len()));
-    r.d.ok("Dismiss clears the item", left + 1 == arrived.len(), format!("{left} of {}", arrived.len()));
-    r.d.key(53, "\u{1b}", 0);
-    r.move_to(point(px(600.), px(400.)), false, cx);
-    r.d.frames(120, cx).await;
 
     // The Pomodoro badge: the minutes left, redrawn by the minute.
     cx.update(|cx| organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, settings, now| pomo::start(state, settings, now))));
@@ -653,7 +646,7 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     let minutes = cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().read(cx).minutes_for_test());
     r.d.ok("a running session shows its minutes on the Pomodoro button", minutes == Some(25), format!("{minutes:?}"));
     r.shot("pomodoro", foot, cx).await;
-    let draws = |cx: &mut AsyncApp| cx.update(|cx| (r.ribbon.read(cx).pomodoro_badge().read(cx).draws, r.ribbon.read(cx).renders));
+    let draws = |cx: &mut AsyncApp| cx.update(|cx| (r.ribbon.read(cx).pomodoro_badge().read(cx).draws + r.ribbon.read(cx).bell_ring().read(cx).draws, r.ribbon.read(cx).renders));
     // Three seconds of a running session, frames drawn as a display would:
     // first without the floating timer (which redraws itself, and with it
     // the window's root, every second), then with it.
@@ -672,7 +665,7 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
         log::info!("ribbon: 3 s of a running session, floating timer {}: badge {} draws, ribbon {}, workspace {}", if widget { "on" } else { "off" }, badge1 - badge0, ribbon1 - ribbon0, workspace_renders);
         counts.push((badge1 - badge0, ribbon1 - ribbon0, workspace_renders));
     }
-    r.d.ok("the badge, the ribbon and the panes don't redraw every second", counts[0].0 <= 1 && counts[0].1 <= 1 && counts[0].2 <= 1, format!("{counts:?}"));
+    r.d.ok("the badge, the bell's ring, the ribbon and the panes don't redraw every second", counts[0].0 <= 2 && counts[0].1 <= 1 && counts[0].2 <= 1, format!("{counts:?}"));
     clock::advance_for_test(61_000);
     cx.update(|cx| organize.read(cx).poke_for_test());
     // The badge's own minute timer runs on real time; the moved clock shows
@@ -706,4 +699,155 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     r.d.frames(200, cx).await;
     let gone = cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().read(cx).minutes_for_test()).is_none();
     r.d.ok("reset, the badge goes", gone, gone);
+    let _ = cx.update(|cx| crate::appearance::save_with(|old| note_model::settings::set_ribbon(old, &default_ribbon()), cx));
+    r.d.frames(150, cx).await;
+}
+
+/// The control centre (`control`): opened by the bell, what it shows, a
+/// toggle clicked, a stack fanned out, Vim mode's letters, closed by a
+/// second click on the bell, ⌃⌘B and Escape, the session's ring round the
+/// bell and what redraws while a session runs.
+async fn control(r: &mut Run, cx: &mut AsyncApp) {
+    use crate::keymap::{Mode, set_mode};
+    use organize::pomodoro as pomo;
+    let Some(organize) = cx.update(|cx| Organize::current(cx)) else {
+        r.d.ok("the Organize state runs", false, "none");
+        return;
+    };
+    let foot = Some(Bounds::new(point(px(0.), px(740.)), size(px(44.), px(160.))));
+    let unread = r.d.until(5000, cx, |cx| cx.update(|cx| r.ribbon.read(cx).bell_badge().read(cx).unread) == 2).await.is_some();
+    r.d.ok("the bell counts the two arrived tasks", unread, unread);
+    r.shot("bell-badge", foot, cx).await;
+    let bell = r.center("notifications", cx);
+    r.click(bell, cx);
+    r.d.frames(250, cx).await;
+    let control = r.ribbon(cx, |r, _| r.control_for_test());
+    let panel = r.ribbon(cx, |r, cx| r.bell_for_test(cx));
+    let read = cx.update(|cx| r.ribbon.read(cx).bell_badge().read(cx).unread) == 0;
+    r.d.ok("the bell opens the control centre and marks its notifications read", control.is_some() && panel.is_some() && read, format!("{} {read}", control.is_some()));
+    let (Some(control), Some(panel)) = (control, panel) else { return };
+    r.d.frames(800, cx).await;
+    let drawn = cx.update(|cx| control.read(cx).drawn.get());
+    let window = r.d.with_window(cx, |window, _| window.viewport_size()).unwrap_or(size(px(1400.), px(900.)));
+    log::info!("ribbon: the control centre drawn at {drawn:?}");
+    // Beside the bell as its panel was: 4 px from the button.
+    let inside = r.button("notifications", cx).is_some_and(|b| drawn.left() >= b.right()) && drawn.top() >= px(0.) && drawn.bottom() <= window.height && (f32::from(drawn.size.width) - super::control::WIDTH).abs() < 1.;
+    r.d.ok("it sits beside the ribbon, 356 px wide, inside the window", inside, format!("{drawn:?}"));
+    let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
+    r.shot("control", Some(around), cx).await;
+    let (next, _) = cx.update(|cx| control.read(cx).shown_for_test());
+    let later_today = organize::time::local_day(clock::now_ms() + 90 * 60_000, clock::zone()) == clock::today();
+    r.d.ok("Next up names the reading later today", !later_today || next.first().is_some_and(|(_, title)| title == "Tobira ch. 4 reading"), format!("{next:?}"));
+    let stack = cx.update(|cx| panel.read(cx).stacks_drawn.get("tasks").map(|b| b.get()));
+    r.d.ok("the two tasks fold into one stack", stack.is_some_and(|b| b.size.width > px(0.)), format!("{stack:?}"));
+
+    // A toggle: Dark pages, by a real click.
+    let spot = |control: &Entity<super::control::ControlCentre>, which: super::control::Control, cx: &mut AsyncApp| cx.update(|cx| control.read(cx).spots.get(&which).map(|b| b.get().center()));
+    let dark = crate::dark_mode::settings().enabled;
+    if let Some(at) = spot(&control, super::control::Control::Dark, cx) {
+        r.click(at, cx);
+        r.d.frames(200, cx).await;
+    }
+    let flipped = crate::dark_mode::settings().enabled;
+    r.d.ok("a click on Dark pages switches dark mode for web pages", flipped != dark, format!("{dark} → {flipped}"));
+    r.shot("control-toggled", Some(around), cx).await;
+
+    // The stack fans out in place, and folds again.
+    if let Some(stack) = stack {
+        r.click(stack.center(), cx);
+        r.d.frames(250, cx).await;
+    }
+    let expanded = cx.update(|cx| panel.read(cx).expanded_for_test());
+    r.d.ok("a click on the stack fans it out", expanded == ["tasks"], format!("{expanded:?}"));
+    let drawn = cx.update(|cx| control.read(cx).drawn.get());
+    let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
+    r.shot("control-stack", Some(around), cx).await;
+    cx.update(|cx| panel.update(cx, |p, cx| p.set_expanded(organize::notify::Source::Task, false, cx)));
+    r.d.frames(150, cx).await;
+
+    // Vim mode: letters on every toggle and row, and a letter acts.
+    cx.update(|cx| set_mode(Mode::Vim, cx));
+    r.d.frames(300, cx).await;
+    let still = r.ribbon(cx, |r, _| r.control_for_test()).is_some();
+    let drawn = cx.update(|cx| control.read(cx).drawn.get());
+    let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
+    r.shot("control-keys", Some(around), cx).await;
+    r.d.key(2, "d", 0);
+    r.d.frames(200, cx).await;
+    let back = crate::dark_mode::settings().enabled;
+    r.d.ok("in Vim mode the letter d switches Dark pages back", still && back == dark, format!("open {still}, {flipped} → {back}"));
+    r.d.key(11, "b", 0);
+    r.d.frames(200, cx).await;
+    let closed = r.ribbon(cx, |r, _| r.control_for_test()).is_none();
+    r.d.ok("and b closes it", closed, closed);
+    cx.update(|cx| set_mode(Mode::Regular, cx));
+    r.d.frames(200, cx).await;
+
+    // A second click on the bell closes it; ⌃⌘B opens it, Escape closes it.
+    r.click(bell, cx);
+    r.d.frames(200, cx).await;
+    let opened = r.ribbon(cx, |r, _| r.control_for_test()).is_some();
+    r.click(bell, cx);
+    r.d.frames(200, cx).await;
+    let closed = r.ribbon(cx, |r, _| r.control_for_test()).is_none();
+    r.d.ok("a second click on the bell closes it", opened && closed, format!("{opened} {closed}"));
+    r.move_to(point(px(600.), px(400.)), false, cx);
+    r.d.act(cx, |ws, window, cx| {
+        if let Some(active) = ws.active_pane() {
+            ws.focus_pane(&active, window, cx);
+        }
+    });
+    r.d.frames(100, cx).await;
+    r.d.key(11, "b", CTRL | CMD);
+    r.d.frames(250, cx).await;
+    let keyed = r.ribbon(cx, |r, _| r.control_for_test()).is_some();
+    r.d.key(53, "\u{1b}", 0);
+    r.d.frames(200, cx).await;
+    let escaped = r.ribbon(cx, |r, _| r.control_for_test()).is_none();
+    r.d.ok("⌃⌘B opens it and Escape closes it", keyed && escaped, format!("{keyed} {escaped}"));
+
+    // The session: a ring round the bell, and a row that alone redraws each
+    // second (the floating timer off: it redraws the window's root each
+    // second by itself; see `badges`).
+    let _ = cx.update(|cx| crate::appearance::save("pomodoroWidget", note_model::settings::SettingValue::Bool(false), cx));
+    cx.update(|cx| organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, settings, now| pomo::start(state, settings, now))));
+    r.d.frames(300, cx).await;
+    let ring = cx.update(|cx| r.ribbon.read(cx).bell_ring().read(cx).minutes_for_test());
+    r.d.ok("a running session draws its ring round the bell", ring == Some(25), format!("{ring:?}"));
+    r.shot("bell-ring", foot, cx).await;
+    r.click(bell, cx);
+    r.d.frames(400, cx).await;
+    let Some(control) = r.ribbon(cx, |r, _| r.control_for_test()) else {
+        r.d.ok("the bell opens it again", false, "closed");
+        return;
+    };
+    let draws = |cx: &mut AsyncApp| cx.update(|cx| { let c = control.read(cx); (c.draws, c.pomodoro_row().read(cx).draws, r.ribbon.read(cx).renders) });
+    crate::host::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
+    crate::host::perf::RENDERS.lock().unwrap().clear();
+    let before = draws(cx);
+    r.d.frames(3000, cx).await;
+    let after = draws(cx);
+    let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
+    crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
+    let (panel_draws, row_draws, ribbon_draws) = (after.0 - before.0, after.1 - before.1, after.2 - before.2);
+    log::info!("ribbon: 3 s of the control centre with a session running: panel {panel_draws}, Pomodoro row {row_draws}, ribbon {ribbon_draws}, workspace {workspace_renders}");
+    // The row is drawn in the ribbon's popup, so the ribbon's view is drawn
+    // again with it (its children reused); the panel and the panes aren't.
+    r.d.ok("with a session running its row redraws each second, the panel and the panes don't", (2..=5).contains(&row_draws) && panel_draws <= 1 && ribbon_draws <= row_draws + 1 && workspace_renders <= 1, format!("panel {panel_draws} row {row_draws} ribbon {ribbon_draws} workspace {workspace_renders}"));
+    let drawn = cx.update(|cx| control.read(cx).drawn.get());
+    let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
+    r.shot("control-pomodoro", Some(around), cx).await;
+
+    // Dismiss, as the bell did.
+    let arrived = cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.iter().map(|a| a.item.id.clone()).collect::<Vec<_>>()));
+    if let (Some(panel), Some(id)) = (r.ribbon(cx, |r, cx| r.bell_for_test(cx)), arrived.first().cloned()) {
+        cx.update(|cx| panel.update(cx, |p, cx| p.dismiss(&id, cx)));
+        r.d.frames(120, cx).await;
+    }
+    let left = cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.len()));
+    r.d.ok("Dismiss clears the item", left + 1 == arrived.len(), format!("{left} of {}", arrived.len()));
+    r.d.key(53, "\u{1b}", 0);
+    cx.update(|cx| organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, _, _| pomo::reset(state))));
+    r.move_to(point(px(600.), px(400.)), false, cx);
+    r.d.frames(200, cx).await;
 }

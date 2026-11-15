@@ -2716,10 +2716,13 @@ fn explainer_path(call: &Call, cx: &mut App) -> Task<Result<String, String>> {
     let file = call.args.required("file");
     let t = target(call, cx);
     cx.background_spawn(async move {
-        let name = link_name(&file?);
-        if name.contains('/') {
-            return Ok(name);
+        let file = file?;
+        // A vault path, folders and all (`link_name` keeps only the file's name).
+        let path = learn::props::link_target(&file);
+        if path.contains('/') {
+            return Ok(path);
         }
+        let name = link_name(&file);
         let library = Library::scan(&t.vault, today());
         let data = lesson(&library, &t)?;
         let folder = data.lesson.path.rsplit_once('/').map_or("", |(f, _)| f).to_string();
@@ -2962,7 +2965,7 @@ pub fn tools() -> Vec<Tool> {
             name: "view_explainer",
             category: Category::Learn,
             effect: Effect::Reads,
-            description: "A picture of an explainer as Learn draws it for the learner (not a browser): the part of the page in view, with where that is, the outline (what's above, in view, below), every figure program with its controls (or the error it stopped with) and anything outside the format. `at` scrolls first: top, bottom, down, up, a section's number or title, a figure (\"Figure 3\", \"#id\") or an element's id. Drawn out of sight; the learner's reading place and ticks are untouched. A changed file is read again from its start; figures keep their state between your calls otherwise (`fresh` starts over). `save` keeps the picture with the chat and gives the Markdown that shows it in your reply.",
+            description: "A picture of an explainer as Learn draws it for the learner (not a browser): the part of the page in view, with where that is, the outline (what's above, in view, below), every figure program with its controls (or the error it stopped with), anything outside the format, and layout advice measured as the app draws the figures (text past an edge, over other text, out of its box or too small, colours too close, a mostly empty drawing). `at` scrolls first: top, bottom, down, up, a section's number or title, a figure (\"Figure 3\", \"#id\") or an element's id. Drawn out of sight; the learner's reading place and ticks are untouched. A changed file is read again from its start; figures keep their state between your calls otherwise (`fresh` starts over). `save` keeps the picture with the chat and gives the Markdown that shows it in your reply.",
             schema: || {
                 (json!({
                     "file": string("The explainer: its file name in Content/ (\"Apply the chain rule.html\") or vault path."),
@@ -2980,7 +2983,7 @@ pub fn tools() -> Vec<Tool> {
             name: "explainer_figure",
             category: Category::Learn,
             effect: Effect::Reads,
-            description: "Acts on one of an explainer's figures as the learner would, through Learn's figure engine, then gives the figure's controls, drag handles, readout and any error, and a picture of it. `action`: look (default); click a button, play button, toggle or stepper (`control`); next or back (a stepper; `control` names it when there are several); choose an option (`control`, `value`: its label); set a slider, toggle or text field (`control`, `value`); drag a handle (`handle`, its number from look; `to`: [x, y] in the drawing's coordinates); wait (`ms`, default 1000) for timers and animation. Controls are named by id or label. Uses the same view as view_explainer, so its state carries over; the learner's own page is untouched.",
+            description: "Acts on one of an explainer's figures as the learner would, through Learn's figure engine, then gives the figure's controls, drag handles, readout and any error, what the learner can do with it, its layout advice, and a picture of it. `action`: look (default); click a button, play button, toggle or stepper (`control`); next or back (a stepper; `control` names it when there are several); choose an option (`control`, `value`: its label); set a slider, toggle or text field (`control`, `value`); drag a handle (`handle`, its number from look; `to`: [x, y] in the drawing's coordinates; a 3D scene is a handle too: a drag across it, `from` one point `to` another, turns it as OrbitControls does, and look gives its camera's position and target and its objects); wait (`ms`, default 1000) for timers and animation. Controls are named by id or label. Uses the same view as view_explainer, so its state carries over; the learner's own page is untouched.",
             schema: || {
                 (json!({
                     "file": string("The explainer: its file name in Content/ or vault path."),
@@ -2990,6 +2993,7 @@ pub fn tools() -> Vec<Tool> {
                     "value": { "type": ["string", "number", "boolean"], "description": "For choose: the option's label or value. For set: a number (slider), true or false (toggle) or text (field)." },
                     "handle": integer("For drag: the handle's number, as look lists them (default 0).", 0),
                     "to": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "For drag: where to, [x, y] in the drawing's coordinates." },
+                    "from": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2, "description": "For drag: where the press goes down, [x, y] in the drawing's coordinates (default: the handle's own place; a 3D scene's middle)." },
                     "ms": integer("For wait: how long (default 1000, at most 15000).", 0),
                     "fresh": crate::agent_tools::boolean("Read and run the page again from its start first (figures reset)."),
                     "save": crate::agent_tools::boolean("Also keep the picture with this chat, to show the user in your reply."),

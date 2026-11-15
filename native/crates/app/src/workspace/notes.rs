@@ -90,6 +90,10 @@ impl PaneWorkspace {
         if relative.to_ascii_lowercase().ends_with(".pdf") {
             return self.open_pdf(&relative, from, options, fragment, traversing, window, cx);
         }
+        // Scores open in the Score applet (`score_host`).
+        if super::score_host::is_score_path(&relative) {
+            return self.open_score(&relative, from, options, traversing, window, cx);
+        }
         // Code files open in the Code applet, or the system's app (`code_host`).
         if code_model::is_code_path(&relative) {
             return self.open_code_file(&relative, from, options, traversing, window, cx);
@@ -544,6 +548,7 @@ fn clone_content(content: &PaneContent) -> PaneContent {
         PaneContent::Feeds(view) => PaneContent::Feeds(view.clone()),
         PaneContent::Chat(view) => PaneContent::Chat(view.clone()),
         PaneContent::Piano(view) => PaneContent::Piano(view.clone()),
+        PaneContent::Score(view) => PaneContent::Score(view.clone()),
         PaneContent::Learn(view) => PaneContent::Learn(view.clone()),
         PaneContent::Tutor(view) => PaneContent::Tutor(view.clone()),
         PaneContent::Design(view) => PaneContent::Design(view.clone()),

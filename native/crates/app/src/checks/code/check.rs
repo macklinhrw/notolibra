@@ -503,6 +503,36 @@ async fn start_page(run: &mut Run, cx: &mut AsyncApp) {
     let opened = run.d.until(3000, cx, |cx| run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).path() == Some("Code/Tools/settings.toml")))).await.is_some();
     let content = std::fs::read_to_string(run.vault.join("Code/Tools/settings.toml")).ok();
     run.d.ok("a name with any extension creates that file, empty, and opens it", opened && content.as_deref() == Some("\n"), format!("{opened} {content:?}"));
+    // Code home from the file's tab: the tab turns back into Code home, at
+    // the file's folder.
+    run.open("Code/Interview Prep/Solution.java", cx).await;
+    if let Some(code) = run.code(cx) {
+        run.d.with_window(cx, |_, cx| code.update(cx, |_, cx| cx.emit(crate::code::CodePaneEvent::OpenHome)));
+    }
+    let home = run.d.until(3000, cx, |cx| run.code(cx).and_then(|code| cx.update(|cx| code.read(cx).start())).is_some_and(|s| cx.update(|cx| s.read(cx).view_for_test() == "Code/Interview Prep"))).await.is_some();
+    let (_, kind, resource) = run.d.active(cx);
+    run.d.ok("Code home turns the file's tab back into Code home, at the file's folder", home && kind == "code" && resource.is_none(), format!("{home} {kind} {resource:?}"));
+    // Recent folders and bookmarks.
+    let start = run.code(cx).and_then(|code| cx.update(|cx| code.read(cx).start()));
+    if let Some(start) = &start {
+        run.d.with_window(cx, |window, cx| start.update(cx, |s, cx| s.go_for_test("Projects", window, cx)));
+    }
+    let recent = start.as_ref().map(|s| cx.update(|cx| s.read(cx).recent_folders_for_test())).unwrap_or_default();
+    run.d.ok("a folder shown comes first in Recent folders", recent.first().map(String::as_str) == Some("Projects"), format!("{recent:?}"));
+    let vault = run.vault.clone();
+    cx.update(|_| {
+        crate::code::start::toggle_bookmark(&vault, "Projects", true);
+        crate::code::start::toggle_bookmark(&vault, "Code/two_sum.py", false);
+    });
+    let marks = crate::code::start::bookmarks(&vault);
+    run.d.ok("folders and files can be bookmarked", marks.len() == 2 && crate::code::start::is_bookmarked(&vault, "Projects", true) && crate::code::start::is_bookmarked(&vault, "Code/two_sum.py", false), format!("{marks:?}"));
+    if let Some(start) = &start {
+        run.d.with_window(cx, |_, cx| start.update(cx, |s, cx| s.show_rail_for_test(cx)));
+    }
+    run.d.frames(200, cx).await;
+    run.shot("start-bookmarks", cx).await;
+    cx.update(|_| crate::code::start::toggle_bookmark(&vault, "Projects", true));
+    run.d.ok("a second click removes a bookmark", !crate::code::start::is_bookmarked(&vault, "Projects", true), "still set");
 }
 
 async fn editing(run: &mut Run, cx: &mut AsyncApp) {

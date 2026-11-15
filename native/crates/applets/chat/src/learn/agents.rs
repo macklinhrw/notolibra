@@ -14,7 +14,7 @@
 
 use crate::chat::{ChatHub, Space};
 use chat_runtime::ChatService;
-use chat_model::{ChatSettings, Command, ProviderId, RuntimeMode, SettingsPatch};
+use chat_model::{ChatSettings, Command, RuntimeMode};
 use gpui_kit::*;
 use learn::lesson::Lesson;
 use learn::pipeline;
@@ -83,27 +83,17 @@ pub fn lesson_of_tutor(vault: &Path, tutor: &str) -> Option<String> {
     Some(lesson)
 }
 
-/// A lesson's chats' settings: its model (else the new-chat model), and
-/// permissions that let its agents write the lesson's notes (Macklin chose
-/// automatic changes: at least Edit vault, more when new chats get more).
-pub fn settings_for(lesson: &Lesson) -> ChatSettings {
-    let (default_provider, default_model) = crate::chat::model_picker::new_chat_model();
-    let provider = match lesson.provider.as_deref() {
-        Some("codex") => ProviderId::Codex,
-        Some("claude") => ProviderId::Claude,
-        _ => default_provider,
-    };
-    let model = lesson.model.clone().or(if provider == default_provider { default_model } else { None });
+/// A lesson's tutor chats' settings: Settings → Chat's Tutor model with
+/// its traits (else the new-chat model; a model a lesson note recorded
+/// before November 11, 2026 is not used: Macklin chose that lessons follow
+/// the setting), and permissions that let its agents write the lesson's
+/// notes (Macklin chose automatic changes: at least Edit vault, more when
+/// new chats get more). Its agents take the tutor chat's own settings.
+pub fn settings_for() -> ChatSettings {
     let new_mode = crate::chat::model_picker::new_chat_mode();
     let rank = |m: RuntimeMode| RuntimeMode::ALL.iter().position(|x| *x == m).unwrap_or(0);
     let mode = if rank(new_mode) >= rank(RuntimeMode::AutoAcceptEdits) { new_mode } else { RuntimeMode::AutoAcceptEdits };
-    ChatSettings { mode, model, provider: Some(provider), ..Default::default() }
-}
-
-/// The model a new lesson records: the new-chat model.
-pub fn default_model() -> (String, Option<String>) {
-    let (provider, model) = crate::chat::model_picker::new_chat_model();
-    (provider.key().to_owned(), model)
+    crate::chat::model_picker::tutor_model().settings(mode)
 }
 
 /// The app's first message to a new lesson's tutor.
@@ -412,8 +402,16 @@ pub fn tell_tutor(vault: &Path, lesson: &Lesson, text: String, cx: &mut App) {
     let Some(tutor) = lesson.tutor.clone() else { return };
     let Some(hub) = crate::chat::hub_in(vault, Space::Learn, cx) else { return };
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let command = Command::Send { thread: tutor.clone(), client_id: format!("learn-event:{tutor}:{at}"), text, context: Vec::new(), workspace: None };
+    let id = format!("learn-event:{tutor}:{at}");
     hub.update(cx, |hub: &mut ChatHub, cx| {
+        // A send while the tutor replies (or waits on its agents) is refused,
+        // and the event (a finished placement) was lost: it queues instead.
+        let busy = hub.service.engine().thread(&tutor).is_some_and(|t| t.record.meta.status.busy());
+        let command = if busy {
+            Command::Queue { thread: tutor.clone(), item: chat_model::QueuedMessage { id, text, context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false } }
+        } else {
+            Command::Send { thread: tutor.clone(), client_id: id, text, context: Vec::new(), workspace: None }
+        };
         if hub.service.engine().thread(&tutor).is_some() {
             hub.command(command, cx);
         } else {
@@ -431,8 +429,8 @@ pub fn tell_tutor(vault: &Path, lesson: &Lesson, text: String, cx: &mut App) {
 pub fn start_side_chat(vault: &Path, lesson: &Lesson, cx: &mut App) -> Result<String, String> {
     let hub = crate::chat::hub_in(vault, Space::Learn, cx).ok_or("The Learn store couldn't be opened.")?;
     let id = uuid::Uuid::new_v4().to_string();
-    let settings = settings_for(lesson);
-    let patch = SettingsPatch { provider: Some(settings.provider()), mode: Some(settings.mode), model: Some(settings.model.clone()), effort: None, fast: None, context_window: None, thinking: None };
+    let settings = settings_for();
+    let patch = crate::chat::model_picker::ModelChoice::of(&settings).patch(settings.mode);
     let errors = hub.update(cx, |hub: &mut ChatHub, cx| {
         let mut errors = Vec::new();
         for command in [Command::Create { id: id.clone(), settings: patch }, Command::SetRole { thread: id.clone(), role: Some(pipeline::TUTOR.to_owned()) }] {
@@ -452,8 +450,8 @@ pub fn start_side_chat(vault: &Path, lesson: &Lesson, cx: &mut App) -> Result<St
 pub fn start_tutor(vault: &Path, lesson: &Lesson, cx: &mut App) -> Result<String, String> {
     let hub = crate::chat::hub_in(vault, Space::Learn, cx).ok_or("The Learn store couldn't be opened.")?;
     let id = uuid::Uuid::new_v4().to_string();
-    let settings = settings_for(lesson);
-    let patch = SettingsPatch { provider: Some(settings.provider()), mode: Some(settings.mode), model: Some(settings.model.clone()), effort: None, fast: None, context_window: None, thinking: None };
+    let settings = settings_for();
+    let patch = crate::chat::model_picker::ModelChoice::of(&settings).patch(settings.mode);
     let errors = hub.update(cx, |hub: &mut ChatHub, cx| {
         let mut errors = Vec::new();
         for command in [

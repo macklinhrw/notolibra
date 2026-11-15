@@ -34,13 +34,15 @@ pub enum Category {
     WebPages,
     /// The Code applet's (`crate::code::settings`).
     Code,
+    /// Scores' playback (`score::perform::Library`).
+    Music,
     Hotkeys,
 }
 
 impl Category {
     /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 18] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Files, Category::Search, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 19] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Music, Category::Files, Category::Search, Category::WebPages, Category::Hotkeys];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -61,6 +63,7 @@ impl Category {
             Category::Search => "Search",
             Category::WebPages => "Web pages",
             Category::Code => "Code",
+            Category::Music => "Music",
             Category::Hotkeys => "Hotkeys",
         }
     }
@@ -84,6 +87,7 @@ impl Category {
             Category::Search => "Find notes by what they mean, not only the words they use.",
             Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
             Category::Code => "The Code applet: which files it opens, where new ones go, and language servers.",
+            Category::Music => "What plays your scores by default: the built-in sound, or your own instruments. A score can choose each staff’s sound in its Instruments panel.",
             Category::Hotkeys => "Every shortcut, in regular or Vim mode. Change them in keymap.json.",
         }
     }
@@ -107,6 +111,7 @@ impl Category {
             Category::Search => "search",
             Category::WebPages => "moon",
             Category::Code => "code-xml",
+            Category::Music => "music",
             Category::Hotkeys => "keyboard",
         }
     }
@@ -140,21 +145,46 @@ pub enum Control {
     Organize(&'static str, bool),
     /// A browsing button (`crate::browsing::settings::control`), by id.
     Browsing(&'static str),
-    /// Chat's model for new chats (`crate::chat::model_picker::new_chat_choices`):
-    /// a select whose models come from the providers.
-    ChatModel,
     /// Chat's permissions for new chats (`crate::chat::model_picker::new_chat_mode`).
     ChatMode,
-    /// Text generation's model for a feature (`crate::chat::model_picker::text_model`):
-    /// the chat's model dropup and effort menu, and a reset.
-    TextModel(crate::text_models::TextFeature),
+    /// A model row (after T3 Code's model picker and `TraitsPicker` in
+    /// Settings): the chat's model dropup, its traits menu (effort, and a
+    /// chat's thinking, context window and fast mode), and a reset.
+    Model(ModelRow),
     /// A settings file text, edited in a text area below its row's copy.
     Instructions(&'static str),
     /// Search by meaning's model and progress (`applet_chat`'s `embeddings`).
     Embeddings,
 }
 
-/// What a Text generation row's trigger opens, and its reset.
+/// Whose model a [`Control::Model`] row sets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ModelRow {
+    /// Settings → Chat, Model for new chats (`model_picker::new_chat_model`).
+    NewChats,
+    /// Settings → Chat, Tutor model (`model_picker::tutor_model`).
+    Tutor,
+    /// Settings → Text generation (`model_picker::text_model`).
+    Text(crate::text_models::TextFeature),
+}
+
+impl ModelRow {
+    pub fn key(self) -> &'static str {
+        match self {
+            ModelRow::NewChats => "new-chats",
+            ModelRow::Tutor => "tutor",
+            ModelRow::Text(feature) => feature.key(),
+        }
+    }
+}
+
+impl From<crate::text_models::TextFeature> for ModelRow {
+    fn from(feature: crate::text_models::TextFeature) -> ModelRow {
+        ModelRow::Text(feature)
+    }
+}
+
+/// What a model row's trigger opens, and its reset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TextPart {
     Model,

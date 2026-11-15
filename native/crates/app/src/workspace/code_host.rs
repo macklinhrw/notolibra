@@ -42,6 +42,16 @@ impl PaneWorkspace {
         // A tab opened by Learn's Open in Code has language features off.
         let language = descriptor.state.get("language").and_then(Value::as_bool).unwrap_or(true);
         let code = cx.new(|cx| CodePane::new(vault, path, language, window, cx));
+        // Code home from a file's tab: open at that file's folder.
+        if let Some(file) = descriptor.state.get("reveal").and_then(Value::as_str)
+            && let Some(start) = code.read(cx).start()
+        {
+            let file = file.to_owned();
+            start.update(cx, |start, cx| start.reveal(file, cx));
+            if let Some(pane) = self.layout.panels.get_mut(id) {
+                pane.state.remove("reveal");
+            }
+        }
         if let Some((line, character)) = location_of(&descriptor.state) {
             code.update(cx, |code, cx| code.reveal(line, character, window, cx));
             if let Some(pane) = self.layout.panels.get_mut(id) {
@@ -72,6 +82,7 @@ impl PaneWorkspace {
                 this.new_terminal_in(Some(&pane_id), Some(folder), window, cx);
             }
             CodePaneEvent::OpenWeb(url) => this.open_web(url, browser_data::Transition::Link, Some(&pane_id), window, cx),
+            CodePaneEvent::OpenHome => this.code_home_in(&pane_id, window, cx),
         })];
         // The tab's unsaved dot follows the file.
         let pane_id = id.to_owned();
@@ -311,6 +322,32 @@ impl PaneWorkspace {
         self.focus_pane(&id, window, cx);
         self.persist();
         Some(id)
+    }
+
+    /// A file's Code home button: the tab turns back into Code home (Back
+    /// returns to the file), showing the file's folder. A file with unsaved
+    /// edits keeps its tab (saving is ⌘S's), and Code home opens or shows
+    /// beside it instead.
+    fn code_home_in(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(code) = self.code(id) else { return };
+        let (file, dirty) = code.read_with(cx, |code, cx| (code.path().map(str::to_owned), code.dirty(cx)));
+        if dirty {
+            let Some(home) = self.open_code_start(Some(id), window, cx) else { return };
+            if let Some(file) = file
+                && let Some(start) = self.code(&home).and_then(|code| code.read(cx).start())
+            {
+                start.update(cx, |start, cx| start.reveal(file, cx));
+            }
+            return;
+        }
+        let mut pane = PaneDescriptor::new("code");
+        pane.state.insert("kept".into(), Value::Bool(true));
+        if let Some(file) = file {
+            pane.state.insert("reveal".into(), Value::String(file));
+        }
+        self.replace_pane(id, pane, window, cx);
+        self.persist();
+        self.sync_history(cx);
     }
 
     /// Saves every Code pane's file (before closing, file operations,

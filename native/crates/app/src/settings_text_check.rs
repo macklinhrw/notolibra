@@ -43,7 +43,10 @@ pub async fn close(d: &Driver, cx: &mut AsyncApp) {
 /// The open popup.
 pub fn popup(d: &Driver, cx: &mut AsyncApp) -> Option<(TextFeature, TextPart)> {
     let dialog = dialog(d, cx)?;
-    cx.update(|cx| dialog.read(cx).text_popup_for_test())
+    cx.update(|cx| dialog.read(cx).text_popup_for_test()).and_then(|(row, part)| match row {
+        super::ModelRow::Text(feature) => Some((feature, part)),
+        _ => None,
+    })
 }
 
 /// Clicks `part`'s trigger for `feature`; whether it was drawn.

@@ -495,7 +495,7 @@ impl EpubPane {
                         ::ui::Button::new("epub-selection-chat")
                             .icon("message-square-plus")
                             .quiet()
-                            .tooltip("Add to chat (⌘L)")
+                            .tooltip(format!("{} (⌘L)", crate::host::add_to_chat_label(cx)))
                             .on_click(cx.listener(|this, _, window, cx| this.add_selection_to_chat(window, cx))),
                     )
                     .into_any_element(),

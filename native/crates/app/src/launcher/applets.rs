@@ -59,6 +59,8 @@ pub enum Action {
     Code,
     /// A terminal (`crate::terminal`), in place of the launcher.
     Terminal,
+    /// The Score applet's start page (`applet_score`), in place of the launcher.
+    Score,
     /// The import dialog (`crate::browsing`); the launcher stays (native only).
     ImportBrowserData,
     /// A new drawing (`crate::drawing`), in place of the launcher.
@@ -104,6 +106,7 @@ pub const APPLETS: &[Applet] = &[
     Applet { id: "references", name: "References", description: "Most referenced notes and tags", category: Category::Explore, icon: "tags", tone: Tone::Green, action: Action::Tool { kind: "references", mode: Some("popular") } },
     Applet { id: "recent-references", name: "Recent references", description: "Notes and tags linked recently", category: Category::Explore, icon: "network", tone: Tone::Accent, action: Action::Tool { kind: "references", mode: Some("referenced") } },
     Applet { id: "learn", name: "Learn", description: "Lessons that map skills to master and facts to remember, reviewed as you are about to forget them", category: Category::Explore, icon: "graduation-cap", tone: Tone::Accent, action: Action::Tool { kind: "learn", mode: None } },
+    Applet { id: "score", name: "Score", description: "Write and play sheet music, edited as in Dorico; embed scores in notes", category: Category::Explore, icon: "music", tone: Tone::Accent, action: Action::Score },
     Applet { id: "piano", name: "Piano", description: "See what you play on a MIDI keyboard, and record it as plain text", category: Category::Explore, icon: "piano", tone: Tone::Green, action: Action::Tool { kind: "piano", mode: None } },
     Applet { id: "bookmarks", name: "Bookmarks", description: "Your saved notes and folders", category: Category::Explore, icon: "bookmark", tone: Tone::Warm, action: Action::Tool { kind: "bookmarks", mode: None } },
     Applet { id: "bookmarks-browser", name: "Bookmarks Browser", description: "Your bookmarks, newest first, a page at a time", category: Category::Explore, icon: "book-marked", tone: Tone::Accent, action: Action::Tool { kind: "bookmarks-browser", mode: None } },

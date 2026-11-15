@@ -252,6 +252,10 @@ pub struct LearnPane {
     /// sees it, but nothing the learner keeps is read back or saved (where
     /// they left the page, its ticks, the last lesson).
     pub agent_view: bool,
+    /// Drawn in a window never shown, for a picture (`explainer::agent`): a
+    /// figure's 3D scenes are drawn at rest where they're painted, never
+    /// later (`explainer::scene`).
+    pub scenes_at_rest: bool,
     /// A visual drawn inside a chat's reply (`explainer::inline`): only
     /// the page, at its own height, with the height it was last drawn at.
     pub inline: Option<Rc<std::cell::Cell<f32>>>,
@@ -386,6 +390,7 @@ impl LearnPane {
             reading_estimates: Default::default(),
             tutor_events: None,
             agent_view: false,
+            scenes_at_rest: false,
             inline: None,
             scanning: false,
             rescan: false,
@@ -1044,9 +1049,8 @@ impl LearnPane {
             n += 1;
         }
         let (folder, _) = lesson::paths(&title);
-        // The lesson's one model (docs/learn-pipeline.md): the new-chat model for now.
-        let (provider, model) = super::agents::default_model();
-        let content = lesson::new_note(&title, &goal, pace, model.as_deref().map(|m| (provider.as_str(), m)), today());
+        // No model of its own: its tutor chats start on Settings → Chat's Tutor model.
+        let content = lesson::new_note(&title, &goal, pace, None, today());
         match crate::kind_notes::create(&vault, &folder, &title, &content, chrono::Local::now().naive_local(), crate::kind_notes::Taken::Refuse) {
             Ok(created) => {
                 // Its tutor starts at once, and the popup opens on it.

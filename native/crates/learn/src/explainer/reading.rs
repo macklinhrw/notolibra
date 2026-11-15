@@ -72,7 +72,7 @@ pub fn block_seconds(block: &Block) -> f32 {
         Block::Section { title, blocks, .. } => inline_seconds(title) + children(blocks),
         Block::Heading { inlines, .. } | Block::Paragraph { inlines, .. } | Block::QuizLink { inlines, .. } => inline_seconds(inlines),
         Block::DisplayMath(_) => MATH_SECONDS,
-        Block::List { items, .. } | Block::Columns { columns: items, .. } => items.iter().map(|i| children(i)).sum(),
+        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => items.iter().map(|i| children(i)).sum(),
         Block::Checklist { items, .. } => items.iter().map(|(i, _)| children(i)).sum(),
         Block::Aside { title, blocks, .. } => title.as_ref().map_or(0., inline_seconds) + children(blocks),
         Block::Card { blocks, .. } => children(blocks),

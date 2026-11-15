@@ -1,4 +1,4 @@
-/* Notolibra explainer runtime: the browser host (format version 3).
+/* Notolibra explainer runtime: the browser host (format version 4).
  *
  * An explainer is a strict subset of HTML plus figure programs
  * (docs/learn-explainer-format.md). This host draws a page in any browser,
@@ -14,7 +14,7 @@
   const KATEX = 'https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/';
 
   // ---------- the palette: figure colours and the colour classes ----------
-  const HUES = { blue: '#60a5fa', green: '#4ade80', red: '#f87171', cyan: '#22d3ee', pink: '#f472b6', violet: '#c4b5fd' };
+  const HUES = { blue: '#60a5fa', green: '#4ade80', red: '#f87171', cyan: '#22d3ee', pink: '#f472b6', violet: '#c4b5fd', orange: '#fb923c', yellow: '#facc15' };
   const NEUTRALS = { ink: '#e5e7eb', muted: '#94a3b8', faint: '#475569', edge: '#334155', line: '#263041', bg: '#0b1120', card: '#131a2a', raised: '#1a2234' };
   const COLOURS = new Set([...Object.keys(HUES), ...Object.keys(NEUTRALS), ...Object.keys(HUES).map(h => h + '-soft')]);
   const soft = hex => `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},.16)`;
@@ -65,11 +65,12 @@ pre.output { white-space: pre-wrap; }
 .code-panel .ln.added { color: var(--green); }
 .code-panel .ln.pending { opacity: .4; }
 .code-panel .comment, pre .comment { color: var(--muted); }
-.blue { color: var(--blue); } .green { color: var(--green); } .red { color: var(--red); } .cyan { color: var(--cyan); } .pink { color: var(--pink); } .violet { color: var(--violet); } .muted { color: var(--muted); }
+.blue { color: var(--blue); } .green { color: var(--green); } .red { color: var(--red); } .cyan { color: var(--cyan); } .pink { color: var(--pink); } .violet { color: var(--violet); } .orange { color: var(--orange); } .yellow { color: var(--yellow); } .muted { color: var(--muted); }
 hr { border: 0; border-top: 1px solid var(--line); margin: 28px 0; }
 img { max-width: 100%; border-radius: 10px; }
 
 .columns { display: grid; gap: 18px; margin: 20px 0; align-items: start; }
+.grid { display: grid; gap: 18px; margin: 20px 0; align-items: start; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 @media (max-width: 760px) { .columns { grid-template-columns: 1fr !important; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; font: 15px/1.55 var(--sans); }
 section > .card { max-width: 720px; margin: 14px 0; }
@@ -91,6 +92,8 @@ figcaption b { color: var(--ink); }
 figure > svg { display: block; width: 100%; height: auto; margin: 0 auto; touch-action: none; }
 figure svg text { font-family: var(--mono); }
 figure svg .math { font-family: var(--serif); white-space: nowrap; line-height: 1; }
+figure svg .label, .label-ruler { font-family: var(--sans); line-height: 1.4; overflow-wrap: break-word; }
+figure svg .label code, .label-ruler code { font-size: .85em; }
 .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 10px 0 0; }
 figure > .controls:first-child { margin: 0 0 10px; }
 .controls label, .controls .label { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
@@ -340,12 +343,12 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
   }
 
   // ---------- the vocabulary ----------
-  const COLOUR_CLASSES = ['blue', 'green', 'red', 'cyan', 'pink', 'violet', 'muted'];
+  const COLOUR_CLASSES = ['blue', 'green', 'red', 'cyan', 'pink', 'violet', 'orange', 'yellow', 'muted'];
   const TAGS = {
     header: [], section: [], h1: [], h2: [], h3: [], h4: [],
     p: ['kicker', 'byline', 'note', 'legend'], ul: ['checklist'], ol: [], li: [],
-    aside: ['definition', 'remark', 'checkpoint'], div: ['columns', 'card'],
-    figure: ['small'], figcaption: [], script: [],
+    aside: ['definition', 'remark', 'checkpoint'], div: ['columns', 'card', 'grid'],
+    figure: ['small', 'wide'], figcaption: [], script: [],
     pre: ['output', 'mermaid'], table: ['numbers'], thead: [], tbody: [], tr: ['current'], th: COLOUR_CLASSES, td: COLOUR_CLASSES,
     details: [], summary: [], img: [], hr: [],
     'quiz-link': [], 'stop-watch': [], 'term-link': [],
@@ -354,7 +357,7 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
   };
   const ATTRIBUTES = {
     a: ['href', 'download', 'data-copy'], img: ['src', 'alt', 'width'], th: ['colspan', 'rowspan'], td: ['colspan', 'rowspan'],
-    div: ['data-widths'], li: ['data-minutes'], details: ['open'],
+    div: ['data-widths', 'data-columns', 'data-gap'], li: ['data-minutes'], details: ['open'],
     'quiz-link': ['skill'], 'stop-watch': ['laps'], 'term-link': ['term'],
   };
   const IDS = new Set(['section', 'figure', 'h3', 'aside', 'details', 'pre', 'ul', 'div', 'table', 'stop-watch']);
@@ -393,7 +396,7 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
   // ---------- figures: the engine (core.js) makes frames; they're drawn here as SVG and HTML ----------
   const FONTS = { mono: 'var(--mono)', sans: 'var(--sans)', serif: 'var(--serif)' };
   // A frame's style keys, back to SVG's names (fill, stroke and font are set as CSS).
-  const SVG_NAMES = { width: 'stroke-width', dash: 'stroke-dasharray', linecap: 'stroke-linecap', linejoin: 'stroke-linejoin', opacity: 'opacity', fillOpacity: 'fill-opacity', strokeOpacity: 'stroke-opacity', rx: 'rx', size: 'font-size', weight: 'font-weight', style: 'font-style', anchor: 'text-anchor', cursor: 'cursor' };
+  const SVG_NAMES = { width: 'stroke-width', dash: 'stroke-dasharray', dashoffset: 'stroke-dashoffset', linecap: 'stroke-linecap', linejoin: 'stroke-linejoin', opacity: 'opacity', fillOpacity: 'fill-opacity', strokeOpacity: 'stroke-opacity', rx: 'rx', size: 'font-size', weight: 'font-weight', style: 'font-style', anchor: 'text-anchor', spacing: 'letter-spacing', cursor: 'cursor' };
   const SVG = 'http://www.w3.org/2000/svg';
   const svgEl = (tag, attrs, parent) => {
     const e = document.createElementNS(SVG, tag);
@@ -401,12 +404,33 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     if (parent) parent.appendChild(e);
     return e;
   };
-  // A palette name as its CSS variable; anything else (reported by the engine) as written.
+  // A palette name as its CSS variable; a computed colour (#rrggbb[aa]) as written, as is
+  // anything else (reported by the engine).
   const colourCss = v => typeof v === 'string' && COLOURS.has(v) ? `var(--${v})` : v;
-  function applyStyle(e, s) {
+  // The app's dark depth shadow (`shadow: true`): never coloured.
+  const SHADOW = 'drop-shadow(0 3px 5px rgba(0, 0, 0, .5))';
+  // A paint (a gradient or hatch) as an element in the drawing's <defs>; gives its url().
+  function paintCss(p, ctx) {
+    if (!ctx) return 'none';
+    const id = `${ctx.id}-p${ctx.n++}`;
+    if (p.k === 'hatch') {
+      // Parallel lines `gap` apart, `angle` degrees anticlockwise from the horizontal.
+      const pat = svgEl('pattern', { id, patternUnits: 'userSpaceOnUse', width: p.gap, height: p.gap, patternTransform: `rotate(${-p.angle})` }, ctx.defs);
+      svgEl('line', { x1: 0, y1: p.gap / 2, x2: p.gap, y2: p.gap / 2, stroke: p.stroke, 'stroke-width': p.width }, pat);
+    } else {
+      const units = p.units === 'user' ? 'userSpaceOnUse' : 'objectBoundingBox';
+      const g = p.k === 'radial'
+        ? svgEl('radialGradient', { id, gradientUnits: units, cx: p.cx, cy: p.cy, r: p.r }, ctx.defs)
+        : svgEl('linearGradient', { id, gradientUnits: units, x1: p.x1, y1: p.y1, x2: p.x2, y2: p.y2 }, ctx.defs);
+      for (const [offset, colour] of p.stops) svgEl('stop', { offset, 'stop-color': colour }, g);
+    }
+    return `url(#${id})`;
+  }
+  function applyStyle(e, s, ctx) {
     for (const [k, v] of Object.entries(s || {})) {
-      if (k === 'fill' || k === 'stroke') e.style.setProperty(k, colourCss(v));
+      if (k === 'fill' || k === 'stroke') e.style.setProperty(k, v && typeof v === 'object' ? paintCss(v, ctx) : colourCss(v));
       else if (k === 'font') e.style.fontFamily = FONTS[v] || v;
+      else if (k === 'shadow') { if (v) e.style.filter = SHADOW; }
       else if (SVG_NAMES[k]) e.setAttribute(SVG_NAMES[k], v);
     }
   }
@@ -433,15 +457,60 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
   }
   function measureText(spans, s) {
     const t = svgEl('text', { x: 0, y: 0 }, rulerSvg());
-    applyStyle(t, s);
+    applyStyle(t, s, null);
     setSpans(t, spans);
     const box = t.getBBox();
     t.remove();
     return { width: box.width, height: box.height };
   }
 
+  // A label's HTML (f.label) laid out off screen, `width` wide or as wide as it needs: its size.
+  const labelSizes = new Map();
+  function measureHtml(html, width, size) {
+    const key = `${mathReady ? 1 : 0}|${size}|${width}|${html}`;
+    const kept = labelSizes.get(key);
+    if (kept) return kept;
+    const div = document.createElement('div');
+    div.className = 'label-ruler';
+    div.style.cssText = `position:absolute;left:-9999px;top:0;visibility:hidden;font-size:${size}px;width:${width == null ? 'max-content' : width + 'px'}`;
+    document.body.appendChild(div);
+    showHtml(div, html);
+    const box = div.getBoundingClientRect(), out = { width: width == null ? Math.ceil(box.width) : width, height: Math.ceil(box.height) };
+    div.remove();
+    if (labelSizes.size > 500) labelSizes.clear();
+    labelSizes.set(key, out);
+    return out;
+  }
+  // The theme's palette as the engine takes it (colours are computed there): the page's CSS variables.
+  let shownPalette = null;
+  function palette() {
+    if (shownPalette) return shownPalette;
+    const css = getComputedStyle(document.documentElement), out = {};
+    for (const [name, house] of [...Object.entries(HUES), ...Object.entries(NEUTRALS)]) {
+      const v = css.getPropertyValue('--' + name).trim(), m = /^rgba?\(([^)]+)\)$/.exec(v);
+      out[name] = /^#[0-9a-f]{3,8}$/i.test(v) ? v : m ? '#' + m[1].split(/[\s,/]+/).slice(0, 3).map(n => Math.round(parseFloat(n)).toString(16).padStart(2, '0')).join('') : house;
+    }
+    return (shownPalette = out);
+  }
+  // A picture's pixels (a frame's { width, height, rgba }) as a data URL, through a canvas.
+  const pictures = new Map();
+  function pixelsUrl(pixels) {
+    let url = pictures.get(pixels.rgba);
+    if (url) return url;
+    const canvas = document.createElement('canvas');
+    canvas.width = pixels.width; canvas.height = pixels.height;
+    const bytes = Uint8ClampedArray.from(atob(pixels.rgba), c => c.charCodeAt(0));
+    canvas.getContext('2d').putImageData(new ImageData(bytes, pixels.width, pixels.height), 0, 0);
+    url = canvas.toDataURL('image/png');
+    if (pictures.size > 64) pictures.clear();
+    pictures.set(pixels.rgba, url);
+    return url;
+  }
+
   const engine = ExplainerCore.create({
     measure: measureText,
+    measureHtml,
+    palette,
     now: () => performance.now(),
     label: id => labels[id] || null,
     checked(listId) {
@@ -459,18 +528,41 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     figures.push({ el, index: engine.define(options, setup) });
   };
 
-  function drawShapes(parent, shapes) {
+  // What a shape answers to: its handler ids (the engine keeps the functions), and its tooltip.
+  function interactive(e, sh, ctx) {
+    if (sh.drag != null || sh.click != null || sh.hover != null || sh.wheel != null) {
+      e.__h = { drag: sh.drag, click: sh.click, hover: sh.hover, wheel: sh.wheel };
+      // Which kinds the drawing has at all: it listens for no others.
+      if (sh.hover != null) ctx.kinds.hover = true;
+      if (sh.wheel != null) ctx.kinds.wheel = true;
+    }
+    if (sh.cursor) e.style.cursor = sh.cursor;
+    if (sh.title != null) svgEl('title', {}, e).textContent = sh.title;
+  }
+  // ctx: { id, n, defs, kinds }: the drawing's <defs>, for paints and clips; the kinds of handler its shapes carry.
+  function drawShapes(parent, shapes, ctx) {
     for (const sh of shapes) {
       let e;
       if (sh.k === 'group') {
-        const t = [], tr = sh.transform;
+        const tr = sh.transform, t = [];
+        // Version 3's frames carried translate, scale and rotate apart.
         if (tr && tr.translate) t.push(`translate(${tr.translate[0]},${tr.translate[1]})`);
         if (tr && tr.scale) t.push(`scale(${tr.scale})`);
         if (tr && tr.rotate) t.push(`rotate(${tr.rotate})`);
-        drawShapes(svgEl('g', { transform: t.join(' ') || null, opacity: sh.opacity }, parent), sh.children);
+        if (sh.matrix) t.push(`matrix(${sh.matrix.join(' ')})`);
+        const g = svgEl('g', { transform: t.join(' ') || null, opacity: sh.opacity }, parent);
+        if (sh.clip) {
+          const id = `${ctx.id}-c${ctx.n++}`, clip = svgEl('clipPath', { id }, ctx.defs), c = sh.clip;
+          if (c.rect) svgEl('rect', { x: c.rect[0], y: c.rect[1], width: c.rect[2], height: c.rect[3], rx: c.rect[4] }, clip);
+          else if (c.circle) svgEl('circle', { cx: c.circle[0], cy: c.circle[1], r: c.circle[2] }, clip);
+          else if (c.path) svgEl('path', { d: c.path }, clip);
+          g.setAttribute('clip-path', `url(#${id})`);
+        }
+        drawShapes(g, sh.children, ctx);
         continue;
       }
       if (sh.k === 'math') { drawMath(parent, sh); continue; }
+      if (sh.k === 'label') { drawLabel(parent, sh, ctx); continue; }
       if (sh.k === 'line') e = svgEl('line', { x1: sh.x1, y1: sh.y1, x2: sh.x2, y2: sh.y2 }, parent);
       else if (sh.k === 'rect') e = svgEl('rect', { x: sh.x, y: sh.y, width: sh.w, height: sh.h }, parent);
       else if (sh.k === 'circle') e = svgEl('circle', { cx: sh.cx, cy: sh.cy, r: sh.r }, parent);
@@ -478,11 +570,26 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
       else if (sh.k === 'path') e = svgEl('path', { d: sh.d }, parent);
       else if (sh.k === 'polyline' || sh.k === 'polygon') e = svgEl(sh.k, { points: sh.points.map(p => p.join(',')).join(' ') }, parent);
       else if (sh.k === 'text') e = svgEl('text', { x: sh.x, y: sh.y }, parent);
-      else continue;
-      applyStyle(e, sh.s);
+      else if (sh.k === 'image') {
+        e = svgEl('image', { x: sh.x, y: sh.y, width: sh.w, height: sh.h, preserveAspectRatio: 'none', href: sh.pixels ? pixelsUrl(sh.pixels) : sh.src }, parent);
+        if (!sh.smooth) e.style.imageRendering = 'pixelated';
+      } else continue;
+      applyStyle(e, sh.s, ctx);
       if (sh.k === 'text') setSpans(e, sh.spans);
-      if (sh.drag != null) { e.style.cursor = sh.cursor || 'grab'; e.__handle = sh.drag; }
+      interactive(e, sh, ctx);
     }
+  }
+  // A rich label: the format's inline HTML in a foreignObject, its box placed on (x, y) by its anchor.
+  function drawLabel(parent, sh, ctx) {
+    const m = measureHtml(sh.html, sh.width, sh.size), [ax, ay] = sh.anchor;
+    const fo = svgEl('foreignObject', { x: sh.x - ax * m.width, y: sh.y - ay * m.height, width: m.width, height: m.height + 2 }, parent);
+    const div = document.createElement('div');
+    div.className = 'label';
+    div.style.cssText = `font-size:${sh.size}px;text-align:${ax === 0 ? 'left' : ax === 1 ? 'right' : 'center'}`;
+    div.style.color = colourCss(sh.fill);
+    fo.appendChild(div);
+    showHtml(div, sh.html);
+    interactive(fo, sh, ctx);
   }
   // TeX typeset by KaTeX in a foreignObject, placed so (x, y) is its baseline; typeset again when KaTeX arrives.
   function drawMath(parent, sh) {
@@ -541,7 +648,7 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
     place(readout); place(after);
     controls.hidden = true; readout.hidden = true;
 
-    let shownReadout = null, dragging = null, timer = null, raf = null;
+    let shownReadout = null, dragging = null, timer = null, raf = null, shownKinds = {};
     const shownControls = new Map(), shownParts = new Map();
     const send = ev => { const fr = engine.event(index, ev); if (fr) render(fr, false); schedule(); };
     // Timers and animation: tick the engine when it's due.
@@ -664,7 +771,8 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
       if (svg.getAttribute('viewBox') !== view) svg.setAttribute('viewBox', view);
       svg.style.maxWidth = fr.width + 'px';
       while (svg.firstChild) svg.firstChild.remove();
-      drawShapes(svg, fr.shapes);
+      shownKinds = {};
+      drawShapes(svg, fr.shapes, { id: `fig${index}`, n: 0, defs: svgEl('defs', {}, svg), kinds: shownKinds });
       if (mounting || !fr.error) {
         for (const c of fr.controls) {
           if (!shownControls.has(c.id)) shownControls.set(c.id, makeControl(c));
@@ -692,24 +800,59 @@ quiz-link .where { display: block; font: 400 13px var(--sans); color: var(--mute
       }
     }
 
-    // Dragging a handle: the pointer in the drawing's coordinates.
+    // The pointer in the drawing's coordinates, and the nearest shape under it that answers to `kind`.
+    const pointerAt = ev => { const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); };
+    // Each kind of handler goes to the topmost shape under the pointer that has one (as the app's does):
+    // a click lands on a button drawn over a wheel's zone, and the wheel still reaches the zone.
+    const target = (ev, kind) => {
+      for (let e of document.elementsFromPoint(ev.clientX, ev.clientY)) {
+        if (!svg.contains(e)) continue;
+        while (e && e !== svg && !(e.__h && e.__h[kind] != null)) e = e.parentNode;
+        if (e && e !== svg) return e.__h[kind];
+      }
+      return null;
+    };
+    // A press: a handle is grabbed (and dragged by the moves that follow); a release where it went down is a click.
+    let pressed = null, hovered = null;
     svg.addEventListener('pointerdown', ev => {
-      let e = ev.target;
-      while (e && e !== svg && e.__handle == null) e = e.parentNode;
-      if (!e || e === svg) return;
-      dragging = e.__handle;
-      engine.event(index, { k: 'grab', handle: dragging });
-      svg.setPointerCapture(ev.pointerId);
+      const drag = target(ev, 'drag'), click = target(ev, 'click');
+      if (drag == null && click == null) return;
+      pressed = { x: ev.clientX, y: ev.clientY };
+      if (drag != null) {
+        dragging = drag;
+        engine.event(index, { k: 'grab', handle: dragging });
+        svg.setPointerCapture(ev.pointerId);
+      }
       ev.preventDefault();
     });
     svg.addEventListener('pointermove', ev => {
-      if (dragging == null) return;
-      const p = svg.createSVGPoint(); p.x = ev.clientX; p.y = ev.clientY;
-      const q = p.matrixTransform(svg.getScreenCTM().inverse());
-      send({ k: 'drag', handle: dragging, x: q.x, y: q.y });
+      const q = pointerAt(ev);
+      if (dragging != null) { send({ k: 'drag', handle: dragging, x: q.x, y: q.y }); return; }
+      // `hover`: told where the pointer is while it's over the shape, and (null, null) when it leaves.
+      if (!shownKinds.hover && hovered == null) return;
+      const over = target(ev, 'hover');
+      if (over == null && hovered == null) return;
+      hovered = over;
+      send({ k: 'hover', handle: over, x: q.x, y: q.y });
     });
-    const stop = () => { dragging = null; };
-    svg.addEventListener('pointerup', stop); svg.addEventListener('pointercancel', stop);
+    svg.addEventListener('pointerleave', () => { if (hovered != null && dragging == null) { hovered = null; send({ k: 'hover', handle: null }); } });
+    svg.addEventListener('pointerup', ev => {
+      const was = pressed;
+      dragging = pressed = null;
+      if (!was || Math.hypot(ev.clientX - was.x, ev.clientY - was.y) > 4) return;
+      // The drawing may have been drawn again since the press: the shape under the pointer now.
+      const click = target(ev, 'click');
+      if (click != null) { const q = pointerAt(ev); send({ k: 'press', handle: click, x: q.x, y: q.y }); }
+    });
+    svg.addEventListener('pointercancel', () => { dragging = pressed = null; });
+    // `wheel`: the shape takes the scroll, so the page doesn't.
+    svg.addEventListener('wheel', ev => {
+      const wheel = shownKinds.wheel ? target(ev, 'wheel') : null;
+      if (wheel == null) return;
+      ev.preventDefault();
+      const q = pointerAt(ev);
+      send({ k: 'wheel', handle: wheel, dy: ev.deltaY, x: q.x, y: q.y });
+    }, { passive: false });
 
     render(first, true);
     schedule();

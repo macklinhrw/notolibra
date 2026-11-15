@@ -169,6 +169,10 @@ pub struct EpubPane {
     // Highlights and bookmarks.
     selection: Option<Selection>,
     editing: Option<Editing>,
+    /// The highlight last made or opened on this spread: a new layout (the
+    /// pane resized, say, as its note opened beside it) keeps it in view
+    /// rather than the spread's start. Any move of the reader's own clears it.
+    keep_in_view: Option<String>,
     pub comment: Option<Entity<gpui_kit::component::input::TextareaState>>,
     comment_task: Option<Task<()>>,
     last_color: HighlightColor,
@@ -298,6 +302,7 @@ impl EpubPane {
             chrome_shown: true,
             selection: None,
             editing: None,
+            keep_in_view: None,
             comment: None,
             comment_task: None,
             last_color: HighlightColor::default(),
@@ -474,7 +479,7 @@ impl EpubPane {
         let old: Vec<Shown> = self.neighbors.drain(..).collect();
         old.into_iter().for_each(|shown| self.retire(shown));
         let Some(worker) = &self.worker else { return };
-        worker.send(Command::SetLayout { layout, columns: geometry.columns });
+        worker.send(Command::SetLayout { layout, columns: geometry.columns, keep: self.keep_in_view.clone() });
         cx.notify();
     }
 
@@ -646,6 +651,7 @@ impl EpubPane {
         let Some(location) = self.state.get("location").and_then(Value::as_object) else { return };
         let Some(fragment) = location.get("fragment").and_then(Value::as_str).filter(|f| !f.is_empty()) else { return };
         let destination = epub::highlights::reader_destination(fragment);
+        self.keep_in_view = None;
         if let Some(worker) = &self.worker {
             worker.send(Command::GoTo(Target::parse(&destination)));
         }
@@ -666,6 +672,7 @@ impl EpubPane {
     /// The next or previous page: the neighbour when it's ready, at once.
     pub fn turn(&mut self, forward: bool, cx: &mut Context<Self>) {
         let Some(shown) = &self.shown else { return };
+        self.keep_in_view = None;
         if self.turns_sent > self.turns_answered {
             // The worker is turning already; this one goes after it.
             if let Some(worker) = &self.worker {
@@ -699,12 +706,14 @@ impl EpubPane {
     }
 
     pub fn chapter(&mut self, forward: bool, _cx: &mut Context<Self>) {
+        self.keep_in_view = None;
         if let Some(worker) = &self.worker {
             worker.send(Command::Chapter(forward));
         }
     }
 
     pub fn go_to(&mut self, target: Target, _cx: &mut Context<Self>) {
+        self.keep_in_view = None;
         if let Some(worker) = &self.worker {
             worker.send(Command::GoTo(target));
         }
@@ -1057,6 +1066,7 @@ impl EpubPane {
             worker.send(Command::ClearSelection);
         }
         self.pending_highlights.insert(selection.cfi.clone(), Some(color));
+        self.keep_in_view = Some(selection.cfi.clone());
         let (book, cfi, text, chapter) = (self.path.clone(), selection.cfi.clone(), selection.text.clone(), selection.chapter.clone());
         self.edit_note(
             Which::Highlights,
@@ -1077,6 +1087,7 @@ impl EpubPane {
         self.selection = None;
         self.load_book_note();
         self.comment = None;
+        self.keep_in_view = Some(cfi.clone());
         self.editing = Some(Editing { cfi, anchor, focus });
         cx.notify();
     }

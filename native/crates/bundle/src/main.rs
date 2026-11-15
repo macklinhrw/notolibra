@@ -49,6 +49,7 @@ fn main() -> anyhow::Result<()> {
         // The app icon, made by docs/brand/icon/make-icon.mjs.
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/AppIcon.icns"), contents.join("Resources/AppIcon.icns"))?;
         package_language_servers(&root, &contents)?;
+        package_verovio(&root, &contents)?;
         match &engine {
             Some(engine) => package_engine(&app, engine)?,
             None => println!("packaged without NotolibraEngine (--no-engine)"),
@@ -297,6 +298,27 @@ fn package_engine(app: &Path, out: &Path) -> anyhow::Result<()> {
         anyhow::ensure!(status.success(), "copying the engine's shared libraries failed");
     }
     println!("packaged NotolibraEngine from {} ({} shared libraries)", out.display(), libraries.len());
+    Ok(())
+}
+
+/// Copies Verovio (docs/sheet-music.md), built by scripts/build-verovio.sh,
+/// into the app: `libverovio.dylib` into `Contents/Frameworks`, where the
+/// `score` crate loads it at run time (it stays its own library, as its
+/// LGPL licence asks), and its fonts into `Contents/Resources/verovio`. Not
+/// built, the app is packaged without it and shows music as code.
+#[cfg(target_os = "macos")]
+fn package_verovio(root: &Path, contents: &Path) -> anyhow::Result<()> {
+    let vendor = root.join("vendor/verovio");
+    let library = vendor.join("lib/aarch64-apple-darwin/libverovio.dylib");
+    if !library.is_file() {
+        println!("warning: {} isn't built (scripts/build-verovio.sh); packaging without sheet music", library.display());
+        return Ok(());
+    }
+    let status = std::process::Command::new("cp").arg("-c").arg(&library).arg(contents.join("Frameworks")).status()?;
+    anyhow::ensure!(status.success(), "copying {} failed", library.display());
+    let target = contents.join("Resources/verovio");
+    let status = std::process::Command::new("cp").arg("-cR").arg(vendor.join("data")).arg(&target).status()?;
+    anyhow::ensure!(status.success(), "copying Verovio's resources failed");
     Ok(())
 }
 

@@ -301,6 +301,9 @@ pub fn actions() -> Vec<Action> {
         // Zen mode (`zen`): Z for Zen; ⌃⌘F is macOS's full screen. Bound
         // everywhere, so View → Zen Mode shows it.
         a("workspace::ToggleZenMode", "pane_workspace::ToggleZenMode", "Toggle Zen mode", Workspace, GLOBAL).keys(&["ctrl-cmd-z"]).vim(&["space u z"]),
+        // The control centre (the ribbon's bell; `ribbon::control`, November
+        // 10, 2026): B for bell, beside Zen's and Edit layout's ⌃⌘ keys.
+        a("workspace::ToggleControlCentre", "pane_workspace::ToggleControlCentre", "Open or close the control centre", Workspace, WORKSPACE).keys(&["ctrl-cmd-b"]).vim(&["space b"]),
         // Audio (`crate::audio`, docs/audio.md → Keys). A pane's volume and
         // mute under `Space v`, and on a page `(` `)` (mpv's 9 and 0,
         // shifted: digits are counts); the master under `Space u`, j down and
@@ -902,6 +905,8 @@ pub fn actions() -> Vec<Action> {
         // handled by the workspace; ⇧⌘L in a page, where ⌘L is the
         // address bar (Q5).
         a("chat::AddToChat", "chat::AddToChat", "Add to chat", Chat, WORKSPACE).keys(&["cmd-l"]).also(BROWSER, &["cmd-shift-l"]).vim(&["space a a"]),
+        // Tutor mode: Add to chat goes to the lesson's tutor (docs/learn.md → Tutor mode).
+        a("chat::ToggleTutorMode", "chat::ToggleTutorMode", "Toggle tutor mode", Chat, WORKSPACE).keys(&["alt-cmd-l"]).vim(&["space a t"]),
         // Learn: bound after the note editor's Escape, so Learn's wins in its
         // embedded editors (focus returns to the page, whose keys then work).
         a("learn::CopyExplainerSelection", "learn_explainer::CopyExplainerSelection", "Copy", Learn, Some("LearnExplainer")).keys(&["cmd-c"]).quiet(),

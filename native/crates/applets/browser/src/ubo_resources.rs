@@ -26,8 +26,10 @@ pub struct UboResources {
 }
 
 /// Loads the resources for uBlock Origin's latest release, converting and
-/// caching them the first time. Falls back to the newest cached release when
-/// GitHub can't be reached.
+/// caching them the first time. Falls back to the newest converted release
+/// when GitHub can't be reached or the new release can't be downloaded or
+/// converted yet: without uBlock Origin's scriptlets, YouTube's ad rules
+/// don't run (November 6, 2026, a half-downloaded 1.75.4 left them off).
 pub fn load(dir: &Path) -> anyhow::Result<UboResources> {
     std::fs::create_dir_all(dir)?;
     // Check for a new release at most every few days, like the lists.
@@ -46,6 +48,21 @@ pub fn load(dir: &Path) -> anyhow::Result<UboResources> {
             cached
         }
     };
+    match prepare(dir, &tag) {
+        Ok(resources) => Ok(resources),
+        Err(error) => {
+            let Some(cached) = newest_cached(dir).filter(|cached| *cached != tag) else {
+                return Err(error);
+            };
+            log::warn!("uBlock Origin {tag} not ready ({error:#}); using cached {cached}");
+            read_converted(dir, cached)
+        }
+    }
+}
+
+/// Downloads and converts `tag`'s resources unless they are cached, then
+/// reads them.
+fn prepare(dir: &Path, tag: &str) -> anyhow::Result<UboResources> {
     let release_dir = dir.join(format!("ubo-{tag}"));
     let scriptlets_json = release_dir.join("scriptlets.json");
     let redirects_json = release_dir.join("redirects.json");
@@ -53,38 +70,58 @@ pub fn load(dir: &Path) -> anyhow::Result<UboResources> {
         let sources = release_dir.join("source");
         let complete = sources.join(".complete");
         if !complete.exists() {
-            download_sources(&tag, &sources)?;
+            download_sources(tag, &sources)?;
             std::fs::write(&complete, b"")?;
         }
-        let scriptlets = convert_scriptlets(&sources, &tag)?;
+        let scriptlets = convert_scriptlets(&sources, tag)?;
         let redirects = assemble_redirects(&sources)?;
         write_atomic(&redirects_json, &serde_json::to_vec(&redirects)?)?;
         write_atomic(&scriptlets_json, &serde_json::to_vec(&scriptlets)?)?;
         // Keep the converted resources only, not the sources.
         let _ = std::fs::remove_dir_all(&sources);
-        prune_other_releases(dir, &tag);
+        prune_other_releases(dir, tag);
         log::info!(
             "converted uBlock Origin {tag}: {} scriptlets, {} redirect resources",
             scriptlets.len(),
             redirects.len()
         );
     }
+    read_converted(dir, tag.to_owned())
+}
+
+fn read_converted(dir: &Path, tag: String) -> anyhow::Result<UboResources> {
+    let release_dir = dir.join(format!("ubo-{tag}"));
     Ok(UboResources {
-        scriptlets: serde_json::from_slice(&std::fs::read(&scriptlets_json)?)?,
-        redirects: serde_json::from_slice(&std::fs::read(&redirects_json)?)?,
+        scriptlets: serde_json::from_slice(&std::fs::read(release_dir.join("scriptlets.json"))?)?,
+        redirects: serde_json::from_slice(&std::fs::read(release_dir.join("redirects.json"))?)?,
         tag,
     })
 }
 
+/// A download, tried up to three times: one failed file among the ~85 a
+/// release needs shouldn't hold the release back.
 fn get(url: &str) -> anyhow::Result<Vec<u8>> {
-    let bytes = ureq::get(url)
-        .header("User-Agent", "Notolibra native prototype")
-        .call()?
-        .body_mut()
-        .with_config()
-        .limit(16 * 1024 * 1024)
-        .read_to_vec()?;
-    Ok(bytes)
+    let once = || -> anyhow::Result<Vec<u8>> {
+        Ok(ureq::get(url)
+            .header("User-Agent", "Notolibra native prototype")
+            .call()?
+            .body_mut()
+            .with_config()
+            .limit(16 * 1024 * 1024)
+            .read_to_vec()?)
+    };
+    let mut attempt = 1;
+    loop {
+        match once() {
+            Ok(bytes) => return Ok(bytes),
+            Err(error) if attempt < 3 => {
+                log::warn!("download {url} failed ({error:#}); retrying");
+                std::thread::sleep(std::time::Duration::from_secs(2 * attempt));
+                attempt += 1;
+            }
+            Err(error) => return Err(error.context(format!("download {url}"))),
+        }
+    }
 }
 
 fn latest_tag() -> anyhow::Result<String> {
@@ -134,7 +171,9 @@ fn prune_other_releases(dir: &Path, keep: &str) {
 }
 
 /// Downloads the scriptlet modules, the redirect index and the redirect files
-/// at `tag`, keeping the repository's layout under `dest`.
+/// at `tag`, keeping the repository's layout under `dest`. Files an earlier,
+/// interrupted run fetched are kept, so each try picks up where the last
+/// stopped.
 fn download_sources(tag: &str, dest: &Path) -> anyhow::Result<()> {
     for folder in ["src/js/resources", "src/web_accessible_resources"] {
         let listing: serde_json::Value = serde_json::from_slice(&get(&format!(
@@ -153,7 +192,10 @@ fn download_sources(tag: &str, dest: &Path) -> anyhow::Result<()> {
                 !name.contains('/') && !name.contains("..") && !name.starts_with('.'),
                 "unexpected file name {name:?}"
             );
-            fetch_file(tag, &format!("{folder}/{name}"), dest)?;
+            let path = format!("{folder}/{name}");
+            if !dest.join(&path).exists() {
+                fetch_file(tag, &path, dest)?;
+            }
         }
     }
     fetch_file(tag, "src/js/redirect-resources.js", dest)?;
@@ -168,7 +210,8 @@ fn fetch_file(tag: &str, path: &str, dest: &Path) -> anyhow::Result<()> {
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(target, bytes)?;
+    // Written whole or not at all, so a file that exists is complete.
+    write_atomic(&target, &bytes)?;
     Ok(())
 }
 

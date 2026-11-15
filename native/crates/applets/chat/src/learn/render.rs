@@ -714,6 +714,15 @@ impl Render for LearnPane {
         {
             self.start_study(&path, cx);
         }
+        // A test whose note is no longer a test (changed on disk): back to
+        // the page with why, not a blank pane with no way out.
+        if let Some(run) = &self.test_run
+            && self.find_test(&run.test).is_none()
+        {
+            let name = run.test.rsplit('/').next().unwrap_or(&run.test).trim_end_matches(".md").to_owned();
+            self.test_run = None;
+            self.notice = Some((format!("{name} can't be read as a test any more: check its note's properties."), true));
+        }
         // Back and forward (`history`): the page shown now.
         if self.test_run.is_none() && self.assignment_run.is_none() && self.session.is_none() {
             let page = self.page.clone();

@@ -56,7 +56,7 @@ All of these are still silenced by mute, which is the engine's tab mute.
 
 ## The Audio panel
 
-The ribbon's Audio button (`workspace/ribbon/audio.rs`) is the single control surface. Its top to bottom:
+The ribbon's Audio button (`workspace/ribbon/audio.rs`) is the single control surface. Since November 10, 2026 the button is hidden in the default ribbon: the bell's control centre has the master volume and a Now playing row, which opens this same panel beside the bell (native/README.md → Ribbon → The control centre); shown in Settings → Ribbon, the button still opens it. Its top to bottom:
 
 - **Header:** Audio, and Pause all while something plays.
 - **Master row:** its speaker button is Mute all / Unmute all. Its label reads "All audio" or "All audio muted". It has a slider (`ui::Slider`) and the percentage.

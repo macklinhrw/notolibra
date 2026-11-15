@@ -140,6 +140,9 @@ impl PaneWorkspace {
             Action::Code => {
                 self.open_code_start(None, window, cx);
             }
+            Action::Score => {
+                self.open_score_start(None, window, cx);
+            }
             // Another terminal each time, as a tab in the group (Macklin,
             // October 21, 2026: it "just focuses the existing").
             Action::Terminal => {
@@ -170,6 +173,9 @@ impl PaneWorkspace {
             // The Code applet's start page and a terminal (`code_host`, `terminal_host`).
             Action::Code => {
                 self.open_code_start(Some(from), window, cx);
+            }
+            Action::Score => {
+                self.open_score_start(Some(from), window, cx);
             }
             Action::Terminal => {
                 self.open_terminal(Some(from), window, cx);

@@ -188,6 +188,17 @@ pub fn save_last_lesson(vault: &Path, lesson: &str) {
     }
 }
 
+/// Whether tutor mode was on (docs/learn.md → Tutor mode).
+pub fn load_tutor_mode(vault: &Path) -> bool {
+    read_vault(vault).get("tutorMode").and_then(Value::as_bool).unwrap_or(false)
+}
+
+pub fn save_tutor_mode(vault: &Path, on: bool) {
+    if load_tutor_mode(vault) != on {
+        write_vault(vault, "tutorMode", Value::Bool(on));
+    }
+}
+
 /// The vault's lessons, knowing which explainers the learner has started
 /// (a new memory waits for its skill's: `LessonData::memory_ready`).
 /// Off the UI thread.

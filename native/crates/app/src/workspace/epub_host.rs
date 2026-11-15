@@ -173,6 +173,9 @@ impl PaneWorkspace {
     /// note pane, else a split beside the reader.
     fn show_book_note(&mut self, reader: &str, path: &str, offset: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let absolute = self.vault.join(path);
+        // The caret goes after the item's line, not onto its link, which
+        // would show the link's raw source (Macklin, November 14, 2026).
+        let offset = offset.map(|offset| std::fs::read_to_string(&absolute).map_or(offset, |text| line_end(&text, offset)));
         let open = self.ordered_panes().into_iter().find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == "note" && p.resource.as_deref() == Some(path)));
         if let Some(open) = open {
             if let Some(group) = self.layout.group_of(&open).map(|g| g.id.clone()) {
@@ -231,5 +234,28 @@ impl PaneWorkspace {
             Some(PaneContent::Books(books)) => Some(books.read(cx).focus_handle()),
             _ => None,
         }
+    }
+}
+
+/// The end of the line holding byte `offset` (before its line break).
+fn line_end(text: &str, offset: usize) -> usize {
+    let mut offset = offset.min(text.len());
+    while !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let end = text[offset..].find('\n').map_or(text.len(), |at| offset + at);
+    if text[..end].ends_with('\r') { end - 1 } else { end }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_end;
+
+    #[test]
+    fn book_note_offsets_move_to_their_line_end() {
+        let note = "# Book\r\n- A quote ([[book.epub#cfi|Ch]])\r\n  - comment\n";
+        let at = note.find("[[").unwrap();
+        assert_eq!(&note[..line_end(note, at)], "# Book\r\n- A quote ([[book.epub#cfi|Ch]])");
+        assert_eq!(line_end("- last", 2), 6);
     }
 }

@@ -348,6 +348,7 @@ impl PaneWorkspace {
                 Some(PaneContent::Feeds(view)) => Some(view.clone().into()),
                 Some(PaneContent::Chat(view)) => Some(view.clone().into()),
                 Some(PaneContent::Piano(view)) => Some(view.clone().into()),
+                Some(PaneContent::Score(view)) => Some(view.clone().into()),
                 Some(PaneContent::Learn(view)) => Some(view.clone().into()),
                 Some(PaneContent::Tutor(view)) => Some(view.clone().into()),
                 Some(PaneContent::Design(view)) => Some(view.clone().into()),

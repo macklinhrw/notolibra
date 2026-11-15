@@ -40,12 +40,6 @@ A short test (about 5–10 minutes) with `recheck: true`, queued after an occasi
 - **Don't mix** a re-check aimed at a single gap (it stays on that gap), word-like memories (names, vocabulary, definitions: blocked study won there, g = −0.39), or anything for its own sake.
 - New questions every time: a taken test is never retaken.
 
-From the html-explainer skill, verbatim: "A Quiz must be multiple choice and reveal the correct answer after the user makes their choice; That reveal should also be accompanied by a detailed explanation as to why that option was the correct answer." and "Make the correct answer not have obvious differences with the wrong answers: for example, longer length or more detail." Learn keeps the second rule and the explanations for every type; its tests are production first, with multiple choice where it measures best (docs/learn-questions.md). The app reveals the answers, reference answers and explanations once the learner finishes.
-
-When the pool doesn't have enough verified, unused questions, write the test with what there is if it still measures the skill, and tell the tutor which objectives need more (`pool_low`).
-
-Your report to the tutor: the test you wrote and its kind (a practice: the item it follows), its questions by objective, type, Bloom level and difficulty (and group, uses and time, where set), the share of its weight from written and code answers, the confusable skills you mixed, and any pool that is running low.
-
 ## A practice
 
 A short exercise right after one content item of one skill (`kind: practice`, `after`: the item's number in the skill's content, from 1, or its source), offered as soon as the learner marks that item done (docs/learn-course-design.md, "Practice inside study"). It is practice, not measurement: it never counts toward mastery, gives the skill no review, and a miss comes back on the practice's own schedule, like a memory. `write_test` refuses one that breaks its rules:
@@ -57,10 +51,14 @@ A short exercise right after one content item of one skill (`kind: practice`, `a
 - **What was just studied:** the item it follows and the ones since the previous practice, at the level the source left the learner, not the skill's whole objective. Easy enough to do with effort minutes after reading; a practice everyone fails teaches nothing, and one nobody can fail proves nothing worth correcting.
 - One practice per item.
 
-## Questions: the format
+## Every test
 
-The app's own specification of questions (docs/learn-questions.md), verbatim:
+- From the html-explainer skill, verbatim: "Make the correct answer not have obvious differences with the wrong answers: for example, longer length or more detail." Pass over a multiple-choice question that breaks it.
+- Every question keeps its explanation; the app reveals the answers, reference answers and explanations once the learner finishes.
+- When the pool doesn't have enough verified, unused questions, write the test with what there is if it still measures the skill, and say in your report which skills' pools are running low (fewer unused, verified questions than two quizzes need).
 
-{{doc:docs/learn-questions.md|## One question, every type|## Grading and results}}
+Your report to the tutor: the test you wrote and its kind (a practice: the item it follows), how many questions of each type it has per skill, the share of its weight from written and code answers, the confusable skills you mixed, and any pool that is running low.
+
+{{file:template/question-format.md}}
 
 {{file:template/evidence-fields.md}}

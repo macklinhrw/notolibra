@@ -11,7 +11,9 @@ Template markers, each alone on its line (its indentation is kept):
                  FROM up to (not including) its heading TO, headings one
                  level deeper, outside code blocks (the explainer format's
                  spec; the question format; the assignment atom's format
-                 from docs/learn-course-design.md)
+                 from docs/learn-course-design.md; the visual reference's
+                 core, whose code blocks lose their `example` and `fragment`
+                 tags)
 
 The skill's path and SHA-256 are recorded in prompts/PROVENANCE.md, so a
 change to the skill is visible; rerun this script to take it in.
@@ -31,6 +33,7 @@ doc_marker = re.compile(r"^\{\{doc:([^|]+)\|([^|]+)\|([^}]+)\}\}\s*$")
 TEMPLATE_SOURCES = {
     "template/skeleton.html": "an explainer in the explainer format (docs/learn-explainer-format.md), written for Learn",
     "template/evidence-fields.md": "what the question format gains as evidence (`learn::question`, `learn::history`; docs/learn-course-design.md, section 3), written for Learn's roles that write, check or grade questions",
+    "template/question-format.md": "the question format as an agent needs it (`learn::question`; docs/learn-questions.md has the app's side), for the roles that check questions or assemble tests",
 }
 DOCS = set()
 
@@ -51,6 +54,11 @@ def expand(template: str) -> str:
                 if run >= 3:
                     if fence is None:
                         fence = bare[:run]
+                        # The visual reference tags its code blocks for the checks that draw them
+                        # (```js example, ```js fragment); a reader gets the language alone.
+                        for tag in (" example", " fragment"):
+                            if text.rstrip().endswith(tag):
+                                text = text.rstrip()[: -len(tag)]
                     elif bare.startswith(fence) and not bare[run:].strip():
                         fence = None
                     out.append(text)

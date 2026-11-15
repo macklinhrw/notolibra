@@ -38,6 +38,8 @@ impl EventEmitter<CodePaneEvent> for CodeStart {}
 const RAIL_WIDTH: f32 = 240.;
 const NARROW: f32 = 800.;
 const HOME_RECENT: usize = 8;
+/// Recent folders in the sidebar.
+const RECENT_FOLDERS: usize = 5;
 const LIST_LIMIT: usize = 300;
 /// Folders whose files are generated or installed, not written.
 const BUILD_FOLDERS: &[&str] = &["node_modules", "target", "build", "_build", "dist", "out", "__pycache__", "venv", ".venv", "site-packages", "vendor", "coverage"];
@@ -77,6 +79,11 @@ pub struct CodeStart {
     shelf: Shelf,
     /// When each file was last opened in Code, in ms.
     opened: HashMap<String, i64>,
+    /// When each folder was last shown here, in ms.
+    visited: HashMap<String, i64>,
+    /// A file whose folder to show once the files are listed (the Code
+    /// home button of a file's tab).
+    reveal: Option<String>,
     show_all: bool,
     view: View,
     order: Order,
@@ -165,6 +172,76 @@ pub fn record_open(vault: &Path, path: &str) {
     write_support("code-recent.json", &serde_json::Value::Object(all).to_string());
 }
 
+/// A bookmarked folder (by its sidebar path, [`crate::shelf::Folder::path`])
+/// or file (vault-relative).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bookmark {
+    pub path: String,
+    pub folder: bool,
+}
+
+/// Every vault's bookmarks (`code-bookmarks.json`), read once: the status
+/// bar asks on every redraw.
+static BOOKMARKS: std::sync::Mutex<Option<serde_json::Map<String, serde_json::Value>>> = std::sync::Mutex::new(None);
+
+fn with_bookmarks<T>(f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> T) -> T {
+    let mut cache = BOOKMARKS.lock().unwrap();
+    let all = cache.get_or_insert_with(|| support_file("code-bookmarks.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default());
+    f(all)
+}
+
+/// The vault's bookmarks, in the order they were added.
+pub fn bookmarks(vault: &Path) -> Vec<Bookmark> {
+    with_bookmarks(|all| {
+        let Some(list) = all.get(&vault.to_string_lossy().into_owned()).and_then(|v| v.as_array()) else { return Vec::new() };
+        list.iter().filter_map(|entry| Some(Bookmark { path: entry.get("path")?.as_str()?.to_owned(), folder: entry.get("folder")?.as_bool()? })).collect()
+    })
+}
+
+pub fn is_bookmarked(vault: &Path, path: &str, folder: bool) -> bool {
+    bookmarks(vault).iter().any(|b| b.path == path && b.folder == folder)
+}
+
+/// Adds the bookmark, or removes it when it is set.
+pub fn toggle_bookmark(vault: &Path, path: &str, folder: bool) {
+    let mut list = bookmarks(vault);
+    match list.iter().position(|b| b.path == path && b.folder == folder) {
+        Some(at) => {
+            list.remove(at);
+        }
+        None => list.push(Bookmark { path: path.to_owned(), folder }),
+    }
+    let text = with_bookmarks(|all| {
+        all.insert(vault.to_string_lossy().into_owned(), serde_json::Value::Array(list.into_iter().map(|b| serde_json::json!({ "path": b.path, "folder": b.folder })).collect()));
+        serde_json::Value::Object(all.clone()).to_string()
+    });
+    // Checks keep their bookmarks in memory.
+    if super::service::TEST_LOG.lock().unwrap().is_none() {
+        write_support("code-bookmarks.json", &text);
+    }
+}
+
+/// When each folder in `vault` was last shown on the home page
+/// (`code-recent-folders.json`).
+fn visited_folders(vault: &Path) -> HashMap<String, i64> {
+    let all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let Some(list) = all.get(&vault.to_string_lossy().into_owned()).and_then(|v| v.as_array()) else { return HashMap::new() };
+    list.iter().filter_map(|entry| Some((entry.get("path")?.as_str()?.to_owned(), entry.get("at")?.as_i64()?))).collect()
+}
+
+fn record_visit(vault: &Path, path: &str, at: i64) {
+    if super::service::TEST_LOG.lock().unwrap().is_some() {
+        return;
+    }
+    let mut all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut list: Vec<(String, i64)> = visited_folders(vault).into_iter().filter(|(p, _)| p != path).collect();
+    list.push((path.to_owned(), at));
+    list.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
+    list.truncate(20);
+    all.insert(vault.to_string_lossy().into_owned(), serde_json::Value::Array(list.into_iter().map(|(path, at)| serde_json::json!({ "path": path, "at": at })).collect()));
+    write_support("code-recent-folders.json", &serde_json::Value::Object(all).to_string());
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
@@ -223,6 +300,7 @@ impl CodeStart {
             }
         }));
         let opened = opened_files(&vault);
+        let visited = visited_folders(&vault);
         let mut this = CodeStart {
             vault,
             name,
@@ -233,6 +311,8 @@ impl CodeStart {
             shown: Vec::new(),
             shelf: Shelf::build(&[]),
             opened,
+            visited,
+            reveal: None,
             show_all: show_all_saved(),
             view: View::Home,
             order: Order::Name,
@@ -263,6 +343,9 @@ impl CodeStart {
                 this.all = entries.into_iter().map(|(path, modified)| CodeFile { path, modified }).collect();
                 this.opened = opened_files(&this.vault);
                 this.rebuild();
+                if let Some(path) = this.reveal.take() {
+                    this.show_folder_of(&path);
+                }
                 cx.notify();
             });
         })
@@ -280,6 +363,63 @@ impl CodeStart {
         {
             self.view = View::Home;
         }
+    }
+
+    /// Shows the folder holding `path` (a vault file), now if the files are
+    /// listed, else once they are.
+    pub fn reveal(&mut self, path: String, cx: &mut Context<Self>) {
+        if self.all.is_empty() {
+            self.reveal = Some(path);
+        } else {
+            self.show_folder_of(&path);
+            cx.notify();
+        }
+    }
+
+    fn show_folder_of(&mut self, path: &str) {
+        let Some(at) = self.shown.iter().position(|&f| self.all[f].path == path) else { return };
+        let folder = self.shelf.folder_of[at];
+        if folder != 0 {
+            self.view = View::Folder(self.shelf.folders[folder].path.clone());
+            self.unfold_to(folder);
+        }
+    }
+
+    /// Unfolds the sidebar down to a folder.
+    fn unfold_to(&mut self, folder: usize) {
+        for f in self.shelf.trail(folder).into_iter().skip(1) {
+            if !self.shelf.folders[f].children.is_empty() {
+                self.open.insert(self.shelf.folders[f].path.clone());
+            }
+        }
+    }
+
+    /// Recently used folders, newest first: shown here or holding a file
+    /// last opened in Code.
+    fn recent_folders(&self) -> Vec<usize> {
+        let mut at: HashMap<usize, i64> = HashMap::new();
+        for (i, &f) in self.shown.iter().enumerate() {
+            if let Some(&when) = self.opened.get(&self.all[f].path) {
+                let folder = self.shelf.folder_of[i];
+                let entry = at.entry(folder).or_default();
+                *entry = (*entry).max(when);
+            }
+        }
+        for (path, &when) in &self.visited {
+            if let Some(folder) = self.shelf.find(path) {
+                let entry = at.entry(folder).or_default();
+                *entry = (*entry).max(when);
+            }
+        }
+        at.remove(&0);
+        let mut folders: Vec<(usize, i64)> = at.into_iter().collect();
+        folders.sort_by_key(|&(f, when)| (std::cmp::Reverse(when), f));
+        folders.into_iter().take(RECENT_FOLDERS).map(|(f, _)| f).collect()
+    }
+
+    fn toggle_bookmark(&mut self, path: &str, folder: bool, cx: &mut Context<Self>) {
+        toggle_bookmark(&self.vault, path, folder);
+        cx.notify();
     }
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -349,11 +489,10 @@ impl CodeStart {
         if let View::Folder(path) = &view
             && let Some(folder) = self.shelf.find(path)
         {
-            for f in self.shelf.trail(folder).into_iter().skip(1) {
-                if !self.shelf.folders[f].children.is_empty() {
-                    self.open.insert(self.shelf.folders[f].path.clone());
-                }
-            }
+            self.unfold_to(folder);
+            let now = now_ms();
+            self.visited.insert(path.clone(), now);
+            record_visit(&self.vault, path, now);
         }
         if self.view != view {
             self.creating = false;
@@ -540,6 +679,32 @@ impl CodeStart {
         self.shown.iter().map(|&f| self.all[f].path.clone()).collect()
     }
 
+    /// The view shown: `home`, `recent` or the folder's path.
+    pub fn view_for_test(&self) -> String {
+        match &self.view {
+            View::Home => "home".into(),
+            View::Recent => "recent".into(),
+            View::Folder(path) => path.clone(),
+        }
+    }
+
+    /// The sidebar's Recent folders, by path.
+    pub fn recent_folders_for_test(&self) -> Vec<String> {
+        self.recent_folders().into_iter().map(|f| self.shelf.folders[f].path.clone()).collect()
+    }
+
+    /// Shows the sidebar over a narrow page, as its button does.
+    pub fn show_rail_for_test(&mut self, cx: &mut Context<Self>) {
+        self.rail = true;
+        self.rail_over = true;
+        cx.notify();
+    }
+
+    /// Goes to a folder, as a click in the sidebar does.
+    pub fn go_for_test(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(View::Folder(path.to_owned()), window, cx);
+    }
+
     pub fn error_for_test(&self) -> Option<&str> {
         self.error.as_deref()
     }
@@ -592,6 +757,21 @@ impl CodeStart {
                 let total = self.shelf.folders[f].total;
                 rows.push(place("code-folder", self.shelf.folders[f].name.clone(), "folder-code", Some(total), View::Folder(code_folder), cx));
             }
+            if !self.shelf.folders.is_empty() {
+                rows.push(SectionHeader::new("Bookmarks").overline().px_2().pt_4().pb_1().into_any_element());
+                let marks = self.bookmark_rows(cx);
+                if marks.is_empty() {
+                    rows.push(div().px_2().pb_1().text_style(Type::Caption).text_color(c.muted_foreground).child("Hover a folder or file and click its bookmark to keep it here.").into_any_element());
+                }
+                rows.extend(marks);
+                let recent = self.recent_folders();
+                if !recent.is_empty() {
+                    rows.push(SectionHeader::new("Recent folders").overline().px_2().pt_4().pb_1().into_any_element());
+                    for f in recent {
+                        rows.push(self.folder_row("code-recent-folder", f, "folder-clock", cx));
+                    }
+                }
+            }
             if !self.shelf.folders.is_empty() && !self.shelf.folders[0].children.is_empty() {
                 let root = &self.shelf.folders[0].path;
                 let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
@@ -625,6 +805,63 @@ impl CodeStart {
             )
     }
 
+    /// The sidebar's bookmarks that still exist: folders, then files.
+    fn bookmark_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let marks = bookmarks(&self.vault);
+        let mut rows = Vec::new();
+        for mark in marks.iter().filter(|m| m.folder) {
+            if let Some(f) = self.shelf.find(&mark.path).filter(|&f| f != 0) {
+                rows.push(self.folder_row("code-bookmark-folder", f, "folder", cx));
+            }
+        }
+        for mark in marks.iter().filter(|m| !m.folder && self.files.contains(&m.path)) {
+            let path = mark.path.clone();
+            let folder = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
+            let open = path.clone();
+            rows.push(
+                ListItem::new(SharedString::from(format!("code-bookmark-file-{path}")), file_name(&path).to_owned())
+                    .icon(if code_model::is_notebook_path(&path) { "notebook" } else { "file-code" })
+                    .when(!folder.is_empty(), |item| item.detail(folder))
+                    .hover_action(self.bookmark_button(SharedString::from(format!("code-unmark-file-{path}")), &path, false, cx))
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenFile { path: open.clone(), location: None })))
+                    .into_any_element(),
+            );
+        }
+        rows
+    }
+
+    /// A folder outside the tree (a bookmark, a recent one): its name, where
+    /// it is, its file count.
+    fn folder_row(&self, id: &'static str, f: usize, icon: &str, cx: &mut Context<Self>) -> AnyElement {
+        let folder = &self.shelf.folders[f];
+        let parent = folder.parent.filter(|&p| p != 0).map(|p| self.shelf.location(p)).unwrap_or_default();
+        let path = folder.path.clone();
+        ListItem::new((id, f), folder.name.clone())
+            .icon(icon)
+            .when(!parent.is_empty(), |item| item.detail(parent))
+            .selected(self.view == View::Folder(path.clone()) && self.query.trim().is_empty())
+            .trailing(folder.total.to_string())
+            .hover_action(self.bookmark_button(SharedString::from(format!("{id}-mark-{f}")), &path, true, cx))
+            .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
+            .into_any_element()
+    }
+
+    /// Bookmark or Remove bookmark, for a folder or file.
+    fn bookmark_button(&self, id: impl Into<ElementId>, path: &str, folder: bool, cx: &mut Context<Self>) -> Button {
+        let set = is_bookmarked(&self.vault, path, folder);
+        let path = path.to_owned();
+        Button::new(id)
+            .when(set, |b| b.leading(Icon::filled("bookmark")))
+            .when(!set, |b| b.icon("bookmark"))
+            .quiet()
+            .xsmall()
+            .tooltip(if set { "Remove bookmark" } else { "Bookmark" })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                this.toggle_bookmark(&path, folder, cx);
+            }))
+    }
+
     /// The folders open in the sidebar, depth first.
     fn visit_tree(&self, folder: usize, visit: &mut impl FnMut(usize)) {
         for &child in &self.shelf.folders[folder].children {
@@ -646,6 +883,7 @@ impl CodeStart {
             .icon(if open && has_children { "folder-open" } else { "folder" })
             .selected(self.view == View::Folder(folder.path.clone()) && self.query.trim().is_empty())
             .trailing(folder.total.to_string())
+            .hover_action(self.bookmark_button(("code-tree-mark", f), &path, true, cx))
             .on_click(cx.listener(move |this, _, window, cx| this.choose_folder(path.clone(), window, cx)))
             .into_any_element()
     }
@@ -717,6 +955,7 @@ impl CodeStart {
                             .child(div().text_style(Type::Heading).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
                             .child(div().text_style(Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)),
                     )
+                    .when_some(folder.map(|f| self.shelf.folders[f].path.clone()), |this, path| this.child(self.bookmark_button("code-folder-mark", &path, true, cx)))
                     .child(div().flex_1())
                     .child(TextField::input(&self.search).leading_icon("search").cleanable().w(px(220.)).when(narrow, |this| this.w_full()))
                     .when(self.view != View::Home, |this| {
@@ -913,6 +1152,7 @@ impl CodeStart {
             .trailing(div().w(px(76.)).text_style(Type::Caption).text_color(c.muted_foreground).child(language))
             .trailing(div().w(px(64.)).text_style(Type::Caption).text_color(c.muted_foreground).flex().justify_end().child(when))
             .font_family(mono)
+            .hover_action(self.bookmark_button(SharedString::from(format!("code-file-mark-{path}")), &path, false, cx))
             .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: None })))
             .into_any_element()
     }

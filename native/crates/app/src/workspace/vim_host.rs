@@ -91,7 +91,7 @@ impl PaneWorkspace {
 /// Pages and terminals say their own ([`PaneWorkspace::vim_badge`]).
 pub(super) fn pane_badge(kind: &str) -> Option<(&'static str, ::ui::Tone)> {
     match kind {
-        "note" | "code" | "chat" | "tutor" => None,
+        "note" | "code" | "chat" | "tutor" | "score" => None,
         "terminal" | "browser" | "web" => Some(("INSERT", ::ui::Tone::Accent)),
         _ => Some(("NORMAL", ::ui::Tone::Neutral)),
     }

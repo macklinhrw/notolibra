@@ -2,6 +2,8 @@
 
 Status: **phases 1 and 2 built, October 29–30, 2026; phase 3's events, decisions with Undo and evidence from conversation built November 2, 2026, with the course redesign** ([Learn: lessons shaped like courses](learn-course-design.md), which changes the roles, tools, stages and events below; marked "November 2" where it does). Review recommendations are recorded as decisions but not yet carried out by a tool (milestone 2 of [Learn applet](learn.md)). It covers making a lesson with agents, and the loop that keeps teaching once the lesson exists.
 
+November 10, 2026: the prompts were cleaned up after [a review of the tutor, its agents and their prompts](research/learn-pipeline-review.md); the notes marked "November 10" below say what changed. The three events the app never sent are no longer in the tutor's prompt.
+
 The next design (November 2, 2026; not built) changes how lessons are planned: the researcher records each course's structure and grading, the curriculum agent plans backwards from assignments, a new assignment builder writes assignment atoms, questions are written and coded answers first, the diagnostic becomes a placement that counts, and the tutor gains assignment grading, re-checks and course adjustment. See [Learn: lessons shaped like courses](learn-course-design.md#8-planning-a-lesson).
 
 ## What Macklin asked for
@@ -24,7 +26,7 @@ Macklin's answers to the four design questions, the same day:
 1. **Changes to the plan are automatic.** The tutor applies every change itself. Each change is logged with its reason and can be undone.
 2. **The tutor chat is a popup above the bottom bar,** like the Progress panel, and closed by default.
 3. **Quizzes are written ahead of time,** "based on a research pool of questions or we directly use human-created questions, kind of like the pathfinder paper, and we can expand that pool as needed (tiny link to source attribution/note for each question; not distracting)". The paper is PathBuilder (below).
-4. **One model per lesson,** chosen on the New lesson page. The tutor and every subagent use it.
+4. **One model for tutors:** Settings → Chat → Tutor model, with its effort and other options (the same as new chats until set). A lesson's tutor chats start on it, and every subagent uses its tutor chat's settings. Lessons don't record a model (November 11, 2026; Macklin chose that lessons, old ones included, follow the setting; a `model` property written before is ignored).
 
 The vault note (`00-09 Meta/01 Inbox/202610280224 - building an adaptive teaching system.md`) gives the flow:
 
@@ -83,6 +85,25 @@ Learn runs agents with the chat applet's engine: `ChatService`, `ChatEngine`, th
   - **Agents:** an agent's resume reaches the engine before its tutor hears it stopped, so the tutor isn't woken for it.
   - **By hand:** any chat cut off this way, in Learn or the Chat applet, shows a "Cut off when Notolibra closed" banner on its composer with **Continue** (`chat/pane/closed.rs`; `ThreadRecord::closed_mid_reply`).
   - **The Chat applet's chats:** they don't resume by themselves. Continue sends "Continue where you left off."
+
+### No chat is the tutor (decided November 10, 2026)
+
+Macklin, on the review's finding that side chats acted as second tutors: "i don't want a 'god thread' that the tutor operates in, we should have context that gets refreshed (new threads) and a persistent way to reference any important information that needs to survive thread restarts; any thread should be able to be a new tutor".
+
+So the tutor is a role, not a chat. A chat is working memory, replaced when it grows long; what lasts is in the lesson's folder, and any chat that reads it can carry on. This replaces "one tutor chat per lesson" above as the design, though the app still works that way.
+
+- **The lasting record** a new chat reads:
+  - `lesson_status` (the computed state);
+  - `Decisions.md` (changes to the plan, with reasons);
+  - `Evidence.md` (evidence and help from conversation);
+  - **`Tutor notes.md`** (new): what nothing else records. It is one short note with four sections: `## Learner` (background, wants, what they don't want), `## Agreements` (what was settled about how the course runs), `## In progress` (agents started, promises made, what waits on the learner) and `## Open` (proposals, questions, things to watch). Entries are dated lines, removed when done. It is `type: tutor-notes`, which the lesson scan ignores, and the learner can read and correct it.
+- **Built, in the tutor's prompt** ("The lesson's memory"): every chat is the tutor and none is the lesson's own; a chat reads the record on its first turn; before ending a turn it puts into the notes whatever a new chat would be missing; before starting an agent or changing the plan it checks what is in progress. `common.md` lists the note.
+- **Not built; needs the app:**
+  - **Refreshing.** The app starts a new chat when the current one is idle and has grown past a size or an age, and `tutor:` in the lesson note becomes a pointer to the current chat, with the earlier ones kept in `chats`. A chat with agents still running isn't replaced until they report, since an agent's end wakes the chat that started it.
+  - **Events** go to the current chat (`tell_tutor` sends to `lesson.tutor`, so the pointer is enough). A new chat is told it is new and to read the record.
+  - **`lesson_status` shows the notes and every agent running for the lesson,** across all its chats, so two chats can't start the same work. Until then "In progress" in the notes is the only guard, and it can race.
+- **Why it is also cheaper:** tutor chats reached 250,000 to 340,000 tokens within a day or two, and every turn re-reads that. A new chat starts from the prompt and the record.
+- **Open:** when to refresh (a size, a day, each event), whether the learner sees one continuing conversation or separate chats, and whether what is known about the learner should also be kept across lessons ([the learner model](learn-learner-model.md)).
 
 ### Roles: per-chat instructions
 
@@ -220,13 +241,13 @@ The lesson note's `stage` drives a strip in the tutor popup's header, the steps 
 
 | Stage | Who | Ends when |
 | --- | --- | --- |
-| `goal` | the learner | New lesson: goal, minutes a day, model. The lesson note and tutor chat are made, and the popup opens. |
+| `goal` | the learner | New lesson: goal, minutes a day. The lesson note and tutor chat are made, and the popup opens. |
 | `clarify` | tutor ↔ learner | The tutor can state the goal unambiguously (the skill's first step). This is a conversation in the popup, so the gate is the learner. |
 | `research` | researcher | `Research/Sources.md` has the short list. November 2: with each course's structure (what it assigns to read or watch, its assignments, checks and grading). |
 | `sources` | the learner, if needed | Paid books the learner must supply are in the vault. The popup shows the list, and the stage is skipped when nothing is needed. |
 | `ingest` | librarian | The short list is converted and recorded. |
-| `curriculum` | curriculum | Content map, objectives with Bloom levels, the sequence and atoms are written. November 2: planned backwards from the assignments, with units, content and grading. |
-| `questions` | question researcher, verifier | Every objective in the first stretch of the sequence has a verified pool. November 2: and the assignment builder has written the first unit's assignments, verified by running their checks. |
+| `curriculum` | curriculum | Content map, objectives with Bloom levels, the sequence and atoms are written. November 2: planned backwards from the assignments, with units, content and grading. November 10: the tutor shows the learner the plan (the capstone, the assignments, the units with their hours, what is left out) and waits for a yes before anything is built on it. |
+| `questions` | question researcher, verifier | Every objective in the first stretch of the sequence has a verified pool. November 2: and the assignment builder has written the first unit's assignments, verified by running their checks. November 10: a thin pool (three questions a skill) for the skills the placement may probe; full pools (about ten) and assignments for the first two units only. The tutor's prompt had asked for every planned assignment, and whole courses were built before the learner began. |
 | `diagnostic` | quiz writer, then **HALT** | The diagnostic test atom is written. The learner takes it (the note's user gate). November 2: it is the first placement, asked adaptively from a candidate set, and it counts as evidence. |
 | `rebuild` | tutor (curriculum if large) | The graph is rebuilt from the diagnostic: known atoms get their reviews, Content and Prerequisite are re-tagged (TeachCraft p4), and atoms are added or dropped. November 2: a course adjustment (`record_decision`), undoable. |
 | `teaching` | the loop below | The lesson is done when every atom is mastered. |
@@ -235,6 +256,7 @@ The lesson note's `stage` drives a strip in the tutor popup's header, the steps 
 
 **App events.** The app tells the tutor what happened as app-supplied messages (`<learn_event>`), never by polling. One tutor turn runs at a time; events that arrive during a turn are batched into the next. The events:
 
+- **Never sent** (found November 10, 2026): `skill_next`, `quiz_due` and `pool_low`, below, were designed and never built, and no tutor chat has received one. They are out of the tutor's prompt. Instead the tutor keeps one unit ahead by itself: whenever an event shows where the learner is, it makes sure their unit and the next are built (pools, practices, checks, assignments, explainers, and a quiz for any skill due with none waiting), and tops up a pool the quiz writer reports low. An event from the app for the next unit coming up is still wanted.
 - `skill_next`: a skill became the next new atom, or will after the one being learned. Its explainer is made then, so the next one is ready as the learner finishes the current one.
 - `quiz_due`: a skill falls due within 24 hours, or a new skill's explainer is done, and it has no open quiz.
 - `practice_finished` (November 2, 2026; [Practice inside study](learn-course-design.md#practice-inside-study)): a practice was finished with something to correct (a miss, "I don't know", an answer waiting for a grade), with each such question and its check result; a clean practice, and a missed practice's review, aren't reported (`agents::practice_finished_message`). The tutor corrects each miss in one short message and records a decision when a miss shows a gap the check should aim at.
@@ -278,6 +300,11 @@ It then picks moves from a fixed menu, each with a ≤50-word plan:
 - **Logging:** each decision goes to `Decisions.md` (analysis, then states, then moves, then changes) with Undo.
 - **Undo:** restores what the moves replaced. Its snapshots live in the Learn store, by hash.
 - **Watching the moves:** the Progress panel shows which moves are made, so a tutor collapsing onto one (PATS p7) is visible.
+- **November 10, 2026:**
+  - **Review in proportion to the change:** a new explainer or a rewrite gets both reviewers, a new section reviewer A alone, a fix none. Reviewers are told the page's purpose (first pass, bridge, repair) and judge it for that.
+  - **A re-check follows a failure.** When everything was right, a skill not yet passed gets a short re-check and a passed one gets `continue` ([the course design](learn-course-design.md#4-reassessment-until-mastery)).
+  - **Quiet turns:** the tutor writes to the learner only when there is something for them, not for every agent that finishes.
+  - **No chat is the tutor:** every chat reads the lesson's record first and keeps `Tutor notes.md` ([above](#no-chat-is-the-tutor-decided-november-10-2026)).
 
 ### The popup and the lesson page
 
@@ -311,7 +338,7 @@ It then picks moves from a fixed menu, each with a ≤50-word plan:
 - **Older lessons:** a lesson without a tutor offers "Start the tutor".
 
 **Not yet:**
-- choosing the lesson's model on the New lesson page (the new-chat model is used and recorded);
+- choosing a model for one lesson on the New lesson page (every lesson follows Settings → Chat → Tutor model);
 - phase 3.
 
 1. **The Learn space:**

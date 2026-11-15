@@ -465,6 +465,7 @@ Mastery learning is the best-founded part of this design. In Bloom's studies, as
 - **It repeats** with new questions until the skill is mastered. A taken test is still never retaken; each re-check is a new test atom.
 - **No progress changes the approach.** When two re-checks in a row bring no progress (the estimate didn't rise, or its high end is still under the pass bar), the next move can't be another re-check alone: it must change what the learner studies (a repair explainer, a different source, a worked example, a smaller assignment, splitting the skill, or a missing prerequisite). The trigger is no progress, not "not yet mastered": with slips, a learner who answers 90% right can stay short of mastered for a while while doing fine. This is the PATS paper's warning about tutors collapsing onto one move, seen in the Makemore indexing quizzes.
 - **A re-check counts in full** once taken; the full-measure rule decides how much of the past it replaces.
+- **Clarified November 10, 2026** ([the review](research/learn-pipeline-review.md), finding 7). A re-check follows an occasion where something on the skill failed. When every answer was right and the skill is only short of evidence, it gets a short re-check if it isn't passed yet, and none if it is: its assignment, its scheduled checks and the week held bring it to mastery. Before this the tutor's menu said `continue` after a mostly sound result while the first rule above asked for a re-check, and a first quiz can never master a skill.
 
 ## 5. Adapting: credit, placement and course adjustment
 

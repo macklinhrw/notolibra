@@ -396,3 +396,51 @@ fn text_leaves_the_picture_when_its_face_is_a_system_one() {
     let pictures = book.render(Place { section: 0, spread: 0 });
     assert!(pictures.iter().all(|page| page.picture.is_some() && page.text.is_empty()));
 }
+
+/// Each spread's glyph count, rendered.
+fn glyph_counts(book: &mut Book, section: usize) -> Vec<usize> {
+    (0..book.spreads(section)).map(|spread| book.render(Place { section, spread }).iter().map(|page| page.text.iter().map(|run| run.glyphs.len()).sum::<usize>()).sum()).collect()
+}
+
+#[test]
+fn narrowing_keeps_every_page_drawn() {
+    // November 14, 2026: after a wide layout, a narrower one left the later
+    // pages blank but for their hyphens: Blitz culled the paint against
+    // each box's overflow from the wider (shorter) layout. At a Retina
+    // scale, as the app draws.
+    let retina = |width: f32| {
+        let (mut layout, geometry) = layout(width, 700., false);
+        layout.scale = 2.;
+        (layout, geometry.columns)
+    };
+    let path = fixture();
+    let (package, files, sizes) = open(&path).unwrap();
+    let (wide, columns) = retina(900.);
+    let mut book = Book::new(package, files, sizes, wide, columns);
+    let _ = glyph_counts(&mut book, 0);
+    let (narrow, columns) = retina(360.);
+    book.set_layout(narrow.clone(), columns);
+    let resized = glyph_counts(&mut book, 0);
+    let (package, files, sizes) = open(&path).unwrap();
+    let mut fresh = Book::new(package, files, sizes, narrow, columns);
+    assert_eq!(resized, glyph_counts(&mut fresh, 0));
+}
+
+#[test]
+fn highlights_reach_the_end_of_lines_they_run_past() {
+    // November 14, 2026: justified lines' highlights stopped short, the
+    // first line before its hyphen and middle lines at their width before
+    // justification.
+    let path = fixture();
+    let mut book = book_at(&path, 360., 700.);
+    let chapter = book.chapter(0).unwrap();
+    let root = chapter.roots.iter().find(|r| r.lines.len() >= 4).expect("a paragraph of four lines").clone();
+    let from = chapter.position_at(root.x + root.width / 2., root.lines[0].0 + 5.).unwrap();
+    let to = chapter.position_at(root.x + 20., root.lines[3].0 + 5.).unwrap();
+    let rects = chapter.range_rects(from, to);
+    assert_eq!(rects.len(), 4, "{rects:?}");
+    // The paragraph is justified: lines it runs past end at the column's edge.
+    for rect in &rects[..3] {
+        assert!((rect.x + rect.width - (root.x + root.width)).abs() < 1., "{rect:?} vs {}", root.x + root.width);
+    }
+}

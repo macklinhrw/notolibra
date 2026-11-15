@@ -240,7 +240,10 @@ impl LearnPane {
                                 _ => {}
                             });
                         }
-                        let run = engine::run(&doc, components.as_deref(), state.ticks.clone(), cx.text_system().clone(), figure_fonts(cx));
+                        let palette = super::palette::Palette::of(ui::colors(cx));
+                        state.live.palette.set(Some(palette));
+                        state.live.reduced_motion.set(cx.reduce_motion());
+                        let run = engine::run(&doc, components.as_deref(), state.ticks.clone(), cx.text_system().clone(), figure_fonts(cx), &palette.host_json(), cx.reduce_motion());
                         problems.extend(run.problems);
                         for (script, mounted) in doc.figures.iter().zip(run.figures.iter()) {
                             let place = script.id.as_ref().map_or_else(|| format!("figure {}", script.figure + 1), |id| format!("figure #{id}"));

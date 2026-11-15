@@ -16,6 +16,8 @@ pub enum CommandKind {
     /// Ask the note pane to create a drawing or artboard and insert its embed.
     Drawing,
     Artboard,
+    /// Ask the note pane to make a score and embed it, to write in place.
+    Score,
     /// Insert template (⌥⇧⌘T): the query goes, and the template chooser opens.
     Template,
 }
@@ -44,6 +46,7 @@ pub const EDITOR_COMMANDS: &[EditorCommand] = &[
     EditorCommand { id: "heading", label: "Heading", description: "Start a section", keywords: "heading title h2", kind: CommandKind::Insert { insert: "## ", cursor: None } },
     EditorCommand { id: "task", label: "Task", description: "Add a checkbox", keywords: "todo checkbox task", kind: CommandKind::Insert { insert: "- [ ] ", cursor: None } },
     EditorCommand { id: "code", label: "Code block", description: "Write a fenced code block", keywords: "code fenced", kind: CommandKind::Insert { insert: "```\n\n```", cursor: Some(4) } },
+    EditorCommand { id: "music", label: "Music", description: "Write sheet music here, as in Dorico", keywords: "music sheet notation score staff notes melody chords lilypond dorico engraving", kind: CommandKind::Score },
     EditorCommand { id: "divider", label: "Divider", description: "Separate sections", keywords: "divider rule separator", kind: CommandKind::Insert { insert: "---\n", cursor: None } },
     EditorCommand { id: "drawing", label: "Drawing", description: "Sketch on a new canvas, embedded here", keywords: "drawing sketch canvas whiteboard diagram tldraw excalidraw", kind: CommandKind::Drawing },
     EditorCommand { id: "artboard", label: "Artboard", description: "Gather reference images on a new board, embedded here", keywords: "artboard reference board images moodboard pureref", kind: CommandKind::Artboard },
@@ -140,5 +143,8 @@ mod tests {
         assert_eq!(ids("block"), vec!["block-reference", "block-embed", "block-quote", "code"]);
         assert_eq!(ids("TODO"), vec!["task"]);
         assert_eq!(ids("ref board"), vec!["artboard"]);
+        assert_eq!(ids("music"), vec!["music"]);
+        assert_eq!(ids("sheet"), vec!["music"]);
+
     }
 }

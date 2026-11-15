@@ -17,7 +17,7 @@
 //! - [`move_item`] is `moveRibbonItem`.
 
 /// `ribbonIds`, in order.
-pub const RIBBON_IDS: [&str; 31] = [
+pub const RIBBON_IDS: [&str; 33] = [
     "new-note",
     "daily-note",
     "search",
@@ -47,10 +47,14 @@ pub const RIBBON_IDS: [&str; 31] = [
     "timer",
     "piano",
     "code",
+    // The Score applet (November 6, 2026; docs/sheet-music.md).
+    "score",
     // The native app's own (October 27, 2026): the applet launcher popup.
     "launcher",
     // The native app's own (October 30, 2026): what is playing, to pause or mute.
     "audio",
+    // The native app's own (November 10, 2026): tutor mode on or off (docs/learn.md → Tutor mode).
+    "tutor-mode",
 ];
 
 /// The flexible space: it separates the ribbon's top and bottom groups.
@@ -71,8 +75,11 @@ impl RibbonEntry {
 
 /// Macklin's layout (his vault's `ribbon`, October 18, 2026), in order.
 /// Piano and Code weren't in it; [`complete`] adds them, hidden. Audio
-/// (October 30, 2026) sits above the bell.
-pub const DEFAULT: [(&str, bool); 29] = [
+/// (October 30, 2026) sits above the bell; Tutor mode (November 10, 2026)
+/// below Chat. Since the bell's control centre (November 10, 2026) holds
+/// Pomodoro, Audio, Minimized tabs and Tutor mode, they default hidden
+/// here; each still works as its own button when shown in Settings → Ribbon.
+pub const DEFAULT: [(&str, bool); 30] = [
     ("new-note", true),
     ("daily-note", true),
     ("search", true),
@@ -83,6 +90,7 @@ pub const DEFAULT: [(&str, bool); 29] = [
     ("left-pane", false),
     ("layout", true),
     ("chat", true),
+    ("tutor-mode", false),
     ("schedule", true),
     ("tasks", true),
     ("feeds", false),
@@ -94,10 +102,10 @@ pub const DEFAULT: [(&str, bool); 29] = [
     ("bookmarks", false),
     ("calendar", false),
     ("outline", false),
-    ("pomodoro", true),
-    ("audio", true),
+    ("pomodoro", false),
+    ("audio", false),
     ("notifications", true),
-    ("minimized", true),
+    ("minimized", false),
     ("workspaces", true),
     ("settings", true),
     ("terminal", false),
@@ -116,7 +124,7 @@ pub fn is_known(id: &str) -> bool {
 /// `defaultRibbon`'s visibility: the launcher tools added to the ribbon
 /// later default off.
 pub fn electron_default_visible(id: &str) -> bool {
-    !["recent-references", "bookmarks", "recent-history", "files", "calendar", "outline", "terminal", "timer", "piano", "code"].contains(&id)
+    !["recent-references", "bookmarks", "recent-history", "files", "calendar", "outline", "terminal", "timer", "piano", "code", "score"].contains(&id)
 }
 
 /// `completeRibbon`, keeping unknown ids in place: duplicates after the
@@ -185,11 +193,13 @@ pub fn label(id: &str) -> Option<&'static str> {
         "timer" => "Timer",
         "piano" => "Piano",
         "code" => "Code",
+        "score" => "Score",
         "terminal" => "Terminal",
         "workspaces" => "Workspaces",
         "settings" => "Open settings",
         "launcher" => "App launcher",
         "audio" => "Audio",
+        "tutor-mode" => "Tutor mode",
         _ => return None,
     })
 }
@@ -224,11 +234,11 @@ mod tests {
     #[test]
     fn the_default_is_macklins_layout_completed() {
         let default = default_ribbon();
-        assert_eq!(default.len(), 31);
-        assert_eq!(&ids(&default)[..29], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
-        assert_eq!(&default[29..], &layout(&[("piano", false), ("code", false)])[..]);
+        assert_eq!(default.len(), 33);
+        assert_eq!(&ids(&default)[..30], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
+        assert_eq!(&default[30..], &layout(&[("piano", false), ("code", false), ("score", false)])[..]);
         let shown: Vec<&str> = default.iter().filter(|e| e.visible).map(|e| e.id.as_str()).collect();
-        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "pomodoro", "audio", "notifications", "minimized", "workspaces", "settings"]);
+        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "notifications", "workspaces", "settings"]);
         // Every id once.
         let mut sorted = ids(&default);
         sorted.sort();
@@ -242,10 +252,11 @@ mod tests {
     fn complete_adds_missing_actions_in_catalog_order() {
         let partial = layout(&[("search", false), ("settings", true)]);
         let done = complete(&partial);
-        assert_eq!(done.len(), 31);
+        assert_eq!(done.len(), 33);
         assert_eq!(&done[..2], &partial[..]);
-        // Older layouts gain Audio, shown.
+        // Older layouts gain Audio and Tutor mode, shown.
         assert!(done.iter().find(|e| e.id == "audio").unwrap().visible);
+        assert!(done.iter().find(|e| e.id == "tutor-mode").unwrap().visible);
         assert_eq!(ids(&done)[2..5], ["new-note", "daily-note", "note-options"]);
         assert!(done.iter().find(|e| e.id == "chat").unwrap().visible);
         assert!(!done.iter().find(|e| e.id == "files").unwrap().visible);
@@ -259,7 +270,7 @@ mod tests {
         let done = complete(&odd);
         assert_eq!(ids(&done)[..3], ["search", "future-thing", "settings"]);
         assert!(done[0].visible);
-        assert_eq!(done.len(), 32);
+        assert_eq!(done.len(), 34);
         assert_eq!(done.iter().filter(|e| e.id == "search").count(), 1);
     }
 
@@ -283,7 +294,7 @@ mod tests {
     #[test]
     fn matching_follows_labels() {
         let all = default_ribbon();
-        assert_eq!(matching(&all, "ribbon").len(), 31);
+        assert_eq!(matching(&all, "ribbon").len(), 33);
         assert_eq!(ids(&matching(&all, "flexible space")), ["space"]);
         assert!(matching(&all, "ribbon nonexistent").is_empty());
         assert_eq!(ids(&matching(&all, "note")), ["new-note", "daily-note", "search", "note-options", "activity"]);

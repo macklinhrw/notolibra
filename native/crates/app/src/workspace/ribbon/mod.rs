@@ -32,14 +32,19 @@
 //!   it, ⇧F10 opens the ribbon's menu, Escape gives focus back to the panes.
 //!
 //! The ribbon is its own view: hovering, holding and dragging redraw it,
-//! not the panes. The Pomodoro minutes and the bell's count are smaller
-//! views of their own (`badges`), which redraw once a minute (or when what
-//! they show changes), not every second.
+//! not the panes. The Pomodoro minutes, the bell's count and the session's
+//! ring round the bell are smaller views of their own (`badges`), which
+//! redraw once a minute (or when what they show changes), not every second.
+//!
+//! The bell opens the control centre (`control`, November 10, 2026):
+//! toggles, the master volume, the Pomodoro session, what's next today,
+//! what's playing and the notifications in stacks, in one panel beside it.
 
 mod audio;
 mod badges;
 mod bell;
 pub mod builder;
+pub mod control;
 mod items;
 pub mod minimized;
 pub mod switcher;
@@ -141,7 +146,8 @@ struct Drag {
 #[allow(dead_code)]
 enum Popup {
     Menu(Entity<PopupMenu>, Point<Pixels>, Subscription),
-    Bell(Entity<bell::BellPanel>, Bounds<Pixels>),
+    /// The bell's control centre (`control`).
+    Bell(Entity<control::ControlCentre>, Bounds<Pixels>),
     /// The Audio button's panel: what is playing.
     Audio(Entity<audio::AudioPanel>, Bounds<Pixels>),
     /// The Minimized tabs button's panel.
@@ -183,6 +189,8 @@ pub struct Ribbon {
     error: Option<SharedString>,
     pomodoro: Entity<badges::PomodoroBadge>,
     bell: Entity<badges::BellBadge>,
+    /// The running session as a ring round the bell.
+    ring: Entity<badges::PomodoroBadge>,
     audio: Entity<badges::AudioBadge>,
     /// Frames drawn, for verification runs.
     pub renders: usize,
@@ -224,8 +232,18 @@ impl Ribbon {
                 });
             }
         });
+        // The control centre's letters in Vim mode (`control::control_key`).
+        let ribbon = cx.entity().downgrade();
+        let letters = cx.intercept_keystrokes(move |event, window, cx| {
+            if let Some(ribbon) = ribbon.upgrade()
+                && control::control_key(&ribbon, &event.keystroke, window, cx)
+            {
+                cx.stop_propagation();
+            }
+        });
         let appearance = cx.observe_global::<crate::appearance::Appearance>(|_: &mut Ribbon, cx| cx.notify());
-        let mut subscriptions = vec![escape, appearance];
+        let tutor_mode = cx.observe_global::<crate::host::TutorMode>(|_: &mut Ribbon, cx| cx.notify());
+        let mut subscriptions = vec![escape, letters, appearance, tutor_mode];
         if let Some(ws) = workspace.upgrade() {
             subscriptions.push(cx.observe(&ws, |_, _, cx| cx.notify()));
         }
@@ -252,6 +270,7 @@ impl Ribbon {
             error: None,
             pomodoro: cx.new(badges::PomodoroBadge::new),
             bell: cx.new(badges::BellBadge::new),
+            ring: cx.new(badges::PomodoroBadge::ring),
             audio: cx.new(badges::AudioBadge::new),
             renders: 0,
             activation: None,
@@ -510,10 +529,14 @@ impl Ribbon {
                 (item.title.to_owned(), None, vault)
             }
             "pomodoro" => (item.title.to_owned(), None, Some(badges::pomodoro_hint(cx))),
+            "tutor-mode" => {
+                let on = crate::host::tutor_mode(cx);
+                (format!("Tutor mode: {}", if on { "on" } else { "off" }), item.shortcut, Some(if on { "Add to chat goes to the lesson’s tutor" } else { "Send Add to chat to the lesson’s tutor instead" }.to_owned()))
+            }
             "layout" if self.editing_layout(cx) => ("Finish editing layout".to_owned(), None, None),
             "notifications" => {
                 let unread = self.bell.read(cx).unread;
-                (item.title.to_owned(), None, Some(if unread > 0 { format!("{unread} new") } else { "Due tasks and reminders".to_owned() }))
+                ("Control centre".to_owned(), item.shortcut, Some(if unread > 0 { format!("{unread} new") } else { "Toggles, timers, today and notifications".to_owned() }))
             }
             "audio" => {
                 let playing = self.audio.read(cx).playing;
@@ -580,18 +603,14 @@ impl Ribbon {
                 self.menu_kind = "workspace";
                 self.open_menu(point(button.right() + px(6.), button.top()), window, cx, move |menu, window, cx| builder(menu, window, cx));
             }
+            // Hidden from the ribbon (the default since the control centre),
+            // these open beside the bell.
             "minimized" => {
-                let Some(button) = button else { return };
                 if matches!(self.popup, Some(Popup::Minimized(..))) {
                     self.close_popup(window, cx);
                     return;
                 }
-                self.close_popup(window, cx);
-                let me = cx.entity().downgrade();
-                let workspace = self.workspace.clone();
-                let panel = cx.new(|cx| minimized::MinimizedPanel::new(workspace, me, cx));
-                window.focus(&panel.focus_handle(cx), cx);
-                self.popup = Some(Popup::Minimized(panel, button));
+                self.open_minimized(button, window, cx);
             }
             "workspaces" => {
                 let Some(button) = button else { return };
@@ -608,33 +627,19 @@ impl Ribbon {
                     }
                 }
             }
-            "notifications" => {
-                let Some(button) = button else { return };
-                if matches!(self.popup, Some(Popup::Bell(..))) {
-                    self.close_popup(window, cx);
-                    return;
-                }
-                let me = cx.entity().downgrade();
-                let workspace = self.workspace.clone();
-                let panel = cx.new(|cx| bell::BellPanel::new(workspace, me, window, cx));
-                panel.update(cx, |panel, cx| panel.opened(cx));
-                window.focus(&panel.focus_handle(cx), cx);
-                self.popup = Some(Popup::Bell(panel, button));
-            }
+            "notifications" => self.toggle_control_centre(window, cx),
             "audio" => {
-                let Some(button) = button else { return };
                 if matches!(self.popup, Some(Popup::Audio(..))) {
                     self.close_popup(window, cx);
                     return;
                 }
-                let me = cx.entity().downgrade();
-                let workspace = self.workspace.clone();
-                let panel = cx.new(|cx| audio::AudioPanel::new(workspace, me, cx));
-                window.focus(&panel.focus_handle(cx), cx);
-                self.popup = Some(Popup::Audio(panel, button));
+                self.open_audio(button, window, cx);
             }
             "layout" => {
                 let _ = self.workspace.update(cx, |ws, cx| ws.toggle_layout_editor(window, cx));
+            }
+            "tutor-mode" => {
+                let _ = self.workspace.update(cx, |ws, cx| ws.set_tutor_mode(!crate::host::tutor_mode(cx), cx));
             }
             "left-pane" => {
                 let has_target = self.workspace.upgrade().is_some_and(|ws| ws.read(cx).toggle_target(Slot::Left).is_some());
@@ -649,6 +654,32 @@ impl Ribbon {
                 let _ = self.workspace.update(cx, |ws, cx| run_action(ws, &id, window, cx));
             }
         }
+        cx.notify();
+    }
+
+    /// Opens the Minimized tabs list beside `button`, or (from the control
+    /// centre) beside the bell.
+    pub(super) fn open_minimized(&mut self, button: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let button = button.unwrap_or_else(|| self.anchor(cx));
+        self.close_popup(window, cx);
+        let me = cx.entity().downgrade();
+        let workspace = self.workspace.clone();
+        let panel = cx.new(|cx| minimized::MinimizedPanel::new(workspace, me, cx));
+        window.focus(&panel.focus_handle(cx), cx);
+        self.popup = Some(Popup::Minimized(panel, button));
+        cx.notify();
+    }
+
+    /// Opens the Audio panel beside `button`, or (from the control centre)
+    /// beside the bell.
+    pub(super) fn open_audio(&mut self, button: Option<Bounds<Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
+        let button = button.unwrap_or_else(|| self.anchor(cx));
+        self.close_popup(window, cx);
+        let me = cx.entity().downgrade();
+        let workspace = self.workspace.clone();
+        let panel = cx.new(|cx| audio::AudioPanel::new(workspace, me, cx));
+        window.focus(&panel.focus_handle(cx), cx);
+        self.popup = Some(Popup::Audio(panel, button));
         cx.notify();
     }
 
@@ -993,9 +1024,10 @@ impl Ribbon {
         matches!(self.popup, Some(Popup::Minimized(..)))
     }
 
-    pub fn bell_for_test(&self) -> Option<Entity<bell::BellPanel>> {
+    /// The control centre's notifications, while it is open.
+    pub fn bell_for_test(&self, cx: &App) -> Option<Entity<bell::BellPanel>> {
         match &self.popup {
-            Some(Popup::Bell(panel, _)) => Some(panel.clone()),
+            Some(Popup::Bell(panel, _)) => Some(panel.read(cx).bell.clone()),
             _ => None,
         }
     }
@@ -1019,6 +1051,11 @@ impl Ribbon {
     pub fn bell_badge(&self) -> &Entity<badges::BellBadge> {
         &self.bell
     }
+
+    /// The session's ring round the bell.
+    pub fn bell_ring(&self) -> &Entity<badges::PomodoroBadge> {
+        &self.ring
+    }
 }
 
 impl PaneWorkspace {
@@ -1040,6 +1077,13 @@ fn configure(cx: &mut App) {
 }
 
 impl PaneWorkspace {
+    /// The control centre's key (`workspace::ToggleControlCentre`): opens
+    /// or closes it, after this update (the ribbon reads the workspace).
+    pub(super) fn toggle_control_centre(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ribbon) = self.ribbon.clone() else { return };
+        window.defer(cx, move |window, cx| ribbon.update(cx, |ribbon, cx| ribbon.toggle_control_centre(window, cx)));
+    }
+
     /// Runs a ribbon action as its button does (verification runs).
     pub fn ribbon_action_for_test(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         run_action(self, id, window, cx);
@@ -1080,6 +1124,10 @@ fn run_action(ws: &mut PaneWorkspace, id: &str, window: &mut Window, cx: &mut Co
         }
         "code" => {
             ws.open_code_start(None, window, cx);
+            None
+        }
+        "score" => {
+            ws.open_score_start(None, window, cx);
             None
         }
         "activity" => Some(tool("activity", None)),
@@ -1227,8 +1275,9 @@ impl Render for Ribbon {
             };
             let slot = dragging.as_deref() == Some(id.as_str());
             let hovered = self.hovered.as_deref() == Some(id.as_str()) && enabled && dragging.is_none();
-            // `.layout-mode-toggle[aria-pressed=true]`: the accent on its soft fill.
-            let pressed = editing && id == "layout";
+            // `.layout-mode-toggle[aria-pressed=true]`: the accent on its soft
+            // fill; Tutor mode's button is pressed while the mode is on.
+            let pressed = (editing && id == "layout") || (id == "tutor-mode" && crate::host::tutor_mode(cx)) || (id == "notifications" && matches!(self.popup, Some(Popup::Bell(..))));
             let icon_color = if pressed { pal.accent } else if hovered { pal.tool_hover_foreground } else { pal.muted_foreground };
             let owned = id.clone();
             let mut button = div()
@@ -1292,7 +1341,8 @@ impl Render for Ribbon {
                 if id == "pomodoro" {
                     button = button.child(self.pomodoro.clone());
                 } else if id == "notifications" {
-                    button = button.child(self.bell.clone());
+                    // The session's ring first, beneath the unread count.
+                    button = button.child(self.ring.clone()).child(self.bell.clone());
                 } else if id == "audio" {
                     button = button.child(self.audio.clone());
                 } else if id == "minimized"
@@ -1396,7 +1446,7 @@ impl Render for Ribbon {
                 root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
             }
             Some(Popup::Bell(panel, button)) => {
-                // `side="right" align="end"`: beside the button, its foot level with the button's.
+                // The control centre: beside the bell, its foot level with the bell's.
                 root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
             }
             Some(Popup::Audio(panel, button)) => {

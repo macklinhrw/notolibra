@@ -240,13 +240,16 @@ fn now_ms() -> Millis {
 /// A new chat's settings: Settings → Chat's model and permissions for new
 /// chats, keeping, on the same model, the draft's traits. (Until October
 /// 21, 2026 a new chat kept the draft's permissions.)
+/// A new chat's settings: Settings → Chat's model with its traits and
+/// permissions. With Automatic, a draft already on the last-used model
+/// keeps its own traits.
 fn new_chat_settings(draft: ChatSettings) -> ChatSettings {
-    let (provider, model) = model_picker::new_chat_model();
     let mode = model_picker::new_chat_mode();
-    if draft.provider == Some(provider) && draft.model == model {
+    let choice = model_picker::new_chat_model();
+    if model_picker::new_chat_setting().is_none() && draft.provider == Some(choice.provider) && draft.model == choice.model {
         return ChatSettings { mode, ..draft };
     }
-    ChatSettings { mode, provider: Some(provider), model, ..Default::default() }
+    ChatSettings { extra: draft.extra, ..choice.settings(mode) }
 }
 
 pub struct ChatPane {
@@ -931,7 +934,10 @@ impl ChatPane {
                 model_picker::remember_model(&self.settings(cx));
                 self.prestart(cx);
             }
-            PickerEvent::Configure(patch) => self.configure(patch.clone(), cx),
+            PickerEvent::Configure(patch) => {
+                self.configure(patch.clone(), cx);
+                model_picker::remember_model(&self.settings(cx));
+            }
             PickerEvent::ShareWorkspace(share) => self.set_share_workspace(*share, cx),
             PickerEvent::Dismiss => {}
         }

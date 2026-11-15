@@ -304,6 +304,21 @@ fn columns_and_cards() {
 }
 
 #[test]
+fn grids_and_wide_figures() {
+    let doc = page(r#"<div class="grid" data-columns="4" data-gap="tight" id="g"><div class="card"><p>a</p></div><figure id="in"><img src="a.png" alt="A"></figure><p>c</p></div><div class="grid"><p>x</p><p>y</p></div><figure class="wide"><img src="b.png" alt="B"></figure>"#);
+    let Block::Grid { id, columns, gap, cells } = &doc.blocks[0] else { panic!("{:?}", doc.blocks[0]) };
+    assert_eq!((id.as_deref(), *columns, *gap, cells.len()), (Some("g"), 4, GridGap::Tight, 3));
+    assert!(matches!(cells[0].as_slice(), [Block::Card { .. }]) && matches!(cells[1].as_slice(), [Block::Figure(f)] if !f.wide) && cells[2] == vec![para(vec![t("c")])]);
+    // Without `data-columns`: three to a row, or two for two or four cells; the gap is the normal one.
+    assert!(matches!(&doc.blocks[1], Block::Grid { columns: 2, gap: GridGap::Normal, cells, .. } if cells.len() == 2));
+    assert!(matches!(&doc.blocks[2], Block::Figure(f) if f.wide && !f.small));
+    // A grid's blocks are the page's: its figure is counted, and found by a walk.
+    let mut figures = 0;
+    doc.visit(&mut |b| figures += usize::from(matches!(b, Block::Figure(_))));
+    assert_eq!(figures, 2);
+}
+
+#[test]
 fn checklists_with_minutes_and_nested_lists() {
     let doc = page(r#"<ul class="checklist" id="spec"><li data-minutes="8"><b>1.</b> Fields</li><li>No time</li></ul><ul><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ul>"#);
     assert_eq!(
@@ -321,9 +336,9 @@ fn figures_with_and_without_captions() {
     let figures: Vec<&Figure> = doc.blocks.iter().filter_map(|b| if let Block::Figure(f) = b { Some(f) } else { None }).collect();
     assert_eq!(
         figures[0],
-        &Figure { id: Some("fig-code".into()), index: 0, number: Some(1), small: true, content: FigureContent::Code(Code { id: None, language: None, output: false, lines: vec![vec![t("x")]] }), caption: Some(vec![t("The "), Inline::Bold(vec![t("code")]), t(".")]) }
+        &Figure { id: Some("fig-code".into()), index: 0, number: Some(1), small: true, wide: false, content: FigureContent::Code(Code { id: None, language: None, output: false, lines: vec![vec![t("x")]] }), caption: Some(vec![t("The "), Inline::Bold(vec![t("code")]), t(".")]) }
     );
-    assert_eq!(figures[1], &Figure { id: None, index: 1, number: None, small: false, content: FigureContent::Image(Image { src: "a.png".into(), alt: "A".into(), width: Some(300.0) }), caption: None });
+    assert_eq!(figures[1], &Figure { id: None, index: 1, number: None, small: false, wide: false, content: FigureContent::Image(Image { src: "a.png".into(), alt: "A".into(), width: Some(300.0) }), caption: None });
     assert_eq!(figures[2].number, Some(2));
     assert_eq!(figures[2].content, FigureContent::Blocks(vec![para(vec![t("Some "), Inline::Bold(vec![t("words")]), t(" here")])]));
     assert_eq!(doc.labels.get("fig-code").map(String::as_str), Some("Figure 1"));

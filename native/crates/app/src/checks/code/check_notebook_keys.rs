@@ -216,12 +216,23 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
         nb.typed("j", cx).await;
         (nb.editing(2, cx), nb.state(cx))
     };
+    // A cell entered for the first time is in normal mode, so a second `j`
+    // moves on rather than typing.
+    let first_entry = nb.vim(2, cx);
+    nb.typed("j", cx).await;
+    let onward = (nb.editing(3, cx), nb.vim(3, cx), nb.shape(cx) == start);
+    nb.typed("k", cx).await;
     nb.typed("k", cx).await;
     let crossed_up = (nb.editing(1, cx), nb.state(cx));
     ok(
         "vim: j on a cell's last line goes into the next cell, k on its first line back",
         crossed_down.0 && crossed_down.1.0 == Some(2) && !crossed_down.1.2 && crossed_up.0 && crossed_up.1.0 == Some(1),
         format!("{crossed_down:?} {crossed_up:?}"),
+    );
+    ok(
+        "vim: a cell entered with j for the first time is in normal mode, and j goes on",
+        first_entry == Some(VimMode::Normal) && onward == (true, Some(VimMode::Normal), true),
+        format!("{first_entry:?} {onward:?} {:?}", nb.shape(cx)),
     );
     // `k` from the first code cell: the rendered Markdown above is selected in command mode.
     nb.typed("k", cx).await;
@@ -236,6 +247,66 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     }
     autoscroll(run, &view, cx).await;
     flood(run, &view, cx).await;
+    long_crossing(run, cx).await;
+}
+
+/// A notebook opened in Vim mode, longer than the pane: `j` from a cell's
+/// normal mode walks down through cells never on screen before, each in
+/// normal mode, and types nothing (Macklin, November 9, 2026: a cell entered
+/// for the first time was in insert, so the next `j` typed).
+async fn long_crossing(run: &mut Run, cx: &mut AsyncApp) {
+    let cells: Vec<String> = (0..24)
+        .map(|i| format!(r#"{{"cell_type": "code", "execution_count": null, "id": "cc{i:06}", "metadata": {{}}, "outputs": [{{"name": "stdout", "output_type": "stream", "text": ["out {i}\n", "more {i}\n"]}}, {{"data": {{"text/plain": ["{{'a': {i}}}"]}}, "execution_count": {i}, "metadata": {{}}, "output_type": "execute_result"}}], "source": ["x{i} = {i}\n", "y{i} = {i}\n", "z{i} = {i}"]}}"#))
+        .collect();
+    let json = format!(r#"{{"cells": [{}], "metadata": {{"kernelspec": {{"display_name": "Python 3 (ipykernel)", "language": "python", "name": "python3"}}}}, "nbformat": 4, "nbformat_minor": 5}}"#, cells.join(",\n"));
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Vim, cx));
+    run.d.frames(100, cx).await;
+    let name = "Notebooks/long.ipynb";
+    let path = run.vault.join(name);
+    let _ = std::fs::write(&path, json);
+    run.d.act(cx, |ws, window, cx| ws.open_file(&path, true, window, cx));
+    let view = run.d.until(5000, cx, |cx| run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).notebook().is_some_and(|n| n.read(cx).absolute().ends_with(name))))).await.and_then(|_| run.code(cx)).and_then(|code| cx.update(|cx| code.read(cx).notebook()));
+    let Some(view) = view else {
+        run.d.ok("the long notebook opens", false, "no notebook view");
+        return;
+    };
+    run.d.frames(300, cx).await;
+    let nb = Nb { run, view };
+    let start = nb.shape(cx);
+    // Every cell has its engine from the start: one without took the
+    // platform's text, so a key that reached it before the engine typed.
+    let engines: Vec<_> = (0..nb.len(cx)).map(|i| nb.vim(i, cx)).collect();
+    let ready = engines.iter().all(|m| *m == Some(VimMode::Normal));
+    // A click into the first cell's text, as Macklin enters cells.
+    if let Some(editor) = nb.editor(0, cx) {
+        let bounds = cx.update(|cx| editor.read(cx).bounds_for_test());
+        let at = point(bounds.origin.x + px(60.), bounds.origin.y + px(8.));
+        nb.run.d.with_window(cx, |window, cx| {
+            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        });
+    }
+    nb.run.d.frames(100, cx).await;
+    let clicked = (nb.editing(0, cx), nb.vim(0, cx));
+    let mut walk = Vec::new();
+    // Three at a time, with no frame between them, as quick typing and
+    // key repeat send them.
+    for _ in 0..23 {
+        nb.typed("jjj", cx).await;
+        let at = nb.state(cx).0.unwrap_or(usize::MAX);
+        walk.push((at, nb.vim(at, cx)));
+    }
+    let last = walk.last().copied();
+    let all_normal = walk.iter().all(|(_, mode)| *mode == Some(VimMode::Normal));
+    let untouched = nb.shape(cx) == start;
+    let bad: Vec<_> = walk.iter().filter(|(_, m)| *m != Some(VimMode::Normal)).take(5).collect();
+    let pass = clicked == (true, Some(VimMode::Normal)) && ready && all_normal && untouched && last.is_some_and(|(at, _)| at == 23) && nb.editing(23, cx);
+    let missing = engines.iter().filter(|m| **m != Some(VimMode::Normal)).count();
+    let detail = format!("clicked {clicked:?}; cells without a normal-mode engine at open {missing}; last {last:?}; not normal {bad:?}; untouched {untouched}; changed {:?}", nb.shape(cx).iter().filter(|c| !start.contains(c)).take(3).collect::<Vec<_>>());
+    cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
+    nb.run.d.frames(100, cx).await;
+    run.d.ok("vim: j walks down a long notebook through cells never shown, each in normal mode, typing nothing", pass, detail);
 }
 
 /// A cell printing over time: its output area stays at its end, lets go

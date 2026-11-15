@@ -51,6 +51,8 @@ actions!(
         MoveTabToWorkspace7,
         MoveTabToWorkspace8,
         MoveTabToLastWorkspace,
+        // The ribbon's control centre (`ribbon::control`).
+        ToggleControlCentre,
     ]
 );
 
@@ -98,6 +100,7 @@ pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) ->
         .on_action(cx.listener(|this, _: &MoveTabToWorkspace7, window, cx| this.move_tab_to_workspace_at(Some(6), window, cx)))
         .on_action(cx.listener(|this, _: &MoveTabToWorkspace8, window, cx| this.move_tab_to_workspace_at(Some(7), window, cx)))
         .on_action(cx.listener(|this, _: &MoveTabToLastWorkspace, window, cx| this.move_tab_to_workspace_at(None, window, cx)))
+        .on_action(cx.listener(|this, _: &ToggleControlCentre, window, cx| this.toggle_control_centre(window, cx)))
 }
 
 /// A pane group's key context, with its id as `group` (`render_group`).

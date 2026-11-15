@@ -333,7 +333,7 @@ impl PdfPane {
                     })
                     .when(!web, |menu| {
                         // Add to chat (⌘L): the selection, or the PDF, as chips in the current chat.
-                        menu.child(item("pdf-menu-chat", "message-square-plus", if has { "Add selection to chat" } else { "Add PDF to chat" }.into(), true, cx, |this, window, cx| {
+                        menu.child(item("pdf-menu-chat", "message-square-plus", format!("{} to {}", if has { "Add selection" } else { "Add PDF" }, crate::host::chat_target(cx)).into(), true, cx, |this, window, cx| {
                             window.focus(&this.focus_handle.clone(), cx);
                             window.dispatch_action(Box::new(crate::host::AddToChat), cx);
                         }))

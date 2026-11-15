@@ -138,14 +138,10 @@ class Neuron:
 
 Why this is the forward pass, and the slips to watch for.
 ````
-- Questions are kept for later quizzes too, so cover each objective from several angles (prediction, comparison, debugging, counterexample, transfer) and at several difficulties.
+- Write the number the task asks for and no more: a pool is topped up when it runs low. Within that number, vary the angle (prediction, comparison, debugging, counterexample, transfer) and the difficulty, since later quizzes draw on the same pool.
 
 Your report to the tutor: per objective, how many questions you added of each type and provenance (and the share written or code), the check scripts you wrote, the long-form work you left whole for the assignment builder (with its source and range), and objectives the sources couldn't serve.
 
-## Questions: the format
-
-The app's own specification of questions (docs/learn-questions.md), verbatim:
-
-{{doc:docs/learn-questions.md|## One question, every type|## Grading and results}}
+`add_pool_questions` checks each question's parts and says what is missing.
 
 {{file:template/evidence-fields.md}}

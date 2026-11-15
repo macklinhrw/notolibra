@@ -30,7 +30,7 @@ pub fn is_tool_kind(kind: &str) -> bool {
 }
 
 /// Kinds that show one vault file, named by `resource` (`fileKinds`).
-pub const FILE_KINDS: &[&str] = &["note", "pdf", "epub", "code"];
+pub const FILE_KINDS: &[&str] = &["note", "pdf", "epub", "code", "score"];
 
 impl PaneDescriptor {
     pub fn new(kind: &str) -> Self {
@@ -59,7 +59,7 @@ impl PaneDescriptor {
 
     /// `isDocumentPane`: the documents link navigation and new tabs go among.
     pub fn is_document(&self) -> bool {
-        matches!(self.kind.as_str(), "note" | "pdf" | "epub" | "code" | "launcher" | "browser")
+        matches!(self.kind.as_str(), "note" | "pdf" | "epub" | "code" | "score" | "launcher" | "browser")
     }
 
     pub fn is_tool(&self) -> bool {
@@ -70,7 +70,7 @@ impl PaneDescriptor {
     /// replaces.
     pub fn is_preview(&self) -> bool {
         let file = matches!(self.kind.as_str(), "note" | "pdf" | "epub")
-            || self.kind == "code" && self.resource.is_some();
+            || matches!(self.kind.as_str(), "code" | "score") && self.resource.is_some();
         file && self.state.get("kept") != Some(&Value::Bool(true))
     }
 
@@ -83,6 +83,8 @@ impl PaneDescriptor {
         let last = || self.resource.as_deref().and_then(|r| r.rsplit('/').next()).map(str::to_owned);
         match self.kind.as_str() {
             "code" => last().unwrap_or_else(|| "Code".into()),
+            // A score's file name without `.ly` (the Score applet, docs/sheet-music.md).
+            "score" => last().map(|name| name.strip_suffix(".ly").unwrap_or(&name).to_owned()).unwrap_or_else(|| "Score".into()),
             "note" | "pdf" | "epub" => last()
                 .map(|name| strip_md(&name).to_owned())
                 .unwrap_or_else(|| "Note".into()),

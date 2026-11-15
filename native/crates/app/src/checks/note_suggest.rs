@@ -335,7 +335,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
 
     // ---- a note without frontmatter, through Codex ----
-    crate::chat::model_picker::set_new_chat_setting(Some((chat_model::ProviderId::Codex, "gpt-6".into())));
+    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice::chosen(chat_model::ProviderId::Codex, "gpt-6")));
     if let Some(plain) = open(&d, &vault, PLAIN, cx).await {
         suggest(&d, &plain, cx).await;
         let arrived = d.until(15000, cx, |cx| ready(&plain, cx).is_some()).await.is_some();

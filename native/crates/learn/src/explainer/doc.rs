@@ -29,6 +29,8 @@ pub enum Colour {
     Cyan,
     Pink,
     Violet,
+    Orange,
+    Yellow,
     Muted,
 }
 
@@ -41,6 +43,8 @@ impl Colour {
             "cyan" => Self::Cyan,
             "pink" => Self::Pink,
             "violet" => Self::Violet,
+            "orange" => Self::Orange,
+            "yellow" => Self::Yellow,
             "muted" => Self::Muted,
             _ => return None,
         })
@@ -54,6 +58,8 @@ impl Colour {
             Self::Cyan => "cyan",
             Self::Pink => "pink",
             Self::Violet => "violet",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
             Self::Muted => "muted",
         }
     }
@@ -131,6 +137,9 @@ pub enum Block {
     /// `widths` are relative (`data-widths`, else 1 each); with more columns
     /// than widths, the rest wrap to a new row, as a CSS grid does.
     Columns { id: Option<String>, widths: Vec<f32>, columns: Vec<Vec<Block>> },
+    /// `div.grid`: equal cells, one per child, `columns` to a row
+    /// (`data-columns`; fewer on a narrow pane), `gap` apart (`data-gap`).
+    Grid { id: Option<String>, columns: usize, gap: GridGap, cells: Vec<Vec<Block>> },
     /// A `div.card` (alone, or as a column).
     Card { id: Option<String>, blocks: Vec<Block> },
     Figure(Figure),
@@ -146,6 +155,15 @@ pub enum Block {
     StopWatch { id: Option<String>, laps: Vec<String> },
 }
 
+/// How far apart a `div.grid`'s cells are (`data-gap`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GridGap {
+    Tight,
+    #[default]
+    Normal,
+    Loose,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figure {
     pub id: Option<String>,
@@ -154,6 +172,8 @@ pub struct Figure {
     /// Numbered only when it has a caption.
     pub number: Option<usize>,
     pub small: bool,
+    /// `figure.wide`: past the page's column, as wide as the pane lets it be.
+    pub wide: bool,
     pub content: FigureContent,
     /// Without the "Figure N." the runtime puts before it.
     pub caption: Option<Inlines>,
@@ -266,7 +286,7 @@ impl Block {
     pub fn children(&self) -> Vec<&[Block]> {
         match self {
             Block::Section { blocks, .. } | Block::Aside { blocks, .. } | Block::Card { blocks, .. } | Block::Details { blocks, .. } => vec![blocks],
-            Block::List { items, .. } | Block::Columns { columns: items, .. } => items.iter().map(Vec::as_slice).collect(),
+            Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => items.iter().map(Vec::as_slice).collect(),
             Block::Checklist { items, .. } => items.iter().map(|(blocks, _)| blocks.as_slice()).collect(),
             Block::Figure(Figure { content: FigureContent::Blocks(blocks), .. }) => vec![blocks],
             _ => Vec::new(),
@@ -809,7 +829,7 @@ fn block_inlines(block: &Block) -> Inlines {
         Block::Aside { title, blocks: b, .. } => join([title.clone().unwrap_or_default(), blocks(b)]),
         Block::Details { summary, blocks: b, .. } => join([summary.clone(), blocks(b)]),
         Block::Card { blocks: b, .. } => blocks(b),
-        Block::List { items, .. } | Block::Columns { columns: items, .. } => join(items.iter().map(|i| blocks(i))),
+        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => join(items.iter().map(|i| blocks(i))),
         Block::Checklist { items, .. } => join(items.iter().map(|(i, _)| blocks(i))),
         Block::Table(t) => table(t),
         Block::Code(c) => code(c),
@@ -1257,6 +1277,25 @@ impl Parser {
                     .unwrap_or_else(|| vec![1.0; columns.len()]);
                 Block::Columns { id: id(node), widths, columns }
             }
+            "div" if has_class(node, "grid") => {
+                let mut cells = Vec::new();
+                for child in node.children.borrow().iter().filter(|c| !is_blank(c)) {
+                    let mut pieces = Vec::new();
+                    self.piece(child, mode, &mut pieces);
+                    let cell = flush(pieces, ParagraphKind::Plain);
+                    if !cell.is_empty() || matches!(child.data, NodeData::Element { .. }) {
+                        cells.push(cell);
+                    }
+                }
+                // As many to a row as it asks for; else two or three, by how many there are.
+                let columns = attr(node, "data-columns").and_then(|c| c.trim().parse::<usize>().ok()).filter(|c| *c > 0).unwrap_or(if cells.len() == 2 || cells.len() == 4 { 2 } else { 3 }).min(12);
+                let gap = match attr(node, "data-gap").as_deref().map(str::trim) {
+                    Some("tight") => GridGap::Tight,
+                    Some("loose") => GridGap::Loose,
+                    _ => GridGap::Normal,
+                };
+                Block::Grid { id: id(node), columns, gap, cells }
+            }
             "div" if has_class(node, "card") => Block::Card { id: id(node), blocks: self.blocks_of(node, ParagraphKind::Plain, mode, none) },
             "figure" => Block::Figure(self.figure(node, mode)),
             "table" => Block::Table(self.table(node, mode)),
@@ -1303,7 +1342,7 @@ impl Parser {
                 _ => FigureContent::Blocks(self.blocks_of(node, ParagraphKind::Plain, mode, &|c| matches!(tag(c), Some("figcaption" | "script")))),
             }
         };
-        Figure { id: id(node), index, number, small: has_class(node, "small"), content, caption }
+        Figure { id: id(node), index, number, small: has_class(node, "small"), wide: has_class(node, "wide"), content, caption }
     }
 
     fn table(&self, node: &Handle, mode: Mode) -> Table {

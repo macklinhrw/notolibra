@@ -25,7 +25,10 @@ pub enum Pointer {
 pub enum Command {
     /// Open the book at `position` (a CFI or href), else at its start.
     Open { position: Option<String>, layout: Layout, columns: usize },
-    SetLayout { layout: Layout, columns: usize },
+    /// New dimensions or styles. The spread shown after holds `keep` (a
+    /// CFI the reader wants to stay in view, such as the highlight just
+    /// made or opened), else the current spread's start.
+    SetLayout { layout: Layout, columns: usize, keep: Option<String> },
     /// A page turn, numbered by the reader (`Spread::turn` answers it).
     Turn(bool, u64),
     /// The reader showed a spread it already had.
@@ -253,9 +256,10 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
         match command {
             Command::Close => return,
             Command::Open { .. } => {}
-            Command::SetLayout { layout, columns } => {
-                // Keep the passage: the current spread's start.
-                let anchor = state.current_cfi.clone();
+            Command::SetLayout { layout, columns, keep } => {
+                // Keep the passage: what the reader asked for, else the
+                // current spread's start.
+                let anchor = keep.filter(|cfi| !cfi.is_empty()).unwrap_or_else(|| state.current_cfi.clone());
                 state.book.set_layout(layout, columns);
                 state.generation += 1;
                 state.cache.clear();

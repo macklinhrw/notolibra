@@ -99,7 +99,8 @@ pub fn caller_mode(call: &Call, cx: &App) -> RuntimeMode {
 /// permissions unless given, never above the caller's (T3's
 /// `resolveRuntimeMode`: asked above is refused, a default steps down).
 fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &App) -> Result<ChatSettings, String> {
-    let (default_provider, default_model) = crate::chat::model_picker::new_chat_model();
+    let default = crate::chat::model_picker::new_chat_model();
+    let default_provider = default.provider;
     let service = &hub.read(cx).service;
     let model = args.text("model");
     let provider = match args.text("provider").map(|p| p.to_ascii_lowercase()) {
@@ -110,7 +111,10 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
         // A model alone names its provider.
         None => model.as_ref().and_then(|m| ProviderId::ALL.into_iter().find(|p| service.status(*p).models.iter().any(|o| &o.id == m))).unwrap_or(default_provider),
     };
-    let model = model.or_else(|| (provider == default_provider).then_some(default_model).flatten());
+    // The default's traits come with its model; a model or provider given starts them over.
+    let given_model = model.is_some();
+    let model = model.or_else(|| (provider == default_provider).then(|| default.model.clone()).flatten());
+    let traits = (!given_model && provider == default_provider).then(|| default.clone());
     let mode = match args.text("permissions") {
         Some(text) => {
             let asked = parse_mode(&text).ok_or_else(|| format!("`permissions` is ask-first, edit-vault, auto or full-access, not {text}."))?;
@@ -124,11 +128,12 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
             if rank(default) > rank(caller) { caller } else { default }
         }
     };
-    Ok(ChatSettings { mode, model, effort: args.text("effort"), provider: Some(provider), ..Default::default() })
+    let base = traits.map(|t| t.settings(mode)).unwrap_or_default();
+    Ok(ChatSettings { mode, model, effort: args.text("effort").or(base.effort.clone()), provider: Some(provider), ..base })
 }
 
 fn patch(settings: &ChatSettings) -> SettingsPatch {
-    SettingsPatch { provider: Some(settings.provider()), mode: Some(settings.mode), model: Some(settings.model.clone()), effort: Some(settings.effort.clone()), fast: None, context_window: None, thinking: None }
+    crate::chat::model_picker::ModelChoice::of(settings).patch(settings.mode)
 }
 
 /// "Codex · gpt-5.6 · Edit vault".

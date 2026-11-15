@@ -209,7 +209,14 @@ impl LearnPane {
         let p = data.tests[practice].clone();
         let today = chrono::Local::now().date_naive();
         let title = learn::practice::review_title(&p.title, today, |t| data.test_named(t).is_some());
-        let made = self.read_note(&p.path).and_then(|text| learn::practice::review_note(&p, &text, &title, &data.lesson.title).ok_or_else(|| "This practice has no missed question to review.".to_owned()));
+        // Written already started: the save runs in the background, so
+        // `start_test` reading the note back to mark it started could find
+        // it empty and put a second header on top (November 7, 2026: the
+        // review then wasn't a test and the pane went blank).
+        let made = self.read_note(&p.path).and_then(|text| learn::practice::review_note(&p, &text, &title, &data.lesson.title).ok_or_else(|| "This practice has no missed question to review.".to_owned())).and_then(|note| {
+            let started = [("status", note_model::frontmatter::PropertyValue::Text("started".into())), ("started", learn::props::time_value(Utc::now()))];
+            learn::props::set(&note, &started)
+        });
         let note = match made {
             Ok(note) => note,
             Err(error) => {

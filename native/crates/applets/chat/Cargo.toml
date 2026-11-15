@@ -33,14 +33,20 @@ pack_japanese = { path = "../../packs/japanese" }
 live_preview = { path = "../../live_preview" }
 log = { workspace = true }
 markdown = { path = "../../markdown" }
+# A figure label's formulas measured without a window (`learn::explainer::label`).
+math = { path = "../../math" }
 note_editor = { path = "../../note_editor" }
 note_model = { path = "../../note_model" }
 organize = { path = "../../organize" }
 regex = "1"
 rquickjs = { version = "0.14", features = ["loader"] }
+# A figure's 3D scenes (the frame's `scene3d` shape) drawn to pixels (`learn::explainer::scene`).
+scene3d = { path = "../../scene3d" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+# Figure shapes gpui can't paint (gradients, hatching, clips, pictures): rasterized into sprites (`learn::explainer::sprite`). The version resvg already brings.
+tiny-skia = "0.11"
 # Pitch-listen plays its sung readings through the app's speaker.
 tts = { path = "../../tts" }
 ui = { path = "../../ui" }

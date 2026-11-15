@@ -2416,6 +2416,11 @@ impl Interactivity {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
+                            // Notolibra patch: nothing in an invisible element blocks the pointer
+                            // (`Window::hidden_depth`): a hidden overlay, such as a drop target's
+                            // pill shown only while files are dragged, let nothing under it be hovered.
+                            let hidden = style.visibility == Visibility::Hidden;
+                            window.hidden_depth += hidden as usize;
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
                                 // Notolibra patch: what a keyboard hint over it does.
                                 let hint = if !self.click_listeners.is_empty() {
@@ -2431,6 +2436,7 @@ impl Interactivity {
                             let scroll_offset =
                                 self.clamp_scroll_position(bounds, &style, window, cx);
                             let result = f(&style, scroll_offset, hitbox, window, cx);
+                            window.hidden_depth -= hidden as usize;
                             (result, element_state)
                         },
                     )

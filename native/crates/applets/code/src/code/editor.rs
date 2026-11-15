@@ -1745,6 +1745,11 @@ impl CodeEditor {
         self.scroll
     }
 
+    /// Where the editor was last drawn, in window coordinates.
+    pub fn bounds_for_test(&self) -> Bounds<Pixels> {
+        self.bounds
+    }
+
     pub fn set_scroll_for_test(&mut self, y: Pixels, cx: &mut Context<Self>) {
         self.scroll.y = y.clamp(px(0.), self.max_scroll().y);
         cx.notify();

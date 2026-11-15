@@ -6,6 +6,9 @@
 //!   focus, `--green` for breaks, `--muted` paused. It follows the Organize
 //!   state but redraws only when the phase, the status or the whole minutes
 //!   change, with one timer per minute (`useNow(…, 60_000)`), never per second.
+//!   [`PomodoroBadge::ring`] is the same view drawn as a thin progress ring
+//!   round the bell (the control centre's button, November 10, 2026): the
+//!   arc moves when the minutes do, in the same colours.
 //! - [`BellBadge`] (`NotificationBell`, `.notification-badge`): unread
 //!   arrivals on `--danger`, `9+` past nine; it redraws when the count
 //!   changes and wakes when the next item is due.
@@ -60,6 +63,8 @@ pub fn pomodoro_hint(cx: &App) -> String {
 }
 
 pub struct PomodoroBadge {
+    /// Drawn as a ring round its button instead of a count.
+    ring: bool,
     shown: Option<Shown>,
     observed: Option<(EntityId, Subscription)>,
     ticking: Option<(std::time::Instant, Task<()>)>,
@@ -69,10 +74,17 @@ pub struct PomodoroBadge {
 
 impl PomodoroBadge {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        let mut this = PomodoroBadge { shown: None, observed: None, ticking: None, draws: 0 };
+        let mut this = PomodoroBadge { ring: false, shown: None, observed: None, ticking: None, draws: 0 };
         this.shown = pomodoro_shown(cx);
         follow(&mut this.observed, cx, Self::changed);
         this
+    }
+
+    /// The running session as a ring round the bell: it redraws when the
+    /// badge would (the phase, the status, the whole minutes), so the arc
+    /// steps once a minute and never per frame.
+    pub fn ring(cx: &mut Context<Self>) -> Self {
+        PomodoroBadge { ring: true, ..Self::new(cx) }
     }
 
     fn changed(&mut self, cx: &mut Context<Self>) {
@@ -130,9 +142,34 @@ impl Render for PomodoroBadge {
             (_, pomo::Phase::Focus) => ui::Tone::Accent,
             _ => ui::Tone::Success,
         };
+        if self.ring {
+            return session_ring(tone, cx).into_any_element();
+        }
         corner(ui::Badge::count(shown.minutes.to_string()).tone(tone)).into_any_element()
     }
 }
+
+/// The ring round the bell: the session's progress, from the top,
+/// clockwise, on a faint track; the badge's colours (the accent for focus,
+/// green for a break, muted while paused). Drawn behind the icon, inside
+/// the button.
+fn session_ring(tone: ui::Tone, cx: &App) -> Div {
+    let c = *ui::colors(cx);
+    let progress = Organize::current(cx).map_or(0., |organize| {
+        let organize = organize.read(cx);
+        pomo::progress_of(&organize.pomodoro, &pomodoro_settings(&organize.settings), clock::now_ms()) as f32
+    });
+    let color = match tone {
+        ui::Tone::Neutral => c.muted_foreground,
+        ui::Tone::Success => c.success,
+        _ => c.accent,
+    };
+    let track = c.foreground.opacity(ui::tint::alpha(&c, 0.12, 0.1));
+    div().absolute().inset_0().flex().items_center().justify_center().child(ui::ProgressRing::new(progress, RING).stroke(2.).inset(1.).track(track).color(color))
+}
+
+/// The ring's diameter: inside the 34 × 32 button, clear of its corners.
+const RING: f32 = 30.;
 
 /// A count badge on a ribbon button's top-right corner.
 fn corner(badge: ui::Badge) -> Div {

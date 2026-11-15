@@ -2031,7 +2031,7 @@ impl TasksPane {
                 )
             })
             .when(self.view != View::Completed && !searching, |d| {
-                d.child(::ui::Button::new("tasks-ask-chat").label("Ask chat").outline().small().tooltip("Open chat with this view's tasks attached, and a guide to changing them").on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))))
+                d.child(::ui::Button::new("tasks-ask-chat").label(format!("Ask {}", crate::host::chat_target(cx))).outline().small().tooltip("Open chat with this view's tasks attached, and a guide to changing them").on_click(cx.listener(|this, _, _, cx| this.ask_chat(cx))))
             })
             .into_any_element()
     }

@@ -70,6 +70,11 @@ pub struct AddressBar {
     input: Entity<InputState>,
     rows: Vec<Row>,
     selected: Option<usize>,
+    /// The text `rows` were found for. Answers arrive after typing, so the
+    /// field can be ahead of them.
+    rows_text: String,
+    /// The chosen row was picked with the arrows.
+    arrowed: bool,
     /// Queries, one at a time; answers for older text are dropped.
     lookup: Lookup,
     _subscriptions: Vec<Subscription>,
@@ -109,14 +114,20 @@ impl AddressBar {
                 let text = input.read(cx).value().to_string();
                 this.query(text, cx);
             }
-            InputEvent::PressEnter { .. } => {
-                if let Some(index) = this.selected {
-                    this.open_row(index, window, cx);
-                }
-            }
+            InputEvent::PressEnter { .. } => this.enter(window, cx),
             _ => {}
         })];
-        Self { workspace, target, input, rows: Vec::new(), selected: None, lookup: Lookup::default(), _subscriptions: subscriptions }
+        Self {
+            workspace,
+            target,
+            input,
+            rows: Vec::new(),
+            rows_text: String::new(),
+            arrowed: false,
+            selected: None,
+            lookup: Lookup::default(),
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Lists what's typed and the pages matching it.
@@ -148,6 +159,8 @@ impl AddressBar {
         let text = text.trim();
         self.rows.clear();
         self.selected = None;
+        self.rows_text = text.to_owned();
+        self.arrowed = false;
         if text.is_empty() {
             self.rows = pages.into_iter().map(Row::Page).collect();
             return;
@@ -175,11 +188,37 @@ impl AddressBar {
             Some(i) => (i as i32 + delta).rem_euclid(count),
         };
         self.selected = Some(next as usize);
+        self.arrowed = true;
         cx.notify();
     }
 
+    /// Enter: opens what's in the field, or the chosen row while the rows
+    /// are for that text (or the row was picked with the arrows). Enter
+    /// once opened the chosen row even when the rows were for older text,
+    /// so typing fast and pressing Enter before the last answer arrived
+    /// searched a cut-off query (Macklin, November 9, 2026: "the actual
+    /// search of what i typed is cut off before the full thing").
+    fn enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.input.read(cx).value().trim().to_owned();
+        let current = self.rows_text == text || self.arrowed;
+        match self.selected {
+            Some(index) if current => self.open_row(index, window, cx),
+            _ if !text.is_empty() => self.open_url(crate::browser_pane::normalize_url(&text), window, cx),
+            _ => {}
+        }
+    }
+
     fn open_row(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(url) = self.rows.get(index).map(|row| row.url().to_owned()) else { return };
+        let url = match self.rows.get(index) {
+            // What's typed is read from the field, never an older answer's text.
+            Some(Row::Typed { .. }) => crate::browser_pane::normalize_url(self.input.read(cx).value().trim()),
+            Some(row) => row.url().to_owned(),
+            None => return,
+        };
+        self.open_url(url, window, cx);
+    }
+
+    fn open_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         ui::close_dialog(window, cx);
         let target = self.target.clone();
         let _ = self.workspace.update(cx, |ws, cx| match target {
@@ -240,9 +279,7 @@ impl AddressBar {
 
     /// Enter, for checks.
     pub fn enter_for_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(index) = self.selected {
-            self.open_row(index, window, cx);
-        }
+        self.enter(window, cx);
     }
 }
 

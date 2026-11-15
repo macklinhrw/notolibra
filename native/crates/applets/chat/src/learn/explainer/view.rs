@@ -28,6 +28,10 @@ pub const PAGE: f32 = 900.;
 pub const PAGE_PAD: f32 = 26.;
 /// Narrower panes stack columns (the house style's `max-width: 760px`).
 const STACK_BELOW: f32 = 760.;
+/// A `figure.wide` leaves the page's column for the pane's width, this wide at most.
+pub const WIDE: f32 = 1280.;
+/// A `div.grid`'s cells are never narrower than this: a narrow pane has fewer to a row.
+pub const GRID_CELL: f32 = 200.;
 
 /// Text as a block's context sets it.
 #[derive(Clone)]
@@ -150,6 +154,8 @@ pub struct Draw<'a> {
     pub line_ratio: f32,
     pub prose_width: f32,
     pub page_width: f32,
+    /// How wide a `figure.wide` may be: the pane inside its padding, [`WIDE`] at most.
+    pub wide_width: f32,
 }
 
 impl<'a> Draw<'a> {
@@ -189,6 +195,7 @@ impl<'a> Draw<'a> {
             line_ratio: settings.line.ratio(),
             prose_width: settings.width.prose(),
             page_width: settings.width.prose() + (PAGE - PROSE),
+            wide_width: (pane_width - 2. * PAGE_PAD).min(WIDE),
         }
     }
 
@@ -546,6 +553,10 @@ impl<'a> Draw<'a> {
                 let element = self.columns(widths, columns, avail, window);
                 out.push(Item::new(self.anchored(id.as_ref(), element), 20., 20.));
             }
+            Block::Grid { id, columns, gap, cells } => {
+                let element = self.grid(*columns, *gap, cells, avail, window);
+                out.push(Item::new(self.anchored(id.as_ref(), element), 20., 20.));
+            }
             Block::Card { id, blocks } => {
                 let element = self.card(blocks, self.prose_avail(place, avail), window);
                 let margin = if place == Place::Page { 14. } else { 0. };
@@ -556,9 +567,18 @@ impl<'a> Draw<'a> {
                 let inside = matches!(place, Place::Details);
                 let name = figure.number.map_or_else(|| format!("figure {}", figure.index + 1), |n| format!("Figure {n}"));
                 let outer = self.figure_at.replace(Some(name));
-                let element = self.figure(figure, avail, inside, window);
+                // `figure.wide`, on the page itself: past the page's column on both sides, as wide as the pane
+                // lets it be (in a chat's reply the column is already the whole width).
+                let room = if figure.wide && !figure.small && place == Place::Page { self.wide_width.max(avail) } else { avail };
+                let element = self.figure(figure, room, inside, window);
                 *self.figure_at.borrow_mut() = outer;
-                let held = if figure.small && place == Place::Page { div().w_full().max_w(px(self.prose_width)).child(element).into_any_element() } else { element };
+                let held = if room > avail + 0.5 {
+                    div().w_full().child(div().flex_none().w(px(room)).ml(px(-(room - avail) / 2.)).child(element)).into_any_element()
+                } else if figure.small && place == Place::Page {
+                    div().w_full().max_w(px(self.prose_width)).child(element).into_any_element()
+                } else {
+                    element
+                };
                 let margin = if inside { 12. } else { 26. };
                 out.push(Item::new(self.anchored(figure.id.as_ref(), held), margin, margin));
             }
@@ -836,6 +856,28 @@ impl<'a> Draw<'a> {
                 row = row.child(cell);
             }
             rows.push(Item::new(row, gap / 2., gap / 2.));
+        }
+        stack(rows, false).into_any_element()
+    }
+
+    /// `div.grid`: equal cells, `columns` to a row, or as many as fit at [`GRID_CELL`] each.
+    fn grid(&self, columns: usize, gap: learn::explainer::doc::GridGap, cells: &[Vec<Block>], avail: f32, window: &mut Window) -> AnyElement {
+        use learn::explainer::doc::GridGap;
+        let gap = match gap {
+            GridGap::Tight => 10.,
+            GridGap::Normal => 18.,
+            GridGap::Loose => 28.,
+        };
+        let fit = (((avail + gap) / (GRID_CELL + gap)).floor() as usize).max(1);
+        let per_row = columns.clamp(1, fit);
+        let width = ((avail - gap * (per_row as f32 - 1.)) / per_row as f32).max(1.);
+        let mut rows = Vec::new();
+        for chunk in cells.chunks(per_row) {
+            let mut row = div().w_full().flex().items_start().gap(px(gap));
+            for cell in chunk {
+                row = row.child(div().flex_none().w(px(width)).min_w_0().child(stack(self.column_blocks(cell, width, window), false)));
+            }
+            rows.push(Item::new(row, gap, gap));
         }
         stack(rows, false).into_any_element()
     }
@@ -1288,6 +1330,7 @@ impl LearnPane {
             (Some(loaded), None) => {
                 self.ensure_explainer_inputs(window, cx);
                 self.ensure_explainer_diagrams(cx);
+                self.ensure_explainer_look(window, cx);
                 self.ask_explainer_frame(window, cx);
                 let empty = HashMap::new();
                 let details = self.explainer_details.get(&state.path).unwrap_or(&empty);
@@ -1324,6 +1367,8 @@ impl LearnPane {
                     .on_scroll_wheel(cx.listener(|this, _: &ScrollWheelEvent, _, cx| {
                         if let Some(state) = this.explainer.as_ref() {
                             state.term_hover.borrow_mut().take();
+                            // A figure's tooltip too: its shape is no longer under the pointer.
+                            state.live.pointer.borrow_mut().tip = None;
                             // Scrolling lets go of text held after a settings change.
                             state.reader.anchor.set(None);
                         }
@@ -1403,6 +1448,7 @@ impl LearnPane {
                         .size_0()
                     })
                     .children(card)
+                    .children(self.figure_tip(cx))
                     .children(self.render_explainer_find(cx))
                     .into_any_element()
             }

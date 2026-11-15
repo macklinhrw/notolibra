@@ -149,6 +149,8 @@ pub enum MediaKind {
     Image,
     Audio,
     Video,
+    /// Sheet music (MusicXML), engraved (docs/sheet-music.md).
+    Score,
 }
 
 /// `mediaTypes`: file extension to MIME type and kind.
@@ -169,6 +171,10 @@ pub const MEDIA_TYPES: &[(&str, &str, MediaKind)] = &[
     ("mp4", "video/mp4", MediaKind::Video),
     ("webm", "video/webm", MediaKind::Video),
     ("mov", "video/quicktime", MediaKind::Video),
+    ("musicxml", "application/vnd.recordare.musicxml+xml", MediaKind::Score),
+    ("mxl", "application/vnd.recordare.musicxml", MediaKind::Score),
+    // A score the note embeds live, in the score editor (docs/sheet-music.md).
+    ("ly", "text/x-lilypond", MediaKind::Score),
 ];
 
 /// `mediaType(target)`: by the text after the last `.`.
@@ -1298,6 +1304,7 @@ mod tests {
         assert_eq!(media_type("Assets/photo (1).PNG"), Some(("image/png", MediaKind::Image)));
         assert_eq!(media_type("clip.mov"), Some(("video/quicktime", MediaKind::Video)));
         assert_eq!(media_type("song.flac"), Some(("audio/flac", MediaKind::Audio)));
+        assert_eq!(media_type("Scores/Minuet.mxl"), Some(("application/vnd.recordare.musicxml", MediaKind::Score)));
         assert_eq!(media_type("note"), None);
         assert_eq!(media_type("image.png#x"), None);
     }

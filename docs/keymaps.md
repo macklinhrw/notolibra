@@ -566,6 +566,7 @@ November 3, 2026 (Macklin asked for everything still unimplemented). Where each 
 - **A picture of the page to the chat:** `Space a s` in Vim mode, ⌥⇧⌘L in regular mode (`browser::CapturePageToChat`): the page as it shows, whole, joins the chat's composer with the page as a chip, as Mark area's Add to chat does after a click (Macklin: "just add an image of the web browser to the chat with the capture tool (no need to use mouse)"). On a web PDF it asks for a marked area instead.
 - **The Usage page:** ⌥⌘U in regular mode, `Space a U` in Vim mode (`chat::ShowUsage`), from anywhere in the window (November 5, 2026; T3 Code's ⌘U is Undo selection here). In the page, single letters as T3's: C, T, L for the measure, 1–4 for the period (T3's ⇧⌘1–4 would take macOS's screenshot keys), R to refresh, Esc to close.
 - **Where Add to chat goes** (⌘L, ⇧⌘L on a page, `Space a a`, and every Add to chat button: `PaneWorkspace::add_to_chat_view`): the chat on screen; else any chat tab, brought up even from behind another tab (`open_tool`'s `first_of_kind`); else, with no chat open at all, a new chat as a tab in the pane already on the documents' right, and a split only when there is none (Macklin: "only if one doesn't exist split the pane, and also be intelligent about splitting like add to an existing right split pane instead"). Opening Chat from the ribbon or the launcher still docks it beside the documents.
+- **Tutor mode:** ⌥⌘L in regular mode, `Space a t` in Vim mode (`chat::ToggleTutorMode`): while it's on, every Add to chat goes to a lesson's tutor instead ([learn.md → Tutor mode](learn.md#the-tutor-beside-the-lesson)).
 - **`@` menu:** ↑↓ keep the highlighted row in view (the list's `ScrollHandle`).
 - **Escape in a page's address bar** closes its suggestions; with none open it puts the page's address back if it was edited, else returns to the page, so it never traps you (Macklin was stuck there in passthrough; `leave_address_bar`).
 
@@ -578,3 +579,8 @@ November 4, 2026 (Macklin: "workspaces's hotkeys i think aren't as prioritized a
 - ⌃⇧1–9 still send the tab to workspace N: ⇧⌘3, ⇧⌘4 and ⇧⌘5 are macOS's screenshot keys, so the i3 grammar's ⇧+Super+N can't be used.
 - Unchanged: the palette's ⌘1–9 open result N (its context is deeper), ⌥⌘1–9 show chat N, ⌃⌥E ⌃⌥Q cycle workspaces, `Space t 1`–`9` in Vim mode.
 
+
+## The control centre (November 10, 2026)
+
+- ⌃⌘B in regular mode, `Space b` in Vim mode (`workspace::ToggleControlCentre`), from anywhere in the workspace: opens the ribbon's control centre beside the bell, or closes it (native/README.md → Ribbon → The control centre). B for bell, beside Zen mode's ⌃⌘Z and Edit layout's ⌃⌘L. Both keys were free; the registry's conflict tests pass with them.
+- Inside it, in Vim mode, each toggle and row shows its letter and the letter acts: `t` Tutor mode, `z` Zen mode, `v` Vim mode, `d` Dark pages, `l` Edit layout, `m` the Minimized tabs list, `p` Pomodoro's pause, resume or start, `n` Next up (Schedule), `a` the Audio panel. `b` closes it, so `Space b` closes it from inside too: the panel's context (`ControlCentre`) is one of the Vim layer's own-key views (`vim_layer::table::OWN_KEY_VIEWS`), which leaves its letters to it and gives it no leader. Escape closes it in both modes. In regular mode the letters do nothing and none show.

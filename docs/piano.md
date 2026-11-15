@@ -64,6 +64,16 @@ The candidates, from most to least literal:
 
 The note list loses only MIDI channels and controllers other than the sustain pedal, which a piano recording rarely needs.
 
+## Recordings in notes
+
+November 7, 2026 (Macklin: "for these piano pages, i should see the midi as something i can play (using ivory) with the notes/etc"). In the native app a recording note's `midi-notes` block shows as a piano roll that plays (`score_editor::roll`, hosted by the note editor as a live block, as live scores are; the file is unchanged):
+
+- **The roll:** time across, pitch up (the keys played, out to whole octaves), each note a bar shaded by its velocity and lit while it sounds; black-key rows darker, each C named; the pedal as a band along the bottom.
+- **The overview** above it: the whole recording in the roll's width, the part shown framed; a click or drag there moves the roll.
+- **Playing:** Play or Space plays from the playhead, with the pedal, through the score engine (docs/sheet-music.md, Playback). It uses Ivory when Settings → Music → "Pianos play on Ivory by default" is on and Ivory is installed, else the built-in piano (the toolbar names it); a sound still loading is waited for. The roll follows the playhead a page at a time. A click in the roll moves the playhead (and playing goes on from there); Home and ⏮ go to the start, ← → five seconds, `-` `=` and the zoom buttons zoom about the playhead; sideways scrolling (or Shift and the wheel) moves along.
+- **`</>`** puts the caret in the note list, which then shows as text to edit, as a diagram's source does; moving the caret out shows the roll again.
+- **Check:** the score check (`NOTOLIBRA_SCORE_TEST=1`) opens a recording note, checks the roll's notes, plays and stops it with Space, and shows the text with `</>`; `NOTOLIBRA_SCORE_RECORDING=<file>` uses a real recording instead (November 7: the 12:54, 4,363-note recording of November 6 passes).
+
 ## How it works
 
 - `src/piano/model.ts`:

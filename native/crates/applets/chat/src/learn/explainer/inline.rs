@@ -89,6 +89,7 @@ impl LearnPane {
             (Some(loaded), None) => {
                 self.ensure_explainer_inputs(window, cx);
                 self.ensure_explainer_diagrams(cx);
+                self.ensure_explainer_look(window, cx);
                 self.ask_explainer_frame(window, cx);
                 let empty = std::collections::HashMap::new();
                 let details = self.explainer_details.get(&state.path).unwrap_or(&empty);
@@ -148,6 +149,7 @@ impl LearnPane {
                         .absolute()
                         .size_0()
                     })
+                    .children(self.figure_tip(cx))
                     .into_any_element()
             }
         };

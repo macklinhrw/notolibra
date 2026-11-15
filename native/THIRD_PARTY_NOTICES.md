@@ -45,6 +45,7 @@ Direct dependencies of note:
 | `wasmtime` 50 with Cranelift (runs the bundle's pdn engine in `crates/tts`'s comparison tests and benchmark only, feature `pdn-wasm`; not in the app) | Apache-2.0 WITH LLVM-exception |
 | `cpal` 0.18 (read-aloud audio output, `crates/tts`) | Apache-2.0 |
 | Merman 0.9.2 (`merman`, `merman-core`, `merman-render`, `dugong`, `dugong-graphlib`, `manatee`, `roughr-merman`; Mermaid diagrams, `crates/diagrams`) | MIT OR Apache-2.0 (`merman-unicode-linebreak`: Apache-2.0). Built without its ELK layout (`merman-elk-layered` is EPL-2.0) and math labels (OFL font data), so neither ships |
+| tiny-skia 0.11.4 (`tiny-skia`, `tiny-skia-path`; the version resvg brings): Learn's explainer figures, for what gpui can't paint (gradients, hatching, clips, shadows, pictures; `crates/applets/chat/src/learn/explainer/sprite.rs`) | BSD-3-Clause |
 | `blitz-dom` and `parley`, vendored with patches (`vendor/blitz-dom`, `vendor/parley`; vendor/README.md): hyphenation, small-caps synthesis, `text-wrap: pretty`, Chromium's generic font families. The modified files are marked "Notolibra patch" | MIT OR Apache-2.0 |
 
 ## Vendored libraries
@@ -52,6 +53,7 @@ Direct dependencies of note:
 | Library | Licence | Use |
 | --- | --- | --- |
 | Ghostty's libghostty-vt, upstream `15ff186f65ca0bdbd1fa397ab03908d59de16463` (Mitchell Hashimoto and Ghostty contributors), with its bundled simdutf (MIT OR Apache-2.0), Highway (Apache-2.0 OR BSD-3-Clause) and Wuffs (Apache-2.0 OR MIT) | MIT | The Terminal applet's emulator (`crates/terminal_core`), as T3 Code uses it. Built unmodified by `scripts/build-libghostty-vt.sh` and vendored prebuilt in `vendor/libghostty-vt/` (static library, headers, `LICENSE`, `VERSION`); its MIT notice ships with the app. Replaced `alacritty_terminal` 0.26 (Apache-2.0) and its PTY crates on October 22, 2026. |
+| Verovio 6.5, upstream `892306fe3a939703adb6ba2a990b5cfd538e3dae` (RISM Digital Center and Verovio contributors; sheet music, `crates/score`, docs/sheet-music.md), with its bundled pugixml (MIT), jsonxx (MIT), libmei (MIT), miniz-cpp (MIT), tuning-library (MIT), humlib and midifile (Craig Stuart Sapp; BSD-2-Clause) and Michael Barr's CRC code (public domain) | LGPL-3.0-or-later | Built unmodified by `scripts/build-verovio.sh` as its own shared library, `libverovio.dylib`, in the app's Frameworks folder; the app loads it at run time (`libloading`, ISC) and calls only its C API, so it can be replaced. Offer Verovio's source (the pinned revision) with the app and ship its licence (`vendor/verovio/LICENSE` and `COPYING`). Its music fonts, Bravura and Leipzig, ship as glyph outlines in `Contents/Resources/verovio` under the SIL Open Font License 1.1 (`vendor/verovio/FONTS.md`). |
 
 ## NotolibraEngine (our Chromium build)
 

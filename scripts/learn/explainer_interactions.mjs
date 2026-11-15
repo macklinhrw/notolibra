@@ -58,6 +58,7 @@ const CAPTURE = `(() => {
         event(i, ev) { const fr = e.event(i, ev); merge(i, fr); return fr; },
         tick(i) { const fr = e.tick(i); merge(i, fr); return fr; },
         pending: i => e.pending(i), animating: i => e.animating(i), due: i => e.due(i),
+        buffer: (i, id) => e.buffer(i, id),
         get count() { return e.count; },
       };
     } });

@@ -473,7 +473,19 @@ impl Chapter {
             let scale = layout.scale().max(0.01);
             let anchor = parley::Cursor::from_byte_index(layout, from, parley::Affinity::Downstream);
             let focus = parley::Cursor::from_byte_index(layout, to, parley::Affinity::Upstream);
-            for (bounds, _) in parley::Selection::new(anchor, focus).geometry(layout) {
+            let text = layout_text(&self.doc, root);
+            for (mut bounds, line_index) in parley::Selection::new(anchor, focus).geometry(layout) {
+                // A line the range runs past ends where its text does.
+                // Parley stops short: a middle line at its width before
+                // justification, the first at its last glyph, without the
+                // hyphen a broken word ends with (`paint_hyphens`).
+                if let Some(line) = layout.get(line_index)
+                    && to >= line.text_range().end
+                    && let Some(end) = line_visible_end(&line, text)
+                    && end > bounds.x0
+                {
+                    bounds.x1 = end;
+                }
                 rects.push(Rect {
                     x: info.x + bounds.x0 as f32 / scale,
                     y: info.y + bounds.y0 as f32 / scale,
@@ -741,6 +753,30 @@ impl Chapter {
         let text = self.range_text(start, end, " ");
         text.split_whitespace().take(limit + 1).collect::<Vec<_>>().join(" ")
     }
+}
+
+/// Where a left-to-right line's text visibly ends, in layout units: after
+/// justification and the hyphen of a broken word, before the white space
+/// hanging past the edge. `None` for right-to-left lines.
+fn line_visible_end(line: &parley::Line<'_, blitz_dom::node::TextBrush>, text: Option<&str>) -> Option<f64> {
+    let runs: Vec<_> = line
+        .items()
+        .filter_map(|item| match item {
+            parley::PositionedLayoutItem::GlyphRun(run) => Some(run),
+            _ => None,
+        })
+        .collect();
+    let last = runs.last()?;
+    if runs.iter().any(|run| run.run().is_rtl()) {
+        return None;
+    }
+    let metrics = line.metrics();
+    let mut end = runs.iter().map(|run| run.offset() + run.advance()).fold(f32::MIN, f32::max) - metrics.hanging_advance;
+    let end_byte = line.text_range().end;
+    if matches!(line.break_reason(), parley::BreakReason::Regular | parley::BreakReason::Emergency) && text.and_then(|text| text.get(..end_byte)).is_some_and(|before| before.ends_with('\u{AD}')) {
+        end += parley::hyphen_advance(last.run().font(), last.run().font_size());
+    }
+    Some(end as f64)
 }
 
 fn floor_char(text: &str, mut byte: usize) -> usize {

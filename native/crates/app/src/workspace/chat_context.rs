@@ -12,6 +12,9 @@
 //!   pane on screen keeps its chat (the one used last, if it's on screen);
 //!   otherwise the chips start a new chat in the chat pane, brought up or
 //!   opened beside the documents.
+//! - **Tutor mode** (`ToggleTutorMode`, docs/learn.md → Tutor mode): every
+//!   Add to chat goes to a lesson's tutor instead, as Learn's Add to Tutor
+//!   does: the lesson a Tutor pane shows, else the one Learn used last.
 
 use super::{PaneContent, PaneWorkspace};
 use crate::chat::records;
@@ -24,6 +27,43 @@ pub use crate::chat::workspace_api::{CurrentTab, MentionSources, WebPageSource};
 
 /// The name a PDF area's picture takes in chat (the area's record names it).
 const AREA_PICTURE: &str = "Marked area.png";
+
+/// Where Add to chat's chips went: a chat, or a lesson's tutor (tutor mode).
+pub enum ChatTarget {
+    Chat(Entity<crate::chat::ChatPane>),
+    Tutor(Entity<crate::learn::TutorPane>),
+}
+
+impl ChatTarget {
+    /// Pictures beside the chips, in the same composer.
+    pub fn add_images(&self, images: Vec<(String, Vec<u8>)>, cx: &mut App) {
+        match self {
+            ChatTarget::Chat(chat) => chat.update(cx, |chat, cx| chat.add_images(images, cx)),
+            ChatTarget::Tutor(tutor) => tutor.update(cx, |tutor, cx| tutor.add_images(images, cx)),
+        }
+    }
+
+    fn downgrade(&self) -> WeakChatTarget {
+        match self {
+            ChatTarget::Chat(chat) => WeakChatTarget::Chat(chat.downgrade()),
+            ChatTarget::Tutor(tutor) => WeakChatTarget::Tutor(tutor.downgrade()),
+        }
+    }
+}
+
+enum WeakChatTarget {
+    Chat(WeakEntity<crate::chat::ChatPane>),
+    Tutor(WeakEntity<crate::learn::TutorPane>),
+}
+
+impl WeakChatTarget {
+    fn upgrade(&self) -> Option<ChatTarget> {
+        match self {
+            WeakChatTarget::Chat(chat) => chat.upgrade().map(ChatTarget::Chat),
+            WeakChatTarget::Tutor(tutor) => tutor.upgrade().map(ChatTarget::Tutor),
+        }
+    }
+}
 
 impl PaneWorkspace {
     /// Open web pages, terminals and files, for the composer's `@` menu.
@@ -268,15 +308,19 @@ impl PaneWorkspace {
             Some(PaneContent::Pdf(pdf)) => pdf.read(cx).marked_area_picture(cx),
             _ => None,
         };
-        let Some(chat) = self.add_to_chat_view(records, Some(&active), window, cx) else { return };
+        let Some(target) = self.add_to_chat_view(records, Some(&active), window, cx) else { return };
         if let Some(picture) = picture {
-            let chat = chat.downgrade();
+            let target = target.downgrade();
             cx.spawn(async move |_, cx| {
                 let Some(png) = picture.await else {
                     log::warn!("chat: the PDF area's picture could not be drawn");
                     return;
                 };
-                let _ = chat.update(cx, |chat, cx| chat.add_images(vec![(AREA_PICTURE.into(), png)], cx));
+                let _ = cx.update(|cx| {
+                    if let Some(target) = target.upgrade() {
+                        target.add_images(vec![(AREA_PICTURE.into(), png)], cx);
+                    }
+                });
             })
             .detach();
         }
@@ -305,8 +349,8 @@ impl PaneWorkspace {
                 record.fields.insert("region".into(), serde_json::json!({ "x": x, "y": y, "width": width, "height": height }));
             }
         }
-        if let Some(chat) = self.add_to_chat_view(vec![record], Some(id), window, cx) {
-            chat.update(cx, |chat, cx| chat.add_images(vec![("Marked area.png".into(), area.png)], cx));
+        if let Some(target) = self.add_to_chat_view(vec![record], Some(id), window, cx) {
+            target.add_images(vec![("Marked area.png".into(), area.png)], cx);
         }
     }
 
@@ -319,8 +363,58 @@ impl PaneWorkspace {
         self.add_to_chat_view(records, from, window, cx).is_some()
     }
 
-    /// [`Self::add_to_chat`], giving the chat the chips went to.
-    pub fn add_to_chat_view(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::ChatPane>> {
+    /// [`Self::add_to_chat`], giving the chat the chips went to: in tutor
+    /// mode, a lesson's tutor ([`Self::add_to_tutor`]).
+    pub fn add_to_chat_view(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatTarget> {
+        if crate::host::tutor_mode(cx) {
+            return self.add_to_tutor(records, from, window, cx).map(ChatTarget::Tutor);
+        }
+        self.add_to_chat_pane(records, from, window, cx).map(ChatTarget::Chat)
+    }
+
+    /// Tutor mode's Add to chat: the chips go to a lesson's tutor as Learn's
+    /// Add to Tutor sends them (`open_tutor`: the chat a Tutor pane on screen
+    /// shows, else a new chat with the tutor). The lesson is the one a Tutor
+    /// pane on screen shows, else the one a Tutor pane used last shows, else
+    /// the one Learn used last.
+    fn add_to_tutor(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::learn::TutorPane>> {
+        let Some(lesson) = self.tutor_mode_lesson(cx) else {
+            self.show_status("Tutor mode has no lesson yet: open one in Learn, or turn tutor mode off (⌥⌘L).", cx);
+            return None;
+        };
+        let id = self.open_tutor(&lesson, None, records, from, window, cx)?;
+        self.tutor_view(&id)
+    }
+
+    /// The lesson tutor mode sends to (also the control centre's line).
+    pub(crate) fn tutor_mode_lesson(&self, cx: &App) -> Option<String> {
+        let lesson_of = |id: &String| self.tutor_view(id).and_then(|v| v.read(cx).lesson().map(str::to_owned));
+        let shown = self.shown_panes().iter().filter_map(lesson_of).next();
+        let mut tutors: Vec<String> = self.ordered_panes().into_iter().filter(|id| self.tutor_view(id).is_some()).collect();
+        tutors.sort_by_key(|id| std::cmp::Reverse(self.recency.rank(id)));
+        shown.or_else(|| tutors.iter().find_map(lesson_of)).or_else(|| crate::learn::explainer::reading::load_last_lesson(&self.vault))
+    }
+
+    /// Turns tutor mode on or off ([`apply_tutor_mode`]), saying where Add to chat goes now.
+    pub fn set_tutor_mode(&mut self, on: bool, cx: &mut Context<Self>) {
+        apply_tutor_mode(&self.vault, on, cx);
+        let message = match (on, self.tutor_mode_lesson(cx)) {
+            (false, _) => "Tutor mode off: Add to chat goes to the chat.".to_owned(),
+            (true, Some(lesson)) => {
+                let name = lesson.rsplit('/').next().unwrap_or(&lesson).trim_end_matches(".md").to_owned();
+                format!("Tutor mode on: Add to chat goes to the tutor of {name}.")
+            }
+            (true, None) => "Tutor mode on: open a lesson in Learn for Add to chat to reach its tutor.".to_owned(),
+        };
+        self.show_status(message, cx);
+    }
+
+    pub(super) fn on_toggle_tutor_mode(&mut self, _: &crate::host::ToggleTutorMode, _: &mut Window, cx: &mut Context<Self>) {
+        self.set_tutor_mode(!crate::host::tutor_mode(cx), cx);
+    }
+
+    /// The Chat applet's side of [`Self::add_to_chat_view`].
+    fn add_to_chat_pane(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::ChatPane>> {
         let shown: Vec<String> = self.shown_panes().into_iter().filter(|id| self.chat_view(id).is_some()).collect();
         let last = crate::chat::current_chat(cx).map(|chat| chat.entity_id());
         let on_screen = shown.iter().find(|id| self.chat_view(id).is_some_and(|v| Some(v.entity_id()) == last)).or_else(|| shown.iter().max_by_key(|id| self.recency.rank(id))).cloned();
@@ -420,4 +514,17 @@ impl PaneWorkspace {
         }
         lines.join("\n")
     }
+}
+
+/// Tutor mode on or off (the ribbon's button, ⌥⌘L, Settings → Chat): the
+/// app-wide flag, saved with `vault`'s Learn state, and every window drawn
+/// again so the Add to chat labels follow.
+pub fn apply_tutor_mode(vault: &std::path::Path, on: bool, cx: &mut App) {
+    if crate::host::tutor_mode(cx) == on {
+        return;
+    }
+    cx.set_global(crate::host::TutorMode(on));
+    crate::learn::explainer::reading::save_tutor_mode(vault, on);
+    log::info!("workspace: tutor mode {}", if on { "on" } else { "off" });
+    cx.refresh_windows();
 }

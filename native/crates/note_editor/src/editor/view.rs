@@ -139,6 +139,8 @@ pub enum EditorEvent {
     /// `/drawing` chose a new drawing for `from..to` (the command's text): the pane creates
     /// it and replaces that range with its embed (`replace_range`).
     NewDrawing { from: usize, to: usize },
+    /// `/music`: the note pane makes a score and embeds it here.
+    NewScore { from: usize, to: usize },
     /// `/artboard`: the note pane makes a new artboard and embeds it here.
     NewArtboard { from: usize, to: usize },
 }
@@ -332,6 +334,15 @@ pub struct NoteEditor {
     math_cache: super::math::MathCache,
     /// Rendered Mermaid diagrams.
     diagrams: super::diagram::DiagramCache,
+    /// Whether the note's last refresh found music (`lilypond` fences).
+    has_music: bool,
+    /// Scores embedded live (`![[Song.ly]]`), by vault path: each its
+    /// score editor, laid out and painted in its embed's box.
+    live_scores: std::collections::HashMap<String, (Entity<score_editor::ScoreEditor>, gpui::Subscription)>,
+    /// A score to focus, in note input, once its editor exists (`/music`).
+    live_focus: Option<String>,
+    /// Piano recordings' rolls (`midi-notes` blocks), by their block's key.
+    rolls: std::collections::HashMap<u64, (Entity<score_editor::roll::Roll>, gpui::Subscription)>,
     /// `mathEditPreview`: the formula being edited, typeset after a 180 ms
     /// pause and shown above the caret until the next edit or move.
     math_preview: Option<std::sync::Arc<super::math::MathLayout>>,
@@ -462,6 +473,10 @@ impl NoteEditor {
             brackets: Vec::new(),
             math_cache: super::math::MathCache::new(),
             diagrams: Default::default(),
+            has_music: false,
+            live_scores: Default::default(),
+            live_focus: None,
+            rolls: Default::default(),
             math_preview: None,
             _math_preview_timer: None,
             math_preview_pending: None,
@@ -689,7 +704,7 @@ impl NoteEditor {
         let selected = self.slash.as_ref().filter(|m| m.query == query).map_or(0, |m| m.selected);
         // Templates go into notes, not the chat composer.
         let templates = self.chips.is_none();
-        let commands = matching_commands(&query, |c| matches!(c.kind, CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard) || (templates && c.kind == CommandKind::Template));
+        let commands = matching_commands(&query, |c| matches!(c.kind, CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard | CommandKind::Score) || (templates && c.kind == CommandKind::Template));
         let selected = selected.min(commands.len().saturating_sub(1));
         self.slash = Some(super::slash_menu::SlashMenu { from, to, query, commands, selected });
     }
@@ -862,6 +877,8 @@ impl NoteEditor {
             cx.emit(EditorEvent::NewDrawing { from: menu.from, to: menu.to });
         } else if let CommandKind::Artboard = command.kind {
             cx.emit(EditorEvent::NewArtboard { from: menu.from, to: menu.to });
+        } else if let CommandKind::Score = command.kind {
+            cx.emit(EditorEvent::NewScore { from: menu.from, to: menu.to });
         } else if let CommandKind::Template = command.kind {
             // `/template` (docs/keymaps.md): the query goes, then the
             // workspace's Insert template (⌥⇧⌘T) opens at the caret.
@@ -2035,7 +2052,7 @@ impl NoteEditor {
         // current chat. The workspace answers the action from the editor.
         let mut menu = menu.action_context(this.focus_handle.clone());
         if !this.note_path().is_empty() {
-            let label = if this.model.main_selection().is_empty() { "Add note to chat" } else { "Add selection to chat" };
+            let label = format!("{} to {}", if this.model.main_selection().is_empty() { "Add note" } else { "Add selection" }, crate::host::chat_target(cx));
             menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat)).separator();
         }
         // A link's or embed's actions: open, reveal, the system's app, copy (as chat's links offer).
@@ -2360,6 +2377,108 @@ impl NoteEditor {
     }
 
     // ----- Embeds (`super::embed_ui`) --------------------------------------
+
+    /// The editor of a live score (`![[Song.ly]]`), made the first time it
+    /// shows: it reads the file, writes it back after each change, and
+    /// gives the keys back to the note on Esc.
+    pub(super) fn live_score(&mut self, path: &str, window: &mut Window, cx: &mut Context<Self>) -> Entity<score_editor::ScoreEditor> {
+        if let Some((view, _)) = self.live_scores.get(path) {
+            return view.clone();
+        }
+        let file = self.vault_root().map(|vault| vault.join(path));
+        let source = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        let view = cx.new(|cx| score_editor::ScoreEditor::new(&source, score_editor::Preset::Embed, cx));
+        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &score_editor::ScoreEvent, window, cx| match event {
+            score_editor::ScoreEvent::Changed(source) => {
+                if let Some(file) = &file
+                    && let Err(error) = std::fs::write(file, source)
+                {
+                    log::warn!("score: couldn't save {}: {error}", file.display());
+                }
+            }
+            score_editor::ScoreEvent::Done => {
+                window.focus(&this.focus_handle, cx);
+                cx.notify();
+            }
+        });
+        if self.live_focus.as_deref() == Some(path) {
+            self.live_focus = None;
+            view.update(cx, |view, cx| {
+                view.focus(window, cx);
+                view.apply(score::edit::Command::StartInput, cx);
+            });
+        }
+        self.live_scores.insert(path.to_owned(), (view.clone(), subscription));
+        view
+    }
+
+    /// A recording's roll, made the first time it shows; its notes follow
+    /// the block's text. `</>` puts the caret in the text, which shows it.
+    pub(super) fn roll(&mut self, key: u64, source: &str, caret: u32, window: &mut Window, cx: &mut Context<Self>) -> Entity<score_editor::roll::Roll> {
+        if let Some((view, _)) = self.rolls.get(&key) {
+            let view = view.clone();
+            view.update(cx, |roll, cx| roll.set_source(source, cx));
+            return view;
+        }
+        let view = cx.new(|cx| score_editor::roll::Roll::new(source, cx));
+        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &score_editor::roll::RollEvent, window, cx| match event {
+            score_editor::roll::RollEvent::EditSource => {
+                window.focus(&this.focus_handle, cx);
+                this.reveal_embed_source(caret, cx);
+            }
+        });
+        self.rolls.insert(key, (view.clone(), subscription));
+        view
+    }
+
+    /// The rolls on the visible lines: key, text, caret and room.
+    pub(super) fn roll_boxes(&self) -> Vec<(u64, std::rc::Rc<str>, u32, Bounds<Pixels>)> {
+        let (top, bottom) = (self.bounds.top() - self.text_origin.y, self.bounds.bottom() - self.text_origin.y);
+        let first = self.tops.partition_point(|t| *t <= top).saturating_sub(1);
+        let mut found = Vec::new();
+        for index in first..self.layouts.len().min(self.tops.len()).min(self.line_decorations.len()) {
+            if self.tops[index] >= bottom {
+                break;
+            }
+            let Some(spec) = &self.line_decorations[index].block else { continue };
+            if let super::blocks::BlockKind::Live { key, source, height, caret } = &spec.kind {
+                let origin = point(self.text_origin.x, self.text_origin.y + self.tops[index] + px(super::diagram::MARGIN));
+                found.push((*key, source.clone(), *caret, Bounds::new(origin, size(self.layout_width, px(*height)))));
+            }
+        }
+        found
+    }
+
+    /// How many rolls the visible lines draw (verification runs).
+    pub fn rolls_shown_for_test(&self) -> usize {
+        self.roll_boxes().len()
+    }
+
+    /// A recording's roll (verification runs): the first one made.
+    pub fn roll_for_test(&self) -> Option<Entity<score_editor::roll::Roll>> {
+        self.rolls.values().next().map(|(view, _)| view.clone())
+    }
+
+    /// A live score's editor measured itself: its box follows.
+    pub(super) fn set_live_height(&mut self, path: &str, height: f32, cx: &mut Context<Self>) {
+        let known = self.media.live_heights.get(path).copied().unwrap_or(super::media::LIVE_SCORE_HEIGHT);
+        if (known - height).abs() > 0.5 {
+            self.media.live_heights.insert(path.to_owned(), height);
+            self.decorated = None;
+            cx.notify();
+        }
+    }
+
+    /// A live score's editor (verification runs).
+    pub fn live_score_for_test(&self, path: &str) -> Option<Entity<score_editor::ScoreEditor>> {
+        self.live_scores.get(path).map(|(view, _)| view.clone())
+    }
+
+    /// Focuses a live score's editor, in note input, when it next shows.
+    pub fn focus_live_score(&mut self, path: &str, cx: &mut Context<Self>) {
+        self.live_focus = Some(path.to_owned());
+        cx.notify();
+    }
 
     /// The embeds drawn on the visible lines.
     pub(super) fn embed_boxes(&self) -> Vec<super::embed_ui::EmbedBox> {
@@ -3519,10 +3638,21 @@ impl Render for NoteEditor {
             self.math_preview = None;
         }
         let mut context = KeyContext::new_with_defaults();
-        context.add(CONTEXT);
+        // A live score (or its LilyPond text) has the keys: the note's own
+        // bindings stay out, or keys the score doesn't use (⌥↑, ⌘B…) would
+        // edit the note around it.
+        let score_focused = self.live_scores.values().any(|(view, _)| view.read(cx).focus_handle(cx).contains_focused(window, cx))
+            || self.rolls.values().any(|(view, _)| view.read(cx).focus_handle().contains_focused(window, cx));
+        if score_focused {
+            context.add("NoteEditorScore");
+        } else {
+            context.add(CONTEXT);
+        }
         // `vim_mode == normal` (or insert, visual, replace) for bindings
         // that apply in one Vim state (docs/keymaps.md, Modes).
-        if self.sync_vim(cx)
+        if score_focused {
+            // The score's keys are its own, Vim mode's too.
+        } else if self.sync_vim(cx)
             && let Some(vim) = self.model.vim()
         {
             context.set("vim_mode", match vim.mode() {
@@ -3759,6 +3889,8 @@ pub struct Prepainted {
     title: Option<(Point<Pixels>, gpui::ShapedLine)>,
     header: Option<gpui::AnyElement>,
     footer: Option<gpui::AnyElement>,
+    /// Live scores' editors, in their embeds' boxes.
+    live: Vec<gpui::AnyElement>,
     /// The popups anchored at the text (`NoteEditor::popups`).
     popups: Vec<gpui::AnyElement>,
     /// Visible lines: index, window top-left of the line, layout.
@@ -4127,6 +4259,41 @@ impl Element for EditorElement {
                 footer = None;
             }
         }
+        // Live scores: each editor laid out at its embed's width and
+        // placed in its box; a new height lays the note out again.
+        let live_boxes: Vec<(String, Bounds<Pixels>)> = self
+            .editor
+            .read(cx)
+            .embed_boxes()
+            .into_iter()
+            .filter(|b| !b.in_block)
+            .filter_map(|b| match &*b.view.content {
+                super::media::Content::LiveScore { path, .. } => Some((path.clone(), b.bounds)),
+                _ => None,
+            })
+            .collect();
+        let mut live = Vec::new();
+        for (path, embed) in live_boxes {
+            let view = self.editor.update(cx, |editor, cx| editor.live_score(&path, window, cx));
+            let mut element = view.into_any_element();
+            let measured = element.layout_as_root(size(AvailableSpace::Definite(embed.size.width), AvailableSpace::MinContent), window, cx).height;
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                element.prepaint_at(point(embed.left(), embed.top() + px(super::media::MARGIN)), window, cx);
+            });
+            live.push(element);
+            self.editor.update(cx, |editor, cx| editor.set_live_height(&path, f32::from(measured), cx));
+        }
+        // Recordings' rolls, in their blocks' room.
+        let rolls = self.editor.read(cx).roll_boxes();
+        for (key, source, caret, room) in rolls {
+            let view = self.editor.update(cx, |editor, cx| editor.roll(key, &source, caret, window, cx));
+            let mut element = view.into_any_element();
+            element.layout_as_root(size(AvailableSpace::Definite(room.size.width), AvailableSpace::Definite(room.size.height)), window, cx);
+            window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+                element.prepaint_at(room.origin, window, cx);
+            });
+            live.push(element);
+        }
         let mut popups = self.editor.update(cx, |editor, cx| editor.popups(cx));
         for popup in &mut popups {
             popup.prepaint_as_root(point(px(0.), px(0.)), AvailableSpace::min_size(), window, cx);
@@ -4139,6 +4306,7 @@ impl Element for EditorElement {
             title,
             header,
             footer,
+            live,
             popups,
             lines,
             selection,
@@ -4280,6 +4448,12 @@ impl Element for EditorElement {
             }
         });
         let _ = prepainted.text_left;
+        // Live scores last, over the note, so they take their clicks.
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            for element in &mut prepainted.live {
+                element.paint(window, cx);
+            }
+        });
 
         // Pointer input.
         let editor = self.editor.clone();

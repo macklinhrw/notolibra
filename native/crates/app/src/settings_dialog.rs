@@ -33,7 +33,7 @@ const GUTTER: Pixels = px(11.);
 
 actions!(settings_dialog, [CloseSettings]);
 
-pub use crate::settings_rows::{Category, Control, Row, TextPart};
+pub use crate::settings_rows::{Category, Control, ModelRow, Row, TextPart};
 
 fn toggle(id: &'static str, category: Category, key: &'static str, title: &'static str, description: &'static str, settings: &Settings) -> Row {
     let value = settings.boolean(key).unwrap_or_default();
@@ -75,8 +75,15 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         id: "chatNewChatModel",
         category: Chat,
         title: "Model for new chats",
-        description: "The model a new chat starts on. Automatic uses the model you last chose or sent with, and Claude’s default before that.".into(),
-        control: Control::ChatModel,
+        description: "The model, effort and other options a new chat starts on, and an agent’s chats when it names no model. Automatic uses what you last chose or sent with, and Claude’s default before that; choosing an effort keeps that model.".into(),
+        control: Control::Model(ModelRow::NewChats),
+    });
+    rows.push(Row {
+        id: "learnTutorModel",
+        category: Chat,
+        title: "Tutor model",
+        description: "The model, effort and other options a lesson’s tutor chats start on, in every lesson; the agents a tutor starts use its chat’s. The same as new chats unless you choose another here. A tutor chat already open keeps what its composer has.".into(),
+        control: Control::Model(ModelRow::Tutor),
     });
     rows.push(Row {
         id: "chatNewChatMode",
@@ -84,6 +91,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         title: "Permissions for new chats",
         description: "What a new chat may do without asking. A chat’s own permissions can still be changed in its settings menu.".into(),
         control: Control::ChatMode,
+    });
+    // Tutor mode (`workspace::apply_tutor_mode`), kept with the vault's Learn state.
+    rows.push(Row {
+        id: "tutorMode",
+        category: Chat,
+        title: "Tutor mode",
+        description: "Add to chat, from anywhere in the app, goes to the tutor of the lesson you're studying instead of a chat. Also on the ribbon, and ⌥⌘L.".into(),
+        control: Control::Toggle { key: "tutorMode", value: vault.is_some_and(crate::learn::explainer::reading::load_tutor_mode) },
     });
     // `chatNotifyMode` (`chat::notify`; `chatNotify: false` from before reads as Off).
     rows.push(Row {
@@ -253,14 +268,14 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: TextGeneration,
         title: "Text generation model",
         description: "Writes chat titles, Learn’s lesson titles and other generated text, through your own Claude Code or Codex login. By default the small model of the provider new chats start on; if the chosen provider isn’t installed or signed in, another one’s small model is used.".into(),
-        control: Control::TextModel(crate::text_models::TextFeature::Text),
+        control: Control::Model(ModelRow::Text(crate::text_models::TextFeature::Text)),
     });
     rows.push(Row {
         id: "noteSuggestModel",
         category: TextGeneration,
         title: "Note suggestions model",
         description: "Suggests a note’s title, tags and related notes. The text generation model unless you choose another here.".into(),
-        control: Control::TextModel(crate::text_models::TextFeature::Suggestions),
+        control: Control::Model(ModelRow::Text(crate::text_models::TextFeature::Suggestions)),
     });
     rows.push(Row {
         id: "chatTitleInstructions",
@@ -387,6 +402,42 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
     rows.push(toggle("codeLanguageServers", Code, "codeLanguageServers", "Use language servers", "Completion, problems, hover and go to definition. Turn off for a plain editor that starts no servers. ⌥L or the status bar turns this on or off from the editor.", settings));
     rows.push(toggle("codeSuggestions", Code, "codeSuggestions", "Suggestions as you type", "The suggestion list opens by itself while you type a name or a character like a dot: the language server's suggestions, or with servers off the words already in the file. Off, only ⌃Space opens it. The language menu in the status bar (and a notebook's toolbar) switches this too.", settings));
     rows.push(Row { id: "languageServers", category: Code, title: "Language servers", description: "Completion, problems, hover and go to definition come from these. Where a language has more than one, choose which one files and notebooks use; Automatic takes the first one installed (for Python, ty, then Pyright). TypeScript and Pyright come with Notolibra; the others are used when installed.".into(), control: Control::LanguageServers });
+    // Settings → Music (docs/sheet-music.md, Playback).
+    let installed = crate::workspace::score_host::installed();
+    let missing = |name: &str, there: bool| if there { String::new() } else { format!(" {name} isn’t installed on this Mac, so they play the built-in sound.") };
+    rows.push(Row {
+        id: "musicIvory",
+        category: Music,
+        title: "Pianos play on Ivory by default",
+        description: format!(
+            "Piano staves play on Synthogy Ivory’s American Concert D (MidAmb microphones) instead of the built-in sound, unless their score chooses another sound. It loads in a few seconds the first time a score plays.{}",
+            missing("Ivory", installed.ivory)
+        )
+        .into(),
+        control: Control::Toggle { key: "musicIvory", value: settings.music_ivory },
+    });
+    rows.push(Row {
+        id: "musicBbcSymphonyOrchestra",
+        category: Music,
+        title: "The orchestra plays on BBC Symphony Orchestra by default",
+        description: format!(
+            "Strings, woodwinds, brass, harp and percussion play on Spitfire’s BBC Symphony Orchestra Core: each staff on the patch its name says (Violino I is Violins 1, Vc. is Celli) or its midiInstrument names. Staccato notes play short, the rest long. Voices play on winds, as Core has no choir. Each patch loads in a few seconds the first time it plays.{}",
+            missing("BBC Symphony Orchestra", installed.bbc)
+        )
+        .into(),
+        control: Control::Toggle { key: "musicBbcSymphonyOrchestra", value: settings.music_bbc },
+    });
+    rows.push(Row {
+        id: "musicPigments",
+        category: Music,
+        title: "Synths play on Pigments by default",
+        description: format!(
+            "Synth staves play on Arturia Pigments: leads on Back To Analog, pads on Voyage, synth bass on Fingered Bass, synth strings on Call Me Monday, synth brass on Vintage Brass. A staff is a synth when its name says so (Synth, Lead, Pad) or its midiInstrument is one of General MIDI’s synths, and midiInstrument can name any Pigments preset (midiInstrument = \"Miami Guitar Nights\").{}",
+            missing("Pigments", installed.pigments)
+        )
+        .into(),
+        control: Control::Toggle { key: "musicPigments", value: settings.music_pigments },
+    });
     // Hotkeys' controls; the shortcuts themselves are `hotkey_rows`.
     rows.extend(keymap_rows(hotkeys_mode, active_mode));
     // The home page, search engine and new tabs (`crate::browsing::settings`).
@@ -706,9 +757,9 @@ pub struct SettingsDialog {
     /// Text generation's model dropup (the chat's), made on first use.
     text_picker: Option<(Entity<crate::chat::model_picker::ModelPicker>, Subscription)>,
     /// Text generation's open popup: whose, which, and where.
-    text_popup: Option<(crate::text_models::TextFeature, TextPart, Point<Pixels>)>,
+    text_popup: Option<(ModelRow, TextPart, Point<Pixels>)>,
     /// Text generation's triggers' bounds at the last paint.
-    text_bounds: Rc<RefCell<HashMap<(crate::text_models::TextFeature, TextPart), Bounds<Pixels>>>>,
+    text_bounds: Rc<RefCell<HashMap<(ModelRow, TextPart), Bounds<Pixels>>>>,
     /// The effort menu's choices' bounds, by id.
     trait_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
     /// The instructions' text areas, by key, and the keys edited since the last save.
@@ -884,6 +935,16 @@ impl SettingsDialog {
             cx.refresh_windows();
             return;
         }
+        if key == "tutorMode" {
+            // The vault's Learn state, not its settings file.
+            if let (SettingValue::Bool(on), Some(vault)) = (value, crate::appearance::vault(cx).map(std::path::Path::to_owned)) {
+                crate::workspace::apply_tutor_mode(&vault, on, cx);
+            }
+            self.error = None;
+            self.saved = true;
+            cx.notify();
+            return;
+        }
         if key.starts_with("browser") && crate::browsing::settings::save(key, &value) {
             // App-wide, in the browser data store.
             self.error = None;
@@ -1007,29 +1068,110 @@ fn above_dialog(at: Point<Pixels>, popup: impl IntoElement) -> AnyElement {
     deferred(anchored().anchor(Anchor::TopRight).position(at).snap_to_window_with_margin(px(8.)).child(popup)).with_priority(4).into_any_element()
 }
 
-/// Settings → Text generation (after T3 Code `125b61954`'s Text generation
-/// section, behaviour only): each model row is the chat's model dropup
-/// (`chat::model_picker::ModelPicker`) and effort menu behind outline
+/// A model row's state now: the choice as chat settings (for its label and
+/// traits), whether it is saved, the label when it follows another row's,
+/// and the catalog it was read against.
+#[derive(Clone)]
+struct RowModel {
+    settings: chat_model::ChatSettings,
+    saved: bool,
+    follows: Option<&'static str>,
+    models: Vec<chat_model::ModelOption>,
+}
+
+impl RowModel {
+    fn provider(&self) -> chat_model::ProviderId {
+        self.settings.provider()
+    }
+
+    /// The model's id in the catalog (a Claude alias resolved), else as saved.
+    fn model_id(&self) -> Option<String> {
+        chat_model::models::chosen(&self.settings, &self.models).map(|m| m.id.clone()).or_else(|| self.settings.model.clone())
+    }
+
+    fn option(&self) -> Option<&chat_model::ModelOption> {
+        let id = self.settings.model.as_deref();
+        match id {
+            Some(id) => chat_model::text_generation::find(self.provider(), id, &self.models),
+            None => chat_model::models::chosen(&self.settings, &self.models),
+        }
+    }
+
+    fn label(&self) -> String {
+        self.option().map(|m| m.label.clone()).or_else(|| self.settings.model.clone()).unwrap_or_else(|| format!("{}’s default", self.provider().name()))
+    }
+}
+
+/// Settings → Chat's model rows and Text generation's (after T3 Code
+/// `125b61954`'s Text generation section and its New threads → Model with
+/// `TraitsPicker`, behaviour only): each is the chat's model dropup
+/// (`chat::model_picker::ModelPicker`) and traits menu behind outline
 /// triggers, with a reset; the instructions are the settings file's texts.
+/// A chat's rows take every trait (effort, thinking, the context window,
+/// fast mode); a one-shot run's take effort alone.
 impl SettingsDialog {
-    /// The chat hub whose providers list the models (opened if needed, as
-    /// "Model for new chats" does).
+    /// The chat hub whose providers list the models (opened if needed).
     fn text_hub(cx: &mut App) -> Option<Entity<crate::chat::ChatHub>> {
         let vault = crate::appearance::vault(cx)?.to_owned();
         crate::chat::hub(&vault, cx)
     }
 
+    fn row_model(row: ModelRow, cx: &mut App) -> Option<RowModel> {
+        use crate::chat::model_picker::{self, TextFeature};
+        let hub = Self::text_hub(cx)?;
+        let (settings, saved, follows) = match row {
+            ModelRow::Text(feature) => {
+                let saved = model_picker::text_model_setting(feature).is_some();
+                let follows = (feature == TextFeature::Suggestions && !saved).then_some("Same as text generation");
+                (model_picker::text_model(feature, cx).settings(), saved, follows)
+            }
+            ModelRow::NewChats => (model_picker::new_chat_model().settings(chat_model::RuntimeMode::default()), model_picker::new_chat_setting().is_some(), None),
+            ModelRow::Tutor => {
+                let saved = model_picker::tutor_setting().is_some();
+                (model_picker::tutor_model().settings(chat_model::RuntimeMode::default()), saved, (!saved).then_some("Same as new chats"))
+            }
+        };
+        let models = hub.read(cx).service.status(settings.provider()).models.clone();
+        Some(RowModel { settings, saved, follows, models })
+    }
+
+    /// The row's traits: a one-shot run's effort, or all of a chat's.
+    fn row_traits(row: ModelRow, model: &RowModel) -> Vec<chat_model::models::Trait> {
+        if model.follows.is_some() {
+            return Vec::new();
+        }
+        match row {
+            ModelRow::Text(_) => {
+                let choice = chat_model::text_generation::TextModel { provider: model.provider(), model: model.settings.model.clone().unwrap_or_default(), effort: model.settings.effort.clone() };
+                chat_model::text_generation::traits(&choice, &model.models)
+            }
+            ModelRow::NewChats | ModelRow::Tutor => chat_model::models::traits(model.provider(), &model.settings, model.option()),
+        }
+    }
+
+    /// Saves a chat row's choice (`None`: Automatic, or the same as new chats).
+    fn save_chat_row(row: ModelRow, choice: Option<crate::chat::model_picker::ModelChoice>) {
+        match row {
+            ModelRow::NewChats => crate::chat::model_picker::set_new_chat_setting(choice),
+            ModelRow::Tutor => crate::chat::model_picker::set_tutor_setting(choice),
+            ModelRow::Text(_) => {}
+        }
+    }
+
     /// The dropup, made on first use; its choice saves for the open row.
     fn text_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::model_picker::ModelPicker>> {
-        use crate::chat::model_picker::{ModelPicker, PickerEvent};
+        use crate::chat::model_picker::{ModelChoice, ModelPicker, PickerEvent};
         if let Some((picker, _)) = &self.text_picker {
             return Some(picker.clone());
         }
         let hub = Self::text_hub(cx)?;
         let picker = cx.new(|cx| ModelPicker::new(hub, window, cx));
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, event: &PickerEvent, window, cx| {
-            if let (PickerEvent::Choose(provider, model), Some((feature, TextPart::Model, _))) = (event, this.text_popup) {
-                crate::chat::model_picker::set_text_model_setting(feature, Some(chat_model::text_generation::TextModel::chosen(*provider, model)));
+            if let (PickerEvent::Choose(provider, model), Some((row, TextPart::Model, _))) = (event, this.text_popup) {
+                match row {
+                    ModelRow::Text(feature) => crate::chat::model_picker::set_text_model_setting(feature, Some(chat_model::text_generation::TextModel::chosen(*provider, model))),
+                    ModelRow::NewChats | ModelRow::Tutor => Self::save_chat_row(row, Some(ModelChoice::chosen(*provider, model))),
+                }
                 this.error = None;
                 this.saved = true;
             }
@@ -1047,28 +1189,25 @@ impl SettingsDialog {
         }
     }
 
-    /// Opens `part`'s popup for `feature` under its trigger, or closes it.
-    pub fn toggle_text_popup(&mut self, feature: crate::text_models::TextFeature, part: TextPart, window: &mut Window, cx: &mut Context<Self>) {
-        let open = self.text_popup.map(|(f, p, _)| (f, p));
+    /// Opens `part`'s popup for `row` under its trigger, or closes it.
+    pub fn toggle_text_popup(&mut self, row: impl Into<ModelRow>, part: TextPart, window: &mut Window, cx: &mut Context<Self>) {
+        let row = row.into();
+        let open = self.text_popup.map(|(r, p, _)| (r, p));
         self.close_text_picker(cx);
         self.text_popup = None;
-        if open != Some((feature, part)) {
-            let bounds = self.text_bounds.borrow().get(&(feature, part)).copied().unwrap_or_default();
+        if open != Some((row, part)) {
+            let bounds = self.text_bounds.borrow().get(&(row, part)).copied().unwrap_or_default();
             // Its top-right corner under the trigger's right end: the row's controls end at the dialog's edge.
             let at = point(bounds.right(), bounds.bottom() + px(4.));
             if part == TextPart::Model {
-                let choice = crate::chat::model_picker::text_model(feature, cx);
-                if let Some(picker) = self.text_picker(window, cx) {
-                    let hub = Self::text_hub(cx);
-                    let model = hub.map(|hub| {
-                        let models = &hub.read(cx).service.status(choice.provider).models;
-                        chat_model::text_generation::find(choice.provider, &choice.model, models).map(|m| m.id.clone()).unwrap_or_else(|| choice.model.clone())
-                    });
-                    picker.update(cx, |picker, cx| picker.open(choice.provider, model, false, window, cx));
-                    self.text_popup = Some((feature, part, at));
+                let state = Self::row_model(row, cx);
+                if let (Some(picker), Some(state)) = (self.text_picker(window, cx), state) {
+                    let (provider, model) = (state.provider(), state.model_id());
+                    picker.update(cx, |picker, cx| picker.open(provider, model, false, window, cx));
+                    self.text_popup = Some((row, part, at));
                 }
             } else {
-                self.text_popup = Some((feature, part, at));
+                self.text_popup = Some((row, part, at));
             }
         }
         cx.notify();
@@ -1077,6 +1216,16 @@ impl SettingsDialog {
     /// Saves `feature`'s choice (`None`: its default) and closes the popup.
     pub fn set_text_model(&mut self, feature: crate::text_models::TextFeature, choice: Option<chat_model::text_generation::TextModel>, cx: &mut Context<Self>) {
         crate::chat::model_picker::set_text_model_setting(feature, choice);
+        self.row_saved(cx);
+    }
+
+    /// Saves a chat row's choice (`None`: its default) and closes the popup.
+    pub fn set_chat_model(&mut self, row: ModelRow, choice: Option<crate::chat::model_picker::ModelChoice>, cx: &mut Context<Self>) {
+        Self::save_chat_row(row, choice);
+        self.row_saved(cx);
+    }
+
+    fn row_saved(&mut self, cx: &mut Context<Self>) {
         self.text_popup = None;
         self.close_text_picker(cx);
         self.error = None;
@@ -1085,8 +1234,8 @@ impl SettingsDialog {
     }
 
     /// The trigger's bounds at the last paint (window coordinates), for verification runs.
-    pub fn text_bounds_for_test(&self, feature: crate::text_models::TextFeature, part: TextPart) -> Option<Bounds<Pixels>> {
-        self.text_bounds.borrow().get(&(feature, part)).copied()
+    pub fn text_bounds_for_test(&self, row: impl Into<ModelRow>, part: TextPart) -> Option<Bounds<Pixels>> {
+        self.text_bounds.borrow().get(&(row.into(), part)).copied()
     }
 
     /// The effort menu's choice `id` at the last paint, for verification runs.
@@ -1095,8 +1244,8 @@ impl SettingsDialog {
     }
 
     /// The open popup, for verification runs.
-    pub fn text_popup_for_test(&self) -> Option<(crate::text_models::TextFeature, TextPart)> {
-        self.text_popup.map(|(feature, part, _)| (feature, part))
+    pub fn text_popup_for_test(&self) -> Option<(ModelRow, TextPart)> {
+        self.text_popup.map(|(row, part, _)| (row, part))
     }
 
     /// The dropup, once made, for verification runs.
@@ -1110,70 +1259,81 @@ impl SettingsDialog {
     }
 
     /// A model row's control: the model trigger (the provider's mark and
-    /// the model, or "Same as text generation"), the effort trigger when
-    /// the model has efforts, and a reset when something is chosen.
-    fn text_model_control(&mut self, feature: crate::text_models::TextFeature, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
-        use crate::chat::model_picker::{self, TextFeature};
-        let Some(hub) = Self::text_hub(cx) else {
+    /// the model; "Automatic · …", or what it follows), the traits trigger
+    /// when the model has any, and a reset when something is chosen.
+    fn text_model_control(&mut self, row: ModelRow, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+        let Some(state) = Self::row_model(row, cx) else {
             return div().text_style(ui::Type::Small).child("Open a vault to choose a model.").into_any_element();
         };
-        let saved = model_picker::text_model_setting(feature);
-        let inherits = feature == TextFeature::Suggestions && saved.is_none();
-        let choice = model_picker::text_model(feature, cx);
-        let models = hub.read(cx).service.status(choice.provider).models.clone();
-        let label = if inherits { "Same as text generation".to_owned() } else { chat_model::text_generation::label(&choice, &models) };
-        let traits = if inherits { Vec::new() } else { chat_model::text_generation::traits(&choice, &models) };
+        let traits = Self::row_traits(row, &state);
+        let muted = state.follows.is_some() || (row == ModelRow::NewChats && !state.saved);
+        let label = match (state.follows, row) {
+            (Some(follows), _) => follows.to_owned(),
+            (None, ModelRow::NewChats) if !state.saved => format!("Automatic · {}", state.label()),
+            _ => state.label(),
+        };
+        let key = row.key();
         let measure = |part: TextPart| {
             let bounds = self.text_bounds.clone();
-            canvas(move |b, _, _| { bounds.borrow_mut().insert((feature, part), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+            canvas(move |b, _, _| { bounds.borrow_mut().insert((row, part), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
         };
-        let model_button = ui::Button::new(SharedString::from(format!("settings-text-model-{}", feature.key())))
+        let model_button = ui::Button::new(SharedString::from(format!("settings-text-model-{key}")))
             .outline()
             .small()
             .bg(pal.background)
             .trailing_icon("chevron-down")
             .accessibility_label(label.clone())
-            .child(div().flex().items_center().gap(px(6.)).min_w_0().child(model_picker::provider_icon(choice.provider, 13., pal.foreground)).child(div().min_w_0().max_w(px(180.)).truncate().text_color(if inherits { pal.muted_foreground } else { pal.foreground }).child(label)))
+            .child(div().flex().items_center().gap(px(6.)).min_w_0().child(crate::chat::model_picker::provider_icon(state.provider(), 13., pal.foreground)).child(div().min_w_0().max_w(px(200.)).truncate().text_color(if muted { pal.muted_foreground } else { pal.foreground }).child(label)))
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                if ui::press::reopens_click(&format!("settings-model-picker-{}", feature.key()), event) {
+                if ui::press::reopens_click(&format!("settings-model-picker-{key}"), event) {
                     return;
                 }
-                this.toggle_text_popup(feature, TextPart::Model, window, cx);
+                this.toggle_text_popup(row, TextPart::Model, window, cx);
             }));
-        let mut row = div().flex().items_center().justify_end().gap(px(6.)).child(div().relative().child(model_button).child(measure(TextPart::Model)));
+        let mut controls = div().flex().items_center().justify_end().gap(px(6.)).child(div().relative().child(model_button).child(measure(TextPart::Model)));
         if let Some(effort) = traits.first() {
-            let traits_button = ui::Button::new(SharedString::from(format!("settings-text-traits-{}", feature.key())))
+            let fast = traits.iter().any(|t| t.kind == chat_model::models::TraitKind::Fast && t.value == "on");
+            let traits_button = ui::Button::new(SharedString::from(format!("settings-text-traits-{key}")))
                 .outline()
                 .small()
                 .bg(pal.background)
                 .trailing_icon("chevron-down")
-                .child(div().text_color(pal.foreground).child(chat_model::models::traits_label(&traits)))
+                .child(div().text_color(pal.foreground).child(if fast { format!("{} · Fast", chat_model::models::traits_label(&traits)) } else { chat_model::models::traits_label(&traits) }))
                 .accessibility_label(format!("{} {}", effort.label, effort.value_label()))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if ui::press::reopens_click(&format!("settings-model-traits-{}", feature.key()), event) {
+                    if ui::press::reopens_click(&format!("settings-model-traits-{key}"), event) {
                         return;
                     }
-                    this.toggle_text_popup(feature, TextPart::Traits, window, cx);
+                    this.toggle_text_popup(row, TextPart::Traits, window, cx);
                 }));
-            row = row.child(div().relative().child(traits_button).child(measure(TextPart::Traits)));
+            controls = controls.child(div().relative().child(traits_button).child(measure(TextPart::Traits)));
         }
-        if saved.is_some() {
-            let tip = if feature == TextFeature::Suggestions { "Use the text generation model" } else { "Reset to the default" };
-            let reset = ui::Button::new(SharedString::from(format!("settings-text-reset-{}", feature.key())))
+        if state.saved {
+            let tip = match row {
+                ModelRow::Text(crate::text_models::TextFeature::Suggestions) => "Use the text generation model",
+                ModelRow::Text(_) => "Reset to the default",
+                ModelRow::NewChats => "Back to Automatic",
+                ModelRow::Tutor => "Use the model for new chats",
+            };
+            let reset = ui::Button::new(SharedString::from(format!("settings-text-reset-{key}")))
                 .icon("rotate-ccw")
                 .quiet()
                 .small()
                 .tooltip(tip)
                 .accessibility_label(tip)
-                .on_click(cx.listener(move |this, _, _, cx| this.set_text_model(feature, None, cx)));
-            row = row.child(div().relative().child(reset).child(measure(TextPart::Reset)));
+                .on_click(cx.listener(move |this, _, _, cx| match row {
+                    ModelRow::Text(feature) => this.set_text_model(feature, None, cx),
+                    ModelRow::NewChats | ModelRow::Tutor => this.set_chat_model(row, None, cx),
+                }));
+            controls = controls.child(div().relative().child(reset).child(measure(TextPart::Reset)));
         }
-        row.into_any_element()
+        controls.into_any_element()
     }
 
-    /// The open Text generation popup: the dropup, or the effort menu.
+    /// The open model row popup: the dropup, or the traits menu.
     fn text_popup_element(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (feature, part, at) = self.text_popup?;
+        let (row, part, at) = self.text_popup?;
+        let key = row.key();
         let weak = cx.entity().downgrade();
         let close = move |_: &mut Window, cx: &mut App| {
             let _ = weak.update(cx, |this, cx| {
@@ -1185,24 +1345,30 @@ impl SettingsDialog {
         match part {
             TextPart::Model => {
                 let picker = self.text_picker.as_ref()?.0.clone();
-                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-picker-{}", feature.key()), move |_, window, cx| close(window, cx)).child(picker)))
+                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-picker-{key}"), move |_, window, cx| close(window, cx)).child(picker)))
             }
             TextPart::Traits => {
-                let choice = crate::chat::model_picker::text_model(feature, cx);
-                let hub = Self::text_hub(cx)?;
-                let models = hub.read(cx).service.status(choice.provider).models.clone();
-                let traits = chat_model::text_generation::traits(&choice, &models);
+                let state = Self::row_model(row, cx)?;
+                let traits = Self::row_traits(row, &state);
                 let entity = cx.entity();
                 self.trait_bounds.borrow_mut().clear();
-                let rows = crate::chat::model_picker::trait_rows("settings-text-trait", &traits, self.trait_bounds.clone(), cx, move |patch, _, cx| {
-                    let mut next = choice.clone();
-                    if let Some(effort) = patch.effort {
-                        next.effort = effort;
+                let rows = crate::chat::model_picker::trait_rows("settings-text-trait", &traits, self.trait_bounds.clone(), cx, move |patch, _, cx| match row {
+                    ModelRow::Text(feature) => {
+                        let mut next = chat_model::text_generation::TextModel { provider: state.provider(), model: state.settings.model.clone().unwrap_or_default(), effort: state.settings.effort.clone() };
+                        if let Some(effort) = patch.effort {
+                            next.effort = effort;
+                        }
+                        entity.update(cx, |this, cx| this.set_text_model(feature, Some(next), cx));
                     }
-                    entity.update(cx, |this, cx| this.set_text_model(feature, Some(next), cx));
+                    ModelRow::NewChats | ModelRow::Tutor => {
+                        // A trait chosen on Automatic keeps that model (T3 saves the shown selection).
+                        let mut next = crate::chat::model_picker::ModelChoice::of(&state.settings).with(&patch);
+                        next.model = state.model_id();
+                        entity.update(cx, |this, cx| this.set_chat_model(row, Some(next), cx));
+                    }
                 });
                 let menu = ui::Panel::popover().min_w(px(200.)).p(px(4.)).children(rows);
-                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-traits-{}", feature.key()), move |_, window, cx| close(window, cx)).child(menu)))
+                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-traits-{key}"), move |_, window, cx| close(window, cx)).child(menu)))
             }
             TextPart::Reset => None,
         }
@@ -1296,21 +1462,6 @@ impl SettingsDialog {
                     entity.update(cx, |this, cx| this.save(key, SettingValue::Id(options[ix].0), cx));
                 })
             }
-            Control::ChatModel => {
-                let choices = crate::chat::model_picker::new_chat_choices(cx);
-                let current = crate::chat::model_picker::new_chat_setting().and_then(|(provider, model)| Some((provider, model?)));
-                let label = choices.iter().find(|(choice, _)| *choice == current).map(|(_, label)| label.clone()).unwrap_or_else(|| "Automatic".into());
-                let entity = cx.entity();
-                let items = choices.iter().map(|(choice, label)| (SharedString::from(label.clone()), *choice == current)).collect();
-                self.select("chatNewChatModel", label.into(), items, move |ix, _, cx| {
-                    crate::chat::model_picker::set_new_chat_setting(choices[ix].0.clone());
-                    entity.update(cx, |this, cx| {
-                        this.error = None;
-                        this.saved = true;
-                        cx.notify();
-                    });
-                })
-            }
             Control::ChatMode => {
                 let current = crate::chat::model_picker::new_chat_mode();
                 let modes = chat_model::RuntimeMode::ALL;
@@ -1325,7 +1476,7 @@ impl SettingsDialog {
                     });
                 })
             }
-            Control::TextModel(feature) => self.text_model_control(feature, pal, cx),
+            Control::Model(row) => self.text_model_control(row, pal, cx),
             Control::Embeddings => {
                 if crate::embeddings::busy(cx) && !self.embeddings_tick {
                     self.embeddings_tick = true;

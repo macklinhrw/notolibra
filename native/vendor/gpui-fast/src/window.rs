@@ -1348,6 +1348,9 @@ pub struct Window {
     pub(crate) rendered_frame: Frame,
     pub(crate) next_frame: Frame,
     next_hitbox_id: HitboxId,
+    /// Notolibra patch: how many invisible elements (`Visibility::Hidden`)
+    /// the prepaint is inside. Their hitboxes don't block the pointer.
+    pub(crate) hidden_depth: usize,
     pub(crate) next_tooltip_id: TooltipId,
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
     pub(crate) next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
@@ -2279,6 +2282,7 @@ impl Window {
             next_frame: Frame::new(DispatchTree::new(cx.keymap.clone(), cx.actions.clone())),
             next_frame_callbacks,
             next_hitbox_id: HitboxId(0),
+            hidden_depth: 0,
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
             dirty_views: FxHashSet::default(),
@@ -3692,6 +3696,7 @@ impl Window {
         self.invalidate_entities();
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());
+        self.hidden_depth = 0;
         self.invalidator.set_dirty(false);
         self.requested_autoscroll = None;
 
@@ -5774,6 +5779,10 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let content_mask = crate::fast::layers::input::hitbox_mask(self);
+        // Notolibra patch: an invisible element, and everything in it, hears
+        // nothing (its listeners are registered as it paints, which it
+        // doesn't), so it must not block what is under it either.
+        let behavior = if self.hidden_depth > 0 { HitboxBehavior::Normal } else { behavior };
         let mut id = self.next_hitbox_id;
         self.next_hitbox_id = self.next_hitbox_id.next();
         let hitbox = Hitbox {

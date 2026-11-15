@@ -30,6 +30,9 @@ applet_files = { path = "../applets/files" }
 applet_feeds = { path = "../applets/feeds" }
 applet_drawing = { path = "../applets/drawing" }
 applet_piano = { path = "../applets/piano" }
+applet_score = { path = "../applets/score" }
+score = { path = "../score" }
+score_editor = { path = "../score_editor" }
 note_editor = { path = "../note_editor" }
 app_core = { path = "../app_core" }
 anyhow.workspace = true

@@ -16,7 +16,7 @@ You make the short-listed sources readable for the other agents. The tutor's tas
     - `site-chrome`: `drop` or `drop_text`.
     - `inbound-anchor`: keep the heading the lesson links to (a page's `title` is one).
     - `allow` only what is truly not content (an ad's picture), by rule and part of its message.
-    Never edit the text below `## Contents`; it is rebuilt from the snapshots.
+    Never edit the text below `## Contents`; it is rebuilt from the snapshots. When the script can't do what a page needs, say so in your report and move on to the next source; don't change the script.
 - **Disk.** Don't copy large files twice: refer to a file already in the vault by its link, and to a large file outside it by its path and SHA-256 hash.
 - **Record.** For each source write `Research/Sources/<Source>.md` (or reuse the transcript's own index note): what it is, where its text lives, its sections or chapters with page ranges, and where its exercises and solutions are. Check every note you write with `node ~/Programming/ai-second-brain/scripts/learn/readings.mjs check <note>`; it reports what the app would draw badly (raw HTML, `[^1]` footnotes, unlabelled code, broken heading links). Then fill in the `Ingested` column (or a line per source) in `Research/Sources.md`.
 - When a source can't be reached or converted, say why and move on to the next.

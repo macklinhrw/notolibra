@@ -476,15 +476,18 @@ dependencies = [
  "live_preview",
  "log",
  "markdown 0.1.0",
+ "math",
  "note_editor",
  "note_model",
  "organize",
  "pack_japanese",
  "regex",
  "rquickjs",
+ "scene3d",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tiny-skia",
  "tts",
  "ui",
  "ureq",
@@ -668,6 +671,19 @@ dependencies = [
  "log",
  "piano",
  "ui",
+]
+
+[[package]]
+name = "applet_score"
+version = "0.1.0"
+dependencies = [
+ "app_core",
+ "gpui-kit",
+ "log",
+ "score",
+ "score_editor",
+ "ui",
+ "vault_index",
 ]
 
 [[package]]
@@ -6371,6 +6387,8 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "pane_layout",
+ "score",
+ "score_editor",
  "serde_json",
  "text_crdt",
  "ui",
@@ -6463,6 +6481,7 @@ dependencies = [
  "applet_organize",
  "applet_pdf",
  "applet_piano",
+ "applet_score",
  "applet_terminal",
  "artboard",
  "base64 0.22.1",
@@ -6510,6 +6529,8 @@ dependencies = [
  "piano",
  "raw-window-handle",
  "regex",
+ "score",
+ "score_editor",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -8757,6 +8778,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scene3d"
+version = "0.1.0"
+dependencies = [
+ "png 0.18.1",
+ "rayon",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "schannel"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8802,6 +8833,27 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "score"
+version = "0.1.0"
+dependencies = [
+ "env_logger",
+ "libloading",
+ "log",
+ "serde_json",
+]
+
+[[package]]
+name = "score_editor"
+version = "0.1.0"
+dependencies = [
+ "gpui-kit",
+ "log",
+ "piano",
+ "score",
+ "ui",
+]
 
 [[package]]
 name = "screencapturekit"

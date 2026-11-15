@@ -46,6 +46,7 @@ mod notes;
 mod pane_keys;
 mod organize_host;
 mod pdf_host;
+pub mod score_host;
 mod render;
 pub mod ribbon;
 mod spaces;
@@ -63,7 +64,7 @@ pub mod zen;
 pub use launcher_host::Done as CreationDone;
 #[cfg(target_os = "macos")]
 pub use launcher_host::check as launcher_check;
-pub use chat_context::CurrentTab;
+pub use chat_context::{CurrentTab, apply_tutor_mode};
 pub use lifecycle::AGENT_PAGE_EXPIRY;
 pub use notes::LinkOptions;
 pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
@@ -204,6 +205,8 @@ pub enum PaneContent {
     Feeds(Entity<crate::feeds::FeedsPane>),
     /// The Piano applet (`crate::piano`, `feeds_host`).
     Piano(Entity<crate::piano::PianoPane>),
+    /// A score or the Score start page (`applet_score`, `score_host`).
+    Score(Entity<applet_score::ScorePane>),
     /// The Learn applet (`crate::learn`).
     Learn(Entity<crate::learn::LearnPane>),
     /// The Design system applet: the component gallery (`ui::gallery`, `design_host`).
@@ -237,6 +240,7 @@ impl PaneContent {
             PaneContent::Organize(v) => v.view().entity_id(),
             PaneContent::Feeds(v) => v.entity_id(),
             PaneContent::Piano(v) => v.entity_id(),
+            PaneContent::Score(v) => v.entity_id(),
             PaneContent::Learn(v) => v.entity_id(),
             PaneContent::Design(v) => v.entity_id(),
             PaneContent::AgentTools(v) => v.entity_id(),
@@ -386,6 +390,8 @@ impl PaneWorkspace {
         });
         // The app tools find the window's workspace there (`chat::notify::workspace_for`).
         crate::host::register(crate::host::Host::new(WorkspaceHandle(cx.entity().downgrade())), window.window_handle());
+        // Tutor mode, as the vault left it (`chat_context`).
+        cx.set_global(crate::host::TutorMode(crate::learn::explainer::reading::load_tutor_mode(&vault)));
         // The audio model reads and saves pane volumes here (`audio_host`).
         crate::audio::add_host(&cx.entity(), cx);
         // A chat set to resume when a usage limit resets starts its vault's chats now.
@@ -707,6 +713,10 @@ impl PaneWorkspace {
                             let change = crate::explorer::FilesChange { moved: Vec::new(), removed: vec![path.clone()], external: false };
                             this.files_changed(&change, window, cx);
                         }
+                        NotePaneEvent::Renamed { from, to } => {
+                            let change = crate::explorer::FilesChange { moved: vec![(from.clone(), to.clone())], removed: Vec::new(), external: false };
+                            this.files_changed(&change, window, cx);
+                        }
                     }));
                     // Only what the tab shows: the title, the unsaved dot and
                     // the open file. Notes notify on every edit; this checks
@@ -854,6 +864,11 @@ impl PaneWorkspace {
                 subscriptions.extend(code);
                 content
             }
+            "score" => {
+                let (content, score) = self.mount_score(id, window, cx);
+                subscriptions.extend(score);
+                content
+            }
             "terminal" => {
                 let (content, terminal) = self.mount_terminal(id, window, cx);
                 subscriptions.extend(terminal);
@@ -969,6 +984,7 @@ impl PaneWorkspace {
                 }
             }
             Some(PaneContent::Code(code)) => title.dirty = code.read(cx).dirty(cx),
+            Some(PaneContent::Score(view)) => title.dirty = view.read(cx).dirty(),
             _ => {}
         }
         let mut changed = self.titles.get(id) != Some(&title);
@@ -1044,6 +1060,7 @@ impl PaneWorkspace {
             self.flush_hidden_notes(cx)?;
         }
         self.flush_code(cx)?;
+        self.flush_scores(cx);
         let notes: Vec<(String, Entity<NotePane>)> = self
             .contents
             .iter()
@@ -1414,6 +1431,7 @@ impl PaneWorkspace {
             Some(PaneContent::Feeds(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Chat(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Piano(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
+            Some(PaneContent::Score(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Learn(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Tutor(view)) => view.update(cx, |view, cx| view.focus(window, cx)),
             Some(PaneContent::Design(view)) => window.focus(&view.focus_handle(cx), cx),

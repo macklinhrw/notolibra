@@ -50,13 +50,13 @@ impl ChatPane {
         Rc::new(BlockActions { toolbar, changed })
     }
 
-    /// Draws a message's Mermaid diagrams off the UI thread; the messages
+    /// Draws a message's Mermaid diagrams and music off the UI thread; the messages
     /// waiting for one are parsed again and measured once it is ready.
     pub(super) fn draw_diagrams(&self, doc: &Rc<RefCell<MessageDoc>>, cx: &mut Context<Self>) {
         for request in doc.borrow_mut().take_diagram_requests() {
             let svg = cx.svg_renderer();
             let key = request.key;
-            let task = cx.background_executor().spawn(async move { crate::editor::diagram::render(&request.source, &request.palette, &svg) });
+            let task = cx.background_executor().spawn(async move { request.render(&svg) });
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
                 let drawn = task.await;
                 let _ = this.update(cx, |this, cx| {

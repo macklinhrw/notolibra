@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Build the explainer runtime that pages load.
 
-`native/crates/learn/explainer/explainer.js` is `core.js` (the figure engine,
-which the app also runs in QuickJS) followed by `browser.js` (the browser
-host), in one classic script that works from file://. Edit those two and run
-this; `--check` fails if explainer.js is out of date.
+`native/crates/learn/explainer/explainer.js` is the figure engine (`core.js`
+and its modules, which the app also runs in QuickJS: `learn::explainer::ENGINE`
+lists the same files in the same order) followed by the browser host
+(`browser.js`, after the browser's 3D rasterizer), in one classic script that
+works from file://. Edit those files and run this; `--check` fails if
+explainer.js is out of date, and `--engine` prints the engine alone (for
+scripts/learn/explainer_engine.test.mjs).
 """
 
 import argparse
@@ -12,10 +15,16 @@ import pathlib
 import sys
 
 DIR = pathlib.Path(__file__).resolve().parents[2] / "native" / "crates" / "learn" / "explainer"
-HEADER = """/* Notolibra explainer runtime, for browsers (format version 3).
+# The figure engine, in the order it is evaluated: the core, then its modules.
+ENGINE = ("core.js", "motion.js", "charts.js", "kits.js", "scene3d.js")
+# The browser host, after what it draws with.
+BROWSER = ("scene3d-raster.js", "browser.js")
+# Parts of the 3D phase (docs/learn-visuals.md): left out until their files exist.
+OPTIONAL = {"scene3d.js", "scene3d-raster.js"}
+HEADER = """/* Notolibra explainer runtime, for browsers (format version 4).
  *
- * Built by scripts/learn/build_runtime.py from core.js (the figure engine)
- * and browser.js (the browser host), beside this file in
+ * Built by scripts/learn/build_runtime.py from the figure engine (core.js and
+ * its modules) and browser.js (the browser host), beside this file in
  * native/crates/learn/explainer: edit those, not this.
  *
  * An explainer is a strict subset of HTML plus figure programs
@@ -28,18 +37,29 @@ HEADER = """/* Notolibra explainer runtime, for browsers (format version 3).
 """
 
 
+def parts(names) -> str:
+    out = []
+    for name in names:
+        path = DIR / name
+        if name in OPTIONAL and not path.exists():
+            continue
+        source = path.read_text(encoding="utf-8")
+        out.append(f"\n// ===== {name} =====\n{source.rstrip()}\n")
+    return "".join(out)
+
+
 def build() -> str:
-    parts = [HEADER]
-    for name in ("core.js", "browser.js"):
-        source = (DIR / name).read_text(encoding="utf-8")
-        parts.append(f"\n// ===== {name} =====\n{source.rstrip()}\n")
-    return "".join(parts)
+    return HEADER + parts(ENGINE) + parts(BROWSER)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--check", action="store_true", help="fail if explainer.js differs from what would be built")
+    parser.add_argument("--engine", action="store_true", help="print the figure engine alone (no browser host)")
     args = parser.parse_args()
+    if args.engine:
+        sys.stdout.write(parts(ENGINE))
+        return 0
     out = DIR / "explainer.js"
     built = build()
     if args.check:

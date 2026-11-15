@@ -187,6 +187,8 @@ fn open(key: &str, width: f32, cx: &mut AsyncApp) -> Result<(AnyWindowHandle, En
             cx.new(|cx| {
                 let mut pane = LearnPane::new(None, &Map::new(), window, cx);
                 pane.agent_view = true;
+                // A picture may be taken after any drawing: 3D scenes are drawn at rest, where they're painted.
+                pane.scenes_at_rest = true;
                 pane
             })
         })
@@ -226,8 +228,8 @@ fn close(key: &str, window: AnyWindowHandle, cx: &mut AsyncApp) {
     let _ = window.update(cx, |_, window, _| window.remove_window());
 }
 
-/// The window as a PNG at one pixel a point, cropped to `crop` (window points).
-fn picture(window: AnyWindowHandle, crop: Option<Bounds<Pixels>>, cx: &mut AsyncApp) -> Result<(Vec<u8>, u32, u32), String> {
+/// The window pictured at one pixel a point, cropped to `crop` (window points).
+fn capture(window: AnyWindowHandle, crop: Option<Bounds<Pixels>>, cx: &mut AsyncApp) -> Result<image::RgbaImage, String> {
     let (image, scale) = window
         .update(cx, |_, window, _| (window.render_to_image(), window.scale_factor()))
         .map_err(|e| format!("Learn's view is gone: {e}"))?;
@@ -248,10 +250,49 @@ fn picture(window: AnyWindowHandle, crop: Option<Bounds<Pixels>>, cx: &mut Async
         let (nw, nh) = (((image.width() as f32) / scale).round().max(1.) as u32, ((image.height() as f32) / scale).round().max(1.) as u32);
         image = image::imageops::resize(&image, nw, nh, image::imageops::FilterType::Triangle);
     }
-    let (pw, ph) = (image.width(), image.height());
+    Ok(image)
+}
+
+fn png_of(image: image::RgbaImage) -> Result<Vec<u8>, String> {
     let mut png = std::io::Cursor::new(Vec::new());
     image::DynamicImage::ImageRgba8(image).to_rgb8().write_to(&mut png, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok((png.into_inner(), pw, ph))
+    Ok(png.into_inner())
+}
+
+/// The window as a PNG at one pixel a point, cropped to `crop` (window points).
+fn picture(window: AnyWindowHandle, crop: Option<Bounds<Pixels>>, cx: &mut AsyncApp) -> Result<(Vec<u8>, u32, u32), String> {
+    let image = capture(window, crop, cx)?;
+    let (pw, ph) = (image.width(), image.height());
+    Ok((png_of(image)?, pw, ph))
+}
+
+/// Pictures in rows of three on `ground`, each scaled to fit a strip at most 1,800 pixels wide: a film strip.
+fn strip(tiles: &[image::RgbaImage], ground: [u8; 4]) -> Option<image::RgbaImage> {
+    const GAP: u32 = 8;
+    let per_row = tiles.len().clamp(1, 3) as u32;
+    let widest = tiles.iter().map(image::RgbaImage::width).max()?;
+    let tile_w = widest.min((1800 - GAP * (per_row + 1)) / per_row).max(1);
+    let scaled: Vec<image::RgbaImage> = tiles
+        .iter()
+        .map(|tile| {
+            if tile.width() <= tile_w {
+                return tile.clone();
+            }
+            let h = ((tile.height() as f32) * (tile_w as f32) / (tile.width() as f32)).round().max(1.) as u32;
+            image::imageops::resize(tile, tile_w, h, image::imageops::FilterType::Triangle)
+        })
+        .collect();
+    let rows: Vec<&[image::RgbaImage]> = scaled.chunks(per_row as usize).collect();
+    let heights: Vec<u32> = rows.iter().map(|row| row.iter().map(image::RgbaImage::height).max().unwrap_or(1)).collect();
+    let mut out = image::RgbaImage::from_pixel(GAP + per_row * (tile_w + GAP), GAP + heights.iter().map(|h| h + GAP).sum::<u32>(), image::Rgba(ground));
+    let mut y = GAP;
+    for (row, height) in rows.iter().zip(&heights) {
+        for (i, tile) in row.iter().enumerate() {
+            image::imageops::replace(&mut out, tile, i64::from(GAP + i as u32 * (tile_w + GAP)), i64::from(y));
+        }
+        y += height + GAP;
+    }
+    Some(out)
 }
 
 fn with_picture(text: String, png: Vec<u8>, folder: Option<PathBuf>, title: &str) -> ToolResult {
@@ -325,7 +366,12 @@ fn control_line(control: &Control) -> Option<String> {
         Control::Toggle { id, label, value } => format!("toggle `{id}` “{}” {}", plain(label), if *value { "on" } else { "off" }),
         Control::Input { id, label, value, .. } => format!("text field `{id}` “{}”: {value:?}", plain(label)),
         Control::Stepper { id, value, count, word } => format!("stepper `{id}`: {} {} of {} (`next`, `back`)", if word.is_empty() { "step" } else { word }, *value as i64 + 1, *count as i64),
-        Control::Play { id, label, playing, .. } => format!("play button `{id}` “{}”{}", plain(label), if *playing { ", playing" } else { "" }),
+        Control::Play { id, label, playing, scrub, .. } => format!(
+            "play button `{id}` “{}”{}{}",
+            plain(label),
+            if *playing { ", playing" } else { "" },
+            scrub.map(|s| format!(", with a track at {:.2} s of {:.2} s (`set` goes to a second)", s.time, s.duration)).unwrap_or_default()
+        ),
         Control::Unknown => return None,
     })
 }
@@ -349,31 +395,35 @@ fn control_label(control: &Control) -> String {
 /// The drawing's drag handles, in paint order: (handle id, where it is in
 /// the drawing's coordinates, if its shape says).
 fn handles(frame: &Frame) -> Vec<(Value, Option<(f32, f32)>)> {
-    fn walk(shape: &Value, dx: f32, dy: f32, out: &mut Vec<(Value, Option<(f32, f32)>)>) {
+    use super::paint::Affine;
+    fn walk(shape: &Value, t: Affine, out: &mut Vec<(Value, Option<(f32, f32)>)>) {
         let num = |k: &str| shape.get(k).and_then(Value::as_f64).map(|v| v as f32);
-        let (mut dx, mut dy) = (dx, dy);
-        if let Some(t) = shape.get("transform").and_then(|t| t.get("translate")).and_then(Value::as_array) {
-            dx += t.first().and_then(Value::as_f64).unwrap_or(0.) as f32;
-            dy += t.get(1).and_then(Value::as_f64).unwrap_or(0.) as f32;
-        }
+        // Through each group's transform, to the drawing's coordinates.
+        let inner = if shape.get("k").and_then(Value::as_str) == Some("group") { compose(t, super::paint::group_transform(shape)) } else { t };
         if let Some(handle) = shape.get("drag").filter(|h| !h.is_null()) {
             let at = match shape.get("k").and_then(Value::as_str) {
                 Some("circle") => num("cx").zip(num("cy")),
                 Some("ellipse") => num("cx").zip(num("cy")),
-                Some("rect") => num("x").zip(num("y")).map(|(x, y)| (x + num("w").unwrap_or(0.) / 2., y + num("h").unwrap_or(0.) / 2.)),
+                // A 3D scene that turns under a drag: its middle.
+                Some("rect") | Some("scene3d") => num("x").zip(num("y")).map(|(x, y)| (x + num("w").unwrap_or(0.) / 2., y + num("h").unwrap_or(0.) / 2.)),
                 Some("text") | Some("math") => num("x").zip(num("y")),
                 Some("group") => Some((0., 0.)),
                 _ => None,
             };
-            out.push((handle.clone(), at.map(|(x, y)| (x + dx, y + dy))));
+            let through = if shape.get("k").and_then(Value::as_str) == Some("group") { inner } else { t };
+            out.push((handle.clone(), at.map(|(x, y)| through.apply(x, y))));
         }
         for child in shape.get("children").and_then(Value::as_array).into_iter().flatten() {
-            walk(child, dx, dy, out);
+            walk(child, inner, out);
         }
     }
+    // `a` applied after `b`.
+    fn compose(a: Affine, b: Affine) -> Affine {
+        super::paint::compose(a, b)
+    }
     let mut out = Vec::new();
-    for shape in &frame.shapes {
-        walk(shape, 0., 0., &mut out);
+    for shape in frame.shapes.iter() {
+        walk(shape, Affine::IDENTITY, &mut out);
     }
     out
 }
@@ -392,8 +442,150 @@ fn stopped(loaded: &super::page::Loaded, place: usize, error: &str) -> String {
     format!("{}{}", message.unwrap_or_else(|| lines.first().copied().unwrap_or("an error").to_owned()), at.unwrap_or_default())
 }
 
-/// A figure as text: its controls, handles, readout and error.
-fn figure_text(name: &str, frame: &Frame, error: Option<String>) -> String {
+/// What a learner can do with the figure, in a line: its controls, what can
+/// be dragged, clicked or pointed at, and a 3D scene that turns. `None` for
+/// a still picture.
+fn answers_to(frame: &Frame) -> Option<String> {
+    #[derive(Default)]
+    struct Found {
+        drag: Vec<String>,
+        click: Vec<String>,
+        hover: Vec<String>,
+        wheel: Vec<String>,
+        titles: usize,
+        scenes: usize,
+        zoom: bool,
+    }
+    fn walk(shape: &Value, out: &mut Found) {
+        let scene = shape.get("k").and_then(Value::as_str) == Some("scene3d");
+        let id = |key: &str| shape.get(key).filter(|v| !v.is_null()).map(Value::to_string);
+        let note = |list: &mut Vec<String>, key: &str| {
+            if let Some(id) = id(key).filter(|id| !list.contains(id)) {
+                list.push(id);
+            }
+        };
+        if scene && id("drag").is_some() {
+            out.scenes += 1;
+            out.zoom |= id("wheel").is_some();
+        } else {
+            note(&mut out.drag, "drag");
+            note(&mut out.wheel, "wheel");
+        }
+        note(&mut out.click, "click");
+        note(&mut out.hover, "hover");
+        out.titles += usize::from(shape.get("title").is_some_and(Value::is_string));
+        for child in shape.get("children").and_then(Value::as_array).into_iter().flatten() {
+            walk(child, out);
+        }
+    }
+    let mut found = Found::default();
+    for shape in frame.shapes.iter() {
+        walk(shape, &mut found);
+    }
+    let count = |n: usize, one: &str, many: &str| if n == 1 { format!("1 {one}") } else { format!("{n} {many}") };
+    let mut parts: Vec<String> = frame
+        .controls
+        .iter()
+        .filter_map(|control| {
+            Some(match control {
+                Control::Button { label, .. } => format!("press “{}”", plain(label)),
+                Control::Slider { label, .. } => format!("move the slider “{}”", plain(label)),
+                Control::Choice { options, .. } => format!("choose {}", options.iter().map(|(_, l)| format!("“{}”", plain(l))).collect::<Vec<_>>().join(" or ")),
+                Control::Toggle { label, .. } => format!("tick “{}”", plain(label)),
+                Control::Input { label, .. } => format!("type in “{}”", plain(label)),
+                Control::Stepper { count, word, .. } => format!("step through its {} {}s with Back and Next", *count as i64, if word.is_empty() { "step" } else { word.as_str() }.to_lowercase()),
+                Control::Play { label, scrub, .. } => format!("play it with “{}”{}", plain(label), if scrub.is_some() { " and drag its track to any moment" } else { "" }),
+                Control::Unknown => return None,
+            })
+        })
+        .collect();
+    if !found.drag.is_empty() {
+        parts.push(format!("drag {}", count(found.drag.len(), "handle", "handles")));
+    }
+    if found.scenes > 0 {
+        parts.push(format!("turn the 3D scene by dragging it{}", if found.zoom { " (a pinch or ⌘-wheel zooms)" } else { "" }));
+    }
+    if !found.click.is_empty() {
+        parts.push(format!("click {}", count(found.click.len(), "shape", "shapes")));
+    }
+    if !found.hover.is_empty() {
+        parts.push(format!("point at {} to see more (hover)", count(found.hover.len(), "area", "areas")));
+    }
+    if !found.wheel.is_empty() {
+        parts.push(format!("scroll over {}", count(found.wheel.len(), "shape", "shapes")));
+    }
+    if found.titles > 0 {
+        parts.push(format!("read {} by pointing", count(found.titles, "tooltip", "tooltips")));
+    }
+    (!parts.is_empty()).then(|| parts.join("; "))
+}
+
+/// The chat pane's height a visual is read in, about: a figure taller than it can't be seen whole.
+pub const CHAT_PANE: f32 = 720.;
+
+/// The layout advice for the figure at `place` as the pane draws it now
+/// (`lint`: text measured as it is painted), and whether its card is taller
+/// than the `pane` it is read in.
+pub fn figure_lints(p: &LearnPane, place: usize, pane: Option<f32>, turned: bool, window: &mut Window, cx: &App) -> Vec<String> {
+    let Some(state) = p.explainer.as_ref() else { return Vec::new() };
+    let Some(frame) = state.frame_for(place) else { return Vec::new() };
+    let scale = state.live.shown.borrow().get(&place).copied().unwrap_or(1.);
+    let palette = state.live.palette.get().unwrap_or_else(|| super::palette::Palette::of(ui::colors(cx)));
+    let fonts = super::page::figure_fonts(cx);
+    let measurer = super::engine::Measurer::new(cx.text_system().clone(), fonts.clone());
+    let mut measure = |shape: &Value| -> Option<super::lint::Extent> {
+        let s = shape.get("s").cloned().unwrap_or(Value::Null);
+        match shape.get("k").and_then(Value::as_str)? {
+            "text" => {
+                let spans = shape.get("spans").cloned().unwrap_or_else(|| json!([{ "t": shape.get("text").and_then(Value::as_str).unwrap_or("") }]));
+                let (width, above, below) = measurer.extent(&spans, &s);
+                Some(super::lint::Extent { width, above, below })
+            }
+            "math" => {
+                let tex = super::palette::Palette::tex(shape.get("tex").and_then(Value::as_str).unwrap_or(""));
+                let size = s.get("size").and_then(Value::as_f64).unwrap_or(16.) as f32;
+                let layout = crate::editor::math::with_shared(|cache| cache.layout(&tex, false, px(size * super::paint::MATH_SCALE), palette.ink, window));
+                Some(super::lint::Extent { width: f32::from(layout.width), above: f32::from(layout.height), below: f32::from(layout.depth) })
+            }
+            "label" => {
+                let size = shape.get("size").and_then(Value::as_f64).unwrap_or(14.) as f32;
+                let laid = super::label::laid(shape.get("html").and_then(Value::as_str).unwrap_or(""), shape.get("width").and_then(Value::as_f64).map(|w| w as f32), size, &fonts, cx.text_system());
+                Some(super::lint::Extent { width: laid.width, above: 0., below: laid.height })
+            }
+            _ => None,
+        }
+    };
+    // What the page's 3D scenes say of this frame: which of its labels geometry hides, and how much of a viewport its objects fill.
+    let scenes = state.live.scenes.borrow();
+    let opacity = |group: &Value| scenes.label_opacity(place, &frame.shapes, group);
+    let coverage = |shape: &Value| scenes.coverage(&frame.shapes, shape);
+    let depth = super::lint::Depth { opacity: &opacity, coverage: &coverage, known: scenes.read(&frame.shapes), turned };
+    let mut out = super::lint::lints(frame, scale, answers_to(frame).is_none(), &palette, &depth, &mut measure);
+    let index = state.loaded.as_ref().and_then(|l| l.doc.figures.get(place)).map(|s| s.figure);
+    if let (Some(pane), Some(card)) = (pane, index.and_then(|i| state.live.cards.borrow().get(&i).copied())) {
+        let height = f32::from(card.size.height);
+        if height > pane + 0.5 {
+            out.push(format!("the figure is {height:.0} pt high with its controls and caption, taller than the {pane:.0} pt of the pane it is read in, so it can't be seen whole: lower its height (the drawing is {:.0} × {:.0}), or make two figures of it.", frame.width, frame.height));
+        }
+    }
+    out
+}
+
+/// [`figure_lints`] for every figure program of the page the view shows.
+pub fn page_lints(window: AnyWindowHandle, pane: &Entity<LearnPane>, pane_height: Option<f32>, cx: &mut AsyncApp) -> Vec<Vec<String>> {
+    window
+        .update(cx, |_, window, cx| {
+            let p = pane.read(cx);
+            let n = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).map_or(0, |l| l.figures.len());
+            let pane_height = pane_height.or_else(|| p.explainer.as_ref().map(|e| f32::from(e.scroll.bounds().size.height)).filter(|h| *h > 1.));
+            (0..n).map(|place| figure_lints(p, place, pane_height, false, window, cx)).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// A figure as text: its controls, handles, readout and error, what the
+/// learner can do with it, and the layout advice (`lints`).
+fn figure_text(name: &str, frame: &Frame, error: Option<String>, lints: &[String]) -> String {
     let mut out = format!("{name}:");
     if let Some(error) = error {
         out.push_str(&format!("\n- stopped with an error: {error}"));
@@ -413,14 +605,24 @@ fn figure_text(name: &str, frame: &Frame, error: Option<String>) -> String {
             .collect();
         out.push_str(&format!("\n- drag handles (drawing {:.0} × {:.0}): {}", frame.width, frame.height, list.join(", ")));
     }
+    // What a still picture can't say of a 3D scene: where it is seen from, and what is in it.
+    for (scene, _, _) in super::scene::scenes_of(&frame.shapes) {
+        out.push_str(&format!("\n- {}", super::scene::describe(scene)));
+    }
     if let Some(readout) = frame.readout.as_deref().map(plain).filter(|r| !r.is_empty()) {
         out.push_str(&format!("\n- readout: {}", short(&readout, 600)));
     }
     for line in covered_outlines(&frame.shapes) {
         out.push_str(&format!("\n- {line}"));
     }
-    if frame.controls.is_empty() && handles.is_empty() && frame.error.is_none() {
-        out.push_str(" not interactive");
+    for line in lints {
+        out.push_str(&format!("\n- layout: {line}"));
+    }
+    if frame.error.is_none() {
+        match answers_to(frame) {
+            Some(can) => out.push_str(&format!("\n- the learner can: {can}")),
+            None => out.push_str("\n- a still picture: nothing in it answers the learner"),
+        }
     }
     out
 }
@@ -452,16 +654,8 @@ fn covered_outlines(shapes: &[Value]) -> Vec<String> {
             let s = shape.get("s").cloned().unwrap_or(Value::Null);
             match shape.get("k").and_then(Value::as_str) {
                 Some("group") => {
-                    let tr = shape.get("transform");
-                    if tr.and_then(|t| t.get("rotate")).and_then(Value::as_f64).is_some_and(|r| r % 360. != 0.) {
-                        continue;
-                    }
-                    let (mut tx, mut ty) = (0., 0.);
-                    if let Some([x, y]) = tr.and_then(|t| t.get("translate")).and_then(Value::as_array).map(|a| [a.first(), a.get(1)]) {
-                        tx = x.and_then(Value::as_f64).unwrap_or(0.) as f32;
-                        ty = y.and_then(Value::as_f64).unwrap_or(0.) as f32;
-                    }
-                    let scale = tr.and_then(|t| t.get("scale")).and_then(Value::as_f64).map_or(1., |n| n as f32);
+                    // A group that turns, shears or stretches its boxes isn't followed.
+                    let Some((tx, ty, scale)) = super::paint::group_transform(shape).move_and_scale() else { continue };
                     let children = shape.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
                     collect(children, (dx + tx * k, dy + ty * k, k * scale), out);
                 }
@@ -533,7 +727,7 @@ fn covered_outlines(shapes: &[Value]) -> Vec<String> {
 
 /// Where the view is, the outline with what's in view, the figures that
 /// act or stopped, and the page's problems.
-fn page_text(p: &LearnPane, path: &str, width: f32) -> String {
+fn page_text(p: &LearnPane, path: &str, width: f32, lints: &[Vec<String>]) -> String {
     let Some(state) = p.explainer.as_ref() else { return format!("{path} isn't open.") };
     let Some(loaded) = state.loaded.as_ref() else { return format!("{path} is still being read.") };
     let view = f32::from(state.scroll.bounds().size.height);
@@ -607,6 +801,15 @@ fn page_text(p: &LearnPane, path: &str, width: f32) -> String {
     if !figures.is_empty() {
         out.push_str(&format!("\nFigure programs (explainer_figure acts on them):\n{}", figures.join("\n")));
     }
+    // Layout advice, figure by figure, as drawn at this width.
+    let advice: Vec<String> = lints.iter().enumerate().filter(|(_, lines)| !lines.is_empty()).flat_map(|(place, lines)| lines.iter().map(move |line| (place, line))).map(|(place, line)| format!("- {}: {line}", figure_name(&loaded.doc, place))).collect();
+    if !advice.is_empty() {
+        let shown = advice.len().min(24);
+        out.push_str(&format!("\nLayout advice ({}; the figures as drawn at this width, text measured as it is painted):\n{}", advice.len(), advice[..shown].join("\n")));
+        if advice.len() > shown {
+            out.push_str(&format!("\n- {} more: explainer_figure gives a figure's own.", advice.len() - shown));
+        }
+    }
     if !loaded.problems.is_empty() {
         out.push_str(&format!("\nThe page lists these problems at its top ({}): what the format doesn't have, and what its scripts raised:\n{}", loaded.problems.len(), loaded.problems.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")));
     }
@@ -617,6 +820,11 @@ fn page_text(p: &LearnPane, path: &str, width: f32) -> String {
 /// controls and handles, or the error it stopped with; and the page's
 /// problems (what the format doesn't have, what the scripts raised).
 pub fn visual_report(p: &LearnPane) -> Option<(Vec<String>, Vec<String>)> {
+    visual_report_with(p, &[])
+}
+
+/// [`visual_report`], each figure with its layout advice (`page_lints`).
+pub fn visual_report_with(p: &LearnPane, lints: &[Vec<String>]) -> Option<(Vec<String>, Vec<String>)> {
     let state = p.explainer.as_ref()?;
     let loaded = state.loaded.as_ref()?;
     let mut figures = Vec::new();
@@ -627,7 +835,7 @@ pub fn visual_report(p: &LearnPane) -> Option<(Vec<String>, Vec<String>)> {
             Mounted::Frame(frame) => {
                 let shown = state.frame_for(place).unwrap_or(frame);
                 let error = shown.error.as_ref().map(|e| stopped(loaded, place, e));
-                figures.push(figure_text(&name, shown, error));
+                figures.push(figure_text(&name, shown, error, lints.get(place).map_or(&[], Vec::as_slice)));
             }
         }
     }
@@ -636,7 +844,7 @@ pub fn visual_report(p: &LearnPane) -> Option<(Vec<String>, Vec<String>)> {
 
 impl super::ExplainerPage {
     /// The frame a figure shows now.
-    fn frame_for(&self, place: usize) -> Option<&Frame> {
+    pub(super) fn frame_for(&self, place: usize) -> Option<&Frame> {
         match self.loaded.as_ref()?.figures.get(place)? {
             Mounted::Frame(frame) => Some(frame),
             Mounted::Failed(_) => None,
@@ -765,7 +973,8 @@ pub fn view(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> Tas
             settle(window, &pane, 60, cx).await;
         }
         let width = cx.update(|cx| cx.default_global::<Views>().0.get(&key).map_or(WIDTH, |v| v.width));
-        let text = look(&pane, cx, |p| page_text(p, &path, width));
+        let lints = page_lints(window, &pane, None, cx);
+        let text = look(&pane, cx, |p| page_text(p, &path, width, &lints));
         match picture(window, None, cx) {
             Ok((png, w, h)) => with_picture(format!("{text}\nThe picture: the pane as drawn now, {w} × {h} px."), png, folder, &path),
             Err(error) => ToolResult::failed(error),
@@ -825,12 +1034,13 @@ pub fn figure(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> T
             }
         }
         settle(window, &pane, 200, cx).await;
+        let lints = page_lints(window, &pane, None, cx).into_iter().nth(place).unwrap_or_default();
         let (text, card, clip) = look(&pane, cx, |p| {
             let state = p.explainer.as_ref();
             let loaded = state.and_then(|e| e.loaded.as_ref());
             let label = loaded.map(|l| figure_name(&l.doc, place)).unwrap_or_default();
             let text = match (state.and_then(|s| s.frame_for(place)), loaded) {
-                (Some(frame), Some(loaded)) => figure_text(&label, frame, frame.error.as_deref().map(|e| stopped(loaded, place, e))),
+                (Some(frame), Some(loaded)) => figure_text(&label, frame, frame.error.as_deref().map(|e| stopped(loaded, place, e)), &lints),
                 (_, Some(loaded)) => format!("{label}: its program failed: {}", loaded.figures.get(place).and_then(Mounted::error).map(|e| stopped(loaded, place, e)).unwrap_or_default()),
                 _ => format!("{label}: the page isn't open."),
             };
@@ -951,7 +1161,14 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
                     send(pane, json!({ "k": "input", "control": id, "value": v }), cx);
                     format!("Typed {v:?}.")
                 }
-                _ => return Err("set is for a slider, toggle or text field.".into()),
+                // A play button's track (`scrub`): to that second, paused there.
+                Control::Play { id, scrub: Some(scrub), .. } => {
+                    let v = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok())).ok_or("A track's value is a number of seconds.")?;
+                    let v = v.clamp(0., scrub.duration);
+                    send(pane, json!({ "k": "input", "control": id, "value": v }), cx);
+                    format!("Went to {v} s of {} s.", scrub.duration)
+                }
+                _ => return Err("set is for a slider, toggle, text field or a play button's track.".into()),
             }
         }
         "drag" => {
@@ -961,9 +1178,11 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
             }
             let n = args.get("handle").and_then(Value::as_u64).unwrap_or(0) as usize;
             let (handle, from) = list.get(n).cloned().ok_or_else(|| format!("The figure has handles 0 to {}.", list.len() - 1))?;
-            let to = args.get("to").and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))).ok_or("Give `to`: [x, y] in the drawing's coordinates.")?;
-            let from = from.unwrap_or(to);
-            act(pane, cx, |p, cx| p.explainer_grab(place, handle.clone(), cx));
+            let pair = |key: &str| args.get(key).and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32)));
+            let to = pair("to").ok_or("Give `to`: [x, y] in the drawing's coordinates.")?;
+            // Where the press goes down: where asked (across a 3D scene, from one point to another), else on the handle.
+            let from = pair("from").or(from).unwrap_or(to);
+            act(pane, cx, |p, cx| p.explainer_grab(place, handle.clone(), Some(from), cx));
             // Through the way, as a pointer moves.
             for i in 1..=8 {
                 let t = i as f32 / 8.;
@@ -985,6 +1204,19 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
     };
     settle(window, pane, 120, cx).await;
     Ok(done)
+}
+
+/// Verification runs: the layout advice for every figure program of the
+/// explainer at `path`, drawn in the agents' view at `width`: (its name, its advice).
+pub async fn lints_for_test(vault: &Path, path: &str, width: f32, cx: &mut AsyncApp) -> Result<Vec<(String, Vec<String>)>, String> {
+    // A view of its own, closed after: a chat's view keeps the width it was last given.
+    const KEY: &str = "layout advice";
+    let (window, pane) = ready(KEY, vault, path, Some(width), true, cx).await?;
+    settle(window, &pane, 300, cx).await;
+    let lints = page_lints(window, &pane, None, cx);
+    let names = look(&pane, cx, |p| p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).map(|l| (0..l.doc.figures.len()).map(|place| figure_name(&l.doc, place)).collect::<Vec<_>>()).unwrap_or_default());
+    close(KEY, window, cx);
+    Ok(names.into_iter().zip(lints).collect())
 }
 
 /// Verification runs: the chat's view's window (`""`: calls with no chat).
@@ -1015,10 +1247,392 @@ pub struct VisualPreview {
     pub height: f32,
     pub figures: Vec<String>,
     pub problems: Vec<String>,
+    /// Film strips: each figure's other states (its choices' options, its sliders' ends and middle, its
+    /// toggles the other way), and with `frames` what moves and 3D from other angles; what each shows, and its picture.
+    pub strips: Vec<(String, Vec<u8>)>,
+    /// The state `set` put the figures in before the first picture, as the report names it.
+    pub set: Vec<String>,
+    /// What was left out of the strips, and why.
+    pub notes: Vec<String>,
+}
+
+/// The most film strips one preview makes.
+const STRIPS: usize = 6;
+/// The most steps of a stepper a strip shows.
+const STEPS: usize = 6;
+/// The most other states of one figure, and of a whole visual, that a preview pictures; and how long it may spend on them.
+const STATES: usize = 6;
+const ALL_STATES: usize = 12;
+const STATES_TIME: Duration = Duration::from_millis(1500);
+/// The most options of one choice pictured.
+const OPTIONS: usize = 4;
+
+/// One more state of a figure to picture: what the report calls it, the events that put the figure in it, and those that put it back.
+struct OtherState {
+    label: String,
+    enter: Vec<Value>,
+    leave: Vec<Value>,
+}
+
+/// The states of a figure one control away from the one it shows: each other option of a choice, a slider
+/// at its least, middle and greatest, a toggle the other way.
+fn other_states(frame: &Frame) -> Vec<OtherState> {
+    let mut out = Vec::new();
+    for control in &frame.controls {
+        match control {
+            Control::Choice { id, options, value, .. } => {
+                let now = options.iter().position(|(v, _)| v == value);
+                let back = now.map(|n| json!({ "k": "choose", "control": id, "value": value, "option": n }));
+                for (n, (v, label)) in options.iter().enumerate().filter(|(n, _)| Some(*n) != now).take(OPTIONS) {
+                    out.push(OtherState { label: format!("{id} = {}", plain(label)), enter: vec![json!({ "k": "choose", "control": id, "value": v, "option": n })], leave: back.clone().into_iter().collect() });
+                }
+            }
+            Control::Slider { id, min, max, value, .. } => {
+                let (Some(lo), Some(hi)) = (min.as_f64(), max.as_f64()) else { continue };
+                let span = (hi - lo).abs().max(1e-12);
+                let mut seen: Vec<f64> = vec![*value];
+                for to in [lo, (lo + hi) / 2., hi] {
+                    // (A slider with few steps has its middle on an end, or where it is already.)
+                    if seen.iter().any(|v| (v - to).abs() <= span * 0.02) {
+                        continue;
+                    }
+                    seen.push(to);
+                    out.push(OtherState { label: format!("{id} = {}", (to * 1000.).round() / 1000.), enter: vec![json!({ "k": "input", "control": id, "value": to })], leave: vec![json!({ "k": "input", "control": id, "value": value })] });
+                }
+            }
+            Control::Toggle { id, value, .. } => {
+                out.push(OtherState { label: format!("{id} {}", if *value { "off" } else { "on" }), enter: vec![json!({ "k": "input", "control": id, "value": !value })], leave: vec![json!({ "k": "input", "control": id, "value": value })] });
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Advice and errors found in states other than the one first pictured, a figure program each: said once,
+/// with the state they were found in.
+struct Extras {
+    /// What has been said of each figure already, without its numbers (the same fault at another place is the same fault).
+    said: Vec<std::collections::HashSet<String>>,
+    lines: Vec<Vec<String>>,
+}
+
+impl Extras {
+    fn new(base: &[Vec<String>]) -> Extras {
+        Extras { said: base.iter().map(|lines| lines.iter().map(|l| Self::gist(l)).collect()).collect(), lines: vec![Vec::new(); base.len()] }
+    }
+
+    fn gist(line: &str) -> String {
+        line.chars().filter(|c| !c.is_ascii_digit() && *c != '.' && *c != '−' && *c != '-').collect()
+    }
+
+    /// Looks at the figure at `place` as drawn now, in the state `label` names ("with c0 = max").
+    fn look(&mut self, place: usize, label: &str, window: AnyWindowHandle, pane: &Entity<LearnPane>, cx: &mut AsyncApp) {
+        let found = window
+            .update(cx, |_, window, cx| {
+                let p = pane.read(cx);
+                // (QuickJS's stack has no message: a frame that stopped after the page was built has its message as the
+                // page's newest problem, `ExplainerPage::apply`, and where it stopped in its stack.)
+                let error = p.explainer.as_ref().and_then(|e| {
+                    let error = e.frame_for(place)?.error.as_ref()?;
+                    let at = error.lines().find(|l| l.contains("(figure ")).and_then(|l| l.rsplit_once("(figure ")).map(|(_, rest)| format!(" (at figure {rest}")).unwrap_or_default();
+                    let said = e.live.problems.borrow().iter().rev().find_map(|p| p.split_once(": ").filter(|(figure, _)| figure.starts_with("figure ")).map(|(_, message)| message.to_owned()));
+                    let message = error.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("at ")).map(str::to_owned).or(said).unwrap_or_else(|| "an error".into());
+                    Some(format!("{message}{at}"))
+                });
+                (figure_lints(p, place, None, label.starts_with("turned"), window, cx), error)
+            })
+            .unwrap_or_default();
+        let (Some(said), Some(lines)) = (self.said.get_mut(place), self.lines.get_mut(place)) else { return };
+        if let Some(error) = found.1
+            && said.insert(Self::gist(&error))
+        {
+            lines.push(format!("{label}, it stops with an error: {error}"));
+        }
+        for line in found.0 {
+            if said.insert(Self::gist(&line)) {
+                lines.push(format!("layout ({label}): {line}"));
+            }
+        }
+    }
+}
+
+/// Puts one control of the figure at `place` at `value` (`html_preview`'s `set`): a choice's option by
+/// its label or value, a slider's number, a toggle's true or false, a text field's text, a track's
+/// second, a stepper's step (from 1). Gives what the report says of it.
+fn set_control(pane: &Entity<LearnPane>, place: usize, control: &Control, value: &Value, cx: &mut AsyncApp) -> Result<String, String> {
+    let send = |event: Value, cx: &mut AsyncApp| act(pane, cx, |p, cx| p.explainer_event(place, event, cx));
+    let number = || value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()));
+    Ok(match control {
+        Control::Choice { id, options, .. } => {
+            let wanted = value.as_str().map(|s| s.trim().to_lowercase()).unwrap_or_else(|| value.to_string());
+            let (n, (v, label)) = options
+                .iter()
+                .enumerate()
+                .find(|(_, (v, l))| v == value || plain(l).to_lowercase() == wanted || v.as_str().is_some_and(|s| s.to_lowercase() == wanted) || v.to_string() == wanted)
+                .ok_or_else(|| format!("The choice `{id}` has no option {value}. Its options: {}.", options.iter().map(|(v, l)| if v.as_str() == Some(l.as_str()) { plain(l) } else { format!("{} ({v})", plain(l)) }).collect::<Vec<_>>().join(", ")))?;
+            send(json!({ "k": "choose", "control": id, "value": v, "option": n }), cx);
+            format!("{id} = {}", plain(label))
+        }
+        Control::Slider { id, min, max, .. } => {
+            let v = number().ok_or_else(|| format!("The slider `{id}` takes a number, not {value}."))?;
+            let (lo, hi) = (min.as_f64().unwrap_or(f64::MIN), max.as_f64().unwrap_or(f64::MAX));
+            let v = v.clamp(lo.min(hi), hi.max(lo));
+            send(json!({ "k": "input", "control": id, "value": v }), cx);
+            format!("{id} = {v}")
+        }
+        Control::Toggle { id, .. } => {
+            let v = value.as_bool().or_else(|| value.as_str().map(|s| matches!(s.trim(), "on" | "true" | "yes"))).ok_or_else(|| format!("The toggle `{id}` takes true or false, not {value}."))?;
+            send(json!({ "k": "input", "control": id, "value": v }), cx);
+            format!("{id} {}", if v { "on" } else { "off" })
+        }
+        Control::Input { id, .. } => {
+            let v = value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string());
+            send(json!({ "k": "input", "control": id, "value": v }), cx);
+            format!("{id} = {v:?}")
+        }
+        Control::Play { id, scrub: Some(scrub), .. } => {
+            let v = number().ok_or_else(|| format!("The track of `{id}` takes a number of seconds, not {value}."))?.clamp(0., scrub.duration);
+            send(json!({ "k": "input", "control": id, "value": v }), cx);
+            format!("{id} at {v} s of {} s", scrub.duration)
+        }
+        Control::Stepper { id, count, .. } => {
+            let step = number().filter(|n| *n >= 1. && *n <= *count).ok_or_else(|| format!("The stepper `{id}` takes a step from 1 to {}, not {value}.", *count as i64))? as i64;
+            for _ in 0..(*count as i64 + 1) {
+                let at = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| f.controls.iter().find_map(|c| if let Control::Stepper { id: own, value, .. } = c { (own == id).then_some(*value as i64) } else { None })));
+                match at {
+                    Some(at) if at + 1 < step => send(json!({ "k": "click", "control": format!("{id}:next") }), cx),
+                    Some(at) if at + 1 > step => send(json!({ "k": "click", "control": format!("{id}:back") }), cx),
+                    _ => break,
+                }
+                skip(pane, place, 2500., cx);
+            }
+            format!("{id} at step {step} of {}", *count as i64)
+        }
+        other => return Err(format!("`set` can't set {}: it sets a choice, a slider, a toggle, a text field, a play button's track or a stepper.", control_line(other).unwrap_or_else(|| "that control".into()))),
+    })
+}
+
+/// `html_preview`'s `set`: each named control (its id, or its label), in every figure that has one, put at
+/// its value. Gives what the report says of the state, a line a figure.
+fn apply_set(pane: &Entity<LearnPane>, set: &[(String, Value)], cx: &mut AsyncApp) -> Result<Vec<String>, String> {
+    let figures: Vec<(usize, String)> = look(pane, cx, |p| {
+        let Some(loaded) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()) else { return Vec::new() };
+        (0..loaded.doc.figures.len()).map(|place| (place, figure_name(&loaded.doc, place))).collect()
+    });
+    let mut said: Vec<(usize, Vec<String>)> = Vec::new();
+    for (name, value) in set {
+        let mut any = false;
+        for (place, _) in &figures {
+            let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(*place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+            let Ok(control) = find_control(&frame, name) else { continue };
+            any = true;
+            let line = set_control(pane, *place, control, value, cx)?;
+            skip(pane, *place, 2500., cx);
+            match said.iter_mut().find(|(at, _)| at == place) {
+                Some((_, lines)) => lines.push(line),
+                None => said.push((*place, vec![line])),
+            }
+        }
+        if !any {
+            let known: Vec<String> = figures
+                .iter()
+                .filter_map(|(place, figure)| {
+                    let controls: Vec<String> = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(*place)).map(|f| f.controls.iter().filter_map(control_line).collect())).unwrap_or_default();
+                    (!controls.is_empty()).then(|| format!("{figure}: {}", controls.join("; ")))
+                })
+                .collect();
+            return Err(format!("`set` names a control “{name}” that no figure has (its id, as `c0`, or its label). The controls: {}.", if known.is_empty() { "none".into() } else { known.join(" | ") }));
+        }
+    }
+    Ok(said.into_iter().map(|(place, lines)| format!("{} with {}", figures.iter().find(|(at, _)| *at == place).map_or("", |(_, name)| name.as_str()), lines.join(", "))).collect())
+}
+
+/// Each figure's other states pictured (`other_states`), a strip a figure, with what the layout advice
+/// says of each state (`extras`). The figures are left as they were.
+async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras: &mut Extras, notes: &mut Vec<String>, cx: &mut AsyncApp) -> Vec<(String, Vec<u8>)> {
+    let figures: Vec<(usize, String, usize)> = look(pane, cx, |p| {
+        let Some(loaded) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()) else { return Vec::new() };
+        loaded.doc.figures.iter().enumerate().map(|(place, script)| (place, figure_name(&loaded.doc, place), script.figure)).collect()
+    });
+    let ground = cx.update(|cx| {
+        let c = Rgba::from(ui::colors(cx).background);
+        [(c.r * 255.) as u8, (c.g * 255.) as u8, (c.b * 255.) as u8, 255]
+    });
+    let started = Instant::now();
+    let (mut strips, mut pictured, mut left, mut stopped_in) = (Vec::new(), 0, Vec::new(), Vec::new());
+    for (place, name, index) in figures {
+        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+        let states = other_states(&frame);
+        if states.is_empty() {
+            continue;
+        }
+        let send = |event: &Value, cx: &mut AsyncApp| act(pane, cx, |p, cx| p.explainer_event(place, event.clone(), cx));
+        let (mut tiles, mut shown) = (Vec::new(), Vec::new());
+        for (n, state) in states.iter().enumerate() {
+            if n >= STATES || pictured >= ALL_STATES || strips.len() >= STRIPS || started.elapsed() > STATES_TIME {
+                left.push(format!("{name}: {}", states[n..].iter().map(|s| s.label.clone()).collect::<Vec<_>>().join(", ")));
+                break;
+            }
+            for event in &state.enter {
+                send(event, cx);
+            }
+            // Past any transition or ease into the state.
+            skip(pane, place, 2500., cx);
+            draw(window, pane, cx);
+            // (The readout whole, not fading in.)
+            look(pane, cx, |p| p.explainer.as_ref().map(|e| e.settle_readouts()));
+            draw(window, pane, cx);
+            extras.look(place, &format!("with {}", state.label), window, pane, cx);
+            if let Some(tile) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.live.cards.borrow().get(&index).copied())).and_then(|bounds| capture(window, Some(bounds), cx).ok()) {
+                tiles.push(tile);
+                shown.push(state.label.clone());
+                pictured += 1;
+            }
+            // A figure that stopped with an error has stopped for good: its other states can't be reached.
+            if look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).is_some_and(|f| f.error.is_some())) {
+                if n + 1 < states.len() {
+                    stopped_in.push(format!("{name} stopped with an error with {}, so its states after it aren't pictured: {}", state.label, states[n + 1..].iter().map(|s| s.label.clone()).collect::<Vec<_>>().join(", ")));
+                }
+                break;
+            }
+            for event in &state.leave {
+                send(event, cx);
+            }
+            skip(pane, place, 2500., cx);
+        }
+        draw(window, pane, cx);
+        if let Some(png) = strip(&tiles, ground).and_then(|image| png_of(image).ok()) {
+            strips.push((format!("{name} with {} (left to right{})", shown.join("; with "), if tiles.len() > 3 { ", then the next row" } else { "" }), png));
+        }
+    }
+    notes.extend(stopped_in);
+    if !left.is_empty() {
+        notes.push(format!("Not pictured (a preview pictures at most {STATES} other states a figure and {ALL_STATES} in all, in about {:.1} s): {}. `set` shows any one of them.", STATES_TIME.as_secs_f32(), left.join(" | ")));
+    }
+    strips
+}
+
+/// Moves the figure's clock on by `ms` and ticks it: what is due by then has happened.
+fn skip(pane: &Entity<LearnPane>, place: usize, ms: f64, cx: &mut AsyncApp) {
+    act(pane, cx, |p, cx| {
+        if let Some(engine) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).and_then(|l| l.engine.as_ref()) {
+            engine.skip(ms);
+        }
+        p.tick_figure(place, cx);
+    });
+}
+
+/// Film strips of the page's figures (`html_preview`'s `frames`): a figure
+/// with a play control at `fractions` of its length, a figure with a stepper
+/// at each step, and a 3D scene that turns from two more angles. A still
+/// can't show motion or depth. The figures are left where the strips ended.
+async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fractions: &[f32], room: usize, extras: &mut Extras, cx: &mut AsyncApp) -> Vec<(String, Vec<u8>)> {
+    let figures: Vec<(usize, String, usize)> = look(pane, cx, |p| {
+        let Some(loaded) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()) else { return Vec::new() };
+        loaded.doc.figures.iter().enumerate().map(|(place, script)| (place, figure_name(&loaded.doc, place), script.figure)).collect()
+    });
+    let ground = cx.update(|cx| {
+        let c = Rgba::from(ui::colors(cx).background);
+        [(c.r * 255.) as u8, (c.g * 255.) as u8, (c.b * 255.) as u8, 255]
+    });
+    let mut strips = Vec::new();
+    for (place, name, index) in figures {
+        if strips.len() >= room {
+            break;
+        }
+        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+        let card = |cx: &mut AsyncApp| look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.live.cards.borrow().get(&index).copied()));
+        let shot = |cx: &mut AsyncApp| {
+            draw(window, pane, cx);
+            look(pane, cx, |p| p.explainer.as_ref().map(|e| e.settle_readouts()));
+            draw(window, pane, cx);
+            card(cx).and_then(|bounds| capture(window, Some(bounds), cx).ok())
+        };
+        let send = |event: Value, cx: &mut AsyncApp| act(pane, cx, |p, cx| p.explainer_event(place, event, cx));
+        let finish = |what: String, tiles: Vec<image::RgbaImage>, strips: &mut Vec<(String, Vec<u8>)>| {
+            if tiles.len() >= 2
+                && let Some(png) = strip(&tiles, ground).and_then(|image| png_of(image).ok())
+            {
+                strips.push((format!("{name}: {what} (left to right{})", if tiles.len() > 3 { ", then the next row" } else { "" }), png));
+            }
+        };
+        // ----- motion: a play control at each fraction of its length
+        let play = frame.controls.iter().find_map(|c| if let Control::Play { id, label, scrub, duration, .. } = c { Some((id.clone(), plain(label), *scrub, *duration)) } else { None });
+        let stepper = frame.controls.iter().find_map(|c| if let Control::Stepper { id, value, count, word } = c { Some((id.clone(), *value as usize, *count as usize, word.clone())) } else { None });
+        if let Some((id, label, scrub, duration)) = play.filter(|(_, _, _, duration)| *duration > 0.) {
+            let mut tiles = Vec::new();
+            let (mut at, mut started) = (0f64, false);
+            for fraction in fractions {
+                let to = f64::from(*fraction) * duration;
+                if scrub.is_some() {
+                    send(json!({ "k": "input", "control": id, "value": to }), cx);
+                    // (Held at that moment; what eases after a change, as a camera that keeps its scene framed, has arrived.)
+                    skip(pane, place, 1500., cx);
+                } else {
+                    if !started && to > 0. {
+                        send(json!({ "k": "click", "control": id }), cx);
+                        started = true;
+                    }
+                    if to > at {
+                        skip(pane, place, (to - at) * 1000., cx);
+                        at = to;
+                    }
+                }
+                tiles.extend(shot(cx));
+                extras.look(place, &format!("at {:.0}% of “{label}”", fraction * 100.), window, pane, cx);
+            }
+            let moments: Vec<String> = fractions.iter().map(|f| format!("{:.0}%", f * 100.)).collect();
+            finish(format!("“{label}” at {} of its {duration:.2} s", moments.join(", ")), tiles, &mut strips);
+        } else if let Some((id, value, count, word)) = stepper.filter(|(_, _, count, _)| *count > 1) {
+            let mut tiles: Vec<image::RgbaImage> = shot(cx).into_iter().collect();
+            let last = count.min(value + STEPS);
+            for step in value + 1..last {
+                send(json!({ "k": "click", "control": format!("{id}:next") }), cx);
+                // Past any transition between the steps.
+                skip(pane, place, 2500., cx);
+                tiles.extend(shot(cx));
+                extras.look(place, &format!("at step {}", step + 1), window, pane, cx);
+            }
+            let word = if word.is_empty() { "step".to_owned() } else { word.to_lowercase() };
+            finish(format!("{word}s {} to {last} of {count}", value + 1), tiles, &mut strips);
+        }
+        // ----- depth: a 3D scene that turns, from two more angles
+        if strips.len() >= room {
+            break;
+        }
+        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()) else { continue };
+        let scene = super::scene::scenes_of(&frame.shapes).into_iter().find_map(|(shape, t, _)| {
+            let handle = shape.get("drag").filter(|h| !h.is_null())?.clone();
+            let n = |k: &str| shape.get(k).and_then(Value::as_f64).unwrap_or(0.) as f32;
+            Some((handle, t.apply(n("x") + n("w") / 2., n("y") + n("h") / 2.), n("h") * t.length()))
+        });
+        if let Some((handle, centre, height)) = scene {
+            let mut tiles: Vec<image::RgbaImage> = shot(cx).into_iter().collect();
+            // OrbitControls turns a full circle over the drawing's height: a fifth of it is 72°.
+            for (dx, dy, turned) in [(height * 0.2, 0., "turned 72° to the right"), (height * 0.2, height * 0.12, "turned 144° and seen from higher")] {
+                // The handle's id is its draw's own: the newest frame's.
+                let handle = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| super::scene::scenes_of(&f.shapes).into_iter().find_map(|(shape, _, _)| shape.get("drag").filter(|h| !h.is_null()).cloned()))).unwrap_or_else(|| handle.clone());
+                act(pane, cx, |p, cx| p.explainer_grab(place, handle, Some(centre), cx));
+                for i in 1..=4 {
+                    let k = i as f32 / 4.;
+                    act(pane, cx, |p, cx| p.explainer_drag(centre.0 + dx * k, centre.1 + dy * k, cx));
+                    draw(window, pane, cx);
+                }
+                act(pane, cx, |p, cx| p.explainer_release(cx));
+                tiles.extend(shot(cx));
+                extras.look(place, turned, window, pane, cx);
+            }
+            finish("its 3D scene as shown, turned 72° to the right, then also seen from higher".to_owned(), tiles, &mut strips);
+        }
+    }
+    strips
 }
 
 /// Draws the page at `path` (absolute) as a chat visual and pictures it.
-pub async fn preview_visual(path: &str, width: f32, text_size: f32, cx: &mut AsyncApp) -> Result<VisualPreview, String> {
+/// `set` puts named controls at values before the first picture; without it, each figure's other states
+/// are pictured too (`state_strips`) when `states` is on. `frames` adds what moves and 3D from other angles.
+pub async fn preview_visual(path: &str, width: f32, text_size: f32, frames: &[f32], set: &[(String, Value)], states: bool, cx: &mut AsyncApp) -> Result<VisualPreview, String> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(-30000.), px(-30000.)), size(px(width), px(4000.))))),
         focus: false,
@@ -1030,7 +1644,11 @@ pub async fn preview_visual(path: &str, width: f32, text_size: f32, cx: &mut Asy
     let mut made: Option<Entity<LearnPane>> = None;
     let opened = cx.update(|cx| {
         gpui_kit::open_window(options, cx, |_, cx| {
-            let pane = cx.new(|cx| LearnPane::inline_visual(path_owned, text_size, cx));
+            let pane = cx.new(|cx| {
+                let mut pane = LearnPane::inline_visual(path_owned, text_size, cx);
+                pane.scenes_at_rest = true;
+                pane
+            });
             made = Some(pane.clone());
             cx.new(|_| VisualFrame { pane, width })
         })
@@ -1055,11 +1673,28 @@ pub async fn preview_visual(path: &str, width: f32, text_size: f32, cx: &mut Asy
             wait(30, cx).await;
         }
         settle(window, &pane, 400, cx).await;
+        let said = if set.is_empty() { Vec::new() } else { apply_set(&pane, set, cx)? };
+        if !said.is_empty() {
+            settle(window, &pane, 150, cx).await;
+        }
         let height = look(&pane, cx, |p| p.inline_height()).max(1.);
         let crop = Bounds::new(point(px(0.), px(0.)), size(px(width), px(height.min(4000.))));
         let (png, _, _) = picture(window, Some(crop), cx)?;
-        let (figures, problems) = look(&pane, cx, |p| visual_report(p)).unwrap_or_default();
-        Ok(VisualPreview { png, height, figures, problems })
+        let lints = page_lints(window, &pane, Some(CHAT_PANE), cx);
+        let (mut figures, problems) = look(&pane, cx, |p| visual_report_with(p, &lints)).unwrap_or_default();
+        // The other states, then what moves: each looked at for the advice the first picture couldn't give.
+        let (mut extras, mut notes) = (Extras::new(&lints), Vec::new());
+        let mut strips = if states && set.is_empty() { state_strips(window, &pane, &mut extras, &mut notes, cx).await } else { Vec::new() };
+        if !frames.is_empty() {
+            let room = STRIPS.saturating_sub(strips.len()).max(2);
+            strips.extend(film_strips(window, &pane, frames, room, &mut extras, cx).await);
+        }
+        for (figure, lines) in figures.iter_mut().zip(&extras.lines) {
+            for line in lines {
+                figure.push_str(&format!("\n- {line}"));
+            }
+        }
+        Ok(VisualPreview { png, height, figures, problems, strips, set: said, notes })
     }
     .await;
     let _ = window.update(cx, |_, window, _| window.remove_window());

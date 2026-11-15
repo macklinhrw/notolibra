@@ -33,7 +33,7 @@ Set `minutes` (the whole), `help` (`hints-only` when the goal is doing it alone;
 - **`checks/…`**: hidden checks the grader runs beyond the visible ones (edge cases a learner shouldn't tune to).
 - **`exemplar/…`**: for subjective work (drawing, writing, design), an exemplar shown only after the first attempt; before the tutor's critique, the learner compares their work with it and names two specific gaps.
 
-Run every check yourself before you report: copy the starter to a scratch folder outside the lesson (`/tmp/…`), confirm each part's check fails on the starter with a useful message, then put the reference in and confirm it passes. The verifier will do it again; a check that passes the starter or fails the reference is yours to fix first.
+Run every check yourself before you report: copy the starter to a scratch folder outside the lesson (`/tmp/…`), confirm each part's check fails on the starter with a useful message, then put the reference in and confirm it passes. The verifier will do it again; a check that passes the starter or fails the reference is yours to fix first. Keep this within the checks' own budget: when the real task needs a long run (training a model for minutes or hours), make the check need less (a smaller model, fewer steps, a fixed seed) instead of running the task in full to prove the reference.
 
 ## Rules
 

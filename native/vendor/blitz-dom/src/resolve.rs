@@ -77,6 +77,11 @@ impl BaseDocument {
 
         // Apply any device changes (viewport resize, zoom, color-scheme, etc)
         // accumulated since the last resolve as a single device rebuild.
+        // Notolibra patch: a resize moves boxes that carry no damage, so
+        // their overflow is recomputed below too (see `resolve_transforms`).
+        let viewport_resized = self
+            .pending_device_changes
+            .contains(crate::stylo_device::DeviceChanges::VIEWPORT_SIZE);
         self.flush_pending_device_changes();
 
         // we need to resolve stylist first since it will need to drive our layout bits
@@ -112,6 +117,15 @@ impl BaseDocument {
         self.resolve_layout();
         timer.record_time("layout");
         self.nodes.bump_geometry_generation();
+
+        // Notolibra patch: after a resize every box's overflow is stale
+        // (layout reflowed them without damage). Paint culls against it, so
+        // content past the old overflow's end would not be drawn.
+        if viewport_resized {
+            for (_, node) in self.nodes.iter_mut() {
+                node.insert_damage(style::selector_parser::RestyleDamage::RECALCULATE_OVERFLOW);
+            }
+        }
 
         // Resolve transforms
         self.resolve_transforms(root_node_id);

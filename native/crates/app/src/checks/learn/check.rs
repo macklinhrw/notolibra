@@ -134,6 +134,51 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.summary();
         return;
     }
+    // Format version 4's 3D alone (`explainer/checks.rs`, `sampler_3d` and `tensor_block`) with NOTOLIBRA_LEARN_ONLY=3d; the block alone with =3d-block.
+    if std::env::var("NOTOLIBRA_LEARN_ONLY").is_ok_and(|v| v == "3d-block") {
+        crate::checks::learn::explainer::checks::tensor_block(&mut d, &view, &vault, "Learning/Space/Content", cx).await;
+        d.summary();
+        return;
+    }
+    if std::env::var("NOTOLIBRA_LEARN_ONLY").is_ok_and(|v| v == "3d") {
+        crate::checks::learn::explainer::checks::sampler_3d(&mut d, &view, &vault, "Learning/Space/Content", cx).await;
+        crate::checks::learn::explainer::checks::tensor_block(&mut d, &view, &vault, "Learning/Space/Content", cx).await;
+        d.summary();
+        return;
+    }
+    // Format version 4's motion, layout and kits alone (`explainer/checks.rs`, `sampler_motion` and `sampler_kits`) with NOTOLIBRA_LEARN_ONLY=motion.
+    if std::env::var("NOTOLIBRA_LEARN_ONLY").is_ok_and(|v| v == "motion") {
+        crate::checks::learn::explainer::checks::sampler_motion(&mut d, &view, &vault, "Learning/Motion/Content", cx).await;
+        crate::checks::learn::explainer::checks::sampler_kits(&mut d, &view, &vault, "Learning/Motion/Content", cx).await;
+        d.summary();
+        return;
+    }
+    // The visual library as agents use it (`explainer/visuals.rs`): the charts gallery with NOTOLIBRA_LEARN_ONLY=charts, the
+    // layout advice and film strips with =lints, the reference's examples with =reference, the three with =visuals.
+    if std::env::var("NOTOLIBRA_LEARN_ONLY").is_ok_and(|v| v == "preview") {
+        crate::checks::learn::explainer::visuals::preview_folder(&mut d, &vault, cx).await;
+        d.summary();
+        return;
+    }
+    if let Ok(only) = std::env::var("NOTOLIBRA_LEARN_ONLY")
+        && ["charts", "lints", "reference", "visuals", "case"].contains(&only.as_str())
+    {
+        use crate::checks::learn::explainer::visuals;
+        if only == "case" || only == "visuals" {
+            visuals::first_use(&mut d, &view, &vault, "Learning/Visuals/Content", cx).await;
+        }
+        if only == "charts" || only == "visuals" {
+            visuals::gallery(&mut d, &view, &vault, "Learning/Visuals/Content", cx).await;
+        }
+        if only == "lints" || only == "visuals" {
+            visuals::lints(&mut d, &vault, "Learning/Visuals/Content", cx).await;
+        }
+        if only == "reference" || only == "visuals" {
+            visuals::reference(&mut d, &vault, cx).await;
+        }
+        d.summary();
+        return;
+    }
     // Card audio (`check_audio`); alone with NOTOLIBRA_LEARN_ONLY=audio.
     if crate::checks::learn::check_audio::only() {
         crate::checks::learn::check_audio::run(&mut d, &view, &vault, cx).await;
@@ -354,6 +399,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     crate::checks::learn::explainer::checks::agent_view_page(&mut d, &vault, &title, cx).await;
     // The format's controls and components, and selecting text (explainer/checks.rs).
     crate::checks::learn::explainer::checks::sampler(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    // Format version 4's sampler: paints, clips, pictures, labels, markers, and the pointer's events.
+    crate::checks::learn::explainer::checks::sampler_v4(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    // Format version 4's 3D: scenes drawn by the `scene3d` crate, turned, zoomed, recoloured and pictured for agents.
+    crate::checks::learn::explainer::checks::sampler_3d(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    crate::checks::learn::explainer::checks::tensor_block(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    // Format version 4's motion and layout (tweens, a scrubbed timeline, keyed shapes, views, a wide figure, a grid), then its kits.
+    crate::checks::learn::explainer::checks::sampler_motion(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    crate::checks::learn::explainer::checks::sampler_kits(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    // The visual library as agents use it: the charts gallery in the app, the layout advice and film strips, the reference's examples.
+    crate::checks::learn::explainer::visuals::gallery(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
+    crate::checks::learn::explainer::visuals::lints(&mut d, &vault, &format!("Learning/{title}/Content"), cx).await;
+    crate::checks::learn::explainer::visuals::reference(&mut d, &vault, cx).await;
+    crate::checks::learn::explainer::visuals::first_use(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
     // Reading it as a book: the outline, the foot, the settings, the place kept.
     crate::checks::learn::explainer::checks::reading(&mut d, &view, &vault, &format!("Learning/{title}/Content"), cx).await;
 

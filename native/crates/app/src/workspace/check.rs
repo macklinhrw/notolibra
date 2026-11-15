@@ -1678,6 +1678,34 @@ async fn history(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("⌘[ and ⌘] go back and forward in the group", back == "Practice.md" && start == "Welcome.md" && forward == "Practice.md", format!("{back} {start} {forward}"));
     check.ok("both buttons are enabled mid-history", middle == (true, true), format!("{middle:?}"));
     run.shot("history");
+    // A note renamed from its title, then left by a link: back goes to it
+    // under its new name (Macklin, November 10, 2026: back said the note,
+    // under its old title, didn't exist).
+    let rename = async |run: &Run, cx: &mut AsyncApp, title: &str| {
+        let Some(note) = run.read(cx, |ws, _| match ws.active_pane().and_then(|id| ws.contents.get(&id)) {
+            Some(PaneContent::Note(note)) => Some(note.clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        let title = title.to_owned();
+        run.act(cx, |_, window, cx| note.update(cx, |note, cx| note.rename_for_test(&title, window, cx)));
+        until_true(run, cx, 3000, &|cx| cx.update(|cx| !note.read(cx).renaming_for_test())).await;
+        run.settle(10, cx).await;
+    };
+    rename(run, cx, "Practice renamed").await;
+    let renamed = shown(run, cx);
+    let from = run.read(cx, |ws, _| ws.active_pane()).unwrap_or_default();
+    run.act(cx, |ws, window, cx| {
+        ws.open_note(&vault.join("Reference.md"), Some(&from), super::LinkOptions::default(), None, false, window, cx);
+    });
+    run.settle(20, cx).await;
+    run.key(33, "[", mac::CMD);
+    run.settle(20, cx).await;
+    let back = shown(run, cx);
+    let found = vault.join(&back).exists();
+    check.ok("back after a title rename opens the note by its new name", renamed == "Practice renamed.md" && back == renamed && found, format!("{renamed} {back} {found}"));
+    rename(run, cx, "Practice").await;
 }
 
 /// The pane toggles hide and show their targets, reversibly.
@@ -2527,6 +2555,25 @@ async fn new_tab_choice(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let closed = !run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(true);
     check.ok("Enter opens the typed address in a new tab in the +'s group", opened == Some(group.clone()) && closed && tabs(run, cx) == before + 1, format!("{opened:?} in {group:?}, closed {closed}"));
     let typed = run.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/typed"));
+    // Enter before the last lookup answers: the whole text, not the
+    // rows' older text (searches were cut off when typing fast).
+    let _ = new_tab(run, cx);
+    run.settle(20, cx).await;
+    type_in(run, cx, "notes");
+    run.settle(20, cx).await;
+    if let Some(bar) = address_bar::current() {
+        run.with_window(cx, |window, cx| {
+            bar.update(cx, |bar, cx| {
+                bar.type_for_test("notes app typed fast", window, cx);
+                bar.enter_for_test(window, cx);
+            })
+        });
+    }
+    run.settle(60, cx).await;
+    let fast_url = web::search_url("notes app typed fast");
+    let fast = run.read(cx, |ws, _| ws.pane_showing_for_test(&fast_url));
+    check.ok("Enter right after typing searches everything typed", fast.is_some(), format!("{} not open", fast_url));
+    let typed: Vec<_> = typed.into_iter().chain(fast).collect();
     let _ = crate::browsing::store().set_setting("home-page", "https://example.invalid/home");
     check.ok("a home page set in Settings is kept", web::home_page() == "https://example.invalid/home", web::home_page());
     let _ = web::save("browserNewTab", &SettingValue::Id("launcher"));

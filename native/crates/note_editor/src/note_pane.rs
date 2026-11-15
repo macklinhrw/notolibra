@@ -57,6 +57,11 @@ pub enum NotePaneEvent {
     /// Delete note moved this vault path to the Trash: the workspace
     /// closes every tab showing it, as after Files' Move to Trash.
     Trashed(String),
+    /// Committing the title renamed this note's file (vault paths, old to
+    /// new): the workspace follows it as it follows a move in Files, so
+    /// back and forward, other views of the note and hidden workspaces'
+    /// tabs go to the new name.
+    Renamed { from: String, to: String },
 }
 
 impl EventEmitter<NotePaneEvent> for NotePane {}
@@ -178,6 +183,7 @@ impl NotePane {
                 cx.notify();
             }
             EditorEvent::NewDrawing { from, to } => this.new_drawing(*from, *to, cx),
+            EditorEvent::NewScore { from, to } => this.new_score(*from, *to, cx),
             EditorEvent::NewArtboard { from, to } => this.new_artboard(*from, *to, cx),
         })
         .detach();
@@ -261,6 +267,29 @@ impl NotePane {
             }
             Err(error) => {
                 self.status = error.into();
+                cx.notify();
+            }
+        }
+    }
+
+    /// `/music`: a new score in the Scores folder (docs/sheet-music.md),
+    /// embedded in place of the command and edited there, in note input.
+    fn new_score(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
+        let now = chrono::Local::now().naive_local();
+        let stem = format!("Score {}", note_model::creation::moment::format(now, "YYYY-MM-DD HH.mm.ss"));
+        match score::files::create(&self.vault, &stem) {
+            Ok(path) => {
+                self.index.read(cx).index.touched([path.clone()]);
+                // By its path: the index may not have the new file yet.
+                self.editor.update(cx, |editor, cx| {
+                    // On its own line, the caret below: the caret's line
+                    // shows its source, and the score should show at once.
+                    editor.replace_range(from, to, &format!("![[{path}]]\n"), cx);
+                    editor.focus_live_score(&path, cx);
+                });
+            }
+            Err(error) => {
+                self.status = format!("Couldn't make a score: {error}").into();
                 cx.notify();
             }
         }
@@ -1188,6 +1217,7 @@ impl NotePane {
         index.moved(&[(from.clone(), to.clone())]);
         crate::text_files::TextFile::moved(&from_path, &to_path, cx);
         index.touched(changes.iter().map(|(file, _, _)| if *file == from { to.clone() } else { file.clone() }));
+        cx.emit(NotePaneEvent::Renamed { from: from.clone(), to: to.clone() });
         if self.open.as_ref() != Some(&from_path) {
             // The pane moved on meanwhile: what it saved for this note goes
             // to its new file, unless that changed since the move.

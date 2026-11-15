@@ -64,6 +64,8 @@ mod idle_compact;
 mod status;
 #[path = "check_visuals.rs"]
 mod visuals;
+#[path = "check_visual_hover.rs"]
+mod visual_hover;
 #[path = "check_proposals.rs"]
 mod proposals;
 #[path = "check_vim.rs"]
@@ -473,6 +475,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "find" {
         find::find_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "visualhover" {
+        visual_hover::visual_hover_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -2093,15 +2100,25 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 
     // ---- Settings → Chat's model for new chats ----
     let choices: Vec<String> = cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();
-    crate::chat::model_picker::set_new_chat_setting(Some((ProviderId::Codex, "fake-large".into())));
+    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice { effort: Some("high".into()), ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Codex, "fake-large") }));
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let pinned = cx.update(|cx| pane.read(cx).settings_for_test(cx));
+    // The tutor follows new chats until it has its own model.
+    let tutor_follows = crate::learn::agents::settings_for();
+    crate::chat::model_picker::set_tutor_setting(Some(crate::chat::model_picker::ModelChoice { effort: Some("low".into()), ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Claude, "claude-opus-5-5") }));
+    let tutor_own = crate::learn::agents::settings_for();
+    crate::chat::model_picker::set_tutor_setting(None);
+    r.d.ok(
+        "the tutor starts on the model for new chats, or its own with its effort",
+        tutor_follows.provider() == ProviderId::Codex && tutor_follows.model.as_deref() == Some("fake-large") && tutor_follows.effort.as_deref() == Some("high") && tutor_own.model.as_deref() == Some("claude-opus-5-5") && tutor_own.effort.as_deref() == Some("low"),
+        format!("{tutor_follows:?} {tutor_own:?}"),
+    );
     crate::chat::model_picker::set_new_chat_setting(None);
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let automatic = cx.update(|cx| pane.read(cx).settings_for_test(cx));
     r.d.ok(
-        "a model chosen for new chats is where they start; Automatic is the last used",
-        choices.len() == 6 && choices[0] == "Automatic" && pinned.provider() == ProviderId::Codex && pinned.model.as_deref() == Some("fake-large") && automatic.provider() == ProviderId::Claude && automatic.model.as_deref() == Some("claude-sonnet-5-5"),
+        "a model and effort chosen for new chats are where they start; Automatic is the last used",
+        choices.len() == 6 && choices[0] == "Automatic" && pinned.provider() == ProviderId::Codex && pinned.model.as_deref() == Some("fake-large") && pinned.effort.as_deref() == Some("high") && automatic.provider() == ProviderId::Claude && automatic.model.as_deref() == Some("claude-sonnet-5-5"),
         format!("{choices:?} {pinned:?} {automatic:?}"),
     );
 

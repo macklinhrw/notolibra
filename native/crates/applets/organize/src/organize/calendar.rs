@@ -956,7 +956,7 @@ impl CalendarView {
             })
             .child(
                 ::ui::Button::new("cal-ask-chat")
-                    .label("Ask chat")
+                    .label(format!("Ask {}", crate::host::chat_target(cx)))
                     .outline()
                     .small()
                     .mr(px(6.))

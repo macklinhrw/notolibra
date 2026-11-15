@@ -55,8 +55,8 @@ const YAML = require('yaml');
 
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const VIEWPORT = { width: 1280, height: 1000 };
-const SAVE_PAGE_JS = path.join(repo, 'native/crates/app/assets/save_page/page.js');
-const DEFUDDLE_JS = path.join(repo, 'native/crates/app/assets/defuddle/defuddle.js');
+const SAVE_PAGE_JS = path.join(repo, 'native/crates/applets/browser/assets/save_page/page.js');
+const DEFUDDLE_JS = path.join(repo, 'native/crates/applets/browser/assets/defuddle/defuddle.js');
 const READING_BIN = path.join(repo, 'native/target/release/reading');
 
 // ---- notes -----------------------------------------------------------
@@ -352,6 +352,93 @@ async function readSnapshot(browser, file, page) {
     return route.abort();
   });
   await tab.goto(bundle.finalUrl, { waitUntil: 'load', timeout: 60000 });
+  // Aquascope blocks (the Brown Rust Book's memory and permission diagrams,
+  // drawn by its scripts into CodeMirror and tables): the code the reader
+  // sees as a Rust code block, then the diagram as drawn, as a picture.
+  // Last to first: a replaced block no longer matches, and the blocks above
+  // keep their places.
+  const aquascopes = await tab.locator('div.aquascope').all();
+  for (const block of aquascopes.reverse()) {
+    if (!(await block.isVisible())) continue;
+    const rect = await block.evaluate((node) => {
+      const r = node.getBoundingClientRect();
+      return { x: r.left + window.scrollX, y: r.top + window.scrollY, width: r.width, height: r.height };
+    });
+    if (rect.width < 1 || rect.height < 1) continue;
+    const png = await tab.screenshot({ fullPage: true, clip: rect, animations: 'disabled', caret: 'hide', timeout: 60000 });
+    await block.evaluate((node, b64) => {
+      const lines = [...node.querySelectorAll('.cm-line')].filter((l) => !l.classList.contains('hidden-line') && getComputedStyle(l).display !== 'none');
+      const text = lines.map((line) => {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        let out = '';
+        for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+          // Widgets inside the line (step markers, permission boxes) are
+          // not the program's text.
+          let widget = false;
+          for (let el = t.parentElement; el && el !== line; el = el.parentElement) {
+            if (el.getAttribute('contenteditable') === 'false' || el.classList.contains('step-marker')) widget = true;
+          }
+          if (widget) continue;
+          out += t.textContent;
+        }
+        return out.replace(/\u200b/g, '');
+      }).join('\n').replace(/\s+$/, '');
+      const pre = document.createElement('pre');
+      const code = document.createElement('code');
+      code.className = 'language-rust';
+      code.textContent = text;
+      pre.appendChild(code);
+      const figure = document.createElement('figure');
+      const img = document.createElement('img');
+      img.src = `data:image/png;base64,${b64}`;
+      const box = node.getBoundingClientRect();
+      img.width = Math.round(box.width);
+      img.height = Math.round(box.height);
+      img.alt = 'Aquascope diagram of the program above';
+      figure.appendChild(img);
+      const caption = document.createElement('figcaption');
+      caption.textContent = 'Aquascope diagram of the program above, as drawn on the Brown site.';
+      figure.appendChild(caption);
+      node.replaceWith(pre, figure);
+    }, png.toString('base64'));
+  }
+  // Angle brackets in a heading's or a link's code (`Box<T>`): the note's
+  // contents list and link text lose code's backticks, and a bare `<T>` reads
+  // as HTML there, so they become the look-alike quotes ‹ › (U+2039, U+203A).
+  await tab.evaluate(() => {
+    for (const code of document.querySelectorAll('h1 code, h2 code, h3 code, h4 code, h5 code, h6 code, a code')) {
+      if (/[<>]/.test(code.textContent)) code.textContent = code.textContent.replace(/</g, '\u2039').replace(/>/g, '\u203a');
+    }
+  });
+  // A quote holding only a code block (sqlite.org indents its examples so):
+  // the code block, which the note can label. A list whose every item opens
+  // with a heading (serde.rs's attribute reference): its items' contents in
+  // place of the list, so the headings join the outline.
+  await tab.evaluate(() => {
+    for (const quote of [...document.querySelectorAll('blockquote')]) {
+      const kids = [...quote.children];
+      if (kids.length === 1 && kids[0].localName === 'pre' && !quote.textContent.replace(kids[0].textContent, '').trim()) quote.replaceWith(kids[0]);
+    }
+    for (const list of [...document.querySelectorAll('ul, ol')]) {
+      const items = [...list.children];
+      if (!items.length || !items.every((li) => li.localName === 'li' && li.firstElementChild && /^h[1-6]$/.test(li.firstElementChild.localName))) continue;
+      const parts = [];
+      for (const li of items) parts.push(...li.childNodes);
+      list.replaceWith(...parts);
+    }
+  });
+  // Accordions (Base UI's on the Claude docs): a panel hidden "until found"
+  // is content the page's own search reveals, so it is shown; a button that
+  // is a heading's title becomes its text, since buttons are removed below.
+  await tab.evaluate(() => {
+    for (const panel of document.querySelectorAll('[hidden="until-found"]')) {
+      panel.removeAttribute('hidden');
+      panel.style.height = 'auto';
+    }
+    for (const button of document.querySelectorAll('h1 button, h2 button, h3 button, h4 button, h5 button, h6 button')) {
+      button.replaceWith(document.createTextNode(button.textContent.trim()));
+    }
+  });
   const prepared = await tab.evaluate(({ select, drop }) => {
     const problems = [];
     if (select) {

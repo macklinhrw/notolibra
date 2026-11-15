@@ -151,6 +151,12 @@ fn document(path: &str, fragment: String) -> Destination {
     }
 }
 
+/// A file an applet opens by link as code is: code files, and scores
+/// (`.ly`, the Score applet; docs/sheet-music.md).
+fn opens_in_app(path: &str) -> bool {
+    code_languages::is_code_path(path) || has_extension(path, "ly")
+}
+
 fn is_document(path: &str) -> bool {
     has_extension(path, "pdf") || has_extension(path, "epub")
 }
@@ -259,7 +265,7 @@ pub fn resolve_link(root: &Path, catalog: &Catalog, pages: &PageResolver, from: 
         if is_document(candidate) && !entry.folder {
             return Ok(document(candidate, fragment));
         }
-        if code_languages::is_code_path(candidate) && visible(candidate) && !entry.folder {
+        if opens_in_app(candidate) && visible(candidate) && !entry.folder {
             return Ok(Destination::Code { path: candidate.clone(), fragment });
         }
         if !entry.folder || !wiki || explicit {
@@ -292,7 +298,7 @@ pub fn resolve_link(root: &Path, catalog: &Catalog, pages: &PageResolver, from: 
             if is_document(found) {
                 return Ok(document(found, fragment));
             }
-            if code_languages::is_code_path(found) {
+            if opens_in_app(found) {
                 return Ok(Destination::Code { path: found.clone(), fragment });
             }
             return native_file(&root.join(found), false, &hash, "");
@@ -337,7 +343,7 @@ fn file_link(root: &Path, catalog: &Catalog, target: &str) -> Result<Destination
             return Ok(Destination::Note { path: normalize_link_path(&relative), fragment });
         }
         if visible(&relative) && catalog.is_file(&relative) {
-            if code_languages::is_code_path(&relative) {
+            if opens_in_app(&relative) {
                 return Ok(Destination::Code { path: relative, fragment });
             }
             if is_document(&relative) {

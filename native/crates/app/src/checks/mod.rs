@@ -6,6 +6,7 @@
 pub mod images;
 pub mod note_suggest;
 pub mod piano;
+pub mod score;
 pub mod graph;
 pub mod feeds;
 pub mod terminal;

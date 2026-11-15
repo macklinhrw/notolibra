@@ -416,6 +416,13 @@ pub struct Settings {
     pub piano_folder: String,
     /// Links and Files open code files in the Code applet (`openCodeInApplet`).
     pub open_code_in_applet: bool,
+    /// Settings → Music: scores' pianos play on Synthogy Ivory
+    /// (`musicIvory`), their orchestra on BBC Symphony Orchestra
+    /// (`musicBbcSymphonyOrchestra`), when installed; else the built-in sound.
+    pub music_ivory: bool,
+    pub music_bbc: bool,
+    /// … and their synths on Arturia Pigments (`musicPigments`).
+    pub music_pigments: bool,
     /// Settings → Code, "Wrap long lines" (`codeWordWrap`; ⌥Z in the editor).
     pub code_word_wrap: bool,
     /// Settings → Code, "Language servers" (`codeLanguageServers`; ⌥L in
@@ -508,6 +515,9 @@ impl Default for Settings {
             search_by_meaning: false,
             piano_folder: "Piano".into(),
             open_code_in_applet: true,
+            music_ivory: false,
+            music_bbc: false,
+            music_pigments: false,
             code_word_wrap: false,
             code_language_servers: true,
             code_suggestions: true,
@@ -533,6 +543,9 @@ pub const BOOLEANS: &[(&str, fn(&mut Settings) -> &mut bool)] = &[
     ("calendarConfirmCreate", |s| &mut s.calendar_confirm_create),
     ("calendarNoteDots", |s| &mut s.calendar_note_dots),
     ("openCodeInApplet", |s| &mut s.open_code_in_applet),
+    ("musicIvory", |s| &mut s.music_ivory),
+    ("musicBbcSymphonyOrchestra", |s| &mut s.music_bbc),
+    ("musicPigments", |s| &mut s.music_pigments),
     ("codeWordWrap", |s| &mut s.code_word_wrap),
     ("codeLanguageServers", |s| &mut s.code_language_servers),
     ("codeSuggestions", |s| &mut s.code_suggestions),

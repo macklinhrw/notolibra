@@ -290,7 +290,14 @@ impl NoteEditor {
             }
         }
         if !relaid && (decorate || width != self.layout_width) {
+            let music_before = self.music_width();
             self.layout_width = width;
+            // Music is engraved as wide as the column: a step wider or
+            // narrower engraves it again.
+            if (self.has_music || self.media.has_scores) && self.music_width() != music_before {
+                self.decorated = None;
+                cx.notify();
+            }
             self.relayout(window);
             lap("relayout", &mut marks);
         }
@@ -494,6 +501,7 @@ impl NoteEditor {
             let viewport = f32::from(window.viewport_size().height);
             let scale = window.scale_factor();
             for range in merge(again.iter().map(|&line| line..line + 1).collect()) {
+                self.media.set_score_style(crate::editor::diagram::palette(&self.theme).text, self.music_width());
                 self.media.apply_lines(&text, &tree, &self.lines[range.clone()], range.start, &mut self.line_decorations[range.clone()], viewport * 0.7, scale, near, cx);
                 laid.push(range);
             }
@@ -581,6 +589,7 @@ impl NoteEditor {
             self.apply_diagrams_in(range.clone(), nodes, &mut split, live, full, window, cx, &mut atomic);
             let viewport = f32::from(window.viewport_size().height);
             let scale = window.scale_factor();
+            self.media.set_score_style(crate::editor::diagram::palette(&self.theme).text, self.music_width());
             self.media.apply_lines(text, tree, &lines, range.start, &mut split, viewport * 0.7, scale, near, cx);
             if self.mode == ViewMode::Reading {
                 debug_assert!(full, "Reading view decorates every line");
@@ -957,6 +966,7 @@ impl NoteEditor {
         for image in self.diagrams.retired.drain(..) {
             let _ = window.drop_image(image);
         }
+        self.apply_rolls_in(range.clone(), nodes.clone(), split, focused, atomic);
         let fences = diagram::fences_in(self.model.text(), self.model.tree(), nodes);
         let mut used = std::collections::HashSet::new();
         if fences.is_empty() {
@@ -967,8 +977,10 @@ impl NoteEditor {
         }
         let palette = diagram::palette(&self.theme);
         let selections = self.reveal_selections();
+        let width = self.music_width();
+        self.has_music = fences.iter().any(|f| f.kind == diagram::FenceKind::Music);
         for fence in fences {
-            let key = DiagramCache::key(&fence.source, &palette);
+            let key = DiagramCache::fence_key(&fence, &palette, width);
             used.insert(key);
             let touched = selections.iter().any(|s| {
                 if s.is_empty() { s.head >= fence.from && s.head <= fence.to } else { s.from() < fence.to && s.to() > fence.from }
@@ -987,8 +999,8 @@ impl NoteEditor {
             }
             let Some(drawn) = self.diagrams.get(key) else {
                 if self.diagrams.start(key) {
-                    let (source, palette, svg) = (fence.source.clone(), palette.clone(), cx.svg_renderer());
-                    let task = cx.background_executor().spawn(async move { diagram::render(&source, &palette, &svg) });
+                    let (kind, source, palette, svg) = (fence.kind, fence.source.clone(), palette.clone(), cx.svg_renderer());
+                    let task = cx.background_executor().spawn(async move { diagram::render_fence(kind, &source, &palette, width, &svg) });
                     cx.spawn(async move |this, cx| {
                         let drawn = task.await;
                         let _ = this.update(cx, |this, cx| {
@@ -1021,6 +1033,61 @@ impl NoteEditor {
         if full {
             self.diagrams.trim(&used);
         }
+    }
+
+    /// Piano recordings (`midi-notes` fences, docs/piano.md): each becomes
+    /// its piano roll (`score_editor::roll`, painted in the block's room by
+    /// the note editor) unless the caret or a selection touches it while
+    /// focused, as diagrams do.
+    fn apply_rolls_in(&mut self, range: Range<usize>, nodes: Range<usize>, split: &mut [LineDecorations], focused: bool, atomic: &mut Vec<Range<u32>>) {
+        use std::hash::{Hash as _, Hasher as _};
+        let fences = crate::editor::diagram::midi_fences_in(self.model.text(), self.model.tree(), nodes);
+        if fences.is_empty() {
+            return;
+        }
+        let selections = self.reveal_selections();
+        let mut seen: Vec<u64> = Vec::new();
+        for fence in fences {
+            // A roll is known by its notes (and which of the same notes it
+            // is), so text typed above keeps it, and its playhead.
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            fence.source.hash(&mut hasher);
+            let mut key = hasher.finish();
+            while seen.contains(&key) {
+                key = key.wrapping_add(1);
+            }
+            seen.push(key);
+            let touched = selections.iter().any(|s| if s.is_empty() { s.head >= fence.from && s.head <= fence.to } else { s.from() < fence.to && s.to() > fence.from });
+            if focused && touched {
+                continue;
+            }
+            let first = self.lines.partition_point(|line| line.end < fence.from);
+            if !range.contains(&first) {
+                continue;
+            }
+            if split[first - range.start].hidden || split[first - range.start].block.is_some() {
+                continue;
+            }
+            let mut index = first + 1;
+            while index < range.end && self.lines[index].start <= fence.to {
+                split[index - range.start].hidden = true;
+                index += 1;
+            }
+            let height = score_editor::roll::height_for(&fence.source);
+            split[first - range.start].block = Some(Rc::new(crate::editor::blocks::BlockSpec::new(
+                fence.from,
+                fence.to,
+                key,
+                crate::editor::blocks::BlockKind::Live { key, source: fence.source.as_str().into(), height, caret: fence.body },
+            )));
+            atomic.push(fence.from..fence.to);
+        }
+    }
+
+    /// The width music is engraved at: the text column's, in steps.
+    pub(super) fn music_width(&self) -> f32 {
+        let column = if self.layout_width > px(0.) { f32::from(self.layout_width) } else { self.measure.unwrap_or(700.) };
+        crate::editor::diagram::music_width(column)
     }
 
     /// The formula at `pos` (`math_regions` of the block holding it).
