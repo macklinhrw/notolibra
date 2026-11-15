@@ -304,7 +304,10 @@ ped = { s4\sustainOn s2. | s1\sustainOff\sustainOn }
     assert_eq!(count(&out, "<dynam "), 2);
     assert_eq!(count(&out, "<hairpin "), 1);
     assert!(out.contains("tstamp2=\"0m+5\"") || out.contains("tstamp2=\"1m+1\""), "{out}");
-    score::engrave_lilypond(&source, &score::Palette { text: "#000000".into() }, 1000.).unwrap_or_else(|e| panic!("{e}"));
+    // Engraving needs Verovio (native/scripts/build-verovio.sh); the MEI above doesn't.
+    if score::verovio::available() {
+        score::engrave_lilypond(&source, &score::Palette { text: "#000000".into() }, 1000.).unwrap_or_else(|e| panic!("{e}"));
+    }
 
     // Written back and read again: the same marks.
     let written = score::write::write(&read);
@@ -342,7 +345,10 @@ fn grace_notes() {
     // The two-note \grace is beamed; acciaccatura and appoggiatura slurred.
     assert_eq!(count(&out, "<beam"), 1, "{out}");
     assert_eq!(count(&out, "<slur "), 2);
-    score::engrave_lilypond(source, &score::Palette { text: "#000000".into() }, 800.).unwrap();
+    // Engraving needs Verovio (native/scripts/build-verovio.sh); the MEI above doesn't.
+    if score::verovio::available() {
+        score::engrave_lilypond(source, &score::Palette { text: "#000000".into() }, 800.).unwrap();
+    }
 
     // They sound a 32nd each before the beat, the beat's note on it.
     let notes = score::midi::notes(&read);
