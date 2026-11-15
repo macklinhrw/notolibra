@@ -3,6 +3,7 @@ name = "kernel"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Jupyter kernels for the Code applet's notebooks: finding kernelspecs, starting kernels, running code, without gpui"
 
 [dependencies]

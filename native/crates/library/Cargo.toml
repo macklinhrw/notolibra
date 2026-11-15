@@ -3,6 +3,7 @@ name = "library"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The Library applet without gpui: the library note's format, items, folders, smart folders, search, filters, sorting, grid layouts, palettes, the controller with undo, the viewer's zoom model, adding files and importing Eagle libraries"
 
 [dependencies]

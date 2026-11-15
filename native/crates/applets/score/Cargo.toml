@@ -3,6 +3,7 @@ name = "applet_score"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The Score applet (docs/sheet-music.md): `.ly` files in the score editor.
 

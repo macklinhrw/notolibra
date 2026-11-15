@@ -3,6 +3,7 @@ name = "tts"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Text to speech on the device, without gpui (native/README.md, Read aloud):
 # Paradee v2g's voice on our own engine (src/native), misaki-lite's phonemes

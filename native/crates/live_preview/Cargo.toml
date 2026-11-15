@@ -3,6 +3,7 @@ name = "live_preview"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Live-preview decorations for Markdown, as data"
 
 [dependencies]

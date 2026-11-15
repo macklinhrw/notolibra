@@ -3,6 +3,7 @@ name = "artboard"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The Artboard applet without gpui: the board note's format, items, geometry, layouts, snapping, undo, the action registry and the editor's gestures"
 
 [dependencies]

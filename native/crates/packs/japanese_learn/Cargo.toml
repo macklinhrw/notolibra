@@ -3,6 +3,7 @@ name = "learn_japanese"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The Japanese pack as Learn sees it, without gpui: learn::pack's Pack and Linker over pack_japanese, its guide, lookup_word's answer, furigana, the reading and pitch reviews' grading, and pitch-listen's sung readings (the tts voice with its pitch set)"
 
 [dependencies]

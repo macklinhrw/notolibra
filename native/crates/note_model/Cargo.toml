@@ -3,6 +3,7 @@ name = "note_model"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Pure note logic for the native editor: folding, bullet focus, tables, callouts and completion matching"
 
 [dependencies]

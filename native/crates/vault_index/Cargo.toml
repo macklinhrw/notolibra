@@ -3,6 +3,7 @@ name = "vault_index"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "One index per vault, without gpui: the file catalog, each note read and analysed once, link resolution, a file watcher and an on-disk cache (the Electron app's knowledge worker)"
 
 [dependencies]

@@ -3,6 +3,7 @@ name = "learn"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The Learn applet's model, without gpui: lessons and their skill and memory atoms as Markdown notes, FSRS-7 scheduling, the lesson graph and the day's reviews"
 
 [dependencies]

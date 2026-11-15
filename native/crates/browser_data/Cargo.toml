@@ -3,6 +3,7 @@ name = "browser_data"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The browser's own data, without gpui: history, bookmarks, address-bar
 # suggestions, and importing from other browsers (docs/browser-data.md).

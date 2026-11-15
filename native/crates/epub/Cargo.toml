@@ -3,6 +3,7 @@ name = "epub"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The EPUB reader's gpui- and engine-free parts, ported from the Electron
 # app's src/epub (see docs/epub-reader.md): the bounded archive, the package

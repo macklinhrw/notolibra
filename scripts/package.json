@@ -2,7 +2,7 @@
   "name": "notolibra-scripts",
   "private": true,
   "description": "Node dependencies of the repository's own scripts (scripts/learn: readings.mjs, explainer_interactions.mjs)",
-  "license": "UNLICENSED",
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "dependencies": {
     "playwright-core": "1.63.0",

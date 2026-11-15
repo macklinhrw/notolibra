@@ -3,6 +3,7 @@ name = "engine_sys"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Bindings to NotolibraEngine.framework's C API (`include/ne_engine.h`, a
 # snapshot of the engine repository's api/ne_engine.h), loaded at run time

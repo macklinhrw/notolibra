@@ -3,6 +3,7 @@ name = "scene3d"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "A software rasterizer for the explainer format's 3D scenes (the `scene3d` frame shape of docs/learn-visuals.md): depth buffer, per-pixel lighting, supersampling; no gpui, no GPU"
 
 [dependencies]

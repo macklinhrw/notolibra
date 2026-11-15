@@ -3,6 +3,7 @@ name = "note_editor"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 code_syntax = { path = "../code_syntax" }

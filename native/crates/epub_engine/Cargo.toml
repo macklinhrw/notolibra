@@ -3,6 +3,7 @@ name = "epub_engine"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Lays out and paints EPUB chapters with Blitz (Stylo, Taffy, Parley) and
 # vello_cpu, off the UI thread; no gpui. See native/README.md, EPUB reader.

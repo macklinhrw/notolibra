@@ -3,6 +3,7 @@ name = "app_core"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 # The app tools' protocol (`agent_tools`).

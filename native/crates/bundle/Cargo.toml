@@ -3,6 +3,7 @@ name = "bundle"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Packages target/<profile>/notolibra-native as a macOS app bundle with the
 # browser engine, NotolibraEngine.framework, from an engine build.

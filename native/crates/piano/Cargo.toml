@@ -3,6 +3,7 @@ name = "piano"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The Piano applet's model and MIDI input, without gpui (native/README.md,
 # Piano applet): MIDI messages, held keys and the pedal, recording a note

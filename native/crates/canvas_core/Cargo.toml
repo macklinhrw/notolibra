@@ -3,6 +3,7 @@ name = "canvas_core"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "UI-free 2D canvas foundation for the Drawing and Artboard applets: geometry, camera, spatial index, fractional z-order, ink outlines, undo history, JS-compatible JSON, text layout and CPU rasterization"
 
 [dependencies]

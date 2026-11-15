@@ -3,6 +3,7 @@ name = "code_highlight"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Syntax colouring for fenced code blocks, without gpui"
 
 [dependencies]

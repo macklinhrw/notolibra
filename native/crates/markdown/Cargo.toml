@@ -4,7 +4,8 @@ version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
 description = "Rust port of @lezer/markdown with the Notolibra editor's extensions"
-license-file = "LICENSE-LEZER"
+# A port of @lezer/markdown (MIT, LICENSE-LEZER) under the workspace licence.
+license = "GPL-3.0-or-later AND MIT"
 
 [dependencies]
 

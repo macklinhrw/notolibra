@@ -3,6 +3,7 @@ name = "drawing"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The Drawing applet's model without UI: the Markdown file format shared with the Electron app, shapes, geometry, arrows, snapping, paint, text layout, the headless editor, SVG export and embed previews"
 
 [dependencies]

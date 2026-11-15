@@ -3,6 +3,7 @@ name = "tool_protocol"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The app tools' protocol between the agent drivers and the app (ToolSpec, ToolHost, ToolResult), out of chat_runtime so app_core needn't depend on the chat runtime. No gpui."
 
 [dependencies]

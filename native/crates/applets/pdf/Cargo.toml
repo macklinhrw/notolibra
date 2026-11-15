@@ -3,6 +3,7 @@ name = "applet_pdf"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 app_core = { path = "../../app_core" }

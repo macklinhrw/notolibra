@@ -3,6 +3,7 @@ name = "web_note"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Saving a web page as a note (native/README.md, Saving web pages): the
 # Markdown of the content Defuddle extracts in the page, written for the

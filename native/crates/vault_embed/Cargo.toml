@@ -3,6 +3,7 @@ name = "vault_embed"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The vault's embeddings, kept in the vault and current with the vault index
 # (docs/vault-embeddings.md). No gpui.

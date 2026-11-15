@@ -3,6 +3,7 @@ name = "feeds"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # The Feeds applet's model, without gpui (native/README.md, Feeds applet):
 # parsing RSS, Atom, RDF and JSON Feed, OPML and feed discovery

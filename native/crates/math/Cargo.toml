@@ -3,6 +3,7 @@ name = "math"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # A Rust port of KaTeX 0.18.7 (MIT): TeX math to a display list of positioned
 # glyphs, rules and paths, laid out as KaTeX's HTML and CSS lay out in Chromium.

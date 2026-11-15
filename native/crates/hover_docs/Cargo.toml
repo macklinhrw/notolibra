@@ -3,6 +3,7 @@ name = "hover_docs"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "Language servers' docs (hover, completion, signature help) as one structured document, per language and doc convention, without gpui"
 
 [dependencies]

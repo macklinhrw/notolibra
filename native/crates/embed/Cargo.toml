@@ -3,6 +3,7 @@ name = "embed"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 # Text embeddings on the device for vault search (docs/vault-embeddings.md):
 # an embedding model in GGUF run by llama.cpp, prebuilt and vendored

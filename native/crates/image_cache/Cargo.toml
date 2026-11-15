@@ -3,6 +3,7 @@ name = "image_cache"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "UI-free image infrastructure shared by the Artboard, Library, Drawing, PDF and EPUB panes: decoding, mip levels, tiled levels, a byte-budgeted cache with background decoders, and disk thumbnails"
 
 [dependencies]

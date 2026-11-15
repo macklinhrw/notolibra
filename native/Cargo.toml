@@ -5,6 +5,8 @@ members = ["crates/applets/browser", "crates/applets/chat", "crates/applets/orga
 [workspace.package]
 edition = "2024"
 publish = false
+license = "GPL-3.0-or-later"
+repository = "https://github.com/macklinhrw/notolibra"
 
 [workspace.dependencies]
 anyhow = "1"

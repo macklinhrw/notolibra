@@ -3,6 +3,7 @@ name = "chat_runtime"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 description = "The native Chat applet's provider runtime: the JSON-lines transport, processes, the Codex app-server and Claude Code drivers, session actors and ChatService. No gpui."
 
 [dependencies]
