@@ -2,8 +2,8 @@
 //! (`electron/eagle-import.ts`). The source is only read: each item's
 //! original file is copied into `folder` in the vault, and its metadata
 //! (folders, tags, rating, notes, source address, palette, trash) carries
-//! over. Eagle's folder ids are kept. Format as observed in Eagle 4.0
-//! (docs/research/teardowns/eagle/data-model.md).
+//! over. Eagle's folder ids are kept. The format is the one Eagle 4.0
+//! writes into a library folder (its `metadata.json` files).
 
 use crate::files::{VaultError, copy_new, describe, free_name, safe_path};
 use crate::fractional;

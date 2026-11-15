@@ -1,6 +1,6 @@
 # Library
 
-**Requested October 13, 2026.** Macklin asked for an applet "close to complete feature parity" with Eagle, "for the features that make sense in our overall app". He also asked for the Eagle library in his notes to be imported into it. The [Eagle teardown](research/teardowns/eagle/README.md) describes Eagle's behaviour in our own words. No Eagle code is used.
+**Requested October 13, 2026.** Macklin asked for an applet "close to complete feature parity" with Eagle, "for the features that make sense in our overall app". He also asked for the Eagle library in his notes to be imported into it. The design comes from using Eagle and describing its behaviour in our own words. No Eagle code is used.
 
 **Library** (New tab → Applets → Organize) collects images and other files. It offers folders, smart folders, tags, ratings, notes, source addresses, colours, search, filters and a viewer.
 

@@ -7,7 +7,7 @@ The pack is one file, `<support>/packs/japanese/japanese.pack` (`pack_japanese::
 ```sh
 cd native
 CARGO_TARGET_DIR=target/packs CARGO_BUILD_JOBS=4 cargo run --release -p pack_japanese --example build_pack -- \
-  ~/Programming/remlang/assets/resources \
+  <remlang checkout>/assets/resources \
   --kana-svgs <animCJK checkout>/svgsJaKana --kana-version 1c8c8ef45aa9dfe1e1129cb5462ddf59a50a65ce
 ```
 

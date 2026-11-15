@@ -379,7 +379,7 @@ The chat re-planned an evening and put face care straight after the shower, agai
 
 **In Macklin's vault**, on October 3, 2026:
 - **The note.** It starts from the general rules, with **My rules** filled in from the `macklin-life` and `fresh-schedule` skills: separate care tasks, face care 30 minutes after a shower, the morning chain, wake-triggered tasks, the sleep anchor from [[Health Profile]], durations of record, rotations, and re-planning order.
-- **The skills** (in `~/Programming/macklin-skills`, not tracked by git) now defer to the note. They use the unified task commands. Backups are in `/tmp/ml-dry/skills-backup/`.
+- **The skills** (Macklin's own agent skills, outside this repository) now defer to the note. They use the unified task commands. Backups are in `/tmp/ml-dry/skills-backup/`.
 - **The root `AGENTS.md`** names the note in its Macklin Life section.
 
 **Skipped occurrences leave the grid.** After a re-plan, faint skipped blocks sat under the new ones. Now each day shows a small **N skipped** button: in the All-day row in the calendar, or at the top of Today's timeline. It lists that day's skipped occurrences, each with **Restore**, and offers **Reset day to routine**.

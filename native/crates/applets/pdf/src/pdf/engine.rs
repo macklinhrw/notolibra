@@ -1,7 +1,7 @@
 //! The rasterizer behind the PDF pane: a narrow trait the platforms
 //! implement. macOS uses CoreGraphics' PDF renderer (`engine_mac.rs`), as
-//! the editor's PDF embeds do and as PDF Expert does for page content
-//! (docs/research/teardowns/pdf-expert/README.md); Windows and Linux can
+//! the editor's PDF embeds do, and as PDF Expert appears to for page
+//! content; Windows and Linux can
 //! plug in pdfium (BSD-3-Clause/Apache-2.0) behind the same trait.
 //!
 //! Only drawing lives here. Text, outline, labels and links come from the

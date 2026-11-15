@@ -301,7 +301,7 @@ Block level, from what the servers above emit:
 | Saghen/blink.cmp | d4318ec75309a37e09757de0f16faa67bf22b890 (2026-10-30) |
 | nvimdev/lspsaga.nvim | cf6fc9473bba1d332eda9887855ea29ed9b37701 (2026-07-16) |
 
-Licensing note (AGENTS.md: source reuse must suit a proprietary product): this note records behaviour only and copies no implementation. Licences were not checked for this note; check each project's licence file at the commit above before porting any code.
+Licensing note (AGENTS.md: reused code must be GPL-3.0-or-later compatible): this note records behaviour only and copies no implementation. Licences were not checked for this note; check each project's licence file at the commit above before porting any code.
 
 [lsp-markup]: https://github.com/microsoft/language-server-protocol/blob/112d978951f2223a962bf19516637862f587bf55/_specifications/lsp/3.17/types/markupContent.md
 [lsp-hover]: https://github.com/microsoft/language-server-protocol/blob/112d978951f2223a962bf19516637862f587bf55/_specifications/lsp/3.17/language/hover.md

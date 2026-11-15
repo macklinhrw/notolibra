@@ -1,6 +1,6 @@
 # Chat applet vs T3 Code: client features and interaction behaviour
 
-November 4, 2026. Read-only audit of the native Chat applet's **client features and what happens when the user does X**, against T3 Code main **`67eebaca2`** (Nov 5, 2026). The previous audit (`~/.t3/worktrees/ai-second-brain/t3-fc7055de/docs/research/chat-t3code-parity-audit.md`, Oct 28) was against `125b61954`; T3 has 694 non-merge commits under `apps/web` and `packages` since. Visual styling and the provider/server runtime are covered by other audits and only touched where they change behaviour.
+November 4, 2026. Read-only audit of the native Chat applet's **client features and what happens when the user does X**, against T3 Code main **`67eebaca2`** (Nov 5, 2026). The previous audit ([chat-t3code-parity-audit.md](../chat-t3code-parity-audit.md), Oct 28) was against `125b61954`; T3 has 694 non-merge commits under `apps/web` and `packages` since. Visual styling and the provider/server runtime are covered by other audits and only touched where they change behaviour.
 
 Paths: **T3** relative to the T3 checkout (`…/scratchpad/t3code`); **ours** relative to `native/crates/` in the worktree unless they start with `docs/`. Line numbers are as of today.
 

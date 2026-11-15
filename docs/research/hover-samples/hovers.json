@@ -213,7 +213,7 @@
    "add": {
     "contents": {
      "kind": "markdown",
-     "value": "```typescript\nfunction add(a: number, b: number): number\n```\nAdds two numbers.\n\nWorks with **any** finite numbers. See [Math.max](file://~/Programming/ai-second-brain/node_modules/%40typescript/typescript-darwin-arm64/lib/lib.es5.d.ts#731,5-731,8) for related helpers.\n\n*@param* `a` - The first number.\n\n*@param* `b` \u2014 The second number.\n\n*@returns* \u2014 The sum of `a` and `b`.\n\n*@example*\n```ts\nadd(1, 2) // 3\n```\n\n\n*@deprecated* \u2014 Use `sum` instead.\n\n*@see* \u2014 https://example.com/docs\n\n*@throws* \u2014 {RangeError} When a result overflows."
+     "value": "```typescript\nfunction add(a: number, b: number): number\n```\nAdds two numbers.\n\nWorks with **any** finite numbers. See [Math.max](file:///Users/me/project/node_modules/%40typescript/typescript-darwin-arm64/lib/lib.es5.d.ts#731,5-731,8) for related helpers.\n\n*@param* `a` - The first number.\n\n*@param* `b` \u2014 The second number.\n\n*@returns* \u2014 The sum of `a` and `b`.\n\n*@example*\n```ts\nadd(1, 2) // 3\n```\n\n\n*@deprecated* \u2014 Use `sum` instead.\n\n*@see* \u2014 https://example.com/docs\n\n*@throws* \u2014 {RangeError} When a result overflows."
     },
     "range": {
      "start": {

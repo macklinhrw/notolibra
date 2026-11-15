@@ -22,7 +22,7 @@ The analysis below still holds for the later expansion: once extensions are want
 
 ## Direction changed (October 18, 2026)
 
-The prebuilt CEF has no H.264, AAC or HEVC (`proprietary_codecs` is off; a page's `MediaSource.isTypeSupported` and `canPlayType` report only VP9 and AV1), so Twitch fails with error #4000. Turning the codecs on means compiling Chromium either way. Macklin: "If we were going to build CEF from scratch that breaks the benefits of fast iteration I wanted from CEF -- so the route of building our own chromium, using ideas from Arc/Dia as the basis, I would rather just do that directly". So option D starts now, with Dia's ArcCore as the model, and with media decoded by macOS where possible: Dia uses Vivaldi's `platform_media` approach (AudioToolbox for AAC; see [Dia's Chromium changes](../teardowns/dia/chromium-changes.md)), and Firefox relies on the system decoders and Cisco's OpenH264 rather than shipping its own H.264 decoder. The stock-CEF browser pane stays in the app until our build replaces it.
+The prebuilt CEF has no H.264, AAC or HEVC (`proprietary_codecs` is off; a page's `MediaSource.isTypeSupported` and `canPlayType` report only VP9 and AV1), so Twitch fails with error #4000. Turning the codecs on means compiling Chromium either way. Macklin: "If we were going to build CEF from scratch that breaks the benefits of fast iteration I wanted from CEF -- so the route of building our own chromium, using ideas from Arc/Dia as the basis, I would rather just do that directly". So option D starts now, with Dia's ArcCore as the model, and with media decoded by macOS where possible: Dia uses Vivaldi's `platform_media` approach (AudioToolbox for AAC; see Dia's Chromium changes), and Firefox relies on the system decoders and Cisco's OpenH264 rather than shipping its own H.264 decoder. The stock-CEF browser pane stays in the app until our build replaces it.
 
 The implementation plan for option D is in [plan.md](plan.md).
 
@@ -63,16 +63,16 @@ The cost is real: on the researchers' estimates, months of initial work and a qu
 
 So any embedded native browser view sits above all of gpui's drawing in its rectangle. Menus, the command palette, drag previews and the floating Pomodoro timer would disappear behind a browser pane. This is the airspace problem every native-view embedding has; Windows child `HWND`s and X11 child windows behave the same way.
 
-**How Dia handles it.** Class and file names are read from Dia 1.53.0's main binary strings and Swift path list ([teardown data](../teardowns/dia/README.md#files)); what they do is inferred from the names:
+**How Dia appears to handle it,** judged from how it behaves in use:
 
-| Problem | Dia | Names |
-| --- | --- | --- |
-| Pages in panes | Chromium's content view attaches to and detaches from a Swift-owned pane host view | ArcCore `createPaneHostView`, `attachToPaneHostView`, `detachFromPaneHostView` |
-| Floating UI over pages | Native popovers and panel windows (small separate windows), plus overlay views | `NSPopover+SwiftUI`, `DialogPanelWindowController`, `FloatingInputPanelController`, `GlobalOverlayModifier`, `AssistantOverlayController` |
-| Pane resize and animation | Snapshots during transitions; page width held fixed while the sidebar resizes | `PaneTransitionSnapshotView`, `PaneContentTransitionSnapshot`, `SidebarResizePaneTransition`, `PaneTransitionContentWidthLock`, `preservesPaneTransitionCornerRadius` |
-| Dragging | A snapshot of the page as the drag preview | `ContentSnapshotDraggingPreviewController`, `ContentSnapshotDraggingPreviewView` |
-| Drop targets over a page | An overlay view | `DragDestinationOverlayViewController` |
-| Tab previews | Engine-generated thumbnails | `ArcWebContentsThumbnailsGenerator` |
+| Problem | Dia |
+| --- | --- |
+| Pages in panes | Chromium's content view attaches to and detaches from a Swift-owned pane host view |
+| Floating UI over pages | Native popovers and panel windows (small separate windows), plus overlay views |
+| Pane resize and animation | Snapshots during transitions; page width held fixed while the sidebar resizes |
+| Dragging | A snapshot of the page as the drag preview |
+| Drop targets over a page | An overlay view |
+| Tab previews | Engine-generated thumbnails |
 
 **Update, October 17, 2026:** GPUI Fast's window composition already does this layering. It places native views between gpui's content and its overlays on macOS, Windows and Linux, and the native prototype draws gpui dialogs over a CEF page with it (see [cross-platform-core.md](../../cross-platform-core.md#prototype-status-october-17-2026)). The split below is kept as the fallback for stock gpui.
 
@@ -123,12 +123,12 @@ Both ship their own Chromium builds, on the same milestone as each other in Octo
 
 | | Dia 1.53.0 | Helium ([`imputnet/helium`](https://github.com/imputnet/helium/tree/832faa7822566270e10c0d3262f702f9d0fea81f) at `832faa78`, October 16, 2026) |
 | --- | --- | --- |
-| Chromium | 155.0.8059.80 inside `ArcCore.framework` ([teardown](../teardowns/dia/README.md)) | 155.0.8059.84 (`chromium_version.txt`) |
+| Chromium | 155.0.8059.80 inside `ArcCore.framework` | 155.0.8059.84 (`chromium_version.txt`) |
 | Base | Their own build | ungoogled-chromium's tooling and 70 of its patches |
-| Patches | Source closed, but a [comparison with stock Chrome](../teardowns/dia/chromium-changes.md) shows its own `arc/` tree (about 110 logged source paths): one file per Chrome interface factory in `arc/browser/ui/`, a native ad blocker, importers and AI services; about three-quarters of Chrome's Views interface removed | 346 in `patches/series`: 257 Helium (`core`, `settings`, `ui`), 70 ungoogled-chromium, a few each from Inox, Brave, Iridium, Bromite and Debian, 2 upstream fixes |
+| Patches | Source closed, but a comparison with stock Chrome shows its own `arc/` tree (about 110 logged source paths): one file per Chrome interface factory in `arc/browser/ui/`, a native ad blocker, importers and AI services; about three-quarters of Chrome's Views interface removed | 346 in `patches/series`: 257 Helium (`core`, `settings`, `ui`), 70 ungoogled-chromium, a few each from Inox, Brave, Iridium, Bromite and Debian, 2 upstream fixes |
 | Interface | **Replaced.** Native Swift UI over an Objective-C++ embedding API (205 headers); Chromium's UI arrives as data | **Chrome's own interface, restyled.** `helium/ui/*` patches change layout constants and components; there is no embedding API |
 | Extensions and Web Store | Supported (Web Store installs through ArcCore) | Supported. It keeps ungoogled's `disable-webstore-urls.patch` but adds `proxy-extension-downloads.patch` and `fixups-chrome-webstore-script.patch`, sending extension downloads through Helium's own self-hostable service (`helium-services`) |
-| Licence | Proprietary | GPL-3.0, so its patches can't be used in a proprietary product. Ungoogled-chromium's own patches are BSD-3. |
+| Licence | Proprietary | GPL-3.0. Ungoogled-chromium's own patches are BSD-3. |
 
 **Lesson for option D [inferred]:** keeping a patched Chromium current is within reach of a small team when the browser keeps Chrome's own interface; Helium shows it. The expensive part is replacing the interface, which is Dia's approach and ours. Helium's extension proxy is also a working example of making the Web Store usable on top of ungoogled-chromium's patches, though that doesn't settle the Web Store terms question above.
 

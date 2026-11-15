@@ -1,6 +1,6 @@
 # Rebuilding Paradee's engine (October 23–24, 2026)
 
-Read aloud first ran the paradee-web-v2 bundle's own engine, **pdn** (136 kB of WebAssembly, published without source), under Wasmtime. Macklin asked to "decompile to readable C then write our own engine -- don't stop until we reach the same speed as the WASM (or faster)". Our engine is `native/crates/tts/src/native`. It matches pdn's renders within the tolerance the bundle allows between pdn's own two builds and runs 3.6 times faster on Apple's matrix coprocessor (1.25 times faster on our own NEON kernel alone). The app no longer ships pdn or Wasmtime.
+Read aloud first ran the paradee-web-v2 bundle's own engine, **pdn** (136 kB of WebAssembly, published without source), under Wasmtime. Macklin asked to translate it to readable C and write our own engine: "don't stop until we reach the same speed as the WASM (or faster)". Our engine is `native/crates/tts/src/native`. It matches pdn's renders within the tolerance the bundle allows between pdn's own two builds and runs 3.6 times faster on Apple's matrix coprocessor (1.25 times faster on our own NEON kernel alone). The app no longer ships pdn or Wasmtime.
 
 ## Where the source is (and isn't)
 
@@ -10,7 +10,7 @@ The bundle came from a Reddit post, ["Making Kokoro TTS 50-100x faster without k
 - mesmerlord's GitHub repositories, Hugging Face (only v1.0/v1.1) and mesmer.tools hold no engine source; `/paradee/v2/` and `MODEL_CARD.md` return 404.
 - [akhenakh/pdg](https://github.com/akhenakh/pdg) (Apache-2.0, `f2180847`) is an independent Go engine for v2g, about 30× real time. It was useful as a cross-check, but none of its code is used.
 
-## Decompiling: what worked
+## Reading the WebAssembly: what worked
 
 - **WebAssembly to C.** `wasm2c` (wabt 1.0.42) turns `pdn.wasm` (65 functions) into 2.1 MB of C that compiles but cannot be read: every value goes through a virtual stack. `wasm2wat` gives 57,561 lines. REA (Ghidra) does not open WebAssembly. The exports named the pipeline: `pdn_text`, `pdn_dec_begin`, `pdn_dec_step`, `pdn_noise_ptr`/`len`, and `pdn_dbg`, which returns 13 internal buffer pointers.
 - **The readable spec was the release ONNX graph.** `paradee_v2g_noint8.onnx` (mesmer.tools, SHA-256 `067ba764…3006`) has 1,684 nodes, and constant folding with onnxruntime (`ORT_ENABLE_BASIC`) leaves 775. pdn's MANIFEST.json says its weights were converted from that graph's training-time twin. Printed one node per line with shapes (`tools/reference/dump.py`), the whole network can be read in an hour.

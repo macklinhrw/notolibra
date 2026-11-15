@@ -1,6 +1,6 @@
 # Artboard
 
-**Requested October 13, 2026.** Macklin asked for an artboard applet with PureRef's features, built from the [PureRef teardown](research/teardowns/pureref/README.md). The teardown describes behaviour only. None of PureRef's code is used; the guillotine packer and every other algorithm here is our own implementation of the behaviour described there.
+**Requested October 13, 2026.** Macklin asked for an artboard applet with PureRef's features, designed after using PureRef and studying how it behaves. None of PureRef's code is used; the guillotine packer and every other algorithm here is our own implementation of that behaviour.
 
 **Artboard** (New tab → Applets → Notes) is a reference board: an infinite canvas of images, Markdown notes, ink and groups. Images can be arranged, cropped, compared and stepped through.
 

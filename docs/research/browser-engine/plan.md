@@ -6,7 +6,7 @@ It builds on the two research reports, and doesn't repeat them:
 - [own-chromium.md](own-chromium.md): the `//chrome` seams, churn, Brave's layout and the effort estimate;
 - [cef.md](cef.md): what CEF does, which is our reference for off-screen rendering and window hosting.
 
-It also builds on the [Dia teardown](../teardowns/dia/README.md) and on [native/README.md](../../../native/README.md), which describes today's CEF browser pane. That pane is what our build has to replace.
+It also builds on the comparison with Dia in [README.md](README.md) and on [native/README.md](../../../native/README.md), which describes today's CEF browser pane. That pane is what our build has to replace.
 
 ## Pinned revisions
 
@@ -110,7 +110,7 @@ It must do everything today's CEF pane does ([native/README.md](../../../native/
 | Chrome extensions and the Chrome Web Store | 5 | The largest UI surface. The Web Store terms need a legal check ([README](README.md#findings-that-apply-to-both)). |
 | Passwords and autofill (Chrome's managers, drawn by gpui), and import from other browsers | 6 | Seams exist (own-chromium.md §2.2). Chrome-profile import is ours to write, as Dia did. |
 | Widevine | 7 | Needs Google's licence agreement before any engineering ([own-chromium.md §5](own-chromium.md#5-google-service-constraints-for-a-third-party-build)). |
-| Side panel, picture-in-picture window, print preview, WebAuthn and payments dialogs | as needed | Dia still lets Chrome draw several of these ([chromium-changes.md](../teardowns/dia/chromium-changes.md#summary)). |
+| Side panel, picture-in-picture window, print preview, WebAuthn and payments dialogs | as needed | Dia still lets Chrome draw several of these. |
 
 ### Not in scope
 
@@ -144,7 +144,7 @@ NotolibraEngine.framework (downloaded)              separate repo, built from Ch
 
 ### 2.2 The embedding API
 
-**Shape.** We copy ArcCore's object graph ([native-shell.md §1.1](../teardowns/dia/native-shell.md#11-the-facade-is-an-obj-c-arc-api-o)), with C handles in place of Objective-C classes:
+**Shape.** We copy ArcCore's object graph, with C handles in place of Objective-C classes:
 
 | ArcCore | Ours | v1? |
 | --- | --- | --- |
@@ -162,7 +162,7 @@ NotolibraEngine.framework (downloaded)              separate repo, built from Ch
 - **Every call is on the main thread** (ArcCore marks its whole API `NS_SWIFT_UI_ACTOR`). Results come back through completions.
 - **Calls are asynchronous wherever Chromium is.** Then the browser process could later move out of the app process without changing the API ([§2.3](#23-process-model)).
 - **The API is versioned.** The app checks `ne_api_version()` before using a downloaded engine. A struct starts with its own size, so fields can be added without breaking older callers. CEF's [API versioning](https://github.com/chromiumembedded/cef/blob/14c5a089e8452874cb1a556dc3fde26ed2d87723/docs/api_versioning.md) is the model.
-- **The framework exports only `ne_*` symbols.** It uses an export list, as ArcCore exports 259 symbols ([chromium-changes.md](../teardowns/dia/chromium-changes.md)). Chromium's own Rust, with its own standard library, stays hidden from the app's Rust [inferred].
+- **The framework exports only `ne_*` symbols.** It uses an export list. Chromium's own Rust, with its own standard library, stays hidden from the app's Rust [inferred].
 - **The same header on every OS.** Only `presenter` and the window handles differ by platform.
 - **A fake engine in Rust implements the `engine` crate's trait.** The browser applet's interface and its hidden checks then run without Chromium. This is Dia's `MockBrowser` and the "every platform service has a fake" rule in [cross-platform-core.md](../../cross-platform-core.md#rules-that-keep-per-os-maintenance-small).
 
@@ -172,7 +172,7 @@ NotolibraEngine.framework (downloaded)              separate repo, built from Ch
 
 ### 2.3 Process model
 
-- **Chromium's usual processes.** The browser process plus renderer, GPU, network, utility and audio processes, launched from helper apps inside the framework: Renderer, GPU, Plugin and Alerts, plus Chromium's own Aperitif variants ([native-shell.md §2](../teardowns/dia/native-shell.md#2-process-model)). The renderer helper gets `allow-jit`, from Chromium's [`helper-renderer-entitlements.plist`](https://github.com/chromium/chromium/blob/155.0.8059.85/chrome/app/helper-renderer-entitlements.plist) [source].
+- **Chromium's usual processes.** The browser process plus renderer, GPU, network, utility and audio processes, launched from helper apps inside the framework: Renderer, GPU, Plugin and Alerts, plus Chromium's own Aperitif variants. The renderer helper gets `allow-jit`, from Chromium's [`helper-renderer-entitlements.plist`](https://github.com/chromium/chromium/blob/155.0.8059.85/chrome/app/helper-renderer-entitlements.plist) [source].
 - **The browser process is the Notolibra app process.** That is how ArcCore and today's CEF pane both work. It keeps calls direct, keeps frames in one address space, and keeps the API simple.
 - **The other option is a separate engine host process,** with gpui talking to it over IPC. It would protect the note editor from crashes in Chromium's browser process. It would also keep Chromium's UI-thread work off gpui's main thread. That matters because CEF's pump already shows up in pane frame times ([native/README.md](../../../native/README.md#pane-workspace), "with a page on screen"). The costs:
   - a second IPC layer;
@@ -198,7 +198,7 @@ The plan:
 4. **Fallback:** a CEF-style external pump. `RunUntilIdle` is driven from gpui when Chromium schedules work, as today. It is proven but jittery.
 5. **Windows and Linux.** Chromium's UI pump there is a Win32 message loop, or a glib/epoll loop on Linux. gpui runs its own loop on each. Start with the external pump, which CEF supports on both. Attach later if it measures badly [inferred].
 
-**Initialization order.** gpui starts first. In its finish-launching callback the app calls `ne_app_init`, which runs `ContentMainRunner` and `BrowserMainRunner::Initialize()` on the main thread, then `ne_app_attach_run_loop()`. At quit, `ne_app_try_terminate()` lets Chromium close tabs and run `beforeunload`, then `BrowserMainRunner::Shutdown()`, before gpui exits. ArcCore's `tryToTerminate` returns cancel, now or later for the same reason ([native-shell.md](../teardowns/dia/native-shell.md#12-headers-grouped-by-concern)) [inferred].
+**Initialization order.** gpui starts first. In its finish-launching callback the app calls `ne_app_init`, which runs `ContentMainRunner` and `BrowserMainRunner::Initialize()` on the main thread, then `ne_app_attach_run_loop()`. At quit, `ne_app_try_terminate()` lets Chromium close tabs and run `beforeunload`, then `BrowserMainRunner::Shutdown()`, before gpui exits. ArcCore's `tryToTerminate` returns cancel, now or later for the same reason [inferred].
 
 ### 2.5 How a tab reaches a pane
 
@@ -235,7 +235,7 @@ The costs are known and bounded, and they are already the state of today's pane.
 
 ### 2.6 Chrome's interface surfaces as data
 
-**The pattern is Dia's.** Its `arc/browser/ui/` has one file per Chrome interface factory, named after the upstream Views file it replaces ([chromium-changes.md](../teardowns/dia/chromium-changes.md#dias-own-code-the-arc-tree)). Ours is `notolibra/browser/ui/`. Each file does three things:
+**The pattern is Dia's.** Its `arc/browser/ui/` has one file per Chrome interface factory, named after the upstream Views file it replaces. Ours is `notolibra/browser/ui/`. Each file does three things:
 1. implements the upstream abstract interface, or the free factory function;
 2. turns the request into a value struct and sends it through `ne_ui_delegate`;
 3. turns the app's answer back into the upstream callback.
@@ -331,7 +331,7 @@ enable_widevine = false               # until the Widevine licence (phase 7)
 | xHE-AAC, AC-3, E-AC-3 | xHE-AAC as upstream. AC-3 and E-AC-3 stay off, as upstream leaves them on desktop. | None. |
 
 - **Where it runs.** Both decoders run in the GPU process behind Mojo, as upstream's do. The renderer needs no new sandbox exceptions [source for placement; sandbox inferred].
-- **The AAC patch is ours and BSD-3,** on top of Chromium's file. Vivaldi's macOS AAC path is a fork of FFmpeg's `libavcodec/audiotoolboxdec.c` under LGPL-2.1+, so we read it but don't take it. Dia ships the same files (`third_party/platform_media/ffmpeg/{audiotoolboxdec,ffviv_audio_kit}.c`, [chromium-changes.md](../teardowns/dia/chromium-changes.md#dias-own-code-the-arc-tree)).
+- **The AAC patch is ours and BSD-3,** on top of Chromium's file. Vivaldi's macOS AAC path is a fork of FFmpeg's `libavcodec/audiotoolboxdec.c` under LGPL-2.1+, so we read it but don't take it. Dia ships the same files (`third_party/platform_media/ffmpeg/{audiotoolboxdec,ffviv_audio_kit}.c`, chromium-changes.md).
 
 ### 3.4 What remains in FFmpeg
 
@@ -356,7 +356,7 @@ The facts were read October 18, 2026 from Vivaldi 8.2.4133 through the unofficia
   - **History:** the older Opera-era pipeline (`IPCDemuxer`, AVFoundation and Media Foundation readers in the GPU process) is no longer used. Its last update was in Vivaldi 5.5.
 - **Licences, file by file** [source, from file headers]:
 
-  | Files | Header | Verdict for a closed-source product |
+  | Files | Header | Verdict (written when the app was closed source) |
   | --- | --- | --- |
   | `platform_media/OPERA_LICENSE.txt`, the Opera-origin C++ (`decoders/win/wmf_video_decoder.cc`, `sandbox/win/platform_media_init.cc`, the old IPC pipeline) | Opera Software ASA 2013, BSD-3-Clause; Vivaldi additions | **Reusable with notices** (BSD-3) |
   | `ffmpeg/ffviv_audio_kit.c`, `wmfaacdec.c`, `ffviv_log.cc` | "Copyright … Vivaldi Technologies AS. All rights reserved", no licence text. The top-level `LICENSE` is BSD-3 (Vivaldi 2015). They include FFmpeg-internal headers and build inside the FFmpeg target. | **Unclear: ask counsel.** They may count as LGPL work derived from FFmpeg [inferred] |
@@ -433,7 +433,7 @@ The Chromium checkout and our engine repository stay **outside this repository**
 - **Checkouts:**
   - Mac: `~/chromium/` on the internal disk, or an external NVMe drive if space runs short ([§5.3](#53-rules-for-this-mac)).
   - Fedora: `~/chromium/`, with 391 GB free on October 17, 2026.
-  - **Never** under this repository or under `docs/research/teardowns/*/data/`.
+  - **Never** under this repository.
 
 ### 4.2 Our directories
 
@@ -598,7 +598,7 @@ Building Windows on Linux needs a zip of Visual Studio and the Windows SDK, pack
 ### 5.3 Rules for this Mac
 
 These follow AGENTS.md's disk rules and the build-concurrency rule for this machine (at most 3 heavy builds at once, `CARGO_BUILD_JOBS=4` for cargo).
-- **A Chromium build counts as all three heavy builds.** No agent runs a cargo build while it runs, and it never runs alongside a teardown or training job.
+- **A Chromium build counts as all three heavy builds.** No agent runs a cargo build while it runs, and it never runs alongside another heavy job.
 - **Daytime:** incremental `dev` builds only. Run them with `autoninja -j 6` under `taskpolicy -c utility` (a QoS clamp `taskpolicy(8)` documents), so the user's apps keep the performance cores. Use `concurrent_links=1`.
 - **Overnight, with no agents building:** clean and rebase builds at `-j 12`, which leaves 4 cores, and `concurrent_links=1` for official links. Start from a script that checks the conditions first and logs to a zstd file.
 - **Memory:** about 1–2 GB per compile job [inferred], so 12 jobs need 12–24 GB plus one link (20 GB, plus 10 GB in reserve for ThinLTO). That is under 60 GB with apps open. `taskpolicy -m` can cap each process.
@@ -977,4 +977,4 @@ If option D fails in Phase 0, measure the fallback against the same seven checks
 - **chromiumdash:** Mac Stable and Extended releases.
 - **Apple:** the Xcode and Apple SDKs Agreement (EA2002) and the macOS Tahoe 26 licence (§14.D, local copy).
 - **Licensors and vendors:** the Via LA AVC, AAC and HEVC/VVC pages; Access Advance's licensing scope, rates and FAQ; openh264.org's FAQ and binary licence; Mozilla's 2013 OpenH264 post and MDN's video codecs guide; Microsoft's HEVC Video Extensions listing, its H.264 and AAC decoder pages, and its N-edition support pages; Vivaldi's blog, help and forum pages. All read October 18, 2026.
-- **Earlier work in this repository:** [own-chromium.md](own-chromium.md), [cef.md](cef.md), the [Dia teardown](../teardowns/dia/README.md), [cross-platform-core.md](../../cross-platform-core.md) and [native/README.md](../../../native/README.md).
+- **Earlier work in this repository:** [own-chromium.md](own-chromium.md), [cef.md](cef.md), [cross-platform-core.md](../../cross-platform-core.md) and [native/README.md](../../../native/README.md).

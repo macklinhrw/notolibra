@@ -143,7 +143,7 @@ Proposed, after finding 1 has shrunk the pools: verify the questions a test sele
 
 ### The librarian (`src/librarian.md`)
 
-- **It works only on this machine.** It runs `node ~/Programming/ai-second-brain/scripts/learn/readings.mjs`, the `transcribe` skill from `~/.claude/skills`, and "Granite STT", for which there is no tool. None of these ships with the app.
+- **It works only on this machine.** It runs `node <the author's checkout>/scripts/learn/readings.mjs`, the `transcribe` skill from `~/.claude/skills`, and "Granite STT", for which there is no tool. None of these ships with the app.
 - **Half the prompt is that script's manual** (its problem codes and options), which belongs in the script's own help.
 - **It was told never to write a converter of its own, and not what to do when the script falls short.** One librarian edited the script. The rule should be: report it; never change the script.
 - One run took 80 minutes with three interruptions and seven wakes.

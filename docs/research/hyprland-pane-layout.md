@@ -47,7 +47,7 @@ The following are proposed engineering choices, not new confirmed product decisi
 
 ## Local observations and validation targets
 
-At inspection time, [geometry.ts](../../archive/electron/src/workspace/geometry.ts) reconstructed rectangles from serialized child sizes, stored a hidden node's size separately, and used proportional descendant resizing. [docking.ts](../../archive/electron/src/workspace/docking.ts) delegated hide/show directly to Dockview `setVisible`, whereas custom edge resizing applied a reconstructed layout. These are observations from static reading, not proof of the reported bug. The independent local reproduction should determine which changes are warranted.
+At inspection time, geometry.ts reconstructed rectangles from serialized child sizes, stored a hidden node's size separately, and used proportional descendant resizing. docking.ts delegated hide/show directly to Dockview `setVisible`, whereas custom edge resizing applied a reconstructed layout. These are observations from static reading, not proof of the reported bug. The independent local reproduction should determine which changes are warranted.
 
 Useful acceptance cases under the existing specification:
 

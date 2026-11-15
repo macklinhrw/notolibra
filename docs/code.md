@@ -273,7 +273,7 @@ Requested October 14, 2026, when `@` in chat didn't list the open code file.
 
 ## How it works
 
-The applet is Tessera (`~/Programming/tessera`, Macklin's minimal IDE; its `docs/architecture.md` explains each decision) fitted into Second Brain. Tessera had no commits when it was ported, so the source used is identified by content: SHA-256 of its `src`, `extensions` and styles listing is `3b045360c37a396567a02ba91b0158d0af4ec7cecd39bdb72e72d3c07161f3b5` (October 14, 2026).
+The applet is Tessera (Macklin's minimal IDE, a separate project; its `docs/architecture.md` explains each decision) fitted into Second Brain. Tessera had no commits when it was ported, so the source used is identified by content: SHA-256 of its `src`, `extensions` and styles listing is `3b045360c37a396567a02ba91b0158d0af4ec7cecd39bdb72e72d3c07161f3b5` (October 14, 2026).
 
 ```
  main process                 hands out ports (electron/code-hosts.ts); never in the data path

@@ -1,7 +1,7 @@
 //! The app's text CRDT, without gpui (docs/note-merging.md, Native app).
 //!
-//! Tessera's operation-based sequence CRDT (`~/Programming/tessera`, moved
-//! to the Electron app's `src/text`), ported to Rust. Every editable text
+//! Tessera's operation-based sequence CRDT (Tessera is the author's earlier
+//! editor; it moved to the Electron app's `src/text`), ported to Rust. Every editable text
 //! document in the native app is one: notes, code files and the views that
 //! show them share a file's [`FileText`], a disk replica and a draft
 //! replica, so a change on disk or from another writer merges with unsaved

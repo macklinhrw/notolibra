@@ -1,6 +1,6 @@
 # Learn: language courses and memory at scale
 
-Status: designed November 4, 2026; phase 1 built the same day, phase 2 (its model, tools and screens), 3 (lists) and 4 (the Japanese pack: its data, reviews, renderers, guide and `lookup_word`) and 5 (Macklin's TOBIRA course, made through the tutor's tools) November 5 ([Built](#built)). Macklin asked how a Japanese course would fit Learn, given what remlang (`~/Programming/remlang`, his Expo study app) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
+Status: designed November 4, 2026; phase 1 built the same day, phase 2 (its model, tools and screens), 3 (lists) and 4 (the Japanese pack: its data, reviews, renderers, guide and `lookup_word`) and 5 (Macklin's TOBIRA course, made through the tutor's tools) November 5 ([Built](#built)). Macklin asked how a Japanese course would fit Learn, given what remlang (his Expo study app, a separate project) already does: "it supports things like stroke order, intonation review; we would need to support those types - and also, its different from other courses because there is a large difference in the number of memory/flashcards, and we need to make sure our UI handles this gracefully without overloading lists". This note is the design that came out of that conversation. Decisions in Macklin's words are quoted; everything else is a default open for his review ([Open questions](#open-questions)).
 
 ## What stays and what changes
 
@@ -183,7 +183,7 @@ The source for his TOBIRA decks is his vault, `books/Textbooks/Japanese/Tobira S
 | `Tobira Intermediate Kanji`, `… Kanji Words` | 283, 442 | lesson, `pdf_page` |
 | `Tobira Grammar`, `Tobira Intermediate Grammar` | 232, 124 | lessons, `pdf_pages` (229 of 232; all of Intermediate's) |
 
-The vocabulary was taken exactly from the publisher's index PDFs, not by OCR, and checked against them. remlang's lists (1,527 rows, transcribed by lesson in `~/Programming/anki-japanese-deck`) cover Beginning vocabulary only, with counting words.
+The vocabulary was taken exactly from the publisher's index PDFs, not by OCR, and checked against them. remlang's lists (1,527 rows, transcribed by lesson in Macklin's Anki deck project) cover Beginning vocabulary only, with counting words.
 
 **Which senses each lesson teaches.** The Beginning index gives one entry per word with every lesson it appears in, its glosses merged. The vault note says the index "does not say which sense belongs to which lesson". Two sources narrow it:
 - **The index's ＊.** The note keeps it as unexplained. All 9 marks are on words taught in two lessons, and each marks a gloss of the later lesson: 出す's "to serve; to pay; to emit" (L16), 前's "before" (L16), どちら's "where; which way" (L19), かける's "to sit down" (L19), 受ける's "to undergo (a medical procedure)" (L19). So an unmarked gloss belongs to the first lesson and a marked one to the later.
@@ -247,7 +247,7 @@ Sources, from remlang's `assets/resources` and `docs/licenses`, with terms check
 
 The pack built from them is 48.3 MB (`native/crates/packs/japanese/PROVENANCE.md`).
 
-remlang's Tobira decklists (`assets/decklists/tobira-1`, `tobira-2`) come from *TOBIRA Beginning Japanese* 1 and 2 (Kurosio Publishers, 2021–; lessons 1–10 and 11–20), transcribed into `~/Programming/anki-japanese-deck` and linked to JMdict entries. Each row has the word, the book's English gloss (`english`, `sourceDefinitions`), its part-of-speech heading (`sourceTag`), and its lesson. Whether they can ship (checked November 4, 2026; not legal advice):
+remlang's Tobira decklists (`assets/decklists/tobira-1`, `tobira-2`) come from *TOBIRA Beginning Japanese* 1 and 2 (Kurosio Publishers, 2021–; lessons 1–10 and 11–20), transcribed into Macklin's Anki deck project and linked to JMdict entries. Each row has the word, the book's English gloss (`english`, `sourceDefinitions`), its part-of-speech heading (`sourceTag`), and its lesson. Whether they can ship (checked November 4, 2026; not legal advice):
 
 - **The words themselves are free to use.** Single words and short phrases aren't protected by copyright (US: 37 CFR 202.1(a)).
 - **The list as a whole may be protected.** A compilation's original selection and arrangement can be (US: *Feist v. Rural*, 1991, and 17 U.S.C. §103; Japan: Copyright Act Article 12). For a vocabulary list that protection is thin, but a full per-lesson copy is the case it covers.

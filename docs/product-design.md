@@ -1,13 +1,13 @@
-# AI Second Brain — Product Design Specification
+# Notolibra — Product Design Specification
 ---
 
-Confirmed September 21, 2026. Repository working copy of the agreed product design; see [reference provenance](references/README.md).
+Confirmed September 21, 2026. Repository working copy of the agreed product design. (The product was first called AI Second Brain; it is now Notolibra.)
 
 ## Purpose and status
 
 Build a second-brain application in which a human and AI work with the same Markdown vault. Human writing, reading, linking, and organizing must be excellent on their own. Conversations help develop thoughts; the user deliberately chooses when to turn that material into independently editable notes and how to classify or refine it.
 
-The first usable release combines an Obsidian/Logseq-style knowledge editor and a T3 Code-style AI interface within a flexible pane system. Macklin is the initial daily user. The application is proprietary for now, with a possible future open-source release. Paid hosted sync is the business model.
+The first usable release combines an Obsidian/Logseq-style knowledge editor and a T3 Code-style AI interface within a flexible pane system. Macklin is the initial daily user. Notolibra is free software under the GNU GPL v3.0 or later; an optional paid hosted sync service may fund its development.
 
 This document records confirmed product behavior. Reference implementations establish architectural direction, not completed feasibility work. An incremental [version 0.1 note-editor preview](version-0.1.md) is now implemented for hands-on approval. Its smaller delivery scope does not replace this specification. The engineering questions below remain open unless a version document explicitly records a decision; they must not be silently resolved by changing the product behavior.
 
@@ -245,7 +245,7 @@ Trailing tab-drop correction confirmed September 22, 2026 (version 0.2.49): the 
 
 The same system hosts note editors, conversations, and future readers and paired annotations. A connection between two views is independent of their screen positions. Moving a pane must not redirect its source or another pane's working directory.
 
-Provide a summary toggle modeled on the [reference screenshot supplied during the interview](references/context-summary-reference.png). The summary lives in a sidebar when space permits and remains accessible when space is limited. It exposes attached context, relevant instructions, sources, and the note revisions supplied to turns.
+Provide a summary toggle modeled on the reference screenshot supplied during the interview. The summary lives in a sidebar when space permits and remains accessible when space is limited. It exposes attached context, relevant instructions, sources, and the note revisions supplied to turns.
 
 ### Explicit context mentions
 
@@ -302,7 +302,7 @@ Automatically combine independent edits from disconnected devices. Overlapping e
 
 ## 10. Ownership and business model
 
-The application is proprietary for now. A future open-source release is possible but is not a current commitment.
+Notolibra is free software under the GNU General Public License v3.0 or later. Paid hosted sync remains an option.
 
 Hosted synchronization and storage are paid. Sync is end-to-end encrypted, including notes, conversations, attachments, and revision content. Device pairing, key recovery, and operational metadata boundaries need an explicit design.
 
@@ -333,7 +333,7 @@ The core editor requires usable navigation, search, links/backlinks, prose and o
 
 The reader and highlights view are explicitly paired. Clicking a highlight navigates its associated reader; rearranging views does not break the relationship. Highlights appear in editable Markdown as they are captured. Editing an excerpt preserves its source location and does not modify the book; following the source link reveals the original passage.
 
-The 2025 [AI Note-Taking App MVP Brainstorm](references/2025-brainstorm.md) explored drawing, iPad workflows, and spaced repetition. Those are historical ideas, not additions to this confirmed release scope. Its iPad-first drawing possibility does not replace the current Android priority.
+The 2025 AI Note-Taking App MVP Brainstorm explored drawing, iPad workflows, and spaced repetition. Those are historical ideas, not additions to this confirmed release scope. Its iPad-first drawing possibility does not replace the current Android priority.
 
 ### Linked mentions clarification — September 22, 2026
 
@@ -375,7 +375,7 @@ These scenarios translate confirmed behavior into checks for a future implementa
 3. **Draft baselines and concurrency:** specify the durable state machine, crash recovery, per-change versus whole-note review, partial approval baselines, new-note rejection, overlapping writes, and capture of changes made through all supported agent tools. Human edits inside a draft remain part of that draft.
 4. **File synchronization:** define revision identity, merge rules, moves/deletions, external file edits, draft rejection propagation, and retention. Sync the authoritative inputs needed to reconstruct review state, not merely the current file text.
 5. **Encrypted sync and Android storage:** design key recovery/pairing, offline persistence, metadata treatment, selective attachment downloads, and cache controls. Choose the Android implementation approach without assuming Electron runs on Android.
-6. **T3 Code reuse:** pin a reviewed upstream version and identify the provider, Effect, UI, and server components to reuse. Resolve code-reuse/dependency licensing before importing components into the proprietary product; Logseq's behavior is a reference, not a blanket source-reuse decision.
+6. **T3 Code reuse:** pin a reviewed upstream version and identify the provider, Effect, UI, and server components to reuse. Resolve code-reuse/dependency licensing before importing components (code reused from elsewhere must be compatible with GPL-3.0-or-later); Logseq's behavior is a reference, not a blanket source-reuse decision.
 7. **Interface implementation:** choose the Markdown editor and docking system, concretize the core screen flow, and define responsive controls, keyboard access, accessibility, and recovery states. Visual direction has not yet been selected.
 8. **Release details:** settle exact Markdown dialect support, initial desktop operating systems, search/query scope, daily-note affordances, and sync service packaging/pricing. Do not infer full reference-app parity.
 
@@ -392,8 +392,8 @@ External references were inspected during the interview on September 21, 2026. T
 - [Logseq original tutorial](https://github.com/logseq/docs/blob/master/pages/tutorial.md): block nesting, identifiers, references, and embeds.
 - [Logseq DB differences](https://github.com/logseq/docs/blob/master/db-version-changes.md): current database graphs have a different authority model; do not substitute that model for the agreed Markdown authority.
 - [cmux concepts](https://cmux.com/docs/concepts) and [session restoration](https://cmux.com/docs/session-restore): split panes, tabs, mixed content, and remembered layouts.
-- [Current vault root schema](references/vault-conventions/root-schema.md), [Personal conventions](references/vault-conventions/personal-schema.md), [Art conventions](references/vault-conventions/art-schema.md), and [Projects conventions](references/vault-conventions/projects-schema.md): examples of inherited, context-dependent rules and entry points.
-- [2025 AI Note-Taking App MVP Brainstorm](references/2025-brainstorm.md): historical background preserved separately from this specification.
+- Current vault root schema, Personal conventions, Art conventions, and Projects conventions: examples of inherited, context-dependent rules and entry points.
+- 2025 AI Note-Taking App MVP Brainstorm: historical background preserved separately from this specification.
 
 Mermaid confirmed September 23, 2026 (version 0.2.71): render fenced `mermaid` diagrams locally in Write and Read, preserve source, expose source editing, respect folding/focus, and provide a per-vault Editor setting. Defer engine loading until a preview nears the viewport, cache results, and keep completed diagram DOM stable while typing elsewhere. Invalid or oversized definitions retain readable source. Acceptance and upstream provenance: [Diagrams](diagrams.md).
 
@@ -962,42 +962,9 @@ Chat, the last stretch (October 5, 2026, 0.2.222): Macklin asked for compaction 
 
 This partly answers the open "editing earlier messages, continue-from-here branches" item in [AI chat](ai-chat.md#the-last-stretch-october-5-2026-02222).
 
-Immortal Pavilion applet, requested October 5, 2026: Macklin asked to experiment with an applet carrying the idea of the unfinished Immortal Pavilion (the Immortal Pagoda screen) in Macklin Life, starting with only the screen and the models: "use blender for the models, try to make it visually appealing and fantastical as possible, fitting chinese fantasy ideas", with original models rather than the old art, and research into Chinese fantasy where useful. **Immortal Pavilion** (Applets → Explore) is a 3D scene in the blue-green landscape (qinglü shanshui) style: a nine-tiered pagoda on a floating mountain above a sea of clouds, with outer islands, cranes, lanterns and a golden formation beneath. Each tier is a realm of cultivation, from 炼气 Qi Refining to 渡劫 Tribulation, with the summit 飞升 Ascension above. A rail and arrow keys frame each tier; light shows attained, current and sealed tiers. The models are generated by a Blender script so they can be iterated in review. Macklin will review this first version. These engineering defaults remain open: the current tier is pane state defaulting to tier 3 and measures nothing yet; sealed tiers stay visible but dark; the scene is fixed at golden hour; there is no breakthrough animation; the overlay uses the scene's palette rather than theme roles. See [Immortal Pavilion](immortal-pavilion.md); validate with `tests/pavilion-scene-v1.test.ts` (the preserved scene) and `npm run test:pavilion`.
-
-Immortal Pavilion game prototype, requested October 6, 2026: Macklin asked to "completely revamp the Pagoda applet" into a **proof of concept**, a throwaway "used as a means to communicate ideas and get feedback on your most promising ideas for game systems". It is "a progression auto-battler game (single player) whose progress is driven by my task completion… and pomodoro completions", with "good game design, and very real xianxia inspiration driven directly by our research". He liked "randomized loot that is unique and useful" and loot boxes "for ingame currency", as a general principle. Balance can be loose, but "becoming OP should not last forever, though it should feel satisfying while you are (i.e., only OP on one stage)". He also liked "building stats through auto-associated task types", including workouts from Macklin Life (placeholders where not synced). The scene was to be kept in a backup, since he likes it.
-
-What was built is recorded in [Immortal Pavilion: game prototype design](pavilion-game-design.md):
-- **Inputs.** Real work converts deterministically into cultivation, spirit stones and the Three Treasures (精 Jing, 气 Qi, 神 Shen) plus Merit. Tasks are classified by label, then project, then title. Daily soft caps apply.
-- **Battle.** TFT-style trials on a hex dais: five-phase elements and paths, Nourishment between neighbours, a new rule in every tier, and graded tribulations whose grade sets how many fates (augments) you draft at breakthrough.
-- **Loot.** Randomised artifacts with affixes, plus twelve named uniques. A Spirit Market for companions, and a Fortune Hall gacha with published odds and pity, paid only in stones. Artifacts are realm-forged so power fades a tier later.
-- **The rest.** The rite of the spirit root, the Treasury, and a Ledger with prototype tools for sample offerings.
-- **The scene** is preserved in `src/pavilion/scene-v1`.
-
-**Open questions** for Macklin's review:
-- whether tiers without a new companion slot should punish last tier's board (balance, §5.9);
-- whether real completions should be the only source, or whether sample tools stay in a shipped version;
-- how workouts sync from Macklin Life;
-- whether the game state should live in the vault (a note) rather than local storage;
-- what lies beyond the ninth tribulation (design §10).
-
-Validate with `npx vitest run tests/pavilion-game.test.ts` and `npm run test:pavilion`.
-
-Immortal Pavilion v2 redesign, requested October 6, 2026: after the "bland" diagnosis of the prototype, Macklin asked to "re-design our systems, our items, and just about everything — take lessons we can learn from guildrun and slay the spire", grounding the items in the book research, "laying the foundation for a game/system that can be as complex and diverse as guildrun or even more", starting small so he can test and review it. He also asked for a content pipeline running alongside: "get inspiration… based on book research to consider the whole picture, then you create many different game objects, then run them through fast balance testing and integration testing… (deduplicated) we will have a very long list of candidates", and that it check "if the content we are making is actually meaningfully distinct and different from each other, not lots of the same… look at guildrun and slay the spire as examples, consider their enemies, cards, etc".
-
-What was built is recorded in [Immortal Pavilion v2: design](pavilion-v2-design.md) and [v2 content](pavilion-v2-content.md). The prototype is kept in `src/pavilion/prototype-v1`, and the applet now loads `src/pavilion/ui2`.
-- **The expedition (秘境).** A secret realm of three layers on a branching map. Lifespan (寿元) is the run's health, and spirit stones exist only within the run. Spoils are a choice of one of three, or a skip.
-- **Battles.** The engine is deterministic and fed by one typed effect record. Behaviour you can watch grow: intents, time windows (先手 opening, 后发 patience, 护法 bench), ranks with specializations, traits, and heaven's pressure.
-- **Real work.** It fills the tribulation bottleneck, unlocks the cultivator's technique forms and banks incense for the gate rite. The Chronicle reveals content.
-- **The forge.** Inspiration, then generation in the game's own schema, then integration, balance, distinctness (counter and answer profiles, an axis taxonomy drawn from both games, critic verdicts), then a ranked list with a recommended set. See [the content forge](pavilion-v2-forge.md) and [the distinctness study](research/teardowns/distinctness.md).
-- **Balance.** An expedition harness plays whole runs with bots against the targets in design §13.2. See [the balance report](pavilion-v2-balance.md).
-
-**Open questions** for Macklin's review are listed in design §14: the expedition's length, lifespan stakes, the strength of work at the gate, the tribulation's timing, and whether the loot-box feel survives the gate rite.
-
-Validate with `npx vitest run tests/pavilion-v2-*.test.ts`, `node archive/electron/scripts/pavilion/run.mjs expedition`, `node archive/electron/scripts/pavilion/run.mjs forge` and `npm run test:pavilion`.
-
 Piano applet, requested October 12, 2026: Macklin asked for "a new applet that takes midi input and shows a keyboard and the notes that I am playing — and records those notes in a plain text format", with research into the best format, "simple and beautiful at first". **Piano** (Applets → Explore) shows an 88-key keyboard lit by what's played on any connected MIDI keyboard. Notes rise from their keys as fading bars, the held chord is named, and the sustain pedal is shown. **Record** starts at the first note. Stop saves the take to the Piano folder (Settings → Notes & templates, default `Piano`) as a Markdown note with a `midi-notes` block: one line per note with start, length, pitch and velocity, and the pedal on its own line. This is the note-list form used by piano transcription datasets; it's unquantized and readable. Notation formats such as ABC were rejected because they need a beat grid. MIDI access is granted to the app's own page only. Macklin did not choose between behavior or storage options; these engineering defaults remain open for his review: every input is heard with no device picker, there is no playback or MIDI export, and a recording in progress is lost if the app quits. See [Piano applet](piano.md); validate with `tests/piano.test.ts`, `tests/note-creation.test.ts` and `npm run test:piano`.
 
-Artboard applet, requested October 13, 2026: Macklin asked for "an applet for reference boards inspired by pureref". He dropped `.pur` file interop ("i just care about analyzing features"). After a teardown of PureRef 2.1.2 to study its architecture and features ([PureRef teardown](research/teardowns/pureref/README.md); behaviour only, no code used), he asked to "make that plan then implement the applet end to end".
+Artboard applet, requested October 13, 2026: Macklin asked for "an applet for reference boards inspired by pureref". He dropped `.pur` file interop ("i just care about analyzing features"). After studying PureRef 2.1.2's features as a user (behaviour only, no code used), he asked to "make that plan then implement the applet end to end".
 
 **Artboard** (New tab → Applets → Notes) is a reference board of images, Markdown notes, ink and groups, saved as a Markdown note marked `artboard: v1` in the Artboards folder (Settings → Notes & templates, default `Artboards`). Images are vault attachments, or vault images linked where they are, stored as `[[path]]` so renames rewrite the board. It follows PureRef's architecture:
 - One action registry drives the keys, menus, a command palette and the shortcuts dialog.
@@ -1023,7 +990,7 @@ Artboard applet, requested October 13, 2026: Macklin asked for "an applet for re
 
 See [Artboard](artboard.md); validate with `tests/artboard.test.ts` and `npm run test:artboard`.
 
-Library applet, requested October 13, 2026: Macklin asked for the same reverse-engineering approach to be applied to Eagle, then for "an applet for it, close to complete feature parity (for the features that make sense in our overall app)", and for the Eagle library in his notes to be imported into it. The [Eagle teardown](research/teardowns/eagle/README.md) describes the behaviour in our own words; no Eagle code is used.
+Library applet, requested October 13, 2026: Macklin asked for the same study of features to be applied to Eagle, then for "an applet for it, close to complete feature parity (for the features that make sense in our overall app)", and for the Eagle library in his notes to be imported into it. The design describes Eagle's behaviour in our own words; no Eagle code is used.
 
 **Library** (New tab → Applets → Organize) collects images and other files. Each library is a Markdown note marked `library: v1` in the Library folder (Settings → Notes & templates, default `Library`), and its files are ordinary vault files in a folder beside it. Items refer to their files as `[[path]]`, so renaming or moving a file rewrites the library. The applet offers:
 - Eagle's views (All, Uncategorized, Untagged, Recently added, Random, Trash), quick access, nested folders with colours, smart folders (Eagle's rule model, including nesting and negated groups), and tags with starred tags and groups.

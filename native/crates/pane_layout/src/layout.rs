@@ -19,7 +19,8 @@ pub struct PaneDescriptor {
 }
 
 /// Tool kinds (`toolKinds`): groups made only of these keep their size when a
-/// neighbour closes, and lend space last.
+/// neighbour closes, and lend space last. ("pavilion" is a retired applet's
+/// id, kept so layouts saved by older versions still parse.)
 pub const TOOL_KINDS: &[&str] = &[
     "files", "search", "bookmarks", "recent", "outline", "calendar", "activity", "references", "graph", "ebooks",
     "chat", "tasks", "schedule", "pomodoro", "feeds", "terminal", "timer", "piano", "learn", "pavilion",

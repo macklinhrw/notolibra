@@ -1,19 +1,25 @@
 """Asks language servers for hovers (and completion docs) at chosen words in
 sample files, and writes their raw replies as JSON. Usage:
 python3 probe.py <out.json>   (servers and positions below)."""
-import json, os, subprocess, sys, threading, time, queue
+import json, os, shutil, subprocess, sys, threading, time, queue
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 S = os.path.join(HERE, "samples")
-REPO = "~/Programming/ai-second-brain"
-KARPATHY = "~/Programming/karpathy/.venv"
+# The language servers the bundler installs (native/language-servers, `npm ci`).
+SERVERS_DIR = os.path.normpath(os.path.join(HERE, "../../../native/language-servers"))
+# A Python virtual environment with numpy and scikit-learn, for sample.py's imports.
+VENV = os.environ.get("PROBE_VENV", os.environ.get("VIRTUAL_ENV", ""))
+
+def tool(name):
+    """A program on PATH, by name (the probe asks only the servers it finds)."""
+    return shutil.which(name) or name
 
 SERVERS = {
-    "ty": {"cmd": ["~/.local/bin/uvx", "ty", "server"], "file": "sample.py", "lang": "python", "env": {"VIRTUAL_ENV": KARPATHY}},
-    "pyright": {"cmd": ["/opt/homebrew/bin/node", f"{REPO}/node_modules/pyright/langserver.index.js", "--stdio"], "file": "sample.py", "lang": "python", "python": f"{KARPATHY}/bin/python"},
-    "typescript": {"cmd": [f"{REPO}/node_modules/@typescript/typescript-darwin-arm64/lib/tsc", "--lsp", "--stdio"], "file": "sample.ts", "lang": "typescript"},
-    "gopls": {"cmd": ["~/go/bin/gopls"], "file": "sample.go", "lang": "go"},
-    "clangd": {"cmd": ["/usr/bin/clangd"], "file": "sample.c", "lang": "c"},
+    "ty": {"cmd": [tool("uvx"), "ty", "server"], "file": "sample.py", "lang": "python", "env": {"VIRTUAL_ENV": VENV}},
+    "pyright": {"cmd": [tool("node"), f"{SERVERS_DIR}/node_modules/pyright/langserver.index.js", "--stdio"], "file": "sample.py", "lang": "python", "python": f"{VENV}/bin/python"},
+    "typescript": {"cmd": [f"{SERVERS_DIR}/node_modules/@typescript/typescript-darwin-arm64/lib/tsc", "--lsp", "--stdio"], "file": "sample.ts", "lang": "typescript"},
+    "gopls": {"cmd": [tool("gopls")], "file": "sample.go", "lang": "go"},
+    "clangd": {"cmd": [tool("clangd")], "file": "sample.c", "lang": "c"},
 }
 # Words to hover, by file (the first occurrence after the given line's start).
 TARGETS = {

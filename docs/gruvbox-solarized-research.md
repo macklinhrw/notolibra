@@ -93,7 +93,7 @@ Contrast and visibility default to normal; bold, underline and italic are enable
 
 ## Findings for Second Brain
 
-These comparisons come from the current [theme CSS](../archive/electron/src/settings/themes.css); proposed directions below are recommendations, not accepted product decisions.
+These comparisons come from the current theme CSS; proposed directions below are recommendations, not accepted product decisions.
 
 - **Gruvbox is mostly palette-accurate but role-adapted.** Its note body/background matches medium dark. Chrome combines the hard, medium and soft backgrounds, which is an app composition choice. Current aqua links differ from upstream's gray labels/purple URLs. Current `#ff8170` keyword/error red and `#50432b` accent-soft are custom. Yellow functions and aqua operators differ from generic upstream syntax. There are no explicit theme-specific Markdown heading, inline-code-text or emphasis overrides in its block.
 - **Solarized has substantial brightening.** Body `#b0bdbd`, muted UI `#a4b3b4`, links `#69b6e5`, green `#a1ad44`, yellow `#d0aa43`, red `#f27970`, number pink `#cf8db5` and string cyan `#54b5a9` are outside the canonical palette. Chrome values `#00212b`, `#0a3e49`, `#144854` and `#31555f` are also custom. The note background and code background already use base03/base02. There are no explicit theme-specific Markdown heading, inline-code-text or emphasis overrides in its block.

@@ -1,5 +1,5 @@
-//! What floats over the reading area, after PDF Expert's reader
-//! (docs/research/teardowns/pdf-expert, section 7): the selection bar
+//! What floats over the reading area, modelled on how PDF Expert's reader
+//! behaves: the selection bar
 //! (colours to highlight with, Copy the text, Add to chat) over a finished
 //! selection or area; a highlight's editor; the page balloon in the
 //! bottom-right corner (`PageNumberBalloonTip`, "3 of 24", a click to type

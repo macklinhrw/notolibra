@@ -40,7 +40,7 @@ Facts relevant to us:
 
 - pulldown-cmark at ~275 MiB/s would parse a 200 KB document in about 0.7 ms. Even a full reparse per keystroke is plausibly inside the budget; incremental per-segment parsing makes it comfortably so. Needs confirming on our machine and with our extension passes.
 - pulldown-cmark does not know `==`, `%%`, tags, block ids, or arbitrary callout types. Its math and wikilink rules differ in detail from Obsidian's (not verified: how `![[x]]`, `[[a#b]]`, `[[#^id]]`, wikilinks inside table cells, and underscores inside wikilinks are treated). Obsidian-specific tokens therefore need our own scanner anyway.
-- Zed (`crates/markdown`, GPL-3.0-or-later, so its source is NOT reusable in a proprietary product) uses pulldown-cmark with `into_offset_iter`, runs it on whole documents, handles frontmatter in a separate pass, and explicitly excludes math and wikilink options ([parser.rs](https://raw.githubusercontent.com/zed-industries/zed/main/crates/markdown/src/parser.rs)). Useful as behaviour precedent only.
+- Zed (`crates/markdown`, GPL-3.0-or-later; when this was written the app was not open source, so it was not reused) uses pulldown-cmark with `into_offset_iter`, runs it on whole documents, handles frontmatter in a separate pass, and explicitly excludes math and wikilink options ([parser.rs](https://raw.githubusercontent.com/zed-industries/zed/main/crates/markdown/src/parser.rs)). Useful as behaviour precedent only.
 
 ## 3. How other editors / CodeMirror get incrementality
 
@@ -101,7 +101,7 @@ Cursor-line reveal: nodes keep marker ranges; the layer hides markers unless the
 
 ### Licences
 
-pulldown-cmark MIT; markdown-rs MIT; tree-sitter 0.26.13 MIT; tree-sitter-md 0.5.3 MIT; comrak BSD-2-Clause; gpui-component 0.7.3 Apache-2.0; `@lezer/markdown` MIT. Zed's `crates/markdown` is GPL-3.0-or-later: do not copy its code. All candidate crates are compatible with a proprietary app (include their notices in THIRD_PARTY_NOTICES.md).
+pulldown-cmark MIT; markdown-rs MIT; tree-sitter 0.26.13 MIT; tree-sitter-md 0.5.3 MIT; comrak BSD-2-Clause; gpui-component 0.7.3 Apache-2.0; `@lezer/markdown` MIT. Zed's `crates/markdown` is GPL-3.0-or-later, which Notolibra's licence now allows reusing with attribution. All candidate crates are GPL-compatible (include their notices in THIRD_PARTY_NOTICES.md).
 
 ### Decision gates (first spike, small)
 

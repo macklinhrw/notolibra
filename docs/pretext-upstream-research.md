@@ -83,7 +83,7 @@ These are source observations and engineering inferences, separate from upstream
 | Graph labels | Canvas measures short labels and paints text. | Caching existing single-line widths is the simpler first experiment. Pretext would become more relevant if multiline wrapped labels are a product requirement. |
 | Future long read-only feeds | Not an adopted implementation in this task. | Strongest conceptual fit: predict offscreen plain-text heights, mount native paragraphs near the viewport, and preserve browser text behavior. |
 
-Local sources: [EPUB paginator](../archive/electron/src/epub/vendor/paginator.js) (`columnize`, `expand`, `render`), [reader resize scheduling](../archive/electron/src/epub/resize.ts), [Markdown editor](../archive/electron/src/components/MarkdownEditor.tsx), [rich-block measurement](../archive/electron/src/editor/block-layout.ts), [fixed search rows](../archive/electron/src/search/SearchView.tsx), [graph labels](../archive/electron/src/graph/canvas.ts).
+Local sources: EPUB paginator (`columnize`, `expand`, `render`), reader resize scheduling, Markdown editor, rich-block measurement, fixed search rows, graph labels.
 
 The prior EPUB diagnosis already established repeated chapter repagination as the resize problem. The 0.2.171 fix reduced the recorded synthetic workload from 32 passes / 2,608ms total to one 62ms pass after settling, with responsive divider movement. Those are **historical, different-workload measurements**, not results of this Pretext experiment. Pretext cannot be said to remove the remaining 62ms merely because its measurement benchmark is faster. See [resize evidence](epub-reader.md#resize-performance-02171).
 
@@ -115,7 +115,7 @@ Reproduce with an independently fetched checkout at the recorded revision:
 node archive/electron/scripts/research/pretext-measurement.mjs /path/to/pretext-checkout /tmp/pretext-results.json
 ```
 
-[Retained results](research/pretext/measurement.json), [isolated harness](../archive/electron/scripts/research/pretext-measurement.mjs). The harness requires existing project dependencies, bundles source into a temporary directory, uses a hidden window and temporary user data, and cleans up afterward.
+[Retained results](research/pretext/measurement.json), isolated harness. The harness requires existing project dependencies, bundles source into a temporary directory, uses a hidden window and temporary user data, and cleans up afterward.
 
 ## Bounded next step
 

@@ -4,7 +4,7 @@
 
 ## What was asked
 
-This came out of the [Dia teardown](research/teardowns/dia/README.md) discussion on October 17, 2026. Macklin's goals, in order:
+This came out of a discussion on October 17, 2026, comparing Notolibra with the Dia browser. Macklin's goals, in order:
 
 1. **A core that is not tied to macOS.** "Whatever core we use should not be tied just to MacOS; it needs to be designed platform agnostic."
 2. **A consistent interface on every platform.** He doesn't want the interface to depend on each OS's web view: "we want a consistent interface no matter the platform". If parts must be maintained separately per OS, the architecture should make that as easy as possible.
@@ -22,7 +22,7 @@ Macklin answered the first four open questions:
 1. **Android may have its own interface.** "That's fine": Android shares the Rust core, and its interface is written natively. Consistency is guaranteed on desktop.
 2. **Browser tabs live in the workspace panes.** They "must be same panes", like any other tab, from the first browser release. Separate browser windows (option A below) are not acceptable.
 3. **A CEF patch or our own Chromium build is acceptable,** "whichever is best long-term". With extensions, research pointed to our own build; decision 5 then dropped extensions for the prototype. See [the direction below](#direction-stock-cef-in-alloy-style-own-chromium-later).
-4. **Applets don't rely on Chromium.** Every applet is built on the Rust and gpui core. Math, Mermaid diagrams, PDF and Feeds get custom implementations. The browser component exists only for the browser applet. Studying PDF Expert, decompiled for ideas under the [teardown ground rules](research/teardowns/README.md#ground-rules), is a later possibility.
+4. **Applets don't rely on Chromium.** Every applet is built on the Rust and gpui core. Math, Mermaid diagrams, PDF and Feeds get custom implementations. The browser component exists only for the browser applet. PDF Expert's reader, as a user sees it, is the reference for the PDF applet's behaviour.
 
 5. **The prototype drops Chrome extensions.** Decided after the [browser research](research/browser-engine/README.md): "lets make drop extensions the direction for prototype then in future we could expand into building our own chromium". The browser uses stock CEF in Alloy style. Our own Chromium build, which is what extensions would need, is a later expansion. This narrows goal 4 for now; it doesn't abandon it.
 6. **Ad blocking is built in and on by default; that is enough for now.** Macklin: "lets add adblock (ublock origin) by default then be fine with that or brave's approach is fine too". The browser uses Brave's approach, a native engine (see [Ad blocking](#ad-blocking-built-in-on-by-default)). Running uBlock Origin itself would depend on CEF's unsupported extension path.
@@ -64,7 +64,7 @@ Browser component   downloaded: our own Chromium (NotolibraEngine; CEF until Oct
 
 gpui already has the structure this proposal asks for. Zed's repository splits it into `gpui` plus one backend crate per platform: `gpui_macos`, `gpui_windows`, `gpui_linux`, the shared `gpui_wgpu` renderer, and experimental `gpui_ios` and `gpui_web`. `gpui_platform` picks the backend for the host OS.
 
-**Licensing.** gpui's crates are Apache-2.0, which is compatible with the proprietary product. Zed's application crates are not. `editor`, `terminal`, `workspace` and `markdown_preview` are GPL-3.0-or-later, so they are behaviour references only; their code must not be copied (see AGENTS.md on source reuse). Longbridge's `gpui-component` (Apache-2.0) adds standard controls, a code editor with Tree-sitter, and Markdown rendering. It is a candidate for the role `src/components/ui` plays today.
+**Licensing.** gpui's crates are Apache-2.0. Zed's application crates (`editor`, `terminal`, `workspace`, `markdown_preview`) are GPL-3.0-or-later. When this was written the app was not yet open source, so they were behaviour references only; now that Notolibra is GPL-3.0-or-later too, their code can be reused with attribution. Longbridge's `gpui-component` (Apache-2.0) adds standard controls, a code editor with Tree-sitter, and Markdown rendering. It is a candidate for the role `src/components/ui` plays today.
 
 **Churn.** Apps build against gpui as a Git dependency on Zed's repository. crates.io's `gpui` 0.2.2 is from October 2025, and community forks such as `gpui-box` and `open-gpui` republish it. We would:
 - pin one Zed revision and upgrade deliberately;
@@ -130,7 +130,7 @@ How today's applets would move:
 | Math, Mermaid diagrams | Our own implementations: TeX math layout and a Mermaid parser with graph layout, drawn by gpui |
 | Feeds articles, Ebook reader | Article and chapter HTML converted into our own document model and laid out natively, in note typography. This is the approach Dia's libContentConversion takes for HTML to Markdown. Not a general HTML/CSS engine. |
 | Drawings, Artboard, Library, Piano | Native gpui rewrites |
-| Vault graph (3D), Pavilion | Custom wgpu rendering |
+| Vault graph (3D) | Custom wgpu rendering |
 
 **PDF rasterizer options.** All three are separate libraries, not the browser:
 - **PDFium:** Google's PDF engine, which Chromium also embeds, used through `pdfium-render` (MIT/Apache-2.0). Mature.
@@ -168,7 +168,7 @@ What Alloy style gives up besides extensions, all of it Chrome's browser layer:
 ### Ad blocking: built in, on by default
 
 Following Brave rather than running uBlock Origin as an extension:
-- **Engine.** Brave's [`adblock-rust`](https://github.com/brave/adblock-rust) (MPL-2.0; usable as an unmodified dependency in a proprietary product, with changes to its own files shared). It reads uBlock Origin's filter syntax, including cosmetic filters, and uBlock Origin's scriptlet and redirect resources. Dia ships a native ad blocker too: its engine flags include one.
+- **Engine.** Brave's [`adblock-rust`](https://github.com/brave/adblock-rust) (MPL-2.0; usable as an unmodified dependency, with changes to its own files shared). It reads uBlock Origin's filter syntax, including cosmetic filters, and uBlock Origin's scriptlet and redirect resources. Dia ships a native ad blocker too: its engine flags include one.
 - **Network blocking.** Each request is checked in CEF's resource request handler (`OnBeforeResourceLoad`, cancel on a match). That is a supported Alloy-style API, so no extension machinery is involved.
 - **Cosmetic filtering and scriptlets.** Element-hiding CSS and scriptlets for each page come from the engine and are injected by the browser component when the page loads.
 - **Filter lists.** EasyList, EasyPrivacy and uBlock Origin's own lists are downloaded and updated at runtime, not bundled. uBlock Origin's lists and resources (`uBlockOrigin/uAssets`) are GPL-3.0, so we fetch rather than ship them. That needs a licensing check before release.
@@ -212,7 +212,7 @@ This replaces the earlier plan of pop-up windows for floating UI, which followed
 
 ## Agent runtime
 
-[§8](product-design.md#8-ai-and-desktop-foundation) chose T3 Code's provider and Effect architecture in TypeScript. That doesn't have to change. Dia runs its agent runtime the same way: a Bun-compiled sidecar that holds no authority and asks the native host over a unix socket for every model call, tool call and permission ([agent-server.md](research/teardowns/dia/agent-server.md)). Notolibra's `electron/codex/*` and `electron/chat-service.ts` would move into such a sidecar.
+[§8](product-design.md#8-ai-and-desktop-foundation) chose T3 Code's provider and Effect architecture in TypeScript. That doesn't have to change. Dia runs its agent runtime the same way: a Bun-compiled sidecar that holds no authority and asks the native host over a unix socket for every model call, tool call and permission. Notolibra's `electron/codex/*` and `electron/chat-service.ts` would move into such a sidecar.
 
 The Rust core keeps authority over the vault, drafts and approvals, and serves the sidecar's tool and file requests. The protocol is typed and versioned, and the existing fake Codex (`archive/electron/scripts/fake-codex.mjs`) tests it.
 
@@ -325,4 +325,4 @@ The first four were answered on October 17, 2026; decisions 5 and 6 followed the
 - Sizes measured October 17, 2026:
   - `release/mac-arm64/Second Brain.app`: 869 MB in all, with `Frameworks` 286 MB, `app.asar` 495 MB and `app.asar.unpacked` 86 MB.
   - `/Applications/Dia.app` 1.53.0: 1.3 GB in all, with `MacOS` 127 MB and `ArcCore.framework` 331 MB.
-- The [Dia teardown](research/teardowns/dia/README.md): the ArcCore API, the agent sidecar and the host-authority pattern.
+- Dia's app bundle as shipped: the ArcCore framework's public headers, and its agent sidecar's host-authority pattern.

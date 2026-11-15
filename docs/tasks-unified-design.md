@@ -26,7 +26,7 @@ Decisions made in the same conversation:
 - **Recurrence:** completing a recurring task moves its date forward in place, so no history is kept.
 - **Schedule:** the Schedule pane shows dated and timed tasks on a calendar.
 
-**Macklin Life** (`~/Programming/macklin-life`):
+**Macklin Life** (Macklin's own task app, a separate project):
 - **App and storage:** an Expo phone app. SQLite on the phone is the source of truth. A Railway HTTP server sits in front of PlanetScale Postgres.
 - **Sync:** an ordered change log (`sync_changes`: entity type, id, payload, operation, client id and sequence, with a cursor). Deletes are soft-delete tombstones. Conflicts resolve by whole-row last-writer-wins on `updated_at`.
 - **Model:** a **schedule** is a named day template, either recurring by weekday or a one-off for a date. On each day, one schedule applies and a one-off wins over a recurring one. Its **schedule tasks** must have a start and end time and a fixed category. **Schedule task completions** form a dated ledger (`completion:<task>:<date>`).
