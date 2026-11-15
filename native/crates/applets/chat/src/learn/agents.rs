@@ -57,9 +57,21 @@ pub fn wake_closed(vault: &Path, cx: &mut App) {
     .detach();
 }
 
-/// Each role's instructions, for the Learn hub's engine.
+/// Each role's instructions, for the Learn hub's engine, with
+/// `{{NOTOLIBRA_SCRIPTS}}` naming the repository's `scripts` folder.
 pub fn roles() -> HashMap<String, Arc<str>> {
-    pipeline::ROLES.iter().map(|r| (r.id.to_owned(), Arc::<str>::from(r.instructions))).collect()
+    let scripts = scripts_dir();
+    pipeline::ROLES.iter().map(|r| (r.id.to_owned(), Arc::<str>::from(r.instructions.replace("{{NOTOLIBRA_SCRIPTS}}", &scripts)))).collect()
+}
+
+/// The repository's `scripts` folder, whose Node tools Learn's roles run
+/// (`scripts/learn/readings.mjs`): `NOTOLIBRA_SCRIPTS`, else the checkout
+/// the app was built from.
+fn scripts_dir() -> String {
+    std::env::var("NOTOLIBRA_SCRIPTS").unwrap_or_else(|_| {
+        let built = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../scripts");
+        built.canonicalize().unwrap_or(built).to_string_lossy().into_owned()
+    })
 }
 
 fn tutors() -> &'static Mutex<HashMap<(PathBuf, String), String>> {

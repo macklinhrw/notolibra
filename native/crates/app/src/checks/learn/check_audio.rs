@@ -22,8 +22,9 @@ use gpui_kit::*;
 use std::path::Path;
 
 const TITLE: &str = "Audio check";
-/// Macklin's TOBIRA clip, used when it is there (a real mp3, decoded by the platform).
-const REAL_CLIP: &str = "~/Documents/obsidian/roam/Learning/Japanese with TOBIRA/Audio/Beginning 1 vocabulary/私.mp3";
+/// `NOTOLIBRA_AUDIO_CHECK_CLIP`: a real mp3 to use as the word's clip (decoded
+/// by the platform), else a generated tone.
+const REAL_CLIP_VAR: &str = "NOTOLIBRA_AUDIO_CHECK_CLIP";
 
 /// `NOTOLIBRA_LEARN_ONLY=audio`: only this check runs.
 pub fn only() -> bool {
@@ -95,8 +96,8 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     put(vault, &lesson_path, learn::lesson::new_note(TITLE, "Hear and say a few words", learn::lesson::Pace { minutes: Some(20), finish_by: None }, None, today).as_bytes());
     let skill_path = format!("{folder}/Atoms/Skills/Read the audio check book.md");
     put(vault, &skill_path, format!("---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: remember\ncontent:\n  - kind: reading\n    source: \"[[Audio check book.pdf]]\"\n    range: \"pp. 1–20\"\n---\n# Read the audio check book\n\nIts first words.\n").as_bytes());
-    // The word's clip: TOBIRA's real mp3 when it's there, else a tone; the example's, a tone found by its name.
-    let real = std::fs::read(REAL_CLIP).ok();
+    // The word's clip: a real mp3 when one is given, else a tone; the example's, a tone found by its name.
+    let real = std::env::var_os(REAL_CLIP_VAR).and_then(|path| std::fs::read(path).ok());
     let clip_name = if real.is_some() { "私.mp3" } else { "私.wav" };
     put(vault, &format!("{folder}/Audio/Words/{clip_name}"), &real.clone().unwrap_or_else(|| tone(0.8, 440.)));
     put(vault, &format!("{folder}/Audio/Examples/audio check example.wav"), &tone(0.6, 660.));
