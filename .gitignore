@@ -25,3 +25,6 @@ scripts/teardowns/mtga/engine2-wt-*/
 docs/research/web-clipper/data/
 # Python bytecode anywhere
 __pycache__/
+
+# Built locally by native/scripts/build-verovio.sh; never committed
+/native/vendor/verovio/lib/

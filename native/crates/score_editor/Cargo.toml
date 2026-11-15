@@ -1,0 +1,17 @@
+[package]
+name = "score_editor"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+
+# The score editor component (docs/sheet-music.md, Editing as in Dorico):
+# a score engraved by Verovio (`score`), edited with Dorico's keys, played
+# through macOS's General MIDI synth. The Score applet uses it whole; notes
+# embed it in a minimal view.
+
+[dependencies]
+gpui-kit = { workspace = true }
+log = { workspace = true }
+piano = { path = "../piano" }
+score = { path = "../score" }
+ui = { path = "../ui" }
