@@ -7,7 +7,7 @@ use library::adding::{add_found, linkable, merge_import};
 use library::controller::{LibraryController, SelectMode, ViewPatch};
 use library::eagle::{eagle_rules, import_eagle_library};
 use library::files::{AddedFile, add_bytes, add_files, describe, free_name, header_dimensions, image_dimensions, safe_path};
-use library::format::{empty_library, is_library, library_knowledge_text, parse_library, serialize_library, ParsedLibrary};
+use library::format::{ParsedLibrary, empty_library, is_library, library_knowledge_text, parse_library, serialize_library};
 use library::grid::{GridCommand, Key, band_hits, grid_key, scroll_into_view};
 use library::layout::{Direction, Layout, layout_grid, neighbour};
 use library::model::*;
@@ -81,7 +81,10 @@ fn round_trips_items_folders_smart_folders_tag_groups_and_unknown_records() {
     });
     let b = with("b", |i| i.deleted = Some(NOW));
     let mut data = LibraryData::with_items(vec![a, b]);
-    data.folders = Arc::new(vec![LibraryFolder { color: Some(FolderColor::Yellow), ..folder("f1", "Doré", "a0", None) }, folder("f2", "Plates", "a0", Some("f1"))]);
+    data.folders = Arc::new(vec![
+        LibraryFolder { color: Some(FolderColor::Yellow), ..folder("f1", "Doré", "a0", None) },
+        folder("f2", "Plates", "a0", Some("f1")),
+    ]);
     data.smart_folders = Arc::new(vec![SmartFolder {
         id: "s1".into(),
         name: "Big".into(),
@@ -90,11 +93,18 @@ fn round_trips_items_folders_smart_folders_tag_groups_and_unknown_records() {
         color: None,
         rules: all(vec![rule("width", "gt", Some(Value::Array(vec![Value::Number(1000.)])))]),
     }]);
-    data.tag_groups = Arc::new(vec![TagGroup { id: "t1".into(), name: "Media".into(), color: Some(FolderColor::Blue), tags: ids(&["ink"]) }]);
+    data.tag_groups =
+        Arc::new(vec![TagGroup { id: "t1".into(), name: "Media".into(), color: Some(FolderColor::Blue), tags: ids(&["ink"]) }]);
     data.quick_access = Arc::new(vec![Shortcut { kind: ShortcutKind::Folder, id: "f1".into() }]);
     data.starred_tags = Arc::new(ids(&["ink"]));
     let unknown = canvas_core::json::parse(r#"{"id":"future","kind":"x"}"#).unwrap();
-    let previous = ParsedLibrary { frontmatter: "---\ntags: [art]\n---\n".into(), notes: "My references.\n".into(), unknown: vec![unknown.clone()], files: Some("Library/Files".into()), ..Default::default() };
+    let previous = ParsedLibrary {
+        frontmatter: "---\ntags: [art]\n---\n".into(),
+        notes: "My references.\n".into(),
+        unknown: vec![unknown.clone()],
+        files: Some("Library/Files".into()),
+        ..Default::default()
+    };
     let text = serialize_library(&previous, &data);
     assert!(is_library(&text));
     assert!(text.contains("tags: [art]\nlibrary: v1"));
@@ -113,13 +123,17 @@ fn round_trips_items_folders_smart_folders_tag_groups_and_unknown_records() {
 #[test]
 fn reads_empty_libraries_and_rejects_bad_data() {
     assert_eq!(parse_library(&empty_library(Some("X"))).unwrap().files.as_deref(), Some("X"));
-    assert_eq!(parse_library("---\nlibrary: v1\n---\n```library\n{bad\n```\n").unwrap_err().0, "The library data is not valid JSON. Open the source view to repair it.");
+    assert_eq!(
+        parse_library("---\nlibrary: v1\n---\n```library\n{bad\n```\n").unwrap_err().0,
+        "The library data is not valid JSON. Open the source view to repair it."
+    );
     assert!(parse_library("---\nlibrary: v1\n---\n```library\n{\"version\":5,\"items\":[]}\n```\n").unwrap_err().0.contains("newer"));
     assert!(parse_item(&canvas_core::json::parse(r#"{"id":"x","src":""}"#).unwrap()).is_none());
     assert_eq!(item_path("[[/A/b.png]]"), "A/b.png");
     // Folder cycles and missing parents are broken.
     let mut data = LibraryData::default();
-    data.folders = Arc::new(vec![folder("a", "A", "a0", Some("b")), folder("b", "B", "a1", Some("a")), folder("c", "C", "a2", Some("gone"))]);
+    data.folders =
+        Arc::new(vec![folder("a", "A", "a0", Some("b")), folder("b", "B", "a1", Some("a")), folder("c", "C", "a2", Some("gone"))]);
     let cyclic = parse_library(&serialize_library(&ParsedLibrary::default(), &data)).unwrap();
     assert!(cyclic.data.folders.iter().filter(|f| f.parent.is_some()).count() < 2);
     assert_eq!(cyclic.data.folder("c").unwrap().parent, None);
@@ -205,8 +219,14 @@ fn searches_names_tags_notes_and_addresses_with_fields_phrases_and_exclusions() 
 fn filters_by_tags_rating_shape_size_colour_and_kind() {
     let data = query_data();
     let filtered = |filters: Filters| query(&data, |q| q.filters = filters);
-    assert_eq!(filtered(Filters { tags: Some(TagFilter { values: ids(&["animal", "ink"]), mode: TagMode::All }), ..Default::default() }), ["cat"]);
-    assert_eq!(filtered(Filters { tags: Some(TagFilter { values: ids(&["ink"]), mode: TagMode::None }), ..Default::default() }), ["dog", "sea"]);
+    assert_eq!(
+        filtered(Filters { tags: Some(TagFilter { values: ids(&["animal", "ink"]), mode: TagMode::All }), ..Default::default() }),
+        ["cat"]
+    );
+    assert_eq!(
+        filtered(Filters { tags: Some(TagFilter { values: ids(&["ink"]), mode: TagMode::None }), ..Default::default() }),
+        ["dog", "sea"]
+    );
     assert_eq!(filtered(Filters { rating: Some(RatingFilter { min: 4, exact: false }), ..Default::default() }), ["cat"]);
     assert_eq!(filtered(Filters { shapes: vec![Shape::Portrait], ..Default::default() }), ["dog"]);
     assert_eq!(shape_of(Some(3000.), Some(1000.)), Some(Shape::PanoramicLandscape));
@@ -242,7 +262,12 @@ fn evaluates_smart_folder_rules_like_eagle() {
     let none = |_: &str| None;
     let names = |id: &str| data.folder(id).map(|f| f.name.clone());
     let group = |rules: Vec<RuleNode>| RuleNode::Group(all(rules));
-    assert!(matches_rule(&cat, &group(vec![rule("tags", "all", Some(strings(&["animal", "ink"]))), rule("rating", "in", Some(strings(&["4", "5"])))]), NOW, &none));
+    assert!(matches_rule(
+        &cat,
+        &group(vec![rule("tags", "all", Some(strings(&["animal", "ink"]))), rule("rating", "in", Some(strings(&["4", "5"])))]),
+        NOW,
+        &none
+    ));
     let negated = RuleNode::Group(RuleGroup { all: false, not: true, rules: vec![rule("name", "contains", Some(Value::from("dog")))] });
     assert!(!matches_rule(&dog, &group(vec![negated]), NOW, &none));
     let within = |days: f64| group(vec![rule("added", "within", Some(Value::Array(vec![Value::Number(days)])))]);
@@ -251,14 +276,33 @@ fn evaluates_smart_folder_rules_like_eagle() {
     let mut size = Rule::new("size", "gt", Some(Value::Array(vec![Value::Number(4.)])));
     size.unit = Some("mb".into());
     assert!(matches_rule(&sea, &group(vec![RuleNode::Rule(size)]), NOW, &none));
-    assert!(matches_rule(&sea, &group(vec![rule("type", "is", Some(Value::from("image"))), rule("shape", "is", Some(Value::from("panoramic-landscape")))]), NOW, &none));
+    assert!(matches_rule(
+        &sea,
+        &group(vec![rule("type", "is", Some(Value::from("image"))), rule("shape", "is", Some(Value::from("panoramic-landscape")))]),
+        NOW,
+        &none
+    ));
     assert!(matches_rule(&cat, &group(vec![rule("folderName", "is", Some(Value::from("pets")))]), NOW, &names));
     assert!(matches_rule(&sea, &group(vec![rule("tags", "empty", None)]), NOW, &none));
     assert!(matches_color(&sea, "#1e64c8", 20.));
     let mut nested = data.clone();
     nested.smart_folders = Arc::new(vec![
-        SmartFolder { id: "p".into(), name: "Animals".into(), parent: None, order: "a0".into(), color: None, rules: all(vec![rule("tags", "any", Some(strings(&["animal"])))]) },
-        SmartFolder { id: "c".into(), name: "Inked".into(), parent: Some("p".into()), order: "a0".into(), color: None, rules: all(vec![rule("tags", "any", Some(strings(&["ink", "charcoal"])))]) },
+        SmartFolder {
+            id: "p".into(),
+            name: "Animals".into(),
+            parent: None,
+            order: "a0".into(),
+            color: None,
+            rules: all(vec![rule("tags", "any", Some(strings(&["animal"])))]),
+        },
+        SmartFolder {
+            id: "c".into(),
+            name: "Inked".into(),
+            parent: Some("p".into()),
+            order: "a0".into(),
+            color: None,
+            rules: all(vec![rule("tags", "any", Some(strings(&["ink", "charcoal"])))]),
+        },
     ]);
     assert_eq!(query(&nested, |q| q.scope = Scope::Smart { id: "c".into() }), ["cat"]);
 }
@@ -270,7 +314,9 @@ fn maps_eagle_conditions_to_rule_groups() {
     )
     .unwrap();
     let rules = eagle_rules(Some(&conditions));
-    let expected = canonical(r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"tags","op":"any","value":["a"]},{"field":"size","op":"gt","value":[1],"unit":"mb"}]},{"match":"all","not":true,"rules":[{"field":"rating","op":"in","value":["5"]}]}]}"#);
+    let expected = canonical(
+        r#"{"match":"all","rules":[{"match":"any","rules":[{"field":"tags","op":"any","value":["a"]},{"field":"size","op":"gt","value":[1],"unit":"mb"}]},{"match":"all","not":true,"rules":[{"field":"rating","op":"in","value":["5"]}]}]}"#,
+    );
     assert_eq!(canvas_core::json::stringify(&group_value(&rules)), expected);
 }
 
@@ -329,7 +375,13 @@ fn rubber_bands_and_scrolling_cards_into_view() {
 fn finds_dominant_colours_with_their_shares_and_skips_transparency() {
     let mut pixels = Vec::new();
     for i in 0..100 {
-        pixels.extend_from_slice(if i < 70 { &[220, 20, 30, 255] } else if i < 90 { &[10, 10, 200, 255] } else { &[0, 0, 0, 0] });
+        pixels.extend_from_slice(if i < 70 {
+            &[220, 20, 30, 255]
+        } else if i < 90 {
+            &[10, 10, 200, 255]
+        } else {
+            &[0, 0, 0, 0]
+        });
     }
     let palette = extract_palette(&pixels, 8);
     assert_eq!(palette[0].0, "dc141e");
@@ -421,7 +473,15 @@ fn annotations_reach_history_and_scopes_reset_selection() {
 fn new_items_land_in_the_viewed_folder_and_report_duplicates() {
     let mut controller = fresh();
     controller.set_view(ViewPatch { scope: Some(Scope::Folder { id: "g".into() }), ..Default::default() });
-    let found = |path: &str| AddedFile { path: path.into(), name: "x".into(), ext: "jpg".into(), size: 1000., w: Some(400.), h: Some(300.), modified: 0. };
+    let found = |path: &str| AddedFile {
+        path: path.into(),
+        name: "x".into(),
+        ext: "jpg".into(),
+        size: 1000.,
+        w: Some(400.),
+        h: Some(300.),
+        modified: 0.,
+    };
     let (added, notice) = add_found(&mut controller, &[found("Library/Files/x.jpg"), found("Library/Files/y.jpg")], None);
     assert_eq!(notice, "Added 2 items · 2 may already be in the library");
     assert_eq!(controller.view.selection, added);
@@ -474,16 +534,23 @@ fn wheel_steps_ladder_and_clamping() {
 
 #[test]
 fn viewer_and_grid_keys() {
-    let key = |key: &str, code: &str, modifier: bool, shift: bool| Key { key: key.into(), code: code.into(), r#mod: modifier, shift, alt: false };
+    let key =
+        |key: &str, code: &str, modifier: bool, shift: bool| Key { key: key.into(), code: code.into(), r#mod: modifier, shift, alt: false };
     assert_eq!(viewer::viewer_key(&key("Escape", "Escape", false, false), FileKind::Image, false), Some(ViewerCommand::Close));
     assert_eq!(viewer::viewer_key(&key("d", "KeyD", false, false), FileKind::Image, false), Some(ViewerCommand::Step(1)));
     assert_eq!(viewer::viewer_key(&key("0", "Digit0", true, false), FileKind::Image, false), Some(ViewerCommand::ActualSize));
     assert_eq!(viewer::viewer_key(&key("3", "Digit3", false, false), FileKind::Image, false), Some(ViewerCommand::Rate(3)));
     assert_eq!(viewer::viewer_key(&key(" ", "Space", false, false), FileKind::Video, false), Some(ViewerCommand::PlayPause));
     assert_eq!(viewer::viewer_key(&key(" ", "Space", false, false), FileKind::Image, false), Some(ViewerCommand::Close));
-    assert_eq!(grid_key(&key("ArrowDown", "ArrowDown", false, true), &Scope::All, true, false), Some(GridCommand::Move { direction: Direction::Down, extend: true }));
+    assert_eq!(
+        grid_key(&key("ArrowDown", "ArrowDown", false, true), &Scope::All, true, false),
+        Some(GridCommand::Move { direction: Direction::Down, extend: true })
+    );
     assert_eq!(grid_key(&key("2", "Digit2", true, false), &Scope::All, true, false), Some(GridCommand::Scope(Scope::Uncategorized)));
-    assert_eq!(grid_key(&Key { alt: true, ..key("¡", "Digit1", false, false) }, &Scope::All, true, false), Some(GridCommand::Layout(Layout::Grid)));
+    assert_eq!(
+        grid_key(&Key { alt: true, ..key("¡", "Digit1", false, false) }, &Scope::All, true, false),
+        Some(GridCommand::Layout(Layout::Grid))
+    );
     assert_eq!(grid_key(&key("4", "Digit4", false, false), &Scope::All, false, false), None);
     assert_eq!(grid_key(&key("4", "Digit4", false, false), &Scope::All, true, false), Some(GridCommand::Rate(4)));
     assert_eq!(grid_key(&key("r", "KeyR", false, false), &Scope::Random, false, false), Some(GridCommand::Reshuffle));
@@ -560,7 +627,10 @@ fn header_sizes_free_names_and_copies() {
     assert!(safe_path(&root, "../x", true).is_err());
     assert!(safe_path(&root, ".hidden/x", true).is_err());
     let described = describe(&root, "Library/Files/Plate 1.png").unwrap();
-    assert_eq!((described.name.as_str(), described.ext.as_str(), described.w, described.h, described.size), ("Plate 1", "png", Some(5.), Some(6.), 33.));
+    assert_eq!(
+        (described.name.as_str(), described.ext.as_str(), described.w, described.h, described.size),
+        ("Plate 1", "png", Some(5.), Some(6.), 33.)
+    );
     let outside = temp.0.join("Plate 1.png");
     std::fs::write(&outside, png(7, 8)).unwrap();
     let added = add_files(&root, "Library/Files", &[outside, temp.0.join("missing.png"), PathBuf::from("relative.png")]).unwrap();
@@ -595,14 +665,21 @@ fn eagle_import_copies_originals_and_keeps_ids_folders_tags_ratings_notes_palett
     let result = import_eagle_library(&vault, &source, "Library/Refs", |done, total| progress.push((done, total))).unwrap();
     assert_eq!((result.name.as_str(), result.skipped), ("Refs", 0));
     assert_eq!(progress.last(), Some(&(2, 2)));
-    let mut files: Vec<String> = std::fs::read_dir(vault.join("Library/Refs")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    let mut files: Vec<String> =
+        std::fs::read_dir(vault.join("Library/Refs")).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     files.sort();
     assert_eq!(files, ["Plate 1 2.png", "Plate 1.png"]);
     let data = &result.data;
     assert_eq!(data.folders.len(), 2);
-    assert_eq!((data.folders[0].id.as_str(), data.folders[0].name.as_str(), data.folders[0].color), ("F1", "Doré", Some(FolderColor::Yellow)));
+    assert_eq!(
+        (data.folders[0].id.as_str(), data.folders[0].name.as_str(), data.folders[0].color),
+        ("F1", "Doré", Some(FolderColor::Yellow))
+    );
     assert_eq!((data.folders[1].id.as_str(), data.folders[1].parent.as_deref()), ("F2", Some("F1")));
-    assert_eq!(canvas_core::json::stringify(&group_value(&data.smart_folders[0].rules)), r#"{"match":"all","rules":[{"field":"width","op":"gt","value":[1000]}]}"#);
+    assert_eq!(
+        canvas_core::json::stringify(&group_value(&data.smart_folders[0].rules)),
+        r#"{"match":"all","rules":[{"field":"width","op":"gt","value":[1000]}]}"#
+    );
     assert_eq!(*data.tag_groups, [TagGroup { id: "G1".into(), name: "Media".into(), tags: ids(&["ink"]), color: Some(FolderColor::Blue) }]);
     assert_eq!(*data.quick_access, [Shortcut { kind: ShortcutKind::Folder, id: "F1".into() }]);
     assert_eq!(*data.starred_tags, ["ink"]);

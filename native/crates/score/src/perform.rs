@@ -56,7 +56,9 @@ pub fn sound_for(casting: &Casting, library: Library) -> Sound {
     if let Some(sound) = casting.forced {
         return sound;
     }
-    if library.pigments && let Some(preset) = instrument.pigments {
+    if library.pigments
+        && let Some(preset) = instrument.pigments
+    {
         return Sound::Pigments(preset);
     }
     if instrument.family == Family::Keyboard && instrument.program <= 5 && library.ivory {
@@ -325,7 +327,13 @@ mod tests {
         let score = crate::read_lilypond(source).unwrap();
         let castings = cast(&score);
         let pedal = |sounds: &[Sound]| -> Vec<Vec<(f64, u8)>> {
-            perform(&score, &castings, sounds, &|_| Keyswitches::default()).parts.iter().map(|p| p.events.iter().filter(|e| e.bytes[0] & 0xf0 == 0xb0 && e.bytes[1] == 64).map(|e| (e.seconds, e.bytes[2])).collect()).collect()
+            perform(&score, &castings, sounds, &|_| Keyswitches::default())
+                .parts
+                .iter()
+                .map(|p| {
+                    p.events.iter().filter(|e| e.bytes[0] & 0xf0 == 0xb0 && e.bytes[1] == 64).map(|e| (e.seconds, e.bytes[2])).collect()
+                })
+                .collect()
         };
         // On Ivory, one part: the pedal once, the change's down just after its up.
         assert_eq!(pedal(&[Sound::Ivory, Sound::Ivory]), [vec![(0., 127), (4., 0), (4.04, 127), (8., 0)]]);

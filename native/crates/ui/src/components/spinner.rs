@@ -37,11 +37,10 @@ impl Spinner {
 impl RenderOnce for Spinner {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let color = self.color.unwrap_or(crate::colors(cx).muted_foreground);
-        svg()
-            .path("icons/loader-circle.svg")
-            .size(self.size)
-            .flex_none()
-            .text_color(color)
-            .with_animation(self.id, Animation::new(Duration::from_millis(900)).repeat(), |icon, delta| icon.with_transformation(Transformation::rotate(percentage(delta))))
+        svg().path("icons/loader-circle.svg").size(self.size).flex_none().text_color(color).with_animation(
+            self.id,
+            Animation::new(Duration::from_millis(900)).repeat(),
+            |icon, delta| icon.with_transformation(Transformation::rotate(percentage(delta))),
+        )
     }
 }

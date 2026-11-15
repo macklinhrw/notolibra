@@ -29,11 +29,11 @@
 //! ⌘← on a page, which a focused field keeps.
 
 use crate::checks::chat::check::vim::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
+use crate::checks::code::check::{ALT, CMD};
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::checks::code::check::{ALT, CMD};
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 /// A page's text the app's scripts read (the DOM is shared; page globals
 /// aren't, so the page writes what it saw into `data-` attributes).
@@ -109,7 +109,11 @@ async fn chat_stop_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     r.d.frames(200, cx).await;
     let text = r.composer_text(pane, cx);
     let left = r.record(pane, cx).map(|t| t.meta.queued.len()).unwrap_or(0);
-    r.d.ok("chat: `Space e q` takes the queued message back to the composer", queued == 1 && left == 0 && text.trim() == "Queued in vim", format!("queued {queued} → {left}; composer {text:?}"));
+    r.d.ok(
+        "chat: `Space e q` takes the queued message back to the composer",
+        queued == 1 && left == 0 && text.trim() == "Queued in vim",
+        format!("queued {queued} → {left}; composer {text:?}"),
+    );
     composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
     // ⌃C in the composer's normal mode stops the reply.
     r.focus(pane, cx);
@@ -130,7 +134,11 @@ async fn chat_stop_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     let on_timeline = focused(r, &pane_focus, cx);
     ctrl(r, 'c', cx).await;
     let stopped = r.d.until(5000, cx, |cx| !busy(r, pane, cx)).await.is_some();
-    r.d.ok("chat: ⌃C on the timeline stops the reply", running && on_timeline && stopped, format!("running {running} timeline {on_timeline} stopped {stopped}"));
+    r.d.ok(
+        "chat: ⌃C on the timeline stops the reply",
+        running && on_timeline && stopped,
+        format!("running {running} timeline {on_timeline} stopped {stopped}"),
+    );
     // Whatever the stop handed back stays out of later steps.
     composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
 }
@@ -139,7 +147,9 @@ async fn files_split_steps(r: &mut Run, cx: &mut AsyncApp) {
     let saved = r.d.read(cx, |ws, _| ws.layout_for_test());
     let note = r.vault.join("Welcome.md");
     r.d.act(cx, |ws, window, cx| ws.reset_layout(window, cx));
-    r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx));
+    r.d.act(cx, |ws, window, cx| {
+        ws.open_note(&note, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)
+    });
     r.d.act(cx, |ws, window, cx| ws.open_files(window, cx));
     r.d.frames(400, cx).await;
     let Some(explorer) = r.d.read(cx, |ws, _| ws.first_files()) else {
@@ -158,7 +168,11 @@ async fn files_split_steps(r: &mut Run, cx: &mut AsyncApp) {
         let after = groups(r, cx);
         let opened = r.d.read(cx, |ws, app| ws.active_pane().and_then(|id| ws.note(&id)).and_then(|n| n.read(app).open_path()));
         let want = file.as_ref().map(|f| r.vault.join(f));
-        r.d.ok(&format!("files: `{key}` opens the file in a new split {what}"), file.as_deref().is_some_and(|f| f.ends_with(".md")) && after == before + 1 && opened == want, format!("{file:?}: groups {before} → {after}, active {opened:?}"));
+        r.d.ok(
+            &format!("files: `{key}` opens the file in a new split {what}"),
+            file.as_deref().is_some_and(|f| f.ends_with(".md")) && after == before + 1 && opened == want,
+            format!("{file:?}: groups {before} → {after}, active {opened:?}"),
+        );
     }
     r.d.act(cx, |ws, window, cx| ws.restore_layout_for_test(saved, window, cx));
     r.d.frames(200, cx).await;
@@ -167,7 +181,11 @@ async fn files_split_steps(r: &mut Run, cx: &mut AsyncApp) {
 async fn pdf_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     let open = |r: &Run, name: &str, links: bool, cx: &mut AsyncApp| {
         let _ = std::fs::write(r.vault.join(name), crate::checks::pdf::check::fixture(links));
-        let id = r.d.act(cx, |ws, window, cx| ws.open_pdf(name, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)).flatten();
+        let id =
+            r.d.act(cx, |ws, window, cx| {
+                ws.open_pdf(name, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)
+            })
+            .flatten();
         id.and_then(|id| r.d.read(cx, |ws, _| ws.pdf(&id)))
     };
     // A file of its own: the first PDF steps' `Vim.pdf` is open already.
@@ -189,7 +207,11 @@ async fn pdf_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.frames(300, cx).await;
     let end = cx.update(|cx| pdf.read(cx).page());
     // `G` alone scrolls to the end, where the last two pages may share the view.
-    r.d.ok("pdf: `3G` and `2gg` go to pages 3 and 2; `G` alone to the end", third == 3 && second == 2 && end >= 2, format!("3G {third}, 2gg {second}, G {end}"));
+    r.d.ok(
+        "pdf: `3G` and `2gg` go to pages 3 and 2; `G` alone to the end",
+        third == 3 && second == 2 && end >= 2,
+        format!("3G {third}, 2gg {second}, G {end}"),
+    );
     // ⌥⌘G: Go to page's field.
     focus(r, &pdf_focus, cx);
     let (g, _) = crate::checks::code::check::key_code('g').unwrap();
@@ -222,7 +244,11 @@ async fn pdf_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     let copied = crate::app_clipboard::test_copied();
     let text = copied.last().and_then(|c| c.text()).unwrap_or_default();
     let left = !cx.update(|cx| pdf.read(cx).in_visual());
-    r.d.ok("pdf: `v` `e` selects a word of the text layer; `y` copies it and leaves", visual && !selected.is_empty() && copied.len() == copies + 1 && text == selected && left, format!("visual {visual} selected {selected:?} copied {text:?} left {left}"));
+    r.d.ok(
+        "pdf: `v` `e` selects a word of the text layer; `y` copies it and leaves",
+        visual && !selected.is_empty() && copied.len() == copies + 1 && text == selected && left,
+        format!("visual {visual} selected {selected:?} copied {text:?} left {left}"),
+    );
     // `f`: hints on the links; typing one follows it (page 1's first link goes to page 3).
     let Some(linked) = open(r, "VimLinks.pdf", true, cx) else {
         r.d.ok("pdf: the linked PDF opens", false, "none");
@@ -241,13 +267,21 @@ async fn pdf_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.until(2000, cx, |cx| cx.update(|cx| linked.read(cx).page()) >= 2).await;
     let page = cx.update(|cx| linked.read(cx).page());
     // The link's destination is page 3's top, which the view's end may hold below page 2.
-    r.d.ok("pdf: `f` hints the links in view; typing one follows it", hints.len() == 2 && page >= 2, format!("hints {hints:?} page {page}"));
+    r.d.ok(
+        "pdf: `f` hints the links in view; typing one follows it",
+        hints.len() == 2 && page >= 2,
+        format!("hints {hints:?} page {page}"),
+    );
 }
 
 async fn epub_steps(r: &mut Run, cx: &mut AsyncApp) {
     let path = r.vault.join("Vim.epub");
     let _ = epub_engine::fixture::write(&path);
-    let id = r.d.act(cx, |ws, window, cx| ws.open_note(&path, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)).flatten();
+    let id =
+        r.d.act(cx, |ws, window, cx| {
+            ws.open_note(&path, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)
+        })
+        .flatten();
     let Some(book) = id.and_then(|id| r.d.read(cx, |ws, _| ws.epub(&id))) else {
         r.d.ok("epub: the book opens", false, "none");
         return;
@@ -263,7 +297,11 @@ async fn epub_steps(r: &mut Run, cx: &mut AsyncApp) {
     let larger = cx.update(|cx| book.read(cx).text_size_for_test());
     typed(r, "z0", cx).await;
     let reset = cx.update(|cx| book.read(cx).text_size_for_test());
-    r.d.ok("epub: `zi` makes the text larger, `z0` the default size", larger == size + 1 && reset == epub::preferences::ReaderPreferences::default().size, format!("{size} → {larger} → {reset}"));
+    r.d.ok(
+        "epub: `zi` makes the text larger, `z0` the default size",
+        larger == size + 1 && reset == epub::preferences::ReaderPreferences::default().size,
+        format!("{size} → {larger} → {reset}"),
+    );
     r.d.until(6000, cx, |cx| cx.update(|cx| book.read(cx).is_ready())).await;
     r.d.frames(400, cx).await;
     // `gg`, then `/` finds a passage in the third chapter and turns to it.
@@ -280,7 +318,14 @@ async fn epub_steps(r: &mut Run, cx: &mut AsyncApp) {
     let found = cx.update(|cx| book.read(cx).find_for_test());
     let there = place(cx);
     r.d.shot("vim-epub-find", None, cx).await;
-    r.d.ok("epub: `/` finds a passage in the book and turns to it", start == Some((0, 0)) && in_field && found.is_some_and(|(hits, current, _)| hits == 1 && current == Some(0)) && there.is_some_and(|p| p.0 == 2), format!("start {start:?} field {in_field} found {found:?} at {there:?}"));
+    r.d.ok(
+        "epub: `/` finds a passage in the book and turns to it",
+        start == Some((0, 0))
+            && in_field
+            && found.is_some_and(|(hits, current, _)| hits == 1 && current == Some(0))
+            && there.is_some_and(|p| p.0 == 2),
+        format!("start {start:?} field {in_field} found {found:?} at {there:?}"),
+    );
     esc(r, cx).await;
     // `H`: back to where the find left from.
     focus(r, &book_focus, cx);
@@ -288,13 +333,21 @@ async fn epub_steps(r: &mut Run, cx: &mut AsyncApp) {
     typed(r, "H", cx).await;
     r.d.until(5000, cx, |cx| place(cx).is_some_and(|p| p.0 == 0)).await;
     let back = place(cx);
-    r.d.ok("epub: `H` goes back to where the jump left from", history.0 >= 1 && back == Some((0, 0)), format!("history {history:?} back at {back:?}"));
+    r.d.ok(
+        "epub: `H` goes back to where the jump left from",
+        history.0 >= 1 && back == Some((0, 0)),
+        format!("history {history:?} back at {back:?}"),
+    );
     // `3G`: the chapter's third page.
     focus(r, &book_focus, cx);
     typed(r, "3G", cx).await;
     r.d.until(5000, cx, |cx| place(cx).is_some_and(|p| p.1 == 2)).await;
     let info = cx.update(|cx| book.read(cx).current().map(|s| (s.place.section, s.info.page, s.info.pages)));
-    r.d.ok("epub: `3G` turns to page 3 of the chapter", info.is_some_and(|(section, page, pages)| section == 0 && (page == 3 || (pages < 3 && page == pages))), format!("{info:?}"));
+    r.d.ok(
+        "epub: `3G` turns to page 3 of the chapter",
+        info.is_some_and(|(section, page, pages)| section == 0 && (page == 3 || (pages < 3 && page == pages))),
+        format!("{info:?}"),
+    );
 }
 
 async fn tasks_steps(r: &mut Run, cx: &mut AsyncApp) {
@@ -333,22 +386,32 @@ async fn tasks_steps(r: &mut Run, cx: &mut AsyncApp) {
     typed(r, "k", cx).await;
     let first = cx.update(|cx| tasks.read(cx).cursor_for_test());
     typed(r, "x", cx).await;
-    r.d.until(3000, cx, |cx| cx.update(|cx| tasks.read(cx).cursor_for_test()).is_none_or(|(_, d)| d) || std::fs::read_to_string(r.vault.join("Tasks/Vim.md")).is_ok_and(|t| t.contains("- [x] Vim task one"))).await;
+    r.d.until(3000, cx, |cx| {
+        cx.update(|cx| tasks.read(cx).cursor_for_test()).is_none_or(|(_, d)| d)
+            || std::fs::read_to_string(r.vault.join("Tasks/Vim.md")).is_ok_and(|t| t.contains("- [x] Vim task one"))
+    })
+    .await;
     let file = std::fs::read_to_string(r.vault.join("Tasks/Vim.md")).unwrap_or_default();
     r.d.shot("vim-tasks-cursor", None, cx).await;
     r.d.ok(
         "tasks: `j` `k` move the task cursor; `x` completes the task",
-        title == "Vim task one" && !done && second.as_ref().is_some_and(|(t, _)| t == "Vim task two") && first.as_ref().is_some_and(|(t, _)| t == "Vim task one") && file.contains("- [x] Vim task one"),
+        title == "Vim task one"
+            && !done
+            && second.as_ref().is_some_and(|(t, _)| t == "Vim task two")
+            && first.as_ref().is_some_and(|(t, _)| t == "Vim task one")
+            && file.contains("- [x] Vim task one"),
         format!("{title:?} → {second:?} → {first:?}; file {file:?}"),
     );
 }
 
 async fn graph_steps(r: &mut Run, cx: &mut AsyncApp) {
     let id = r.d.act(cx, |ws, window, cx| ws.open_tool("graph", serde_json::Map::new(), None, window, cx)).flatten();
-    let graph = id.and_then(|id| r.d.read(cx, |ws, _| match ws.tool(&id) {
-        Some(crate::tools::ToolView::Graph(view)) => Some(view),
-        _ => None,
-    }));
+    let graph = id.and_then(|id| {
+        r.d.read(cx, |ws, _| match ws.tool(&id) {
+            Some(crate::tools::ToolView::Graph(view)) => Some(view),
+            _ => None,
+        })
+    });
     let Some(graph) = graph else {
         r.d.ok("graph: the vault graph opens", false, "none");
         return;
@@ -367,7 +430,11 @@ async fn graph_steps(r: &mut Run, cx: &mut AsyncApp) {
     }
     r.d.until(3000, cx, |cx| r.d.active(cx).1 == "note").await;
     let (_, kind, _) = r.d.active(cx);
-    r.d.ok("graph: `f` hints the nodes in view; typing one opens its note", !hints.is_empty() && kind == "note", format!("{} hints, then {kind}", hints.len()));
+    r.d.ok(
+        "graph: `f` hints the nodes in view; typing one opens its note",
+        !hints.is_empty() && kind == "note",
+        format!("{} hints, then {kind}", hints.len()),
+    );
 }
 
 async fn terminal_word_steps(r: &mut Run, cx: &mut AsyncApp) {
@@ -409,7 +476,13 @@ async fn terminal_word_steps(r: &mut Run, cx: &mut AsyncApp) {
     let row = text.get(start.1 as usize).cloned().unwrap_or_default();
     r.d.ok(
         "terminal-normal: `w` `e` `W` `b` move by words",
-        row.starts_with("alpha-beta") && w == Some(want_w) && want_w == (5, start.1) && e == Some(want_e) && big == Some(want_big) && want_big == (11, start.1) && b == Some((6, start.1)),
+        row.starts_with("alpha-beta")
+            && w == Some(want_w)
+            && want_w == (5, start.1)
+            && e == Some(want_e)
+            && big == Some(want_big)
+            && want_big == (11, start.1)
+            && b == Some((6, start.1)),
         format!("row {row:?}: {start:?} w {w:?} e {e:?} W {big:?} b {b:?}"),
     );
     typed(r, "i", cx).await;
@@ -417,7 +490,10 @@ async fn terminal_word_steps(r: &mut Run, cx: &mut AsyncApp) {
 
 /// A page with a `rel=next` link, a link, and a frame with a link of its own.
 fn write_frame_pages(dir: &std::path::Path) -> String {
-    let _ = std::fs::write(dir.join("frame.html"), "<!doctype html><body style='margin:0'><a id=inner href='two.html' style='display:block;margin:20px;font-size:22px'>Frame link</a></body>");
+    let _ = std::fs::write(
+        dir.join("frame.html"),
+        "<!doctype html><body style='margin:0'><a id=inner href='two.html' style='display:block;margin:20px;font-size:22px'>Frame link</a></body>",
+    );
     let three = "<!doctype html><title>Three [x]</title><link rel=next href='two.html'><body style='margin:0'><a id=out href='one.html' style='display:block;margin:30px;font-size:22px'>Out link</a><iframe id=frame src='frame.html' style='margin:30px;width:400px;height:150px;border:1px solid #888'></iframe></body>";
     let _ = std::fs::write(dir.join("three.html"), three);
     format!("file://{}", dir.join("three.html").display())
@@ -455,7 +531,11 @@ async fn page_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     space(r, cx).await;
     typed(r, "em", cx).await;
     let cancelled = !cx.update(|cx| browser.read(cx).annotating());
-    r.d.ok("page: `Space e m` marks an area, and again cancels it", marking && cancelled, format!("marking {marking} cancelled {cancelled}"));
+    r.d.ok(
+        "page: `Space e m` marks an area, and again cancels it",
+        marking && cancelled,
+        format!("marking {marking} cancelled {cancelled}"),
+    );
     // `f`: the frame's link has a hint too; following it loads the frame.
     focus(r, &page_focus, cx);
     typed(r, "f", cx).await;
@@ -465,10 +545,22 @@ async fn page_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     if let Some(label) = hints.get(1) {
         typed(r, label, cx).await;
     }
-    let frame_url = |cx: &mut AsyncApp| cx.update(|cx| browser.read(cx).page().map(|p| p.frames().into_iter().filter(|f| !f.main).map(|f| f.url).collect::<Vec<_>>()).unwrap_or_default());
+    let frame_url = |cx: &mut AsyncApp| {
+        cx.update(|cx| {
+            browser
+                .read(cx)
+                .page()
+                .map(|p| p.frames().into_iter().filter(|f| !f.main).map(|f| f.url).collect::<Vec<_>>())
+                .unwrap_or_default()
+        })
+    };
     r.d.until(5000, cx, |cx| frame_url(cx).iter().any(|u| u.ends_with("two.html"))).await;
     let frames = frame_url(cx);
-    r.d.ok("page: hints cover a frame's links; typing one follows it in the frame", hints.len() == 2 && frames.iter().any(|u| u.ends_with("two.html")) && page_url(&browser, cx) == three, format!("hints {hints:?} frames {frames:?} page {}", page_url(&browser, cx)));
+    r.d.ok(
+        "page: hints cover a frame's links; typing one follows it in the frame",
+        hints.len() == 2 && frames.iter().any(|u| u.ends_with("two.html")) && page_url(&browser, cx) == three,
+        format!("hints {hints:?} frames {frames:?} page {}", page_url(&browser, cx)),
+    );
     // `yf`: a link's address.
     focus(r, &page_focus, cx);
     typed(r, "yf", cx).await;
@@ -505,7 +597,10 @@ async fn page_more_steps(r: &mut Run, cx: &mut AsyncApp) {
     crate::app_clipboard::set_test_item(ClipboardItem::new_string(two.clone()));
     focus(r, &page_focus, cx);
     typed(r, "P", cx).await;
-    r.d.until(5000, cx, |cx| r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.browser_for_test(id).is_some()).count()) > tabs).await;
+    r.d.until(5000, cx, |cx| {
+        r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.browser_for_test(id).is_some()).count()) > tabs
+    })
+    .await;
     let after = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.browser_for_test(id).is_some()).count());
     r.d.ok("page: `P` opens the copied address in a new tab", after == tabs + 1, format!("{tabs} → {after} pages"));
 }
@@ -541,7 +636,11 @@ async fn timeline_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.ok(
         "chat: `G` and `gg` from the composer's normal mode go to the chat's last and first message",
         g_left && count >= 2 && last.as_ref() == ids.last() && first.as_ref() == ids.first(),
-        format!("focus on the chat {g_left}; {count} messages; G {last:?} gg {first:?}; ids {} … {}", ids.first().cloned().unwrap_or_default(), ids.last().cloned().unwrap_or_default()),
+        format!(
+            "focus on the chat {g_left}; {count} messages; G {last:?} gg {first:?}; ids {} … {}",
+            ids.first().cloned().unwrap_or_default(),
+            ids.last().cloned().unwrap_or_default()
+        ),
     );
     // The composer is in insert after sending: Escape twice leaves it.
     r.focus(pane, cx);
@@ -554,19 +653,31 @@ async fn timeline_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     let second = cx.update(|cx| pane.read(cx).timeline_for_test().0);
     typed(r, "]m[m", cx).await;
     let back = cx.update(|cx| pane.read(cx).timeline_for_test().0);
-    r.d.ok("chat timeline: `gg`, `]m` and `[m` move between messages", left && messages >= 4 && first.is_some() && second.is_some() && first != second && back == second, format!("left {left} {messages} messages, {first:?} → {second:?} → {back:?}"));
+    r.d.ok(
+        "chat timeline: `gg`, `]m` and `[m` move between messages",
+        left && messages >= 4 && first.is_some() && second.is_some() && first != second && back == second,
+        format!("left {left} {messages} messages, {first:?} → {second:?} → {back:?}"),
+    );
     let copies = crate::app_clipboard::test_copied().len();
     typed(r, "yy", cx).await;
     let copied = crate::app_clipboard::test_copied();
     let record = r.record(pane, cx);
     let want = record.and_then(|r| r.messages.iter().find(|m| Some(&m.id) == back.as_ref()).map(|m| m.text.clone()));
     let last = copied.last().and_then(|item| item.text());
-    r.d.ok("chat timeline: `yy` copies the message", copied.len() == copies + 1 && last.is_some() && last == want, format!("{last:?} want {want:?}"));
+    r.d.ok(
+        "chat timeline: `yy` copies the message",
+        copied.len() == copies + 1 && last.is_some() && last == want,
+        format!("{last:?} want {want:?}"),
+    );
     r.d.shot("vim-chat-timeline", r.bounds(pane, cx), cx).await;
     let text_before = r.composer_text(pane, cx);
     typed(r, "i", cx).await;
     let composer = focused(r, &composer_focus, cx);
-    r.d.ok("chat timeline: `i` focuses the composer, typing nothing", composer && r.composer_text(pane, cx) == text_before, format!("composer {composer} {:?}", r.composer_text(pane, cx)));
+    r.d.ok(
+        "chat timeline: `i` focuses the composer, typing nothing",
+        composer && r.composer_text(pane, cx) == text_before,
+        format!("composer {composer} {:?}", r.composer_text(pane, cx)),
+    );
 
     // From the composer's normal mode, `k` on its first line goes up to
     // the chat, which `j` `k` `d` `u` then scroll.
@@ -595,7 +706,9 @@ async fn equalize_steps(r: &mut Run, cx: &mut AsyncApp) {
     let saved = r.d.read(cx, |ws, _| ws.layout_for_test());
     let note = r.vault.join("Welcome.md");
     r.d.act(cx, |ws, window, cx| ws.reset_layout(window, cx));
-    r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx));
+    r.d.act(cx, |ws, window, cx| {
+        ws.open_note(&note, None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)
+    });
     r.d.frames(200, cx).await;
     let note_pane = r.d.read(cx, |ws, app| ws.active_pane().and_then(|id| ws.note(&id)).map(|n| n.read(app).focus_handle(app)));
     let Some(note_focus) = note_pane else {
@@ -614,7 +727,11 @@ async fn equalize_steps(r: &mut Run, cx: &mut AsyncApp) {
         let (active, rects) = r.d.read(cx, |ws, _| (ws.active_group(), pane_layout::geometry::group_rects(&ws.layout_for_test())));
         let active = rects.iter().find(|(id, _)| Some(id) == active.as_ref()).map(|(_, b)| (b.y, b.height));
         // The active group and its neighbours in the same row.
-        rects.iter().filter(|(_, b)| active.is_some_and(|(y, h)| (b.y - y).abs() < 1. && (b.height - h).abs() < 1.)).map(|(_, b)| b.width).collect()
+        rects
+            .iter()
+            .filter(|(_, b)| active.is_some_and(|(y, h)| (b.y - y).abs() < 1. && (b.height - h).abs() < 1.))
+            .map(|(_, b)| b.width)
+            .collect()
     };
     let before = widths(r, cx);
     ctrl(r, 'w', cx).await;
@@ -622,7 +739,11 @@ async fn equalize_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.frames(150, cx).await;
     let after = widths(r, cx);
     let spread = |w: &[f64]| w.iter().cloned().fold(f64::MIN, f64::max) - w.iter().cloned().fold(f64::MAX, f64::min);
-    r.d.ok("⌃W = equalizes the panes a resize made unequal", before.len() >= 2 && spread(&before) > 100. && spread(&after) < 4., format!("{before:?} → {after:?}"));
+    r.d.ok(
+        "⌃W = equalizes the panes a resize made unequal",
+        before.len() >= 2 && spread(&before) > 100. && spread(&after) < 4.,
+        format!("{before:?} → {after:?}"),
+    );
     r.d.act(cx, |ws, window, cx| ws.restore_layout_for_test(saved, window, cx));
     r.d.frames(150, cx).await;
 }
@@ -645,7 +766,11 @@ async fn files_steps(r: &mut Run, cx: &mut AsyncApp) {
     typed(r, "k", cx).await;
     let up = cx.update(|cx| explorer.read(cx).cursor_for_test());
     let rows = cx.update(|cx| explorer.read(cx).visible_for_test());
-    r.d.ok("files: `gg`, `j` and `k` move the cursor", top.is_some() && down.is_some() && down != top && up.is_some() && up != down, format!("{top:?} → {down:?} → {up:?} in {rows:?}"));
+    r.d.ok(
+        "files: `gg`, `j` and `k` move the cursor",
+        top.is_some() && down.is_some() && down != top && up.is_some() && up != down,
+        format!("{top:?} → {down:?} → {up:?} in {rows:?}"),
+    );
     // Enter on a note opens it.
     typed(r, "G", cx).await;
     let last = cx.update(|cx| explorer.read(cx).cursor_for_test());
@@ -653,12 +778,20 @@ async fn files_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.frames(300, cx).await;
     let opened = r.d.read(cx, |ws, app| ws.active_pane().and_then(|id| ws.note(&id)).and_then(|n| n.read(app).open_path()));
     let want = last.as_ref().map(|l| r.vault.join(l));
-    r.d.ok("files: `G` then Enter opens the note", last.as_deref().is_some_and(|l| l.ends_with(".md")) && opened.is_some() && opened == want, format!("{last:?} opened {opened:?}"));
+    r.d.ok(
+        "files: `G` then Enter opens the note",
+        last.as_deref().is_some_and(|l| l.ends_with(".md")) && opened.is_some() && opened == want,
+        format!("{last:?} opened {opened:?}"),
+    );
 }
 
 async fn pdf_steps(r: &mut Run, cx: &mut AsyncApp) {
     let _ = std::fs::write(r.vault.join("Vim.pdf"), crate::checks::pdf::check::fixture(false));
-    let id = r.d.act(cx, |ws, window, cx| ws.open_pdf("Vim.pdf", None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)).flatten();
+    let id =
+        r.d.act(cx, |ws, window, cx| {
+            ws.open_pdf("Vim.pdf", None, LinkOptions { keep: true, background: false, side: false }, None, false, window, cx)
+        })
+        .flatten();
     let Some(pdf) = id.and_then(|id| r.d.read(cx, |ws, _| ws.pdf(&id))) else {
         r.d.ok("pdf: the PDF opens", false, "none");
         return;
@@ -703,12 +836,20 @@ async fn terminal_steps(r: &mut Run, cx: &mut AsyncApp) {
     typed(r, "kkx", cx).await;
     let unchanged = text(cx) == before;
     r.d.shot("vim-terminal-normal", None, cx).await;
-    r.d.ok("terminal: ⌃\\ ⌃N enters terminal-normal; keys type nothing; the badge says NORMAL", normal && badge == "NORMAL" && unchanged, format!("normal {normal} badge {badge} unchanged {unchanged}"));
+    r.d.ok(
+        "terminal: ⌃\\ ⌃N enters terminal-normal; keys type nothing; the badge says NORMAL",
+        normal && badge == "NORMAL" && unchanged,
+        format!("normal {normal} badge {badge} unchanged {unchanged}"),
+    );
     typed(r, "i", cx).await;
     let insert = !cx.update(|cx| terminal.read(cx).in_normal());
     typed(r, "echo vimtest-two\n", cx).await;
     r.d.until(3000, cx, |cx| text(cx).matches("vimtest-two").count() >= 2).await;
-    r.d.ok("terminal: `i` goes back to the shell, which takes typing again", insert && text(cx).matches("vimtest-two").count() >= 2, format!("insert {insert}"));
+    r.d.ok(
+        "terminal: `i` goes back to the shell, which takes typing again",
+        insert && text(cx).matches("vimtest-two").count() >= 2,
+        format!("insert {insert}"),
+    );
     // ⌃Space opens the leader straight from the shell; Esc closes it, and typing reaches the shell again.
     r.d.key(49, " ", CTRL);
     r.d.frames(100, cx).await;
@@ -726,14 +867,20 @@ async fn terminal_steps(r: &mut Run, cx: &mut AsyncApp) {
         format!("leader {leader:?}; insert {still_insert}; closed {closed}; typing {typing}"),
     );
     // ⌃Space g v from the shell opens Code.
-    let code_panes = |r: &Run, cx: &mut AsyncApp| r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "code")).count());
+    let code_panes = |r: &Run, cx: &mut AsyncApp| {
+        r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "code")).count())
+    };
     let before_code = code_panes(r, cx);
     r.d.key(49, " ", CTRL);
     r.d.frames(100, cx).await;
     typed(r, "gv", cx).await;
     r.d.frames(300, cx).await;
     let after_code = code_panes(r, cx);
-    r.d.ok("terminal: ⌃Space g v opens Code", after_code > before_code || (before_code > 0 && r.d.active(cx).1 == "code"), format!("{before_code} → {after_code} code panes; active {:?}", r.d.active(cx)));
+    r.d.ok(
+        "terminal: ⌃Space g v opens Code",
+        after_code > before_code || (before_code > 0 && r.d.active(cx).1 == "code"),
+        format!("{before_code} → {after_code} code panes; active {:?}", r.d.active(cx)),
+    );
     // Put things back for the next steps: the Code pane closed, the terminal focused.
     if after_code > before_code {
         let (id, kind, _) = r.d.active(cx);
@@ -761,7 +908,11 @@ async fn terminal_steps(r: &mut Run, cx: &mut AsyncApp) {
         r.d.frames(300, cx).await;
     }
     let arrow_left = !focused(r, &term_focus, cx);
-    r.d.ok("terminal: F6 and ⌥⌘← leave the terminal", groups >= 2 && f6_left && arrow_left, format!("{groups} groups; F6 left {f6_left}; ⌥⌘← left {arrow_left}"));
+    r.d.ok(
+        "terminal: F6 and ⌥⌘← leave the terminal",
+        groups >= 2 && f6_left && arrow_left,
+        format!("{groups} groups; F6 left {f6_left}; ⌥⌘← left {arrow_left}"),
+    );
 
     // ⌃H ⌃L from the shell go to the next pane; in a full-screen program
     // (the alternate screen) they are the program's.
@@ -858,7 +1009,13 @@ async fn composer_pane_key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut 
     r.d.ok(
         "chat: ⌃H/J/K/L from the composer in insert mode go to the next pane, typing nothing",
         mode == Some(editor_core::vim::Mode::Insert) && left && r.composer_text(pane, cx) == text,
-        format!("mode {mode:?}; left {left}; text {:?} → {:?}; groups {}; active {from} → {}", text, r.composer_text(pane, cx), r.d.read(cx, |ws, _| ws.visible_group_count()), r.d.active(cx).0),
+        format!(
+            "mode {mode:?}; left {left}; text {:?} → {:?}; groups {}; active {from} → {}",
+            text,
+            r.composer_text(pane, cx),
+            r.d.read(cx, |ws, _| ws.visible_group_count()),
+            r.d.active(cx).0
+        ),
     );
 }
 
@@ -868,7 +1025,11 @@ async fn hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     // gpui's own pointer moves (as `ui_hover_check`): an off-screen
     // verification window gets no AppKit mouse-moved events.
     let move_to = |r: &Run, x: f32, y: f32, cx: &mut AsyncApp| {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(x), px(y)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         r.d.with_window(cx, |window, cx| {
             window.dispatch_event(event, cx);
         });
@@ -899,7 +1060,11 @@ async fn hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     move_to(r, x, y, cx);
     r.d.frames(300, cx).await;
     let (to, kind_after, _) = r.d.active(cx);
-    r.d.ok("hover: the pointer focuses the pane it goes into", to != from && kind_after == "chat", format!("{kind} {from} → {kind_after} {to}"));
+    r.d.ok(
+        "hover: the pointer focuses the pane it goes into",
+        to != from && kind_after == "chat",
+        format!("{kind} {from} → {kind_after} {to}"),
+    );
 
     // Onto a web page: its native surface stops gpui's hit test, so the page
     // tells the workspace (`BrowserPaneEvent::PointerEntered`).
@@ -917,7 +1082,11 @@ async fn hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
             move_to(r, origin.0 + 44., origin.1 + 44., cx);
             r.d.frames(300, cx).await;
             let active = r.d.read(cx, |ws, _| ws.active_pane());
-            r.d.ok("hover: the pointer onto a web page focuses its pane", active.as_deref() == Some(id.as_str()), format!("{active:?} want {id}"));
+            r.d.ok(
+                "hover: the pointer onto a web page focuses its pane",
+                active.as_deref() == Some(id.as_str()),
+                format!("{active:?} want {id}"),
+            );
         }
         None => r.d.skip("hover: the pointer onto a web page focuses its pane", "no other browser pane on screen"),
     }
@@ -928,7 +1097,9 @@ async fn hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 fn write_pages(dir: &std::path::Path) -> (String, String) {
     let _ = std::fs::create_dir_all(dir);
     let recorder = "<script>let n={};const k=(p,e)=>{n[p+e.key]=(n[p+e.key]||0)+1;document.body.dataset.keys=JSON.stringify(n)};addEventListener('keydown',e=>k('',e),true);addEventListener('keyup',e=>k('up:',e),true)</script>";
-    let first = format!("<!doctype html><title>One</title><body style='height:3000px;margin:0'><a id=next href='two.html' style='display:block;margin:40px;font-size:24px'>To page two</a><input id=field style='margin:40px;font-size:20px'><button id=stay onclick='this.dataset.clicked=1' style='display:block;margin:40px;font-size:20px'>Stays here</button>{recorder}</body>");
+    let first = format!(
+        "<!doctype html><title>One</title><body style='height:3000px;margin:0'><a id=next href='two.html' style='display:block;margin:40px;font-size:24px'>To page two</a><input id=field style='margin:40px;font-size:20px'><button id=stay onclick='this.dataset.clicked=1' style='display:block;margin:40px;font-size:20px'>Stays here</button>{recorder}</body>"
+    );
     let second = format!("<!doctype html><title>Two</title><body><p>Page two</p>{recorder}</body>");
     let _ = std::fs::write(dir.join("one.html"), first);
     let _ = std::fs::write(dir.join("two.html"), second);
@@ -959,7 +1130,11 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     }
     r.d.until(5000, cx, |cx| page_url(&browser, cx).ends_with("two.html")).await;
     let followed = page_url(&browser, cx);
-    r.d.ok("page: `f` shows hints over the page; typing the link's label follows it", normal == crate::browser_pane::PageMode::Normal && !hints.is_empty() && followed == two, format!("mode {normal:?} hints {hints:?} url {followed}"));
+    r.d.ok(
+        "page: `f` shows hints over the page; typing the link's label follows it",
+        normal == crate::browser_pane::PageMode::Normal && !hints.is_empty() && followed == two,
+        format!("mode {normal:?} hints {hints:?} url {followed}"),
+    );
 
     // `H`: back.
     r.d.frames(300, cx).await;
@@ -979,8 +1154,17 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
         typed(r, label, cx).await;
     }
     r.d.frames(300, cx).await;
-    let state = page_eval(&browser, "(document.getElementById('stay').dataset.clicked || '0') + ' ' + document.getElementById('stay').matches(':hover')", cx).await;
-    r.d.ok("page: a hint's click on a button clicks it and leaves no hover behind", state.contains("1 false"), format!("{labels:?}: {state}"));
+    let state = page_eval(
+        &browser,
+        "(document.getElementById('stay').dataset.clicked || '0') + ' ' + document.getElementById('stay').matches(':hover')",
+        cx,
+    )
+    .await;
+    r.d.ok(
+        "page: a hint's click on a button clicks it and leaves no hover behind",
+        state.contains("1 false"),
+        format!("{labels:?}: {state}"),
+    );
 
     // `f` from the pane rather than the page (its header, or after ⌃W):
     // the hints still take the next keys, so Esc clears them; and they go
@@ -1022,7 +1206,11 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     let scrolled = page_eval(&browser, "(document.scrollingElement || document.documentElement).scrollTop", cx).await;
     r.d.ok(
         "page: a focused field takes typed keys; Esc returns to normal, where `j` scrolls",
-        insert == crate::browser_pane::PageMode::Insert && value == "\"jkf\"" && after_esc == crate::browser_pane::PageMode::Normal && value_after == "\"jkf\"" && scrolled.parse::<f64>().unwrap_or(0.) > 0.,
+        insert == crate::browser_pane::PageMode::Insert
+            && value == "\"jkf\""
+            && after_esc == crate::browser_pane::PageMode::Normal
+            && value_after == "\"jkf\""
+            && scrolled.parse::<f64>().unwrap_or(0.) > 0.,
         format!("{insert:?} {value} → {after_esc:?} {value_after} scrollTop {scrolled}"),
     );
 
@@ -1038,7 +1226,10 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     let back = page_mode(&browser, cx);
     r.d.ok(
         "page: `i` passes keys to the page (`f` shows no hints) until Esc",
-        pass == crate::browser_pane::PageMode::Passthrough && hints.is_none() && keys_seen(&after)["f"].as_u64() > keys_seen(&before)["f"].as_u64() && back == crate::browser_pane::PageMode::Normal,
+        pass == crate::browser_pane::PageMode::Passthrough
+            && hints.is_none()
+            && keys_seen(&after)["f"].as_u64() > keys_seen(&before)["f"].as_u64()
+            && back == crate::browser_pane::PageMode::Normal,
         format!("{pass:?} hints {hints:?} keys {before} → {after}, then {back:?}"),
     );
 
@@ -1064,7 +1255,11 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     let normal = page_mode(&browser, cx);
     r.d.ok(
         "page: in passthrough, Escape gets out of the address bar (address back, then the page), then out of passthrough",
-        pass == crate::browser_pane::PageMode::Passthrough && in_bar && reverted && on_page && normal == crate::browser_pane::PageMode::Normal,
+        pass == crate::browser_pane::PageMode::Passthrough
+            && in_bar
+            && reverted
+            && on_page
+            && normal == crate::browser_pane::PageMode::Normal,
         format!("{pass:?}; in bar {in_bar}; reverted {reverted}; on page {on_page}; then {normal:?}"),
     );
 
@@ -1087,14 +1282,19 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     let after = page_eval(&browser, KEYS_SEEN, cx).await;
     let seen = |s: &str, k: &str| keys_seen(s)[k].as_u64().unwrap_or(0);
     let leaked = [" ", "up: ", "Escape", "up:Escape"].iter().any(|k| seen(&after, k) != seen(&before, k));
-    r.d.ok("page: Space opens the leader; the page sees none of its press or release", leader && !leaked, format!("which-key {leader}; {before} → {after}"));
+    r.d.ok(
+        "page: Space opens the leader; the page sees none of its press or release",
+        leader && !leaked,
+        format!("which-key {leader}; {before} → {after}"),
+    );
 
     // `t` opens the launcher over the page. The pointer moving over the page
     // under it leaves focus in the launcher (overlays take all input), and
     // `t` again can't stack a second one.
     // The pointer starts off the page (the window's corner), so going onto
     // it under the launcher is a new arrival.
-    let corner = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(2.), px(2.)), pressed_button: None, modifiers: Modifiers::default() });
+    let corner =
+        PlatformInput::MouseMove(MouseMoveEvent { position: point(px(2.), px(2.)), pressed_button: None, modifiers: Modifiers::default() });
     r.d.with_window(cx, |window, cx| {
         window.dispatch_event(corner, cx);
     });
@@ -1106,7 +1306,11 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     r.d.until(2000, cx, |cx| cx.update(|cx| crate::workspace::launcher_popup::current(cx).is_some())).await;
     let origin = cx.update(|cx| browser.read(cx).page_origin()).unwrap_or((300., 300.));
     for (dx, dy) in [(20., 20.), (60., 60.), (120., 90.)] {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(origin.0 + dx), px(origin.1 + dy)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(origin.0 + dx), px(origin.1 + dy)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         r.d.with_window(cx, |window, cx| {
             window.dispatch_event(event, cx);
         });
@@ -1130,10 +1334,16 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     // the view bridge): the pane takes it back, so keys reach the app again.
     let stolen = r.d.with_window(cx, |window, cx| browser.read(cx).steal_first_responder_for_test(window)).flatten();
     r.d.frames(600, cx).await;
-    let back = r.d.with_window(cx, |window, _| crate::browser_pane::BrowserPane::gpui_has_first_responder_for_test(window)).unwrap_or(false);
+    let back =
+        r.d.with_window(cx, |window, _| crate::browser_pane::BrowserPane::gpui_has_first_responder_for_test(window)).unwrap_or(false);
     match stolen {
-        Some(true) => r.d.ok("page: the window's first responder taken by the page's view comes back to the app", back, format!("back {back}")),
-        other => r.d.skip("page: the window's first responder taken by the page's view comes back to the app", format!("no view in the page accepted it ({other:?})")),
+        Some(true) => {
+            r.d.ok("page: the window's first responder taken by the page's view comes back to the app", back, format!("back {back}"))
+        }
+        other => r.d.skip(
+            "page: the window's first responder taken by the page's view comes back to the app",
+            format!("no view in the page accepted it ({other:?})"),
+        ),
     }
 
     // A page with a player keeps Space (play and pause); the Audio panel
@@ -1141,11 +1351,16 @@ async fn page_steps(r: &mut Run, cx: &mut AsyncApp) {
     let dir = crate::checks::chat::check::scratch_dir().join("pages");
     let recorder = "<script>let n={};const k=(p,e)=>{n[p+e.key]=(n[p+e.key]||0)+1;document.body.dataset.keys=JSON.stringify(n)};addEventListener('keydown',e=>k('',e),true);addEventListener('keyup',e=>k('up:',e),true)</script>";
     // The tone is made in the page, as the engine check's (`engine_ui_check`).
-    let player = format!("<!doctype html><title>Player</title><body>{recorder}<script>{{const len=8000,b=new ArrayBuffer(44+len),d=new DataView(b),w=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');d.setUint32(4,36+len,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,len,true);d.setUint32(28,len,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,'data');d.setUint32(40,len,true);for(let i=0;i<len;i++)d.setUint8(44+i,128);const a=document.createElement('audio');a.loop=true;a.muted=true;a.controls=true;a.src=URL.createObjectURL(new Blob([b],{{type:'audio/wav'}}));document.body.appendChild(a);a.play().then(()=>{{document.title='played';setTimeout(()=>a.pause(),300)}},e=>document.title='err:'+e.name)}}</script></body>");
+    let player = format!(
+        "<!doctype html><title>Player</title><body>{recorder}<script>{{const len=8000,b=new ArrayBuffer(44+len),d=new DataView(b),w=(o,t)=>[...t].forEach((c,i)=>d.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');d.setUint32(4,36+len,true);w(8,'WAVEfmt ');d.setUint32(16,16,true);d.setUint16(20,1,true);d.setUint16(22,1,true);d.setUint32(24,len,true);d.setUint32(28,len,true);d.setUint16(32,1,true);d.setUint16(34,8,true);w(36,'data');d.setUint32(40,len,true);for(let i=0;i<len;i++)d.setUint8(44+i,128);const a=document.createElement('audio');a.loop=true;a.muted=true;a.controls=true;a.src=URL.createObjectURL(new Blob([b],{{type:'audio/wav'}}));document.body.appendChild(a);a.play().then(()=>{{document.title='played';setTimeout(()=>a.pause(),300)}},e=>document.title='err:'+e.name)}}</script></body>"
+    );
     let _ = std::fs::write(dir.join("player.html"), player);
     let player_url = format!("file://{}", dir.join("player.html").display());
     cx.update(|cx| browser.read(cx).navigate(&player_url));
-    r.d.until(8000, cx, |cx| page_url(&browser, cx).ends_with("player.html") && cx.update(|cx| browser.read(cx).page_state().lock().unwrap().audio.has_player())).await;
+    r.d.until(8000, cx, |cx| {
+        page_url(&browser, cx).ends_with("player.html") && cx.update(|cx| browser.read(cx).page_state().lock().unwrap().audio.has_player())
+    })
+    .await;
     r.d.frames(600, cx).await;
     let has = cx.update(|cx| browser.read(cx).page_state().lock().unwrap().audio.has_player());
     let shown = cx.update(|cx| {
@@ -1215,7 +1430,11 @@ pub(super) async fn regular_steps(r: &mut Run, cx: &mut AsyncApp) {
         r.d.key(124, "\u{F703}", CMD);
         r.d.frames(800, cx).await;
         let stayed = page_url(&browser, cx);
-        r.d.ok("regular mode: ⌘← goes back on a page; in a field ⌘→ stays the field's", back == one && stayed == one, format!("back {back}; in the field {stayed}"));
+        r.d.ok(
+            "regular mode: ⌘← goes back on a page; in a field ⌘→ stays the field's",
+            back == one && stayed == one,
+            format!("back {back}; in the field {stayed}"),
+        );
     }
     let terminal = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find_map(|id| ws.terminal(&id)));
     if let Some(terminal) = terminal {

@@ -31,7 +31,13 @@ fn clock(at: Millis, now: Millis, hours24: bool) -> String {
     let same_day = chat_model::note::local_date(at) == chat_model::note::local_date(now);
     let zone = chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format("%Z").to_string()).unwrap_or_default();
     // chrono names a local zone by its offset: "UTC-08:00".
-    let zone = if zone.is_empty() { String::new() } else if zone.starts_with(['+', '-']) { format!(" UTC{zone}") } else { format!(" {zone}") };
+    let zone = if zone.is_empty() {
+        String::new()
+    } else if zone.starts_with(['+', '-']) {
+        format!(" UTC{zone}")
+    } else {
+        format!(" {zone}")
+    };
     let time = format!("{}{zone}", super::select::clock(at, hours24));
     if same_day {
         time
@@ -101,18 +107,47 @@ impl ChatPane {
             return None;
         }
         let now = now_ms();
-        let mut rows = div().flex().flex_col().gap(px(6.)).pt(px(4.)).border_t_1().border_color(pal.border.opacity(0.6)).child(div().font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(format!("{} usage limits", provider.name())));
+        let mut rows = div().flex().flex_col().gap(px(6.)).pt(px(4.)).border_t_1().border_color(pal.border.opacity(0.6)).child(
+            div().font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(format!("{} usage limits", provider.name())),
+        );
         for window in &limits.windows {
             let used = window.used_now(now);
-            let color = if used >= 100. { pal.danger } else if used >= chat_model::limits::WARN_PERCENT { pal.warning } else { pal.muted_foreground.opacity(0.72) };
-            let resets = window.resets_at.filter(|at| *at > now).map(|at| chat_model::limits::resets_in(at, now).to_lowercase()).unwrap_or_default();
+            let color = if used >= 100. {
+                pal.danger
+            } else if used >= chat_model::limits::WARN_PERCENT {
+                pal.warning
+            } else {
+                pal.muted_foreground.opacity(0.72)
+            };
+            let resets =
+                window.resets_at.filter(|at| *at > now).map(|at| chat_model::limits::resets_in(at, now).to_lowercase()).unwrap_or_default();
             rows = rows.child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(3.))
-                    .child(div().flex().justify_between().gap(px(8.)).text_style(::ui::Type::Caption).child(div().text_color(pal.document_secondary).child(window.label())).child(div().tabular_nums().text_color(pal.document_secondary).child(if resets.is_empty() { format!("{}%", used.round()) } else { format!("{}% · {resets}", used.round()) })))
-                    .child(div().h(px(4.)).w_full().overflow_hidden().rounded_full().bg(pal.muted_foreground.opacity(0.14)).child(div().h_full().rounded_full().w(relative((used / 100.).clamp(0., 1.) as f32)).bg(color))),
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .gap(px(8.))
+                            .text_style(::ui::Type::Caption)
+                            .child(div().text_color(pal.document_secondary).child(window.label()))
+                            .child(div().tabular_nums().text_color(pal.document_secondary).child(if resets.is_empty() {
+                                format!("{}%", used.round())
+                            } else {
+                                format!("{}% · {resets}", used.round())
+                            })),
+                    )
+                    .child(
+                        div()
+                            .h(px(4.))
+                            .w_full()
+                            .overflow_hidden()
+                            .rounded_full()
+                            .bg(pal.muted_foreground.opacity(0.14))
+                            .child(div().h_full().rounded_full().w(relative((used / 100.).clamp(0., 1.) as f32)).bg(color)),
+                    ),
             );
         }
         Some(rows.into_any_element())
@@ -144,7 +179,11 @@ impl ChatPane {
         let now = now_ms();
         let passed = stop.resets_at.is_some_and(|at| at <= now);
         let description = match stop.resets_at {
-            Some(at) if at > now => format!("Resets at {} ({}).", clock(at, now, super::select::hours24(cx)), chat_model::limits::resets_in(at, now).to_lowercase()),
+            Some(at) if at > now => format!(
+                "Resets at {} ({}).",
+                clock(at, now, super::select::hours24(cx)),
+                chat_model::limits::resets_in(at, now).to_lowercase()
+            ),
             Some(_) => "It has reset. Send again to carry on.".to_owned(),
             None => "Reset time unavailable; send again once it resets.".to_owned(),
         };
@@ -161,24 +200,55 @@ impl ChatPane {
             .gap(px(2.))
             .min_w_0()
             .child(div().font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child("Usage limit reached"))
-            .child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(format!("{} {description}", stop.message.trim_end_matches('.').to_owned() + ".")))
-            .when(!status.is_empty(), |d| d.child(div().text_style(::ui::Type::Caption).text_color(pal.document_secondary).child(status.join(" "))));
-        let mut banner = ::ui::Banner::new("chat-limit").tone(::ui::Tone::Warning).icon(::ui::Icon::new("gauge").size_px(px(13.)).color(pal.warning)).content(content);
+            .child(
+                div()
+                    .text_style(::ui::Type::Caption)
+                    .text_color(pal.muted_foreground)
+                    .child(format!("{} {description}", stop.message.trim_end_matches('.').to_owned() + ".")),
+            )
+            .when(!status.is_empty(), |d| {
+                d.child(div().text_style(::ui::Type::Caption).text_color(pal.document_secondary).child(status.join(" ")))
+            });
+        let mut banner = ::ui::Banner::new("chat-limit")
+            .tone(::ui::Tone::Warning)
+            .icon(::ui::Icon::new("gauge").size_px(px(13.)).color(pal.warning))
+            .content(content);
         if stop.schedulable() {
             let (resume, snooze) = (thread.clone(), thread);
             let resumed = stop.resume;
             let snoozed = stop.snooze && !passed;
             banner = banner
-                .action(div().relative().child(probe::probe("chat-limit-resume")).child(::ui::Button::new("chat-limit-resume").label(if resumed { "Cancel auto-resume" } else { "Resume at reset" }).outline().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let update = this.hub.update(cx, |hub, cx| hub.command(Command::LimitRecovery { thread: resume.clone(), resume: Some(!resumed), snooze: None }, cx));
-                    this.error = update.errors.last().cloned();
-                    cx.notify();
-                }))))
-                .action(div().relative().child(probe::probe("chat-limit-snooze")).child(::ui::Button::new("chat-limit-snooze").label(if snoozed { "Wake now" } else { "Snooze until reset" }).ghost().xsmall().disabled(!snoozed && passed).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let update = this.hub.update(cx, |hub, cx| hub.command(Command::LimitRecovery { thread: snooze.clone(), resume: None, snooze: Some(!snoozed) }, cx));
-                    this.error = update.errors.last().cloned();
-                    cx.notify();
-                }))));
+                .action(
+                    div().relative().child(probe::probe("chat-limit-resume")).child(
+                        ::ui::Button::new("chat-limit-resume")
+                            .label(if resumed { "Cancel auto-resume" } else { "Resume at reset" })
+                            .outline()
+                            .xsmall()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let update = this.hub.update(cx, |hub, cx| {
+                                    hub.command(Command::LimitRecovery { thread: resume.clone(), resume: Some(!resumed), snooze: None }, cx)
+                                });
+                                this.error = update.errors.last().cloned();
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .action(
+                    div().relative().child(probe::probe("chat-limit-snooze")).child(
+                        ::ui::Button::new("chat-limit-snooze")
+                            .label(if snoozed { "Wake now" } else { "Snooze until reset" })
+                            .ghost()
+                            .xsmall()
+                            .disabled(!snoozed && passed)
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                let update = this.hub.update(cx, |hub, cx| {
+                                    hub.command(Command::LimitRecovery { thread: snooze.clone(), resume: None, snooze: Some(!snoozed) }, cx)
+                                });
+                                this.error = update.errors.last().cloned();
+                                cx.notify();
+                            })),
+                    ),
+                );
         }
         Some(banner)
     }

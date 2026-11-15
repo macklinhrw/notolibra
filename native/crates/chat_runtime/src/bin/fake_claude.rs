@@ -81,7 +81,17 @@ const VALUED: &[&str] = &[
     "--tools",
     "--add-dir",
 ];
-const SWITCHES: &[&str] = &["-p", "--print", "--verbose", "--include-partial-messages", "--allow-dangerously-skip-permissions", "--fork-session", "--no-session-persistence", "--strict-mcp-config", "--disable-slash-commands"];
+const SWITCHES: &[&str] = &[
+    "-p",
+    "--print",
+    "--verbose",
+    "--include-partial-messages",
+    "--allow-dangerously-skip-permissions",
+    "--fork-session",
+    "--no-session-persistence",
+    "--strict-mcp-config",
+    "--disable-slash-commands",
+];
 
 #[derive(Clone, Debug, Default)]
 struct Options {
@@ -146,7 +156,14 @@ fn uuid() -> String {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0) as u64;
     let pid = std::process::id() as u64;
-    format!("{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}", (t >> 20) as u32, (pid & 0xffff) as u16, n & 0xfff, (n >> 12) & 0xfff, t & 0xffff_ffff_ffff)
+    format!(
+        "{:08x}-{:04x}-4{:03x}-8{:03x}-{:012x}",
+        (t >> 20) as u32,
+        (pid & 0xffff) as u16,
+        n & 0xfff,
+        (n >> 12) & 0xfff,
+        t & 0xffff_ffff_ffff
+    )
 }
 
 /// A short id for messages and tool calls, unique across this test's processes.
@@ -162,7 +179,13 @@ fn home() -> PathBuf {
 fn load(session: &str) -> Option<Vec<(String, String)>> {
     let text = std::fs::read_to_string(home().join(format!("{session}.json"))).ok()?;
     let value: Value = serde_json::from_str(&text).ok()?;
-    Some(value["turns"].as_array()?.iter().map(|t| (t["prompt"].as_str().unwrap_or("").to_owned(), t["last"].as_str().unwrap_or("").to_owned())).collect())
+    Some(
+        value["turns"]
+            .as_array()?
+            .iter()
+            .map(|t| (t["prompt"].as_str().unwrap_or("").to_owned(), t["last"].as_str().unwrap_or("").to_owned()))
+            .collect(),
+    )
 }
 
 fn log(entry: Value) {
@@ -254,7 +277,9 @@ impl Fake {
     }
 
     fn reply(&self, request_id: &str, response: Value) {
-        self.send(json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }));
+        self.send(
+            json!({ "type": "control_response", "response": { "subtype": "success", "request_id": request_id, "response": response } }),
+        );
     }
 
     fn interrupted(&self) -> bool {
@@ -272,11 +297,16 @@ impl Fake {
     /// The CLI's MCP client meeting the host's `sdk` server over `mcp_message`.
     fn connect(&self) {
         let ask = |message: Value| self.request(json!({ "subtype": "mcp_message", "server_name": "second-brain", "message": message }));
-        let init = ask(json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "claude-code", "version": "fake" } } }));
+        let init = ask(
+            json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": { "protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": { "name": "claude-code", "version": "fake" } } }),
+        );
         let server = init["mcp_response"]["result"]["serverInfo"]["name"].as_str().unwrap_or("").to_owned();
         ask(json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }));
         let tools = ask(json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
-        let names: Vec<String> = tools["mcp_response"]["result"]["tools"].as_array().map(|t| t.iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect()).unwrap_or_default();
+        let names: Vec<String> = tools["mcp_response"]["result"]["tools"]
+            .as_array()
+            .map(|t| t.iter().filter_map(|t| t["name"].as_str().map(str::to_owned)).collect())
+            .unwrap_or_default();
         log(json!({ "type": "mcp", "server": server, "tools": names }));
         self.state.lock().unwrap().mcp = Some((if server.is_empty() { "failed".into() } else { "connected".into() }, names));
     }
@@ -350,14 +380,18 @@ impl Fake {
         let content = message["message"]["content"].clone();
         let text = match &content {
             Value::String(s) => s.clone(),
-            Value::Array(blocks) => blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"),
+            Value::Array(blocks) => {
+                blocks.iter().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")
+            }
             _ => String::new(),
         };
         // Images as Claude takes them: base64 blocks, logged by type and size.
         let images: Vec<Value> = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "image").map(|b| json!({ "media_type": b["source"]["media_type"], "type": b["source"]["type"], "bytes": b["source"]["data"].as_str().map(str::len) })).collect()).unwrap_or_default();
         // PDFs as Claude takes them: document blocks, logged by type and size.
         let documents: Vec<Value> = content.as_array().map(|b| b.iter().filter(|b| b["type"] == "document").map(|b| json!({ "media_type": b["source"]["media_type"], "type": b["source"]["type"], "bytes": b["source"]["data"].as_str().map(str::len) })).collect()).unwrap_or_default();
-        log(json!({ "type": "message", "text": text.chars().take(400).collect::<String>(), "full": text, "uuid": message["uuid"], "priority": message["priority"], "images": images, "documents": documents, "model": self.model() }));
+        log(
+            json!({ "type": "message", "text": text.chars().take(400).collect::<String>(), "full": text, "uuid": message["uuid"], "priority": message["priority"], "images": images, "documents": documents, "model": self.model() }),
+        );
         // Keywords count in the user's own words, not in attached context.
         let prompt = text.split("\n\n<vault_context").next().unwrap_or("").to_owned();
         let first: String = prompt.lines().next().unwrap_or("").chars().take(120).collect();
@@ -422,7 +456,11 @@ impl Fake {
         if prompt.contains("SURROGATE") {
             let tool = format!("toolu_{}", short());
             self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_{}", short()), "role": "assistant", "content": [{ "type": "tool_use", "id": tool, "name": "Bash", "input": { "command": "cat emoji.txt" } }] } }));
-            let line = format!(r#"{{"type":"user","session_id":"{}","parent_tool_use_id":null,"uuid":"{}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{tool}","content":"cut here \ud83d"}}]}}}}"#, self.session, uuid());
+            let line = format!(
+                r#"{{"type":"user","session_id":"{}","parent_tool_use_id":null,"uuid":"{}","message":{{"role":"user","content":[{{"type":"tool_result","tool_use_id":"{tool}","content":"cut here \ud83d"}}]}}}}"#,
+                self.session,
+                uuid()
+            );
             {
                 let mut out = self.out.lock().unwrap();
                 let _ = writeln!(out, "{line}");
@@ -447,7 +485,9 @@ impl Fake {
         }
         // `REFUSAL`: Claude switching model after a refusal.
         if prompt.contains("REFUSAL") {
-            self.emit(json!({ "type": "system", "subtype": "model_refusal_fallback", "content": "Switched to Sonnet 5.5 after Opus declined." }));
+            self.emit(
+                json!({ "type": "system", "subtype": "model_refusal_fallback", "content": "Switched to Sonnet 5.5 after Opus declined." }),
+            );
         }
         // Usage limits as Claude Code 2.1.311 reports them (`SDKRateLimitEvent`):
         // `LIMITWARN` nears the 5-hour limit; `LIMITHIT=<s>` reaches it, resetting in s seconds.
@@ -474,7 +514,12 @@ impl Fake {
         };
         let mut reply = format!("Claude received “{first}” on {}.{memory}", self.model());
         // A skill as Claude reads one: `/name args` starting the last text block.
-        let last_block = content.as_array().and_then(|b| b.iter().rev().find(|b| b["type"] == "text")).and_then(|b| b["text"].as_str()).unwrap_or("").to_owned();
+        let last_block = content
+            .as_array()
+            .and_then(|b| b.iter().rev().find(|b| b["type"] == "text"))
+            .and_then(|b| b["text"].as_str())
+            .unwrap_or("")
+            .to_owned();
         if let Some(rest) = last_block.strip_prefix('/')
             && let Some(name) = rest.split_whitespace().next().filter(|n| ["brain", "dataviz"].contains(n))
         {
@@ -501,7 +546,8 @@ impl Fake {
             let full = format!("mcp__second-brain__{name}");
             let tool = json!({ "type": "tool_use", "id": format!("toolu_{}", short()), "name": full, "input": args });
             self.emit(json!({ "type": "assistant", "message": { "id": format!("msg_tool_{}", short()), "role": "assistant", "content": [tool] } }));
-            let permission = self.request(json!({ "subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tool["id"] }));
+            let permission =
+                self.request(json!({ "subtype": "can_use_tool", "tool_name": full, "input": args, "tool_use_id": tool["id"] }));
             let allowed = permission["behavior"] == "allow";
             let called = if allowed {
                 self.request(json!({ "subtype": "mcp_message", "server_name": "second-brain", "message": { "jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": { "name": name, "arguments": args } } }))
@@ -539,7 +585,9 @@ impl Fake {
                 sent.push_str(word);
                 self.stream(json!({ "type": "content_block_delta", "index": 0, "delta": { "type": "text_delta", "text": word } }));
             }
-            self.emit(json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }] } }));
+            self.emit(
+                json!({ "type": "assistant", "message": { "id": id, "role": "assistant", "content": [{ "type": "text", "text": sent }] } }),
+            );
             return self.finish(&prompt, &sent);
         }
         // `HOLD STEER`: streams until interrupted without taking a steer; a
@@ -612,7 +660,9 @@ impl Fake {
             };
             log(json!({ "type": "permission", "answer": answer, "permissionMode": mode }));
             let allowed = answer["behavior"] == "allow";
-            let written = allowed && std::fs::read_to_string(&file).is_ok_and(|text| text.contains(old) && std::fs::write(&file, text.replacen(old, new, 1)).is_ok());
+            let written = allowed
+                && std::fs::read_to_string(&file)
+                    .is_ok_and(|text| text.contains(old) && std::fs::write(&file, text.replacen(old, new, 1)).is_ok());
             let result = if written { format!("The file {} has been updated successfully.", file.display()) } else { "Denied".into() };
             self.emit(json!({ "type": "user", "message": { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": tool["id"], "content": result, "is_error": !written }] } }));
             // Claude goes on working after an edit, so the live work log shows it.
@@ -882,13 +932,19 @@ fn title_run(args: &[String]) {
         std::thread::sleep(Duration::from_millis(3000));
     }
     if prompt.contains("TITLEBROKEN") {
-        println!("{}", json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "The model is unavailable." }));
+        println!(
+            "{}",
+            json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "result": "The model is unavailable." })
+        );
         std::process::exit(1);
     }
     let title = fake_title(&prompt);
     let schema = args.iter().position(|a| a == "--json-schema").and_then(|i| args.get(i + 1)).map(String::as_str).unwrap_or("");
     let answer = fake_answer(&prompt, schema, &title);
-    println!("{}", json!({ "type": "result", "subtype": "success", "is_error": false, "result": answer.to_string(), "structured_output": answer }));
+    println!(
+        "{}",
+        json!({ "type": "result", "subtype": "success", "is_error": false, "result": answer.to_string(), "structured_output": answer })
+    );
 }
 
 /// The answer object: `{"title"}`, and for a note-suggestion schema (one
@@ -898,7 +954,12 @@ fn fake_answer(prompt: &str, schema: &str, title: &str) -> serde_json::Value {
         return json!({ "title": title });
     }
     let list = |marker: &str, split: char| -> Vec<String> {
-        let inside = prompt.rmatch_indices(marker).find_map(|(at, _)| prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())).unwrap_or_default();
+        let inside = prompt
+            .rmatch_indices(marker)
+            .find_map(|(at, _)| {
+                prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())
+            })
+            .unwrap_or_default();
         inside.split(split).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
     };
     json!({ "title": title, "tags": list("TAGS[", ','), "related": list("RELATED[", '|') })
@@ -906,7 +967,10 @@ fn fake_answer(prompt: &str, schema: &str, title: &str) -> serde_json::Value {
 
 /// The last `TITLE[…]` in a title prompt.
 fn fake_title(prompt: &str) -> String {
-    prompt.rmatch_indices("TITLE[").find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned())).unwrap_or_default()
+    prompt
+        .rmatch_indices("TITLE[")
+        .find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned()))
+        .unwrap_or_default()
 }
 
 fn main() {
@@ -938,14 +1002,19 @@ fn main() {
         (Some(_), true) | (None, _) => options.get("--session-id").map(str::to_owned).unwrap_or_else(uuid),
         (Some(resume), false) => resume.to_owned(),
     };
-    log(json!({ "type": "launch", "pid": std::process::id(), "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"), "addDir": options.get("--add-dir"),
+    log(
+        json!({ "type": "launch", "pid": std::process::id(), "args": args, "session": session, "model": options.get("--model"), "effort": options.get("--effort"), "permissionMode": options.get("--permission-mode"), "addDir": options.get("--add-dir"),
         "settings": options.get("--settings"), "resume": options.get("--resume"), "resumeSessionAt": options.get("--resume-session-at"), "forkSession": fork,
-        "append": options.get("--append-system-prompt").is_some(), "cwd": std::env::current_dir().ok() }));
+        "append": options.get("--append-system-prompt").is_some(), "cwd": std::env::current_dir().ok() }),
+    );
     let mut turns = Vec::new();
     if let Some(resume) = options.get("--resume") {
         let Some(known) = load(resume) else {
             eprintln!("No conversation found with session ID: {resume}");
-            println!("{}", json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "num_turns": 0, "session_id": resume, "errors": [format!("No conversation found with session ID: {resume}")] }));
+            println!(
+                "{}",
+                json!({ "type": "result", "subtype": "error_during_execution", "is_error": true, "num_turns": 0, "session_id": resume, "errors": [format!("No conversation found with session ID: {resume}")] })
+            );
             std::process::exit(1);
         };
         // Resuming at an entry keeps the turns up to it.
@@ -960,7 +1029,8 @@ fn main() {
         turns,
         ..Default::default()
     };
-    let fake = Fake { out: Arc::new(Mutex::new(std::io::stdout())), state: Arc::new(Mutex::new(state)), options: Arc::new(options), session };
+    let fake =
+        Fake { out: Arc::new(Mutex::new(std::io::stdout())), state: Arc::new(Mutex::new(state)), options: Arc::new(options), session };
     // Turns run one at a time, in order, on their own thread.
     let (turns, queue) = mpsc::channel::<Value>();
     let worker = fake.clone();
@@ -992,9 +1062,17 @@ fn main() {
                 // A steer joins the running turn; with none running it is the next turn.
                 let steer = message["priority"] == "next" && fake.state.lock().unwrap().running;
                 if steer {
-                    let text = message["message"]["content"].as_array().map(|b| b.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n")).unwrap_or_default();
-                    let images = message["message"]["content"].as_array().map(|b| b.iter().filter(|b| b["type"] == "image" && b["source"]["type"] == "base64").count()).unwrap_or(0);
-                    log(json!({ "type": "steer", "text": text.chars().take(200).collect::<String>(), "uuid": message["uuid"], "images": images }));
+                    let text = message["message"]["content"]
+                        .as_array()
+                        .map(|b| b.iter().filter_map(|b| b["text"].as_str()).collect::<Vec<_>>().join("\n"))
+                        .unwrap_or_default();
+                    let images = message["message"]["content"]
+                        .as_array()
+                        .map(|b| b.iter().filter(|b| b["type"] == "image" && b["source"]["type"] == "base64").count())
+                        .unwrap_or(0);
+                    log(
+                        json!({ "type": "steer", "text": text.chars().take(200).collect::<String>(), "uuid": message["uuid"], "images": images }),
+                    );
                     fake.state.lock().unwrap().steered = Some(text);
                 } else {
                     let _ = turns.send(message);

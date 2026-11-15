@@ -188,8 +188,14 @@ fn delim_from_value(s: &str) -> Option<String> {
 
 fn genfrac_full(p: &mut Parser, _: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     let mut args = args.into_iter();
-    let (a0, a1, a2, a3, numer, denom) =
-        (args.next().unwrap(), args.next().unwrap(), args.next().unwrap(), args.next().unwrap(), args.next().unwrap(), args.next().unwrap());
+    let (a0, a1, a2, a3, numer, denom) = (
+        args.next().unwrap(),
+        args.next().unwrap(),
+        args.next().unwrap(),
+        args.next().unwrap(),
+        args.next().unwrap(),
+        args.next().unwrap(),
+    );
     let left_node = normalize_argument(a0);
     let left = match &left_node.kind {
         Kind::Atom { family: Group::Open, text } => delim_from_value(text),
@@ -225,7 +231,15 @@ fn genfrac_full(p: &mut Parser, _: &Context, args: Vec<ParseNode>, _: Vec<Option
     };
     let node = ParseNode::new(
         p.mode,
-        Kind::Genfrac(GenfracNode { continued: false, numer: Box::new(numer), denom: Box::new(denom), has_bar_line, bar_size, left_delim: left, right_delim: right }),
+        Kind::Genfrac(GenfracNode {
+            continued: false,
+            numer: Box::new(numer),
+            denom: Box::new(denom),
+            has_bar_line,
+            bar_size,
+            left_delim: left,
+            right_delim: right,
+        }),
     );
     Ok(wrap_with_style(node, size))
 }
@@ -246,7 +260,15 @@ fn abovefrac(p: &mut Parser, _: &Context, args: Vec<ParseNode>, _: Vec<Option<Pa
     let has_bar_line = bar_size.number > 0.0;
     Ok(ParseNode::new(
         p.mode,
-        Kind::Genfrac(GenfracNode { continued: false, numer: Box::new(numer), denom: Box::new(denom), has_bar_line, bar_size: Some(bar_size), left_delim: None, right_delim: None }),
+        Kind::Genfrac(GenfracNode {
+            continued: false,
+            numer: Box::new(numer),
+            denom: Box::new(denom),
+            has_bar_line,
+            bar_size: Some(bar_size),
+            left_delim: None,
+            right_delim: None,
+        }),
     ))
 }
 
@@ -258,7 +280,14 @@ pub fn define(r: &mut Registry) {
     r.def(&["\\over", "\\choose", "\\atop", "\\brace", "\\brack"], FunctionSpec::new(0, infix).infix());
     r.def(
         &["\\genfrac"],
-        FunctionSpec::new(6, genfrac_full).in_argument().args(&[ArgType::Math, ArgType::Math, ArgType::Size, ArgType::Text, ArgType::Math, ArgType::Math]),
+        FunctionSpec::new(6, genfrac_full).in_argument().args(&[
+            ArgType::Math,
+            ArgType::Math,
+            ArgType::Size,
+            ArgType::Text,
+            ArgType::Math,
+            ArgType::Math,
+        ]),
     );
     r.def(&["\\above"], FunctionSpec::new(1, above).args(&[ArgType::Size]).infix());
     r.def(&["\\\\abovefrac"], FunctionSpec::new(3, abovefrac).args(&[ArgType::Math, ArgType::Size, ArgType::Math]));

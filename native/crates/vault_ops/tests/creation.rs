@@ -64,7 +64,11 @@ fn inherits_actual_obsidian_plugin_settings_preserving_explicit_app_choices() {
     write(root, ".obsidian/zk-prefixer.json", r#"{"folder":"Meta/Capture","template":"Meta/Templates/Unique"}"#);
     write(root, ".obsidian/plugins/templater-obsidian/data.json", r#"{"templates_folder":"Meta/Templates"}"#);
     write(root, ".obsidian/daily-notes.json", r#"{"folder":"Journal","autorun":true}"#);
-    write(root, ".obsidian/plugins/periodic-notes/data.json", r#"{"daily":{"template":"Meta/Templates/Daily.md"},"weekly":{"enabled":true,"folder":"Reviews"}}"#);
+    write(
+        root,
+        ".obsidian/plugins/periodic-notes/data.json",
+        r#"{"daily":{"template":"Meta/Templates/Daily.md"},"weekly":{"enabled":true,"folder":"Reviews"}}"#,
+    );
     let settings = workspace_settings(root).unwrap();
     assert_eq!(settings.inbox, "Meta/Inbox");
     assert_eq!(settings.unique_template, "Meta/Templates/Unique.md");
@@ -101,7 +105,12 @@ fn opens_periodic_notes_idempotently_including_formatted_subdirectories() {
     let root = &v.0;
     write(root, "Templates/Daily.md", "# {{date:dddd, MMMM D}}\n<% tp.date.now(\"YYYY-MM-DD\", 0, tp.file.title, \"YYYY-MM-DD\") %>");
     let mut rules = Periods::default();
-    *rules.get_mut(PeriodKind::Daily) = PeriodSettings { enabled: true, folder: "Personal/Journal".into(), format: "YYYY/MM/YYYY-MM-DD".into(), template: "Templates/Daily.md".into() };
+    *rules.get_mut(PeriodKind::Daily) = PeriodSettings {
+        enabled: true,
+        folder: "Personal/Journal".into(),
+        format: "YYYY/MM/YYYY-MM-DD".into(),
+        template: "Templates/Daily.md".into(),
+    };
     configure_periods(root, &rules);
     let day = CreateRequest { day: Some("2026-02-14".into()), ..request(CreateKind::Period(PeriodKind::Daily)) };
     let first = create_configured_note(root, &day, now()).unwrap();
@@ -127,7 +136,9 @@ fn creates_all_enabled_review_periods_at_their_own_destinations() {
     }
     configure_periods(root, &rules);
     for kind in [PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Quarterly, PeriodKind::Yearly] {
-        let result = create_configured_note(root, &CreateRequest { day: Some("2026-09-23".into()), ..request(CreateKind::Period(kind)) }, now()).unwrap();
+        let result =
+            create_configured_note(root, &CreateRequest { day: Some("2026-09-23".into()), ..request(CreateKind::Period(kind)) }, now())
+                .unwrap();
         assert_eq!(result.path, dated_path(rules.get(kind), period_date(kind, now().date())));
     }
 }
@@ -145,7 +156,11 @@ fn rejects_unsafe_paths_disabled_periods_unsupported_scripts_and_collisions_with
     assert!(!root.join("01 Inbox/bad.md").exists());
     create_configured_note(root, &named("one"), now()).unwrap();
     assert!(create_configured_note(root, &named("one"), now()).unwrap_err().contains("already exists"));
-    assert!(create_configured_note(root, &CreateRequest { day: Some("soon".into()), ..request(CreateKind::Period(PeriodKind::Daily)) }, now()).unwrap_err().contains("valid date"));
+    assert!(
+        create_configured_note(root, &CreateRequest { day: Some("soon".into()), ..request(CreateKind::Period(PeriodKind::Daily)) }, now())
+            .unwrap_err()
+            .contains("valid date")
+    );
 }
 
 #[test]
@@ -173,9 +188,12 @@ fn named_and_unique_notes_but_not_periodic_notes_only_unique_notes_are_tagged() 
     let v = vault("properties");
     let root = &v.0;
     let mut rules = Periods::default();
-    *rules.get_mut(PeriodKind::Daily) = PeriodSettings { enabled: true, folder: "Journal".into(), format: "YYYY/MM/YYYY-MM-DD".into(), template: String::new() };
+    *rules.get_mut(PeriodKind::Daily) =
+        PeriodSettings { enabled: true, folder: "Journal".into(), format: "YYYY/MM/YYYY-MM-DD".into(), template: String::new() };
     configure_periods(root, &rules);
-    let named = create_configured_note(root, &CreateRequest { title: Some("Reading list".into()), ..request(CreateKind::Named) }, properties_now()).unwrap();
+    let named =
+        create_configured_note(root, &CreateRequest { title: Some("Reading list".into()), ..request(CreateKind::Named) }, properties_now())
+            .unwrap();
     assert_eq!(named.content, format!("{STANDARD}---\n# Reading list\n\n"));
     assert_eq!(named.path, "01 Inbox/Reading list.md");
     let unique = create_configured_note(root, &request(CreateKind::Unique), properties_now()).unwrap();
@@ -185,7 +203,12 @@ fn named_and_unique_notes_but_not_periodic_notes_only_unique_notes_are_tagged() 
     let capture = create_configured_note(root, &capture, properties_now()).unwrap();
     assert_eq!(capture.content, format!("{ZETTEL}---\n> passage\n"));
     assert_eq!(capture.path, "01 Inbox/202609260915 - quote.md");
-    let day = create_configured_note(root, &CreateRequest { day: Some("2026-09-26".into()), ..request(CreateKind::Period(PeriodKind::Daily)) }, properties_now()).unwrap();
+    let day = create_configured_note(
+        root,
+        &CreateRequest { day: Some("2026-09-26".into()), ..request(CreateKind::Period(PeriodKind::Daily)) },
+        properties_now(),
+    )
+    .unwrap();
     assert_eq!(day.content, "# 2026-09-26\n\n");
     assert_eq!(day.path, "Journal/2026/09/2026-09-26.md");
 }

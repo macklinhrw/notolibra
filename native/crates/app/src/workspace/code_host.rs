@@ -67,8 +67,15 @@ impl PaneWorkspace {
                 // `Cargo.toml`) stays in Code as plain text; notes, PDFs and
                 // books still open as their type opens.
                 let lower = path.to_ascii_lowercase();
-                let other = !code_model::is_code_path(path) && !vault_ops::paths::is_markdown(path) && !lower.ends_with(".pdf") && !lower.ends_with(".epub");
-                let opened = if other { this.open_code(path, Some(&pane_id), options, false, window, cx) } else { this.open_note(&absolute, Some(&pane_id), options, None, false, window, cx) };
+                let other = !code_model::is_code_path(path)
+                    && !vault_ops::paths::is_markdown(path)
+                    && !lower.ends_with(".pdf")
+                    && !lower.ends_with(".epub");
+                let opened = if other {
+                    this.open_code(path, Some(&pane_id), options, false, window, cx)
+                } else {
+                    this.open_note(&absolute, Some(&pane_id), options, None, false, window, cx)
+                };
                 if let Some(opened) = opened
                     && let Some((line, character)) = location
                 {
@@ -138,7 +145,15 @@ impl PaneWorkspace {
     /// A code file a link or Files opened: in the Code applet, or with
     /// `openCodeInApplet` off in the system's app (a shell script is only
     /// revealed in Finder, since opening one could run it).
-    pub(super) fn open_code_file(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub(super) fn open_code_file(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        traversing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         if !crate::appearance::settings(cx).open_code_in_applet {
             let reveal = code_model::language_of(relative).is_some_and(|l| l.id == "bash");
             crate::code::service::open_with_system(&self.vault.join(relative), reveal);
@@ -150,7 +165,15 @@ impl PaneWorkspace {
     /// `openNote` for a code file: the origin's group reuses its view of the
     /// file, else a new tab's launcher, the start page or the group's clean
     /// preview turns into it, else a new tab.
-    pub fn open_code(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_code(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        traversing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         self.open_code_as(relative, from, options, traversing, true, window, cx)
     }
 
@@ -159,7 +182,16 @@ impl PaneWorkspace {
     /// problems or other language features. It never reuses a tab that has
     /// them, and other Code tabs keep them.
     #[allow(clippy::too_many_arguments)]
-    pub fn open_code_as(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, language: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_code_as(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        traversing: bool,
+        language: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let keep = options.keep || options.side;
         let group = self.document_group(from);
         if !options.background
@@ -170,7 +202,19 @@ impl PaneWorkspace {
         }
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
         let has_language = |p: &PaneDescriptor| p.state.get("language").and_then(Value::as_bool).unwrap_or(true);
-        let existing = (!options.side).then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "code" && p.resource.as_deref() == Some(relative) && has_language(p) == language)).cloned()).flatten();
+        let existing = (!options.side)
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| {
+                        self.layout
+                            .panels
+                            .get(*id)
+                            .is_some_and(|p| p.kind == "code" && p.resource.as_deref() == Some(relative) && has_language(p) == language)
+                    })
+                    .cloned()
+            })
+            .flatten();
         if let Some(existing) = existing {
             if keep {
                 self.keep(&existing, cx);
@@ -198,7 +242,8 @@ impl PaneWorkspace {
         }
         // A new tab's launcher, or the start page, turns into the file (`replaceable`).
         let origin = from.map(str::to_owned).or_else(|| self.active_pane());
-        let replaceable = origin.filter(|id| self.pane(id).is_some_and(|p| p.kind == "launcher" || (p.kind == "code" && p.resource.is_none())));
+        let replaceable =
+            origin.filter(|id| self.pane(id).is_some_and(|p| p.kind == "launcher" || (p.kind == "code" && p.resource.is_none())));
         if !options.side
             && !options.background
             && let Some(replace) = replaceable
@@ -213,7 +258,15 @@ impl PaneWorkspace {
             self.show_group(group, cx);
         }
         let preview = (!options.side && !keep && !options.background)
-            .then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview) && !self.titles.get(*id).is_some_and(|t| t.dirty)).cloned())
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| {
+                        self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview)
+                            && !self.titles.get(*id).is_some_and(|t| t.dirty)
+                    })
+                    .cloned()
+            })
             .flatten();
         if let Some(preview) = preview {
             self.replace_pane(&preview, pane, window, cx);
@@ -261,7 +314,9 @@ impl PaneWorkspace {
         if self.hidden_by_maximize(&group.id) {
             self.maximized = None;
         }
-        let quiet = |p: &PaneDescriptor| p.kind == "code" && p.resource.as_deref() == Some(relative) && p.state.get("language").and_then(Value::as_bool) == Some(false);
+        let quiet = |p: &PaneDescriptor| {
+            p.kind == "code" && p.resource.as_deref() == Some(relative) && p.state.get("language").and_then(Value::as_bool) == Some(false)
+        };
         let existing = group.views.iter().find(|id| self.layout.panels.get(*id).is_some_and(quiet)).cloned();
         let id = match existing {
             Some(existing) => {

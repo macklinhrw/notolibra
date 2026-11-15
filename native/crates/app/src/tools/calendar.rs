@@ -21,7 +21,7 @@
 //!   quarterly and yearly reviews for the focused day.
 
 use super::index::IndexService;
-use super::{ ToolEvent, patch};
+use super::{ToolEvent, patch};
 use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -33,7 +33,21 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use ui::StyledExt as _;
 
-actions!(calendar, [CalendarLeft, CalendarRight, CalendarUp, CalendarDown, CalendarHome, CalendarEnd, CalendarPageUp, CalendarPageDown, CalendarOpen, CalendarToday]);
+actions!(
+    calendar,
+    [
+        CalendarLeft,
+        CalendarRight,
+        CalendarUp,
+        CalendarDown,
+        CalendarHome,
+        CalendarEnd,
+        CalendarPageUp,
+        CalendarPageDown,
+        CalendarOpen,
+        CalendarToday
+    ]
+);
 
 const CONTEXT: &str = "CalendarGrid";
 
@@ -208,7 +222,10 @@ impl CalendarPane {
     /// The chooser or the creation question (`CalendarDialog`).
     fn ask(&mut self, day: String, matches: Vec<String>, options: LinkOptions, window: &mut Window, cx: &mut Context<Self>) {
         let entity = cx.entity().downgrade();
-        let path = parse_day(&day).and_then(|d| chrono::NaiveDate::parse_from_str(&date_key(d), "%Y-%m-%d").ok()).map(|date| note_model::creation::model::dated_path(self.periods.daily(), date)).unwrap_or_default();
+        let path = parse_day(&day)
+            .and_then(|d| chrono::NaiveDate::parse_from_str(&date_key(d), "%Y-%m-%d").ok())
+            .map(|date| note_model::creation::model::dated_path(self.periods.daily(), date))
+            .unwrap_or_default();
         log::info!("calendar: asking about {day} ({} notes)", matches.len());
         // `<dialog>` is centred; its height is about 180 px, plus 40 px a match.
         let height = px(180. + 40. * matches.len() as f32);
@@ -216,20 +233,28 @@ impl CalendarPane {
         ui::open_dialog(window, cx, move |_, _| {
             let (entity, day) = (entity.clone(), day.clone());
             let creating = matches.is_empty();
-            let mut dialog = ui::Dialog::new("calendar-dialog").title(if creating { format!("Create {day}?") } else { format!("Open {day}") }).width(px(460.)).top(top).without_close_button();
+            let mut dialog = ui::Dialog::new("calendar-dialog")
+                .title(if creating { format!("Create {day}?") } else { format!("Open {day}") })
+                .width(px(460.))
+                .top(top)
+                .without_close_button();
             if creating {
                 dialog = dialog.description(format!("Create this daily note in {path}."));
             } else {
-                dialog = dialog.description("Choose a daily note.").child(div().flex().flex_col().gap(px(2.)).children(matches.iter().enumerate().map(|(i, note)| {
-                    let (entity, day, note) = (entity.clone(), day.clone(), note.clone());
-                    ui::ListItem::new(("calendar-match", i), note.clone()).icon("file-text").on_click(move |_, window, cx| {
-                        ui::close_dialog(window, cx);
-                        let (day, note) = (day.clone(), note.clone());
-                        let _ = entity.update(cx, |_, cx| cx.emit(ToolEvent::OpenDaily { day, options, path: Some(note) }));
-                    })
-                })));
+                dialog = dialog.description("Choose a daily note.").child(div().flex().flex_col().gap(px(2.)).children(
+                    matches.iter().enumerate().map(|(i, note)| {
+                        let (entity, day, note) = (entity.clone(), day.clone(), note.clone());
+                        ui::ListItem::new(("calendar-match", i), note.clone()).icon("file-text").on_click(move |_, window, cx| {
+                            ui::close_dialog(window, cx);
+                            let (day, note) = (day.clone(), note.clone());
+                            let _ = entity.update(cx, |_, cx| cx.emit(ToolEvent::OpenDaily { day, options, path: Some(note) }));
+                        })
+                    }),
+                ));
             }
-            dialog = dialog.action(ui::Button::new("calendar-cancel").label("Cancel").outline().on_click(|_, window, cx| ui::close_dialog(window, cx)));
+            dialog = dialog.action(
+                ui::Button::new("calendar-cancel").label("Cancel").outline().on_click(|_, window, cx| ui::close_dialog(window, cx)),
+            );
             if creating {
                 let (entity, day) = (entity.clone(), day.clone());
                 let create = move |window: &mut Window, cx: &mut App| {
@@ -239,7 +264,14 @@ impl CalendarPane {
                 };
                 let enter = std::rc::Rc::new(create);
                 let click = enter.clone();
-                dialog = dialog.action(ui::Button::new("calendar-create").label("Create daily note").primary().on_click(move |_, window, cx| click(window, cx))).on_confirm(move |_, window, cx| enter(window, cx));
+                dialog = dialog
+                    .action(
+                        ui::Button::new("calendar-create")
+                            .label("Create daily note")
+                            .primary()
+                            .on_click(move |_, window, cx| click(window, cx)),
+                    )
+                    .on_confirm(move |_, window, cx| enter(window, cx));
             }
             dialog
         });
@@ -348,7 +380,10 @@ impl Render for CalendarPane {
                     .text_size(px(if narrow { 18. } else { 20. }))
                     .line_height(relative(1.15))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(StyledText::new(format!("{} {}", self.month.short_name(), self.month.year)).with_highlights(vec![(4..4 + self.month.year.to_string().len(), HighlightStyle { color: Some(pal.muted_foreground), ..Default::default() })])),
+                    .child(StyledText::new(format!("{} {}", self.month.short_name(), self.month.year)).with_highlights(vec![(
+                        4..4 + self.month.year.to_string().len(),
+                        HighlightStyle { color: Some(pal.muted_foreground), ..Default::default() },
+                    )])),
             )
             .child(
                 div()
@@ -434,18 +469,20 @@ impl Render for CalendarPane {
             .text_style(ui::Type::Body)
             .py(px(18.))
             .px(px(14.))
-            .child(canvas(
-                move |bounds, _, cx| {
-                    let before = width.get() <= 235.;
-                    width.set(f32::from(bounds.size.width));
-                    if before != (width.get() <= 235.) {
-                        cx.notify(id);
-                    }
-                },
-                |_, _, _, _| {},
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let before = width.get() <= 235.;
+                        width.set(f32::from(bounds.size.width));
+                        if before != (width.get() <= 235.) {
+                            cx.notify(id);
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
             )
-            .absolute()
-            .size_full())
             .on_action(cx.listener(|this, _: &CalendarToday, _, cx| this.go_today(cx)))
             .on_action(cx.listener(|this, _: &CalendarLeft, _, cx| this.move_by("left", cx)))
             .on_action(cx.listener(|this, _: &CalendarRight, _, cx| this.move_by("right", cx)))
@@ -468,7 +505,17 @@ impl Render for CalendarPane {
                     .mx_auto()
                     .child(header)
                     .child(grid)
-                    .child(div().flex().flex_wrap().gap(px(4.)).mt(px(10.)).pt(px(10.)).border_t_1().border_color(pal.border).children(periods))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap(px(4.))
+                            .mt(px(10.))
+                            .pt(px(10.))
+                            .border_t_1()
+                            .border_color(pal.border)
+                            .children(periods),
+                    )
                     .children(self.error.clone().map(|e| ui::Callout::new(e).tone(ui::Tone::Warning).mt(px(10.)))),
             )
     }

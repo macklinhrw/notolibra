@@ -40,7 +40,10 @@ impl From<&crate::bookmark_notes::BookmarkNote> for BookmarkRef {
 /// Recomputes the places of a normalized address after its bookmark
 /// changed; places nothing holds any more go.
 fn refresh_key(connection: &Connection, key: &str) -> rusqlite::Result<()> {
-    let places: Vec<i64> = connection.prepare_cached("SELECT id FROM places WHERE key = ?1")?.query_map([key], |row| row.get(0))?.collect::<rusqlite::Result<_>>()?;
+    let places: Vec<i64> = connection
+        .prepare_cached("SELECT id FROM places WHERE key = ?1")?
+        .query_map([key], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     for place in places {
         if !recompute_place(connection, place)? {
             connection.execute("DELETE FROM places WHERE id = ?1", [place])?;
@@ -72,7 +75,9 @@ impl Store {
         let transaction = connection.transaction()?;
         let existing: HashMap<String, (String, String, String, i64)> = {
             let mut statement = transaction.prepare("SELECT key, url, title, tags, added FROM bookmark_index")?;
-            statement.query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))))?.collect::<rusqlite::Result<_>>()?
+            statement
+                .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?))))?
+                .collect::<rusqlite::Result<_>>()?
         };
         let mut changed = 0;
         let now = now_ms();
@@ -119,13 +124,20 @@ impl Store {
     pub fn imported_bookmark(&self, source: &str, source_id: &str) -> Result<Option<String>> {
         Ok(self
             .lock()
-            .query_row("SELECT guid FROM import_map WHERE source = ?1 AND kind = 'bookmark-url' AND source_id = ?2", params![source, source_id], |row| row.get(0))
+            .query_row(
+                "SELECT guid FROM import_map WHERE source = ?1 AND kind = 'bookmark-url' AND source_id = ?2",
+                params![source, source_id],
+                |row| row.get(0),
+            )
             .optional()?)
     }
 
     /// Records the address a source bookmark became.
     pub fn record_imported_bookmark(&self, source: &str, source_id: &str, url: &str) -> Result<()> {
-        self.lock().execute("INSERT OR REPLACE INTO import_map (source, kind, source_id, guid) VALUES (?1, 'bookmark-url', ?2, ?3)", params![source, source_id, url])?;
+        self.lock().execute(
+            "INSERT OR REPLACE INTO import_map (source, kind, source_id, guid) VALUES (?1, 'bookmark-url', ?2, ?3)",
+            params![source, source_id, url],
+        )?;
         Ok(())
     }
 
@@ -133,14 +145,19 @@ impl Store {
     /// reader gives, for writing into the vault; None once retired.
     pub fn legacy_bookmarks(&self) -> Result<Option<SourceBookmarks>> {
         let connection = self.lock();
-        let exists: bool = connection.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'legacy_bookmarks')", [], |row| row.get(0))?;
+        let exists: bool = connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'legacy_bookmarks')",
+            [],
+            |row| row.get(0),
+        )?;
         if !exists {
             return Ok(None);
         }
         let mut by_parent: HashMap<Option<i64>, Vec<(SourceBookmark, i64)>> = HashMap::new();
         let mut roots: HashMap<String, i64> = HashMap::new();
         {
-            let mut statement = connection.prepare("SELECT id, guid, parent, kind, title, url, added, modified FROM legacy_bookmarks ORDER BY parent, position")?;
+            let mut statement = connection
+                .prepare("SELECT id, guid, parent, kind, title, url, added, modified FROM legacy_bookmarks ORDER BY parent, position")?;
             let rows = statement.query_map([], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
@@ -156,12 +173,17 @@ impl Store {
             for row in rows {
                 let (id, guid, parent, kind, title, url, added, modified) = row?;
                 roots.insert(guid.clone(), id);
-                by_parent.entry(parent).or_default().push((SourceBookmark { id, guid, kind, title, url, added_ms: added, modified_ms: modified, children: Vec::new() }, id));
+                by_parent.entry(parent).or_default().push((
+                    SourceBookmark { id, guid, kind, title, url, added_ms: added, modified_ms: modified, children: Vec::new() },
+                    id,
+                ));
             }
         }
         let mut tags: HashMap<String, Vec<String>> = HashMap::new();
         {
-            let mut statement = connection.prepare("SELECT b.url, t.tag FROM legacy_bookmark_tags t JOIN legacy_bookmarks b ON b.id = t.bookmark_id WHERE b.url IS NOT NULL")?;
+            let mut statement = connection.prepare(
+                "SELECT b.url, t.tag FROM legacy_bookmark_tags t JOIN legacy_bookmarks b ON b.id = t.bookmark_id WHERE b.url IS NOT NULL",
+            )?;
             for row in statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)))? {
                 let (url, tag) = row?;
                 tags.entry(url).or_default().push(tag);
@@ -207,7 +229,9 @@ mod tests {
     #[test]
     fn syncs_the_vaults_bookmarks_and_their_ranking() {
         let store = Store::in_memory().unwrap();
-        store.record_visit(&Visit { url: "https://a.com/".into(), title: None, time: 1_792_000_000_000, transition: Transition::Link }).unwrap();
+        store
+            .record_visit(&Visit { url: "https://a.com/".into(), title: None, time: 1_792_000_000_000, transition: Transition::Link })
+            .unwrap();
         let unbookmarked = store.place("https://a.com/").unwrap().unwrap().frecency.unwrap();
         // Spelled differently in the note: still the same page.
         assert_eq!(store.sync_bookmarks(&[reference("HTTPS://A.com", "A"), reference("https://b.com/x", "B")]).unwrap(), 2);
@@ -215,7 +239,11 @@ mod tests {
         assert!(store.place("https://a.com/").unwrap().unwrap().frecency.unwrap() > unbookmarked);
         // A bookmark never visited has a place, so it is suggested.
         assert!(store.place("https://b.com/x").unwrap().unwrap().bookmarked);
-        assert_eq!(store.sync_bookmarks(&[reference("HTTPS://A.com", "A"), reference("https://b.com/x", "B")]).unwrap(), 0, "nothing changed");
+        assert_eq!(
+            store.sync_bookmarks(&[reference("HTTPS://A.com", "A"), reference("https://b.com/x", "B")]).unwrap(),
+            0,
+            "nothing changed"
+        );
         // Unbookmarked: the visited place stays without its bonus; the other goes.
         assert_eq!(store.sync_bookmarks(&[]).unwrap(), 2);
         assert!(!store.is_bookmarked("https://a.com/").unwrap());

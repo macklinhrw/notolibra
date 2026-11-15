@@ -40,11 +40,7 @@ pub fn map_pos(pos: usize, changes: &[Change], assoc: i8) -> usize {
         }
         let start_b = (from as isize + delta) as usize;
         if to > pos || (to == pos && assoc < 0 && from == to) {
-            return if pos == from || assoc < 0 {
-                start_b
-            } else {
-                start_b + inserted
-            };
+            return if pos == from || assoc < 0 { start_b } else { start_b + inserted };
         }
         delta += inserted as isize - (to - from) as isize;
     }
@@ -54,8 +50,5 @@ pub fn map_pos(pos: usize, changes: &[Change], assoc: i8) -> usize {
 /// Maps every anchor through `changes` with `assoc = 1`, as `foldingState`
 /// and `focusState` map their anchors (`tr.changes.mapPos(pos, 1)`).
 pub fn map_anchors(anchors: &[usize], changes: &[Change]) -> Vec<usize> {
-    anchors
-        .iter()
-        .map(|&pos| map_pos(pos, changes, 1))
-        .collect()
+    anchors.iter().map(|&pos| map_pos(pos, changes, 1)).collect()
 }

@@ -198,34 +198,22 @@ impl Grammar {
 
     /// Compiles the queries, reporting why they don't compile.
     pub(crate) fn try_build(self) -> Result<HighlightConfiguration, tree_sitter::QueryError> {
-        let js = || {
-            format!(
-                "{}\n{}{JS_ESCAPES}",
-                tree_sitter_javascript::HIGHLIGHT_QUERY,
-                tree_sitter_javascript::JSX_HIGHLIGHT_QUERY
-            )
-        };
+        let js = || format!("{}\n{}{JS_ESCAPES}", tree_sitter_javascript::HIGHLIGHT_QUERY, tree_sitter_javascript::JSX_HIGHLIGHT_QUERY);
         let js_locals = || format!("{}\n{}", tree_sitter_javascript::LOCALS_QUERY, tree_sitter_typescript::LOCALS_QUERY);
         let (language, highlights, injections, locals): (tree_sitter::Language, String, &str, String) = match self {
             Grammar::Bash => (tree_sitter_bash::LANGUAGE.into(), tree_sitter_bash::HIGHLIGHT_QUERY.into(), "", String::new()),
-            Grammar::C => (
-                tree_sitter_c::LANGUAGE.into(),
-                format!("{}{C_PREPROCESSOR}", tree_sitter_c::HIGHLIGHT_QUERY),
-                "",
-                String::new(),
-            ),
+            Grammar::C => {
+                (tree_sitter_c::LANGUAGE.into(), format!("{}{C_PREPROCESSOR}", tree_sitter_c::HIGHLIGHT_QUERY), "", String::new())
+            }
             Grammar::Cpp => (
                 tree_sitter_cpp::LANGUAGE.into(),
                 format!("{}\n{}{C_PREPROCESSOR}", tree_sitter_c::HIGHLIGHT_QUERY, tree_sitter_cpp::HIGHLIGHT_QUERY),
                 "",
                 String::new(),
             ),
-            Grammar::Css => (
-                tree_sitter_css::LANGUAGE.into(),
-                format!("{}{CSS_SELECTORS}", tree_sitter_css::HIGHLIGHTS_QUERY),
-                "",
-                String::new(),
-            ),
+            Grammar::Css => {
+                (tree_sitter_css::LANGUAGE.into(), format!("{}{CSS_SELECTORS}", tree_sitter_css::HIGHLIGHTS_QUERY), "", String::new())
+            }
             Grammar::Go => (
                 tree_sitter_go::LANGUAGE.into(),
                 format!("{GO_IDENTIFIERS}{}", edit(tree_sitter_go::HIGHLIGHTS_QUERY, GO_IDENTIFIERS, "")),
@@ -238,19 +226,13 @@ impl Grammar {
                 tree_sitter_html::INJECTIONS_QUERY,
                 String::new(),
             ),
-            Grammar::Java => (
-                tree_sitter_java::LANGUAGE.into(),
-                format!("{}{JAVA_ANNOTATIONS}", tree_sitter_java::HIGHLIGHTS_QUERY),
-                "",
-                String::new(),
-            ),
+            Grammar::Java => {
+                (tree_sitter_java::LANGUAGE.into(), format!("{}{JAVA_ANNOTATIONS}", tree_sitter_java::HIGHLIGHTS_QUERY), "", String::new())
+            }
             Grammar::JavaScript => (tree_sitter_javascript::LANGUAGE.into(), js(), "", tree_sitter_javascript::LOCALS_QUERY.into()),
-            Grammar::Json => (
-                tree_sitter_json::LANGUAGE.into(),
-                format!("{}{JSON_KEYS}", tree_sitter_json::HIGHLIGHTS_QUERY),
-                "",
-                String::new(),
-            ),
+            Grammar::Json => {
+                (tree_sitter_json::LANGUAGE.into(), format!("{}{JSON_KEYS}", tree_sitter_json::HIGHLIGHTS_QUERY), "", String::new())
+            }
             Grammar::Markdown => (
                 tree_sitter_md::LANGUAGE.into(),
                 include_str!("../queries/markdown/highlights.scm").into(),
@@ -269,24 +251,18 @@ impl Grammar {
                 "",
                 String::new(),
             ),
-            Grammar::Ruby => (
-                tree_sitter_ruby::LANGUAGE.into(),
-                tree_sitter_ruby::HIGHLIGHTS_QUERY.into(),
-                "",
-                tree_sitter_ruby::LOCALS_QUERY.into(),
-            ),
+            Grammar::Ruby => {
+                (tree_sitter_ruby::LANGUAGE.into(), tree_sitter_ruby::HIGHLIGHTS_QUERY.into(), "", tree_sitter_ruby::LOCALS_QUERY.into())
+            }
             Grammar::Rust => (
                 tree_sitter_rust::LANGUAGE.into(),
                 format!("{}{RUST_ATTRIBUTES}", tree_sitter_rust::HIGHLIGHTS_QUERY),
                 tree_sitter_rust::INJECTIONS_QUERY,
                 String::new(),
             ),
-            Grammar::Sql => (
-                tree_sitter_sequel::LANGUAGE.into(),
-                format!("{}{SQL_NUMBERS}", tree_sitter_sequel::HIGHLIGHTS_QUERY),
-                "",
-                String::new(),
-            ),
+            Grammar::Sql => {
+                (tree_sitter_sequel::LANGUAGE.into(), format!("{}{SQL_NUMBERS}", tree_sitter_sequel::HIGHLIGHTS_QUERY), "", String::new())
+            }
             Grammar::Swift => (tree_sitter_swift::LANGUAGE.into(), tree_sitter_swift::HIGHLIGHTS_QUERY.into(), "", String::new()),
             Grammar::Toml => (
                 tree_sitter_toml_ng::LANGUAGE.into(),
@@ -302,11 +278,7 @@ impl Grammar {
             ),
             Grammar::TypeScript => (
                 tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
-                format!(
-                    "{}\n{}{JS_ESCAPES}",
-                    tree_sitter_javascript::HIGHLIGHT_QUERY,
-                    tree_sitter_typescript::HIGHLIGHTS_QUERY
-                ),
+                format!("{}\n{}{JS_ESCAPES}", tree_sitter_javascript::HIGHLIGHT_QUERY, tree_sitter_typescript::HIGHLIGHTS_QUERY),
                 "",
                 js_locals(),
             ),

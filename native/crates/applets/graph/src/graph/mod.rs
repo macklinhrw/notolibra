@@ -26,15 +26,14 @@ pub mod layout;
 pub mod raster;
 pub mod stage;
 
-
+use crate::host::LinkOptions;
 use crate::icons;
 use crate::index::IndexService;
 use crate::tool_panes::Drafts;
 use crate::tool_panes::{ToolEvent, count, patch, ring};
-use crate::host::LinkOptions;
+use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use futures::StreamExt as _;
 use gpui_kit::component::input::{IndentInline, OutdentInline};
-use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use layout::Layout;
@@ -339,7 +338,10 @@ impl GraphPane {
             let notes = cx
                 .background_executor()
                 .spawn(async move {
-                    texts.iter().map(|(path, text)| GraphNote::from_text(path, &crate::reference_index::title_of(path), text)).collect::<Vec<_>>()
+                    texts
+                        .iter()
+                        .map(|(path, text)| GraphNote::from_text(path, &crate::reference_index::title_of(path), text))
+                        .collect::<Vec<_>>()
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -443,7 +445,15 @@ impl GraphPane {
         self.filter = GraphFilter::default();
         self.focus_title.clear();
         let mut state = Map::new();
-        for (key, value) in [("query", Value::from("")), ("focus", Value::from("")), ("focusTitle", Value::from("")), ("tags", Value::Bool(false)), ("orphans", Value::Bool(true)), ("camera", Value::Null), ("camera3d", Value::Null)] {
+        for (key, value) in [
+            ("query", Value::from("")),
+            ("focus", Value::from("")),
+            ("focusTitle", Value::from("")),
+            ("tags", Value::Bool(false)),
+            ("orphans", Value::Bool(true)),
+            ("camera", Value::Null),
+            ("camera3d", Value::Null),
+        ] {
             state.insert(key.into(), value);
         }
         self.emit_state(state, cx);
@@ -595,7 +605,16 @@ impl GraphPane {
         self.page_rows().get(self.selected).map(|&i| i as usize)
     }
 
-    fn render_check(&self, which: usize, label: &'static str, checked: bool, tooltip: Option<&'static str>, focused: bool, pal: &ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_check(
+        &self,
+        which: usize,
+        label: &'static str,
+        checked: bool,
+        tooltip: Option<&'static str>,
+        focused: bool,
+        pal: &ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let key = if which == 0 { "tags" } else { "orphans" };
         let toggle = move |this: &mut GraphPane, cx: &mut Context<GraphPane>| this.set_flag(key, !checked, cx);
         // Chromium's checkbox with `accent-color: var(--accent)`.
@@ -608,7 +627,11 @@ impl GraphPane {
             .flex()
             .items_center()
             .justify_center()
-            .when(checked, |d| d.bg(pal.accent).border_color(pal.accent).child(svg().path(icons::chromium_path("check")).size(px(10.)).text_color(pal.document)))
+            .when(checked, |d| {
+                d.bg(pal.accent)
+                    .border_color(pal.accent)
+                    .child(svg().path(icons::chromium_path("check")).size(px(10.)).text_color(pal.document))
+            })
             .when(!checked, |d| d.border_color(pal.muted_foreground))
             .when(focused && self.keyboard, |d| d.child(ring(pal.accent, 1., 3.)));
         div()
@@ -662,7 +685,12 @@ impl GraphPane {
                 let index = index as usize;
                 let node = &self.graph.nodes[index];
                 let group: SharedString = format!("graph-row-{row}").into();
-                let detail = format!("{} {}{}", count(node.degree as usize), if node.degree == 1 { "connection" } else { "connections" }, if node.tag { " · Tag" } else { "" });
+                let detail = format!(
+                    "{} {}{}",
+                    count(node.degree as usize),
+                    if node.degree == 1 { "connection" } else { "connections" },
+                    if node.tag { " · Tag" } else { "" }
+                );
                 let selected = focused && self.keyboard && row == self.selected;
                 div()
                     .relative()
@@ -681,7 +709,15 @@ impl GraphPane {
                             .cursor_pointer()
                             .group_hover(group.clone(), move |s| s.text_color(hover_text))
                             .child(div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(node.title.clone()))
-                            .child(div().mt(px(3.)).text_size(px(11.)).line_height(px(16.5)).text_color(pal.muted_foreground).group_hover(group.clone(), move |s| s.text_color(hover_text)).child(detail))
+                            .child(
+                                div()
+                                    .mt(px(3.))
+                                    .text_size(px(11.))
+                                    .line_height(px(16.5))
+                                    .text_color(pal.muted_foreground)
+                                    .group_hover(group.clone(), move |s| s.text_color(hover_text))
+                                    .child(detail),
+                            )
                             .tooltip({
                                 let tip: SharedString = node.path.clone().unwrap_or_else(|| node.title.clone()).into();
                                 move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx)
@@ -725,7 +761,11 @@ impl GraphPane {
                     .rounded(px(6.))
                     .child(label)
                     .when(!enabled, |d| d.opacity(0.5))
-                    .when(enabled, |d| d.cursor_pointer().hover(move |s| s.bg(hover).text_color(hover_text)).on_click(cx.listener(move |this, _, _, cx| this.set_page(target, cx))))
+                    .when(enabled, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(hover).text_color(hover_text))
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_page(target, cx)))
+                    })
             };
             div()
                 .flex()
@@ -738,7 +778,13 @@ impl GraphPane {
                 .child(format!("{} / {}", page + 1, pages))
                 .child(button("graph-next", "Next", page + 1 < pages, page + 1, cx))
         });
-        let width: Option<f32> = if tiny { None } else if narrow { Some(200.) } else { Some(240.) };
+        let width: Option<f32> = if tiny {
+            None
+        } else if narrow {
+            Some(200.)
+        } else {
+            Some(240.)
+        };
         let max = if narrow { 0.55 } else { 0.45 };
         let total = self.width.get();
         div()
@@ -848,7 +894,15 @@ impl Render for GraphPane {
             .flex_wrap()
             .gap(px(if tiny { 10. } else { 14. }))
             .child(search)
-            .child(self.render_check(0, "Tags", self.filter.tags, Some("Include tags without a note. Tags with notes already appear as note connections."), focused == Some(Control::Tags), &pal, cx))
+            .child(self.render_check(
+                0,
+                "Tags",
+                self.filter.tags,
+                Some("Include tags without a note. Tags with notes already appear as note connections."),
+                focused == Some(Control::Tags),
+                &pal,
+                cx,
+            ))
             .child(self.render_check(1, "Unlinked notes", self.filter.orphans, None, focused == Some(Control::Orphans), &pal, cx));
         let scope = (!self.filter.focus.is_empty()).then(|| {
             let title = if self.focus_title.is_empty() { self.filter.focus.clone() } else { self.focus_title.clone() };
@@ -865,23 +919,28 @@ impl Render for GraphPane {
                 .flex_wrap()
                 .gap(px(8.))
                 .mt(px(12.))
-                .child(div().flex_grow(1.).flex_basis(px(120.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.accent).child(format!("Around {title}")))
                 .child(
-                    ::ui::Button::new("graph-depth")
-                        .label(label(depth))
-                        .trailing_icon("chevron-down")
-                        .outline()
-                        .small()
-                        .dropdown_menu(move |menu, _, _| {
-                            let item = |d: u8| {
-                                let entity = entity.clone();
-                                PopupMenuItem::new(label(d)).checked(d == depth).on_click(move |_, _, cx| {
-                                    let _ = entity.update(cx, |this, cx| this.set_depth(d, cx));
-                                })
-                            };
-                            menu.item(item(1)).item(item(2)).item(item(3))
-                        }),
+                    div()
+                        .flex_grow(1.)
+                        .flex_basis(px(120.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(pal.accent)
+                        .child(format!("Around {title}")),
                 )
+                .child(::ui::Button::new("graph-depth").label(label(depth)).trailing_icon("chevron-down").outline().small().dropdown_menu(
+                    move |menu, _, _| {
+                        let item = |d: u8| {
+                            let entity = entity.clone();
+                            PopupMenuItem::new(label(d)).checked(d == depth).on_click(move |_, _, cx| {
+                                let _ = entity.update(cx, |this, cx| this.set_depth(d, cx));
+                            })
+                        };
+                        menu.item(item(1)).item(item(2)).item(item(3))
+                    },
+                ))
                 .child(
                     div()
                         .id("graph-whole-vault")
@@ -917,8 +976,16 @@ impl Render for GraphPane {
                     .flex()
                     .flex_col()
                     .items_center()
-                    .child(div().text_color(pal.foreground).font_weight(FontWeight::MEDIUM).child(if any { "No matching connections" } else { "Your graph starts with a note" }))
-                    .child(div().mt(px(6.)).mb(px(12.)).child(if any { "Try a broader filter or include unlinked notes." } else { "Link notes together to see their connections here." }))
+                    .child(div().text_color(pal.foreground).font_weight(FontWeight::MEDIUM).child(if any {
+                        "No matching connections"
+                    } else {
+                        "Your graph starts with a note"
+                    }))
+                    .child(div().mt(px(6.)).mb(px(12.)).child(if any {
+                        "Try a broader filter or include unlinked notes."
+                    } else {
+                        "Link notes together to see their connections here."
+                    }))
                     .when(any, |d| {
                         d.child(
                             div()
@@ -964,7 +1031,10 @@ impl Render for GraphPane {
                 let stage = stage.clone();
                 move |_, _, cx| stage.update(cx, |s, cx| s.fit(true, cx))
             }))
-            .child(self.icon_button("graph-reset", "rotate-ccw", "Reset filters", false, &pal).on_click(cx.listener(|this, _, _, cx| this.reset(cx))));
+            .child(
+                self.icon_button("graph-reset", "rotate-ccw", "Reset filters", false, &pal)
+                    .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+            );
         let show_stage = !(self.list && tiny);
         let stage_area = show_stage.then(|| {
             div()
@@ -974,13 +1044,37 @@ impl Render for GraphPane {
                 .min_h(px(100.))
                 .overflow_hidden()
                 .child(self.stage.clone())
-                .children(message.map(|m| div().absolute().top(relative(0.4)).left(px(16.)).right(px(16.)).flex().justify_center().text_center().line_height(relative(1.6)).text_color(pal.muted_foreground).child(m)))
+                .children(message.map(|m| {
+                    div()
+                        .absolute()
+                        .top(relative(0.4))
+                        .left(px(16.))
+                        .right(px(16.))
+                        .flex()
+                        .justify_center()
+                        .text_center()
+                        .line_height(relative(1.6))
+                        .text_color(pal.muted_foreground)
+                        .child(m)
+                }))
                 .child(navigation)
         });
-        let body = div().relative().flex().flex_1().min_h_0().children(stage_area).when(self.list, |d| d.child(self.render_list(narrow, tiny, focused == Some(Control::List), &pal, cx)));
+        let body = div()
+            .relative()
+            .flex()
+            .flex_1()
+            .min_h_0()
+            .children(stage_area)
+            .when(self.list, |d| d.child(self.render_list(narrow, tiny, focused == Some(Control::List), &pal, cx)));
         let status = if self.ready {
             let (n, e) = (self.graph.nodes.len(), self.graph.edges.len());
-            format!("{} {} · {} {}", count(n), if n == 1 { "node" } else { "nodes" }, count(e), if e == 1 { "connection" } else { "connections" })
+            format!(
+                "{} {} · {} {}",
+                count(n),
+                if n == 1 { "node" } else { "nodes" },
+                count(e),
+                if e == 1 { "connection" } else { "connections" }
+            )
         } else {
             "Building graph".to_owned()
         };

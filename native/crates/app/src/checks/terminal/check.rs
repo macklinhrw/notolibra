@@ -25,9 +25,9 @@
 //! shown, in the folder its shell was in, and a hidden one, never built,
 //! losing its saved history when its tab closes.
 
-use crate::terminal::TerminalPane;
 use crate::checks::code::check::{ALT, CMD, CTRL, Driver, SHIFT, key_code, stats};
 use crate::code::service;
+use crate::terminal::TerminalPane;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -73,7 +73,10 @@ fn cell_point(pane: &Entity<TerminalPane>, row: usize, column: usize, cx: &mut A
     cx.update(|cx| {
         let pane = pane.read(cx);
         let cell = pane.cell.expect("drawn");
-        point(pane.bounds.left() + px(crate::terminal::PAD_LEFT) + cell.width * (column as f32 + 0.5), pane.bounds.top() + px(crate::terminal::PAD_TOP) + cell.height * (row as f32 + 0.5))
+        point(
+            pane.bounds.left() + px(crate::terminal::PAD_LEFT) + cell.width * (column as f32 + 0.5),
+            pane.bounds.top() + px(crate::terminal::PAD_TOP) + cell.height * (row as f32 + 0.5),
+        )
     })
 }
 
@@ -110,12 +113,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.type_text("terminal");
     d.frames(100, cx).await;
     d.key(36, "\r", 0);
-    let opened = d.until(3000, cx, |cx| {
-        let (id, kind, _) = d.active(cx);
-        kind == "terminal" && d.read(cx, |ws, _| ws.terminal(&id).is_some())
-    })
-    .await
-    .is_some();
+    let opened = d
+        .until(3000, cx, |cx| {
+            let (id, kind, _) = d.active(cx);
+            kind == "terminal" && d.read(cx, |ws, _| ws.terminal(&id).is_some())
+        })
+        .await
+        .is_some();
     let (id, _, _) = d.active(cx);
     let title = d.read(cx, |ws, _| ws.pane(&id).map(|p| p.title()).unwrap_or_default());
     d.ok("the launcher's Terminal applet opens a terminal in its tab", opened && title == "Terminal", &title);
@@ -152,7 +156,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let row = snapshot.rows.iter().rev().find(|r| r.text.starts_with("red bold back"))?;
         Some((row.runs.first()?.color, row.runs.iter().find(|r| r.text == "bold")?.color, row.fills.first()?.color))
     });
-    d.ok("ANSI colours draw in xterm.js's palette (bold in the bright twin)", colours == Some((terminal_core::XTERM_ANSI[1], terminal_core::XTERM_ANSI[10], terminal_core::XTERM_ANSI[4])), format!("{colours:?}"));
+    d.ok(
+        "ANSI colours draw in xterm.js's palette (bold in the bright twin)",
+        colours == Some((terminal_core::XTERM_ANSI[1], terminal_core::XTERM_ANSI[10], terminal_core::XTERM_ANSI[4])),
+        format!("{colours:?}"),
+    );
     d.shot("colours", Some(pane_bounds(&pane, cx)), cx).await;
 
     // A web link: hovered, then clicked; it opens in the app's browser, as a
@@ -161,13 +169,31 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let at = cell_point(&pane, row, column + 4, cx);
         pointer(&d, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Default::default() }), cx);
         d.frames(50, cx).await;
-        pointer(&d, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
-        pointer(&d, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Default::default(), click_count: 1 }), cx);
+        pointer(
+            &d,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        pointer(
+            &d,
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Default::default(), click_count: 1 }),
+            cx,
+        );
         d.frames(200, cx).await;
         let page = d.read(cx, |ws, _| ws.pane_showing_for_test("https://example.invalid/docs?page=2"));
         let log = service::TEST_LOG.lock().unwrap().clone().unwrap_or_default();
         let external = log.iter().any(|l| l.starts_with("url:"));
-        d.ok("a web link in the output opens in the app's browser, without its trailing period", page.is_some() && !external, format!("page {page:?}, log {log:?}"));
+        d.ok(
+            "a web link in the output opens in the app's browser, without its trailing period",
+            page.is_some() && !external,
+            format!("page {page:?}, log {log:?}"),
+        );
         // Back to the terminal alone, maximized and focused, for what follows.
         if let Some(page) = page {
             d.act(cx, |ws, window, cx| ws.close(&page, window, cx));
@@ -190,12 +216,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let _ = std::fs::write(&redirect, "<p>jupyter</p>");
     let local = url::Url::from_file_path(&redirect).map(String::from).unwrap_or_default();
     let python = "python3 -c 'import sys, webbrowser; sys.exit(not webbrowser.open(sys.argv[1]))'";
-    for (command, url) in [("open", "https://example.invalid/from-open"), ("\"$BROWSER\"", "https://example.invalid/from-browser"), (python, local.as_str())] {
+    for (command, url) in
+        [("open", "https://example.invalid/from-open"), ("\"$BROWSER\"", "https://example.invalid/from-browser"), (python, local.as_str())]
+    {
         d.type_text(&format!("{command} {url} && echo opened-$?\n"));
         d.until(5000, cx, |cx| d.read(cx, |ws, _| ws.pane_showing_for_test(url).is_some())).await;
         let page = d.read(cx, |ws, _| ws.pane_showing_for_test(url));
         let log = service::TEST_LOG.lock().unwrap().clone().unwrap_or_default();
-        d.ok(&format!("`{command} <url>` in the shell opens the page in the app's browser"), page.is_some() && !log.iter().any(|l| l.starts_with("url:")), format!("page {page:?}, log {log:?}, {:?}", text(&pane, cx).last()));
+        d.ok(
+            &format!("`{command} <url>` in the shell opens the page in the app's browser"),
+            page.is_some() && !log.iter().any(|l| l.starts_with("url:")),
+            format!("page {page:?}, log {log:?}, {:?}", text(&pane, cx).last()),
+        );
         if let Some(page) = page {
             d.act(cx, |ws, window, cx| ws.close(&page, window, cx));
         }
@@ -210,9 +242,31 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Selection with the pointer, and ⌘C.
     if let Some((row, column)) = row_of(&pane, "hello-42", cx) {
         let (from, to) = (cell_point(&pane, row, column, cx), cell_point(&pane, row, column + 7, cx) + point(px(3.), px(0.)));
-        pointer(&d, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from - point(px(3.), px(0.)), modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
-        pointer(&d, PlatformInput::MouseMove(MouseMoveEvent { position: to, pressed_button: Some(MouseButton::Left), modifiers: Default::default() }), cx);
-        pointer(&d, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: to, modifiers: Default::default(), click_count: 1 }), cx);
+        pointer(
+            &d,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: from - point(px(3.), px(0.)),
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        pointer(
+            &d,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: to,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Default::default(),
+            }),
+            cx,
+        );
+        pointer(
+            &d,
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: to, modifiers: Default::default(), click_count: 1 }),
+            cx,
+        );
         d.frames(100, cx).await;
         d.shot("selection", Some(pane_bounds(&pane, cx)), cx).await;
         d.key(8, "c", CMD);
@@ -220,8 +274,27 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.ok("dragging selects and ⌘C copies the selection", log.iter().any(|l| l == "copy:hello-42"), format!("{log:?}"));
         // A double click selects a word.
         let word = cell_point(&pane, row, column + 1, cx);
-        pointer(&d, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: word, modifiers: Default::default(), click_count: 2, first_mouse: false }), cx);
-        pointer(&d, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: word, modifiers: Default::default(), click_count: 2 }), cx);
+        pointer(
+            &d,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: word,
+                modifiers: Default::default(),
+                click_count: 2,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        pointer(
+            &d,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: word,
+                modifiers: Default::default(),
+                click_count: 2,
+            }),
+            cx,
+        );
         let selected = cx.update(|cx| pane.read(cx).terminal().and_then(|t| t.selection_text()));
         d.ok("a double click selects a word", selected.as_deref() == Some("hello-42"), format!("{selected:?}"));
     }
@@ -242,7 +315,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(2, "d", CTRL);
     let tabbed = d.until(5000, cx, |cx| has(&pane, "^Itab-sent", cx)).await.is_some();
     let focused = d.with_window(cx, |window, _| focus.is_focused(window)).unwrap_or(false);
-    d.ok("Tab reaches the shell and the terminal keeps the focus", tabbed && focused, format!("focused {focused}, {:?}", text(&pane, cx).last()));
+    d.ok(
+        "Tab reaches the shell and the terminal keeps the focus",
+        tabbed && focused,
+        format!("focused {focused}, {:?}", text(&pane, cx).last()),
+    );
     d.key(48, "\t", SHIFT);
     d.frames(100, cx).await;
     let focused = d.with_window(cx, |window, _| focus.is_focused(window)).unwrap_or(false);
@@ -258,7 +335,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.type_text("stty size\n");
     let expected = after.map(|(c, r)| format!("{r} {c}")).unwrap_or_default();
     let resized = d.until(5000, cx, |cx| has(&pane, &expected, cx)).await.is_some();
-    d.ok("resizing the pane resizes the shell (stty size)", resized && before != after, format!("{before:?} → {after:?}, want {expected:?}"));
+    d.ok(
+        "resizing the pane resizes the shell (stty size)",
+        resized && before != after,
+        format!("{before:?} → {after:?}, want {expected:?}"),
+    );
     // The last row ends inside the pane at several sizes.
     let mut inside = true;
     for (w, h) in [(1400., 900.), (1100., 873.), (900., 600.)] {
@@ -283,17 +364,34 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.type_text("seq 1 3000; echo seq-$((1+1))\n");
     d.until(5000, cx, |cx| has(&pane, "seq-2", cx)).await;
     let at = cell_point(&pane, 3, 3, cx);
-    pointer(&d, PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(400.))), modifiers: Default::default(), touch_phase: TouchPhase::Moved }), cx);
+    pointer(
+        &d,
+        PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(400.))),
+            modifiers: Default::default(),
+            touch_phase: TouchPhase::Moved,
+        }),
+        cx,
+    );
     let offset = cx.update(|cx| pane.read(cx).terminal().map(|t| t.snapshot(false).display_offset).unwrap_or(0));
     d.type_text(" ");
     let bottom = cx.update(|cx| pane.read(cx).terminal().map(|t| t.snapshot(false).display_offset).unwrap_or(1));
-    d.ok("the wheel scrolls the scrollback and typing returns to the bottom", offset > 10 && bottom == 0, format!("{offset} then {bottom}"));
+    d.ok(
+        "the wheel scrolls the scrollback and typing returns to the bottom",
+        offset > 10 && bottom == 0,
+        format!("{offset} then {bottom}"),
+    );
     d.key(51, "\u{7f}", 0);
     // ⌥⌘K clears (⌘K is the palette's since November 3, 2026; docs/keymaps.md).
     d.key(40, "k", CMD | ALT);
     d.frames(100, cx).await;
     let cleared = cx.update(|cx| pane.read(cx).terminal().map(|t| (t.text().len(), t.snapshot(false).history)));
-    d.ok("⌥⌘K clears the screen and scrollback", cleared.is_some_and(|(lines, history)| lines <= 1 && history == 0), format!("{cleared:?}"));
+    d.ok(
+        "⌥⌘K clears the screen and scrollback",
+        cleared.is_some_and(|(lines, history)| lines <= 1 && history == 0),
+        format!("{cleared:?}"),
+    );
 
     // Echo latency: from the key to the echoed character on screen.
     let mut echo = Vec::new();
@@ -318,7 +416,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("keystrokes echo within a frame or two", echo.iter().copied().fold(0., f64::max) < 50., stats(&echo));
 
     // Throughput, with the frames drawn meanwhile.
-    for (label, command, marker) in [("yes | head -n 1000000", "yes | head -n 1000000; echo done-$((1+1))\n", "done-2"), ("cat 40 MB", "cat ../big.txt; echo done-$((2+1))\n", "done-3")] {
+    for (label, command, marker) in [
+        ("yes | head -n 1000000", "yes | head -n 1000000; echo done-$((1+1))\n", "done-2"),
+        ("cat 40 MB", "cat ../big.txt; echo done-$((2+1))\n", "done-3"),
+    ] {
         d.type_text(command);
         let start = Instant::now();
         let mut frames = Vec::new();
@@ -334,10 +435,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             d.wait(8, cx).await;
         }
         let elapsed = start.elapsed();
-        log::info!("terminal: {label} in {elapsed:?}; frames meanwhile {}; the terminal's part (reading the screen, laying out rows) {}", stats(&frames), stats(&work));
+        log::info!(
+            "terminal: {label} in {elapsed:?}; frames meanwhile {}; the terminal's part (reading the screen, laying out rows) {}",
+            stats(&frames),
+            stats(&work)
+        );
         // Whole frames include the hidden window's wait for a drawable
         // (README, Known issues); the terminal's own work is what it controls.
-        d.ok(&format!("{label} finishes without stalling the UI"), elapsed < Duration::from_secs(30) && work.iter().copied().fold(0., f64::max) < 16., format!("{elapsed:?}, frames {}, work {}", stats(&frames), stats(&work)));
+        d.ok(
+            &format!("{label} finishes without stalling the UI"),
+            elapsed < Duration::from_secs(30) && work.iter().copied().fold(0., f64::max) < 16.,
+            format!("{elapsed:?}, frames {}, work {}", stats(&frames), stats(&work)),
+        );
     }
     d.key(40, "k", CMD | ALT);
 
@@ -352,7 +461,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         (a, b)
     };
     let (a, b) = pids(cx);
-    d.ok("New terminal opens Terminal 2 beside it with its own shell", label == "Terminal 2" && a.is_some() && b.is_some() && a != b, format!("{label} {a:?} {b:?}"));
+    d.ok(
+        "New terminal opens Terminal 2 beside it with its own shell",
+        label == "Terminal 2" && a.is_some() && b.is_some() && a != b,
+        format!("{label} {a:?} {b:?}"),
+    );
 
     // The shell's exit; any key starts a new one.
     if let Some(second_pane) = &second_pane {
@@ -362,7 +475,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
         d.frames(300, cx).await;
         d.type_text("exit 3\n");
-        let exited = d.until(5000, cx, |cx| has(second_pane, "[The shell exited with code 3. Press any key to start a new one.]", cx)).await.is_some();
+        let exited = d
+            .until(5000, cx, |cx| has(second_pane, "[The shell exited with code 3. Press any key to start a new one.]", cx))
+            .await
+            .is_some();
         d.ok("the shell's exit is shown", exited, format!("{:?}", text(second_pane, cx)));
         d.shot("exited", Some(pane_bounds(second_pane, cx)), cx).await;
         d.type_text("x");
@@ -380,7 +496,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let gone = d.until(4000, cx, |_| b.is_some_and(|pid| unsafe { libc::kill(pid, 0) } != 0)).await.is_some();
     let other = a.is_some_and(|pid| unsafe { libc::kill(pid, 0) } == 0);
     let alive = bystander.try_wait().map(|s| s.is_none()).unwrap_or(false);
-    d.ok("closing a terminal ends only its own shell", gone && other && alive, format!("closed gone {gone}, other alive {other}, bystander alive {alive}"));
+    d.ok(
+        "closing a terminal ends only its own shell",
+        gone && other && alive,
+        format!("closed gone {gone}, other alive {other}, bystander alive {alive}"),
+    );
     let _ = bystander.kill();
     let _ = bystander.wait();
 
@@ -404,7 +524,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     // After a restart: the terminal's history, with its colours, above a
     // new shell in the folder it was in (`crate::terminal::saved`).
-    let terminal_id = d.read(cx, |ws, _| ws.pane(&id).and_then(|p| p.state.get("terminalId")?.as_str().map(str::to_owned))).unwrap_or_default();
+    let terminal_id =
+        d.read(cx, |ws, _| ws.pane(&id).and_then(|p| p.state.get("terminalId")?.as_str().map(str::to_owned))).unwrap_or_default();
     let _ = std::fs::create_dir_all(vault.join("Projects"));
     let focus = cx.update(|cx| pane.read(cx).focus_handle.clone());
     d.with_window(cx, |window, cx| window.focus(&focus, cx));
@@ -425,12 +546,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     unsafe { std::env::set_var("NOTOLIBRA_TERMINAL_SHELL", "/bin/sh") };
     let restored = cx.new(|cx| TerminalPane::new(vault.clone(), Some(terminal_id.clone()), cx));
     // The old prompt is in the history; the new one comes after the note.
-    let prompted = |lines: &[String]| lines.iter().skip_while(|l| *l != "[Restored from the last session]").skip(1).any(|l| !l.trim().is_empty());
+    let prompted =
+        |lines: &[String]| lines.iter().skip_while(|l| *l != "[Restored from the last session]").skip(1).any(|l| !l.trim().is_empty());
     let shown = d.until(5000, cx, |cx| prompted(&text(&restored, cx))).await.is_some();
     let lines = text(&restored, cx);
     let marker = lines.iter().position(|l| l == "before-restart");
     let note = lines.iter().position(|l| l == "[Restored from the last session]");
-    d.ok("a restored terminal shows its history above the note and a new prompt", shown && marker.is_some() && note.is_some() && marker < note, format!("prompt {shown}, marker {marker:?}, note {note:?}, last lines {:?}", lines.iter().rev().take(5).collect::<Vec<_>>()));
+    d.ok(
+        "a restored terminal shows its history above the note and a new prompt",
+        shown && marker.is_some() && note.is_some() && marker < note,
+        format!("prompt {shown}, marker {marker:?}, note {note:?}, last lines {:?}", lines.iter().rev().take(5).collect::<Vec<_>>()),
+    );
     let red = cx.update(|cx| {
         let snapshot = restored.read(cx).terminal()?.snapshot(false);
         snapshot.rows.iter().find(|r| r.text.starts_with("before-restart")).and_then(|r| r.runs.first()).map(|run| run.color)
@@ -529,7 +655,11 @@ async fn relaunched(d: &mut Driver, cx: &mut AsyncApp) {
         Some(pane) => d.until(5000, cx, |cx| restored(pane, "terminal-three", cx)).await.is_some(),
         None => false,
     };
-    d.ok("the terminal shown at the quit comes back with its history and a new prompt", back, format!("{:?}", shown.as_ref().map(|p| text(p, cx))));
+    d.ok(
+        "the terminal shown at the quit comes back with its history and a new prompt",
+        back,
+        format!("{:?}", shown.as_ref().map(|p| text(p, cx))),
+    );
     if let Some(pane) = &shown {
         d.shot("restored", Some(pane_bounds(pane, cx)), cx).await;
     }
@@ -540,7 +670,11 @@ async fn relaunched(d: &mut Driver, cx: &mut AsyncApp) {
     d.act(cx, |ws, window, cx| ws.close(&two.0, window, cx));
     d.frames(100, cx).await;
     let forgotten = crate::terminal::saved::load(&two.2).is_none();
-    d.ok("a hidden terminal's history waits until it's shown, and goes when its tab closes", unbuilt && kept && forgotten, format!("unbuilt {unbuilt}, kept {kept}, forgotten {forgotten}"));
+    d.ok(
+        "a hidden terminal's history waits until it's shown, and goes when its tab closes",
+        unbuilt && kept && forgotten,
+        format!("unbuilt {unbuilt}, kept {kept}, forgotten {forgotten}"),
+    );
 
     // The other hidden one, shown: its history, colours and folder.
     d.act(cx, |ws, window, cx| ws.activate(&one.0, true, window, cx));
@@ -556,11 +690,18 @@ async fn relaunched(d: &mut Driver, cx: &mut AsyncApp) {
         let snapshot = pane.read(cx).terminal()?.snapshot(false);
         snapshot.rows.iter().find(|r| r.text.starts_with("terminal-one")).and_then(|r| r.runs.first()).map(|run| run.color)
     });
-    d.ok("a hidden terminal comes back when shown, colours too", back && red == Some(terminal_core::XTERM_ANSI[1]), format!("{red:?} {:?}", text(&pane, cx)));
+    d.ok(
+        "a hidden terminal comes back when shown, colours too",
+        back && red == Some(terminal_core::XTERM_ANSI[1]),
+        format!("{red:?} {:?}", text(&pane, cx)),
+    );
     if let Some(terminal) = cx.update(|cx| pane.read(cx).terminal().cloned()) {
         terminal.write(b"pwd\r".to_vec());
     }
-    let folder = d.until(5000, cx, |cx| text(&pane, cx).iter().skip_while(|l| *l != "[Restored from the last session]").any(|l| l == &projects)).await.is_some();
+    let folder = d
+        .until(5000, cx, |cx| text(&pane, cx).iter().skip_while(|l| *l != "[Restored from the last session]").any(|l| l == &projects))
+        .await
+        .is_some();
     d.ok("its new shell starts in the folder the old one was in", folder, format!("{projects} in {:?}", text(&pane, cx).last()));
     d.summary();
 }

@@ -68,7 +68,12 @@ const PREPARE_AFTER: Duration = Duration::from_secs(2);
 /// App-level handlers for the keys above, for when the window's dispatch
 /// doesn't reach the workspace (as for Zen mode in `main.rs`).
 pub fn install_fallback(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowHandle, cx: &mut App) {
-    fn on<A: Action>(cx: &mut App, workspace: &WeakEntity<PaneWorkspace>, window: AnyWindowHandle, run: fn(&mut PaneWorkspace, &mut Window, &mut Context<PaneWorkspace>)) {
+    fn on<A: Action>(
+        cx: &mut App,
+        workspace: &WeakEntity<PaneWorkspace>,
+        window: AnyWindowHandle,
+        run: fn(&mut PaneWorkspace, &mut Window, &mut Context<PaneWorkspace>),
+    ) {
         let workspace = workspace.clone();
         cx.on_action(move |_: &A, cx| {
             let workspace = workspace.clone();
@@ -93,7 +98,9 @@ pub fn install_fallback(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowH
 
 /// The workspace root's listeners for the actions above.
 pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) -> Stateful<Div> {
-    let at = |index: Option<usize>| move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.show_workspace_at(index, window, cx);
+    let at = |index: Option<usize>| {
+        move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.show_workspace_at(index, window, cx)
+    };
     root.on_action(cx.listener(|this, _: &NextWorkspace, window, cx| this.cycle_workspace(1, window, cx)))
         .on_action(cx.listener(|this, _: &PreviousWorkspace, window, cx| this.cycle_workspace(-1, window, cx)))
         .on_action(cx.listener({
@@ -204,7 +211,8 @@ pub(super) fn new_workspace_layout(width: f64, height: f64) -> Layout {
 /// (`chrome://…`, an SVG's name) the ribbon couldn't draw.
 fn zen_icon(icon: Option<&str>) -> String {
     let icon = icon.unwrap_or_default().trim();
-    let plain = !icon.is_empty() && icon.chars().count() <= 4 && !icon.chars().any(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '.'));
+    let plain =
+        !icon.is_empty() && icon.chars().count() <= 4 && !icon.chars().any(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '.'));
     if plain { pane_layout::workspaces::clean_icon(icon) } else { String::new() }
 }
 
@@ -236,7 +244,13 @@ pub(super) struct SpaceTab {
 }
 
 /// A workspace's tabs from its pane state, in tree and tab order.
-fn tabs_in(layout: &Layout, titles: &HashMap<String, TabTitle>, contents: &HashMap<String, PaneContent>, recency: &TabRecency, active: Option<&str>) -> Vec<SpaceTab> {
+fn tabs_in(
+    layout: &Layout,
+    titles: &HashMap<String, TabTitle>,
+    contents: &HashMap<String, PaneContent>,
+    recency: &TabRecency,
+    active: Option<&str>,
+) -> Vec<SpaceTab> {
     let visible: HashSet<String> = layout.visible_groups().iter().map(|g| g.id.clone()).collect();
     layout
         .groups()
@@ -250,7 +264,10 @@ fn tabs_in(layout: &Layout, titles: &HashMap<String, TabTitle>, contents: &HashM
                     pane: pane.clone(),
                     title: titles.get(pane).map(|t| t.title.to_string()).unwrap_or_else(|| super::descriptor_title(descriptor)),
                     kind: descriptor.kind.clone(),
-                    resource: (descriptor.is_file() || descriptor.kind == "browser").then(|| descriptor.resource.clone()).flatten().filter(|r| !r.is_empty()),
+                    resource: (descriptor.is_file() || descriptor.kind == "browser")
+                        .then(|| descriptor.resource.clone())
+                        .flatten()
+                        .filter(|r| !r.is_empty()),
                     group: index + 1,
                     hidden,
                     active: active == Some(pane.as_str()),
@@ -391,7 +408,10 @@ impl PaneWorkspace {
                     let active = self.active_pane();
                     Some(tabs_in(&self.layout, &self.titles, &self.contents, &self.recency, active.as_deref()))
                 } else {
-                    self.spaces.stashed.get(&entry.id).map(|space| tabs_in(&space.layout, &space.titles, &space.contents, &space.recency, None))
+                    self.spaces
+                        .stashed
+                        .get(&entry.id)
+                        .map(|space| tabs_in(&space.layout, &space.titles, &space.contents, &space.recency, None))
                 };
                 (entry.clone(), tabs)
             })
@@ -469,7 +489,11 @@ impl PaneWorkspace {
                 if saved.unreadable {
                     log::warn!("workspace: the saved layout of workspace {id} could not be read; it starts again");
                 }
-                if id == DEFAULT_ID { super::default_layout(&self.vault, &self.home_url(), width, height) } else { new_workspace_layout(width, height) }
+                if id == DEFAULT_ID {
+                    super::default_layout(&self.vault, &self.home_url(), width, height)
+                } else {
+                    new_workspace_layout(width, height)
+                }
             }
         };
         let mut intent = saved.intent.filter(|_| saved.layout.is_some()).unwrap_or_else(|| initial_sizing(&layout));
@@ -583,7 +607,12 @@ impl PaneWorkspace {
         self.enter_workspace(&previous, window, cx);
         self.keep_recent_workspaces(cx);
         let handled = started.elapsed();
-        log::info!("workspace: switched to {} ({}) in {:.2} ms", self.active_workspace().name, if warm { "warm" } else { "first visit" }, handled.as_secs_f64() * 1000.);
+        log::info!(
+            "workspace: switched to {} ({}) in {:.2} ms",
+            self.active_workspace().name,
+            if warm { "warm" } else { "first visit" },
+            handled.as_secs_f64() * 1000.
+        );
         true
     }
 
@@ -669,7 +698,9 @@ impl PaneWorkspace {
             .spaces
             .stashed
             .iter()
-            .filter(|(_, space)| space.contents.keys().any(|id| space.layout.panels.get(id).is_some_and(|p| super::lifecycle::unloadable_kind(&p.kind))))
+            .filter(|(_, space)| {
+                space.contents.keys().any(|id| space.layout.panels.get(id).is_some_and(|p| super::lifecycle::unloadable_kind(&p.kind)))
+            })
             .map(|(id, _)| (self.spaces.shown_at.get(id).copied().unwrap_or_else(Instant::now), id.clone()))
             .collect();
         if loaded.len() < KEEP_LOADED {
@@ -772,7 +803,11 @@ impl PaneWorkspace {
     /// Its view moves with it (a page stays loaded, a terminal keeps
     /// running); a note is saved first, as when closing it.
     pub fn move_to_workspace(&mut self, id: &str, target: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        if target == self.spaces.model.active || self.spaces.model.get(target).is_none() || !self.layout.panels.contains_key(id) || self.spaces.hidden {
+        if target == self.spaces.model.active
+            || self.spaces.model.get(target).is_none()
+            || !self.layout.panels.contains_key(id)
+            || self.spaces.hidden
+        {
             return false;
         }
         let kept_elsewhere = self.draft_kept_elsewhere(id);
@@ -899,7 +934,8 @@ impl PaneWorkspace {
     /// workspace's hidden tabs (`relieve_pressure`).
     pub(super) fn relieve_pressure_everywhere(&mut self, level: super::lifecycle::Pressure, cx: &mut Context<Self>) -> usize {
         let floor = super::lifecycle::pressure_floor(level);
-        let mut order: Vec<(Instant, String)> = self.stashed_ids().into_iter().map(|id| (self.spaces.shown_at.get(&id).copied().unwrap_or_else(Instant::now), id)).collect();
+        let mut order: Vec<(Instant, String)> =
+            self.stashed_ids().into_iter().map(|id| (self.spaces.shown_at.get(&id).copied().unwrap_or_else(Instant::now), id)).collect();
         order.sort();
         let mut count = 0;
         for (_, id) in &order {
@@ -936,11 +972,18 @@ impl PaneWorkspace {
     /// imported before (by its source and id) gets only the tabs it doesn't
     /// have open yet, so importing again makes no duplicates. The shown
     /// workspace stays shown.
-    pub fn import_zen_spaces(&mut self, session: &browser_data::session::ImportedSession, chosen: &[String], window: &mut Window, cx: &mut Context<Self>) -> SpacesImported {
+    pub fn import_zen_spaces(
+        &mut self,
+        session: &browser_data::session::ImportedSession,
+        chosen: &[String],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> SpacesImported {
         use browser_data::session::SessionTab;
         let mut report = SpacesImported::default();
         let spaces: Vec<&browser_data::session::SessionSpace> = session.spaces.iter().filter(|s| chosen.contains(&s.id)).collect();
-        let essentials_with = session.active_space.clone().filter(|id| chosen.contains(id)).or_else(|| spaces.first().map(|s| s.id.clone()));
+        let essentials_with =
+            session.active_space.clone().filter(|id| chosen.contains(id)).or_else(|| spaces.first().map(|s| s.id.clone()));
         for space in spaces {
             let mut tabs: Vec<(&SessionTab, bool)> = Vec::new();
             if essentials_with.as_deref() == Some(space.id.as_str()) {
@@ -968,7 +1011,8 @@ impl PaneWorkspace {
                     let mut added = 0;
                     let mut skipped = 0;
                     self.in_workspace(&id, |this| {
-                        let open: Vec<String> = this.layout.panels.values().filter(|p| p.kind == "browser").filter_map(|p| p.resource.clone()).collect();
+                        let open: Vec<String> =
+                            this.layout.panels.values().filter(|p| p.kind == "browser").filter_map(|p| p.resource.clone()).collect();
                         let group = this.document_group(None).or_else(|| this.active_group());
                         for (tab, kept) in &tabs {
                             if open.iter().any(|url| same_page(url, &tab.url)) {
@@ -1026,7 +1070,12 @@ impl PaneWorkspace {
             }
         }
         self.spaces.save();
-        log::info!("workspace: imported spaces: {} created, {} updated, {} tabs already open", report.created.len(), report.updated.len(), report.skipped);
+        log::info!(
+            "workspace: imported spaces: {} created, {} updated, {} tabs already open",
+            report.created.len(),
+            report.updated.len(),
+            report.skipped
+        );
         cx.notify();
         report
     }
@@ -1073,7 +1122,8 @@ mod tests {
     #[test]
     fn a_new_workspace_has_files_and_a_new_tab() {
         let layout = new_workspace_layout(1200., 800.);
-        let kinds: Vec<Vec<String>> = layout.groups().iter().map(|g| g.views.iter().map(|v| layout.panels[v].kind.clone()).collect()).collect();
+        let kinds: Vec<Vec<String>> =
+            layout.groups().iter().map(|g| g.views.iter().map(|v| layout.panels[v].kind.clone()).collect()).collect();
         assert_eq!(kinds, [vec!["files".to_owned()], vec!["launcher".to_owned()]]);
         let active = layout.active_group.clone().unwrap();
         assert_eq!(layout.group(&active).and_then(|g| g.active_view.as_ref()).map(|v| layout.panels[v].kind.as_str()), Some("launcher"));
@@ -1118,7 +1168,10 @@ mod tests {
         assert_eq!(default.file(), old.file(), "Default keeps the vault's own layout file");
         let saved = default.load();
         assert_eq!(saved.layout.as_ref().map(|l| l.panels.len()), Some(2));
-        assert!(saved.layout.unwrap().panels.values().all(|p| p.state.get("marker") == Some(&serde_json::json!(1))), "nothing in it is lost");
+        assert!(
+            saved.layout.unwrap().panels.values().all(|p| p.state.get("marker") == Some(&serde_json::json!(1))),
+            "nothing in it is lost"
+        );
         // Another workspace and the list go to files of their own.
         let mut model = model;
         model.create("abc12345", "Research", "📚", None);

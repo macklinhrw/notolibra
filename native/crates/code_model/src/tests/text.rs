@@ -4,16 +4,7 @@ use ropey::Rope;
 
 use crate::Text;
 
-const TEXTS: &[&str] = &[
-    "",
-    "a",
-    "a\n",
-    "\n\n",
-    "héllo\nwörld\n",
-    "x\r\ny\rz",
-    "日本\n語😀x\n\tend",
-    "one\ntwo\nthree\nfour",
-];
+const TEXTS: &[&str] = &["", "a", "a\n", "\n\n", "héllo\nwörld\n", "x\r\ny\rz", "日本\n語😀x\n\tend", "one\ntwo\nthree\nfour"];
 
 fn boundaries(text: &str) -> Vec<usize> {
     (0..=text.len()).filter(|&at| text.is_char_boundary(at)).collect()

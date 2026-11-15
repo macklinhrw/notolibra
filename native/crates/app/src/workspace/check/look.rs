@@ -93,7 +93,12 @@ async fn stir(run: &Run, cx: &mut AsyncApp) {
     run.act(cx, |_, window, _| centre.set(::ui::dialog_frames(window).first().map(|(b, _)| b.center())));
     if let Some(at) = centre.get() {
         for _ in 0..4 {
-            let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-40.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+            let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            });
             let _ = run.window.update(cx, |_, window, cx| {
                 window.dispatch_event(event, cx);
             });
@@ -115,7 +120,9 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     open_tabs(run, cx).await;
     let (Some(notes), Some(files), Some(browser)) = (
         run.read(cx, |ws, _| note_group(ws, "Welcome")),
-        run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "files").and_then(|id| ws.group_of_pane(&id))),
+        run.read(cx, |ws, _| {
+            ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "files").and_then(|id| ws.group_of_pane(&id))
+        }),
         run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "browser")),
     ) else {
         check.ok("look setup", false, "no notes, Files or page");
@@ -145,11 +152,14 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The note pane at 50%.
     run.act(cx, |ws, _, cx| ws.set_pane_opacity(&notes, Some(0.5), true, cx));
     run.settle(30, cx).await;
-    if let (Some(image), Some(at), Some(beside)) = (picture(run, "look-pane", cx).await, run.read(cx, |ws, _| ws.centre_of(&notes)), run.read(cx, |ws, _| ws.centre_of(&files))) {
+    if let (Some(image), Some(at), Some(beside)) =
+        (picture(run, "look-pane", cx).await, run.read(cx, |ws, _| ws.centre_of(&notes)), run.read(cx, |ws, _| ws.centre_of(&files)))
+    {
         let (a, b) = (alpha_at(&image, at), alpha_at(&image, beside));
         check.ok("a pane at 50% is half transparent, its neighbour opaque", near(a, 0.5) && b > 0.97, format!("{a:.2} {b:.2}"));
     }
-    let own = run.read(cx, |ws, _| ws.pane_layers.surface_for_check(&notes).is_some() && ws.pane_layers.surface_for_check("main").is_some());
+    let own =
+        run.read(cx, |ws, _| ws.pane_layers.surface_for_check(&notes).is_some() && ws.pane_layers.surface_for_check("main").is_some());
     check.ok("it draws on a surface of its own over the main one", own, "no surfaces");
 
     // The page's pane at 50%: the page fades with it, inside its surface.
@@ -187,10 +197,16 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // A 60% default: the chrome and Files fade; the notes keep their 50%.
     run.act(cx, |ws, _, cx| ws.set_look(Look { opacity: 0.6, blur: false, ..Look::default() }, false, cx));
     run.settle(30, cx).await;
-    if let (Some(image), Some(notes_at), Some(files_at)) = (picture(run, "look-default", cx).await, run.read(cx, |ws, _| ws.centre_of(&notes)), run.read(cx, |ws, _| ws.centre_of(&files))) {
+    if let (Some(image), Some(notes_at), Some(files_at)) =
+        (picture(run, "look-default", cx).await, run.read(cx, |ws, _| ws.centre_of(&notes)), run.read(cx, |ws, _| ws.centre_of(&files)))
+    {
         let ribbon = alpha_at(&image, (22., 400.));
         let (n, f) = (alpha_at(&image, notes_at), alpha_at(&image, files_at));
-        check.ok("the default fades the chrome and the other panes, not a pane's own", near(ribbon, 0.6) && near(f, 0.6) && near(n, 0.5), format!("ribbon {ribbon:.2} files {f:.2} notes {n:.2}"));
+        check.ok(
+            "the default fades the chrome and the other panes, not a pane's own",
+            near(ribbon, 0.6) && near(f, 0.6) && near(n, 0.5),
+            format!("ribbon {ribbon:.2} files {f:.2} notes {n:.2}"),
+        );
     }
 
     // A translucent floating pane over the page: blurred beneath when blur is on.
@@ -215,7 +231,10 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             _ => None,
         })?;
         let rect = LayoutBounds::new(page.x + 20., page.y + 120., (page.width - 40.).min(420.), 300.);
-        Some((rect, LayoutBounds::new(rect.x + f64::from(f32::from(origin.x)), rect.y + f64::from(f32::from(origin.y)), rect.width, rect.height)))
+        Some((
+            rect,
+            LayoutBounds::new(rect.x + f64::from(f32::from(origin.x)), rect.y + f64::from(f32::from(origin.y)), rect.width, rect.height),
+        ))
     });
     let Some((rect, in_window)) = body else { return };
     run.act(cx, |ws, _, cx| {
@@ -237,14 +256,22 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let on = picture(run, "look-blur-on", cx).await.map(|i| sharpness(&i, probe));
     let blur = run.read(cx, |ws, _| ws.pane_layers.surface_for_check(&format!("blur-{float}")).is_some());
     check.ok("a translucent floating pane has a blur beneath it", blur, "none");
-    check.ok("blur on, what shows through it is blurred", matches!((off, on), (Some(off), Some(on)) if on < off * 0.75), format!("sharpness off {off:?} on {on:?}"));
+    check.ok(
+        "blur on, what shows through it is blurred",
+        matches!((off, on), (Some(off), Some(on)) if on < off * 0.75),
+        format!("sharpness off {off:?} on {on:?}"),
+    );
 
     // Blur off for this pane: none beneath it, what shows through is sharp.
     run.act(cx, |ws, _, cx| ws.set_pane_blur(&float, false, cx));
     let unblurred = picture(run, "look-pane-blur-off", cx).await.map(|i| sharpness(&i, probe));
     let none = run.read(cx, |ws, _| ws.pane_layers.surface_for_check(&format!("blur-{float}")).is_none());
     check.ok("a pane's blur off, none is beneath it", none, "a blur");
-    check.ok("and what shows through it stays sharp", matches!((off, unblurred), (Some(off), Some(u)) if u > off * 0.9), format!("off {off:?} pane off {unblurred:?}"));
+    check.ok(
+        "and what shows through it stays sharp",
+        matches!((off, unblurred), (Some(off), Some(u)) if u > off * 0.9),
+        format!("off {off:?} pane off {unblurred:?}"),
+    );
     run.act(cx, |ws, _, cx| ws.set_pane_blur(&float, true, cx));
 
     // The floating panes' own default: the floating pane at 40%, the tiled
@@ -257,7 +284,11 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // tiled panes' alpha from the picture.
     if let (Some(image), Some(beside)) = (picture(run, "look-float-default", cx).await, run.read(cx, |ws, _| ws.centre_of(&files))) {
         let (a, b) = (run.read(cx, |ws, _| ws.pane_layers.opacity_for_check(&float)), alpha_at(&image, beside));
-        check.ok("floating panes take their own default, tiled ones theirs", a.is_some_and(|a| near(a, 0.4)) && b > 0.97, format!("{a:?} {b:.2}"));
+        check.ok(
+            "floating panes take their own default, tiled ones theirs",
+            a.is_some_and(|a| near(a, 0.4)) && b > 0.97,
+            format!("{a:?} {b:.2}"),
+        );
     }
 
     // A tiled pane's blur off cuts it out of the blur behind the window
@@ -353,8 +384,14 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let panels = panels.into_inner();
     let blur = run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("dialog-blur-0"));
     let launcher_panel = launcher_panel.get();
-    let swapped = launcher_panel.is_some() && !panels.iter().any(|b| Some(*b) == launcher_panel) && blur.is_none_or(|b| Some(b) != launcher_panel && panels.contains(&b));
-    check.ok("a dialog closing as another opens takes its blur with it; only the new one's shows", swapped, format!("launcher {launcher_panel:?}, panels now {panels:?}, blur {blur:?}"));
+    let swapped = launcher_panel.is_some()
+        && !panels.iter().any(|b| Some(*b) == launcher_panel)
+        && blur.is_none_or(|b| Some(b) != launcher_panel && panels.contains(&b));
+    check.ok(
+        "a dialog closing as another opens takes its blur with it; only the new one's shows",
+        swapped,
+        format!("launcher {launcher_panel:?}, panels now {panels:?}, blur {blur:?}"),
+    );
     run.act(cx, |_, window, cx| ::ui::close_dialog(window, cx));
     for _ in 0..8 {
         run.nudge(cx);
@@ -402,7 +439,9 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let (before, during, after) = (order(), order(), order());
         run.act(cx, |_, window, _| *before.borrow_mut() = super::super::pane_layers::order_for_check(window));
         let _ = cx.update(|cx| {
-            run.window.update(cx, |_, window, cx| ribbon.update(cx, |r, cx| r.open_switcher(Bounds::new(point(px(48.), px(200.)), size(px(36.), px(36.))), true, window, cx)))
+            run.window.update(cx, |_, window, cx| {
+                ribbon.update(cx, |r, cx| r.open_switcher(Bounds::new(point(px(48.), px(200.)), size(px(36.), px(36.))), true, window, cx))
+            })
         });
         for _ in 0..8 {
             run.nudge(cx);
@@ -413,7 +452,11 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let shown = std::cell::Cell::new(0);
         run.act(cx, |_, window, _| shown.set(::ui::dialog_frames(window).len()));
         let blurred = run.read(cx, |ws, _| ws.pane_layers.blur_shown_for_check("popup-blur-0").is_some());
-        check.ok("a popover reports its panel and is blurred beneath", shown.get() == 1 && blurred, format!("{} panels, blur {blurred}", shown.get()));
+        check.ok(
+            "a popover reports its panel and is blurred beneath",
+            shown.get() == 1 && blurred,
+            format!("{} panels, blur {blurred}", shown.get()),
+        );
         run.act(cx, |_, window, _| *during.borrow_mut() = super::super::pane_layers::order_for_check(window));
         let _ = cx.update(|cx| run.window.update(cx, |_, window, cx| ribbon.update(cx, |r, cx| r.close_switcher(window, cx))));
         for _ in 0..8 {
@@ -427,7 +470,11 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         check.ok("closed, the popover's blur goes", gone, format!("{} panels left", left.get()));
         run.act(cx, |_, window, _| *after.borrow_mut() = super::super::pane_layers::order_for_check(window));
         let (before, during, after) = (before.into_inner(), during.into_inner(), after.into_inner());
-        check.ok("opening and closing a popover keeps the window's surfaces as they were", before == during && during == after, format!("{before:?} {during:?} {after:?}"));
+        check.ok(
+            "opening and closing a popover keeps the window's surfaces as they were",
+            before == during && during == after,
+            format!("{before:?} {during:?} {after:?}"),
+        );
     } else {
         check.ok("a popover reports its panel and is blurred beneath", false, "no ribbon");
     }
@@ -447,7 +494,11 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(40, cx).await;
     if let (Some(image), Some(at)) = (picture(run, "look-opaque", cx).await, run.read(cx, |ws, _| ws.centre_of(&notes))) {
         let a = alpha_at(&image, at);
-        check.ok("all opaque again, the window is", a > 0.97 && run.read(cx, |ws, _| ws.pane_layers.surface_for_check("main").is_none()), format!("{a:.2}"));
+        check.ok(
+            "all opaque again, the window is",
+            a > 0.97 && run.read(cx, |ws, _| ws.pane_layers.surface_for_check("main").is_none()),
+            format!("{a:.2}"),
+        );
     }
 
     // No floating pane: the window stays opaque, and a translucent dialog
@@ -477,7 +528,12 @@ pub(super) async fn look(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.act(cx, |_, window, _| centre.set(::ui::dialog_frames(window).first().map(|(b, _)| b.center())));
         if let Some(at) = centre.get() {
             for _ in 0..8 {
-                let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-40.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+                let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                });
                 let _ = run.window.update(cx, |_, window, cx| {
                     window.dispatch_event(event, cx);
                 });
@@ -524,7 +580,9 @@ async fn themes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         // Spots empty in both panels, over the same note.
         let alike = match (&fills[fills.len() - 2], &fills[fills.len() - 1]) {
-            (Some(launcher), Some(palette)) => launcher.iter().zip(palette).all(|(a, b)| a.iter().zip(b).take(3).all(|(x, y)| x.abs_diff(*y) <= 3)),
+            (Some(launcher), Some(palette)) => {
+                launcher.iter().zip(palette).all(|(a, b)| a.iter().zip(b).take(3).all(|(x, y)| x.abs_diff(*y) <= 3))
+            }
             _ => false,
         };
         check.ok(&format!("{}: the launcher and the palette have one fill", theme.id()), alike, format!("{:?}", &fills[fills.len() - 2..]));

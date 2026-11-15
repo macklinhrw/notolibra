@@ -61,12 +61,7 @@ pub fn insert_text(state: &EditorState, text: &str) -> Option<Transaction> {
 /// `EditorView.inputHandler`s, then `applyDefaultInsert`: when the range is
 /// the selection, every cursor gets the text (`replaceSelection`);
 /// otherwise just that range changes and the selection maps over it.
-pub fn insert_text_in_range(
-    state: &EditorState,
-    from: usize,
-    to: usize,
-    text: &str,
-) -> Option<Transaction> {
+pub fn insert_text_in_range(state: &EditorState, from: usize, to: usize, text: &str) -> Option<Transaction> {
     if state.config().live
         && let Some((separator, separated)) = lists::separator_first(state, from, to, text)
     {
@@ -136,11 +131,7 @@ pub fn compose(
 }
 
 /// Paste (`doPaste`), then the live editor's paste filters.
-pub fn paste(
-    state: &EditorState,
-    text: &str,
-    last_linewise_copy: Option<&str>,
-) -> Option<Transaction> {
+pub fn paste(state: &EditorState, text: &str, last_linewise_copy: Option<&str>) -> Option<Transaction> {
     cmd::paste(state, text, last_linewise_copy)
 }
 
@@ -246,11 +237,7 @@ pub enum EditorCommand {
 }
 
 /// Runs the first handler for `command` in the Electron editor's precedence.
-pub fn run_command(
-    state: &EditorState,
-    command: EditorCommand,
-    ctx: &CommandContext,
-) -> Option<Transaction> {
+pub fn run_command(state: &EditorState, command: EditorCommand, ctx: &CommandContext) -> Option<Transaction> {
     use EditorCommand::*;
     // Every edit declines in a read-only document. (A few CodeMirror
     // fallbacks, like lang-markdown's Enter, don't check themselves.)
@@ -279,9 +266,7 @@ pub fn run_command(
     let view = ctx.view;
     // `markdownPairing`'s keymap, then the live list keymap (both highest).
     let first = |pairing: Option<&str>, list: &dyn Fn() -> Option<Transaction>| {
-        pairing
-            .and_then(|key| pairing_command(state, key))
-            .or_else(|| if live { list() } else { None })
+        pairing.and_then(|key| pairing_command(state, key)).or_else(|| if live { list() } else { None })
     };
     // Front matter is YAML: no Markdown list or markup editing there.
     let yaml = markup::in_front_matter(state, state.selection().main().from);
@@ -295,113 +280,55 @@ pub fn run_command(
             // it declines whenever continueList's fallback did).
             .or_else(|| markup::continue_markup(state, true))
             .or_else(|| markup::insert_newline_and_indent(state, false)),
-        ShiftEnter => first(None, &|| lists::list_line_break(state))
-            .or_else(|| markup::insert_newline_and_indent(state, false)),
+        ShiftEnter => first(None, &|| lists::list_line_break(state)).or_else(|| markup::insert_newline_and_indent(state, false)),
         InsertBlankLine => markup::insert_newline_and_indent(state, true),
-        Tab => {
-            first(None, &|| lists::indent_list(state, false, ctx)).or_else(|| cmd::indent_more(state))
-        }
-        ShiftTab => {
-            first(None, &|| lists::indent_list(state, true, ctx)).or_else(|| cmd::indent_less(state))
-        }
+        Tab => first(None, &|| lists::indent_list(state, false, ctx)).or_else(|| cmd::indent_more(state)),
+        ShiftTab => first(None, &|| lists::indent_list(state, true, ctx)).or_else(|| cmd::indent_less(state)),
         IndentMore => cmd::indent_more(state),
         IndentLess => cmd::indent_less(state),
         Backspace => first(Some("Backspace"), &|| lists::list_backspace(state, ctx))
-            .or_else(|| {
-                if state.read_only() {
-                    None
-                } else {
-                    markup::delete_markup_backward(state)
-                }
-            })
+            .or_else(|| if state.read_only() { None } else { markup::delete_markup_backward(state) })
             // `closeBracketsKeymap` (basicSetup), before the default keymap.
             .or_else(|| crate::close_brackets::delete_bracket_pair(state))
             .or_else(|| cmd::delete_char_backward(state, view)),
-        Delete => first(None, &|| lists::list_delete(state, ctx))
-            .or_else(|| cmd::delete_char_forward(state, view)),
+        Delete => first(None, &|| lists::list_delete(state, ctx)).or_else(|| cmd::delete_char_forward(state, view)),
         DeleteCharBackward => cmd::delete_char_backward(state, view),
         DeleteGroupBackward => cmd::delete_group(state, view, false),
         DeleteGroupForward => cmd::delete_group(state, view, true),
         DeleteLineBoundaryBackward => cmd::delete_line_boundary(state, view, false),
         DeleteLineBoundaryForward => cmd::delete_line_boundary(state, view, true),
         DeleteToLineEnd => cmd::delete_to_line_edge(state, view, true),
-        CharLeft { extend } => motion(
-            extend,
-            || cmd::select_char(state, view, false),
-            || cmd::cursor_char(state, view, false),
-        ),
-        CharRight { extend } => motion(
-            extend,
-            || cmd::select_char(state, view, true),
-            || cmd::cursor_char(state, view, true),
-        ),
-        GroupLeft { extend } => motion(
-            extend,
-            || cmd::select_group(state, view, false),
-            || cmd::cursor_group(state, view, false),
-        ),
-        GroupRight { extend } => motion(
-            extend,
-            || cmd::select_group(state, view, true),
-            || cmd::cursor_group(state, view, true),
-        ),
-        LineUp { extend } => motion(
-            extend,
-            || cmd::select_vertical(state, view, false, false),
-            || cmd::cursor_vertical(state, view, false, false),
-        ),
-        LineDown { extend } => motion(
-            extend,
-            || cmd::select_vertical(state, view, true, false),
-            || cmd::cursor_vertical(state, view, true, false),
-        ),
-        PageUp { extend } => motion(
-            extend,
-            || cmd::select_vertical(state, view, false, true),
-            || cmd::cursor_vertical(state, view, false, true),
-        ),
-        PageDown { extend } => motion(
-            extend,
-            || cmd::select_vertical(state, view, true, true),
-            || cmd::cursor_vertical(state, view, true, true),
-        ),
+        CharLeft { extend } => motion(extend, || cmd::select_char(state, view, false), || cmd::cursor_char(state, view, false)),
+        CharRight { extend } => motion(extend, || cmd::select_char(state, view, true), || cmd::cursor_char(state, view, true)),
+        GroupLeft { extend } => motion(extend, || cmd::select_group(state, view, false), || cmd::cursor_group(state, view, false)),
+        GroupRight { extend } => motion(extend, || cmd::select_group(state, view, true), || cmd::cursor_group(state, view, true)),
+        LineUp { extend } => {
+            motion(extend, || cmd::select_vertical(state, view, false, false), || cmd::cursor_vertical(state, view, false, false))
+        }
+        LineDown { extend } => {
+            motion(extend, || cmd::select_vertical(state, view, true, false), || cmd::cursor_vertical(state, view, true, false))
+        }
+        PageUp { extend } => {
+            motion(extend, || cmd::select_vertical(state, view, false, true), || cmd::cursor_vertical(state, view, false, true))
+        }
+        PageDown { extend } => {
+            motion(extend, || cmd::select_vertical(state, view, true, true), || cmd::cursor_vertical(state, view, true, true))
+        }
         // listHome is bound without Shift, so extending skips it.
         Home { extend } => motion(
             extend,
             || cmd::select_line_boundary(state, view, false),
-            || {
-                first(None, &|| lists::list_home(state))
-                    .or_else(|| cmd::cursor_line_boundary(state, view, false))
-            },
+            || first(None, &|| lists::list_home(state)).or_else(|| cmd::cursor_line_boundary(state, view, false)),
         ),
-        End { extend } => motion(
-            extend,
-            || cmd::select_line_boundary(state, view, true),
-            || cmd::cursor_line_boundary(state, view, true),
-        ),
+        End { extend } => motion(extend, || cmd::select_line_boundary(state, view, true), || cmd::cursor_line_boundary(state, view, true)),
         LineStart { extend } => motion(
             extend,
             || cmd::select_line_edge(state, false),
-            || {
-                first(None, &|| lists::list_home(state))
-                    .or_else(|| cmd::cursor_line_edge(state, view, false))
-            },
+            || first(None, &|| lists::list_home(state)).or_else(|| cmd::cursor_line_edge(state, view, false)),
         ),
-        LineEnd { extend } => motion(
-            extend,
-            || cmd::select_line_edge(state, true),
-            || cmd::cursor_line_edge(state, view, true),
-        ),
-        DocStart { extend } => motion(
-            extend,
-            || cmd::select_doc_edge(state, false),
-            || cmd::cursor_doc_edge(state, false),
-        ),
-        DocEnd { extend } => motion(
-            extend,
-            || cmd::select_doc_edge(state, true),
-            || cmd::cursor_doc_edge(state, true),
-        ),
+        LineEnd { extend } => motion(extend, || cmd::select_line_edge(state, true), || cmd::cursor_line_edge(state, view, true)),
+        DocStart { extend } => motion(extend, || cmd::select_doc_edge(state, false), || cmd::cursor_doc_edge(state, false)),
+        DocEnd { extend } => motion(extend, || cmd::select_doc_edge(state, true), || cmd::cursor_doc_edge(state, true)),
         SelectAll => cmd::select_all(state),
         SelectLine => cmd::select_line(state),
         SimplifySelection => cmd::simplify_selection(state),
@@ -412,10 +339,6 @@ pub fn run_command(
     }
 }
 
-fn motion(
-    extend: bool,
-    select: impl FnOnce() -> Option<Transaction>,
-    cursor: impl FnOnce() -> Option<Transaction>,
-) -> Option<Transaction> {
+fn motion(extend: bool, select: impl FnOnce() -> Option<Transaction>, cursor: impl FnOnce() -> Option<Transaction>) -> Option<Transaction> {
     if extend { select() } else { cursor() }
 }

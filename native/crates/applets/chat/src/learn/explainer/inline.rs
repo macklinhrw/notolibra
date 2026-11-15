@@ -111,7 +111,10 @@ impl LearnPane {
                     .on_action(cx.listener(Self::copy_explainer_selection))
                     .relative()
                     .w_full()
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.explainer_press(event, window, cx)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| this.explainer_press(event, window, cx)),
+                    )
                     .child(content)
                     .child(
                         canvas(

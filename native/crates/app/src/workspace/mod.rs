@@ -21,59 +21,59 @@
 //! [`menus`]; persistence in [`store`].
 
 // The Artboard and Library applets from the launcher.
+pub mod address_bar;
 mod applet_host;
 pub mod audio_host;
 mod browsing_host;
-mod closed_tabs;
-mod code_host;
-mod drag;
-mod epub_host;
-mod design_host;
-mod feeds_host;
-pub mod pane_layers;
-pub mod floats;
-mod look_panel;
 mod chat_context;
 mod chat_host;
-pub mod address_bar;
-pub mod launcher_popup;
+mod closed_tabs;
+mod code_host;
+mod design_host;
+mod drag;
+mod epub_host;
+mod feeds_host;
+pub mod floats;
 mod launcher_host;
+pub mod launcher_popup;
 pub mod layout_editor;
 mod lifecycle;
+mod look_panel;
 mod menus;
-pub use app_core::motion as motion;
+pub mod pane_layers;
+pub use app_core::motion;
 mod notes;
-mod pane_keys;
 mod organize_host;
+mod pane_keys;
 mod pdf_host;
-pub mod score_host;
 mod render;
 pub mod ribbon;
+pub mod score_host;
 mod spaces;
 mod store;
 mod switching;
 mod terminal_host;
-mod tool_access;
 mod toggles;
+mod tool_access;
 mod tools_host;
 mod tutor_host;
 mod vault;
 mod vim_host;
 pub mod zen;
 
+pub use chat_context::{CurrentTab, apply_tutor_mode};
 pub use launcher_host::Done as CreationDone;
 #[cfg(target_os = "macos")]
 pub use launcher_host::check as launcher_check;
-pub use chat_context::{CurrentTab, apply_tutor_mode};
 pub use lifecycle::AGENT_PAGE_EXPIRY;
 pub use notes::LinkOptions;
-pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
-pub use spaces::{SpacesImported, install_fallback as install_workspace_keys};
 pub use render::{HEADER_HEIGHT, RIBBON, TRAFFIC_LIGHTS};
+pub use spaces::{SpacesImported, install_fallback as install_workspace_keys};
+pub use tool_access::{TabContents, TabInfo, TerminalTab, WebTab};
 pub use zen::ToggleZenMode;
 
-pub use crate::host::perf;
 pub use crate::host::KeepOpen;
+pub use crate::host::perf;
 
 /// The workspace as applets reach it (`crate::host`): registered per window
 /// by the workspace's render.
@@ -92,7 +92,15 @@ impl crate::host::WorkspaceHost for WorkspaceHandle {
     fn focus_active_pane(&self, window: &mut Window, cx: &mut App) {
         let _ = self.0.update(cx, |w, cx| w.focus_active_pane(window, cx));
     }
-    fn open_note(&self, path: &Path, from: Option<&str>, options: LinkOptions, offset: Option<usize>, window: &mut Window, cx: &mut App) -> Option<String> {
+    fn open_note(
+        &self,
+        path: &Path,
+        from: Option<&str>,
+        options: LinkOptions,
+        offset: Option<usize>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<String> {
         self.0.update(cx, |w, cx| w.open_note(path, from, options, offset, false, window, cx)).ok().flatten()
     }
     fn reveal_code(&self, pane: &str, line: usize, character: usize, window: &mut Window, cx: &mut App) {
@@ -153,11 +161,11 @@ pub fn current() -> Option<Entity<PaneWorkspace>> {
     of(&crate::host::current()?)
 }
 
+pub mod audio_check;
 #[cfg(target_os = "macos")]
 pub mod check;
 #[cfg(target_os = "macos")]
 pub mod vault_check;
-pub mod audio_check;
 
 use crate::browser_pane::{BrowserPane, BrowserPaneEvent};
 use crate::explorer::{Explorer, ExplorerEvent};
@@ -265,7 +273,8 @@ pub struct TabTitle {
 /// isn't named by its address.
 fn descriptor_title(pane: &PaneDescriptor) -> String {
     let saved = pane.state.get("title").and_then(serde_json::Value::as_str).is_some_and(|t| !t.is_empty());
-    if pane.kind == "browser" && !saved
+    if pane.kind == "browser"
+        && !saved
         && let Some(title) = pane.resource.as_deref().filter(|r| !r.is_empty()).and_then(crate::browsing::stored_page_title)
     {
         return title;
@@ -558,11 +567,7 @@ impl PaneWorkspace {
     /// The active group: the layout's, else the first visible.
     pub fn active_group(&self) -> Option<String> {
         let groups = self.layout.visible_groups();
-        self.layout
-            .active_group
-            .clone()
-            .filter(|id| groups.iter().any(|g| &g.id == id))
-            .or_else(|| groups.first().map(|g| g.id.clone()))
+        self.layout.active_group.clone().filter(|id| groups.iter().any(|g| &g.id == id)).or_else(|| groups.first().map(|g| g.id.clone()))
     }
 
     /// Vim mode's focus follows mouse: the pointer went into the pane
@@ -570,7 +575,11 @@ impl PaneWorkspace {
     /// the group's hover never sees). Not while dragging or while the Vim
     /// layer holds keys (which-key, a prompt).
     pub(super) fn focus_on_hover(&mut self, view: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if !crate::vim_mode::enabled(cx) || self.drag.active() || crate::vim_layer::holds_keys(window, cx) || crate::vim_mode::modal_open(window, cx) {
+        if !crate::vim_mode::enabled(cx)
+            || self.drag.active()
+            || crate::vim_layer::holds_keys(window, cx)
+            || crate::vim_mode::modal_open(window, cx)
+        {
             return;
         }
         if self.active_pane().as_deref() != Some(view) {
@@ -708,13 +717,19 @@ impl PaneWorkspace {
                             this.follow_destination(destination.clone(), Some(&pane_id), *options, window, cx);
                         }
                         NotePaneEvent::Reveal(path) => this.reveal_in_files(path, window, cx),
-                        NotePaneEvent::LinkAction { from, target, action } => this.link_action(from, target, *action, Some(&pane_id), window, cx),
+                        NotePaneEvent::LinkAction { from, target, action } => {
+                            this.link_action(from, target, *action, Some(&pane_id), window, cx)
+                        }
                         NotePaneEvent::Trashed(path) => {
                             let change = crate::explorer::FilesChange { moved: Vec::new(), removed: vec![path.clone()], external: false };
                             this.files_changed(&change, window, cx);
                         }
                         NotePaneEvent::Renamed { from, to } => {
-                            let change = crate::explorer::FilesChange { moved: vec![(from.clone(), to.clone())], removed: Vec::new(), external: false };
+                            let change = crate::explorer::FilesChange {
+                                moved: vec![(from.clone(), to.clone())],
+                                removed: Vec::new(),
+                                external: false,
+                            };
                             this.files_changed(&change, window, cx);
                         }
                     }));
@@ -758,40 +773,52 @@ impl PaneWorkspace {
                 // Which chat may act in it (`app_tools::tab_control`).
                 subscriptions.push(self.watch_tab_control(&browser, &pane.state, cx));
                 let pane_id = id.to_owned();
-                subscriptions.push(cx.subscribe_in(&browser, window, move |this, browser, event: &BrowserPaneEvent, window, cx| match event {
-                    BrowserPaneEvent::TitleChanged => this.refresh_title(&pane_id, cx),
-                    BrowserPaneEvent::OpenTab(opened) => this.open_opened_tab(&pane_id, opened, window, cx),
-                    // A press on the page makes its group active, as a press
-                    // anywhere else in a group does (`render_group`).
-                    BrowserPaneEvent::Pressed => {
-                        if this.active_pane().as_deref() != Some(pane_id.as_str()) {
-                            this.activate(&pane_id, false, window, cx);
+                subscriptions.push(cx.subscribe_in(
+                    &browser,
+                    window,
+                    move |this, browser, event: &BrowserPaneEvent, window, cx| match event {
+                        BrowserPaneEvent::TitleChanged => this.refresh_title(&pane_id, cx),
+                        BrowserPaneEvent::OpenTab(opened) => this.open_opened_tab(&pane_id, opened, window, cx),
+                        // A press on the page makes its group active, as a press
+                        // anywhere else in a group does (`render_group`).
+                        BrowserPaneEvent::Pressed => {
+                            if this.active_pane().as_deref() != Some(pane_id.as_str()) {
+                                this.activate(&pane_id, false, window, cx);
+                            }
                         }
-                    }
-                    BrowserPaneEvent::PointerEntered => this.focus_on_hover(&pane_id, window, cx),
-                    // A web PDF's Save to vault: a copy in the attachment folder.
-                    BrowserPaneEvent::SaveToVault { file, name } => {
-                        let message = match crate::browser_pane::save_to_vault(&this.vault, file, name) {
-                            Ok(relative) => format!("Saved to the vault as {relative}"),
-                            Err(error) => format!("Couldn’t save it to the vault: {error}"),
-                        };
-                        browser.update(cx, |browser, cx| browser.pdf_feedback(&message, cx));
-                    }
-                    BrowserPaneEvent::PageSaved(path) => {
-                        let shown = path.trim_end_matches(".md");
-                        this.show_status(format!("Saved to {shown}"), cx);
-                    }
-                    // A saved page's note, in a tab beside the page.
-                    BrowserPaneEvent::OpenNote(path) => {
-                        let path = this.vault.join(path);
-                        this.open_note(&path, Some(&pane_id), LinkOptions { keep: true, ..LinkOptions::default() }, None, false, window, cx);
-                    }
-                    BrowserPaneEvent::Status(message) => this.show_status(message.clone(), cx),
-                    BrowserPaneEvent::Explainer(request) => this.explainer_request(&pane_id, request, window, cx),
-                    BrowserPaneEvent::MarkedArea(area) => this.add_marked_area_to_chat(&pane_id, area.clone(), window, cx),
-                    // The header's Vim badge follows the page's mode.
-                    BrowserPaneEvent::VimMode => cx.notify(),
-                }));
+                        BrowserPaneEvent::PointerEntered => this.focus_on_hover(&pane_id, window, cx),
+                        // A web PDF's Save to vault: a copy in the attachment folder.
+                        BrowserPaneEvent::SaveToVault { file, name } => {
+                            let message = match crate::browser_pane::save_to_vault(&this.vault, file, name) {
+                                Ok(relative) => format!("Saved to the vault as {relative}"),
+                                Err(error) => format!("Couldn’t save it to the vault: {error}"),
+                            };
+                            browser.update(cx, |browser, cx| browser.pdf_feedback(&message, cx));
+                        }
+                        BrowserPaneEvent::PageSaved(path) => {
+                            let shown = path.trim_end_matches(".md");
+                            this.show_status(format!("Saved to {shown}"), cx);
+                        }
+                        // A saved page's note, in a tab beside the page.
+                        BrowserPaneEvent::OpenNote(path) => {
+                            let path = this.vault.join(path);
+                            this.open_note(
+                                &path,
+                                Some(&pane_id),
+                                LinkOptions { keep: true, ..LinkOptions::default() },
+                                None,
+                                false,
+                                window,
+                                cx,
+                            );
+                        }
+                        BrowserPaneEvent::Status(message) => this.show_status(message.clone(), cx),
+                        BrowserPaneEvent::Explainer(request) => this.explainer_request(&pane_id, request, window, cx),
+                        BrowserPaneEvent::MarkedArea(area) => this.add_marked_area_to_chat(&pane_id, area.clone(), window, cx),
+                        // The header's Vim badge follows the page's mode.
+                        BrowserPaneEvent::VimMode => cx.notify(),
+                    },
+                ));
                 PaneContent::Browser(browser)
             }
             "files" => {
@@ -930,7 +957,12 @@ impl PaneWorkspace {
             self.sync_files_views(cx);
         }
         self.restore_after_mount(id, cx);
-        log::debug!("workspace: mounted {} {} in {:.1} ms", pane.kind, pane.resource.as_deref().unwrap_or(""), started.elapsed().as_secs_f64() * 1000.);
+        log::debug!(
+            "workspace: mounted {} {} in {:.1} ms",
+            pane.kind,
+            pane.resource.as_deref().unwrap_or(""),
+            started.elapsed().as_secs_f64() * 1000.
+        );
     }
 
     /// Takes a pane's title, unsaved state and open file from its view.
@@ -952,7 +984,8 @@ impl PaneWorkspace {
                 }
                 // A link followed inside the pane opens there: the pane's
                 // resource follows it.
-                resource = note.open_path().and_then(|path| path.strip_prefix(&self.vault).ok().map(|p| p.to_string_lossy().replace('\\', "/")));
+                resource =
+                    note.open_path().and_then(|path| path.strip_prefix(&self.vault).ok().map(|p| p.to_string_lossy().replace('\\', "/")));
             }
             Some(PaneContent::Browser(browser)) => {
                 let browser = browser.read(cx);
@@ -1278,7 +1311,8 @@ impl PaneWorkspace {
             .groups()
             .iter()
             .flat_map(|group| {
-                let previews: Vec<&String> = group.views.iter().filter(|v| self.layout.panels.get(*v).is_some_and(PaneDescriptor::is_preview)).collect();
+                let previews: Vec<&String> =
+                    group.views.iter().filter(|v| self.layout.panels.get(*v).is_some_and(PaneDescriptor::is_preview)).collect();
                 previews.iter().take(previews.len().saturating_sub(1)).map(|v| (*v).clone()).collect::<Vec<_>>()
             })
             .collect();
@@ -1443,14 +1477,31 @@ impl PaneWorkspace {
     /// Adds a pane as a tab of `group` (appended, as Dockview does), or of a
     /// new group when the workspace is empty, then moves it to a split on
     /// `edge` of that group. Returns its id.
-    fn add(&mut self, pane: PaneDescriptor, group: Option<&str>, edge: Option<Edge>, inactive: bool, window: &mut Window, cx: &mut Context<Self>) -> String {
+    fn add(
+        &mut self,
+        pane: PaneDescriptor,
+        group: Option<&str>,
+        edge: Option<Edge>,
+        inactive: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         self.add_pane(uuid(), pane, group, edge, inactive, window, cx)
     }
 
     /// [`add`](Self::add) with the pane's id given: a tab moved from another
     /// workspace keeps its id, which its view's subscriptions name.
     #[allow(clippy::too_many_arguments)]
-    fn add_pane(&mut self, id: String, pane: PaneDescriptor, group: Option<&str>, edge: Option<Edge>, inactive: bool, window: &mut Window, cx: &mut Context<Self>) -> String {
+    fn add_pane(
+        &mut self,
+        id: String,
+        pane: PaneDescriptor,
+        group: Option<&str>,
+        edge: Option<Edge>,
+        inactive: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let mut next = self.layout.clone();
         next.panels.insert(id.clone(), pane);
         let target = group.map(str::to_owned).filter(|g| next.group(g).is_some()).or_else(|| self.active_group());
@@ -1466,7 +1517,8 @@ impl PaneWorkspace {
             }
             None => {
                 let group_id = uuid();
-                let leaf = GridNode::leaf(Group { id: group_id.clone(), views: vec![id.clone()], active_view: Some(id.clone()) }, next.grid.width);
+                let leaf =
+                    GridNode::leaf(Group { id: group_id.clone(), views: vec![id.clone()], active_view: Some(id.clone()) }, next.grid.width);
                 next.grid.root = GridNode::branch(next.grid.height, vec![leaf]);
                 next.grid.orientation = Orientation::Horizontal;
                 next.active_group = Some(group_id);
@@ -1560,7 +1612,11 @@ impl PaneWorkspace {
         // Closes on its own once its chat is done with it (`lifecycle`).
         pane.state.insert(lifecycle::BEHIND_KEY.into(), serde_json::Value::Bool(true));
         next.panels.insert(id.clone(), pane);
-        next.minimized.push(pane_layout::layout::MinimizedGroup { group: Group { id: uuid(), views: vec![id.clone()], active_view: Some(id.clone()) }, bounds: None, anchor: None });
+        next.minimized.push(pane_layout::layout::MinimizedGroup {
+            group: Group { id: uuid(), views: vec![id.clone()], active_view: Some(id.clone()) },
+            bounds: None,
+            anchor: None,
+        });
         self.apply_geometry(next, window, cx);
         self.start_page_off_screen(&id, window, cx);
         self.touch(&id);
@@ -1645,7 +1701,11 @@ impl PaneWorkspace {
             let workspace = cx.entity().downgrade();
             let id = id.to_owned();
             let title = self.title(&id).title;
-            let question = ui::Confirm::new("save-code", format!("Save changes to “{title}”?")).description("Your changes are lost if you don't save them.").confirm("Save").cancel("Don't Save").keep("Cancel");
+            let question = ui::Confirm::new("save-code", format!("Save changes to “{title}”?"))
+                .description("Your changes are lost if you don't save them.")
+                .confirm("Save")
+                .cancel("Don't Save")
+                .keep("Cancel");
             let (discard_workspace, discard_id, discard_code) = (workspace.clone(), id.clone(), code.clone());
             let question = question.on_cancel(move |window, cx| {
                 discard_code.update(cx, |code, cx| code.revert(cx));
@@ -1677,7 +1737,12 @@ impl PaneWorkspace {
             let workspace = cx.entity().downgrade();
             let id = id.to_owned();
             let title = self.title(&id).title;
-            let question = ui::Confirm::new("discard", format!("Discard unsaved changes to “{title}”?")).description(message).confirm("Discard").cancel("Keep editing").danger().default_cancel();
+            let question = ui::Confirm::new("discard", format!("Discard unsaved changes to “{title}”?"))
+                .description(message)
+                .confirm("Discard")
+                .cancel("Keep editing")
+                .danger()
+                .default_cancel();
             ui::confirm(window, cx, question, move |window, cx| {
                 let _ = workspace.update(cx, |this, cx| {
                     this.remember_closed(&id);
@@ -1840,7 +1905,15 @@ impl PaneWorkspace {
         }
     }
 
-    fn commit_plan(&mut self, plan: DockPlan, drag: &Drag, placement: &Placement, from_rect: Option<LayoutBounds>, window: &mut Window, cx: &mut Context<Self>) {
+    fn commit_plan(
+        &mut self,
+        plan: DockPlan,
+        drag: &Drag,
+        placement: &Placement,
+        from_rect: Option<LayoutBounds>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         // A deliberate placement is durable, including a dragged preview.
         let mut layout = plan.layout;
         for id in &plan.panel_ids {
@@ -1881,7 +1954,14 @@ impl PaneWorkspace {
     pub fn swap_pane(&mut self, group: &str, side: Edge, window: &mut Window, cx: &mut Context<Self>) {
         let neighbor = geometry::neighbor_group(&self.layout, group, side);
         if let Some(plan) = neighbor.and_then(|n| geometry::plan_swap(&self.layout, group, &n)) {
-            self.commit_plan(plan, &Drag { group: group.to_owned(), panel: None }, &Placement::Swap { group: group.to_owned() }, None, window, cx);
+            self.commit_plan(
+                plan,
+                &Drag { group: group.to_owned(), panel: None },
+                &Placement::Swap { group: group.to_owned() },
+                None,
+                window,
+                cx,
+            );
         }
     }
 
@@ -2166,7 +2246,8 @@ fn first_note(vault: &Path) -> Option<String> {
         if depth < 4 {
             for path in entries {
                 let hidden = path.file_name().is_some_and(|n| n.to_string_lossy().starts_with('.'));
-                if path.is_dir() && !hidden
+                if path.is_dir()
+                    && !hidden
                     && let Some(found) = walk(&path, root, depth + 1)
                 {
                     return Some(found);

@@ -169,7 +169,12 @@ impl Docs<'_> {
     /// What `visual_format` answers: the core with no `topic`; one topic or
     /// several (`"charts, 3d"`) whole; for a name that isn't a topic, the list.
     pub fn answer(&self, topic: Option<&str>) -> String {
-        let asked: Vec<String> = topic.unwrap_or_default().split(|c: char| c == ',' || c == ';' || c.is_whitespace()).map(|w| w.trim_matches(|c: char| c == '"' || c == '\'' || c == '`').to_lowercase()).filter(|w| !w.is_empty() && w != "and").collect();
+        let asked: Vec<String> = topic
+            .unwrap_or_default()
+            .split(|c: char| c == ',' || c == ';' || c.is_whitespace())
+            .map(|w| w.trim_matches(|c: char| c == '"' || c == '\'' || c == '`').to_lowercase())
+            .filter(|w| !w.is_empty() && w != "and")
+            .collect();
         if asked.is_empty() {
             return self.core();
         }
@@ -186,7 +191,12 @@ impl Docs<'_> {
         let mut out = Vec::new();
         if !unknown.is_empty() {
             let names: Vec<&str> = TOPICS.iter().map(|t| t.name).collect();
-            out.push(format!("No topic {}. The topics are {} (several at once: \"charts, 3d\"); no topic gives the core.\n\n{}", unknown.iter().map(|u| format!("\"{u}\"")).collect::<Vec<_>>().join(", "), names.join(", "), self.index()));
+            out.push(format!(
+                "No topic {}. The topics are {} (several at once: \"charts, 3d\"); no topic gives the core.\n\n{}",
+                unknown.iter().map(|u| format!("\"{u}\"")).collect::<Vec<_>>().join(", "),
+                names.join(", "),
+                self.index()
+            ));
         }
         if known.is_empty() && unknown.is_empty() {
             return self.core();
@@ -354,10 +364,18 @@ mod tests {
         for topic in TOPICS {
             let text = DOCS.topic(topic.name).unwrap_or_default();
             assert!(words(&text) > 150, "the topic {} is {} words", topic.name, words(&text));
-            assert!(!text.contains("```js example") && !text.contains("```html example") && !text.contains("```js fragment"), "{}: an example's tag is left in", topic.name);
+            assert!(
+                !text.contains("```js example") && !text.contains("```html example") && !text.contains("```js fragment"),
+                "{}: an example's tag is left in",
+                topic.name
+            );
             // Its first line of prose names what it mimics, in bold.
             let first = text.lines().find(|line| !line.trim().is_empty() && level(line).is_none()).unwrap_or_default();
-            assert!(first.contains("**") && (first.contains("mimic") || first.contains("takes ")), "the topic {}'s first line doesn't name what it mimics: {first:?}", topic.name);
+            assert!(
+                first.contains("**") && (first.contains("mimic") || first.contains("takes ")),
+                "the topic {}'s first line doesn't name what it mimics: {first:?}",
+                topic.name
+            );
         }
     }
 
@@ -406,7 +424,12 @@ mod tests {
         assert_eq!(answer(Some("3D and Charts")), format!("{}\n\n{}", DOCS.topic("3d").unwrap(), DOCS.topic("charts").unwrap()));
         assert_eq!(answer(Some("color")), DOCS.topic("colour").unwrap());
         let unknown = answer(Some("fonts"));
-        assert!(unknown.starts_with("No topic \"fonts\". The topics are page, shapes, colour, interaction, motion, layout, charts, kits, 3d, examples"), "{unknown}");
+        assert!(
+            unknown.starts_with(
+                "No topic \"fonts\". The topics are page, shapes, colour, interaction, motion, layout, charts, kits, 3d, examples"
+            ),
+            "{unknown}"
+        );
         assert!(unknown.contains("| `kits` |"));
         let mixed = answer(Some("fonts, kits"));
         assert!(mixed.starts_with("No topic \"fonts\"") && mixed.contains("## Components in the drawing"));
@@ -416,7 +439,13 @@ mod tests {
     #[test]
     fn every_method_of_f_is_named_in_its_topic() {
         let topics: Vec<(&str, String)> = TOPICS.iter().map(|t| (t.name, DOCS.topic(t.name).unwrap_or_default())).collect();
-        let text_of = |name: &str| topics.iter().find(|(n, _)| *n == name).map(|(_, text)| text.as_str()).unwrap_or_else(|| panic!("the engine names a topic {name:?} that isn't one"));
+        let text_of = |name: &str| {
+            topics
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, text)| text.as_str())
+                .unwrap_or_else(|| panic!("the engine names a topic {name:?} that isn't one"))
+        };
         let named = |text: &str, method: &str| {
             let call = format!("f.{method}");
             text.match_indices(&call).any(|(i, _)| !text[i + call.len()..].starts_with(|c: char| c.is_alphanumeric()))
@@ -430,7 +459,10 @@ mod tests {
         for line in table.lines().filter(|l| l.contains(": '")) {
             let (topic, names) = line.trim().split_once(": '").unwrap();
             for method in names.trim_end_matches(',').trim_end_matches('\'').split(' ') {
-                assert!(named(text_of(topic), method), "f.{method} is the core's, in the topic {topic:?} by its table, and that topic doesn't name it");
+                assert!(
+                    named(text_of(topic), method),
+                    "f.{method} is the core's, in the topic {topic:?} by its table, and that topic doesn't name it"
+                );
                 checked += 1;
             }
         }
@@ -443,7 +475,10 @@ mod tests {
                 let len = rest.find(|c: char| !c.is_alphanumeric()).unwrap_or(0);
                 if rest[len..].starts_with(" = ") {
                     let method = &rest[..len];
-                    assert!(own.iter().any(|topic| named(text_of(topic), method)), "f.{method} is {file}'s, and none of its topics ({own:?}) names it");
+                    assert!(
+                        own.iter().any(|topic| named(text_of(topic), method)),
+                        "f.{method} is {file}'s, and none of its topics ({own:?}) names it"
+                    );
                     checked += 1;
                 }
             }
@@ -492,7 +527,11 @@ mod tests {
     /// Every code block of the reference says what it is, and every example is a visual the format's check passes.
     #[test]
     fn the_references_examples_are_whole_visuals() {
-        assert_eq!(DOCS.untagged_blocks(), Vec::<(&str, String)>::new(), "a code block in the reference is tagged neither `example` nor `fragment`");
+        assert_eq!(
+            DOCS.untagged_blocks(),
+            Vec::<(&str, String)>::new(),
+            "a code block in the reference is tagged neither `example` nor `fragment`"
+        );
         let examples = examples();
         let count = |topic: &str| examples.iter().filter(|e| e.topic == topic).count();
         assert_eq!(count("core"), 6, "the core has its figure program and five examples");
@@ -521,6 +560,9 @@ mod tests {
         assert_eq!(section(doc, "## B"), Some("## B\nthree"));
         assert_eq!(section(doc, "## C"), None);
         assert_eq!(untagged("```js example\nx\n```\n  ```html fragment\n```"), "```js\nx\n```\n  ```html\n```");
-        assert_eq!(figures_of("figure(a);\nfigure(b, () => {\n  x;\n});"), "<figure>\n<script>\nfigure(a);\n</script>\n</figure>\n<figure>\n<script>\nfigure(b, () => {\n  x;\n});\n</script>\n</figure>");
+        assert_eq!(
+            figures_of("figure(a);\nfigure(b, () => {\n  x;\n});"),
+            "<figure>\n<script>\nfigure(a);\n</script>\n</figure>\n<figure>\n<script>\nfigure(b, () => {\n  x;\n});\n</script>\n</figure>"
+        );
     }
 }

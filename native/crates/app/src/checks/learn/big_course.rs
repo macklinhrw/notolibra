@@ -58,7 +58,8 @@ pub fn write(vault: &Path, title: &str) -> String {
         let mut unit = Vec::new();
         for k in 0..patterns {
             let name = format!("Use pattern {}.{} (made-up particle)", u + 1, k + 1);
-            let _ = std::fs::write(skills_dir.join(format!("{name}.md")), skill_note(&name, title, std::slice::from_ref(&follow), page + k));
+            let _ =
+                std::fs::write(skills_dir.join(format!("{name}.md")), skill_note(&name, title, std::slice::from_ref(&follow), page + k));
             sequence.push(name.clone());
             unit.push(name);
         }
@@ -74,7 +75,10 @@ pub fn write(vault: &Path, title: &str) -> String {
     let quizzes = folder.join("Atoms/Quizzes");
     let _ = std::fs::create_dir_all(&quizzes);
     let placed: Vec<String> = sequence.iter().take(PLACED).map(|s| format!("\"[[{s}]]\"")).collect();
-    let mut placement = format!("---\ntype: test-atom\nlesson: \"[[{title}]]\"\nkind: placement\ntests: [{}]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n\"start\": \"middle\"\n---\n# Placement units 1–2\n", placed.join(", "));
+    let mut placement = format!(
+        "---\ntype: test-atom\nlesson: \"[[{title}]]\"\nkind: placement\ntests: [{}]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n\"start\": \"middle\"\n---\n# Placement units 1–2\n",
+        placed.join(", ")
+    );
     for (q, skill) in sequence.iter().take(PLACED).enumerate() {
         placement.push_str(&format!("\n## Question {}\n\n- type: multiple-choice\n- objective: [[{skill}]]\n- bloom: apply\n- difficulty: 3\n- time: 1m\n\nWhich made-up sentence uses it?\n\n- [x] ご{q}の1 です。\n- [ ] ご{q}の2 です。\n", q + 1));
     }

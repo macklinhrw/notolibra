@@ -68,7 +68,16 @@ impl DarkModePanel {
                         }),
                 ),
             )
-            .child(div().w(px(38.)).flex_none().text_right().text_style(::ui::Type::Small).tabular_nums().text_color(c.muted_foreground).child(format!("{value}%")))
+            .child(
+                div()
+                    .w(px(38.))
+                    .flex_none()
+                    .text_right()
+                    .text_style(::ui::Type::Small)
+                    .tabular_nums()
+                    .text_color(c.muted_foreground)
+                    .child(format!("{value}%")),
+            )
     }
 }
 
@@ -107,7 +116,13 @@ impl Render for DarkModePanel {
                 div()
                     .min_w_0()
                     .flex_1()
-                    .child(div().truncate().text_style(::ui::Type::Large).font_weight(FontWeight::MEDIUM).child(host.clone().unwrap_or_else(|| "This page".into())))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_style(::ui::Type::Large)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(host.clone().unwrap_or_else(|| "This page".into())),
+                    )
                     .child(
                         div()
                             .mt(px(4.))
@@ -133,11 +148,14 @@ impl Render for DarkModePanel {
                     })),
             );
 
-        let global = ::ui::Switch::new("dark-global-toggle").label("Dark mode for web pages").trailing().checked(settings.enabled).on_change(cx.listener(|_, on: &bool, _, cx| {
-            let on = *on;
-            dark_mode::update(true, |settings| settings.enabled = on);
-            cx.refresh_windows();
-        }));
+        let global =
+            ::ui::Switch::new("dark-global-toggle").label("Dark mode for web pages").trailing().checked(settings.enabled).on_change(
+                cx.listener(|_, on: &bool, _, cx| {
+                    let on = *on;
+                    dark_mode::update(true, |settings| settings.enabled = on);
+                    cx.refresh_windows();
+                }),
+            );
 
         const MODES: [Mode; 2] = [Mode::Dark, Mode::Light];
         let modes = ::ui::Segmented::new("dark-mode")
@@ -153,10 +171,11 @@ impl Render for DarkModePanel {
 
         let filters: Vec<AnyElement> = Filter::ALL.into_iter().map(|filter| self.render_filter(filter, cx).into_any_element()).collect();
 
-        let reset = ::ui::Button::new("dark-reset").label("Reset").icon("rotate-ccw").outline().small().on_click(cx.listener(|_, _, _, cx| {
-            dark_mode::update(true, |settings| settings.reset_theme());
-            cx.refresh_windows();
-        }));
+        let reset =
+            ::ui::Button::new("dark-reset").label("Reset").icon("rotate-ccw").outline().small().on_click(cx.listener(|_, _, _, cx| {
+                dark_mode::update(true, |settings| settings.reset_theme());
+                cx.refresh_windows();
+            }));
 
         div()
             .id("dark-mode-panel")
@@ -182,7 +201,12 @@ impl Render for DarkModePanel {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .child(div().text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(format!("Dark Reader {}", crate::dark_reader::VERSION)))
+                    .child(
+                        div()
+                            .text_style(::ui::Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .child(format!("Dark Reader {}", crate::dark_reader::VERSION)),
+                    )
                     .child(reset),
             )
     }

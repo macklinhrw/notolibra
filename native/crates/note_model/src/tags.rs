@@ -15,14 +15,10 @@ use regex::Regex;
 use crate::collate::LOCALE;
 use crate::completion::{CompletionRanking, compare_completion_context};
 use crate::frontmatter::{Frontmatter, inspect_frontmatter};
-use crate::text::{
-    is_js_line_terminator, is_js_space, js_trim, line_start, prev_char_start, utf16_len,
-};
+use crate::text::{is_js_line_terminator, is_js_space, js_trim, line_start, prev_char_start, utf16_len};
 
 /// `[\p{L}\p{M}\p{N}\p{S}‍_/-]*` at the start of a string.
-static TAG_CHARS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[\p{L}\p{M}\p{N}\p{S}\x{200D}_/\-]*").expect("valid tag pattern")
-});
+static TAG_CHARS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{M}\p{N}\p{S}\x{200D}_/\-]*").expect("valid tag pattern"));
 
 /// The length of the leading run of tag characters.
 fn tag_chars_len(text: &str) -> usize {
@@ -56,25 +52,13 @@ pub struct TagOption {
 pub fn page_name(value: &str) -> Option<String> {
     let name = js_trim(value);
     let mut name = name.strip_prefix('#').unwrap_or(name);
-    if let Some(inner) = name
-        .strip_prefix("[[")
-        .and_then(|rest| rest.strip_suffix("]]"))
-    {
+    if let Some(inner) = name.strip_prefix("[[").and_then(|rest| rest.strip_suffix("]]")) {
         name = js_trim(inner);
     }
     if name.is_empty()
         || utf16_len(name) > 240
-        || name.chars().any(|c| {
-            matches!(
-                c,
-                '[' | ']' | '#' | '|' | '\\' | '\u{00}'..='\u{1F}' | '\u{7F}'
-            )
-        })
-        || name
-            .strip_prefix('/')
-            .unwrap_or(name)
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
+        || name.chars().any(|c| matches!(c, '[' | ']' | '#' | '|' | '\\' | '\u{00}'..='\u{1F}' | '\u{7F}'))
+        || name.strip_prefix('/').unwrap_or(name).split('/').any(|part| part.is_empty() || part == "." || part == "..")
     {
         return None;
     }
@@ -89,11 +73,7 @@ pub fn clean_tag(value: &str) -> Option<String> {
 /// `tagText(name)`: `#name`, or `#[[name]]` when the name has characters a
 /// bare tag can't.
 pub fn tag_text(name: &str) -> String {
-    if !name.is_empty() && is_tag_text(name) {
-        format!("#{name}")
-    } else {
-        format!("#[[{name}]]")
-    }
+    if !name.is_empty() && is_tag_text(name) { format!("#{name}") } else { format!("#[[{name}]]") }
 }
 
 /// An open `#` query at the caret.
@@ -118,8 +98,7 @@ fn opens_tag(c: char) -> bool {
 pub fn tag_query(text: &str, at: usize) -> Option<TagQuery> {
     let line_from = line_start(text, at);
     let before = &text[line_from..at];
-    let preceded =
-        |hash: usize| hash == 0 || before[..hash].chars().next_back().is_some_and(opens_tag);
+    let preceded = |hash: usize| hash == 0 || before[..hash].chars().next_back().is_some_and(opens_tag);
     // `/(?:^|[\s(\[{>])#\[\[([^\]\n]*)$/`: the leftmost valid `#[[`.
     for (hash, _) in before.match_indices("#[[") {
         let query = &before[hash + 3..];
@@ -129,11 +108,7 @@ pub fn tag_query(text: &str, at: usize) -> Option<TagQuery> {
                 Some(end) if !text[at..at + end].contains('\n') => at + end + 2,
                 _ => at,
             };
-            return Some(TagQuery {
-                from,
-                to,
-                query: query.to_string(),
-            });
+            return Some(TagQuery { from, to, query: query.to_string() });
         }
     }
     // `(?:^|[\s(\[{>])#(chars*)$`: only the last `#` can match, since `#`
@@ -144,11 +119,7 @@ pub fn tag_query(text: &str, at: usize) -> Option<TagQuery> {
         return None;
     }
     let rest = tag_chars_len(&text[at..]);
-    Some(TagQuery {
-        from: at - query.len(),
-        to: at + rest,
-        query: query.to_string(),
-    })
+    Some(TagQuery { from: at - query.len(), to: at + rest, query: query.to_string() })
 }
 
 /// Nodes in which `#` never starts a tag.
@@ -169,9 +140,7 @@ fn blocked(kind: NodeKind) -> bool {
 
 /// `(?<!#)\[\[[^\]]*$`: an unclosed `[[` (not `#[[`) before the caret.
 fn open_wiki_link(line: &str, allow_hash: bool) -> bool {
-    line.match_indices("[[").any(|(i, _)| {
-        (allow_hash || i == 0 || line.as_bytes()[i - 1] != b'#') && !line[i + 2..].contains(']')
-    })
+    line.match_indices("[[").any(|(i, _)| (allow_hash || i == 0 || line.as_bytes()[i - 1] != b'#') && !line[i + 2..].contains(']'))
 }
 
 /// `tagContext(text, at, tree)`: whether tag completion may open at `at`:
@@ -184,16 +153,11 @@ pub fn tag_context(text: &str, at: usize, tree: &Tree) -> bool {
         _ => {}
     }
     let node = tree.resolve_inner(at as u32, -1);
-    if std::iter::once(node)
-        .chain(node.ancestors())
-        .any(|node| blocked(node.kind()))
-    {
+    if std::iter::once(node).chain(node.ancestors()).any(|node| blocked(node.kind())) {
         return false;
     }
     let line = &text[line_start(text, at)..at];
-    let open_link = line
-        .match_indices("](")
-        .any(|(i, _)| !line[i + 2..].contains(')'));
+    let open_link = line.match_indices("](").any(|(i, _)| !line[i + 2..].contains(')'));
     !open_wiki_link(line, false) && !open_link
 }
 
@@ -217,11 +181,7 @@ fn opens_inline_tag(c: char) -> bool {
 fn next_inline_tag(text: &str, mut pos: usize) -> Option<(usize, usize)> {
     while pos < text.len() {
         let c = text[pos..].chars().next()?;
-        let line_begins = pos == 0
-            || text[..pos]
-                .chars()
-                .next_back()
-                .is_some_and(is_js_line_terminator);
+        let line_begins = pos == 0 || text[..pos].chars().next_back().is_some_and(is_js_line_terminator);
         let hash = if c == '#' && line_begins {
             Some(pos)
         } else if opens_inline_tag(c) && text[pos + c.len_utf8()..].starts_with('#') {
@@ -273,9 +233,7 @@ pub fn inline_tags(text: &str, tree: &Tree) -> Vec<InlineTag> {
             to = last.from() as usize;
         }
         let node = tree.resolve_inner(from as u32 + 1, 1);
-        let excluded = std::iter::once(node)
-            .chain(node.ancestors())
-            .any(|node| blocked(node.kind()) || node.is(NodeKind::LinkReference));
+        let excluded = std::iter::once(node).chain(node.ancestors()).any(|node| blocked(node.kind()) || node.is(NodeKind::LinkReference));
         let line = &text[line_start(text, from)..from];
         if excluded || open_wiki_link(line, true) {
             continue;
@@ -292,28 +250,14 @@ pub fn inline_tags(text: &str, tree: &Tree) -> Vec<InlineTag> {
 /// minus those already on the note (`exclude`, compared by `target` or
 /// name), ranked exact name, name prefix, open/newest, use count, then by
 /// name and path (`localeCompare`).
-pub fn match_tags<'a>(
-    tags: &'a [TagOption],
-    query: &str,
-    exclude: &[&str],
-    ranking: Option<&CompletionRanking>,
-) -> Vec<&'a TagOption> {
+pub fn match_tags<'a>(tags: &'a [TagOption], query: &str, exclude: &[&str], ranking: Option<&CompletionRanking>) -> Vec<&'a TagOption> {
     let needle = query.strip_prefix('#').unwrap_or(query).to_lowercase();
-    let used: Vec<String> = exclude
-        .iter()
-        .map(|value| value.strip_prefix('#').unwrap_or(value).to_lowercase())
-        .collect();
+    let used: Vec<String> = exclude.iter().map(|value| value.strip_prefix('#').unwrap_or(value).to_lowercase()).collect();
     let mut result: Vec<&TagOption> = tags
         .iter()
         .filter(|tag| {
             let key = tag.target.as_deref().unwrap_or(&tag.name).to_lowercase();
-            let haystack = format!(
-                "{} {} {}",
-                tag.name,
-                tag.path.as_deref().unwrap_or(""),
-                tag.aliases.join(" ")
-            )
-            .to_lowercase();
+            let haystack = format!("{} {} {}", tag.name, tag.path.as_deref().unwrap_or(""), tag.aliases.join(" ")).to_lowercase();
             !used.contains(&key) && haystack.contains(&needle)
         })
         .collect();
@@ -325,12 +269,7 @@ pub fn match_tags<'a>(
             .then_with(|| compare_completion_context(a.path.as_deref(), b.path.as_deref(), ranking))
             .then_with(|| b.count.cmp(&a.count))
             .then_with(|| LOCALE.compare(&a.name, &b.name))
-            .then_with(|| {
-                LOCALE.compare(
-                    a.path.as_deref().unwrap_or(""),
-                    b.path.as_deref().unwrap_or(""),
-                )
-            })
+            .then_with(|| LOCALE.compare(a.path.as_deref().unwrap_or(""), b.path.as_deref().unwrap_or("")))
     });
     result
 }
@@ -340,9 +279,7 @@ pub fn match_tags<'a>(
 /// it is a page or used elsewhere.
 pub fn tag_candidates<'a>(tags: &'a [TagOption], query: &str) -> Vec<&'a TagOption> {
     let query = query.to_lowercase();
-    tags.iter()
-        .filter(|tag| tag.path.is_some() || tag.count > 1 || tag.name.to_lowercase() != query)
-        .collect()
+    tags.iter().filter(|tag| tag.path.is_some() || tag.count > 1 || tag.name.to_lowercase() != query).collect()
 }
 
 /// Accepting a tag: replace `query.from..query.to` with `insert` (the tag
@@ -357,10 +294,5 @@ pub struct TagInsertion {
 
 pub fn tag_insertion(query: &TagQuery, name: &str) -> TagInsertion {
     let insert = tag_text(name)[1..].to_string();
-    TagInsertion {
-        from: query.from,
-        to: query.to,
-        caret: query.from + insert.len(),
-        insert,
-    }
+    TagInsertion { from: query.from, to: query.to, caret: query.from + insert.len(), insert }
 }

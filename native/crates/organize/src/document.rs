@@ -207,7 +207,13 @@ fn indent_unit(lines: &[String], kinds: &[Scan]) -> String {
             continue;
         }
         let lead = leading(&lines[index]);
-        return if lead.starts_with('\t') { "\t".into() } else if lead.len() >= 4 { "    ".into() } else { "  ".into() };
+        return if lead.starts_with('\t') {
+            "\t".into()
+        } else if lead.len() >= 4 {
+            "    ".into()
+        } else {
+            "  ".into()
+        };
     }
     "\t".into()
 }
@@ -322,7 +328,13 @@ pub fn parse_task_note(path: &str, content: &str) -> TaskNote {
             rule,
         };
         tasks.push(entry);
-        stack.push(Open { indent: kind.indent, task: Some(tasks.len() - 1), describing: true, description_end: 0, description: Vec::new() });
+        stack.push(Open {
+            indent: kind.indent,
+            task: Some(tasks.len() - 1),
+            describing: true,
+            description_end: 0,
+            description: Vec::new(),
+        });
     }
     close(&stack, &mut tasks);
     // Trailing blank lines are outside a subtree.
@@ -340,7 +352,9 @@ fn locate(lines: &[String], reference: &TaskRef) -> Result<usize> {
         if lines.get(reference.line).and_then(|l| parse_task_line(l)).and_then(|t| t.id).as_deref() == Some(id.as_str()) {
             return Ok(reference.line);
         }
-        if let Some(found) = lines.iter().position(|l| l.contains(id.as_str()) && parse_task_line(l).and_then(|t| t.id).as_deref() == Some(id.as_str())) {
+        if let Some(found) =
+            lines.iter().position(|l| l.contains(id.as_str()) && parse_task_line(l).and_then(|t| t.id).as_deref() == Some(id.as_str()))
+        {
             return Ok(found);
         }
     }
@@ -466,7 +480,14 @@ fn set(field: &str) -> Option<Option<String>> {
 /// occurrence (`day`, else the one lists show it under) and moves to its
 /// next open date, reopening its sub-tasks; a series past its end completes
 /// for good. Completing any other task completes its open sub-tasks too.
-pub fn toggle_task(path: &str, content: &str, reference: &TaskRef, today: &str, day: Option<&str>, ledger: &dyn Ledger) -> Result<ToggleResult> {
+pub fn toggle_task(
+    path: &str,
+    content: &str,
+    reference: &TaskRef,
+    today: &str,
+    day: Option<&str>,
+    ledger: &dyn Ledger,
+) -> Result<ToggleResult> {
     let At { mut lines, eol, task, note } = entry_at(path, content, reference)?;
     let inside: Vec<Arc<TaskEntry>> = note.tasks.iter().filter(|t| t.line > task.line && t.line < task.end).cloned().collect();
     let id = ensure_id(&mut lines, &task);
@@ -479,7 +500,15 @@ pub fn toggle_task(path: &str, content: &str, reference: &TaskRef, today: &str, 
             if day.as_str() < date.as_str() && day.as_str() >= today {
                 lines[task.line] = update_task_line(&lines[task.line], &TaskPatch { date: set(&day), ..TaskPatch::default() });
             }
-            return Ok(ToggleResult { content: lines.join(eol), id, day, completed: false, next: None, also: Vec::new(), occurrence: true });
+            return Ok(ToggleResult {
+                content: lines.join(eol),
+                id,
+                day,
+                completed: false,
+                next: None,
+                also: Vec::new(),
+                occurrence: true,
+            });
         }
         if day != *date && Some(&day) != open_date(&task, ledger, today).as_ref() {
             return Ok(ToggleResult { content: lines.join(eol), id, day, completed: true, next: None, also: Vec::new(), occurrence: true });
@@ -496,14 +525,18 @@ pub fn toggle_task(path: &str, content: &str, reference: &TaskRef, today: &str, 
         if next.is_some() {
             for item in &inside {
                 if item.completed {
-                    lines[item.line] = update_task_line(&lines[item.line], &TaskPatch { completed: Some(false), done: Some(None), ..TaskPatch::default() });
+                    lines[item.line] = update_task_line(
+                        &lines[item.line],
+                        &TaskPatch { completed: Some(false), done: Some(None), ..TaskPatch::default() },
+                    );
                 }
             }
         }
         return Ok(ToggleResult { content: lines.join(eol), id, day, completed: true, next, also: Vec::new(), occurrence: true });
     }
     if task.completed {
-        lines[task.line] = update_task_line(&lines[task.line], &TaskPatch { completed: Some(false), done: Some(None), ..TaskPatch::default() });
+        lines[task.line] =
+            update_task_line(&lines[task.line], &TaskPatch { completed: Some(false), done: Some(None), ..TaskPatch::default() });
         let day = task.date.clone().or_else(|| task.done.clone()).unwrap_or_else(|| today.to_owned());
         return Ok(ToggleResult { content: lines.join(eol), id, day, completed: false, next: None, also: Vec::new(), occurrence: false });
     }
@@ -511,7 +544,8 @@ pub fn toggle_task(path: &str, content: &str, reference: &TaskRef, today: &str, 
     let mut also = Vec::new();
     for item in &inside {
         if !item.completed {
-            lines[item.line] = update_task_line(&lines[item.line], &TaskPatch { completed: Some(true), done: set(today), ..TaskPatch::default() });
+            lines[item.line] =
+                update_task_line(&lines[item.line], &TaskPatch { completed: Some(true), done: set(today), ..TaskPatch::default() });
             let sub = ensure_id(&mut lines, item);
             also.push((sub, item.date.clone().unwrap_or_else(|| today.to_owned())));
         }
@@ -530,7 +564,15 @@ pub fn with_id(path: &str, content: &str, reference: &TaskRef) -> Result<(String
 /// `afterSkip`: once an occurrence is skipped, the task's next open date
 /// moves past it, as completing it would; restoring one the date had passed
 /// brings the date back to it.
-pub fn after_skip(path: &str, content: &str, reference: &TaskRef, day: &str, skipped: bool, today: &str, ledger: &dyn Ledger) -> Result<(String, String)> {
+pub fn after_skip(
+    path: &str,
+    content: &str,
+    reference: &TaskRef,
+    day: &str,
+    skipped: bool,
+    today: &str,
+    ledger: &dyn Ledger,
+) -> Result<(String, String)> {
     let At { mut lines, eol, task, .. } = entry_at(path, content, reference)?;
     let id = ensure_id(&mut lines, &task);
     if let (Some(rule), Some(date)) = (&task.rule, &task.date)
@@ -559,7 +601,8 @@ pub fn split_series(path: &str, content: &str, reference: &TaskRef, day: &str, p
     let At { mut lines, eol, task, .. } = entry_at(path, content, reference)?;
     let kept = ensure_id(&mut lines, &task);
     let Some(rule) = task.rule.clone() else { return changed() };
-    let with_date = |patch: &TaskPatch| TaskPatch { date: Some(Some(patch.date.clone().flatten().unwrap_or_else(|| day.to_owned()))), ..patch.clone() };
+    let with_date =
+        |patch: &TaskPatch| TaskPatch { date: Some(Some(patch.date.clone().flatten().unwrap_or_else(|| day.to_owned()))), ..patch.clone() };
     // Nothing of the old series is left when it would end before its next date: change it whole.
     if day <= task.date.as_deref().unwrap_or(day) {
         lines[task.line] = update_task_line(&lines[task.line], &with_date(patch));
@@ -569,7 +612,8 @@ pub fn split_series(path: &str, content: &str, reference: &TaskRef, day: &str, p
     let reset = checkbox_open().replace(&lines[task.line], "$1[ ]").into_owned();
     let copy = update_task_line(&reset, &TaskPatch { id: Some(Some(id.clone())), done: Some(None), ..with_date(patch) });
     let until = Recurrence { until: calendar::add_days(day, -1), ..rule };
-    lines[task.line] = update_task_line(&lines[task.line], &TaskPatch { recurrence: Some(Some(format_recurrence(&until))), ..TaskPatch::default() });
+    lines[task.line] =
+        update_task_line(&lines[task.line], &TaskPatch { recurrence: Some(Some(format_recurrence(&until))), ..TaskPatch::default() });
     lines.insert(task.end, copy);
     Ok((lines.join(eol), id))
 }
@@ -592,7 +636,12 @@ pub fn update_task(path: &str, content: &str, reference: &TaskRef, patch: &TaskP
     let text: Vec<String> = if description.trim().is_empty() {
         Vec::new()
     } else {
-        description.trim().split('\n').map(|l| l.trim_end_matches('\r')).map(|l| if l.trim().is_empty() { String::new() } else { format!("{indent}{l}") }).collect()
+        description
+            .trim()
+            .split('\n')
+            .map(|l| l.trim_end_matches('\r'))
+            .map(|l| if l.trim().is_empty() { String::new() } else { format!("{indent}{l}") })
+            .collect()
     };
     let mut replacement = vec![updated];
     replacement.extend(text);
@@ -656,7 +705,9 @@ fn insertion_point(path: &str, content: &str, lines: &[String], at: &Placement) 
     }
     let start = match section {
         Some(section) => section.line + 1,
-        None => kinds.iter().enumerate().filter(|(i, k)| k.kind == Kind::Meta && *i < first_section).map(|(i, _)| i + 1).last().unwrap_or(0),
+        None => {
+            kinds.iter().enumerate().filter(|(i, k)| k.kind == Kind::Meta && *i < first_section).map(|(i, _)| i + 1).last().unwrap_or(0)
+        }
     };
     let after = section.map_or(-1, |s| s.line as i64);
     let next = note.sections.iter().find(|s| s.line as i64 > after).map_or(lines.len(), |s| s.line);
@@ -666,7 +717,8 @@ fn insertion_point(path: &str, content: &str, lines: &[String], at: &Placement) 
     }
     // After a leading title heading, keep a blank line before the list.
     let previous = if last > 0 { kinds.get(last - 1) } else { None };
-    let gap = last > 0 && previous.is_some_and(|p| p.kind == Kind::Text || p.kind == Kind::Code || (p.kind == Kind::Heading && p.level == 1));
+    let gap =
+        last > 0 && previous.is_some_and(|p| p.kind == Kind::Text || p.kind == Kind::Code || (p.kind == Kind::Heading && p.level == 1));
     Ok(Point::At { index: last, indent: String::new(), gap })
 }
 
@@ -724,12 +776,17 @@ pub fn insert_task(path: &str, content: &str, at: &Placement, task: &NewTask, de
 /// `taskBlock`: the task's subtree, re-indented to start at column zero.
 pub fn task_block(path: &str, content: &str, reference: &TaskRef) -> Result<Vec<String>> {
     let At { lines, task, .. } = entry_at(path, content, reference)?;
-    Ok(lines[task.line..task.end].iter().map(|l| l.strip_prefix(task.indent.as_str()).map_or_else(|| l.trim_start().to_owned(), str::to_owned)).collect())
+    Ok(lines[task.line..task.end]
+        .iter()
+        .map(|l| l.strip_prefix(task.indent.as_str()).map_or_else(|| l.trim_start().to_owned(), str::to_owned))
+        .collect())
 }
 
 /// `insertBlock`: a subtree from [`task_block`], indented for its place.
 pub fn insert_block(path: &str, content: &str, at: &Placement, block: &[String]) -> Result<String> {
-    insert_lines(path, content, at, |indent| block.iter().map(|l| if l.trim().is_empty() { l.clone() } else { format!("{indent}{l}") }).collect())
+    insert_lines(path, content, at, |indent| {
+        block.iter().map(|l| if l.trim().is_empty() { l.clone() } else { format!("{indent}{l}") }).collect()
+    })
 }
 
 /// `moveTask`: within one note, with its sub-tasks and description.
@@ -817,7 +874,8 @@ mod tests {
         let parsed = parse_task_note(P, NOTE);
         assert_eq!(parsed.sections.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Errands", "Later"]);
         assert_eq!(parsed.indent, "  ");
-        let rows: Vec<(String, Option<String>, usize, Option<usize>)> = parsed.tasks.iter().map(|t| (t.title.clone(), t.section.clone(), t.depth, t.parent)).collect();
+        let rows: Vec<(String, Option<String>, usize, Option<usize>)> =
+            parsed.tasks.iter().map(|t| (t.title.clone(), t.section.clone(), t.depth, t.parent)).collect();
         assert_eq!(
             rows,
             vec![
@@ -841,7 +899,9 @@ mod tests {
         assert!(Regex::new(r"^- \[x\] Loose task 📅 2026-09-26 ✅ 2026-09-26 🆔 [a-z0-9]{6}$").unwrap().is_match(&line), "{line}");
         assert!(loose.completed && loose.day == "2026-09-26" && !loose.occurrence);
         assert_eq!(Some(loose.id.clone()), parse_task_line(&line).unwrap().id);
-        let reopened = toggle_task(P, &loose.content, &TaskRef { path: P.into(), line: 5, raw: line, id: None }, "2026-09-26", None, &empty()).unwrap();
+        let reopened =
+            toggle_task(P, &loose.content, &TaskRef { path: P.into(), line: 5, raw: line, id: None }, "2026-09-26", None, &empty())
+                .unwrap();
         assert_eq!(no_ids(&reopened.content), NOTE);
         let recurring = toggle_task(P, NOTE, &parsed.tasks[1].reference(), "2026-09-26", None, &empty()).unwrap();
         assert_eq!(recurring.next.as_deref(), Some("2026-10-03"));
@@ -866,20 +926,36 @@ mod tests {
     #[test]
     fn rejects_edits_to_a_changed_line() {
         let parsed = parse_task_note(P, NOTE);
-        assert_eq!(toggle_task(P, &NOTE.replace("Loose task", "Renamed"), &parsed.tasks[0].reference(), "2026-09-26", None, &empty()).unwrap_err(), TASK_CHANGED);
-        let moved = toggle_task(P, &NOTE.replace("# Home\n", "# Home\n\nIntro.\n"), &parsed.tasks[0].reference(), "2026-09-26", None, &empty()).unwrap();
+        assert_eq!(
+            toggle_task(P, &NOTE.replace("Loose task", "Renamed"), &parsed.tasks[0].reference(), "2026-09-26", None, &empty()).unwrap_err(),
+            TASK_CHANGED
+        );
+        let moved =
+            toggle_task(P, &NOTE.replace("# Home\n", "# Home\n\nIntro.\n"), &parsed.tasks[0].reference(), "2026-09-26", None, &empty())
+                .unwrap();
         assert!(moved.content.contains("- [x] Loose task"));
     }
 
     #[test]
     fn updates_descriptions_and_deletes_subtrees() {
         let parsed = parse_task_note(P, NOTE);
-        let described = update_task(P, NOTE, &parsed.tasks[4].reference(), &TaskPatch { priority: Some(1), ..TaskPatch::default() }, Some("Stamps\nand envelopes")).unwrap();
+        let described = update_task(
+            P,
+            NOTE,
+            &parsed.tasks[4].reference(),
+            &TaskPatch { priority: Some(1), ..TaskPatch::default() },
+            Some("Stamps\nand envelopes"),
+        )
+        .unwrap();
         assert_eq!(lines(&described, 13..16), ["- [ ] Post office 🔺", "  Stamps", "  and envelopes"]);
-        let timed = update_task(P, NOTE, &parsed.tasks[1].reference(), &TaskPatch { time: set("07:30"), ..TaskPatch::default() }, None).unwrap();
+        let timed =
+            update_task(P, NOTE, &parsed.tasks[1].reference(), &TaskPatch { time: set("07:30"), ..TaskPatch::default() }, None).unwrap();
         assert_eq!(timed.split('\n').nth(8).unwrap(), "- [ ] Groceries ⏰ 07:30 🔁 every week 📅 2026-09-26");
         let replaced = update_task(P, NOTE, &parsed.tasks[1].reference(), &TaskPatch::default(), Some("Soy milk.")).unwrap();
-        assert_eq!(lines(&replaced, 8..12), ["- [ ] Groceries 🔁 every week 📅 2026-09-26", "  Soy milk.", "  - [x] Bread ✅ 2026-09-20", "  - [ ] Eggs"]);
+        assert_eq!(
+            lines(&replaced, 8..12),
+            ["- [ ] Groceries 🔁 every week 📅 2026-09-26", "  Soy milk.", "  - [x] Bread ✅ 2026-09-20", "  - [ ] Eggs"]
+        );
         let deleted = delete_task(P, NOTE, &parsed.tasks[1].reference()).unwrap();
         assert_eq!(lines(&deleted, 7..10), ["## Errands", "- [ ] Post office", ""]);
     }
@@ -888,14 +964,33 @@ mod tests {
     fn inserts_into_sections_parents_and_new_sections() {
         let parsed = parse_task_note(P, NOTE);
         let t = |title: &str| NewTask::titled(title);
-        assert_eq!(lines(&insert_task(P, NOTE, &Placement::default(), &t("Top"), "").unwrap(), 5..8), ["- [ ] Loose task 📅 2026-09-26", "- [ ] Top", ""]);
-        assert_eq!(lines(&insert_task(P, NOTE, &Placement::section(Some("Errands")), &t("Bank"), "").unwrap(), 13..16), ["- [ ] Post office", "- [ ] Bank", ""]);
-        assert_eq!(tail(&insert_task(P, NOTE, &Placement::section(Some("Later")), &t("Paint"), "").unwrap(), 5), ["## Later", "Some paragraph.", "", "- [ ] Paint", ""]);
+        assert_eq!(
+            lines(&insert_task(P, NOTE, &Placement::default(), &t("Top"), "").unwrap(), 5..8),
+            ["- [ ] Loose task 📅 2026-09-26", "- [ ] Top", ""]
+        );
+        assert_eq!(
+            lines(&insert_task(P, NOTE, &Placement::section(Some("Errands")), &t("Bank"), "").unwrap(), 13..16),
+            ["- [ ] Post office", "- [ ] Bank", ""]
+        );
+        assert_eq!(
+            tail(&insert_task(P, NOTE, &Placement::section(Some("Later")), &t("Paint"), "").unwrap(), 5),
+            ["## Later", "Some paragraph.", "", "- [ ] Paint", ""]
+        );
         let parent = Placement { parent: Some(parsed.tasks[1].reference()), ..Placement::default() };
-        assert_eq!(lines(&insert_task(P, NOTE, &parent, &t("Jam"), "strawberry").unwrap(), 11..15), ["  - [x] Bread ✅ 2026-09-20", "  - [ ] Eggs", "  - [ ] Jam", "    strawberry"]);
-        assert!(insert_task(P, NOTE, &Placement::section(Some("Someday")), &t("Travel"), "").unwrap().ends_with("Some paragraph.\n\n## Someday\n- [ ] Travel\n"));
+        assert_eq!(
+            lines(&insert_task(P, NOTE, &parent, &t("Jam"), "strawberry").unwrap(), 11..15),
+            ["  - [x] Bread ✅ 2026-09-20", "  - [ ] Eggs", "  - [ ] Jam", "    strawberry"]
+        );
+        assert!(
+            insert_task(P, NOTE, &Placement::section(Some("Someday")), &t("Travel"), "")
+                .unwrap()
+                .ends_with("Some paragraph.\n\n## Someday\n- [ ] Travel\n")
+        );
         assert_eq!(insert_task("Tasks/Inbox.md", "", &Placement::default(), &t("First"), "").unwrap(), "- [ ] First\n");
-        assert_eq!(insert_task("Tasks/Inbox.md", "---\na: 1\n---\n", &Placement::default(), &t("First"), "").unwrap(), "---\na: 1\n---\n- [ ] First\n");
+        assert_eq!(
+            insert_task("Tasks/Inbox.md", "---\na: 1\n---\n", &Placement::default(), &t("First"), "").unwrap(),
+            "---\na: 1\n---\n- [ ] First\n"
+        );
         assert_eq!(insert_task("Tasks/Inbox.md", "# Inbox\n", &Placement::default(), &t("First"), "").unwrap(), "# Inbox\n\n- [ ] First\n");
         assert_eq!(add_section("- [ ] a\n", "Next"), "- [ ] a\n\n## Next\n");
     }
@@ -904,7 +999,19 @@ mod tests {
     fn moves_a_task_with_its_subtree() {
         let parsed = parse_task_note(P, NOTE);
         let moved = move_task(P, NOTE, &parsed.tasks[1].reference(), &Placement::section(Some("Later"))).unwrap();
-        assert_eq!(tail(&moved, 8), ["Some paragraph.", "", "- [ ] Groceries 🔁 every week 📅 2026-09-26", "  Oat milk, not dairy.", "  - plain detail", "  - [x] Bread ✅ 2026-09-20", "  - [ ] Eggs", ""]);
+        assert_eq!(
+            tail(&moved, 8),
+            [
+                "Some paragraph.",
+                "",
+                "- [ ] Groceries 🔁 every week 📅 2026-09-26",
+                "  Oat milk, not dairy.",
+                "  - plain detail",
+                "  - [x] Bread ✅ 2026-09-20",
+                "  - [ ] Eggs",
+                ""
+            ]
+        );
         assert_eq!(parse_task_note(P, &moved).tasks.iter().find(|t| t.title == "Eggs").unwrap().section.as_deref(), Some("Later"));
     }
 
@@ -917,9 +1024,14 @@ mod tests {
         let after = parse_task_note("Tasks/P.md", &moved);
         assert_eq!(after.tasks[0].section.as_deref(), Some("B"));
         assert_eq!(after.tasks[0].block, Some(crate::task::BlockSlot::new("iv3", "2026-11-05")));
-        let edited = update_task("Tasks/P.md", content, &task, &TaskPatch { duration: Some(Some(20)), ..TaskPatch::default() }, Some("Other notes")).unwrap();
+        let edited =
+            update_task("Tasks/P.md", content, &task, &TaskPatch { duration: Some(Some(20)), ..TaskPatch::default() }, Some("Other notes"))
+                .unwrap();
         let edited = parse_task_note("Tasks/P.md", &edited);
-        assert_eq!((edited.tasks[0].duration, edited.tasks[0].block.clone(), edited.tasks[0].description.as_str()), (Some(20), Some(crate::task::BlockSlot::new("iv3", "2026-11-05")), "Other notes"));
+        assert_eq!(
+            (edited.tasks[0].duration, edited.tasks[0].block.clone(), edited.tasks[0].description.as_str()),
+            (Some(20), Some(crate::task::BlockSlot::new("iv3", "2026-11-05")), "Other notes")
+        );
     }
 
     #[test]
@@ -942,7 +1054,10 @@ mod tests {
     fn completes_one_occurrence_and_moves_on() {
         let shower = parse_task_note(PATH, ROUTINE).tasks[0].clone();
         let today = toggle_task(PATH, ROUTINE, &shower.reference(), "2026-10-05", None, &empty()).unwrap();
-        assert_eq!((today.id.as_str(), today.day.as_str(), today.completed, today.next.as_deref(), today.occurrence), ("shower", "2026-10-05", true, Some("2026-10-06"), true));
+        assert_eq!(
+            (today.id.as_str(), today.day.as_str(), today.completed, today.next.as_deref(), today.occurrence),
+            ("shower", "2026-10-05", true, Some("2026-10-06"), true)
+        );
         let later = toggle_task(PATH, ROUTINE, &shower.reference(), "2026-10-05", Some("2026-10-08"), &empty()).unwrap();
         assert_eq!((later.day.as_str(), later.completed, later.next.clone()), ("2026-10-08", true, None));
         assert_eq!(later.content, ROUTINE);
@@ -975,7 +1090,13 @@ mod tests {
     #[test]
     fn moves_the_date_past_a_skip_and_back() {
         let shower = parse_task_note(PATH, ROUTINE).tasks[0].clone();
-        let skipped = LedgerIndex::new(&with_exception(&TaskData::default(), "shower", "2026-10-05", Some(crate::ledger::Change::Skip), "2026-10-05T00:00:00.000Z"));
+        let skipped = LedgerIndex::new(&with_exception(
+            &TaskData::default(),
+            "shower",
+            "2026-10-05",
+            Some(crate::ledger::Change::Skip),
+            "2026-10-05T00:00:00.000Z",
+        ));
         let (after, _) = after_skip(PATH, ROUTINE, &shower.reference(), "2026-10-05", true, "2026-10-05", &skipped).unwrap();
         assert!(after.contains("📅 2026-10-06 🆔 shower"));
         let moved = parse_task_note(PATH, &after).tasks[0].clone();
@@ -985,10 +1106,17 @@ mod tests {
     #[test]
     fn splits_a_series_for_this_and_following() {
         let shower = parse_task_note(PATH, ROUTINE).tasks[0].clone();
-        let (content, id) = split_series(PATH, ROUTINE, &shower.reference(), "2026-10-12", &TaskPatch { time: set("08:00"), ..TaskPatch::default() }).unwrap();
+        let (content, id) =
+            split_series(PATH, ROUTINE, &shower.reference(), "2026-10-12", &TaskPatch { time: set("08:00"), ..TaskPatch::default() })
+                .unwrap();
         let lines: Vec<&str> = content.split('\n').collect();
         assert_eq!(lines[2], "- [ ] Shower #care ⏰ 07:30 ⏱ 20m 🔁 every weekday until 2026-10-11 📅 2026-10-05 🆔 shower");
         assert_eq!(lines[3], format!("- [ ] Shower #care ⏰ 08:00 ⏱ 20m 🔁 every weekday 📅 2026-10-12 🆔 {id}"));
-        assert_eq!(split_series(PATH, ROUTINE, &shower.reference(), "2026-10-05", &TaskPatch { time: set("08:00"), ..TaskPatch::default() }).unwrap().1, "shower");
+        assert_eq!(
+            split_series(PATH, ROUTINE, &shower.reference(), "2026-10-05", &TaskPatch { time: set("08:00"), ..TaskPatch::default() })
+                .unwrap()
+                .1,
+            "shower"
+        );
     }
 }

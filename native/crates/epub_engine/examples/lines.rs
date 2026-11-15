@@ -19,7 +19,13 @@ fn main() {
     let prefs = epub::preferences::ReaderPreferences::default();
     let columns = epub::preferences::spread_columns(width, &prefs);
     let geometry = Geometry::new(width, height, prefs.width.pixels(), columns);
-    let colors = epub::preferences::ReaderColors { bg: "rgb(10 11 17)".into(), text: "rgb(218 218 218)".into(), link: "rgb(130 170 255)".into(), selection: "rgb(60 70 110)".into(), scheme: "dark".into() };
+    let colors = epub::preferences::ReaderColors {
+        bg: "rgb(10 11 17)".into(),
+        text: "rgb(218 218 218)".into(),
+        link: "rgb(130 170 255)".into(),
+        selection: "rgb(60 70 110)".into(),
+        scheme: "dark".into(),
+    };
     let (before, after) = paginator_css(&geometry);
     let layout = Layout {
         column_width: geometry.column_width,
@@ -48,7 +54,9 @@ fn main() {
         let mut slack = Vec::new();
         for root in &chapter.roots {
             let Some(text) = epub_engine::text_map::layout_text(&chapter.doc, root.node) else { continue };
-            let Some(layout) = chapter.doc.tree()[root.node].element_data().and_then(|data| data.inline_layout_data.as_ref()) else { continue };
+            let Some(layout) = chapter.doc.tree()[root.node].element_data().and_then(|data| data.inline_layout_data.as_ref()) else {
+                continue;
+            };
             for line in layout.layout.lines() {
                 let range = line.text_range();
                 let line_text = text.get(range).unwrap_or("").replace(['\u{AD}', '\u{2060}'], "");
@@ -56,7 +64,14 @@ fn main() {
                 if !line_text.is_empty() {
                     let metrics = line.metrics();
                     let scale = layout.layout.scale();
-                    slack.push(serde_json::json!(((metrics.inline_max_coord - metrics.inline_min_coord - metrics.indent - metrics.advance + metrics.hanging_advance) / scale * 100.).round() / 100.));
+                    slack.push(serde_json::json!(
+                        ((metrics.inline_max_coord - metrics.inline_min_coord - metrics.indent - metrics.advance
+                            + metrics.hanging_advance)
+                            / scale
+                            * 100.)
+                            .round()
+                            / 100.
+                    ));
                     lines.push(serde_json::Value::String(line_text));
                 }
             }

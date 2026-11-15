@@ -12,7 +12,6 @@
 //! truncated at unforced breaks). A spread shows consecutive slices side by
 //! side, as columns do.
 
-
 use crate::net::{BookNet, book_url};
 use crate::text_map::{TextMap, layout_text};
 use blitz_dom::node::NodeData;
@@ -99,11 +98,17 @@ pub fn decode(source: &[u8]) -> String {
     }
     if source.starts_with(&[0xff, 0xfe]) || source.starts_with(&[0xfe, 0xff]) {
         let little = source[0] == 0xff;
-        let units: Vec<u16> = source[2..].chunks_exact(2).map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) }).collect();
+        let units: Vec<u16> = source[2..]
+            .chunks_exact(2)
+            .map(|pair| if little { u16::from_le_bytes([pair[0], pair[1]]) } else { u16::from_be_bytes([pair[0], pair[1]]) })
+            .collect();
         return String::from_utf16_lossy(&units);
     }
     let head = String::from_utf8_lossy(&source[..source.len().min(200)]).to_ascii_lowercase();
-    let latin1 = head.starts_with("<?xml") && ["iso-8859-1", "windows-1252", "latin1", "latin-1"].iter().any(|name| head.split("?>").next().is_some_and(|decl| decl.contains(name)));
+    let latin1 = head.starts_with("<?xml")
+        && ["iso-8859-1", "windows-1252", "latin1", "latin-1"]
+            .iter()
+            .any(|name| head.split("?>").next().is_some_and(|decl| decl.contains(name)));
     if latin1 && std::str::from_utf8(source).is_err() {
         return source.iter().map(|&b| b as char).collect();
     }
@@ -124,7 +129,16 @@ impl Chapter {
     /// Parses and lays out a section. `language`/`dir` are the book's, set on
     /// the root element when the section has none (view.js `#onLoad`).
     #[allow(clippy::too_many_arguments)]
-    pub fn load(index: usize, href: &str, source: &[u8], net: Arc<BookNet>, fonts: &FontContext, language: Option<&str>, dir: Option<&str>, layout: Layout) -> Chapter {
+    pub fn load(
+        index: usize,
+        href: &str,
+        source: &[u8],
+        net: Arc<BookNet>,
+        fonts: &FontContext,
+        language: Option<&str>,
+        dir: Option<&str>,
+        layout: Layout,
+    ) -> Chapter {
         let started = std::time::Instant::now();
         crate::hyphenate::install();
         // `hyphens` and the break properties, which Stylo doesn't parse
@@ -146,7 +160,11 @@ impl Chapter {
             // As the Electron reader loads sections: as HTML (security.ts
             // re-parses the sanitized markup as text/html).
             let opts = html5ever::ParseOpts {
-                tree_builder: html5ever::tree_builder::TreeBuilderOpts { scripting_enabled: false, drop_doctype: true, ..Default::default() },
+                tree_builder: html5ever::tree_builder::TreeBuilderOpts {
+                    scripting_enabled: false,
+                    drop_doctype: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             html5ever::parse_document(sink, opts).from_utf8().read_from(&mut text.as_bytes()).ok();
@@ -166,7 +184,11 @@ impl Chapter {
                 }
                 stack.extend(node.children.iter().copied());
             }
-            let lang = doc.tree()[doc.root_element().id].attr(local_name!("lang")).map(str::to_owned).or(language.map(str::to_owned)).unwrap_or_else(|| "en".to_owned());
+            let lang = doc.tree()[doc.root_element().id]
+                .attr(local_name!("lang"))
+                .map(str::to_owned)
+                .or(language.map(str::to_owned))
+                .unwrap_or_else(|| "en".to_owned());
             crate::hyphenate::warm(&lang, words);
         }
         let root = doc.root_element().id;
@@ -404,9 +426,18 @@ impl Chapter {
             }
         };
         if forward {
-            texts.iter().find(|(order, _)| *order >= anchor).map(|&(_, node)| (node, 0)).or_else(|| texts.last().map(|&(_, node)| (node, self.unit_len(node))))
+            texts
+                .iter()
+                .find(|(order, _)| *order >= anchor)
+                .map(|&(_, node)| (node, 0))
+                .or_else(|| texts.last().map(|&(_, node)| (node, self.unit_len(node))))
         } else {
-            texts.iter().rev().find(|(order, _)| *order < anchor).map(|&(_, node)| (node, self.unit_len(node))).or_else(|| texts.first().map(|&(_, node)| (node, 0)))
+            texts
+                .iter()
+                .rev()
+                .find(|(order, _)| *order < anchor)
+                .map(|&(_, node)| (node, self.unit_len(node)))
+                .or_else(|| texts.first().map(|&(_, node)| (node, 0)))
         }
     }
 
@@ -443,7 +474,12 @@ impl Chapter {
     pub fn range_runs(&self, start: (NodeId, usize), end: (NodeId, usize)) -> Vec<(NodeId, usize, usize)> {
         let (Some(&a), Some(&b)) = (self.order.get(&start.0), self.order.get(&end.0)) else { return Vec::new() };
         let mut runs: Vec<(NodeId, usize, usize)> = Vec::new();
-        let mut texts: Vec<(usize, NodeId)> = self.text_root.keys().filter_map(|&node| self.order.get(&node).map(|&o| (o, node))).filter(|&(o, _)| o >= a && o <= b).collect();
+        let mut texts: Vec<(usize, NodeId)> = self
+            .text_root
+            .keys()
+            .filter_map(|&node| self.order.get(&node).map(|&o| (o, node)))
+            .filter(|&(o, _)| o >= a && o <= b)
+            .collect();
         texts.sort();
         for (_, node) in texts {
             let Some(&root) = self.text_root.get(&node) else { continue };
@@ -516,11 +552,8 @@ impl Chapter {
     /// The text position nearest a point (section coordinates): in the
     /// line under it, or the closest line when it's between paragraphs.
     pub fn position_at(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
-        let root = self
-            .roots
-            .iter()
-            .filter(|root| !root.lines.is_empty())
-            .min_by(|a, b| distance(a, x, y).total_cmp(&distance(b, x, y)))?;
+        let root =
+            self.roots.iter().filter(|root| !root.lines.is_empty()).min_by(|a, b| distance(a, x, y).total_cmp(&distance(b, x, y)))?;
         let layout = self.parley(root.node)?;
         let scale = layout.scale();
         let (cluster, side) = parley::Cluster::from_point(layout, (x - root.x) * scale, (y - root.y) * scale)?;
@@ -534,7 +567,8 @@ impl Chapter {
         use unicode_segmentation::UnicodeSegmentation as _;
         // The character under the pointer, not the nearest caret position
         // (which, past a word's middle, is already its end).
-        let root = self.roots.iter().filter(|root| !root.lines.is_empty()).min_by(|a, b| distance(a, x, y).total_cmp(&distance(b, x, y)))?.node;
+        let root =
+            self.roots.iter().filter(|root| !root.lines.is_empty()).min_by(|a, b| distance(a, x, y).total_cmp(&distance(b, x, y)))?.node;
         let info = self.root(root)?;
         let layout = self.parley(root)?;
         let scale = layout.scale();
@@ -556,7 +590,11 @@ impl Chapter {
 
     /// The link (`a[href]`) at a point, if any.
     pub fn link_at(&self, x: f32, y: f32) -> Option<String> {
-        let mut node = self.position_at(x, y).filter(|_| self.on_text(x, y)).map(|(node, _)| node).or_else(|| self.doc.hit(x, y).map(|hit| hit.node_id))?;
+        let mut node = self
+            .position_at(x, y)
+            .filter(|_| self.on_text(x, y))
+            .map(|(node, _)| node)
+            .or_else(|| self.doc.hit(x, y).map(|hit| hit.node_id))?;
         loop {
             let data = &self.doc.tree()[node];
             if let NodeData::Element(element) = &data.data
@@ -631,7 +669,9 @@ impl Chapter {
                     continue;
                 }
                 let end = line.text_range().end;
-                if !matches!(line.break_reason(), parley::BreakReason::Regular | parley::BreakReason::Emergency) || !text.get(..end).is_some_and(|before| before.ends_with('\u{AD}')) {
+                if !matches!(line.break_reason(), parley::BreakReason::Regular | parley::BreakReason::Emergency)
+                    || !text.get(..end).is_some_and(|before| before.ends_with('\u{AD}'))
+                {
                     continue;
                 }
                 let Some(run) = line
@@ -690,7 +730,8 @@ impl Chapter {
                     if matches!(&*element.name.local, "script" | "style") {
                         continue;
                     }
-                    let display_none = node.primary_styles().is_some_and(|style| style.clone_display() == style::values::computed::Display::None);
+                    let display_none =
+                        node.primary_styles().is_some_and(|style| style.clone_display() == style::values::computed::Display::None);
                     if display_none {
                         continue;
                     }
@@ -749,7 +790,9 @@ impl Chapter {
     /// The first words on pages `[first, last]` (engine.ts `openingWords`):
     /// up to 40 words, a space between paragraphs.
     pub fn opening_words(&self, range: (Boundary<NodeId>, Boundary<NodeId>), limit: usize) -> String {
-        let (Some(start), Some(end)) = (self.text_boundary(range.0, true), self.text_boundary(range.1, false)) else { return String::new() };
+        let (Some(start), Some(end)) = (self.text_boundary(range.0, true), self.text_boundary(range.1, false)) else {
+            return String::new();
+        };
         let text = self.range_text(start, end, " ");
         text.split_whitespace().take(limit + 1).collect::<Vec<_>>().join(" ")
     }
@@ -773,7 +816,9 @@ fn line_visible_end(line: &parley::Line<'_, blitz_dom::node::TextBrush>, text: O
     let metrics = line.metrics();
     let mut end = runs.iter().map(|run| run.offset() + run.advance()).fold(f32::MIN, f32::max) - metrics.hanging_advance;
     let end_byte = line.text_range().end;
-    if matches!(line.break_reason(), parley::BreakReason::Regular | parley::BreakReason::Emergency) && text.and_then(|text| text.get(..end_byte)).is_some_and(|before| before.ends_with('\u{AD}')) {
+    if matches!(line.break_reason(), parley::BreakReason::Regular | parley::BreakReason::Emergency)
+        && text.and_then(|text| text.get(..end_byte)).is_some_and(|before| before.ends_with('\u{AD}'))
+    {
         end += parley::hyphen_advance(last.run().font(), last.run().font_size());
     }
     Some(end as f64)
@@ -790,8 +835,20 @@ fn floor_char(text: &str, mut byte: usize) -> usize {
 fn distance(root: &Root, x: f32, y: f32) -> f32 {
     let top = root.lines.first().map_or(root.y, |l| l.0);
     let bottom = root.lines.last().map_or(root.y, |l| l.1);
-    let dy = if y < top { top - y } else if y > bottom { y - bottom } else { 0. };
-    let dx = if x < root.x { root.x - x } else if x > root.x + root.width { x - root.x - root.width } else { 0. };
+    let dy = if y < top {
+        top - y
+    } else if y > bottom {
+        y - bottom
+    } else {
+        0.
+    };
+    let dx = if x < root.x {
+        root.x - x
+    } else if x > root.x + root.width {
+        x - root.x - root.width
+    } else {
+        0.
+    };
     dy * 4. + dx
 }
 
@@ -933,7 +990,12 @@ fn reads_rtl(doc: &BaseDocument) -> bool {
 /// or `--sb-break-after` is `column`; [`crate::css`]).
 fn forced_break(style: &style::properties::ComputedValues, name: &str) -> bool {
     let name = style::Atom::from(name);
-    style.custom_properties().inherited.get(&name).and_then(|value| value.as_universal()).is_some_and(|value| value.css.trim().eq_ignore_ascii_case("column"))
+    style
+        .custom_properties()
+        .inherited
+        .get(&name)
+        .and_then(|value| value.as_universal())
+        .is_some_and(|value| value.css.trim().eq_ignore_ascii_case("column"))
 }
 
 /// `style` attributes, with the properties Stylo doesn't parse carried as
@@ -1012,6 +1074,9 @@ mod tests {
     fn decodes_book_text() {
         assert_eq!(decode(b"\xef\xbb\xbfhi"), "hi");
         assert_eq!(decode(&[0xff, 0xfe, b'h', 0, b'i', 0]), "hi");
-        assert_eq!(decode(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p>caf\xe9</p>"), "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p>caf\u{e9}</p>");
+        assert_eq!(
+            decode(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p>caf\xe9</p>"),
+            "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><p>caf\u{e9}</p>"
+        );
     }
 }

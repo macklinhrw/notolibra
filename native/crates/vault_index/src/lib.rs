@@ -70,7 +70,14 @@ pub struct Change {
 
 impl Change {
     pub fn is_empty(&self) -> bool {
-        !self.initial && !self.structure && !self.files && !self.resolver && self.changed.is_empty() && self.removed.is_empty() && !self.settings && self.entries.is_empty()
+        !self.initial
+            && !self.structure
+            && !self.files
+            && !self.resolver
+            && self.changed.is_empty()
+            && self.removed.is_empty()
+            && !self.settings
+            && self.entries.is_empty()
     }
 }
 
@@ -495,12 +502,20 @@ impl VaultIndex {
             let paths: Vec<&str> = snapshot
                 .pages
                 .iter()
-                .flat_map(|p| p.blocks.iter().filter(|b| b.id.as_deref() == Some(id.as_str()) || b.aliases.contains(&id)).map(|_| p.path.as_str()))
+                .flat_map(|p| {
+                    p.blocks.iter().filter(|b| b.id.as_deref() == Some(id.as_str()) || b.aliases.contains(&id)).map(|_| p.path.as_str())
+                })
                 .collect();
             return match paths.as_slice() {
                 [one] => Ok(Destination::Note { path: (*one).to_owned(), fragment: format!("^{id}") }),
-                [] => Err(LinkError { code: "NOT_FOUND", message: "Source block not found. It may have been deleted or its ID removed.".into() }),
-                _ => Err(LinkError { code: "AMBIGUOUS", message: "This block ID occurs more than once. Repair the duplicate before following it.".into() }),
+                [] => Err(LinkError {
+                    code: "NOT_FOUND",
+                    message: "Source block not found. It may have been deleted or its ID removed.".into(),
+                }),
+                _ => Err(LinkError {
+                    code: "AMBIGUOUS",
+                    message: "This block ID occurs more than once. Repair the duplicate before following it.".into(),
+                }),
             };
         }
         let state = self.inner.state.read().unwrap();
@@ -514,7 +529,12 @@ impl VaultIndex {
         let groups = state.mentions.get(target).unwrap_or_default();
         let dates = groups
             .iter()
-            .filter_map(|group| state.notes.get(&group.path).map(|n| (group.path.clone(), NoteDates { modified: Some(n.modified_ms()), created: Some(n.created_ms()) })))
+            .filter_map(|group| {
+                state
+                    .notes
+                    .get(&group.path)
+                    .map(|n| (group.path.clone(), NoteDates { modified: Some(n.modified_ms()), created: Some(n.created_ms()) }))
+            })
             .collect();
         (groups, dates)
     }
@@ -583,7 +603,15 @@ impl VaultIndex {
         let notes = state
             .notes
             .values()
-            .map(|n| note_model::graph::GraphNote::new(&n.path, &n.title, n.aliases.clone(), n.tags.clone(), n.references.iter().map(|r| r.target.clone())))
+            .map(|n| {
+                note_model::graph::GraphNote::new(
+                    &n.path,
+                    &n.title,
+                    n.aliases.clone(),
+                    n.tags.clone(),
+                    n.references.iter().map(|r| r.target.clone()),
+                )
+            })
             .collect();
         note_model::graph::GraphCatalog { root: self.inner.root.to_string_lossy().into_owned(), notes, folders, files }.normalize()
     }
@@ -658,7 +686,14 @@ impl VaultIndex {
             order.push(note.path.clone());
             options.insert(
                 note.path.clone(),
-                TagOption { name: note.title.clone(), path: Some(note.path.clone()), aliases: note.aliases.clone(), target: Some(target), count: 0, persisted: true },
+                TagOption {
+                    name: note.title.clone(),
+                    path: Some(note.path.clone()),
+                    aliases: note.aliases.clone(),
+                    target: Some(target),
+                    count: 0,
+                    persisted: true,
+                },
             );
         }
         for note in &notes {
@@ -677,7 +712,10 @@ impl VaultIndex {
                     }
                     None => {
                         order.push(key.clone());
-                        options.insert(key, TagOption { name: name.clone(), target: Some(name.clone()), count: 1, persisted: true, ..Default::default() });
+                        options.insert(
+                            key,
+                            TagOption { name: name.clone(), target: Some(name.clone()), count: 1, persisted: true, ..Default::default() },
+                        );
                     }
                 }
             }
@@ -690,7 +728,12 @@ impl VaultIndex {
         // `#` or `%` that would read as a path, fragment or escape.
         let unique = options
             .iter()
-            .map(|o| o.path.is_none() || (titles.get(&o.name.to_lowercase()) == Some(&1) && !o.name.contains(['/', '#', '%']) && state.catalog.named(&o.name).is_empty()))
+            .map(|o| {
+                o.path.is_none()
+                    || (titles.get(&o.name.to_lowercase()) == Some(&1)
+                        && !o.name.contains(['/', '#', '%'])
+                        && state.catalog.named(&o.name).is_empty())
+            })
             .collect();
         let options = Arc::new(PageOptions { options, unique });
         let ranking = Arc::new(ranking);
@@ -743,7 +786,10 @@ impl VaultIndex {
             .values()
             .filter(|note| {
                 paths.contains_key(&note.path)
-                    || note.targets.iter().any(|t| names(t) && resolver.resolve(&note.path, t).is_some_and(|found| paths.contains_key(&found)))
+                    || note
+                        .targets
+                        .iter()
+                        .any(|t| names(t) && resolver.resolve(&note.path, t).is_some_and(|found| paths.contains_key(&found)))
             })
             .map(|note| note.path.clone())
             .collect();
@@ -904,7 +950,13 @@ impl Inner {
         std::thread::scope(|scope| {
             let handles: Vec<_> = rows
                 .chunks(chunk)
-                .map(|part| scope.spawn(move || part.iter().filter_map(|(path, row)| record::decode(path, &row.payload).filter(|a| a.record.stamp == row.stamp)).collect::<Vec<_>>()))
+                .map(|part| {
+                    scope.spawn(move || {
+                        part.iter()
+                            .filter_map(|(path, row)| record::decode(path, &row.payload).filter(|a| a.record.stamp == row.stamp))
+                            .collect::<Vec<_>>()
+                    })
+                })
                 .collect();
             handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
         })
@@ -941,7 +993,8 @@ impl Inner {
                 let legacy = cache::legacy_activity_file(support, &self.root);
                 if let Some(old) = cache::read_legacy_activity(&legacy) {
                     log::info!("vault index: migrated {} notes' reference history from {}", old.len(), legacy.display());
-                    let rows: Vec<(String, Option<Vec<note_model::activity::ReferenceEvent>>)> = old.iter().map(|(p, e)| (p.clone(), Some(e.clone()))).collect();
+                    let rows: Vec<(String, Option<Vec<note_model::activity::ReferenceEvent>>)> =
+                        old.iter().map(|(p, e)| (p.clone(), Some(e.clone()))).collect();
                     if let Some(cache) = self.cache.lock().unwrap().as_mut() {
                         let _ = cache.write_activity(&rows);
                     }
@@ -974,7 +1027,8 @@ impl Inner {
             (stale, hits)
         };
         let decoding = Instant::now();
-        let (entries, rows): (Vec<FileEntry>, Vec<(String, cache::Row)>) = hits.into_iter().map(|(e, row)| (e.clone(), (e.path, row))).unzip();
+        let (entries, rows): (Vec<FileEntry>, Vec<(String, cache::Row)>) =
+            hits.into_iter().map(|(e, row)| (e.clone(), (e.path, row))).unzip();
         let decoded = self.decode_all(rows);
         parts[0] += decoding.elapsed().as_secs_f64() * 1000.;
         // Rows that didn't decode are read like any other change.
@@ -1138,10 +1192,17 @@ impl Inner {
     /// `first` carries the restored history and whether to baseline it.
     /// `edits`: how the catalog changed, when the caller knows (else the
     /// catalogs are compared).
-    fn apply(&self, catalog: Arc<Catalog>, analyses: Vec<Analysis>, first: Option<(HashMap<String, Vec<note_model::activity::ReferenceEvent>>, bool)>, edits: Option<Diff>) -> Change {
+    fn apply(
+        &self,
+        catalog: Arc<Catalog>,
+        analyses: Vec<Analysis>,
+        first: Option<(HashMap<String, Vec<note_model::activity::ReferenceEvent>>, bool)>,
+        edits: Option<Diff>,
+    ) -> Change {
         let started = Instant::now();
         let mut phases = [0f64; 5];
-        let lap = |phases: &mut [f64; 5], at: usize| phases[at] = started.elapsed().as_secs_f64() * 1000. - phases[..at].iter().sum::<f64>();
+        let lap =
+            |phases: &mut [f64; 5], at: usize| phases[at] = started.elapsed().as_secs_f64() * 1000. - phases[..at].iter().sum::<f64>();
         // The analysed notes' link keys, worked out before the lock (on a
         // few threads for many notes; the first scan keys every note later).
         let mut dependencies: Vec<(Vec<String>, bool)> = if first.is_some() {
@@ -1153,7 +1214,13 @@ impl Inner {
             std::thread::scope(|scope| {
                 let handles: Vec<_> = analyses
                     .chunks(chunk)
-                    .map(|part| scope.spawn(move || part.iter().map(|a| relink::dependencies(a.record.references.iter().map(|r| r.target.as_str()))).collect::<Vec<_>>()))
+                    .map(|part| {
+                        scope.spawn(move || {
+                            part.iter()
+                                .map(|a| relink::dependencies(a.record.references.iter().map(|r| r.target.as_str())))
+                                .collect::<Vec<_>>()
+                        })
+                    })
                     .collect();
                 handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
             })
@@ -1287,7 +1354,13 @@ impl Inner {
             let parsed: Vec<(&str, (Vec<String>, bool))> = std::thread::scope(|scope| {
                 let handles: Vec<_> = all
                     .chunks(chunk)
-                    .map(|part| scope.spawn(move || part.iter().map(|n| (n.path.as_str(), relink::dependencies(n.references.iter().map(|r| r.target.as_str())))).collect::<Vec<_>>()))
+                    .map(|part| {
+                        scope.spawn(move || {
+                            part.iter()
+                                .map(|n| (n.path.as_str(), relink::dependencies(n.references.iter().map(|r| r.target.as_str()))))
+                                .collect::<Vec<_>>()
+                        })
+                    })
                     .collect();
                 handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
             });
@@ -1314,7 +1387,10 @@ impl Inner {
                     Some(found) => found.clone(),
                     None => resolver.resolve(from, raw),
                 };
-                let sources: Vec<SourceNote> = notes.values().map(|n| SourceNote { path: &n.path, title: &n.title, revision: n.revision, references: &n.references }).collect();
+                let sources: Vec<SourceNote> = notes
+                    .values()
+                    .map(|n| SourceNote { path: &n.path, title: &n.title, revision: n.revision, references: &n.references })
+                    .collect();
                 // A resolver change (a new generation) resolves every source
                 // again; otherwise the edited ones.
                 change.touched = mentions.update(&sources, &resolve, *resolver_generation);
@@ -1324,7 +1400,10 @@ impl Inner {
                     Some(found) => found.clone(),
                     None => resolver.resolve(from, raw),
                 };
-                let sources: Vec<SourceNote> = again.iter().map(|n| SourceNote { path: &n.path, title: &n.title, revision: n.revision, references: &n.references }).collect();
+                let sources: Vec<SourceNote> = again
+                    .iter()
+                    .map(|n| SourceNote { path: &n.path, title: &n.title, revision: n.revision, references: &n.references })
+                    .collect();
                 let removed: Vec<&str> = change.removed.iter().map(String::as_str).collect();
                 change.touched = mentions.apply(&sources, &removed, &resolve, *resolver_generation);
                 self.stats.lock().unwrap().relinked = sources.len();
@@ -1334,7 +1413,15 @@ impl Inner {
         state.search.rank();
         lap(&mut phases, 4);
         if started.elapsed() > Duration::from_millis(50) {
-            log::info!("vault index: applied in {:.0} ms (notes {:.0}, history {:.0}, resolver {:.0}, mentions {:.0}, ranking {:.0})", started.elapsed().as_secs_f64() * 1000., phases[0], phases[1], phases[2], phases[3], phases[4]);
+            log::info!(
+                "vault index: applied in {:.0} ms (notes {:.0}, history {:.0}, resolver {:.0}, mentions {:.0}, ranking {:.0})",
+                started.elapsed().as_secs_f64() * 1000.,
+                phases[0],
+                phases[1],
+                phases[2],
+                phases[3],
+                phases[4]
+            );
         }
         if !change.is_empty() || !change.touched.is_empty() {
             state.generation += 1;
@@ -1466,7 +1553,9 @@ fn diff(old: &Catalog, new: &Catalog) -> Diff {
 /// Every reference of `notes`, resolved on `threads` threads.
 fn resolve_all<'a>(notes: &[&'a NoteRecord], resolver: &PageResolver, threads: usize) -> HashMap<(&'a str, &'a str), Option<String>> {
     let resolve = |part: &[&'a NoteRecord]| -> Vec<((&'a str, &'a str), Option<String>)> {
-        part.iter().flat_map(|n| n.references.iter().map(move |r| ((n.path.as_str(), r.target.as_str()), resolver.resolve(&n.path, &r.target)))).collect()
+        part.iter()
+            .flat_map(|n| n.references.iter().map(move |r| ((n.path.as_str(), r.target.as_str()), resolver.resolve(&n.path, &r.target))))
+            .collect()
     };
     if notes.len() < 64 {
         return resolve(notes).into_iter().collect();

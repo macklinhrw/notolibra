@@ -45,14 +45,20 @@ pub fn visible(relative: &str) -> bool {
 /// `safePath(root, relative, allowMissing)`: the absolute path of a visible
 /// path inside the vault, with no symbolic link on the way.
 pub fn safe_path(root: &Path, relative: &str, allow_missing: bool) -> Result<PathBuf, VaultError> {
-    if relative.is_empty() || relative.starts_with('/') || relative.contains('\\') || relative.split('/').any(|p| p.is_empty() || p == ".." || p == "." || p.starts_with('.')) {
+    if relative.is_empty()
+        || relative.starts_with('/')
+        || relative.contains('\\')
+        || relative.split('/').any(|p| p.is_empty() || p == ".." || p == "." || p.starts_with('.'))
+    {
         return fail("Choose a visible path inside this vault.", "PATH");
     }
     let mut current = root.to_path_buf();
     for part in relative.split('/') {
         current.push(part);
         match std::fs::symlink_metadata(&current) {
-            Ok(meta) if meta.file_type().is_symlink() => return fail("Linked files and folders are not supported in this version.", "PATH"),
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return fail("Linked files and folders are not supported in this version.", "PATH");
+            }
             Ok(_) => {}
             Err(error) if allow_missing && error.kind() == std::io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),

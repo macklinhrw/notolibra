@@ -102,7 +102,10 @@ pub fn parse_cd(p: &mut Parser) -> Result<ParseNode> {
                                 break;
                             }
                             if is_start_of_arrow(&row_nodes[k]) {
-                                return Err(ParseError::at(format!("Missing a {arrow_char} character to complete a CD arrow."), row_nodes[k].loc));
+                                return Err(ParseError::at(
+                                    format!("Missing a {arrow_char} character to complete a CD arrow."),
+                                    row_nodes[k].loc,
+                                ));
                             }
                             if let Kind::OrdGroup { body, .. } = &mut label.kind {
                                 body.push(row_nodes[k].clone());
@@ -110,7 +113,10 @@ pub fn parse_cd(p: &mut Parser) -> Result<ParseNode> {
                             k += 1;
                         }
                         if in_label {
-                            return Err(ParseError::at(format!("Missing a {arrow_char} character to complete a CD arrow."), row_nodes[j].loc));
+                            return Err(ParseError::at(
+                                format!("Missing a {arrow_char} character to complete a CD arrow."),
+                                row_nodes[j].loc,
+                            ));
                         }
                     }
                 } else {

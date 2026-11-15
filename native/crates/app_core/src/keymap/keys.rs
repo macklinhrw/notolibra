@@ -8,8 +8,41 @@ pub const MODIFIERS: &[&str] = &["cmd", "ctrl", "alt", "shift", "fn", "secondary
 
 /// Named keys besides letters, digits and punctuation.
 pub const NAMED: &[&str] = &[
-    "enter", "escape", "tab", "space", "backspace", "delete", "insert", "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
-    "f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8", "f9", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20",
+    "enter",
+    "escape",
+    "tab",
+    "space",
+    "backspace",
+    "delete",
+    "insert",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "f1",
+    "f2",
+    "f3",
+    "f4",
+    "f5",
+    "f6",
+    "f7",
+    "f8",
+    "f9",
+    "f10",
+    "f11",
+    "f12",
+    "f13",
+    "f14",
+    "f15",
+    "f16",
+    "f17",
+    "f18",
+    "f19",
+    "f20",
 ];
 
 /// Punctuation keys, as they arrive (shifted symbols arrive as themselves:
@@ -32,7 +65,8 @@ pub fn check(keys: &str) -> Result<(), String> {
                 return Err(format!("unknown modifier “{m}” in “{stroke}”"));
             }
         }
-        let known = key.chars().count() == 1 && (key.chars().all(|c| c.is_ascii_alphanumeric()) || PUNCTUATION.contains(key)) || NAMED.contains(&key);
+        let known = key.chars().count() == 1 && (key.chars().all(|c| c.is_ascii_alphanumeric()) || PUNCTUATION.contains(key))
+            || NAMED.contains(&key);
         if !known {
             return Err(format!("unknown key “{key}” in “{stroke}”"));
         }
@@ -160,7 +194,7 @@ mod tests {
     fn labels_follow_macos_order() {
         assert_eq!(label("cmd-shift-k"), "⇧⌘K");
         assert_eq!(label("alt-cmd-t"), "⌥⌘T");
-        assert_eq!(label("ctrl-alt-shift-cmd-[" ), "⌃⌥⇧⌘[");
+        assert_eq!(label("ctrl-alt-shift-cmd-["), "⌃⌥⇧⌘[");
         assert_eq!(label("cmd-|"), "⇧⌘\\");
         assert_eq!(label("cmd-{"), "⇧⌘[");
         assert_eq!(label("ctrl-w h"), "⌃W H");

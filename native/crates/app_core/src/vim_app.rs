@@ -88,7 +88,13 @@ fn parse(text: &str) -> (VimOptions, Vec<(char, GlobalMark)>) {
             if !name.is_ascii_uppercase() {
                 continue;
             }
-            let (Some(path), Some(line), Some(column)) = (mark.get("path").and_then(Value::as_str), mark.get("line").and_then(Value::as_u64), mark.get("column").and_then(Value::as_u64)) else { continue };
+            let (Some(path), Some(line), Some(column)) = (
+                mark.get("path").and_then(Value::as_str),
+                mark.get("line").and_then(Value::as_u64),
+                mark.get("column").and_then(Value::as_u64),
+            ) else {
+                continue;
+            };
             marks.push((name, GlobalMark { path: PathBuf::from(path), line: line as usize, column: column as usize }));
         }
     }
@@ -247,7 +253,10 @@ pub fn run_shell(command: &str, input: Option<&str>, cwd: &Path, timeout: Durati
             Ok(None) if started.elapsed() >= timeout => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("E: `{command}` was stopped after {} s (commands run without a terminal, so nothing can answer a prompt)", timeout.as_secs()));
+                return Err(format!(
+                    "E: `{command}` was stopped after {} s (commands run without a terminal, so nothing can answer a prompt)",
+                    timeout.as_secs()
+                ));
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
             Err(error) => return Err(format!("E: `{command}`: {error}")),

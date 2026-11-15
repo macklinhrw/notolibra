@@ -62,10 +62,7 @@ pub fn table_boundary(state: &EditorState, tr: Transaction) -> Transaction {
     let insert = format!("\n{text}");
     let mut replaced = state
         .update([ChangeSpec::insert(line.to, insert.as_str())])
-        .with_selection(EditorSelection::create(
-            vec![EditorSelection::cursor(line.to + insert.len(), 0)],
-            0,
-        ))
+        .with_selection(EditorSelection::create(vec![EditorSelection::cursor(line.to + insert.len(), 0)], 0))
         .scroll()
         .unfiltered();
     replaced.user_event = tr.user_event;

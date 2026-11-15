@@ -12,10 +12,10 @@
 //! memory revealed with Space and rated Again. Pictures:
 //! `native-learn-window-<state>.png`.
 
-use crate::learn::LearnPane;
-use crate::learn::pane::Page;
 use crate::capture::mac;
 use crate::checks::code::check::Driver;
+use crate::learn::LearnPane;
+use crate::learn::pane::Page;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use learn::atom::Kind;
@@ -38,7 +38,12 @@ fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPan
     cx.update(|cx| f(view.read(cx), cx))
 }
 
-fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
+fn with<R>(
+    d: &Driver,
+    view: &Entity<LearnPane>,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R,
+) -> Option<R> {
     let view = view.clone();
     d.with_window(cx, |window, cx| view.update(cx, |pane, cx| f(pane, window, cx)))
 }
@@ -69,7 +74,12 @@ fn read(vault: &Path, path: &str) -> String {
 /// A lesson's review log, every month's file and the single one from
 /// before them, oldest first.
 fn review_log(vault: &Path, folder: &str) -> String {
-    let mut months: Vec<String> = std::fs::read_dir(vault.join(folder)).into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str().and_then(learn::log::month_of)).collect();
+    let mut months: Vec<String> = std::fs::read_dir(vault.join(folder))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| e.file_name().to_str().and_then(learn::log::month_of))
+        .collect();
     months.sort();
     let mut out = read(vault, &format!("{folder}/{}", learn::log::FILE));
     for month in months {
@@ -112,13 +122,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let opened = d.until(3000, cx, |cx| d.active(cx).1 == "learn").await.is_some();
     let (id, kind, _) = d.active(cx);
     d.ok("the launcher's Learn applet opens in its tab", opened && kind == "learn", &kind);
-    let Some(view) = d.until(3000, cx, |cx| d.read(cx, |ws, _| ws.learn_view(&id)).is_some()).await.and_then(|_| d.read(cx, |ws, _| ws.learn_view(&id))) else {
+    let Some(view) =
+        d.until(3000, cx, |cx| d.read(cx, |ws, _| ws.learn_view(&id)).is_some()).await.and_then(|_| d.read(cx, |ws, _| ws.learn_view(&id)))
+    else {
         d.summary();
         return;
     };
     let loaded = d.until(5000, cx, |cx| look(&view, cx, |p, _| p.scans > 0)).await.is_some();
     let (page, titles, _, _) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("an empty vault opens on Today, with no lessons", loaded && page == Page::Today && titles.is_empty(), format!("{page:?} {titles:?}"));
+    d.ok(
+        "an empty vault opens on Today, with no lessons",
+        loaded && page == Page::Today && titles.is_empty(),
+        format!("{page:?} {titles:?}"),
+    );
     d.shot("empty", None, cx).await;
     // The Japanese pack (`check_japanese`), installed before any chat starts, as at app start.
     crate::checks::learn::check_japanese::install_pack();
@@ -214,8 +230,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let lesson_path = format!("Learning/{title}/{title}.md");
     let note = read(&vault, &lesson_path);
     let (page, titles, _, _) = look(&view, cx, |p, _| p.shown_for_test());
-    d.ok("Start lesson makes its folder and note from the goal", note.contains("type: lesson") && note.contains("goal: \"I want to learn calculus starting from limits\"") && note.contains("new_per_day: 10") && note.contains("minutes_per_day: 30") && note.contains(&format!("finish_by: {}", six_weeks.format("%Y-%m-%d"))), &note);
-    d.ok("the new lesson is listed and shown", titles == [title] && page == Page::Lesson(lesson_path.clone()), format!("{page:?} {titles:?}"));
+    d.ok(
+        "Start lesson makes its folder and note from the goal",
+        note.contains("type: lesson")
+            && note.contains("goal: \"I want to learn calculus starting from limits\"")
+            && note.contains("new_per_day: 10")
+            && note.contains("minutes_per_day: 30")
+            && note.contains(&format!("finish_by: {}", six_weeks.format("%Y-%m-%d"))),
+        &note,
+    );
+    d.ok(
+        "the new lesson is listed and shown",
+        titles == [title] && page == Page::Lesson(lesson_path.clone()),
+        format!("{page:?} {titles:?}"),
+    );
     let (list, _, _) = look(&view, cx, |p, _| p.chrome_for_test());
     d.ok("an open lesson puts the lesson list away", !list, list);
     // A new lesson opens its tutor's popup; closed, the graph is the learner's.
@@ -226,7 +254,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&d, &view, cx, |p, _, cx| p.show_course(&lesson_path, cx));
     d.frames(150, cx).await;
     let empty = look(&view, cx, |p, _| p.course_for_test());
-    d.ok("a new lesson's course page has no explainers or skills yet", empty.as_ref().is_some_and(|r| r.rows.is_empty() && r.current.is_none() && r.memories_today == 0), format!("{empty:?}"));
+    d.ok(
+        "a new lesson's course page has no explainers or skills yet",
+        empty.as_ref().is_some_and(|r| r.rows.is_empty() && r.current.is_none() && r.memories_today == 0),
+        format!("{empty:?}"),
+    );
     d.shot("course-page-empty", None, cx).await;
     with(&d, &view, cx, |p, _, cx| p.show_lesson(&lesson_path, cx));
     d.frames(60, cx).await;
@@ -243,7 +275,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         atoms.push(path);
     }
     let sequence = names.iter().map(|n| format!("[[{n}]]")).collect();
-    let lesson_text = learn::props::set(&read(&vault, &lesson_path), &[("sequence", note_model::frontmatter::PropertyValue::List(sequence))]).unwrap_or_default();
+    let lesson_text =
+        learn::props::set(&read(&vault, &lesson_path), &[("sequence", note_model::frontmatter::PropertyValue::List(sequence))])
+            .unwrap_or_default();
     let scans = look(&view, cx, |p, _| p.scans);
     let _ = std::fs::write(vault.join(&lesson_path), lesson_text);
     crate::index::of(&vault).touched(atoms.iter().cloned().chain([lesson_path.clone()]));
@@ -251,14 +285,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
     let read_back: Vec<String> = data.atoms.iter().map(|a| a.path.clone()).collect();
-    d.ok("atoms written to Atoms/Skills and Atoms/Memory are read into the lesson", atoms.iter().all(|a| read_back.contains(a)), format!("{read_back:?}"));
+    d.ok(
+        "atoms written to Atoms/Skills and Atoms/Memory are read into the lesson",
+        atoms.iter().all(|a| read_back.contains(a)),
+        format!("{read_back:?}"),
+    );
     let second = data.atom_named("New skill 2").map(|i| data.atoms[i].requires.clone());
     d.ok("an atom's requirements are read", second.as_deref() == Some(&["New skill".to_owned()][..]), format!("{second:?}"));
     d.ok("the lesson's sequence lists them in order", data.lesson.sequence == names, format!("{:?}", data.lesson.sequence));
 
     // Editing an atom's note shows in the graph without a reload.
     let memory = &atoms[2];
-    let text = read(&vault, memory).replace("## Question\n\n\n\n", "## Question\n\nWhat is the derivative of x²?\n\n").replace("## Answer\n\n", "## Answer\n\n2x\n");
+    let text = read(&vault, memory)
+        .replace("## Question\n\n\n\n", "## Question\n\nWhat is the derivative of x²?\n\n")
+        .replace("## Answer\n\n", "## Answer\n\n2x\n");
     let scans = look(&view, cx, |p, _| p.scans);
     let _ = std::fs::write(vault.join(memory), &text);
     crate::index::of(&vault).touched([memory.clone()]);
@@ -267,12 +307,27 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let data = &library.lessons[0];
     let question = data.atom_named("New memory").map(|i| data.atoms[i].question.clone());
     let layout = learn::graph::layout(&data.atoms, &data.lesson.sequence);
-    d.ok("an atom's note edited on disk is read again", question.as_deref() == Some("What is the derivative of x²?"), format!("{question:?}"));
-    d.ok("the graph lays the chain out in three columns", layout.columns == 3 && layout.edges.len() == 2, format!("{} columns, {} edges", layout.columns, layout.edges.len()));
+    d.ok(
+        "an atom's note edited on disk is read again",
+        question.as_deref() == Some("What is the derivative of x²?"),
+        format!("{question:?}"),
+    );
+    d.ok(
+        "the graph lays the chain out in three columns",
+        layout.columns == 3 && layout.edges.len() == 2,
+        format!("{} columns, {} edges", layout.columns, layout.edges.len()),
+    );
     let (_, _, queue, _) = look(&view, cx, |p, _| p.shown_for_test());
     // Both skills are offered (nothing locked); the memory waits for its skill to be begun.
-    let memory_queued = library.queue(&look(&view, cx, |p, _| p.scheduler.clone()), chrono::Utc::now(), None).iter().any(|q| matches!(q.item, learn::library::Item::Memory(_)));
-    d.ok("every new skill is queued, nothing locked behind its prerequisites; a new memory waits for its skill", queue == 2 && !memory_queued, format!("{queue} queued, memory {memory_queued}"));
+    let memory_queued = library
+        .queue(&look(&view, cx, |p, _| p.scheduler.clone()), chrono::Utc::now(), None)
+        .iter()
+        .any(|q| matches!(q.item, learn::library::Item::Memory(_)));
+    d.ok(
+        "every new skill is queued, nothing locked behind its prerequisites; a new memory waits for its skill",
+        queue == 2 && !memory_queued,
+        format!("{queue} queued, memory {memory_queued}"),
+    );
 
     // The graph: circles laid out by physics, clicked and dragged with the mouse.
     let graph = look(&view, cx, |p, _| p.graph.clone());
@@ -307,12 +362,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
         let (during, _) = cx.update(|cx| graph.read(cx).nodes_for_test());
         mac::send_mouse(d.ns(), mac::MouseKind::Up, f64::from(x) + 60., f64::from(y) + 36.);
-        let moved = during.iter().find(|n| n.0 == "New skill 2").is_some_and(|n| (n.2 - (x + 60.)).abs() < 6. && (n.3 - (y + 36.)).abs() < 6.);
+        let moved =
+            during.iter().find(|n| n.0 == "New skill 2").is_some_and(|n| (n.2 - (x + 60.)).abs() < 6. && (n.3 - (y + 36.)).abs() < 6.);
         let card = look(&view, cx, |p, _| p.card_at_for_test());
         d.ok("dragging a node moves it under the pointer", moved, format!("{during:?}, from ({x}, {y}), card at {card:?}"));
         d.frames(150, cx).await;
     }
-
 
     // Skills aren't flashcards: Review offers only the memory (nothing is
     // locked behind its prerequisites, so it's there from the start).
@@ -327,12 +382,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let scans = look(&view, cx, |p, _| p.scans);
     let _ = std::fs::create_dir_all(vault.join(format!("Learning/{title}/Content")));
     // In the explainer format, with a wiki link to the lesson's note and the quiz link.
-    let page = format!("<!doctype html>\n<meta charset=\"utf-8\">\n<title>New skill</title>\n<script src=\"explainer.js\"></script>\n<header><h1>New skill</h1></header>\n<section id=\"one\"><h2>One</h2><p>Part of [[{title}|the lesson]].</p>\n<quiz-link>Take the quiz</quiz-link></section>\n");
+    let page = format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>New skill</title>\n<script src=\"explainer.js\"></script>\n<header><h1>New skill</h1></header>\n<section id=\"one\"><h2>One</h2><p>Part of [[{title}|the lesson]].</p>\n<quiz-link>Take the quiz</quiz-link></section>\n"
+    );
     let _ = std::fs::write(vault.join(format!("Learning/{title}/Content/New skill.html")), page);
     crate::index::of(&vault).touched([format!("Learning/{title}/Content/New skill.html")]);
     scanned(&d, &view, scans, cx).await;
-    let runtime = std::fs::read_to_string(vault.join(format!("Learning/{title}/Content/{}", learn::explainer::RUNTIME_FILE))).unwrap_or_default();
-    d.ok("the lesson's Content folder holds the explainer format's runtime, as built into the app", runtime == learn::explainer::RUNTIME, runtime.len());
+    let runtime =
+        std::fs::read_to_string(vault.join(format!("Learning/{title}/Content/{}", learn::explainer::RUNTIME_FILE))).unwrap_or_default();
+    d.ok(
+        "the lesson's Content folder holds the explainer format's runtime, as built into the app",
+        runtime == learn::explainer::RUNTIME,
+        runtime.len(),
+    );
     // Read explainer: a page in the format is drawn in Learn, not in a browser tab.
     with(&d, &view, cx, |p, _, cx| p.open_explainer(&atoms[0], cx));
     let native = d.until(5000, cx, |cx| look(&view, cx, |p, _| p.explainer_for_test().is_some_and(|r| r.drawn.0 > 0))).await.is_some();
@@ -341,7 +403,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let explainer_path = format!("Learning/{title}/Content/New skill.html");
     d.ok(
         "Read explainer on a page in the format draws it in Learn (full-pane, its section drawn), not in a browser tab",
-        native && d.active(cx).1 == "learn" && page_shown == Page::Explainer(explainer_path.clone()) && report.as_ref().is_some_and(|r| r.sections == 1 && r.drawn.0 == 1) && !look(&view, cx, |p, _| p.chrome_for_test().0),
+        native
+            && d.active(cx).1 == "learn"
+            && page_shown == Page::Explainer(explainer_path.clone())
+            && report.as_ref().is_some_and(|r| r.sections == 1 && r.drawn.0 == 1)
+            && !look(&view, cx, |p, _| p.chrome_for_test().0),
         format!("{:?} {page_shown:?} {report:?}", d.active(cx)),
     );
     d.shot("explainer", None, cx).await;
@@ -349,12 +415,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&d, &view, cx, |p, _, cx| p.explainer_link(&crate::learn::explainer::page::LinkAction::Open(title.to_owned()), cx));
     let lesson_note = format!("Learning/{title}/{title}.md");
     let linked = d.until(5000, cx, |cx| look(&view, cx, |p, _| p.page == Page::Lesson(lesson_note.clone()))).await.is_some();
-    d.ok("a wiki link in an explainer drawn in Learn opens the lesson in Learn", linked, format!("{:?}", look(&view, cx, |p, _| p.page.clone())));
+    d.ok(
+        "a wiki link in an explainer drawn in Learn opens the lesson in Learn",
+        linked,
+        format!("{:?}", look(&view, cx, |p, _| p.page.clone())),
+    );
     with(&d, &view, cx, |p, _, cx| p.open_explainer(&atoms[0], cx));
     d.until(5000, cx, |cx| look(&view, cx, |p, _| p.explainer_for_test().is_some())).await;
     with(&d, &view, cx, |p, window, cx| p.explainer_quiz(None, window, cx));
-    let quizzed = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.contains("New skill"))).await.is_some();
-    d.ok("its quiz link opens the skill the file is named for in Learn", quizzed, format!("{:?}", look(&view, cx, |p, _| p.notice_for_test())));
+    let quizzed =
+        d.until(3000, cx, |cx| look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.contains("New skill"))).await.is_some();
+    d.ok(
+        "its quiz link opens the skill the file is named for in Learn",
+        quizzed,
+        format!("{:?}", look(&view, cx, |p, _| p.notice_for_test())),
+    );
     // Open in browser: the same file in the app's browser, whose links still reach the app.
     with(&d, &view, cx, |p, _, cx| p.open_explainer(&atoms[0], cx));
     d.until(5000, cx, |cx| look(&view, cx, |p, _| p.explainer_for_test().is_some())).await;
@@ -366,7 +441,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Clicks `selector` once the page is built, and says so; tried until it does
     // (a script sent before the page loads goes with the old document).
     async fn click(d: &Driver, tab: &str, selector: &str, cx: &mut AsyncApp) -> bool {
-        let script = format!("(function go(n) {{ const a = document.documentElement.dataset.explainer && document.querySelector('{selector}'); if (a) {{ a.click(); console.log('\\u0001notolibra-test clicked {selector}'); }} else if (n < 40) setTimeout(() => go(n + 1), 25); }})(0)");
+        let script = format!(
+            "(function go(n) {{ const a = document.documentElement.dataset.explainer && document.querySelector('{selector}'); if (a) {{ a.click(); console.log('\\u0001notolibra-test clicked {selector}'); }} else if (n < 40) setTimeout(() => go(n + 1), 25); }})(0)"
+        );
         for _ in 0..20 {
             let state = d.act(cx, |ws, _, cx| {
                 let browser = ws.browser_for_test(tab)?;
@@ -385,14 +462,28 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     click(&d, &browser_tab, "a.wiki", cx).await;
     // The link is to the lesson's note: a lesson opens in Learn, on its page.
-    let on_lesson = |cx: &mut AsyncApp| d.read(cx, |ws, cx| ws.learn_view(&ws.active_pane().unwrap_or_default()).is_some_and(|v| matches!(&v.read(cx).page, Page::Lesson(p) if *p == lesson_note)));
+    let on_lesson = |cx: &mut AsyncApp| {
+        d.read(cx, |ws, cx| {
+            ws.learn_view(&ws.active_pane().unwrap_or_default())
+                .is_some_and(|v| matches!(&v.read(cx).page, Page::Lesson(p) if *p == lesson_note))
+        })
+    };
     let linked = d.until(5000, cx, |cx| d.active(cx).1 == "learn" && on_lesson(cx)).await.is_some();
     d.ok("an explainer's wiki link to a lesson opens the lesson in Learn, not its Markdown", linked, format!("{:?}", d.active(cx)));
     d.act(cx, |ws, window, cx| ws.activate(&browser_tab, true, window, cx));
     d.frames(30, cx).await;
     click(&d, &browser_tab, "quiz-link a", cx).await;
-    let quizzed = d.until(5000, cx, |cx| d.active(cx).1 == "learn" && look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.contains("New skill"))).await.is_some();
-    d.ok("its quiz link opens Learn on the skill (no quiz is waiting yet, and it says so)", quizzed, format!("{:?} {:?}", d.active(cx), look(&view, cx, |p, _| p.notice_for_test())));
+    let quizzed = d
+        .until(5000, cx, |cx| {
+            d.active(cx).1 == "learn" && look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.contains("New skill"))
+        })
+        .await
+        .is_some();
+    d.ok(
+        "its quiz link opens Learn on the skill (no quiz is waiting yet, and it says so)",
+        quizzed,
+        format!("{:?} {:?}", d.active(cx), look(&view, cx, |p, _| p.notice_for_test())),
+    );
     d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
     d.frames(100, cx).await;
     // Agents' view: the page drawn by Learn out of sight, for the explainer agent and reviewers.
@@ -419,7 +510,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let quiz = format!("Learning/{title}/Atoms/Quizzes/Quiz New skill.md");
     let _ = std::fs::create_dir_all(vault.join(format!("Learning/{title}/Atoms/Quizzes")));
     let questions = "## Question 1\n\n- type: multiple-choice\n- objective: [[New skill]]\n- bloom: apply\n- difficulty: 2\n\nWhat is $2 + 2$?\n\n- [ ] 3\n- [x] 4\n- [ ] 5\n\n### Explanation\n\nTwo and two make four.\n\n## Question 2\n\n- type: multiple-choice\n- objective: [[New skill]]\n- difficulty: 2\n\nWhat is $3 \\times 3$?\n\n- [x] 9\n- [ ] 6\n\n### Explanation\n\nThree threes.\n\n## Question 3\n\n- type: multiple-choice\n- objective: [[New skill]]\n- difficulty: 4\n\nWhich is prime?\n\n- [ ] 9\n- [ ] 15\n- [x] 13\n\n### Explanation\n\n13 has no divisors but 1 and itself.\n";
-    let written = learn::test_atom::new_note(learn::test_atom::TestKind::Quiz, "Quiz New skill", title, &[("New skill".into(), None)], Some(questions));
+    let written = learn::test_atom::new_note(
+        learn::test_atom::TestKind::Quiz,
+        "Quiz New skill",
+        title,
+        &[("New skill".into(), None)],
+        Some(questions),
+    );
     let scans = look(&view, cx, |p, _| p.scans);
     let _ = std::fs::write(vault.join(&quiz), &written);
     crate::index::of(&vault).touched([quiz.clone()]);
@@ -430,7 +527,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("the quiz's three questions are read", parsed == Some(3), format!("{parsed:?}"));
     let queued = library.queue(&look(&view, cx, |p, _| p.scheduler.clone()), chrono::Utc::now(), None);
     let as_skill = |name: &str| queued.iter().any(|q| matches!(q.item, learn::library::Item::Skill(i) if data.atoms[i].title == name));
-    d.ok("the new skill is queued as its quiz", queued.iter().any(|q| matches!(q.item, learn::library::Item::Test(_))) && !as_skill("New skill"), format!("{queued:?}"));
+    d.ok(
+        "the new skill is queued as its quiz",
+        queued.iter().any(|q| matches!(q.item, learn::library::Item::Test(_))) && !as_skill("New skill"),
+        format!("{queued:?}"),
+    );
     with(&d, &view, cx, |p, _, cx| p.select_atom(Some(quiz.clone()), cx));
     d.frames(100, cx).await;
     let kept = look(&view, cx, |p, _| p.selected.clone());
@@ -443,7 +544,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(200, cx).await;
     let run = look(&view, cx, |p, _| p.test_for_test());
     d.ok("Take test opens on its first question", run == Some(("Quiz New skill".into(), 0, None, false, false)), format!("{run:?}"));
-    let started = d.until(3000, cx, |_| read(&vault, &quiz).contains("status: \"started\"") || read(&vault, &quiz).contains("status: started")).await.is_some();
+    let started = d
+        .until(3000, cx, |_| read(&vault, &quiz).contains("status: \"started\"") || read(&vault, &quiz).contains("status: started"))
+        .await
+        .is_some();
     d.ok("the test is marked started", started, read(&vault, &quiz));
     d.key(20, "3", 0);
     d.frames(60, cx).await;
@@ -452,7 +556,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(60, cx).await;
     let changed = d.until(3000, cx, |_| read(&vault, &quiz).contains("- chosen: 2\n- correct: yes")).await.is_some();
     let note = read(&vault, &quiz);
-    d.ok("a chosen answer is written at once, and changing it replaces it", first && changed && note.matches("### Response").count() == 1, &note);
+    d.ok(
+        "a chosen answer is written at once, and changing it replaces it",
+        first && changed && note.matches("### Response").count() == 1,
+        &note,
+    );
     // Thoughts typed into their field.
     with(&d, &view, cx, |p, window, cx| {
         if let Some(run) = &p.test_run {
@@ -478,7 +586,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(36, "\r", 0);
     d.frames(100, cx).await;
     let run = look(&view, cx, |p, _| p.test_for_test());
-    d.ok("the last question can't finish the test while it is unanswered", run.as_ref().is_some_and(|r| r.1 == 2 && !r.3), format!("{run:?}"));
+    d.ok(
+        "the last question can't finish the test while it is unanswered",
+        run.as_ref().is_some_and(|r| r.1 == 2 && !r.3),
+        format!("{run:?}"),
+    );
     d.shot("test-last", None, cx).await;
     // Back to the second: its answer is still chosen, and can be changed and changed back.
     d.key(123, "\u{F702}", 0);
@@ -491,7 +603,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(19, "2", 0);
     d.frames(60, cx).await;
     let wrong = d.until(3000, cx, |_| read(&vault, &quiz).matches("- correct: yes").count() == 1).await.is_some();
-    d.ok("an earlier answer can be changed", right && wrong && read(&vault, &quiz).matches("### Response").count() == 2, read(&vault, &quiz));
+    d.ok(
+        "an earlier answer can be changed",
+        right && wrong && read(&vault, &quiz).matches("### Response").count() == 2,
+        read(&vault, &quiz),
+    );
     d.key(124, "\u{F703}", 0);
     d.frames(100, cx).await;
     d.key(20, "3", 0);
@@ -504,19 +620,34 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let data = &library.lessons[0];
     let test = data.test_named("Quiz New skill").map(|t| data.tests[t].clone());
     // 2 + 4 of 8 by difficulty (the second wrong): 75%, Good.
-    d.ok("graded by difficulty: 75%", test.as_ref().is_some_and(|t| t.status == learn::test_atom::Status::Taken && t.score.is_some_and(|s| (s - 0.75).abs() < 1e-3)), format!("{:?}", test.as_ref().map(|t| (t.status, t.score))));
+    d.ok(
+        "graded by difficulty: 75%",
+        test.as_ref().is_some_and(|t| t.status == learn::test_atom::Status::Taken && t.score.is_some_and(|s| (s - 0.75).abs() < 1e-3)),
+        format!("{:?}", test.as_ref().map(|t| (t.status, t.score))),
+    );
     let skill = data.atom_named("New skill").map(|i| data.atoms[i].memory);
     d.ok("the skill gets one FSRS review from the quiz", skill.is_some_and(|m| m.reps == 1 && m.due.is_some()), format!("{skill:?}"));
-    let closed = d.until(3000, cx, |_| read(&vault, &quiz).contains("status: \"taken\"") || read(&vault, &quiz).contains("status: taken")).await.is_some();
+    let closed = d
+        .until(3000, cx, |_| read(&vault, &quiz).contains("status: \"taken\"") || read(&vault, &quiz).contains("status: taken"))
+        .await
+        .is_some();
     let log = review_log(&vault, &format!("Learning/{title}"));
-    d.ok("the test is closed and the log names it", closed && log.contains("[[New skill]] · Good · first review · [[Quiz New skill]] 2/3"), &log);
+    d.ok(
+        "the test is closed and the log names it",
+        closed && log.contains("[[New skill]] · Good · first review · [[Quiz New skill]] 2/3"),
+        &log,
+    );
     // Reviewing: Left from the results shows the last question, its answer fixed.
     d.key(123, "\u{F702}", 0);
     d.frames(150, cx).await;
     d.key(18, "1", 0);
     d.frames(60, cx).await;
     let run = look(&view, cx, |p, _| p.test_for_test());
-    d.ok("after finishing, questions show for review and answers can't change", run.as_ref().is_some_and(|r| r.1 == 2 && r.2 == Some(2) && r.3 && !r.4), format!("{run:?}"));
+    d.ok(
+        "after finishing, questions show for review and answers can't change",
+        run.as_ref().is_some_and(|r| r.1 == 2 && r.2 == Some(2) && r.3 && !r.4),
+        format!("{run:?}"),
+    );
     d.shot("test-review", None, cx).await;
     d.key(36, "\r", 0);
     d.frames(100, cx).await;
@@ -546,11 +677,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let proof = data.atom_named("New skill").map(|i| {
         let m = data.measure(i).into_owned();
         let shown = data.mastery(&scheduler, i, chrono::Utc::now());
-        (m.clone(), data.needs_more_evidence(i), data.is_passed(&scheduler, i, chrono::Utc::now()), (shown - m.estimate * data.held(i)).abs() < 1e-4)
+        (
+            m.clone(),
+            data.needs_more_evidence(i),
+            data.is_passed(&scheduler, i, chrono::Utc::now()),
+            (shown - m.estimate * data.held(i)).abs() < 1e-4,
+        )
     });
     d.ok(
         "a quiz of three leaves the skill unproven, and what builds on it is still offered",
-        next.as_deref() == Some("New skill 2") && proof.as_ref().is_some_and(|(m, needed, passed, shown)| m.has_evidence() && m.low < learn::measure::PASS_BAR && m.high < data.lesson.mastery_threshold && !m.not_yet() && !needed && !passed && *shown),
+        next.as_deref() == Some("New skill 2")
+            && proof.as_ref().is_some_and(|(m, needed, passed, shown)| {
+                m.has_evidence()
+                    && m.low < learn::measure::PASS_BAR
+                    && m.high < data.lesson.mastery_threshold
+                    && !m.not_yet()
+                    && !needed
+                    && !passed
+                    && *shown
+            }),
         format!("{next:?} {proof:?}"),
     );
 
@@ -558,7 +703,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let diagnostic = format!("Learning/{title}/Atoms/Quizzes/Diagnostic {title}.md");
     let question = "## Question 1\n\n- type: multiple-choice\n- objective: [[New skill 2]]\n- difficulty: 3\n\nWhat is $5 - 2$?\n\n- [ ] 2\n- [x] 3\n\n### Explanation\n\nFive less two.\n";
     let scans = look(&view, cx, |p, _| p.scans);
-    let _ = std::fs::write(vault.join(&diagnostic), learn::test_atom::new_note(learn::test_atom::TestKind::Diagnostic, &format!("Diagnostic {title}"), title, &[("New skill 2".into(), None)], Some(question)));
+    let _ = std::fs::write(
+        vault.join(&diagnostic),
+        learn::test_atom::new_note(
+            learn::test_atom::TestKind::Diagnostic,
+            &format!("Diagnostic {title}"),
+            title,
+            &[("New skill 2".into(), None)],
+            Some(question),
+        ),
+    );
     crate::index::of(&vault).touched([diagnostic.clone()]);
     scanned(&d, &view, scans, cx).await;
     with(&d, &view, cx, |p, window, cx| p.start_test(&diagnostic, window, cx));
@@ -566,12 +720,27 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(18, "1", 0);
     d.frames(60, cx).await;
     d.key(36, "\r", 0);
-    let logged = d.until(3000, cx, |_| review_log(&vault, &format!("Learning/{title}")).contains("[[New skill 2]] · Again · first review · [[Diagnostic")).await.is_some();
+    let logged = d
+        .until(3000, cx, |_| {
+            review_log(&vault, &format!("Learning/{title}")).contains("[[New skill 2]] · Again · first review · [[Diagnostic")
+        })
+        .await
+        .is_some();
     d.frames(100, cx).await;
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
-    let missed = data.atom_named("New skill 2").map(|i| (data.atoms[i].memory.is_new(), data.measure(i).has_evidence(), data.is_passed(&look(&view, cx, |p, _| p.scheduler.clone()), i, chrono::Utc::now())));
-    d.ok("a skill missed in the diagnostic is reviewed, its miss counted as evidence", logged && missed == Some((false, true, false)), format!("{missed:?}"));
+    let missed = data.atom_named("New skill 2").map(|i| {
+        (
+            data.atoms[i].memory.is_new(),
+            data.measure(i).has_evidence(),
+            data.is_passed(&look(&view, cx, |p, _| p.scheduler.clone()), i, chrono::Utc::now()),
+        )
+    });
+    d.ok(
+        "a skill missed in the diagnostic is reviewed, its miss counted as evidence",
+        logged && missed == Some((false, true, false)),
+        format!("{missed:?}"),
+    );
     d.shot("diagnostic-results", None, cx).await;
     with(&d, &view, cx, |p, _, cx| p.end_test(cx));
     d.frames(60, cx).await;
@@ -605,7 +774,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let due = memory.and_then(|m| m.due);
     // The atom's note keeps the due time to the second; the session has it to the millisecond.
     let same_second = waiting.zip(due).is_some_and(|(w, d)| w.timestamp() == d.timestamp());
-    d.ok("a missed memory isn't shown before it's due; the review waits for it", review.is_none() && same_second, format!("{review:?}, waiting {waiting:?}, due {due:?}"));
+    d.ok(
+        "a missed memory isn't shown before it's due; the review waits for it",
+        review.is_none() && same_second,
+        format!("{review:?}, waiting {waiting:?}, due {due:?}"),
+    );
     d.shot("review-waiting", None, cx).await;
     let log = review_log(&vault, &format!("Learning/{title}"));
     d.ok("the log has every review, three of them first reviews", log.matches("first review").count() == 3, &log);
@@ -633,7 +806,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // A deck: many cards in one note (docs/learn-language-courses.md, section 1), each
     // review of a card a memory of its own, its schedule written beside the deck.
     let deck_path = format!("Learning/{title}/Atoms/Decks/Check deck.md");
-    let deck_text = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: cloze\n    front: [sentence]\n---\n\n## 食べる\nid: taberu\nword: 食べる\nreading: たべる\nsentence: 毎朝パンを{{{{c1::食べ}}}}ます。\n\n### Meaning\nto eat\n");
+    let deck_text = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: cloze\n    front: [sentence]\n---\n\n## 食べる\nid: taberu\nword: 食べる\nreading: たべる\nsentence: 毎朝パンを{{{{c1::食べ}}}}ます。\n\n### Meaning\nto eat\n"
+    );
     let scans = look(&view, cx, |p, _| p.scans);
     let _ = std::fs::create_dir_all(vault.join(&deck_path).parent().unwrap_or(&vault));
     let _ = std::fs::write(vault.join(&deck_path), &deck_text);
@@ -641,10 +816,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     scanned(&d, &view, scans, cx).await;
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
-    let cards: Vec<(String, String, String)> = data.atoms.iter().filter(|a| a.card.is_some()).map(|a| (a.title.clone(), a.question.clone(), a.note_path().to_owned())).collect();
+    let cards: Vec<(String, String, String)> =
+        data.atoms.iter().filter(|a| a.card.is_some()).map(|a| (a.title.clone(), a.question.clone(), a.note_path().to_owned())).collect();
     d.ok(
         "a deck's card is read as one memory per review, the cloze's gap hidden",
-        cards.len() == 2 && cards[0].0 == "食べる" && cards[1].0 == "食べる · production" && cards[1].1 == "毎朝パンを[…]ます。" && cards.iter().all(|c| c.2 == deck_path),
+        cards.len() == 2
+            && cards[0].0 == "食べる"
+            && cards[1].0 == "食べる · production"
+            && cards[1].1 == "毎朝パンを[…]ます。"
+            && cards.iter().all(|c| c.2 == deck_path),
         format!("{cards:?}"),
     );
     with(&d, &view, cx, |p, window, cx| p.start_review(None, window, cx));
@@ -669,7 +849,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let schedule_path = learn::deck::schedule_path(&deck_path);
     let written = d.until(5000, cx, |_| read(&vault, &schedule_path).contains("taberu · recognition")).await.is_some();
     let schedule = read(&vault, &schedule_path);
-    d.ok("rating a card writes its line in the deck's schedule note, and leaves the deck as written", written && schedule.contains("type: memory-schedule") && schedule.contains("reps=1") && read(&vault, &deck_path) == deck_text, &schedule);
+    d.ok(
+        "rating a card writes its line in the deck's schedule note, and leaves the deck as written",
+        written && schedule.contains("type: memory-schedule") && schedule.contains("reps=1") && read(&vault, &deck_path) == deck_text,
+        &schedule,
+    );
     let library = look(&view, cx, |p, _| p.library_for_test().clone());
     let data = &library.lessons[0];
     let reviewed = data.atom_named("食べる").map(|i| data.atoms[i].memory.reps);
@@ -700,17 +884,41 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         // Memories and single-skill quizzes orbit their skill, close beside it.
         let moons = cx.update(|cx| graph.read(cx).moons_for_test());
         let close = moons.iter().all(|m| (m.2 - 34.).abs() < 10.);
-        d.ok("the example lesson's memories and quizzes orbit their skills", copied && settled && !moons.is_empty() && close, format!("{} moons, far: {:?}", moons.len(), moons.iter().filter(|m| (m.2 - 34.).abs() >= 10.).collect::<Vec<_>>()));
-        let edges: Vec<(usize, usize)> = cx.update(|cx| graph.read(cx).edges_for_test()).into_iter().filter(|e| e.2 == crate::learn::graph_view::EdgeKind::Requires).map(|e| (e.0, e.1)).collect();
+        d.ok(
+            "the example lesson's memories and quizzes orbit their skills",
+            copied && settled && !moons.is_empty() && close,
+            format!("{} moons, far: {:?}", moons.len(), moons.iter().filter(|m| (m.2 - 34.).abs() >= 10.).collect::<Vec<_>>()),
+        );
+        let edges: Vec<(usize, usize)> = cx
+            .update(|cx| graph.read(cx).edges_for_test())
+            .into_iter()
+            .filter(|e| e.2 == crate::learn::graph_view::EdgeKind::Requires)
+            .map(|e| (e.0, e.1))
+            .collect();
         let rightward = edges.iter().all(|&(a, b)| nodes[a].2 + 20. < nodes[b].2);
-        d.ok("every edge between skills runs left to right, prerequisite to dependent", rightward, format!("{:?}", edges.iter().filter(|&&(a, b)| nodes[a].2 + 20. >= nodes[b].2).map(|&(a, b)| (nodes[a].0.clone(), nodes[a].2, nodes[b].0.clone(), nodes[b].2)).collect::<Vec<_>>()));
+        d.ok(
+            "every edge between skills runs left to right, prerequisite to dependent",
+            rightward,
+            format!(
+                "{:?}",
+                edges
+                    .iter()
+                    .filter(|&&(a, b)| nodes[a].2 + 20. >= nodes[b].2)
+                    .map(|&(a, b)| (nodes[a].0.clone(), nodes[a].2, nodes[b].0.clone(), nodes[b].2))
+                    .collect::<Vec<_>>()
+            ),
+        );
         d.shot("example", None, cx).await;
         let scale_before = cx.update(|cx| graph.read(cx).scale_for_test());
         let graph_for_zoom = graph.clone();
         d.with_window(cx, |_, cx| graph_for_zoom.update(cx, |g, cx| g.zoom_centre(1.6, cx)));
         d.frames(150, cx).await;
         let scale_after = cx.update(|cx| graph.read(cx).scale_for_test());
-        d.ok("the map zooms about its centre", (scale_after / scale_before - 1.6).abs() < 0.01 || scale_after >= 5.9, format!("{scale_before} → {scale_after}"));
+        d.ok(
+            "the map zooms about its centre",
+            (scale_after / scale_before - 1.6).abs() < 0.01 || scale_after >= 5.9,
+            format!("{scale_before} → {scale_after}"),
+        );
         d.shot("example-zoomed", None, cx).await;
         with(&d, &view, cx, |p, _, cx| {
             p.map_all = true;
@@ -722,8 +930,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.with_window(cx, |_, cx| graph_for_fit.update(cx, |g, cx| g.fit(cx)));
         d.frames(120, cx).await;
         let regions = cx.update(|cx| graph.read(cx).regions_for_test());
-        let worst = regions.iter().map(|(start, pieces)| crate::learn::graph_view::turns(*start, pieces).unwrap_or(f32::INFINITY)).fold(0f32, f32::max);
-        d.ok("the whole map draws each lesson in an outline without a corner", regions.len() >= 2 && worst < 1e-2, format!("{} regions, sharpest turn {worst} rad", regions.len()));
+        let worst = regions
+            .iter()
+            .map(|(start, pieces)| crate::learn::graph_view::turns(*start, pieces).unwrap_or(f32::INFINITY))
+            .fold(0f32, f32::max);
+        d.ok(
+            "the whole map draws each lesson in an outline without a corner",
+            regions.len() >= 2 && worst < 1e-2,
+            format!("{} regions, sharpest turn {worst} rad", regions.len()),
+        );
         d.shot("example-all-lessons", None, cx).await;
         with(&d, &view, cx, |p, _, cx| {
             p.map_all = false;
@@ -755,18 +970,50 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         with(&d, &view, cx, |p, _, cx| p.select_atom(Some(long.clone()), cx));
         d.frames(200, cx).await;
         d.shot("example-card", None, cx).await;
-        let (at, max) = look(&view, cx, |p, cx| (p.card_at.get().map(|(l, t)| { let o = p.graph.read(cx).origin_for_test(); point(o.x + px(l + 120.), o.y + px(t + 170.)) }), p.card_scroll.max_offset().y));
+        let (at, max) = look(&view, cx, |p, cx| {
+            (
+                p.card_at.get().map(|(l, t)| {
+                    let o = p.graph.read(cx).origin_for_test();
+                    point(o.x + px(l + 120.), o.y + px(t + 170.))
+                }),
+                p.card_scroll.max_offset().y,
+            )
+        });
         if let Some(at) = at {
-            d.with_window(cx, |window, cx| window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-90.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx));
+            d.with_window(cx, |window, cx| {
+                window.dispatch_event(
+                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(point(px(0.), px(-90.))),
+                        modifiers: Modifiers::default(),
+                        touch_phase: TouchPhase::Moved,
+                    }),
+                    cx,
+                )
+            });
         }
         d.frames(30, cx).await;
         let scrolled = look(&view, cx, |p, _| p.card_scroll.offset().y);
-        d.ok("a card's long description scrolls under the wheel", max > px(0.) && scrolled < px(0.), format!("room {max:?}, scrolled {scrolled:?}, at {at:?}"));
+        d.ok(
+            "a card's long description scrolls under the wheel",
+            max > px(0.) && scrolled < px(0.),
+            format!("room {max:?}, scrolled {scrolled:?}, at {at:?}"),
+        );
         d.shot("example-card-scrolled", None, cx).await;
         // To the end: the scrollbar's thumb follows the text down.
         if let Some(at) = at {
             for _ in 0..6 {
-                d.with_window(cx, |window, cx| window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-120.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx));
+                d.with_window(cx, |window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::ScrollWheel(ScrollWheelEvent {
+                            position: at,
+                            delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
+                            modifiers: Modifiers::default(),
+                            touch_phase: TouchPhase::Moved,
+                        }),
+                        cx,
+                    )
+                });
                 d.frames(4, cx).await;
             }
         }
@@ -776,10 +1023,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let diagnostic = format!("Learning/{name}/Atoms/Quizzes/Diagnostic {name}.md");
         with(&d, &view, cx, |p, _, cx| p.select_atom(Some(diagnostic.clone()), cx));
         d.frames(120, cx).await;
-        let at = look(&view, cx, |p, cx| p.card_at.get().map(|(l, t)| { let o = p.graph.read(cx).origin_for_test(); point(o.x + px(l + 120.), o.y + px(t + 200.)) }));
+        let at = look(&view, cx, |p, cx| {
+            p.card_at.get().map(|(l, t)| {
+                let o = p.graph.read(cx).origin_for_test();
+                point(o.x + px(l + 120.), o.y + px(t + 200.))
+            })
+        });
         if let Some(at) = at {
             for _ in 0..2 {
-                d.with_window(cx, |window, cx| window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-60.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx));
+                d.with_window(cx, |window, cx| {
+                    window.dispatch_event(
+                        PlatformInput::ScrollWheel(ScrollWheelEvent {
+                            position: at,
+                            delta: ScrollDelta::Pixels(point(px(0.), px(-60.))),
+                            modifiers: Modifiers::default(),
+                            touch_phase: TouchPhase::Moved,
+                        }),
+                        cx,
+                    )
+                });
                 d.frames(4, cx).await;
             }
         }
@@ -803,11 +1065,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
                 covered.push(path.rsplit('/').next().unwrap_or(path).to_owned());
             }
         }
-        d.ok("a hovered node is never covered by another node's label", covered.is_empty() && !paths.is_empty(), format!("{} nodes, covered: {covered:?}", paths.len()));
+        d.ok(
+            "a hovered node is never covered by another node's label",
+            covered.is_empty() && !paths.is_empty(),
+            format!("{} nodes, covered: {covered:?}", paths.len()),
+        );
         let unhover = graph.clone();
         d.with_window(cx, |_, cx| unhover.update(cx, |g, cx| g.hover_for_test(None, cx)));
         // Its first quiz (not a diagnostic), by name.
-        let mut quizzes: Vec<String> = std::fs::read_dir(target.join("Atoms/Quizzes")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f.starts_with("Quiz ") && f.ends_with(".md")).collect();
+        let mut quizzes: Vec<String> = std::fs::read_dir(target.join("Atoms/Quizzes"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|f| f.starts_with("Quiz ") && f.ends_with(".md"))
+            .collect();
         quizzes.sort();
         let quiz = format!("Learning/{name}/Atoms/Quizzes/{}", quizzes.first().cloned().unwrap_or_default());
         with(&d, &view, cx, |p, window, cx| p.start_test(&quiz, window, cx));
@@ -823,7 +1095,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.key(123, "\u{F702}", 0);
         d.frames(200, cx).await;
         let run = look(&view, cx, |p, _| p.test_for_test());
-        d.ok("the example's quiz opens on its first unanswered question and moves both ways", run.as_ref().is_some_and(|r| r.1 == first && r.2 == Some(0) && !r.3), format!("{run:?}, started at {first}"));
+        d.ok(
+            "the example's quiz opens on its first unanswered question and moves both ways",
+            run.as_ref().is_some_and(|r| r.1 == first && r.2 == Some(0) && !r.3),
+            format!("{run:?}, started at {first}"),
+        );
         d.shot("example-question", None, cx).await;
         with(&d, &view, cx, |p, _, cx| p.end_test(cx));
         d.frames(100, cx).await;
@@ -833,14 +1109,22 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let (page, _, _, _) = look(&view, cx, |p, _| p.shown_for_test());
         let (list, _, _) = look(&view, cx, |p, _| p.chrome_for_test());
         let example_lesson = format!("Learning/{name}/{name}.md");
-        d.ok("Back from the map returns to the lesson's course page, with the lesson list", page == Page::Course(example_lesson.clone()) && list, format!("{page:?}, list {list}"));
+        d.ok(
+            "Back from the map returns to the lesson's course page, with the lesson list",
+            page == Page::Course(example_lesson.clone()) && list,
+            format!("{page:?}, list {list}"),
+        );
         explainers(&mut d, &view, &target, &name, cx).await;
         // Its dashboard, once its explainers have been read through.
         with(&d, &view, cx, |p, _, cx| p.show_course(&example_lesson, cx));
         d.frames(200, cx).await;
         let report = look(&view, cx, |p, _| p.course_for_test());
         log::info!("learn: the example's dashboard: {report:?}");
-        d.ok("the example's course page reads its explainers with their progress", report.as_ref().is_some_and(|r| r.rows.len() >= 8 && r.rows.iter().all(|row| row.fraction > 0.)), format!("{report:?}"));
+        d.ok(
+            "the example's course page reads its explainers with their progress",
+            report.as_ref().is_some_and(|r| r.rows.len() >= 8 && r.rows.iter().all(|row| row.fraction > 0.)),
+            format!("{report:?}"),
+        );
         d.shot("example-course-page", None, cx).await;
     }
     crate::checks::learn::check_course_ui::run(&mut d, &view, &vault, cx).await;
@@ -856,7 +1140,11 @@ fn queued(view: &Entity<LearnPane>, li: usize, cx: &mut AsyncApp) -> Vec<String>
     look(view, cx, |p, _| {
         let library = p.library_for_test();
         let data = &library.lessons[li];
-        library.queue(&p.scheduler, chrono::Utc::now(), Some(li)).into_iter().filter_map(|q| if let learn::library::Item::Memory(i) = q.item { Some(data.atoms[i].title.clone()) } else { None }).collect()
+        library
+            .queue(&p.scheduler, chrono::Utc::now(), Some(li))
+            .into_iter()
+            .filter_map(|q| if let learn::library::Item::Memory(i) = q.item { Some(data.atoms[i].title.clone()) } else { None })
+            .collect()
     })
 }
 
@@ -893,11 +1181,17 @@ async fn review_until(d: &mut Driver, view: &Entity<LearnPane>, n: usize, cx: &m
 async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title: &str, cx: &mut AsyncApp) {
     let folder = format!("Learning/{title}");
     let skill_path = format!("{folder}/Atoms/Skills/Read the check book.md");
-    let skill = format!("---\ntype: skill-atom\nlesson: \"[[{title}]]\"\nbloom: remember\nrequires: [\"[[New skill]]\"]\ncontent:\n  - kind: reading\n    source: \"[[Check book.pdf]]\"\n    range: \"pp. 1–20\"\n  - kind: reading\n    source: \"[[Check novel.pdf]]\"\n    range: \"pp. 1–5\"\n---\n# Read the check book\n\nRead its first chapter.\n");
+    let skill = format!(
+        "---\ntype: skill-atom\nlesson: \"[[{title}]]\"\nbloom: remember\nrequires: [\"[[New skill]]\"]\ncontent:\n  - kind: reading\n    source: \"[[Check book.pdf]]\"\n    range: \"pp. 1–20\"\n  - kind: reading\n    source: \"[[Check novel.pdf]]\"\n    range: \"pp. 1–5\"\n---\n# Read the check book\n\nRead its first chapter.\n"
+    );
     let deck_path = format!("{folder}/Atoms/Decks/Taught deck.md");
-    let deck = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check book.pdf#page=12]]\"\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## 書く\nid: kaku\nword: 書く\nreading: かく\nmeaning: to write\n\n### Examples\n- 手紙を**書き**ました。 I wrote a letter.\n\n## する\nid: suru\nword: する\nreading: する\nsenses:\n  - {{ sense: 0, gloss: \"to do\" }}\n");
+    let deck = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check book.pdf#page=12]]\"\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## 書く\nid: kaku\nword: 書く\nreading: かく\nmeaning: to write\n\n### Examples\n- 手紙を**書き**ました。 I wrote a letter.\n\n## する\nid: suru\nword: する\nreading: する\nsenses:\n  - {{ sense: 0, gloss: \"to do\" }}\n"
+    );
     let novel_path = format!("{folder}/Atoms/Decks/Novel deck.md");
-    let novel = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check novel.pdf#page=3]]\"\n---\n\n## [[suru]]\nsenses:\n  - {{ sense: 3, gloss: \"to put on (a tie)\", example: \"ネクタイをする。\" }}\n");
+    let novel = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check novel.pdf#page=3]]\"\n---\n\n## [[suru]]\nsenses:\n  - {{ sense: 3, gloss: \"to put on (a tie)\", example: \"ネクタイをする。\" }}\n"
+    );
     let scans = look(view, cx, |p, _| p.scans);
     for (path, text) in [(&skill_path, &skill), (&deck_path, &deck), (&novel_path, &novel)] {
         let _ = std::fs::create_dir_all(vault.join(path).parent().unwrap_or(vault));
@@ -940,7 +1234,10 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
     let after = queued(view, li, cx);
     d.ok(
         "Mark done on its content item teaches the card: queued, its later stage not yet",
-        marked && taught == Some((true, learn::cards::CardState::TaughtNotStarted)) && after.iter().any(|t| t == "書く") && !after.iter().any(|t| t.contains("production")),
+        marked
+            && taught == Some((true, learn::cards::CardState::TaughtNotStarted))
+            && after.iter().any(|t| t == "書く")
+            && !after.iter().any(|t| t.contains("production")),
         format!("{taught:?} {after:?}"),
     );
 
@@ -950,15 +1247,31 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
     let looking = review_until(d, view, 8, cx, |p| p.first_look_for_test()).await;
     let (_, _, _, shown) = look(view, cx, |p, _| p.shown_for_test());
     // Its text is every field: the reading and the meaning (the word is the heading above).
-    let fields = look(view, cx, |p, _| p.docs.borrow().keys().any(|k| k.contains("#first-look\u{0}") && (k.contains("かく") && k.contains("to write") || k.contains("to do"))));
-    d.ok("a taught card's first look shows every field, then Continue", looking && fields && shown.as_ref().is_some_and(|s| s.0 == "書く" || s.0 == "する"), format!("{shown:?}"));
+    let fields = look(view, cx, |p, _| {
+        p.docs
+            .borrow()
+            .keys()
+            .any(|k| k.contains("#first-look\u{0}") && (k.contains("かく") && k.contains("to write") || k.contains("to do")))
+    });
+    d.ok(
+        "a taught card's first look shows every field, then Continue",
+        looking && fields && shown.as_ref().is_some_and(|s| s.0 == "書く" || s.0 == "する"),
+        format!("{shown:?}"),
+    );
     d.shot("review-first-look", None, cx).await;
     let first = shown.map(|s| s.0).unwrap_or_default();
     d.key(49, " ", 0);
     d.frames(150, cx).await;
     let schedule_path = learn::deck::schedule_path(&deck_path);
     let id = if first == "書く" { "kaku" } else { "suru" };
-    let seen = d.until(5000, cx, |_| read(vault, &schedule_path).lines().any(|l| l.contains(&format!("{id} · recognition")) && l.contains("seen=") && l.contains("s=-") && l.contains("reps=0"))).await.is_some();
+    let seen = d
+        .until(5000, cx, |_| {
+            read(vault, &schedule_path)
+                .lines()
+                .any(|l| l.contains(&format!("{id} · recognition")) && l.contains("seen=") && l.contains("s=-") && l.contains("reps=0"))
+        })
+        .await
+        .is_some();
     let logged = d.until(3000, cx, |_| review_log(vault, &folder).contains(&format!("[[{first}]] · first look"))).await.is_some();
     d.ok("Continue records the first look (seen=, no FSRS review) and logs it", seen && logged, read(vault, &schedule_path));
     // The other card's look, then the review waits for their first reviews (ten minutes on).
@@ -971,7 +1284,8 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
         let data = &p.library_for_test().lessons[li];
         data.atom_named("書く").and_then(|i| data.first_review_at(i))
     });
-    let later = first_review.is_some_and(|at| (at - chrono::Utc::now()).num_minutes() >= 8 && (at - chrono::Utc::now()).num_minutes() <= 10);
+    let later =
+        first_review.is_some_and(|at| (at - chrono::Utc::now()).num_minutes() >= 8 && (at - chrono::Utc::now()).num_minutes() <= 10);
     let now_queued = queued(view, li, cx);
     d.ok(
         "a first review comes ten minutes after the look, not now: the review waits",
@@ -986,7 +1300,12 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
     let time = |t: chrono::DateTime<chrono::Utc>| t.to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     // Its recognition reviewed four days ago, at a given stability (as the schedule note keeps it).
     let set = |stability: f32| {
-        let line = format!("- kaku · recognition · s={stability} d=5 sf={stability} last={} due={} reps=2 lapses=0 score=1 seen={}", time(now - chrono::Duration::days(4)), time(now + chrono::Duration::days(2)), time(now - chrono::Duration::days(5)));
+        let line = format!(
+            "- kaku · recognition · s={stability} d=5 sf={stability} last={} due={} reps=2 lapses=0 score=1 seen={}",
+            time(now - chrono::Duration::days(4)),
+            time(now + chrono::Duration::days(2)),
+            time(now - chrono::Duration::days(5))
+        );
         let text = read(vault, &schedule_path);
         let mut lines: Vec<String> = text.lines().filter(|l| !l.starts_with("- kaku · recognition")).map(str::to_owned).collect();
         lines.push(line);
@@ -1013,18 +1332,25 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
     with(d, view, cx, |p, _, cx| p.mark_content_done(1, cx));
     d.frames(60, cx).await;
     let sense = look(view, cx, state("する · sense 3"));
-    d.ok("the sense is taught where the second deck says, and waits for the word's first review", sense == Some((true, learn::cards::CardState::New)), format!("{sense:?}"));
+    d.ok(
+        "the sense is taught where the second deck says, and waits for the word's first review",
+        sense == Some((true, learn::cards::CardState::New)),
+        format!("{sense:?}"),
+    );
 
     // A `type` review: the answer typed with real keys, checked with Return, a near miss shown.
     let typed_path = format!("{folder}/Atoms/Decks/Typed deck.md");
-    let typed = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: spelling\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## taberu\nid: taberu-typed\nword: taberu\nmeaning: to eat, in rōmaji\n");
+    let typed = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nreviews:\n  - name: spelling\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## taberu\nid: taberu-typed\nword: taberu\nmeaning: to eat, in rōmaji\n"
+    );
     let scans = look(view, cx, |p, _| p.scans);
     let _ = std::fs::write(vault.join(&typed_path), &typed);
     crate::index::of(vault).touched([typed_path.clone()]);
     scanned(d, view, scans, cx).await;
     with(d, view, cx, |p, window, cx| p.start_review(Some(li), window, cx));
     d.frames(150, cx).await;
-    let reached = review_until(d, view, 8, cx, |p| p.typed_for_test().is_some() && p.shown_for_test().3.is_some_and(|s| s.0 == "taberu")).await;
+    let reached =
+        review_until(d, view, 8, cx, |p| p.typed_for_test().is_some() && p.shown_for_test().3.is_some_and(|s| s.0 == "taberu")).await;
     d.frames(60, cx).await;
     d.type_text("tabru");
     d.frames(100, cx).await;
@@ -1033,11 +1359,20 @@ async fn deck_stages(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, tit
     d.key(36, "\r", 0);
     d.frames(150, cx).await;
     let checked = look(view, cx, |p, _| p.typed_for_test());
-    d.ok("Return checks the answer against the field: a near miss, its difference shown", checked == Some(("tabru".to_owned(), Some(learn::typed::Verdict::Near))), format!("{checked:?}"));
+    d.ok(
+        "Return checks the answer against the field: a near miss, its difference shown",
+        checked == Some(("tabru".to_owned(), Some(learn::typed::Verdict::Near))),
+        format!("{checked:?}"),
+    );
     d.shot("review-type-answer", None, cx).await;
     d.key(20, "3", 0);
     let typed_schedule = learn::deck::schedule_path(&typed_path);
-    let rated = d.until(5000, cx, |_| read(vault, &typed_schedule).contains("taberu-typed · spelling") && read(vault, &typed_schedule).contains("reps=1")).await.is_some();
+    let rated = d
+        .until(5000, cx, |_| {
+            read(vault, &typed_schedule).contains("taberu-typed · spelling") && read(vault, &typed_schedule).contains("reps=1")
+        })
+        .await
+        .is_some();
     d.ok("the learner rates it as any review, written to its schedule", rated, read(vault, &typed_schedule));
     with(d, view, cx, |p, _, cx| p.end_session(cx));
     d.frames(60, cx).await;
@@ -1049,7 +1384,9 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     let mut written = Vec::new();
     for n in 1..=4 {
         let file = format!("Learning/{title}/Content/Extra {n}.html");
-        let page = format!("<!doctype html>\n<meta charset=\"utf-8\">\n<title>Extra {n}</title>\n<script src=\"explainer.js\"></script>\n<header><h1>Extra {n}</h1></header>\n<section><h2>Only</h2><p>A short page.</p></section>\n");
+        let page = format!(
+            "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Extra {n}</title>\n<script src=\"explainer.js\"></script>\n<header><h1>Extra {n}</h1></header>\n<section><h2>Only</h2><p>A short page.</p></section>\n"
+        );
         let _ = std::fs::write(vault.join(&file), page);
         written.push(file);
     }
@@ -1066,14 +1403,20 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     };
     log::info!("learn: the dashboard: {report:?}");
     // Progress: the skill worked on is the first not passed; the last worked on, the one known last.
-    d.ok("the course page names the skill worked on and the one worked on last", report.current.as_deref() == Some("New skill") && report.last.as_deref() == Some("New skill 2"), format!("current {:?}, last {:?}", report.current, report.last));
+    d.ok(
+        "the course page names the skill worked on and the one worked on last",
+        report.current.as_deref() == Some("New skill") && report.last.as_deref() == Some("New skill 2"),
+        format!("current {:?}, last {:?}", report.current, report.last),
+    );
     // Explainers: the skill's first, then the Content folder's others; each row's progress is what was kept.
     let records = look(view, cx, |p, _| p.reading_records_for_test());
     let reading = report.rows.iter().find(|r| r.path.ends_with("/Reading page.html"));
     let kept = reading.and_then(|r| records.get(&r.path)).map(|p| p.furthest);
     d.ok(
         "the course page reads the explainers (the skill's first) with each one's kept progress",
-        report.rows.first().is_some_and(|r| r.title == "New skill") && report.rows.len() >= 7 && reading.zip(kept).is_some_and(|(r, f)| (r.fraction - f).abs() < 1e-3 && f > 0.),
+        report.rows.first().is_some_and(|r| r.title == "New skill")
+            && report.rows.len() >= 7
+            && reading.zip(kept).is_some_and(|(r, f)| (r.fraction - f).abs() < 1e-3 && f > 0.),
         format!("{:?}", report.rows.iter().map(|r| (r.title.clone(), r.status, r.fraction)).collect::<Vec<_>>()),
     );
     d.shot("course-page", None, cx).await;
@@ -1081,9 +1424,17 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     let library = look(view, cx, |p, _| p.library_for_test().clone());
     let scheduler = look(view, cx, |p, _| p.scheduler.clone());
     let li = library.lesson_at(lesson_path).unwrap_or(0);
-    let queued = library.queue(&scheduler, chrono::Utc::now(), Some(li)).iter().filter(|q| matches!(q.item, learn::library::Item::Memory(_))).count();
+    let queued = library
+        .queue(&scheduler, chrono::Utc::now(), Some(li))
+        .iter()
+        .filter(|q| matches!(q.item, learn::library::Item::Memory(_)))
+        .count();
     let missed: Vec<String> = report.summary.missed.iter().map(|&i| library.lessons[li].atoms[i].title.clone()).collect();
-    d.ok("the memory section's counts match the queue, and a memory missed is listed", report.memories_today == queued && report.summary.total == 1 && missed == ["New memory"], format!("{} today (queue {queued}), {:?}, missed {missed:?}", report.memories_today, report.summary));
+    d.ok(
+        "the memory section's counts match the queue, and a memory missed is listed",
+        report.memories_today == queued && report.summary.total == 1 && missed == ["New memory"],
+        format!("{} today (queue {queued}), {:?}, missed {missed:?}", report.memories_today, report.summary),
+    );
     // A row opens its explainer; back returns to the dashboard.
     let first = report.rows.first().map(|r| r.path.clone()).unwrap_or_default();
     with(d, view, cx, |p, _, cx| p.open_explainer_page(&first, cx));
@@ -1091,7 +1442,11 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
     with(d, view, cx, |p, _, cx| p.close_explainer(cx));
     d.frames(100, cx).await;
     let (page, _, _, _) = look(view, cx, |p, _| p.shown_for_test());
-    d.ok("an explainer opened from the course page goes back to it", opened && page == Page::Course(lesson_path.to_owned()), format!("{page:?}"));
+    d.ok(
+        "an explainer opened from the course page goes back to it",
+        opened && page == Page::Course(lesson_path.to_owned()),
+        format!("{page:?}"),
+    );
 }
 
 /// The example lesson's explainers, each drawn in Learn: every figure runs
@@ -1100,24 +1455,47 @@ async fn dashboard(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lesso
 /// bottom (`native-learn-window-explainer-<n>-<k>.png`, `n` in file-name
 /// order) for comparing with the browser's.
 async fn explainers(d: &mut Driver, view: &Entity<LearnPane>, lesson: &Path, name: &str, cx: &mut AsyncApp) {
-    let mut files: Vec<String> = std::fs::read_dir(lesson.join("Content")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f.ends_with(".html")).collect();
+    let mut files: Vec<String> = std::fs::read_dir(lesson.join("Content"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|f| f.ends_with(".html"))
+        .collect();
     files.sort();
     d.ok("the example lesson has explainers", !files.is_empty(), lesson.display());
     let mut interactions = Vec::new();
     for (i, file) in files.iter().enumerate() {
         let path = format!("Learning/{name}/Content/{file}");
         with(d, view, cx, |p, _, cx| p.open_native_explainer(&path, cx));
-        let loaded = d.until(15_000, cx, |cx| look(view, cx, |p, _| p.explainer_for_test().is_some_and(|r| r.path == path && r.drawn.0 + r.drawn.1 > 0))).await.is_some();
+        let loaded = d
+            .until(15_000, cx, |cx| {
+                look(view, cx, |p, _| p.explainer_for_test().is_some_and(|r| r.path == path && r.drawn.0 + r.drawn.1 > 0))
+            })
+            .await
+            .is_some();
         d.frames(300, cx).await;
         let Some(report) = look(view, cx, |p, _| p.explainer_for_test()) else {
             d.ok(&format!("{file}: drawn in Learn"), false, "not loaded");
             continue;
         };
-        log::info!("learn: {file}: {} sections, {} figures ({} programs, {} mounted) in {:.0} ms; {} problems", report.sections, report.figures, report.programs, report.mounted, report.millis, report.problems.len());
+        log::info!(
+            "learn: {file}: {} sections, {} figures ({} programs, {} mounted) in {:.0} ms; {} problems",
+            report.sections,
+            report.figures,
+            report.programs,
+            report.mounted,
+            report.millis,
+            report.problems.len()
+        );
         for problem in &report.problems {
             log::info!("learn: {file}: problem: {problem}");
         }
-        d.ok(&format!("{file}: every figure runs and mounts without an error"), loaded && report.mounted == report.programs && report.failed.is_empty(), format!("{report:?}"));
+        d.ok(
+            &format!("{file}: every figure runs and mounts without an error"),
+            loaded && report.mounted == report.programs && report.failed.is_empty(),
+            format!("{report:?}"),
+        );
         // Pictured from the top, a window's height at a time.
         let mut k = 0;
         loop {
@@ -1134,7 +1512,11 @@ async fn explainers(d: &mut Driver, view: &Entity<LearnPane>, lesson: &Path, nam
         with(d, view, cx, |p, _, cx| p.open_all_details_for_test(true, cx));
         d.frames(300, cx).await;
         let report = look(view, cx, |p, _| p.explainer_for_test());
-        d.ok(&format!("{file}: drawn with as many sections and figures as its model has"), report.as_ref().is_some_and(|r| r.drawn == (r.sections, r.figures) && r.sections > 0), format!("{report:?}"));
+        d.ok(
+            &format!("{file}: drawn with as many sections and figures as its model has"),
+            report.as_ref().is_some_and(|r| r.drawn == (r.sections, r.figures) && r.sections > 0),
+            format!("{report:?}"),
+        );
         with(d, view, cx, |p, _, cx| p.open_all_details_for_test(false, cx));
         // Its figures driven, logged for the browser's replay (explainer/checks.rs).
         crate::checks::learn::explainer::checks::interactions(d, view, file, &mut interactions, cx).await;
@@ -1159,7 +1541,14 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     // The pool refuses a free response with no rubric.
     let skip = logged(log, "tool-result").len();
     let no_rubric = "## Q\n\n- type: free-response\n- bloom: understand\n- difficulty: 2\n- source: \"https://example.com/book#ex-2\"\n- provenance: textbook\n\nWhy check?\n\n### Answer\n\nTo know.\n\n### Explanation\n\nKnowing.\n";
-    send(d, vault, tutor, &format!("TOOL add_pool_questions {}", serde_json::json!({ "objective": "Check skill", "questions": no_rubric })), cx).await;
+    send(
+        d,
+        vault,
+        tutor,
+        &format!("TOOL add_pool_questions {}", serde_json::json!({ "objective": "Check skill", "questions": no_rubric })),
+        cx,
+    )
+    .await;
     let r = results(d, log, skip, 1, cx).await;
     let refused = r.first().is_some_and(|v| v["isError"] == true && v["text"].as_str().is_some_and(|t| t.contains("Rubric")));
     d.ok("add_pool_questions checks each type's parts: a free response needs a rubric", refused, format!("{r:?}"));
@@ -1170,14 +1559,30 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let exercise = vault.join(format!("{folder}/Exercises/Types"));
     let _ = std::fs::create_dir_all(&exercise);
     // Each run leaves a mark, so the check can tell when it ran.
-    let _ = std::fs::write(exercise.join("check_add.sh"), "echo x >> runs.txt\nif grep -q 'a + b' add.py; then echo 'ok add returns a + b'; exit 0; fi\necho \"FAIL add: expected a + b, got: $(grep return add.py)\"\nexit 1\n");
+    let _ = std::fs::write(
+        exercise.join("check_add.sh"),
+        "echo x >> runs.txt\nif grep -q 'a + b' add.py; then echo 'ok add returns a + b'; exit 0; fi\necho \"FAIL add: expected a + b, got: $(grep return add.py)\"\nexit 1\n",
+    );
     let runs = || std::fs::read_to_string(exercise.join("runs.txt")).unwrap_or_default().lines().count();
     let scans = look(view, cx, |p, _| p.scans);
-    let _ = std::fs::write(vault.join(&quiz), learn::test_atom::new_note(learn::test_atom::TestKind::Quiz, "Quiz Types", title, &[("Check skill".into(), None)], Some(questions)));
+    let _ = std::fs::write(
+        vault.join(&quiz),
+        learn::test_atom::new_note(learn::test_atom::TestKind::Quiz, "Quiz Types", title, &[("Check skill".into(), None)], Some(questions)),
+    );
     crate::index::of(vault).touched([quiz.clone()]);
     scanned(d, view, scans, cx).await;
-    let kinds = look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).map(|t| t.questions.iter().map(|q| q.kind.id().to_owned()).collect::<Vec<_>>()));
-    d.ok("a test with one question of each type is read", kinds.as_deref() == Some(&["multiple-choice".to_owned(), "free-response".to_owned(), "code".to_owned()][..]), format!("{kinds:?}"));
+    let kinds = look(view, cx, |p, _| {
+        p.library_for_test()
+            .lessons
+            .iter()
+            .find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types"))
+            .map(|t| t.questions.iter().map(|q| q.kind.id().to_owned()).collect::<Vec<_>>())
+    });
+    d.ok(
+        "a test with one question of each type is read",
+        kinds.as_deref() == Some(&["multiple-choice".to_owned(), "free-response".to_owned(), "code".to_owned()][..]),
+        format!("{kinds:?}"),
+    );
 
     // 1. Multiple choice, and thoughts typed into the embedded note editor.
     with(d, view, cx, |p, window, cx| p.start_test(&quiz, window, cx));
@@ -1190,7 +1595,11 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     d.type_text("picked the first");
     d.frames(100, cx).await;
     let typed = look(view, cx, |p, cx| p.boxes_for_test(cx)).map(|b| b.0);
-    d.ok("the thoughts box is the note editor, and takes typing", focused && typed.as_deref() == Some("picked the first"), format!("{typed:?}"));
+    d.ok(
+        "the thoughts box is the note editor, and takes typing",
+        focused && typed.as_deref() == Some("picked the first"),
+        format!("{typed:?}"),
+    );
     d.shot("question-thoughts", None, cx).await;
     with(d, view, cx, |p, window, cx| p.focus(window, cx));
     d.key(124, "\u{F703}", 0);
@@ -1200,7 +1609,11 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
 
     // 2. Free response, timed: the clock goes over, and the answer is still taken.
     let clock = look(view, cx, |p, _| p.clock_for_test());
-    d.ok("a timed question shows its clock, counting down from its time", clock.is_some_and(|(time, spent)| time == 60 && spent < 5), format!("{clock:?}"));
+    d.ok(
+        "a timed question shows its clock, counting down from its time",
+        clock.is_some_and(|(time, spent)| time == 60 && spent < 5),
+        format!("{clock:?}"),
+    );
     with(d, view, cx, |p, _, cx| {
         p.spend_for_test(75);
         cx.notify();
@@ -1213,7 +1626,11 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     d.type_text("The skill applies it");
     d.frames(100, cx).await;
     let written = look(view, cx, |p, cx| p.boxes_for_test(cx)).and_then(|b| b.1);
-    d.ok("past its time the clock counts the time over, and the answer box (the note editor) still takes typing", focused && clock.is_some_and(|(time, spent)| spent > time) && written.as_deref() == Some("The skill applies it"), format!("{clock:?} {written:?}"));
+    d.ok(
+        "past its time the clock counts the time over, and the answer box (the note editor) still takes typing",
+        focused && clock.is_some_and(|(time, spent)| spent > time) && written.as_deref() == Some("The skill applies it"),
+        format!("{clock:?} {written:?}"),
+    );
     d.shot("question-free-response", None, cx).await;
     with(d, view, cx, |p, window, cx| p.focus(window, cx));
     d.key(124, "\u{F703}", 0);
@@ -1248,7 +1665,11 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let opened = d.until(3000, cx, |cx| look(view, cx, |p, cx| p.boxes_for_test(cx)).is_some_and(|b| b.2.is_some())).await.is_some();
     let starter = std::fs::read_to_string(&file).unwrap_or_default();
     let plain = look(view, cx, |p, cx| p.code_is_plain_for_test(cx));
-    d.ok("a code question's file is made from its starter, in the lesson's folder, and opens in the plain code editor", opened && starter == "def add(a, b):\n    return 0\n" && plain == Some(true) && runs() == 0, format!("{starter:?} plain {plain:?}, {} check runs", runs()));
+    d.ok(
+        "a code question's file is made from its starter, in the lesson's folder, and opens in the plain code editor",
+        opened && starter == "def add(a, b):\n    return 0\n" && plain == Some(true) && runs() == 0,
+        format!("{starter:?} plain {plain:?}, {} check runs", runs()),
+    );
     d.shot("question-code", None, cx).await;
     // Thoughts before submitting are kept on leaving, the question still unanswered.
     with(d, view, cx, |p, window, cx| p.focus_box_for_test("thoughts", window, cx));
@@ -1258,7 +1679,11 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     with(d, view, cx, |p, window, cx| p.go_to_question(1, window, cx));
     let kept = d.until(3000, cx, |_| read(vault, &quiz).contains("#### Thoughts\n\nstart from the starter")).await.is_some();
     let unanswered = look(view, cx, |p, cx| p.unanswered(cx));
-    d.ok("a code question's thoughts are written on leaving it before it's submitted; it stays unanswered", kept && unanswered == 1 && runs() == 0, format!("{unanswered:?} {}", read(vault, &quiz)));
+    d.ok(
+        "a code question's thoughts are written on leaving it before it's submitted; it stays unanswered",
+        kept && unanswered == 1 && runs() == 0,
+        format!("{unanswered:?} {}", read(vault, &quiz)),
+    );
     with(d, view, cx, |p, window, cx| p.go_to_question(2, window, cx));
     d.frames(60, cx).await;
     // Open in Code: a tab beside the test whose editor has no language
@@ -1278,13 +1703,21 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
         let pane = w.pane(&learn_tab)?;
         let code = w.code(&learn_tab)?;
         let (editor, document) = (code.read(cx).editor()?, code.read(cx).document()?);
-        Some((pane.state.get("language").and_then(serde_json::Value::as_bool), editor.read(cx).is_plain(), document.read(cx).has_language(), document.read(cx).mode == crate::code::document::Mode::Full))
+        Some((
+            pane.state.get("language").and_then(serde_json::Value::as_bool),
+            editor.read(cx).is_plain(),
+            document.read(cx).has_language(),
+            document.read(cx).mode == crate::code::document::Mode::Full,
+        ))
     });
     let colored = look(view, cx, |p, cx| p.code_for_test(cx).is_some_and(|(document, _)| document.read(cx).colors_for_test()));
     let path = look(view, cx, |p, cx| p.code_for_test(cx).map(|(document, _)| document.read(cx).path.clone())).unwrap_or_default();
-    let usual = d.act(cx, |w, window, cx| w.open_code(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, false, window, cx)).flatten();
+    let usual = d
+        .act(cx, |w, window, cx| w.open_code(&path, None, crate::host::LinkOptions { keep: true, ..Default::default() }, false, window, cx))
+        .flatten();
     d.frames(30, cx).await;
-    let usual_on = usual.as_ref().and_then(|id| d.read(cx, |w, cx| w.code(id).and_then(|c| c.read(cx).editor()).map(|e| !e.read(cx).is_plain())));
+    let usual_on =
+        usual.as_ref().and_then(|id| d.read(cx, |w, cx| w.code(id).and_then(|c| c.read(cx).editor()).map(|e| !e.read(cx).is_plain())));
     let other = usual.as_ref().is_some_and(|id| *id != learn_tab);
     d.ok(
         "Open in Code opens the question's file as the tab right after Learn's, in its group, with language features off and no language server; a usual Code tab on it keeps them; the test's editor has colours",
@@ -1307,8 +1740,16 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
         let code = crate::code::service::document(&vault, &path, cx).ok()?;
         let same = code == document;
         let full = code.read(cx).mode == crate::code::document::Mode::Full;
-        code.update(cx, |doc, cx| doc.apply(vec![code_lsp::Patch { start: 0, end: 0, text: "# from Code\n".into() }], crate::text_files::StepEdit::plain(vec![text_crdt::Edit { start: 0, end: 0, text: "# from Code\n".into() }]), None, cx));
-        let crdt = crate::text_files::TextFile::find(&code.read(cx).absolute, cx).is_some_and(|file| file.read(cx).text().starts_with("# from Code\n"));
+        code.update(cx, |doc, cx| {
+            doc.apply(
+                vec![code_lsp::Patch { start: 0, end: 0, text: "# from Code\n".into() }],
+                crate::text_files::StepEdit::plain(vec![text_crdt::Edit { start: 0, end: 0, text: "# from Code\n".into() }]),
+                None,
+                cx,
+            )
+        });
+        let crdt = crate::text_files::TextFile::find(&code.read(cx).absolute, cx)
+            .is_some_and(|file| file.read(cx).text().starts_with("# from Code\n"));
         Some((code, same && crdt, full))
     })
     .flatten();
@@ -1317,7 +1758,14 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let shared = joined.map(|(code, same, full)| {
         let after = with(d, view, cx, |p, _, cx| {
             let conflict = code.read(cx).unreadable.is_some();
-            code.update(cx, |doc, cx| doc.apply(vec![code_lsp::Patch { start: 0, end: "# from Code\n".len(), text: String::new() }], crate::text_files::StepEdit::plain(vec![text_crdt::Edit { start: 0, end: "# from Code\n".len(), text: String::new() }]), None, cx));
+            code.update(cx, |doc, cx| {
+                doc.apply(
+                    vec![code_lsp::Patch { start: 0, end: "# from Code\n".len(), text: String::new() }],
+                    crate::text_files::StepEdit::plain(vec![text_crdt::Edit { start: 0, end: "# from Code\n".len(), text: String::new() }]),
+                    None,
+                    cx,
+                )
+            });
             (conflict, p.code_is_plain_for_test(cx))
         });
         (same, full, shown, after)
@@ -1327,28 +1775,61 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     with(d, view, cx, |p, _, cx| p.submit_code(cx));
     let failed = d.until(5000, cx, |_| read(vault, &quiz).contains("- check: fail · exit 1")).await.is_some();
     let note = read(vault, &quiz);
-    d.ok("Submit runs the check from the file's folder and records its exit status and output", failed && note.contains("#### Check output") && note.contains("FAIL add: expected a + b") && note.contains("return 0") && runs() == 1, &note);
+    d.ok(
+        "Submit runs the check from the file's folder and records its exit status and output",
+        failed
+            && note.contains("#### Check output")
+            && note.contains("FAIL add: expected a + b")
+            && note.contains("return 0")
+            && runs() == 1,
+        &note,
+    );
     let focused = with(d, view, cx, |p, window, cx| p.focus_box_for_test("code", window, cx)).unwrap_or(false);
     d.frames(60, cx).await;
     d.key(0, "a", mac::CMD);
     d.type_text("def add(a, b): return a + b");
     let saved = d.until(5000, cx, |_| std::fs::read_to_string(&file).unwrap_or_default().contains("return a + b")).await.is_some();
     let code = look(view, cx, |p, cx| p.boxes_for_test(cx)).and_then(|b| b.2);
-    d.ok("typing in the embedded editor edits the file (autosaved), and never runs the check", focused && saved && runs() == 1, format!("focused {focused}, saved {saved}, box {code:?}, file {:?}, {} runs", std::fs::read_to_string(&file).unwrap_or_default(), runs()));
+    d.ok(
+        "typing in the embedded editor edits the file (autosaved), and never runs the check",
+        focused && saved && runs() == 1,
+        format!(
+            "focused {focused}, saved {saved}, box {code:?}, file {:?}, {} runs",
+            std::fs::read_to_string(&file).unwrap_or_default(),
+            runs()
+        ),
+    );
     d.shot("question-code-edited", None, cx).await;
     with(d, view, cx, |p, _, cx| p.submit_code(cx));
     let passed = d.until(5000, cx, |_| read(vault, &quiz).contains("- check: pass")).await.is_some();
     let note = read(vault, &quiz);
-    d.ok("submitting again snapshots the new code, and its check passes", passed && note.contains("return a + b") && note.matches("### Response").count() == 3 && runs() == 2, &note);
+    d.ok(
+        "submitting again snapshots the new code, and its check passes",
+        passed && note.contains("return a + b") && note.matches("### Response").count() == 3 && runs() == 2,
+        &note,
+    );
 
     // Finished: multiple choice graded, the rest waiting; the tutor is told.
     with(d, view, cx, |p, window, cx| p.focus(window, cx));
     d.frames(60, cx).await;
     d.key(36, "\r", 0);
-    let waiting = d.until(3000, cx, |_| read(vault, &quiz).contains("status: grading") || read(vault, &quiz).contains("status: \"grading\"")).await.is_some();
+    let waiting = d
+        .until(3000, cx, |_| read(vault, &quiz).contains("status: grading") || read(vault, &quiz).contains("status: \"grading\""))
+        .await
+        .is_some();
     let run = look(view, cx, |p, _| p.test_for_test());
-    let grading = look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).map(|t| (t.is_grading(), t.waiting())));
-    d.ok("finishing with written and code answers leaves the test waiting for their grades", waiting && run.as_ref().is_some_and(|r| r.3 && r.4) && grading == Some((true, vec![1, 2])), format!("{run:?} {grading:?}"));
+    let grading = look(view, cx, |p, _| {
+        p.library_for_test()
+            .lessons
+            .iter()
+            .find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types"))
+            .map(|t| (t.is_grading(), t.waiting()))
+    });
+    d.ok(
+        "finishing with written and code answers leaves the test waiting for their grades",
+        waiting && run.as_ref().is_some_and(|r| r.3 && r.4) && grading == Some((true, vec![1, 2])),
+        format!("{run:?} {grading:?}"),
+    );
     d.shot("test-waiting", None, cx).await;
     let told = d.until(10_000, cx, |_| std::fs::read_to_string(log).unwrap_or_default().contains("test_finished")).await.is_some();
     d.ok("the tutor is told which answers wait (test_finished)", told, "");
@@ -1356,7 +1837,9 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     // The learner grades the free response; the tutor grades the code, and that last grade scores it.
     with(d, view, cx, |p, _, cx| p.self_grade(1, 0.5, cx));
     let graded = d.until(3000, cx, |_| read(vault, &quiz).contains("- grade: 0.5\n- graded: self")).await.is_some();
-    let still = look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).map(|t| t.is_grading()));
+    let still = look(view, cx, |p, _| {
+        p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).map(|t| t.is_grading())
+    });
     d.ok("Grade it myself records a self grade; the test still waits for the code's", graded && still == Some(true), read(vault, &quiz));
     let skip = logged(log, "tool-result").len();
     let grades = serde_json::json!({ "test": "Quiz Types", "grades": [{ "question": 3, "grade": 1, "feedback": "Right: it returns `a + b`. What would `add('a', 'b')` give?" }] });
@@ -1364,24 +1847,49 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let result = tool_result(d, log, skip, "grade_answers", "Graded", cx).await;
     let text = result.as_ref().and_then(|v| v["text"].as_str()).unwrap_or("").to_owned();
     let lesson_log = folder.to_owned();
-    let scored = d.until(5000, cx, |cx| look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).is_some_and(|t| t.status == learn::test_atom::Status::Taken))).await.is_some();
-    let score = look(view, cx, |p, _| p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).and_then(|t| t.score));
+    let scored = d
+        .until(5000, cx, |cx| {
+            look(view, cx, |p, _| {
+                p.library_for_test()
+                    .lessons
+                    .iter()
+                    .find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types"))
+                    .is_some_and(|t| t.status == learn::test_atom::Status::Taken)
+            })
+        })
+        .await
+        .is_some();
+    let score = look(view, cx, |p, _| {
+        p.library_for_test().lessons.iter().find_map(|l| l.tests.iter().find(|t| t.title == "Quiz Types")).and_then(|t| t.score)
+    });
     let lines = review_log(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
     // 2·1 + 3·0.5 + 4·1 of 9.
-    d.ok("grade_answers through the tutor scores the test once its last grade lands, recorded once", text.contains("scored") && scored && score.is_some_and(|s| (s - 7.5 / 9.).abs() < 1e-3) && lines == 1, format!("{text} / {score:?} / {lines} log lines"));
+    d.ok(
+        "grade_answers through the tutor scores the test once its last grade lands, recorded once",
+        text.contains("scored") && scored && score.is_some_and(|s| (s - 7.5 / 9.).abs() < 1e-3) && lines == 1,
+        format!("{text} / {score:?} / {lines} log lines"),
+    );
     d.frames(200, cx).await;
     let shown = look(view, cx, |p, _| p.results_for_test());
     d.shot("test-graded", None, cx).await;
     d.ok("the results show each skill's rating once the tutor's grade arrives", shown == Some(1), format!("{shown:?}"));
     // The tutor's grade replaces the learner's own, but a scored test keeps its score.
     let skip = logged(log, "tool-result").len();
-    let grades = serde_json::json!({ "test": "Quiz Types", "grades": [{ "question": 2, "grade": 1, "feedback": "Yes: the skill applies it." }] });
+    let grades =
+        serde_json::json!({ "test": "Quiz Types", "grades": [{ "question": 2, "grade": 1, "feedback": "Yes: the skill applies it." }] });
     send(d, vault, tutor, &format!("TOOL grade_answers {grades}"), cx).await;
     let result = tool_result(d, log, skip, "grade_answers", "Graded", cx).await;
     let text = result.as_ref().and_then(|v| v["text"].as_str()).unwrap_or("").to_owned();
-    let replaced = d.until(3000, cx, |_| read(vault, &quiz).contains("- grade: 1\n- graded: tutor\n\n#### Answer\n\nThe skill applies it")).await.is_some();
+    let replaced = d
+        .until(3000, cx, |_| read(vault, &quiz).contains("- grade: 1\n- graded: tutor\n\n#### Answer\n\nThe skill applies it"))
+        .await
+        .is_some();
     let lines = review_log(vault, &lesson_log).lines().filter(|l| l.contains("[[Quiz Types]]")).count();
-    d.ok("a later tutor grade replaces the self grade, and the recorded score stands", text.contains("score stands") && replaced && lines == 1, format!("{text} / {lines} log lines"));
+    d.ok(
+        "a later tutor grade replaces the self grade, and the recorded score stands",
+        text.contains("score stands") && replaced && lines == 1,
+        format!("{text} / {lines} log lines"),
+    );
     // read_results shows it all.
     let skip = logged(log, "tool-result").len();
     send(d, vault, tutor, &format!("TOOL read_results {}", serde_json::json!({ "test": "Quiz Types" })), cx).await;
@@ -1389,7 +1897,17 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let text = result.as_ref().and_then(|v| v["text"].as_str()).unwrap_or("").to_owned();
     d.ok(
         "read_results shows answers, check output, grades, feedback and thoughts",
-        ["Learner's answer:", "Check output:", "grade 1 (tutor)", "Feedback: Right", "Thoughts: picked the first", "Rubric:", "s over its time"].iter().all(|t| text.contains(t)),
+        [
+            "Learner's answer:",
+            "Check output:",
+            "grade 1 (tutor)",
+            "Feedback: Right",
+            "Thoughts: picked the first",
+            "Rubric:",
+            "s over its time",
+        ]
+        .iter()
+        .all(|t| text.contains(t)),
         &text,
     );
     with(d, view, cx, |p, _, cx| p.end_test(cx));
@@ -1398,7 +1916,12 @@ async fn question_types(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
 
 /// The fake Claude's log lines of one type, as JSON.
 fn logged(log: &Path, kind: &str) -> Vec<serde_json::Value> {
-    std::fs::read_to_string(log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|v| v["type"] == kind).collect()
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["type"] == kind)
+        .collect()
 }
 
 /// Sends `text` to a Learn chat once its reply under way has ended, as the
@@ -1409,7 +1932,16 @@ async fn send(d: &Driver, vault: &Path, chat: &str, text: &str, cx: &mut AsyncAp
     cx.update(|cx| {
         if let Some(hub) = crate::chat::hub_in(vault, crate::chat::Space::Learn, cx) {
             hub.update(cx, |hub, cx| {
-                hub.command(chat_model::Command::Send { thread: chat.to_owned(), client_id: format!("check-{}", uuid::Uuid::new_v4()), text: text.to_owned(), context: Vec::new(), workspace: None }, cx);
+                hub.command(
+                    chat_model::Command::Send {
+                        thread: chat.to_owned(),
+                        client_id: format!("check-{}", uuid::Uuid::new_v4()),
+                        text: text.to_owned(),
+                        context: Vec::new(),
+                        workspace: None,
+                    },
+                    cx,
+                );
             });
         }
     });
@@ -1424,7 +1956,12 @@ async fn results(d: &Driver, log: &Path, skip: usize, n: usize, cx: &mut AsyncAp
 /// The first result of `tool` mentioning `about`, logged after the first
 /// `skip` results (an earlier call's result can be logged late).
 async fn tool_result(d: &Driver, log: &Path, skip: usize, tool: &str, about: &str, cx: &mut AsyncApp) -> Option<serde_json::Value> {
-    let find = || logged(log, "tool-result").into_iter().skip(skip).find(|v| v["tool"] == tool && v["text"].as_str().is_some_and(|t| t.contains(about)));
+    let find = || {
+        logged(log, "tool-result")
+            .into_iter()
+            .skip(skip)
+            .find(|v| v["tool"] == tool && v["text"].as_str().is_some_and(|t| t.contains(about)))
+    };
     d.until(20_000, cx, |_| find().is_some()).await;
     find()
 }
@@ -1440,7 +1977,11 @@ async fn tutor_mentions(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     let layout = d.read(cx, |ws, _| ws.layout_for_test());
     let own = d.read(cx, |ws, _| ws.first_of_kind("learn"));
     let path = vault.join(note);
-    let opened = d.act(cx, |ws, window, cx| ws.open_note(&path, own.as_deref(), crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
+    let opened = d
+        .act(cx, |ws, window, cx| {
+            ws.open_note(&path, own.as_deref(), crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten();
     d.frames(100, cx).await;
     if let Some(own) = &own {
         d.act(cx, |ws, window, cx| ws.activate(own, true, window, cx));
@@ -1456,7 +1997,8 @@ async fn tutor_mentions(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, 
     // The open tabs' rows as the Chat applet orders them, from the workspace.
     let expected: Vec<String> = d.read(cx, |ws, cx| {
         let sources = ws.chat_mention_sources(cx);
-        let mut rows: Vec<(Option<CurrentTab>, String)> = sources.pages.iter().map(|p| (Some(CurrentTab::Page(p.tab.clone())), format!("web:{}", p.url))).collect();
+        let mut rows: Vec<(Option<CurrentTab>, String)> =
+            sources.pages.iter().map(|p| (Some(CurrentTab::Page(p.tab.clone())), format!("web:{}", p.url))).collect();
         rows.extend(sources.terminals.iter().map(|(id, title)| (Some(CurrentTab::Terminal(id.clone())), format!("terminal:{title}"))));
         rows.extend(sources.open.iter().map(|path| (Some(CurrentTab::File(path.clone())), path.clone())));
         if let Some(at) = rows.iter().position(|(tab, _)| tab.is_some() && *tab == sources.current) {
@@ -1505,8 +2047,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let title = "Pipeline check lesson";
     let lesson_path = format!("Learning/{title}/{title}.md");
     let note = read(vault, &lesson_path);
-    let tutor = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).and_then(|l| l.lesson.tutor.clone()));
-    d.ok("a new lesson starts its tutor and records it, with its model and stage", tutor.is_some() && note.contains("tutor: ") && note.contains("stage: goal") && note.contains("provider: "), &note);
+    let tutor = look(view, cx, |p, _| {
+        p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).and_then(|l| l.lesson.tutor.clone())
+    });
+    d.ok(
+        "a new lesson starts its tutor and records it, with its model and stage",
+        tutor.is_some() && note.contains("tutor: ") && note.contains("stage: goal") && note.contains("provider: "),
+        &note,
+    );
     let Some(tutor) = tutor else { return };
     let (in_learn, in_chat, role) = cx.update(|cx| {
         let learn = crate::chat::hub_in(vault, crate::chat::Space::Learn, cx);
@@ -1514,7 +2062,11 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
         let role = learn.as_ref().and_then(|h| h.read(cx).service.engine().thread(&tutor).and_then(|t| t.record.meta.role()));
         (learn.is_some_and(|h| h.read(cx).service.has_thread(&tutor)), chat.is_some_and(|h| h.read(cx).service.has_thread(&tutor)), role)
     });
-    d.ok("the tutor is in Learn's own store, with its role, and not among the Chat applet's chats", in_learn && !in_chat && role.as_deref() == Some("tutor"), format!("learn {in_learn}, chat {in_chat}, role {role:?}"));
+    d.ok(
+        "the tutor is in Learn's own store, with its role, and not among the Chat applet's chats",
+        in_learn && !in_chat && role.as_deref() == Some("tutor"),
+        format!("learn {in_learn}, chat {in_chat}, role {role:?}"),
+    );
     d.frames(300, cx).await;
     let (open, shown) = look(view, cx, |p, _| p.tutor_for_test());
     d.ok("the tutor popup opens on the tutor's chat", open && shown.as_deref() == Some(tutor.as_str()), format!("{open} {shown:?}"));
@@ -1524,7 +2076,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     // Hovered, the stage header lists every stage of the making.
     // Through the window, not inside a workspace update: the workspace's own
     // hover listeners (tabs, dividers, focus following the pointer) update it.
-    let hover = |at: Point<Pixels>| move |window: &mut Window, cx: &mut App| window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+    let hover = |at: Point<Pixels>| {
+        move |window: &mut Window, cx: &mut App| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            )
+        }
+    };
     d.with_window(cx, hover(point(px(720.), px(262.))));
     d.frames(5, cx).await;
     d.with_window(cx, hover(point(px(722.), px(263.))));
@@ -1535,20 +2094,39 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.with_window(cx, hover(point(px(200.), px(800.))));
     d.frames(20, cx).await;
     let launches = logged(log, "launch");
-    let launched = launches.iter().any(|l| l["args"].to_string().contains("# Role: the tutor") && l["args"].to_string().contains("Learn: a lesson"));
-    d.ok("the tutor's session carries the tutor's instructions, after the standing ones", idle && launched, format!("idle {idle}, {} launches", launches.len()));
+    let launched =
+        launches.iter().any(|l| l["args"].to_string().contains("# Role: the tutor") && l["args"].to_string().contains("Learn: a lesson"));
+    d.ok(
+        "the tutor's session carries the tutor's instructions, after the standing ones",
+        idle && launched,
+        format!("idle {idle}, {} launches", launches.len()),
+    );
     let first = std::fs::read_to_string(log).unwrap_or_default().contains("lesson_started");
     d.ok("the app's first message tells the tutor the lesson started", first, "");
     let named = cx.update(|cx| crate::chat::chat_title(vault, &tutor, cx));
     // A chat the tutor started reports back as a `wake:` message; Learn's chats show it as a notice without its text.
-    let wake = chat_model::delegation::wake_text("c1", "Requiz: Index tensors", chat_model::types::SubagentStatus::Completed, Some("Answer: (a)"));
+    let wake =
+        chat_model::delegation::wake_text("c1", "Requiz: Index tensors", chat_model::types::SubagentStatus::Completed, Some("Answer: (a)"));
     let report = crate::chat::pane::agent_report("wake:c1:t1", &wake);
-    d.ok("a started chat's report is recognised (title and status) so Learn's chats hide its text", report == Some(("Requiz: Index tensors".into(), "completed".into())) && crate::chat::pane::agent_report("m1", &wake).is_none(), format!("{report:?}"));
-    d.ok("the tutor's chat is titled for its lesson, and the app's message is a notice", named.as_deref() == Some(&*format!("Tutor · {title}")) && crate::chat::pane::app_event(&crate::learn::agents::first_message(&learn::lesson::Lesson::parse(&lesson_path, &read(vault, &lesson_path)).unwrap_or_default())).is_some_and(|(l, s)| l == "Lesson started" && s.as_deref() == Some(title)), format!("{named:?}"));
+    d.ok(
+        "a started chat's report is recognised (title and status) so Learn's chats hide its text",
+        report == Some(("Requiz: Index tensors".into(), "completed".into())) && crate::chat::pane::agent_report("m1", &wake).is_none(),
+        format!("{report:?}"),
+    );
+    d.ok(
+        "the tutor's chat is titled for its lesson, and the app's message is a notice",
+        named.as_deref() == Some(&*format!("Tutor · {title}"))
+            && crate::chat::pane::app_event(&crate::learn::agents::first_message(
+                &learn::lesson::Lesson::parse(&lesson_path, &read(vault, &lesson_path)).unwrap_or_default(),
+            ))
+            .is_some_and(|(l, s)| l == "Lesson started" && s.as_deref() == Some(title)),
+        format!("{named:?}"),
+    );
 
     // The tutor's tools: the lesson, its stage, an atom, a pool, a test.
     let skip = logged(log, "tool-result").len();
-    let atoms = serde_json::json!({ "atoms": [{ "kind": "skill", "title": "Check skill", "bloom": "apply", "description": "Apply the check." }] });
+    let atoms =
+        serde_json::json!({ "atoms": [{ "kind": "skill", "title": "Check skill", "bloom": "apply", "description": "Apply the check." }] });
     let deck = serde_json::json!({ "deck": "Check memories", "requires": ["Check skill"], "cards": [{ "heading": "Check fact", "fields": { "question": "What is checked?", "answer": "Everything." } }] });
     let questions = "## Q\n\n- type: multiple-choice\n- bloom: apply\n- difficulty: 2\n- source: \"https://example.com/book#ex-1\"\n- provenance: textbook\n\nWhat does the check apply?\n\n- [x] The check\n- [ ] Nothing ← misconception: nothing is checked\n- [ ] Everything ← misconception: too broad\n\n### Solution\n\n1. Read the skill.\n\n### Explanation\n\nThe skill applies the check.\n";
     let pool = serde_json::json!({ "objective": "Check skill", "questions": questions });
@@ -1566,37 +2144,87 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let r = results(d, log, skip, 8, cx).await;
     let text = |i: usize| r.get(i).map(|v| v["text"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
     let failed = |i: usize| r.get(i).is_some_and(|v| v["isError"] == true);
-    d.ok("lesson_status reads the tutor's own lesson", text(0).contains(&format!("Lesson: [[Learning/{title}/{title}|{title}]]")) && !failed(0), text(0));
-    d.until(3000, cx, |_| read(vault, &lesson_path).contains("stage: research") || read(vault, &lesson_path).contains("stage: \"research\"")).await;
+    d.ok(
+        "lesson_status reads the tutor's own lesson",
+        text(0).contains(&format!("Lesson: [[Learning/{title}/{title}|{title}]]")) && !failed(0),
+        text(0),
+    );
+    d.until(3000, cx, |_| {
+        read(vault, &lesson_path).contains("stage: research") || read(vault, &lesson_path).contains("stage: \"research\"")
+    })
+    .await;
     let note = read(vault, &lesson_path);
-    d.ok("set_stage moves the lesson's stage", (note.contains("stage: research") || note.contains("stage: \"research\"")) && note.contains("Finding sources."), &note);
+    d.ok(
+        "set_stage moves the lesson's stage",
+        (note.contains("stage: research") || note.contains("stage: \"research\"")) && note.contains("Finding sources."),
+        &note,
+    );
     let skill = read(vault, &format!("Learning/{title}/Atoms/Skills/Check skill.md"));
     let fact = read(vault, &format!("Learning/{title}/Atoms/Decks/Check memories.md"));
-    d.ok("write_atoms writes a skill into Atoms/ and the sequence", skill.contains("bloom: apply") && skill.contains("Apply the check.") && read(vault, &lesson_path).contains("[[Check skill]]"), format!("{} / {}", text(2), skill));
-    d.ok("write_deck writes a deck of cards into Atoms/Decks, its skill in `requires`", !failed(6) && fact.contains("type: memory-deck") && fact.contains("## Check fact") && fact.contains("What is checked?") && fact.contains("[[Check skill]]"), format!("{} / {fact}", text(6)));
-    d.ok("write_atoms sends a new memory to write_deck", failed(7) && text(7).contains("write_deck") && !vault.join(format!("Learning/{title}/Atoms/Memory/Old-style fact.md")).exists(), text(7));
+    d.ok(
+        "write_atoms writes a skill into Atoms/ and the sequence",
+        skill.contains("bloom: apply") && skill.contains("Apply the check.") && read(vault, &lesson_path).contains("[[Check skill]]"),
+        format!("{} / {}", text(2), skill),
+    );
+    d.ok(
+        "write_deck writes a deck of cards into Atoms/Decks, its skill in `requires`",
+        !failed(6)
+            && fact.contains("type: memory-deck")
+            && fact.contains("## Check fact")
+            && fact.contains("What is checked?")
+            && fact.contains("[[Check skill]]"),
+        format!("{} / {fact}", text(6)),
+    );
+    d.ok(
+        "write_atoms sends a new memory to write_deck",
+        failed(7) && text(7).contains("write_deck") && !vault.join(format!("Learning/{title}/Atoms/Memory/Old-style fact.md")).exists(),
+        text(7),
+    );
     let pool_path = format!("Learning/{title}/Research/Questions/Check skill.md");
-    d.ok("add_pool_questions adds a question to the objective's pool", text(3).contains("Q1") && read(vault, &pool_path).contains("## Q1"), text(3));
+    d.ok(
+        "add_pool_questions adds a question to the objective's pool",
+        text(3).contains("Q1") && read(vault, &pool_path).contains("## Q1"),
+        text(3),
+    );
     d.ok("write_test refuses a question that isn't verified", failed(4) && text(4).contains("isn't verified"), text(4));
-    d.ok("write_deck refuses a card with no skill in `requires`", failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Decks/Loose.md")).exists(), text(5));
+    d.ok(
+        "write_deck refuses a card with no skill in `requires`",
+        failed(5) && text(5).contains("needs its skill") && !vault.join(format!("Learning/{title}/Atoms/Decks/Loose.md")).exists(),
+        text(5),
+    );
     // Limits, set by the tutor when the learner asks, with the reason in the lesson's log;
     // lesson_status sums up memory by state and review, never listing every card.
     let skip = logged(log, "tool-result").len();
     let limits = serde_json::json!({ "new_per_day": 15, "review_limits": [{ "review": "recall", "new_per_day": 5 }], "reason": "The learner asked for 15 new cards a day." });
-    send(d, vault, &tutor, &format!("TOOL set_limits {limits} TOOL set_limits {} TOOL lesson_status {{}}", serde_json::json!({ "new_per_day": 15 })), cx).await;
+    send(
+        d,
+        vault,
+        &tutor,
+        &format!("TOOL set_limits {limits} TOOL set_limits {} TOOL lesson_status {{}}", serde_json::json!({ "new_per_day": 15 })),
+        cx,
+    )
+    .await;
     let r = results(d, log, skip, 3, cx).await;
     let text = |i: usize| r.get(i).map(|v| v["text"].as_str().unwrap_or("").to_owned()).unwrap_or_default();
     let note = read(vault, &lesson_path);
     let lesson_log = review_log(vault, &format!("Learning/{title}"));
     d.ok(
         "set_limits sets the lesson's limits as the tutor's, the reason in the lesson's log",
-        r.first().is_some_and(|v| v["isError"] != true) && note.contains("new_per_day: 15") && note.contains("set_by: { new_per_day: tutor, review_limits: tutor }") && lesson_log.contains("settings · new_per_day 15; recall: 5 new a day") && lesson_log.contains("The learner asked for 15 new cards a day."),
+        r.first().is_some_and(|v| v["isError"] != true)
+            && note.contains("new_per_day: 15")
+            && note.contains("set_by: { new_per_day: tutor, review_limits: tutor }")
+            && lesson_log.contains("settings · new_per_day 15; recall: 5 new a day")
+            && lesson_log.contains("The learner asked for 15 new cards a day."),
         format!("{} / {lesson_log}", text(0)),
     );
     d.ok("set_limits needs a reason", r.get(1).is_some_and(|v| v["isError"] == true) && text(1).contains("reason"), text(1));
     d.ok(
         "lesson_status shows the limits and who set them, and memory as counts",
-        text(2).contains("Limits: 15 new (set by the tutor)") && text(2).contains("- review recall: 5 new") && text(2).contains("Memory: 1 card in 1 deck") && text(2).contains("by state:") && !text(2).contains("- [[Check fact]]"),
+        text(2).contains("Limits: 15 new (set by the tutor)")
+            && text(2).contains("- review recall: 5 new")
+            && text(2).contains("Memory: 1 card in 1 deck")
+            && text(2).contains("by state:")
+            && !text(2).contains("- [[Check fact]]"),
         text(2),
     );
     // Verified (as the verifier marks it), then written into a quiz.
@@ -1606,14 +2234,32 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     send(d, vault, &tutor, &format!("TOOL write_test {}", serde_json::json!({ "questions": ["Check skill#Q1"] })), cx).await;
     let r = results(d, log, skip, 1, cx).await;
     let quiz = read(vault, &format!("Learning/{title}/Atoms/Quizzes/Quiz Check skill.md"));
-    d.ok("write_test writes a quiz from verified pool questions, keeping its source and dropping the pool's fields", r.first().is_some_and(|v| v["isError"] != true) && quiz.contains("type: test-atom") && quiz.contains("- source:") && quiz.contains("- pool:") && !quiz.contains("provenance") && read(vault, &pool_path).contains("- used:"), &quiz);
+    d.ok(
+        "write_test writes a quiz from verified pool questions, keeping its source and dropping the pool's fields",
+        r.first().is_some_and(|v| v["isError"] != true)
+            && quiz.contains("type: test-atom")
+            && quiz.contains("- source:")
+            && quiz.contains("- pool:")
+            && !quiz.contains("provenance")
+            && read(vault, &pool_path).contains("- used:"),
+        &quiz,
+    );
 
     // The quiz shows each question's source, hides the misconceptions, and keeps its solution for the review.
     with(d, view, cx, |p, _, cx| p.scan(cx));
     d.frames(200, cx).await;
-    let parsed = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).and_then(|l| l.tests.iter().find(|t| t.title == "Quiz Check skill").map(|t| t.questions[0].clone())));
+    let parsed = look(view, cx, |p, _| {
+        p.library_for_test()
+            .lessons
+            .iter()
+            .find(|l| l.lesson.path == lesson_path)
+            .and_then(|l| l.tests.iter().find(|t| t.title == "Quiz Check skill").map(|t| t.questions[0].clone()))
+    });
     let shown_ok = parsed.as_ref().is_some_and(|q| {
-        q.source.as_deref() == Some("https://example.com/book#ex-1") && q.solution == "1. Read the skill." && matches!(&q.kind, learn::question::Kind::MultipleChoice { options, .. } if options.iter().all(|o| !o.contains('←'))) && q.misconceptions[1].as_deref() == Some("nothing is checked")
+        q.source.as_deref() == Some("https://example.com/book#ex-1")
+            && q.solution == "1. Read the skill."
+            && matches!(&q.kind, learn::question::Kind::MultipleChoice { options, .. } if options.iter().all(|o| !o.contains('←')))
+            && q.misconceptions[1].as_deref() == Some("nothing is checked")
     });
     d.ok("a quiz question keeps its source and solution, and its options don't show the misconceptions", shown_ok, format!("{parsed:?}"));
     question_types(d, view, vault, log, &tutor, title, cx).await;
@@ -1621,9 +2267,16 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     crate::checks::learn::check_lists::run(d, vault, log, &tutor, cx).await;
     crate::checks::learn::check_japanese::run(d, view, vault, log, &tutor, cx).await;
     crate::checks::learn::check_audio::run(d, view, vault, cx).await;
-        // An agent: started by the tutor with its role; it can't start agents itself.
+    // An agent: started by the tutor with its role; it can't start agents itself.
     let skip = logged(log, "tool-result").len();
-    send(d, vault, &tutor, &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })), cx).await;
+    send(
+        d,
+        vault,
+        &tutor,
+        &format!("TOOL start_agent {}", serde_json::json!({ "role": "researcher", "task": "Find the sources for the check." })),
+        cx,
+    )
+    .await;
     results(d, log, skip, 1, cx).await;
     let find_agent = |cx: &mut AsyncApp| -> Option<String> {
         cx.update(|cx| {
@@ -1636,27 +2289,42 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     d.until(10_000, cx, |cx| find_agent(cx).is_some()).await;
     let agent = find_agent(cx);
     d.ok("start_agent starts the researcher as the tutor's agent, in Learn's store", agent.is_some(), format!("{agent:?}"));
-    let researched = d.until(10_000, cx, |_| logged(log, "launch").iter().any(|l| l["args"].to_string().contains("# Role: the researcher"))).await.is_some();
+    let researched = d
+        .until(10_000, cx, |_| logged(log, "launch").iter().any(|l| l["args"].to_string().contains("# Role: the researcher")))
+        .await
+        .is_some();
     d.ok("the researcher's session carries the researcher's instructions", researched, "");
     if let Some(agent) = agent {
         d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &agent, cx)) == Some(false)).await;
         let skip = logged(log, "tool-result").len();
         send(d, vault, &agent, &format!("TOOL start_agent {}", serde_json::json!({ "role": "explainer", "task": "x" })), cx).await;
         let r = results(d, log, skip, 1, cx).await;
-        d.ok("an agent can't start agents", r.first().is_some_and(|v| v["isError"] == true && v["text"].as_str().unwrap_or("").contains("Only the lesson's tutor")), format!("{r:?}"));
+        d.ok(
+            "an agent can't start agents",
+            r.first().is_some_and(|v| v["isError"] == true && v["text"].as_str().unwrap_or("").contains("Only the lesson's tutor")),
+            format!("{r:?}"),
+        );
         // Explainers are checked against the format before they're shown.
         let folder = vault.join(format!("Learning/{title}/Content"));
         let _ = std::fs::create_dir_all(&folder);
-        let _ = std::fs::write(folder.join("Free skill.html"), "<html><body><h1>Free skill</h1><p style=\"color:red\">Free HTML.</p></body></html>");
+        let _ = std::fs::write(
+            folder.join("Free skill.html"),
+            "<html><body><h1>Free skill</h1><p style=\"color:red\">Free HTML.</p></body></html>",
+        );
         let skip = logged(log, "tool-result").len();
         send(d, vault, &agent, &format!("TOOL check_explainer {}", serde_json::json!({ "file": "Free skill.html" })), cx).await;
         let r = tool_result(d, log, skip, "check_explainer", "Free skill.html", cx).await;
-        d.ok("check_explainer lists what a page outside the format lacks", r.as_ref().is_some_and(|v| v["text"].as_str().unwrap_or("").contains("must load the runtime")), format!("{r:?}"));
+        d.ok(
+            "check_explainer lists what a page outside the format lacks",
+            r.as_ref().is_some_and(|v| v["text"].as_str().unwrap_or("").contains("must load the runtime")),
+            format!("{r:?}"),
+        );
         let page = "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Format skill</title>\n<script src=\"explainer.js\"></script>\n<header><h1>Format skill</h1></header>\n<section id=\"one\"><h2>One</h2><p>See <a href=\"#fig-one\"></a>, after [[Free skill.html|the free page]] in [[{title}]].</p>\n<figure id=\"fig-one\"><script>figure(f => { f.graph({ nodes: [{ id: 'a', x: 80, y: 60, label: 'a' }], edges: [] }); });</script><figcaption>A node.</figcaption></figure>\n<quiz-link></quiz-link></section>\n";
         let page = page.replace("{title}", title);
         let _ = std::fs::write(folder.join("Format skill.html"), &page);
         let _ = std::fs::write(folder.join("Broken skill.html"), page.replace("[[Free skill.html|the free page]]", "[[No such note]]"));
-        crate::index::of(vault).touched([format!("Learning/{title}/Content/Free skill.html"), format!("Learning/{title}/Content/Format skill.html")]);
+        crate::index::of(vault)
+            .touched([format!("Learning/{title}/Content/Free skill.html"), format!("Learning/{title}/Content/Format skill.html")]);
         let _ = std::fs::remove_file(folder.join(learn::explainer::RUNTIME_FILE));
         let skip = logged(log, "tool-result").len();
         send(d, vault, &agent, &format!("TOOL check_explainer {}", serde_json::json!({ "file": "Format skill.html" })), cx).await;
@@ -1666,21 +2334,48 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
         let skip = logged(log, "tool-result").len();
         send(d, vault, &agent, &format!("TOOL check_explainer {}", serde_json::json!({ "file": "Broken skill.html" })), cx).await;
         let r = tool_result(d, log, skip, "check_explainer", "Broken skill.html", cx).await;
-        d.ok("check_explainer lists a wiki link that matches no note", r.as_ref().is_some_and(|v| v["text"].as_str().unwrap_or("").contains("[[No such note]]: matches no note")), format!("{r:?}"));
+        d.ok(
+            "check_explainer lists a wiki link that matches no note",
+            r.as_ref().is_some_and(|v| v["text"].as_str().unwrap_or("").contains("[[No such note]]: matches no note")),
+            format!("{r:?}"),
+        );
     }
     // Learn's chats have Learn's standing instructions, not the Chat applet's.
     let launches = logged(log, "launch");
-    let tutor_launch = launches.iter().find(|l| l["args"].to_string().contains("# Role: the tutor")).map(|l| l["args"].to_string()).unwrap_or_default();
-    d.ok("the tutor's standing instructions are Learn's (links open in Learn), not the chat assistant's", tutor_launch.contains("You work inside Notolibra's Learn applet") && tutor_launch.contains("Links in Learn.") && !tutor_launch.contains("desktop Markdown knowledge workspace"), tutor_launch.chars().take(200).collect::<String>());
+    let tutor_launch =
+        launches.iter().find(|l| l["args"].to_string().contains("# Role: the tutor")).map(|l| l["args"].to_string()).unwrap_or_default();
+    d.ok(
+        "the tutor's standing instructions are Learn's (links open in Learn), not the chat assistant's",
+        tutor_launch.contains("You work inside Notolibra's Learn applet")
+            && tutor_launch.contains("Links in Learn.")
+            && !tutor_launch.contains("desktop Markdown knowledge workspace"),
+        tutor_launch.chars().take(200).collect::<String>(),
+    );
 
     // A link to an atom in the tutor's chat opens the atom in Learn, not its Markdown.
     let atom = format!("Learning/{title}/Atoms/Skills/Check skill.md");
-    with(d, view, cx, |_, _, cx| cx.emit(crate::learn::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink { target: format!("Learning/{title}/Atoms/Skills/Check skill"), options: crate::host::LinkOptions::default() })));
-    let opened = d.until(5000, cx, |cx| d.active(cx).1 == "learn" && look(view, cx, |p, _| p.selected.clone()).as_deref() == Some(atom.as_str())).await.is_some();
-    d.ok("a link to an atom in the tutor's chat selects the atom on its lesson's page in Learn", opened, format!("{:?} {:?}", d.active(cx), look(view, cx, |p, _| p.selected.clone())));
+    with(d, view, cx, |_, _, cx| {
+        cx.emit(crate::learn::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink {
+            target: format!("Learning/{title}/Atoms/Skills/Check skill"),
+            options: crate::host::LinkOptions::default(),
+        }))
+    });
+    let opened = d
+        .until(5000, cx, |cx| d.active(cx).1 == "learn" && look(view, cx, |p, _| p.selected.clone()).as_deref() == Some(atom.as_str()))
+        .await
+        .is_some();
+    d.ok(
+        "a link to an atom in the tutor's chat selects the atom on its lesson's page in Learn",
+        opened,
+        format!("{:?} {:?}", d.active(cx), look(view, cx, |p, _| p.selected.clone())),
+    );
 
     // The lesson's other chats: New chat in the popup, and a fork, each a tutor of the lesson.
-    with(d, view, cx, |p, _, cx| if !p.tutor_open { p.toggle_tutor(cx) });
+    with(d, view, cx, |p, _, cx| {
+        if !p.tutor_open {
+            p.toggle_tutor(cx)
+        }
+    });
     d.frames(60, cx).await;
     // New chat is the Chat applet's own button in the popup's chat header.
     let pane = look(view, cx, |p, _| p.tutor_chat_for_test());
@@ -1690,15 +2385,25 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     }
     d.frames(30, cx).await;
     let (_, shown) = look(view, cx, |p, _| p.tutor_for_test());
-    let chats = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).map(|l| l.lesson.chats.clone()).unwrap_or_default());
+    let chats = look(view, cx, |p, _| {
+        p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).map(|l| l.lesson.chats.clone()).unwrap_or_default()
+    });
     let side = shown.clone().filter(|s| *s != tutor && chats.contains(s));
     let note = read(vault, &lesson_path);
-    d.ok("New chat in the tutor popup's chat header starts another chat on the lesson, records it in the lesson and shows it", pane.is_some() && side.is_some() && note.contains("chats"), format!("{shown:?} {chats:?}"));
+    d.ok(
+        "New chat in the tutor popup's chat header starts another chat on the lesson, records it in the lesson and shows it",
+        pane.is_some() && side.is_some() && note.contains("chats"),
+        format!("{shown:?} {chats:?}"),
+    );
     if let Some(side) = side {
         let skip = logged(log, "tool-result").len();
         send(d, vault, &side, "TOOL lesson_status {}", cx).await;
         let r = tool_result(d, log, skip, "lesson_status", title, cx).await;
-        d.ok("a chat started beside the tutor works on the lesson with its tools", r.as_ref().is_some_and(|v| v["isError"] != true), format!("{r:?}"));
+        d.ok(
+            "a chat started beside the tutor works on the lesson with its tools",
+            r.as_ref().is_some_and(|v| v["isError"] != true),
+            format!("{r:?}"),
+        );
     }
     // Listed once it has a message, as in the Chat applet.
     let listed = pane.as_ref().map(|pane| look(view, cx, |_, cx| pane.read(cx).listed_ids_for_test(cx)));
@@ -1717,7 +2422,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     let reply = cx.update(|cx| {
         let hub = crate::chat::hub_in(vault, crate::chat::Space::Learn, cx)?;
         let engine = hub.read(cx).service.engine();
-        engine.thread(&tutor)?.record.messages.iter().rev().find(|m| m.role == chat_model::Role::Assistant && m.turn_id.is_some()).map(|m| m.id.clone())
+        engine
+            .thread(&tutor)?
+            .record
+            .messages
+            .iter()
+            .rev()
+            .find(|m| m.role == chat_model::Role::Assistant && m.turn_id.is_some())
+            .map(|m| m.id.clone())
     });
     if let Some(reply) = reply {
         with(d, view, cx, |p, window, cx| {
@@ -1727,8 +2439,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
         });
         d.frames(30, cx).await;
         let (_, shown) = look(view, cx, |p, _| p.tutor_for_test());
-        let chats = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).map(|l| l.lesson.chats.clone()).unwrap_or_default());
-        d.ok("a fork made in the tutor popup joins the lesson's chats and shows", shown.as_ref().is_some_and(|s| *s != tutor && chats.contains(s)) && chats.len() == 2, format!("{shown:?} {chats:?}"));
+        let chats = look(view, cx, |p, _| {
+            p.library_for_test().lessons.iter().find(|l| l.lesson.path == lesson_path).map(|l| l.lesson.chats.clone()).unwrap_or_default()
+        });
+        d.ok(
+            "a fork made in the tutor popup joins the lesson's chats and shows",
+            shown.as_ref().is_some_and(|s| *s != tutor && chats.contains(s)) && chats.len() == 2,
+            format!("{shown:?} {chats:?}"),
+        );
         with(d, view, cx, |p, window, cx| p.show_popup_chat(&tutor, window, cx));
         d.frames(20, cx).await;
     } else {
@@ -1738,7 +2456,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     // The spaces keep their tools apart.
     use crate::app_tools::Category;
     use crate::chat::Space;
-    d.ok("Learn's chats get the Learn tools and not the chat tools; the Chat applet's the reverse", Category::Learn.offered_in(true) && !Category::Chats.offered_in(true) && Category::Chats.offered_in(false) && !Category::Learn.offered_in(false), "");
+    d.ok(
+        "Learn's chats get the Learn tools and not the chat tools; the Chat applet's the reverse",
+        Category::Learn.offered_in(true)
+            && !Category::Chats.offered_in(true)
+            && Category::Chats.offered_in(false)
+            && !Category::Learn.offered_in(false),
+        "",
+    );
     // Tutor and Progress take turns above the bar.
     with(d, view, cx, |p, _, cx| p.toggle_progress(cx));
     let (open, _) = look(view, cx, |p, _| p.tutor_for_test());
@@ -1763,19 +2488,36 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
             cx.update(|cx| {
                 // Only the hub `wake_closed` opened: asking `hub_in` would open (and resume) one itself.
                 crate::chat::chat_busy(vault, &tutor, cx).is_some()
-                    && crate::chat::hub_in(vault, Space::Learn, cx).is_some_and(|h| h.read(cx).service.engine().thread(&tutor).is_some_and(|t| t.record.messages.iter().any(|m| m.text.contains("type=\"resumed\""))))
+                    && crate::chat::hub_in(vault, Space::Learn, cx).is_some_and(|h| {
+                        h.read(cx)
+                            .service
+                            .engine()
+                            .thread(&tutor)
+                            .is_some_and(|t| t.record.messages.iter().any(|m| m.text.contains("type=\"resumed\"")))
+                    })
             })
         })
         .await
         .is_some();
     // Two chats may resume (an agent too), and titles launch too; one launch is the tutor's, resumed.
     let resumed_launch = |a: &String| a.contains("--resume") && a.contains("# Role: the tutor");
-    let relaunched = d.until(15_000, cx, |_| logged(log, "launch").iter().skip(before).any(|l| resumed_launch(&l["args"].to_string()))).await.is_some();
+    let relaunched =
+        d.until(15_000, cx, |_| logged(log, "launch").iter().skip(before).any(|l| resumed_launch(&l["args"].to_string()))).await.is_some();
     let after: Vec<String> = logged(log, "launch").iter().skip(before).map(|l| l["args"].to_string()).collect();
     let same_session = after.iter().any(resumed_launch);
-    d.ok("a tutor cut off by the app closing resumes by itself when the app starts, in its session", busy && resumed && relaunched && same_session, format!("busy {busy}, resumed {resumed}, relaunched {relaunched}, same session {same_session}: {:?}", after.iter().map(|a| a.chars().take(200).collect::<String>()).collect::<Vec<_>>()));
+    d.ok(
+        "a tutor cut off by the app closing resumes by itself when the app starts, in its session",
+        busy && resumed && relaunched && same_session,
+        format!(
+            "busy {busy}, resumed {resumed}, relaunched {relaunched}, same session {same_session}: {:?}",
+            after.iter().map(|a| a.chars().take(200).collect::<String>()).collect::<Vec<_>>()
+        ),
+    );
     let settled = d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &tutor, cx)) == Some(false)).await.is_some();
-    let closed = cx.update(|cx| crate::chat::hub_in(vault, Space::Learn, cx).and_then(|h| h.read(cx).service.engine().thread(&tutor).map(|t| t.record.closed_mid_reply())));
+    let closed = cx.update(|cx| {
+        crate::chat::hub_in(vault, Space::Learn, cx)
+            .and_then(|h| h.read(cx).service.engine().thread(&tutor).map(|t| t.record.closed_mid_reply()))
+    });
     d.ok("once resumed it is no longer marked cut off", settled && closed == Some(false), format!("{closed:?}"));
 
     // A new lesson is named as a chat is: the model's title (the fake answers with the
@@ -1787,8 +2529,14 @@ async fn pipeline(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &
     with(d, view, cx, |p, _, cx| p.create_lesson(cx));
     let naming = look(view, cx, |p, _| p.draft.as_ref().is_some_and(|d| d.naming));
     let named = d.until(20_000, cx, |_| vault.join("Learning/Sorting algorithms/Sorting algorithms.md").exists()).await.is_some();
-    let titled = logged(log, "title").iter().any(|t| t["prompt"].as_str().is_some_and(|p| p.contains("a lesson in Notolibra's Learn applet") && p.contains("how sorting works")));
-    d.ok("a new lesson gets a generated title, like a chat, before it is made", naming && named && titled, format!("naming {naming}, named {named}, title run {titled}"));
+    let titled = logged(log, "title").iter().any(|t| {
+        t["prompt"].as_str().is_some_and(|p| p.contains("a lesson in Notolibra's Learn applet") && p.contains("how sorting works"))
+    });
+    d.ok(
+        "a new lesson gets a generated title, like a chat, before it is made",
+        naming && named && titled,
+        format!("naming {naming}, named {named}, title run {titled}"),
+    );
     // After the restart check: a Tutor pane holding a chat pane would keep the old hub alive.
     tutor_places(d, view, vault, log, &lesson_path, title, &tutor, cx).await;
 }
@@ -1814,7 +2562,12 @@ fn send_from(d: &Driver, chat: &Entity<crate::chat::ChatPane>, text: &str, cx: &
 /// The full text of the first message the fake Claude got after `skip` that holds `marker`.
 async fn message_with(d: &Driver, log: &Path, skip: usize, marker: &str, cx: &mut AsyncApp) -> Option<String> {
     // A turn (it ends with the app's reply reminder), not a title run on the same words.
-    let find = || logged(log, "message").into_iter().skip(skip).find_map(|m| m["full"].as_str().filter(|t| t.contains(marker) && t.contains("<reply_format>")).map(str::to_owned));
+    let find = || {
+        logged(log, "message")
+            .into_iter()
+            .skip(skip)
+            .find_map(|m| m["full"].as_str().filter(|t| t.contains(marker) && t.contains("<reply_format>")).map(str::to_owned))
+    };
     d.until(20_000, cx, |_| find().is_some()).await;
     find()
 }
@@ -1826,7 +2579,16 @@ async fn message_with(d: &Driver, log: &Path, skip: usize, marker: &str, cx: &mu
 /// the composer focused), the lesson context each message carries, and a
 /// tutor's edits showing live.
 #[allow(clippy::too_many_arguments)]
-async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &Path, lesson_path: &str, title: &str, tutor: &str, cx: &mut AsyncApp) {
+async fn tutor_places(
+    d: &mut Driver,
+    view: &Entity<LearnPane>,
+    vault: &Path,
+    log: &Path,
+    lesson_path: &str,
+    title: &str,
+    tutor: &str,
+    cx: &mut AsyncApp,
+) {
     let learn_id = d.read(cx, |ws, _| ws.first_of_kind("learn")).unwrap_or_default();
     d.act(cx, |ws, window, cx| ws.activate(&learn_id, true, window, cx));
     with(d, view, cx, |p, _, cx| {
@@ -1846,7 +2608,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let width = look(view, cx, |p, _| p.width.get());
     let large = bounds(cx);
     let grew = matches!((small, large), (Some(s), Some(l)) if f32::from(s.size.width) <= 561. && f32::from(l.size.width) > width - 48. && l.size.height > s.size.height);
-    d.ok("the tutor popup's enlarge button grows it to fill the Learn pane", grew && look(view, cx, |p, _| p.tutor_large), format!("{small:?} → {large:?} in a pane {width} wide"));
+    d.ok(
+        "the tutor popup's enlarge button grows it to fill the Learn pane",
+        grew && look(view, cx, |p, _| p.tutor_large),
+        format!("{small:?} → {large:?} in a pane {width} wide"),
+    );
     d.shot("tutor-enlarged", None, cx).await;
     with(d, view, cx, |p, _, cx| p.toggle_tutor_size(cx));
     d.frames(200, cx).await;
@@ -1862,7 +2628,10 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let context = format!("learn lesson: [[{}|{title}]]", lesson_path.trim_end_matches(".md"));
     d.ok(
         "a message from the popup carries the lesson context: the lesson, its stage, what the learner is looking at and what's next",
-        sent.contains(&context) && sent.contains("lesson stage: ") && sent.contains("the learner is looking at: the lesson's graph") && sent.contains("next for the learner: "),
+        sent.contains(&context)
+            && sent.contains("lesson stage: ")
+            && sent.contains("the learner is looking at: the lesson's graph")
+            && sent.contains("next for the learner: "),
         sent.chars().take(600).collect::<String>(),
     );
     d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, tutor, cx)) == Some(false)).await;
@@ -1880,7 +2649,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     d.until(5000, cx, |cx| on(cx) == shown).await;
     let popup = look(view, cx, |p, _| p.tutor_for_test().0);
     let beside = d.read(cx, |ws, _| ws.visible_for_test(&learn_id) && ws.visible_for_test(&tutor_id));
-    d.ok("Open as a pane shows the popup's chat in a Tutor pane beside Learn, and closes the popup", on(cx) == shown && shown.is_some() && !popup && d.active(cx).1 == "tutor" && beside, format!("{:?} vs {shown:?}, popup {popup}, beside {beside}", on(cx)));
+    d.ok(
+        "Open as a pane shows the popup's chat in a Tutor pane beside Learn, and closes the popup",
+        on(cx) == shown && shown.is_some() && !popup && d.active(cx).1 == "tutor" && beside,
+        format!("{:?} vs {shown:?}, popup {popup}, beside {beside}", on(cx)),
+    );
     d.shot("tutor-pane", None, cx).await;
 
     // The lesson picker: another lesson's chats, then this one's again.
@@ -1893,7 +2666,13 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         ids.sort();
         ids
     };
-    let other = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.path != lesson_path && l.lesson.tutor.is_some()).map(|l| l.lesson.path.clone()));
+    let other = look(view, cx, |p, _| {
+        p.library_for_test()
+            .lessons
+            .iter()
+            .find(|l| l.lesson.path != lesson_path && l.lesson.tutor.is_some())
+            .map(|l| l.lesson.path.clone())
+    });
     let picker = cx.update(|cx| tutor_view.read(cx).lessons_for_test().len());
     if let Some(other) = &other {
         let (tv, path) = (tutor_view.clone(), other.clone());
@@ -1903,19 +2682,33 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         expected.sort();
         let got = listed(cx);
         let showing = on(cx);
-        d.ok("the Tutor pane's lesson picker switches its chat list to the lesson's chats", picker >= 2 && got == expected && showing.as_ref().is_some_and(|s| expected.contains(s)), format!("{picker} lessons; {got:?} vs {expected:?}, showing {showing:?}"));
+        d.ok(
+            "the Tutor pane's lesson picker switches its chat list to the lesson's chats",
+            picker >= 2 && got == expected && showing.as_ref().is_some_and(|s| expected.contains(s)),
+            format!("{picker} lessons; {got:?} vs {expected:?}, showing {showing:?}"),
+        );
         let (tv, path) = (tutor_view.clone(), lesson_path.to_owned());
         d.with_window(cx, move |window, cx| tv.update(cx, |t, cx| t.set_lesson(&path, None, window, cx)));
         d.frames(200, cx).await;
         let mut expected = lesson_chats(cx, lesson_path);
         expected.sort();
         let got = listed(cx);
-        d.ok("switching back lists this lesson's chats and goes back to the chat used last", got == expected && on(cx) == shown, format!("{got:?} vs {expected:?}, showing {:?}", on(cx)));
+        d.ok(
+            "switching back lists this lesson's chats and goes back to the chat used last",
+            got == expected && on(cx) == shown,
+            format!("{got:?} vs {expected:?}, showing {:?}", on(cx)),
+        );
     } else {
         d.ok("the Tutor pane's lesson picker switches its chat list to the lesson's chats", false, "no second lesson with a tutor");
     }
     let saved = d.read(cx, |ws, _| ws.pane(&tutor_id).map(|p| p.state.clone()));
-    d.ok("the Tutor pane keeps its lesson and chat in its saved state", saved.as_ref().is_some_and(|s| s.get("lesson").and_then(|v| v.as_str()) == Some(lesson_path) && s.get("threadId").and_then(|v| v.as_str()) == shown.as_deref()), format!("{saved:?}"));
+    d.ok(
+        "the Tutor pane keeps its lesson and chat in its saved state",
+        saved.as_ref().is_some_and(|s| {
+            s.get("lesson").and_then(|v| v.as_str()) == Some(lesson_path) && s.get("threadId").and_then(|v| v.as_str()) == shown.as_deref()
+        }),
+        format!("{saved:?}"),
+    );
 
     // New chat: another chat with the lesson's tutor, recorded in the lesson.
     let before = lesson_chats(cx, lesson_path);
@@ -1928,15 +2721,28 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     d.frames(150, cx).await;
     let after = lesson_chats(cx, lesson_path);
     let added: Vec<String> = after.iter().filter(|c| !before.contains(c)).cloned().collect();
-    let role = added.first().and_then(|id| cx.update(|cx| crate::chat::hub_in(vault, crate::chat::Space::Learn, cx).and_then(|h| h.read(cx).service.engine().thread(id).and_then(|t| t.record.meta.role()))));
-    d.ok("New chat in the Tutor pane starts a chat with the lesson's tutor, records it in the lesson and shows it", added.len() == 1 && on(cx).as_ref() == added.first() && role.as_deref() == Some("tutor"), format!("{added:?}, showing {:?}, role {role:?}", on(cx)));
+    let role = added.first().and_then(|id| {
+        cx.update(|cx| {
+            crate::chat::hub_in(vault, crate::chat::Space::Learn, cx)
+                .and_then(|h| h.read(cx).service.engine().thread(id).and_then(|t| t.record.meta.role()))
+        })
+    });
+    d.ok(
+        "New chat in the Tutor pane starts a chat with the lesson's tutor, records it in the lesson and shows it",
+        added.len() == 1 && on(cx).as_ref() == added.first() && role.as_deref() == Some("tutor"),
+        format!("{added:?}, showing {:?}, role {role:?}", on(cx)),
+    );
     // Its messages carry the lesson context too.
     let skip = logged(log, "message").len();
     if let Some(chat) = cx.update(|cx| tutor_view.read(cx).chat_for_test()) {
         send_from(d, &chat, "Which lesson is this?", cx);
     }
     let sent = message_with(d, log, skip, "Which lesson is this?", cx).await.unwrap_or_default();
-    d.ok("a message from the Tutor pane carries the lesson context", sent.contains(&context) && sent.contains("lesson stage: ") && sent.contains("next for the learner: "), sent.chars().take(600).collect::<String>());
+    d.ok(
+        "a message from the Tutor pane carries the lesson context",
+        sent.contains(&context) && sent.contains("lesson stage: ") && sent.contains("next for the learner: "),
+        sent.chars().take(600).collect::<String>(),
+    );
     let side = added.first().cloned().unwrap_or_default();
     d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &side, cx)) == Some(false)).await;
 
@@ -1965,7 +2771,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let selected = look(view, cx, |p, _| p.explainer_selection());
     let toolbar = look(view, cx, |p, _| p.tutor_toolbar_for_test());
     let shown = look(view, cx, |p, _| (p.page.clone(), p.explainer_scroll_for_test(), p.reading_chrome_for_test(), p.width.get()));
-    d.ok("selecting text in an explainer drawn in Learn shows the Add to Tutor toolbar by it", selected.as_ref().is_some_and(|s| s.text == "local derivative by the upstream gradient") && toolbar.is_some(), format!("{selected:?} {toolbar:?}; {} units, drag {points:?}, {shown:?}", units.len()));
+    d.ok(
+        "selecting text in an explainer drawn in Learn shows the Add to Tutor toolbar by it",
+        selected.as_ref().is_some_and(|s| s.text == "local derivative by the upstream gradient") && toolbar.is_some(),
+        format!("{selected:?} {toolbar:?}; {} units, drag {points:?}, {shown:?}", units.len()),
+    );
     d.shot("tutor-toolbar", None, cx).await;
     let quoted = |cx: &mut AsyncApp| composer_text(&tutor_view, cx);
     if let Some(end) = toolbar {
@@ -1973,7 +2783,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         crate::checks::learn::explainer::checks::click_at(d, point(end.right(), end.bottom() + px(19.)), 1, false, cx).await;
     }
     let chip = d.until(3000, cx, |cx| quoted(cx).contains("brain-context://v1/explainer-selection/")).await.is_some();
-    let focused = d.with_window(cx, |window, cx| tutor_view.read(cx).chat_for_test().is_some_and(|c| c.read(cx).composer.focus_handle(cx).is_focused(window))).unwrap_or(false);
+    let focused = d
+        .with_window(cx, |window, cx| {
+            tutor_view.read(cx).chat_for_test().is_some_and(|c| c.read(cx).composer.focus_handle(cx).is_focused(window))
+        })
+        .unwrap_or(false);
     let text = quoted(cx);
     let tutor_count = d.read(cx, |ws, _| ws.ordered_panes().iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "tutor")).count());
     // The Tutor pane is on screen beside Learn: the chip goes to the chat it shows (`side`).
@@ -1992,7 +2806,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let sent = message_with(d, log, skip, "What does upstream mean here?", cx).await.unwrap_or_default();
     d.ok(
         "the quote reaches the tutor with the explainer, its section and the passage",
-        sent.contains("kind=\"explainer-selection\"") && sent.contains(&format!("explainer: [[{page}|Check skill]]")) && sent.contains("where: section 1 “The rule” (paragraph)") && sent.contains("local derivative by the upstream gradient") && sent.contains("the learner is looking at: the explainer"),
+        sent.contains("kind=\"explainer-selection\"")
+            && sent.contains(&format!("explainer: [[{page}|Check skill]]"))
+            && sent.contains("where: section 1 “The rule” (paragraph)")
+            && sent.contains("local derivative by the upstream gradient")
+            && sent.contains("the learner is looking at: the explainer"),
         sent.chars().take(900).collect::<String>(),
     );
     d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &side, cx)) == Some(false)).await;
@@ -2074,7 +2892,14 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
         send_from(d, &chat, "Help me remember this.", cx);
     }
     let sent = message_with(d, log, skip, "Help me remember this.", cx).await.unwrap_or_default();
-    d.ok("the atom reaches the tutor with its question, its answer held back, and where it came from", sent.contains("kind=\"learn-atom\"") && sent.contains("memory atom: [[") && sent.contains("hasn't seen it yet") && sent.contains("attached from: its card"), sent.chars().take(900).collect::<String>());
+    d.ok(
+        "the atom reaches the tutor with its question, its answer held back, and where it came from",
+        sent.contains("kind=\"learn-atom\"")
+            && sent.contains("memory atom: [[")
+            && sent.contains("hasn't seen it yet")
+            && sent.contains("attached from: its card"),
+        sent.chars().take(900).collect::<String>(),
+    );
     d.until(20_000, cx, |cx| cx.update(|cx| crate::chat::chat_busy(vault, &side, cx)) == Some(false)).await;
     // From its review screen too.
     d.act(cx, |ws, window, cx| ws.activate(&learn_id, true, window, cx));
@@ -2083,7 +2908,11 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let reviewing = look(view, cx, |p, _| p.session.is_some());
     with(d, view, cx, |p, _, cx| p.ask_tutor_about(&memory, "the review screen, while recalling it", false, cx));
     let chip = d.until(3000, cx, |cx| quoted(cx).contains("brain-context://v1/learn-atom/")).await.is_some();
-    d.ok("Ask the tutor on a memory's review screen attaches it too", reviewing && chip, format!("reviewing {reviewing}: {:?}", quoted(cx)));
+    d.ok(
+        "Ask the tutor on a memory's review screen attaches it too",
+        reviewing && chip,
+        format!("reviewing {reviewing}: {:?}", quoted(cx)),
+    );
     let tv = tutor_view.clone();
     d.with_window(cx, move |_, cx| {
         if let Some(chat) = tv.read(cx).chat_for_test() {
@@ -2102,18 +2931,42 @@ async fn tutor_places(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, lo
     let skip = logged(log, "tool-result").len();
     send(d, vault, tutor, &format!("TOOL write_deck {}", serde_json::json!({ "deck": "Check memories", "cards": [{ "heading": "Check fact", "fields": { "question": "What does the check check, live?" } }] })), cx).await;
     let r = tool_result(d, log, skip, "write_deck", "Check memories", cx).await;
-    let live = d.until(8000, cx, |cx| look(view, cx, |p, _| p.selected.as_deref() == Some(memory.as_str()) && p.docs.borrow().keys().any(|k| k.starts_with(&format!("{memory}#card")) && k.contains("What does the check check, live?")))).await.is_some();
-    d.ok("a tutor's edit to a card (write_deck) shows on its open card without reopening it", r.as_ref().is_some_and(|v| v["isError"] != true) && live, format!("{r:?}"));
+    let live = d
+        .until(8000, cx, |cx| {
+            look(view, cx, |p, _| {
+                p.selected.as_deref() == Some(memory.as_str())
+                    && p.docs
+                        .borrow()
+                        .keys()
+                        .any(|k| k.starts_with(&format!("{memory}#card")) && k.contains("What does the check check, live?"))
+            })
+        })
+        .await
+        .is_some();
+    d.ok(
+        "a tutor's edit to a card (write_deck) shows on its open card without reopening it",
+        r.as_ref().is_some_and(|v| v["isError"] != true) && live,
+        format!("{r:?}"),
+    );
     d.shot("tutor-live-atom", None, cx).await;
     // An explainer rewritten on disk (as the explainer agent would) is drawn again in place.
     with(d, view, cx, |p, _, cx| p.open_native_explainer(&page, cx));
     d.until(5000, cx, |cx| look(view, cx, |p, _| p.explainer_for_test().is_some_and(|r| r.drawn.0 > 0))).await;
     d.frames(100, cx).await;
-    let _ = std::fs::write(vault.join(&page), html.replace("</p></section>", "</p><p>A second paragraph, from the explainer agent.</p></section>"));
+    let _ = std::fs::write(
+        vault.join(&page),
+        html.replace("</p></section>", "</p><p>A second paragraph, from the explainer agent.</p></section>"),
+    );
     crate::index::of(vault).touched([page.clone()]);
-    let redrawn = d.until(8000, cx, |cx| look(view, cx, |p, _| p.explainer_units_for_test().iter().any(|u| u.1.contains("from the explainer agent")))).await.is_some();
-    d.ok("an explainer rewritten on disk is drawn again in Learn without reopening it", redrawn && look(view, cx, |p, _| p.page == Page::Explainer(page.clone())), "");
+    let redrawn = d
+        .until(8000, cx, |cx| look(view, cx, |p, _| p.explainer_units_for_test().iter().any(|u| u.1.contains("from the explainer agent"))))
+        .await
+        .is_some();
+    d.ok(
+        "an explainer rewritten on disk is drawn again in Learn without reopening it",
+        redrawn && look(view, cx, |p, _| p.page == Page::Explainer(page.clone())),
+        "",
+    );
     with(d, view, cx, |p, _, cx| p.close_explainer(cx));
     drop(tutor_view);
 }
-

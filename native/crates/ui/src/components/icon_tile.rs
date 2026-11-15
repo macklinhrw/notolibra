@@ -32,7 +32,17 @@ impl IconTile {
     }
 
     pub fn from_icon(icon: Icon) -> IconTile {
-        IconTile { icon, tone: Tone::Neutral, color: None, size: px(32.), icon_size: None, round: false, solid: false, edged: false, style: StyleRefinement::default() }
+        IconTile {
+            icon,
+            tone: Tone::Neutral,
+            color: None,
+            size: px(32.),
+            icon_size: None,
+            round: false,
+            solid: false,
+            edged: false,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn tone(mut self, tone: Tone) -> IconTile {
@@ -110,11 +120,25 @@ impl RenderOnce for IconTile {
         let ink = if self.solid { ink } else { crate::tint::lift_to_contrast(ink, crate::mix(c.surface, base, fill.a), 4.5) };
         let side = f32::from(self.size);
         let icon_px = self.icon_size.unwrap_or(px((side * 0.55).round().clamp(12., 24.)));
-        let corner = if self.round { radius::FULL } else if side >= 36. { radius::LG } else { radius::MD };
+        let corner = if self.round {
+            radius::FULL
+        } else if side >= 36. {
+            radius::LG
+        } else {
+            radius::MD
+        };
         let edge = self.edged.then(|| base.opacity(if crate::tint::is_light(c) { 0.22 } else { 0.28 }));
         // Every tile catches light on its top rim (a 1 px inset line, T3
         // Code's icon tile), stronger on edged and solid ones.
-        let rim = Some(if self.solid { crate::Elevation::rim(hsla(0., 0., 1., 1.), 0.25) } else { if self.edged { BoxShadow { offset: point(px(0.), px(2.)), ..crate::Elevation::rim(c.foreground, 0.1) } } else { crate::Elevation::rim(c.foreground, 0.08) } });
+        let rim = Some(if self.solid {
+            crate::Elevation::rim(hsla(0., 0., 1., 1.), 0.25)
+        } else {
+            if self.edged {
+                BoxShadow { offset: point(px(0.), px(2.)), ..crate::Elevation::rim(c.foreground, 0.1) }
+            } else {
+                crate::Elevation::rim(c.foreground, 0.08)
+            }
+        });
         let tile = div()
             .flex_none()
             .size(self.size)

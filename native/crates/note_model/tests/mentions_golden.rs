@@ -55,7 +55,9 @@ fn runs_json(mention: &MentionExcerpt) -> Value {
         runs.into_iter()
             .map(|run| {
                 let mut style: Vec<&str> = Vec::new();
-                for (on, name) in [(run.code, "code"), (run.del, "del"), (run.em, "em"), (run.link, "link"), (run.mark, "mark"), (run.strong, "strong")] {
+                for (on, name) in
+                    [(run.code, "code"), (run.del, "del"), (run.em, "em"), (run.link, "link"), (run.mark, "mark"), (run.strong, "strong")]
+                {
                     if on {
                         style.push(name);
                     }
@@ -104,7 +106,8 @@ fn normalize(runs: &Value) -> Vec<(String, String)> {
 
 #[test]
 fn mentions_match_the_typescript() {
-    let path = std::env::var("MENTIONS_GOLDEN").unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/mentions.json.zst").to_owned());
+    let path = std::env::var("MENTIONS_GOLDEN")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/mentions.json.zst").to_owned());
     let file = std::fs::File::open(&path).expect("golden mentions (run the generator)");
     let decoder = ruzstd::decoding::StreamingDecoder::new(file).expect("zstd golden");
     let golden: Value = serde_json::from_reader(std::io::BufReader::new(decoder)).expect("golden JSON");
@@ -168,14 +171,20 @@ fn mentions_match_the_typescript() {
                 let ok = value["blockFrom"] == want["blockFrom"] && value["highlights"] == want["highlights"];
                 merged.add(corpus, ok);
                 if !ok && verbose {
-                    eprintln!("merged {name}: {:?}\n  expected {} {}\n  got      {} {}", mention.preview, want["blockFrom"], want["highlights"], value["blockFrom"], value["highlights"]);
+                    eprintln!(
+                        "merged {name}: {:?}\n  expected {} {}\n  got      {} {}",
+                        mention.preview, want["blockFrom"], want["highlights"], value["blockFrom"], value["highlights"]
+                    );
                 }
                 if ok {
                     let (got_runs, want_runs) = (normalize(&runs_json(mention)), normalize(&want["runs"]));
                     let ok = got_runs == want_runs;
                     rendered.add(corpus, ok);
                     if !ok && render_failures.iter().filter(|f: &&String| f.starts_with(corpus)).count() < 8 {
-                        render_failures.push(format!("{name}: {:?} {:?}\n  expected {want_runs:?}\n  got      {got_runs:?}", mention.preview, mention.highlights));
+                        render_failures.push(format!(
+                            "{name}: {:?} {:?}\n  expected {want_runs:?}\n  got      {got_runs:?}",
+                            mention.preview, mention.highlights
+                        ));
                     }
                 }
             }
@@ -201,7 +210,8 @@ fn mentions_match_the_typescript() {
         for query in set.as_array().unwrap() {
             let target = query["target"].as_str().unwrap();
             let names: Vec<String> = query["names"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_owned()).collect();
-            let groups = unlinked_mentions(notes.iter().map(|(path, title, blocks)| ProseNote { path, title, blocks }), target, &names, &[]);
+            let groups =
+                unlinked_mentions(notes.iter().map(|(path, title, blocks)| ProseNote { path, title, blocks }), target, &names, &[]);
             let got: Vec<Value> = groups
                 .iter()
                 .map(|group| {
@@ -217,7 +227,10 @@ fn mentions_match_the_typescript() {
                 unlinked.add("groups", ok);
                 if !ok && unlinked_failures.len() < 10 {
                     let mine = got.iter().find(|g| g["path"] == group["path"]);
-                    unlinked_failures.push(format!("{target} {names:?}:\n  expected {group}\n  got      {}", mine.map_or("none".into(), |g| g.to_string())));
+                    unlinked_failures.push(format!(
+                        "{target} {names:?}:\n  expected {group}\n  got      {}",
+                        mine.map_or("none".into(), |g| g.to_string())
+                    ));
                 }
             }
             for group in &got {
@@ -245,7 +258,13 @@ fn mentions_match_the_typescript() {
     // The floors are the measured agreement (docs/native-editor.md); a
     // regression below them fails.
     let floor = |rate: f64, min: f64, what: &str, examples: &[String]| {
-        assert!(rate >= min, "{what}: {:.3}% < {:.3}%\n{}", rate * 100., min * 100., examples.iter().take(5).cloned().collect::<Vec<_>>().join("\n"));
+        assert!(
+            rate >= min,
+            "{what}: {:.3}% < {:.3}%\n{}",
+            rate * 100.,
+            min * 100.,
+            examples.iter().take(5).cloned().collect::<Vec<_>>().join("\n")
+        );
     };
     // Measured October 17, 2026: documents 99.78%, references 99.55%,
     // merged rows 99.98%, rendered previews 99.16%, knowledge text and

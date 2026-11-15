@@ -30,8 +30,8 @@ pub fn compress(bytes: &[u8]) -> Vec<u8> {
 }
 
 pub fn decompress(bytes: &[u8]) -> io::Result<Vec<u8>> {
-    let mut decoder = ruzstd::decoding::StreamingDecoder::new(bytes)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+    let mut decoder =
+        ruzstd::decoding::StreamingDecoder::new(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
     let mut out = Vec::new();
     decoder.read_to_end(&mut out)?;
     Ok(out)
@@ -39,9 +39,7 @@ pub fn decompress(bytes: &[u8]) -> io::Result<Vec<u8>> {
 
 impl Writer {
     pub fn new() -> Self {
-        Writer {
-            sections: Vec::new(),
-        }
+        Writer { sections: Vec::new() }
     }
 
     pub fn raw(&mut self, name: &str, bytes: Vec<u8>) {
@@ -49,8 +47,7 @@ impl Writer {
     }
 
     pub fn compressed(&mut self, name: &str, bytes: &[u8]) {
-        self.sections
-            .push((tag(name), compress(bytes), bytes.len() as u64));
+        self.sections.push((tag(name), compress(bytes), bytes.len() as u64));
     }
 
     pub fn write(&self, out: &mut impl Write) -> io::Result<u64> {
@@ -94,9 +91,7 @@ pub fn sections(bytes: &[u8]) -> io::Result<Vec<([u8; 8], Section)>> {
     }
     let version = u32_at(bytes, 16);
     if version != FORMAT_VERSION {
-        return Err(bad(&format!(
-            "pack format {version}; this build reads format {FORMAT_VERSION}. Rebuild the pack."
-        )));
+        return Err(bad(&format!("pack format {version}; this build reads format {FORMAT_VERSION}. Rebuild the pack.")));
     }
     let count = u32_at(bytes, 20) as usize;
     let mut out = Vec::with_capacity(count);
@@ -126,12 +121,7 @@ pub fn find(table: &[([u8; 8], Section)], name: &str) -> io::Result<Section> {
         .iter()
         .find(|(x, _)| *x == t)
         .map(|(_, s)| *s)
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("pack has no {name} section"),
-            )
-        })
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("pack has no {name} section")))
 }
 
 pub fn u32_at(bytes: &[u8], at: usize) -> u32 {

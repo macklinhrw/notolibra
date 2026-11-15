@@ -201,7 +201,10 @@ mod tests {
 
     #[test]
     fn toc_progress_groups_entries_by_section() {
-        let toc = vec![item("One", "a.xhtml", vec![item("One.1", "a.xhtml#s1", vec![]), item("One.2", "a.xhtml#s2", vec![])]), item("Two", "c.xhtml", vec![])];
+        let toc = vec![
+            item("One", "a.xhtml", vec![item("One.1", "a.xhtml#s1", vec![]), item("One.2", "a.xhtml#s2", vec![])]),
+            item("Two", "c.xhtml", vec![]),
+        ];
         let hrefs: Vec<String> = ["a.xhtml", "b.xhtml", "c.xhtml"].map(String::from).to_vec();
         let progress = TocProgress::new(&toc, &hrefs);
         assert_eq!(progress.get_progress(0, None).map(|i| i.label.as_str()), Some("One"));

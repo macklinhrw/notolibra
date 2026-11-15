@@ -37,13 +37,18 @@ pub fn contrast(fg: Hsla, bg: Hsla) -> f32 {
 /// Of `candidates`, the one that reads best on `fill` (ink for a filled
 /// control: the theme's own ink unless it reads poorly).
 pub fn best_ink(fill: Hsla, candidates: &[Hsla]) -> Hsla {
-    candidates.iter().copied().fold(None::<(Hsla, f32)>, |best, ink| {
-        let ratio = contrast(ink, fill);
-        match best {
-            Some((_, r)) if r >= ratio => best,
-            _ => Some((ink, ratio)),
-        }
-    }).map(|(ink, _)| ink).unwrap_or(fill)
+    candidates
+        .iter()
+        .copied()
+        .fold(None::<(Hsla, f32)>, |best, ink| {
+            let ratio = contrast(ink, fill);
+            match best {
+                Some((_, r)) if r >= ratio => best,
+                _ => Some((ink, ratio)),
+            }
+        })
+        .map(|(ink, _)| ink)
+        .unwrap_or(fill)
 }
 
 /// `color` with its lightness moved away from `bg` (same hue and
@@ -86,7 +91,13 @@ pub fn floating_shadow(c: &Colors, lift: f32) -> Vec<gpui_kit::BoxShadow> {
     use gpui_kit::{BoxShadow, point, px};
     let lift = lift.clamp(0., 1.);
     let (tint, near, far) = if is_light(c) { (hsla(0., 0., 0., 1.), 0.10, 0.20) } else { (hsla(0., 0., 0., 1.), 0.35, 0.6) };
-    let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow { color: tint.opacity(alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(14. * lift), inset: false };
+    let shadow = |y: f32, blur: f32, alpha: f32| BoxShadow {
+        color: tint.opacity(alpha),
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(14. * lift),
+        inset: false,
+    };
     vec![shadow(10. + 14. * lift, 30. + 20. * lift, near + 0.04 * lift), shadow(40. + 30. * lift, 100. + 50. * lift, far + 0.06 * lift)]
 }
 
@@ -95,9 +106,19 @@ pub fn floating_shadow(c: &Colors, lift: f32) -> Vec<gpui_kit::BoxShadow> {
 /// rim and a deep drop in dark ones.
 pub fn sheet_shadow(c: &Colors) -> Vec<gpui_kit::BoxShadow> {
     use gpui_kit::{BoxShadow, point, px};
-    let shadow = |color: Hsla, y: f32, blur: f32, spread: f32| BoxShadow { color, offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
+    let shadow = |color: Hsla, y: f32, blur: f32, spread: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(blur),
+        spread_radius: px(spread),
+        inset: false,
+    };
     if is_light(c) {
-        vec![shadow(hsla(0., 0., 0., 0.045), 0., 0., 1.), shadow(hsla(0., 0., 0., 0.06), 1., 2., 0.), shadow(hsla(0., 0., 0., 0.10), 16., 40., 0.)]
+        vec![
+            shadow(hsla(0., 0., 0., 0.045), 0., 0., 1.),
+            shadow(hsla(0., 0., 0., 0.06), 1., 2., 0.),
+            shadow(hsla(0., 0., 0., 0.10), 16., 40., 0.),
+        ]
     } else {
         vec![shadow(hsla(0., 0., 1., 0.06), 0., 0., 1.), shadow(hsla(0., 0., 0., 0.35), 22., 50., 0.)]
     }

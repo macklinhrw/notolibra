@@ -54,7 +54,9 @@ const NUMBERED: &str = r##"<header>
 
 #[test]
 fn the_header_title_and_scripts() {
-    let doc = parse(&format!("<!doctype html>\n<meta charset=\"utf-8\">\n<title>  The   page\n</title>\n<script src=\"explainer.js\"></script>\n<script src=\"components.js\"></script>\n{NUMBERED}"));
+    let doc = parse(&format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>  The   page\n</title>\n<script src=\"explainer.js\"></script>\n<script src=\"components.js\"></script>\n{NUMBERED}"
+    ));
     assert_eq!(doc.title, "The page");
     assert_eq!(doc.kicker, Some(vec![t("Lesson · area")]));
     assert_eq!(doc.heading, Some(vec![t("The "), Inline::Bold(vec![t("title")])]));
@@ -75,19 +77,35 @@ fn sections_and_figures_are_numbered_as_the_runtime_does() {
         Block::Figure(f) => figures.push((f.id.clone(), f.index, f.number)),
         _ => {}
     });
-    assert_eq!(sections, [("one".into(), Some(1)), ("unheaded".into(), None), ("two".into(), Some(2)), ("nested".into(), None), ("three".into(), Some(3))]);
-    assert_eq!(figures, [(Some("fig-a".into()), 0, None), (Some("fig-b".into()), 1, Some(1)), (Some("fig-c".into()), 2, Some(2)), (None, 3, None)]);
+    assert_eq!(
+        sections,
+        [("one".into(), Some(1)), ("unheaded".into(), None), ("two".into(), Some(2)), ("nested".into(), None), ("three".into(), Some(3))]
+    );
+    assert_eq!(
+        figures,
+        [(Some("fig-a".into()), 0, None), (Some("fig-b".into()), 1, Some(1)), (Some("fig-c".into()), 2, Some(2)), (None, 3, None)]
+    );
     let Block::Section { title, .. } = &doc.blocks[1] else { panic!() };
     assert_eq!(title, &vec![t("One")]);
 
     let labels: Vec<(&str, &str)> = doc.labels.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     assert_eq!(
         labels,
-        [("ans", "Answer"), ("def", "Definition: gradient"), ("fig-b", "Figure 1"), ("fig-c", "Figure 2"), ("one", "Section 1"), ("sub", "tanh: why $1 - o^2$"), ("three", "Section 3"), ("two", "Section 2")]
+        [
+            ("ans", "Answer"),
+            ("def", "Definition: gradient"),
+            ("fig-b", "Figure 1"),
+            ("fig-c", "Figure 2"),
+            ("one", "Section 1"),
+            ("sub", "tanh: why $1 - o^2$"),
+            ("three", "Section 3"),
+            ("two", "Section 2")
+        ]
     );
 
     // Each figure program, in page order, with its figure's place.
-    let scripts: Vec<(usize, Option<usize>, bool)> = doc.figures.iter().map(|s| (s.figure, s.number, s.script.contains("figure("))).collect();
+    let scripts: Vec<(usize, Option<usize>, bool)> =
+        doc.figures.iter().map(|s| (s.figure, s.number, s.script.contains("figure("))).collect();
     assert_eq!(scripts, [(0, None, true), (1, Some(1), true), (3, None, true)]);
     let mut contents = Vec::new();
     doc.visit(&mut |b| {
@@ -114,7 +132,11 @@ fn empty_references_show_their_labels() {
             t(", "),
             reference("fig-b", "Figure 1"),
             t(", "),
-            Inline::Link { href: "#sub".into(), kind: LinkKind::Ref { id: "sub".into() }, inlines: vec![t("tanh: why "), Inline::Math("1 - o^2".into())] },
+            Inline::Link {
+                href: "#sub".into(),
+                kind: LinkKind::Ref { id: "sub".into() },
+                inlines: vec![t("tanh: why "), Inline::Math("1 - o^2".into())]
+            },
             t(", "),
             reference("def", "Definition: gradient"),
             t(", "),
@@ -131,7 +153,9 @@ fn empty_references_show_their_labels() {
 #[test]
 fn a_label_is_the_first_60_characters() {
     let long = "a".repeat(70);
-    let doc = page(&format!("<aside class=\"checkpoint\" id=\"cp\"><p>  {long}</p></aside><details id=\"d\"><summary> </summary><p>x</p></details>"));
+    let doc = page(&format!(
+        "<aside class=\"checkpoint\" id=\"cp\"><p>  {long}</p></aside><details id=\"d\"><summary> </summary><p>x</p></details>"
+    ));
     assert_eq!(doc.labels.get("cp").map(String::len), Some(60));
     assert!(!doc.labels.contains_key("d"), "an empty label isn't one");
 }
@@ -183,7 +207,10 @@ fn every_inline_kind() {
 
 #[test]
 fn whitespace_collapses_as_in_html() {
-    assert_eq!(only_paragraph("<p>\n   Hello\n\n   <b> world </b>  again  \n</p>"), vec![t("Hello "), Inline::Bold(vec![t("world ")]), t("again")]);
+    assert_eq!(
+        only_paragraph("<p>\n   Hello\n\n   <b> world </b>  again  \n</p>"),
+        vec![t("Hello "), Inline::Bold(vec![t("world ")]), t("again")]
+    );
     assert_eq!(only_paragraph("<p>before  <br>\n   after <b> </b></p>"), vec![t("before"), Inline::Break, t("after")]);
     assert_eq!(only_paragraph("<p>a\u{a0}\u{a0}b</p>"), vec![t("a\u{a0}\u{a0}b")], "no-break spaces stay");
     // Bare text beside blocks is a paragraph of its own.
@@ -194,11 +221,21 @@ fn whitespace_collapses_as_in_html() {
 
 #[test]
 fn math_is_split_out_of_text() {
-    let doc = page(r"<p>Costs \$5 and \$6, $a + b$ and $\{x\}$, $x^{a$b}$, $$\frac{1}{2}$$ then $unclosed</p><p><code>$x$</code> <code>\$</code></p>");
+    let doc = page(
+        r"<p>Costs \$5 and \$6, $a + b$ and $\{x\}$, $x^{a$b}$, $$\frac{1}{2}$$ then $unclosed</p><p><code>$x$</code> <code>\$</code></p>",
+    );
     assert_eq!(
         doc.blocks,
         vec![
-            para(vec![t("Costs $5 and $6, "), Inline::Math("a + b".into()), t(" and "), Inline::Math(r"\{x\}".into()), t(", "), Inline::Math("x^{a$b}".into()), t(",")]),
+            para(vec![
+                t("Costs $5 and $6, "),
+                Inline::Math("a + b".into()),
+                t(" and "),
+                Inline::Math(r"\{x\}".into()),
+                t(", "),
+                Inline::Math("x^{a$b}".into()),
+                t(",")
+            ]),
             Block::DisplayMath(r"\frac{1}{2}".into()),
             para(vec![t("then $unclosed")]),
             para(vec![Inline::Code(vec![t("$x$")]), t(" "), Inline::Code(vec![t("$")])]),
@@ -215,7 +252,9 @@ fn math_is_split_out_of_text() {
 fn wiki_links_are_split_out_of_text() {
     let wiki = |target: &str, shown: &str| link(target, LinkKind::Wiki { target: target.into() }, shown);
     assert_eq!(
-        only_paragraph(r#"<p>See [[Chain rule]], [[Chain rule#Paths|the paths]], [[Backprop#Seed]], [[ Note#^block ]], not ![[Pic.png]], <code>[[x]]</code>, <a href="https://a">[[y]]</a> or [[a|]].</p>"#),
+        only_paragraph(
+            r#"<p>See [[Chain rule]], [[Chain rule#Paths|the paths]], [[Backprop#Seed]], [[ Note#^block ]], not ![[Pic.png]], <code>[[x]]</code>, <a href="https://a">[[y]]</a> or [[a|]].</p>"#
+        ),
         vec![
             t("See "),
             wiki("Chain rule", "Chain rule"),
@@ -236,7 +275,9 @@ fn wiki_links_are_split_out_of_text() {
 
 #[test]
 fn code_listings_keep_their_lines_and_colours() {
-    let doc = page("<pre id=\"src\"><code class=\"language-python\">def f():\n    <span class=\"green\">x  = 1</span>  # ok\n<span class=\"muted\"># a\n# b</span>\n</code></pre>\n<pre class=\"output\">plain \\$ and $x$\n\nend</pre>");
+    let doc = page(
+        "<pre id=\"src\"><code class=\"language-python\">def f():\n    <span class=\"green\">x  = 1</span>  # ok\n<span class=\"muted\"># a\n# b</span>\n</code></pre>\n<pre class=\"output\">plain \\$ and $x$\n\nend</pre>",
+    );
     assert_eq!(
         doc.blocks,
         vec![
@@ -258,7 +299,9 @@ fn code_listings_keep_their_lines_and_colours() {
 
 #[test]
 fn tables_with_spans_colours_and_the_current_row() {
-    let doc = page(r#"<table class="numbers" id="t"><thead><tr><th>n</th><th colspan="2">value</th></tr></thead><tbody><tr class="current"><td>1</td><td class="green">$x$</td><td rowspan="2">r</td></tr><tr><td colspan="0">z</td></tr></tbody></table>"#);
+    let doc = page(
+        r#"<table class="numbers" id="t"><thead><tr><th>n</th><th colspan="2">value</th></tr></thead><tbody><tr class="current"><td>1</td><td class="green">$x$</td><td rowspan="2">r</td></tr><tr><td colspan="0">z</td></tr></tbody></table>"#,
+    );
     let cell = |header, colspan, rowspan, colour, inlines| Cell { header, colspan, rowspan, colour, inlines };
     assert_eq!(
         doc.blocks,
@@ -266,11 +309,19 @@ fn tables_with_spans_colours_and_the_current_row() {
             id: Some("t".into()),
             numbers: true,
             rows: vec![
-                Row { head: true, current: false, cells: vec![cell(true, 1, 1, None, vec![t("n")]), cell(true, 2, 1, None, vec![t("value")])] },
+                Row {
+                    head: true,
+                    current: false,
+                    cells: vec![cell(true, 1, 1, None, vec![t("n")]), cell(true, 2, 1, None, vec![t("value")])]
+                },
                 Row {
                     head: false,
                     current: true,
-                    cells: vec![cell(false, 1, 1, None, vec![t("1")]), cell(false, 1, 1, Some(Colour::Green), vec![Inline::Math("x".into())]), cell(false, 1, 2, None, vec![t("r")])],
+                    cells: vec![
+                        cell(false, 1, 1, None, vec![t("1")]),
+                        cell(false, 1, 1, Some(Colour::Green), vec![Inline::Math("x".into())]),
+                        cell(false, 1, 2, None, vec![t("r")])
+                    ],
                 },
                 Row { head: false, current: false, cells: vec![cell(false, 1, 1, None, vec![t("z")])] },
             ],
@@ -285,7 +336,9 @@ fn tables_with_spans_colours_and_the_current_row() {
 
 #[test]
 fn columns_and_cards() {
-    let doc = page(r#"<div class="columns" data-widths="2 1"><div class="card" id="c1"><h4>After</h4><ol><li>one</li></ol></div><div class="card"><p>two</p></div></div><div class="columns" id="three"><p>a</p><p>b</p><div>c</div></div><div class="card" id="alone"><p>set up</p></div>"#);
+    let doc = page(
+        r#"<div class="columns" data-widths="2 1"><div class="card" id="c1"><h4>After</h4><ol><li>one</li></ol></div><div class="card"><p>two</p></div></div><div class="columns" id="three"><p>a</p><p>b</p><div>c</div></div><div class="card" id="alone"><p>set up</p></div>"#,
+    );
     assert_eq!(
         doc.blocks,
         vec![
@@ -293,11 +346,21 @@ fn columns_and_cards() {
                 id: None,
                 widths: vec![2.0, 1.0],
                 columns: vec![
-                    vec![Block::Card { id: Some("c1".into()), blocks: vec![Block::Heading { level: 4, id: None, inlines: vec![t("After")] }, Block::List { ordered: true, items: vec![vec![para(vec![t("one")])]] }] }],
+                    vec![Block::Card {
+                        id: Some("c1".into()),
+                        blocks: vec![
+                            Block::Heading { level: 4, id: None, inlines: vec![t("After")] },
+                            Block::List { ordered: true, items: vec![vec![para(vec![t("one")])]] }
+                        ]
+                    }],
                     vec![Block::Card { id: None, blocks: vec![para(vec![t("two")])] }],
                 ],
             },
-            Block::Columns { id: Some("three".into()), widths: vec![1.0, 1.0, 1.0], columns: vec![vec![para(vec![t("a")])], vec![para(vec![t("b")])], vec![para(vec![t("c")])]] },
+            Block::Columns {
+                id: Some("three".into()),
+                widths: vec![1.0, 1.0, 1.0],
+                columns: vec![vec![para(vec![t("a")])], vec![para(vec![t("b")])], vec![para(vec![t("c")])]]
+            },
             Block::Card { id: Some("alone".into()), blocks: vec![para(vec![t("set up")])] },
         ]
     );
@@ -305,10 +368,16 @@ fn columns_and_cards() {
 
 #[test]
 fn grids_and_wide_figures() {
-    let doc = page(r#"<div class="grid" data-columns="4" data-gap="tight" id="g"><div class="card"><p>a</p></div><figure id="in"><img src="a.png" alt="A"></figure><p>c</p></div><div class="grid"><p>x</p><p>y</p></div><figure class="wide"><img src="b.png" alt="B"></figure>"#);
+    let doc = page(
+        r#"<div class="grid" data-columns="4" data-gap="tight" id="g"><div class="card"><p>a</p></div><figure id="in"><img src="a.png" alt="A"></figure><p>c</p></div><div class="grid"><p>x</p><p>y</p></div><figure class="wide"><img src="b.png" alt="B"></figure>"#,
+    );
     let Block::Grid { id, columns, gap, cells } = &doc.blocks[0] else { panic!("{:?}", doc.blocks[0]) };
     assert_eq!((id.as_deref(), *columns, *gap, cells.len()), (Some("g"), 4, GridGap::Tight, 3));
-    assert!(matches!(cells[0].as_slice(), [Block::Card { .. }]) && matches!(cells[1].as_slice(), [Block::Figure(f)] if !f.wide) && cells[2] == vec![para(vec![t("c")])]);
+    assert!(
+        matches!(cells[0].as_slice(), [Block::Card { .. }])
+            && matches!(cells[1].as_slice(), [Block::Figure(f)] if !f.wide)
+            && cells[2] == vec![para(vec![t("c")])]
+    );
     // Without `data-columns`: three to a row, or two for two or four cells; the gap is the normal one.
     assert!(matches!(&doc.blocks[1], Block::Grid { columns: 2, gap: GridGap::Normal, cells, .. } if cells.len() == 2));
     assert!(matches!(&doc.blocks[2], Block::Figure(f) if f.wide && !f.small));
@@ -320,25 +389,57 @@ fn grids_and_wide_figures() {
 
 #[test]
 fn checklists_with_minutes_and_nested_lists() {
-    let doc = page(r#"<ul class="checklist" id="spec"><li data-minutes="8"><b>1.</b> Fields</li><li>No time</li></ul><ul><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ul>"#);
+    let doc = page(
+        r#"<ul class="checklist" id="spec"><li data-minutes="8"><b>1.</b> Fields</li><li>No time</li></ul><ul><li>a<ul><li>b</li></ul></li><li><p>c</p></li></ul>"#,
+    );
     assert_eq!(
         doc.blocks,
         vec![
-            Block::Checklist { id: Some("spec".into()), items: vec![(vec![para(vec![Inline::Bold(vec![t("1.")]), t(" Fields")])], Some(8)), (vec![para(vec![t("No time")])], None)] },
-            Block::List { ordered: false, items: vec![vec![para(vec![t("a")]), Block::List { ordered: false, items: vec![vec![para(vec![t("b")])]] }], vec![para(vec![t("c")])]] },
+            Block::Checklist {
+                id: Some("spec".into()),
+                items: vec![(vec![para(vec![Inline::Bold(vec![t("1.")]), t(" Fields")])], Some(8)), (vec![para(vec![t("No time")])], None)]
+            },
+            Block::List {
+                ordered: false,
+                items: vec![
+                    vec![para(vec![t("a")]), Block::List { ordered: false, items: vec![vec![para(vec![t("b")])]] }],
+                    vec![para(vec![t("c")])]
+                ]
+            },
         ]
     );
 }
 
 #[test]
 fn figures_with_and_without_captions() {
-    let doc = page(r#"<figure class="small" id="fig-code"><pre><code>x</code></pre><figcaption>The <b>code</b>.</figcaption></figure><figure><img src="a.png" alt="A" width="300"></figure><figure id="words"><p>Some <b>words</b> here</p><figcaption>W</figcaption></figure>"#);
+    let doc = page(
+        r#"<figure class="small" id="fig-code"><pre><code>x</code></pre><figcaption>The <b>code</b>.</figcaption></figure><figure><img src="a.png" alt="A" width="300"></figure><figure id="words"><p>Some <b>words</b> here</p><figcaption>W</figcaption></figure>"#,
+    );
     let figures: Vec<&Figure> = doc.blocks.iter().filter_map(|b| if let Block::Figure(f) = b { Some(f) } else { None }).collect();
     assert_eq!(
         figures[0],
-        &Figure { id: Some("fig-code".into()), index: 0, number: Some(1), small: true, wide: false, content: FigureContent::Code(Code { id: None, language: None, output: false, lines: vec![vec![t("x")]] }), caption: Some(vec![t("The "), Inline::Bold(vec![t("code")]), t(".")]) }
+        &Figure {
+            id: Some("fig-code".into()),
+            index: 0,
+            number: Some(1),
+            small: true,
+            wide: false,
+            content: FigureContent::Code(Code { id: None, language: None, output: false, lines: vec![vec![t("x")]] }),
+            caption: Some(vec![t("The "), Inline::Bold(vec![t("code")]), t(".")])
+        }
     );
-    assert_eq!(figures[1], &Figure { id: None, index: 1, number: None, small: false, wide: false, content: FigureContent::Image(Image { src: "a.png".into(), alt: "A".into(), width: Some(300.0) }), caption: None });
+    assert_eq!(
+        figures[1],
+        &Figure {
+            id: None,
+            index: 1,
+            number: None,
+            small: false,
+            wide: false,
+            content: FigureContent::Image(Image { src: "a.png".into(), alt: "A".into(), width: Some(300.0) }),
+            caption: None
+        }
+    );
     assert_eq!(figures[2].number, Some(2));
     assert_eq!(figures[2].content, FigureContent::Blocks(vec![para(vec![t("Some "), Inline::Bold(vec![t("words")]), t(" here")])]));
     assert_eq!(doc.labels.get("fig-code").map(String::as_str), Some("Figure 1"));
@@ -363,7 +464,12 @@ fn asides_details_and_the_components() {
     assert_eq!(
         doc.blocks,
         vec![
-            Block::Aside { kind: AsideKind::Definition, id: Some("d".into()), title: Some(vec![t("Definition: "), Inline::Italic(vec![t("gradient")])]), blocks: vec![para(vec![t("x")])] },
+            Block::Aside {
+                kind: AsideKind::Definition,
+                id: Some("d".into()),
+                title: Some(vec![t("Definition: "), Inline::Italic(vec![t("gradient")])]),
+                blocks: vec![para(vec![t("x")])]
+            },
             Block::Aside { kind: AsideKind::Checkpoint, id: None, title: None, blocks: vec![para(vec![t("Check.")])] },
             Block::Aside { kind: AsideKind::Remark, id: None, title: Some(vec![t("Trap")]), blocks: vec![para(vec![t("y")])] },
             Block::Details { id: Some("ans".into()), open: true, summary: vec![t("Answer")], blocks: vec![para(vec![t("z")])] },
@@ -374,7 +480,14 @@ fn asides_details_and_the_components() {
             Block::QuizLink { skill: Some("Other skill".into()), inlines: vec![t("Take the quiz on this skill")] },
             Block::StopWatch { id: Some("sw".into()), laps: vec!["Part A done".into(), "Part B".into()] },
             Block::Paragraph { kind: ParagraphKind::Note, inlines: vec![t("small")] },
-            Block::Paragraph { kind: ParagraphKind::Legend, inlines: vec![Inline::Colour(Colour::Blue, vec![Inline::Bold(vec![t("blue")])]), t(" "), Inline::Colour(Colour::Pink, vec![Inline::Bold(vec![t("pink")])])] },
+            Block::Paragraph {
+                kind: ParagraphKind::Legend,
+                inlines: vec![
+                    Inline::Colour(Colour::Blue, vec![Inline::Bold(vec![t("blue")])]),
+                    t(" "),
+                    Inline::Colour(Colour::Pink, vec![Inline::Bold(vec![t("pink")])])
+                ]
+            },
             Block::Paragraph { kind: ParagraphKind::Kicker, inlines: vec![t("k")] },
         ]
     );
@@ -382,7 +495,9 @@ fn asides_details_and_the_components() {
 
 #[test]
 fn download_and_copy_links() {
-    let doc = page(r##"<pre id="check-src">print(1)</pre><p><a download="check.py" href="#check-src"></a> · <a data-copy href="#check-src">Copy check.py</a> <a data-copy href="#check-src"></a> <a download href="#missing"></a></p>"##);
+    let doc = page(
+        r##"<pre id="check-src">print(1)</pre><p><a download="check.py" href="#check-src"></a> · <a data-copy href="#check-src">Copy check.py</a> <a data-copy href="#check-src"></a> <a download href="#missing"></a></p>"##,
+    );
     let Block::Paragraph { inlines, .. } = &doc.blocks[1] else { panic!() };
     assert_eq!(
         inlines,
@@ -393,16 +508,39 @@ fn download_and_copy_links() {
             t(" "),
             link("#check-src", LinkKind::Copy { target_id: "check-src".into() }, "Copy"),
             // Its target is missing, so it stays empty (and the space before it ends the line).
-            Inline::Link { href: "#missing".into(), kind: LinkKind::Download { file: "file.txt".into(), target_id: "missing".into() }, inlines: vec![] },
+            Inline::Link {
+                href: "#missing".into(),
+                kind: LinkKind::Download { file: "file.txt".into(), target_id: "missing".into() },
+                inlines: vec![]
+            },
         ]
     );
 }
 
 #[test]
 fn what_the_format_lacks_is_skipped_keeping_its_text() {
-    let doc = page(r#"<marquee>old <b>x</b></marquee><div style="x"><p>kept</p></div><style>p {}</style><svg><text>no</text></svg><blockquote>quoted</blockquote>"#);
+    let doc = page(
+        r#"<marquee>old <b>x</b></marquee><div style="x"><p>kept</p></div><style>p {}</style><svg><text>no</text></svg><blockquote>quoted</blockquote>"#,
+    );
     assert_eq!(doc.blocks, vec![para(vec![t("old "), Inline::Bold(vec![t("x")])]), para(vec![t("kept")]), para(vec![t("quoted")])]);
-    for odd in ["", "<p>", "$$", "[[", "[[a|", "<table><td>orphan", "<pre>", "<a href>x</a>", "<a href=\"#\"></a>", "<a download href=\"%zz\"></a>", "<details>", "<ul class=\"checklist\"><li data-minutes=\"x\">a", "<div class=\"columns\" data-widths=\"a -1\">", "<figure><figure><script>figure()</script></figure></figure>", "\\$\\$\\", "<p>é$x$é</p>"] {
+    for odd in [
+        "",
+        "<p>",
+        "$$",
+        "[[",
+        "[[a|",
+        "<table><td>orphan",
+        "<pre>",
+        "<a href>x</a>",
+        "<a href=\"#\"></a>",
+        "<a download href=\"%zz\"></a>",
+        "<details>",
+        "<ul class=\"checklist\"><li data-minutes=\"x\">a",
+        "<div class=\"columns\" data-widths=\"a -1\">",
+        "<figure><figure><script>figure()</script></figure></figure>",
+        "\\$\\$\\",
+        "<p>é$x$é</p>",
+    ] {
         let _ = page(odd);
         let _ = parse(odd);
     }
@@ -415,7 +553,8 @@ fn what_the_format_lacks_is_skipped_keeping_its_text() {
 #[test]
 fn explainers_in_a_folder_parse() {
     let Ok(folder) = std::env::var("LEARN_EXPLAINERS") else { return };
-    let mut paths: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect();
+    let mut paths: Vec<_> =
+        std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "html")).collect();
     paths.sort();
     assert!(!paths.is_empty(), "no explainers in {folder}");
     for path in paths {
@@ -440,7 +579,8 @@ fn explainers_in_a_folder_parse() {
         count(&dom.document, &mut figure_elements, &mut figures_with_scripts);
         let captions = html.matches("<figcaption>").count();
         let body = find(&dom.document, "body").unwrap();
-        let headed_sections = element_children(&body).filter(|s| tag(s) == Some("section") && element_children(s).any(|h| tag(&h) == Some("h2"))).count();
+        let headed_sections =
+            element_children(&body).filter(|s| tag(s) == Some("section") && element_children(s).any(|h| tag(&h) == Some("h2"))).count();
 
         let (mut sections, mut figures, mut numbered, mut programs, mut refs, mut blocks) = (Vec::new(), 0, Vec::new(), 0, Vec::new(), 0);
         doc.visit(&mut |b| {
@@ -491,7 +631,10 @@ fn explainers_in_a_folder_parse() {
 #[test]
 fn fragments_from_figures_resolve_references_math_and_tables() {
     let labels: BTreeMap<String, String> = [("fig-a".to_string(), "Figure 2".to_string())].into_iter().collect();
-    let blocks = parse_fragment("See <a href=\"#fig-a\"></a>: <b class=\"green\">$x^2$</b> and [[Note|a note]].<table class=\"numbers\"><tr class=\"current\"><td>1</td></tr></table>", &labels);
+    let blocks = parse_fragment(
+        "See <a href=\"#fig-a\"></a>: <b class=\"green\">$x^2$</b> and [[Note|a note]].<table class=\"numbers\"><tr class=\"current\"><td>1</td></tr></table>",
+        &labels,
+    );
     match blocks.as_slice() {
         [Block::Paragraph { inlines, .. }, Block::Table(table)] => {
             assert_eq!(inlines[0], t("See "));
@@ -505,7 +648,9 @@ fn fragments_from_figures_resolve_references_math_and_tables() {
     assert_eq!(parse_inline_fragment("<b>Next</b> ▶", &labels), vec![Inline::Bold(vec![t("Next")]), t(" ▶")]);
     // Code lines keep their spaces.
     match parse_fragment("<pre>  a = 1 <span class=\"muted\"># one</span>\nb</pre>", &labels).as_slice() {
-        [Block::Code(code)] => assert_eq!(code.lines, vec![vec![t("  a = 1 "), Inline::Colour(Colour::Muted, vec![t("# one")])], vec![t("b")]]),
+        [Block::Code(code)] => {
+            assert_eq!(code.lines, vec![vec![t("  a = 1 "), Inline::Colour(Colour::Muted, vec![t("# one")])], vec![t("b")]])
+        }
         other => panic!("{other:#?}"),
     }
 }

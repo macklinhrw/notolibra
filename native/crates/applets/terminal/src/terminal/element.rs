@@ -58,21 +58,44 @@ impl Element for TerminalElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Prepainted {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Prepainted {
         let started = std::time::Instant::now();
         let prepainted = self.layout(bounds, window, cx);
         self.pane.update(cx, |pane, _| pane.prepaint = started.elapsed());
         prepainted
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepainted: &mut Prepainted, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        prepainted: &mut Prepainted,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.draw(bounds, prepainted, window, cx);
     }
 }
@@ -87,7 +110,14 @@ impl TerminalElement {
             None => {
                 // xterm.js measures `W` repeated; its rows are the font's
                 // height times the line height.
-                let run = TextRun { len: 100, font: font(&family, false, false), color: c[Var::NoteText], background_color: None, underline: None, strikethrough: None };
+                let run = TextRun {
+                    len: 100,
+                    font: font(&family, false, false),
+                    color: c[Var::NoteText],
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
                 let width = window.text_system().shape_line("W".repeat(100).into(), px(FONT_SIZE), &[run], None).width / 100.;
                 let font_id = window.text_system().resolve_font(&font(&family, false, false));
                 let metrics = window.text_system().ascent(font_id, px(FONT_SIZE)) - window.text_system().descent(font_id, px(FONT_SIZE));
@@ -109,7 +139,16 @@ impl TerminalElement {
         });
         let pane = self.pane.read(cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
-        let mut prepainted = Prepainted { hitbox, fills: Vec::new(), text: Vec::new(), cursor: None, thumb: None, line_height: cell.height, background: c[Var::NoteSurface], scrollbar: c[Var::Scrollbar] };
+        let mut prepainted = Prepainted {
+            hitbox,
+            fills: Vec::new(),
+            text: Vec::new(),
+            cursor: None,
+            thumb: None,
+            line_height: cell.height,
+            background: c[Var::NoteSurface],
+            scrollbar: c[Var::Scrollbar],
+        };
         let Some(terminal) = pane.terminal.clone() else { return prepainted };
         let hovered = pane.hovered_link.clone();
         let cursor_visible = pane.cursor_visible;
@@ -118,7 +157,9 @@ impl TerminalElement {
         let at = |row: usize, column: usize| point(origin.x + cell.width * column as f32, origin.y + cell.height * row as f32);
         for (index, row) in snapshot.rows.iter().enumerate() {
             for fill in &row.fills {
-                prepainted.fills.push((Bounds::new(at(index, fill.column), size(cell.width * fill.cells as f32, cell.height)), hsla(fill.color)));
+                prepainted
+                    .fills
+                    .push((Bounds::new(at(index, fill.column), size(cell.width * fill.cells as f32, cell.height)), hsla(fill.color)));
             }
         }
         for &(row, from, to) in &snapshot.selection {
@@ -132,16 +173,30 @@ impl TerminalElement {
                 }
                 let line = UnderlineStyle { thickness: px(1.), color: Some(color), wavy: false };
                 let strikethrough = run.strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) });
-                let piece = |len: usize, underline: bool| TextRun { len, font: font(&family, run.bold, run.italic), color, background_color: None, underline: underline.then_some(line), strikethrough };
+                let piece = |len: usize, underline: bool| TextRun {
+                    len,
+                    font: font(&family, run.bold, run.italic),
+                    color,
+                    background_color: None,
+                    underline: underline.then_some(line),
+                    strikethrough,
+                };
                 // A hovered link is underlined over its own cells only (a run
                 // of one style can hold text around it). Runs of more than
                 // one cell are ASCII, so a cell is a byte.
-                let link = hovered.iter().flat_map(|(cells, _)| cells).find(|(r, start, end)| *r == index && run.column < *end && run.column + run.cells > *start);
+                let link = hovered
+                    .iter()
+                    .flat_map(|(cells, _)| cells)
+                    .find(|(r, start, end)| *r == index && run.column < *end && run.column + run.cells > *start);
                 let pieces = match link {
                     Some((_, start, end)) if !run.underline && run.ascii => {
                         let from = start.saturating_sub(run.column).min(run.text.len());
                         let to = (end - run.column).min(run.text.len());
-                        [(from, false), (to - from, true), (run.text.len() - to, false)].into_iter().filter(|(len, _)| *len > 0).map(|(len, on)| piece(len, on)).collect::<Vec<_>>()
+                        [(from, false), (to - from, true), (run.text.len() - to, false)]
+                            .into_iter()
+                            .filter(|(len, _)| *len > 0)
+                            .map(|(len, on)| piece(len, on))
+                            .collect::<Vec<_>>()
                     }
                     Some(_) => vec![piece(run.text.len(), true)],
                     None => vec![piece(run.text.len(), run.underline)],
@@ -153,7 +208,12 @@ impl TerminalElement {
         if let Some((row, column)) = pane.normal_cursor() {
             // Terminal-normal's cursor (Vim mode): a block over the cell, the
             // caret at 45% so the letter shows through, as in notes.
-            prepainted.cursor = Some((Bounds::new(at(row, column), size(cell.width, cell.height)), CursorKind::Block, c[Var::NoteCaret].opacity(0.45), None));
+            prepainted.cursor = Some((
+                Bounds::new(at(row, column), size(cell.width, cell.height)),
+                CursorKind::Block,
+                c[Var::NoteCaret].opacity(0.45),
+                None,
+            ));
         } else if let Some(cursor) = snapshot.cursor
             && (cursor_visible || !focused)
         {
@@ -162,7 +222,14 @@ impl TerminalElement {
             let caret = c[Var::NoteCaret];
             // A block cursor shows the character under it in the surface colour.
             let glyph = (cursor.kind == CursorKind::Block && cursor.ch != ' ').then(|| {
-                let run = TextRun { len: cursor.ch.len_utf8(), font: font(&family, false, false), color: c[Var::NoteSurface], background_color: None, underline: None, strikethrough: None };
+                let run = TextRun {
+                    len: cursor.ch.len_utf8(),
+                    font: font(&family, false, false),
+                    color: c[Var::NoteSurface],
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
                 (bounds.origin, window.text_system().shape_line(cursor.ch.to_string().into(), cell.font_size, &[run], None))
             });
             prepainted.cursor = Some((bounds, cursor.kind, caret, glyph));
@@ -175,7 +242,8 @@ impl TerminalElement {
             let thumb = (height * (snapshot.lines as f32 / total)).max(px(20.));
             let top_fraction = (snapshot.history - snapshot.display_offset) as f32 / snapshot.history as f32;
             let top = bounds.top() + (height - thumb) * top_fraction;
-            prepainted.thumb = Some(Bounds::new(point(bounds.right() - px(SCROLLBAR) + px(2.), top + px(2.)), size(px(SCROLLBAR - 4.), thumb - px(4.))));
+            prepainted.thumb =
+                Some(Bounds::new(point(bounds.right() - px(SCROLLBAR) + px(2.), top + px(2.)), size(px(SCROLLBAR - 4.), thumb - px(4.))));
         }
         prepainted
     }
@@ -202,7 +270,8 @@ impl TerminalElement {
                         }
                     }
                     CursorKind::Hollow => window.paint_quad(quad(*rect, px(0.), transparent_black(), px(1.), *color, Default::default())),
-                    CursorKind::Underline => window.paint_quad(fill(Bounds::new(point(rect.left(), rect.bottom() - px(2.)), size(rect.size.width, px(2.))), *color)),
+                    CursorKind::Underline => window
+                        .paint_quad(fill(Bounds::new(point(rect.left(), rect.bottom() - px(2.)), size(rect.size.width, px(2.))), *color)),
                     CursorKind::Beam => window.paint_quad(fill(Bounds::new(rect.origin, size(px(1.), rect.size.height)), *color)),
                 }
             }

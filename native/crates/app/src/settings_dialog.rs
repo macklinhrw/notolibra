@@ -15,14 +15,14 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use gpui_kit::base::{Root, RootPlugin};
 use ::ui::{InputEscape, InputEvent, InputState};
+use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::palette::ThemeId;
 use note_model::settings::{SettingValue, Settings};
+use ui::ScrollableElement as _;
 use ui::StyledExt as _;
 use ui::press::PressOutside as _;
-use ui::ScrollableElement as _;
 
 /// Settings → Text generation driven for the hidden checks.
 #[path = "settings_text_check.rs"]
@@ -35,39 +35,125 @@ actions!(settings_dialog, [CloseSettings]);
 
 pub use crate::settings_rows::{Category, Control, ModelRow, Row, TextPart};
 
-fn toggle(id: &'static str, category: Category, key: &'static str, title: &'static str, description: &'static str, settings: &Settings) -> Row {
+fn toggle(
+    id: &'static str,
+    category: Category,
+    key: &'static str,
+    title: &'static str,
+    description: &'static str,
+    settings: &Settings,
+) -> Row {
     let value = settings.boolean(key).unwrap_or_default();
     Row { id, category, title, description: description.into(), control: Control::Toggle { key, value } }
 }
 
 /// The rows, in the Electron dialog's order, for the settings the native
 /// app honours.
-pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: crate::keymap::Mode, active_mode: crate::keymap::Mode) -> Vec<Row> {
+pub fn rows(
+    settings: &Settings,
+    vault: Option<&std::path::Path>,
+    hotkeys_mode: crate::keymap::Mode,
+    active_mode: crate::keymap::Mode,
+) -> Vec<Row> {
     use Category::*;
     let math = |id, key, title, description| toggle(id, Math, key, title, description, settings);
     let mut rows = vec![
-        math("mathRendering", "mathRendering", "Render LaTeX", "Show inline $\u{2026}$, in-text $$\u{2026}$$, and display equations in Write and Read. Click an equation to edit its source."),
-        math("mathSnippets", "mathSnippets", "Math snippets", "Use familiar shortcuts such as @a for alpha, // for fractions, sq for roots, and pmat for a matrix. mk and dm start equations outside math."),
-        math("mathAutoExpand", "mathAutoExpand", "Automatic snippet expansion", "Expand automatic shortcuts as you type. Turn off to expand with Tab. Pasting and IME composition never trigger expansion."),
-        math("mathCompletion", "mathCompletion", "LaTeX command suggestions", "Suggest commands after a backslash inside equations. Choose with the arrow keys and Enter."),
-        math("mathEditPreview", "mathEditPreview", "Preview while editing", "Show the current equation above the caret after a short typing pause. The popup does not move your text."),
-        math("mathPairs", "mathPairs", "Pair math delimiters", "Close dollar signs and math brackets, skip closing delimiters, and delete empty pairs together."),
-        math("mathAutoFraction", "mathAutoFraction", "Automatic fractions", "Type / after a number, variable, or bracketed expression to make it the numerator. Tab leaves the denominator."),
-        math("mathAutoSubscript", "mathAutoSubscript", "Automatic numeric subscripts", "Turn x2 into x_{2} while typing in math. Text inside \\text{\u{2026}} stays literal."),
-        math("mathMatrixShortcuts", "mathMatrixShortcuts", "Matrix shortcuts", "Inside matrices, cases, and aligned equations: Tab inserts a column separator; Enter inserts a new row. Snippet fields take precedence."),
-        math("mathTabOut", "mathTabOut", "Tab out of brackets", "After completing snippet fields, Tab steps past a closing math bracket or dollar delimiter."),
-        math("mathBracketMatching", "mathBracketMatching", "Highlight matching brackets", "Highlight matching brackets while writing formulas."),
-        math("mathSelectionShortcuts", "mathSelectionShortcuts", "Selection shortcuts", "Select math, then type S for square root, C to cancel, U for underbrace, O for overbrace, or B to box it."),
+        math(
+            "mathRendering",
+            "mathRendering",
+            "Render LaTeX",
+            "Show inline $\u{2026}$, in-text $$\u{2026}$$, and display equations in Write and Read. Click an equation to edit its source.",
+        ),
+        math(
+            "mathSnippets",
+            "mathSnippets",
+            "Math snippets",
+            "Use familiar shortcuts such as @a for alpha, // for fractions, sq for roots, and pmat for a matrix. mk and dm start equations outside math.",
+        ),
+        math(
+            "mathAutoExpand",
+            "mathAutoExpand",
+            "Automatic snippet expansion",
+            "Expand automatic shortcuts as you type. Turn off to expand with Tab. Pasting and IME composition never trigger expansion.",
+        ),
+        math(
+            "mathCompletion",
+            "mathCompletion",
+            "LaTeX command suggestions",
+            "Suggest commands after a backslash inside equations. Choose with the arrow keys and Enter.",
+        ),
+        math(
+            "mathEditPreview",
+            "mathEditPreview",
+            "Preview while editing",
+            "Show the current equation above the caret after a short typing pause. The popup does not move your text.",
+        ),
+        math(
+            "mathPairs",
+            "mathPairs",
+            "Pair math delimiters",
+            "Close dollar signs and math brackets, skip closing delimiters, and delete empty pairs together.",
+        ),
+        math(
+            "mathAutoFraction",
+            "mathAutoFraction",
+            "Automatic fractions",
+            "Type / after a number, variable, or bracketed expression to make it the numerator. Tab leaves the denominator.",
+        ),
+        math(
+            "mathAutoSubscript",
+            "mathAutoSubscript",
+            "Automatic numeric subscripts",
+            "Turn x2 into x_{2} while typing in math. Text inside \\text{\u{2026}} stays literal.",
+        ),
+        math(
+            "mathMatrixShortcuts",
+            "mathMatrixShortcuts",
+            "Matrix shortcuts",
+            "Inside matrices, cases, and aligned equations: Tab inserts a column separator; Enter inserts a new row. Snippet fields take precedence.",
+        ),
+        math(
+            "mathTabOut",
+            "mathTabOut",
+            "Tab out of brackets",
+            "After completing snippet fields, Tab steps past a closing math bracket or dollar delimiter.",
+        ),
+        math(
+            "mathBracketMatching",
+            "mathBracketMatching",
+            "Highlight matching brackets",
+            "Highlight matching brackets while writing formulas.",
+        ),
+        math(
+            "mathSelectionShortcuts",
+            "mathSelectionShortcuts",
+            "Selection shortcuts",
+            "Select math, then type S for square root, C to cancel, U for underbrace, O for overbrace, or B to box it.",
+        ),
     ];
     let vault_name = vault.and_then(|v| v.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let vault_path = vault.map(|v| v.display().to_string()).unwrap_or_default();
-    rows.push(Row { id: "vault", category: General, title: "Current vault", description: vault_path.into(), control: Control::Vault(vault_name.into()) });
-    rows.push(Row { id: "autosave", category: General, title: "Automatically save edits", description: "Your edits save as you write, including changes to properties and tables.".into(), control: Control::Fixed("Always on") });
+    rows.push(Row {
+        id: "vault",
+        category: General,
+        title: "Current vault",
+        description: vault_path.into(),
+        control: Control::Vault(vault_name.into()),
+    });
+    rows.push(Row {
+        id: "autosave",
+        category: General,
+        title: "Automatically save edits",
+        description: "Your edits save as you write, including changes to properties and tables.".into(),
+        control: Control::Fixed("Always on"),
+    });
     rows.push(Row {
         id: "storage",
         category: General,
         title: "Settings storage",
-        description: "Preferences are saved for this vault in .second-brain/settings.md. Other properties and prose in that file are preserved.".into(),
+        description:
+            "Preferences are saved for this vault in .second-brain/settings.md. Other properties and prose in that file are preserved."
+                .into(),
         control: Control::Value("Local Markdown".into()),
     });
     // App-wide, in the chat store (`crate::chat::model_picker::new_chat_model`).
@@ -120,7 +206,9 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: Chat,
         title: "While a reply is written",
         description: match settings.chat_response_streaming {
-            note_model::settings::ResponseStreaming::Paragraph => "Each paragraph, list item or code block appears as soon as it is complete.",
+            note_model::settings::ResponseStreaming::Paragraph => {
+                "Each paragraph, list item or code block appears as soon as it is complete."
+            }
             note_model::settings::ResponseStreaming::Turn => "The reply appears once the agent finishes its turn.",
         }
         .into(),
@@ -149,13 +237,19 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
             }
         )
         .into(),
-        control: Control::Select { key: "chatFollowUp", options: vec![("steer", "Steer"), ("queue", "Queue")], current: settings.chat_follow_up.id() },
+        control: Control::Select {
+            key: "chatFollowUp",
+            options: vec![("steer", "Steer"), ("queue", "Queue")],
+            current: settings.chat_follow_up.id(),
+        },
     });
     rows.push(Row {
         id: "chatSendShortcut",
         category: Chat,
         title: "Send with",
-        description: "Which key sends from the chat’s composer; the other key starts a new line. Enter inside a code block always starts a new line.".into(),
+        description:
+            "Which key sends from the chat’s composer; the other key starts a new line. Enter inside a code block always starts a new line."
+                .into(),
         control: Control::Select {
             key: "chatSendShortcut",
             options: vec![("enter", "Enter"), ("mod-enter-multiline", "⌘↩ for longer messages"), ("mod-enter", "⌘↩ always")],
@@ -163,23 +257,55 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         },
     });
     // `chatShowSkillsInSlashMenu` (T3's `showSkillsInSlashMenu`).
-    rows.push(toggle("chatShowSkillsInSlashMenu", Chat, "chatShowSkillsInSlashMenu", "Skills in the / menu", "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.", settings));
+    rows.push(toggle(
+        "chatShowSkillsInSlashMenu",
+        Chat,
+        "chatShowSkillsInSlashMenu",
+        "Skills in the / menu",
+        "The / menu lists the agent’s skills after its commands. Off, it lists commands only; $ still lists skills.",
+        settings,
+    ));
     // `chatResumeLimited`, `chatSnoozeLimited` (`chat::limits`; T3's
     // `autoResumeLimitedThreads`, `snoozeLimitedThreads`).
     rows.push(toggle("chatResumeLimited", Chat, "chatResumeLimited", "At a usage limit, resume at reset", "A chat stopped by a usage limit carries on by itself when the limit resets, as if you chose Resume at reset. Its banner can still cancel it.", settings));
-    rows.push(toggle("chatSnoozeLimited", Chat, "chatSnoozeLimited", "At a usage limit, snooze until reset", "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.", settings));
+    rows.push(toggle(
+        "chatSnoozeLimited",
+        Chat,
+        "chatSnoozeLimited",
+        "At a usage limit, snooze until reset",
+        "A chat stopped by a usage limit waits on the Settled shelf until the limit resets, as if you chose Snooze until reset.",
+        settings,
+    ));
     // `chatWorkingShelf`, `chatSortUpdated` (`chat::pane::chat_list`; T3's sidebar settings).
     rows.push(toggle("chatWorkingShelf", Chat, "chatWorkingShelf", "Fold chats at work into Working", "Chats replying, or waiting on their agents or commands, move into a folded Working section below the others, and come back when they finish or need you.", settings));
-    rows.push(toggle("chatSortUpdated", Chat, "chatSortUpdated", "Sort chats by last activity", "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.", settings));
+    rows.push(toggle(
+        "chatSortUpdated",
+        Chat,
+        "chatSortUpdated",
+        "Sort chats by last activity",
+        "The chat list puts the chat with the newest activity first. Off, newest chats first, in the order you drag them into.",
+        settings,
+    ));
     // `chatCodeWrap` (`MessageDoc::set_wrap_default`; T3's `wordWrap`).
-    rows.push(toggle("chatCodeWrap", Chat, "chatCodeWrap", "Wrap code in replies", "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.", settings));
+    rows.push(toggle(
+        "chatCodeWrap",
+        Chat,
+        "chatCodeWrap",
+        "Wrap code in replies",
+        "Long lines in a reply's code blocks wrap. Off, they run on and scroll sideways. A block's Wrap button changes it for that block.",
+        settings,
+    ));
     // `chatEffortDisplay` (`chat::model_picker::trigger`; T3's Appearance → `effortDisplay`).
     rows.push(Row {
         id: "chatEffortDisplay",
         category: Chat,
         title: "Effort shows as",
         description: "How the model button beside Send shows the effort: its name (High) or rising bars. Max is always named.".into(),
-        control: Control::Select { key: "chatEffortDisplay", options: vec![("label", "Name"), ("bars", "Bars")], current: settings.chat_effort_display.id() },
+        control: Control::Select {
+            key: "chatEffortDisplay",
+            options: vec![("label", "Name"), ("bars", "Bars")],
+            current: settings.chat_effort_display.id(),
+        },
     });
     // `chatTimestampFormat` (`chat::pane::select`; T3's `timestampFormat`).
     rows.push(Row {
@@ -314,28 +440,73 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: Editor,
         title: "Default note view",
         description: "The view for newly opened tabs. Existing tabs keep their current view.".into(),
-        control: Control::Select { key: "defaultMode", options: vec![("write", "Write · live preview"), ("read", "Read")], current: settings.default_mode.id() },
+        control: Control::Select {
+            key: "defaultMode",
+            options: vec![("write", "Write · live preview"), ("read", "Read")],
+            current: settings.default_mode.id(),
+        },
     });
-    rows.push(toggle("pair", Editor, "autoPair", "Auto-close formatting", "Add matching Markdown delimiters for emphasis, bold, strikethrough, and code, including in table cells.", settings));
-    rows.push(toggle("guides", Editor, "indentationGuides", "Indentation guides", "Show the vertical lines connecting nested list items.", settings));
+    rows.push(toggle(
+        "pair",
+        Editor,
+        "autoPair",
+        "Auto-close formatting",
+        "Add matching Markdown delimiters for emphasis, bold, strikethrough, and code, including in table cells.",
+        settings,
+    ));
+    rows.push(toggle(
+        "guides",
+        Editor,
+        "indentationGuides",
+        "Indentation guides",
+        "Show the vertical lines connecting nested list items.",
+        settings,
+    ));
     rows.push(Row {
         id: "theme",
         category: Appearance,
         title: "Color theme",
         description: "Colors for notes, panes, and app controls. Saved for this vault.".into(),
-        control: Control::Select { key: "theme", options: ThemeId::ALL.iter().map(|t| (t.id(), t.label())).collect(), current: settings.theme.id() },
+        control: Control::Select {
+            key: "theme",
+            options: ThemeId::ALL.iter().map(|t| (t.id(), t.label())).collect(),
+            current: settings.theme.id(),
+        },
     });
     rows.push(Row {
         id: "font",
         category: Appearance,
         title: "Note font",
         description: "Used for your notes. App controls keep their familiar typeface.".into(),
-        control: Control::Select { key: "fontFamily", options: vec![("inter", "Inter"), ("system", "System"), ("serif", "Georgia")], current: settings.font_family.id() },
+        control: Control::Select {
+            key: "fontFamily",
+            options: vec![("inter", "Inter"), ("system", "System"), ("serif", "Georgia")],
+            current: settings.font_family.id(),
+        },
     });
     let range = |key, value, min, max, step, unit, disabled| Control::Range { key, value, min, max, step, unit, disabled };
-    rows.push(Row { id: "font-size", category: Appearance, title: "Font size", description: "The base text size in Write and Read views.".into(), control: range("fontSize", settings.font_size, 12., 24., 1., " px", false) });
-    rows.push(Row { id: "line-height", category: Appearance, title: "Line spacing", description: "Give the lines of your notes more or less breathing room.".into(), control: range("lineHeight", settings.line_height, 1.2, 2., 0.1, "", false) });
-    rows.push(toggle("readable", Appearance, "readableWidth", "Readable line length", "Keep notes in a centered column. Turn off to use the available pane width.", settings));
+    rows.push(Row {
+        id: "font-size",
+        category: Appearance,
+        title: "Font size",
+        description: "The base text size in Write and Read views.".into(),
+        control: range("fontSize", settings.font_size, 12., 24., 1., " px", false),
+    });
+    rows.push(Row {
+        id: "line-height",
+        category: Appearance,
+        title: "Line spacing",
+        description: "Give the lines of your notes more or less breathing room.".into(),
+        control: range("lineHeight", settings.line_height, 1.2, 2., 0.1, "", false),
+    });
+    rows.push(toggle(
+        "readable",
+        Appearance,
+        "readableWidth",
+        "Readable line length",
+        "Keep notes in a centered column. Turn off to use the available pane width.",
+        settings,
+    ));
     rows.push(Row {
         id: "width",
         category: Appearance,
@@ -344,9 +515,30 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         // `<fieldset disabled={!settings.readableWidth}>`.
         control: range("lineWidth", settings.line_width, 480., 1100., 20., " px", !settings.readable_width),
     });
-    rows.push(toggle("extensions", Files, "showMarkdownExtensions", "Show Markdown extensions", "Display .md endings in the file sidebar.", settings));
-    rows.push(toggle("auto-reveal", Files, "autoRevealFiles", "Auto-reveal current file", "Expand folders and scroll to notes when you open them. When off, use Reveal current file to locate a note.", settings));
-    rows.push(toggle("icons", Files, "showMarkdownIcons", "Show Markdown file icons", "Display icons beside Markdown files. Other file types keep their icons.", settings));
+    rows.push(toggle(
+        "extensions",
+        Files,
+        "showMarkdownExtensions",
+        "Show Markdown extensions",
+        "Display .md endings in the file sidebar.",
+        settings,
+    ));
+    rows.push(toggle(
+        "auto-reveal",
+        Files,
+        "autoRevealFiles",
+        "Auto-reveal current file",
+        "Expand folders and scroll to notes when you open them. When off, use Reveal current file to locate a note.",
+        settings,
+    ));
+    rows.push(toggle(
+        "icons",
+        Files,
+        "showMarkdownIcons",
+        "Show Markdown file icons",
+        "Display icons beside Markdown files. Other file types keep their icons.",
+        settings,
+    ));
     rows.push(toggle(
         "savedPageImages",
         Files,
@@ -391,20 +583,53 @@ pub fn rows(settings: &Settings, vault: Option<&std::path::Path>, hotkeys_mode: 
         category: Calendar,
         title: "Start week on",
         description: "Choose the first column of the calendar.".into(),
-        control: Control::Select { key: "calendarWeekStart", options: vec![("sunday", "Sunday"), ("monday", "Monday")], current: if settings.calendar_monday { "monday" } else { "sunday" } },
+        control: Control::Select {
+            key: "calendarWeekStart",
+            options: vec![("sunday", "Sunday"), ("monday", "Monday")],
+            current: if settings.calendar_monday { "monday" } else { "sunday" },
+        },
     });
-    rows.push(toggle("calendarConfirmCreate", Calendar, "calendarConfirmCreate", "Confirm before creating a daily note", "Ask before creating a missing date. Use the daily note folder, filename format, and template from Notes & templates.", settings));
-    rows.push(toggle("calendarNoteDots", Calendar, "calendarNoteDots", "Show daily note indicators", "A dot marks existing notes matching your daily note folder and filename format.", settings));
+    rows.push(toggle(
+        "calendarConfirmCreate",
+        Calendar,
+        "calendarConfirmCreate",
+        "Confirm before creating a daily note",
+        "Ask before creating a missing date. Use the daily note folder, filename format, and template from Notes & templates.",
+        settings,
+    ));
+    rows.push(toggle(
+        "calendarNoteDots",
+        Calendar,
+        "calendarNoteDots",
+        "Show daily note indicators",
+        "A dot marks existing notes matching your daily note folder and filename format.",
+        settings,
+    ));
     crate::organize::settings_rows(&mut rows, settings);
     rows.push(toggle("openCodeInApplet", Code, "openCodeInApplet", "Open code files in the Code applet", "Links and Files open code files (.py, .ts, .go, .rs and others) in the Code applet. Turn off to open them in your computer’s default app instead.", settings));
-    rows.push(toggle("codeWordWrap", Code, "codeWordWrap", "Wrap long lines", "Lines wider than the editor continue on the next row, indented like the line. ⌥Z turns this on or off from the editor.", settings));
-    rows.push(Row { id: "codeFolder", category: Code, title: "Code folder", description: "Where the Code applet creates new files. Subfolders typed in a new file’s name go inside it.".into(), control: Control::CodeFolder });
+    rows.push(toggle(
+        "codeWordWrap",
+        Code,
+        "codeWordWrap",
+        "Wrap long lines",
+        "Lines wider than the editor continue on the next row, indented like the line. ⌥Z turns this on or off from the editor.",
+        settings,
+    ));
+    rows.push(Row {
+        id: "codeFolder",
+        category: Code,
+        title: "Code folder",
+        description: "Where the Code applet creates new files. Subfolders typed in a new file’s name go inside it.".into(),
+        control: Control::CodeFolder,
+    });
     rows.push(toggle("codeLanguageServers", Code, "codeLanguageServers", "Use language servers", "Completion, problems, hover and go to definition. Turn off for a plain editor that starts no servers. ⌥L or the status bar turns this on or off from the editor.", settings));
     rows.push(toggle("codeSuggestions", Code, "codeSuggestions", "Suggestions as you type", "The suggestion list opens by itself while you type a name or a character like a dot: the language server's suggestions, or with servers off the words already in the file. Off, only ⌃Space opens it. The language menu in the status bar (and a notebook's toolbar) switches this too.", settings));
     rows.push(Row { id: "languageServers", category: Code, title: "Language servers", description: "Completion, problems, hover and go to definition come from these. Where a language has more than one, choose which one files and notebooks use; Automatic takes the first one installed (for Python, ty, then Pyright). TypeScript and Pyright come with Notolibra; the others are used when installed.".into(), control: Control::LanguageServers });
     // Settings → Music (docs/sheet-music.md, Playback).
     let installed = crate::workspace::score_host::installed();
-    let missing = |name: &str, there: bool| if there { String::new() } else { format!(" {name} isn’t installed on this Mac, so they play the built-in sound.") };
+    let missing = |name: &str, there: bool| {
+        if there { String::new() } else { format!(" {name} isn’t installed on this Mac, so they play the built-in sound.") }
+    };
     rows.push(Row {
         id: "musicIvory",
         category: Music,
@@ -490,7 +715,11 @@ pub fn hotkey_rows(mode: crate::keymap::Mode, cx: &App) -> Vec<(Row, String)> {
 /// context stack is `here` (⌘? and Vim's `?`: the keys for this pane).
 pub fn hotkey_rows_in(mode: crate::keymap::Mode, here: Option<&[KeyContext]>, cx: &App) -> Vec<(Row, String)> {
     let Some(registry) = crate::keymap::registry(cx) else { return Vec::new() };
-    let bound: std::collections::HashSet<String> = if mode == crate::keymap::mode(cx) { registry.actions.iter().flat_map(|a| crate::keymap::keys_of(a.id, cx)).map(|k| crate::keymap::keys::normalize(&k)).collect() } else { Default::default() };
+    let bound: std::collections::HashSet<String> = if mode == crate::keymap::mode(cx) {
+        registry.actions.iter().flat_map(|a| crate::keymap::keys_of(a.id, cx)).map(|k| crate::keymap::keys::normalize(&k)).collect()
+    } else {
+        Default::default()
+    };
     let mut actions: Vec<&crate::keymap::Action> = registry.actions.iter().collect();
     actions.sort_by_key(|a| a.group);
     actions
@@ -503,10 +732,35 @@ pub fn hotkey_rows_in(mode: crate::keymap::Mode, here: Option<&[KeyContext]>, cx
             }
             let active = mode == crate::keymap::mode(cx);
             // A canvas's own keys work though gpui doesn't bind them.
-            let labels: Vec<(SharedString, bool)> = keys.iter().map(|k| (crate::keymap::label_of(action.id, k, cx).into(), !active || action.display_only() || bound.contains(&crate::keymap::keys::normalize(k)))).collect();
-            let words = format!("{} {} {} {} hotkeys keyboard shortcuts {}", action.title, action.id, action.group.label(), keys.iter().map(|k| crate::keymap::keys::search_text(k)).collect::<Vec<_>>().join(" "), mode.label());
-            let description = if action.display_only() { format!("{} · its own key (its view reads it)", action.group.label()) } else { format!("{} · {}", action.group.label(), action.id) };
-            let row = Row { id: action.id, category: Category::Hotkeys, title: action.title, description: description.into(), control: Control::Keys(labels) };
+            let labels: Vec<(SharedString, bool)> = keys
+                .iter()
+                .map(|k| {
+                    (
+                        crate::keymap::label_of(action.id, k, cx).into(),
+                        !active || action.display_only() || bound.contains(&crate::keymap::keys::normalize(k)),
+                    )
+                })
+                .collect();
+            let words = format!(
+                "{} {} {} {} hotkeys keyboard shortcuts {}",
+                action.title,
+                action.id,
+                action.group.label(),
+                keys.iter().map(|k| crate::keymap::keys::search_text(k)).collect::<Vec<_>>().join(" "),
+                mode.label()
+            );
+            let description = if action.display_only() {
+                format!("{} · its own key (its view reads it)", action.group.label())
+            } else {
+                format!("{} · {}", action.group.label(), action.id)
+            };
+            let row = Row {
+                id: action.id,
+                category: Category::Hotkeys,
+                title: action.title,
+                description: description.into(),
+                control: Control::Keys(labels),
+            };
             Some((row, words))
         })
         .collect()
@@ -552,7 +806,15 @@ pub fn web_rows(dark: &crate::dark_reader::Settings) -> Vec<Row> {
             category: Category::WebPages,
             title: filter.label(),
             description: description.into(),
-            control: Control::Range { key, value: dark.filter(filter) as f32, min: min as f32, max: max as f32, step: 1., unit: "%", disabled: false },
+            control: Control::Range {
+                key,
+                value: dark.filter(filter) as f32,
+                min: min as f32,
+                max: max as f32,
+                step: 1.,
+                unit: "%",
+                disabled: false,
+            },
         });
     }
     rows
@@ -605,7 +867,8 @@ impl Render for SettingsLayer {
         // Deferred, so it draws in gpui's overlay pass, above the browser
         // pane's native page surface as menus and dialogs do.
         div().children(self.dialog.clone().map(|dialog| {
-            deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(dialog))).with_priority(3)
+            deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(dialog)))
+                .with_priority(3)
         }))
     }
 }
@@ -955,7 +1218,9 @@ impl SettingsDialog {
         if key.starts_with("keymap") {
             // App-wide (`crate::keymap`), never refused.
             match (key, &value) {
-                ("keymapVimMode", SettingValue::Bool(on)) => crate::keymap::set_mode(if *on { crate::keymap::Mode::Vim } else { crate::keymap::Mode::Regular }, cx),
+                ("keymapVimMode", SettingValue::Bool(on)) => {
+                    crate::keymap::set_mode(if *on { crate::keymap::Mode::Vim } else { crate::keymap::Mode::Regular }, cx)
+                }
                 ("keymapShown", SettingValue::Id(id)) => self.hotkeys_mode = crate::keymap::Mode::from_id(id),
                 _ => {}
             }
@@ -1058,14 +1323,13 @@ impl SettingsDialog {
     }
 }
 
-
-
-
 /// A popup with its top-right corner at `at`, drawn above the dialog: the dialog is itself deferred
 /// at priority 3, above `ui::popover_at`'s 2 (as the Notes & templates
 /// path list does).
 fn above_dialog(at: Point<Pixels>, popup: impl IntoElement) -> AnyElement {
-    deferred(anchored().anchor(Anchor::TopRight).position(at).snap_to_window_with_margin(px(8.)).child(popup)).with_priority(4).into_any_element()
+    deferred(anchored().anchor(Anchor::TopRight).position(at).snap_to_window_with_margin(px(8.)).child(popup))
+        .with_priority(4)
+        .into_any_element()
 }
 
 /// A model row's state now: the choice as chat settings (for its label and
@@ -1098,7 +1362,10 @@ impl RowModel {
     }
 
     fn label(&self) -> String {
-        self.option().map(|m| m.label.clone()).or_else(|| self.settings.model.clone()).unwrap_or_else(|| format!("{}’s default", self.provider().name()))
+        self.option()
+            .map(|m| m.label.clone())
+            .or_else(|| self.settings.model.clone())
+            .unwrap_or_else(|| format!("{}’s default", self.provider().name()))
     }
 }
 
@@ -1125,7 +1392,11 @@ impl SettingsDialog {
                 let follows = (feature == TextFeature::Suggestions && !saved).then_some("Same as text generation");
                 (model_picker::text_model(feature, cx).settings(), saved, follows)
             }
-            ModelRow::NewChats => (model_picker::new_chat_model().settings(chat_model::RuntimeMode::default()), model_picker::new_chat_setting().is_some(), None),
+            ModelRow::NewChats => (
+                model_picker::new_chat_model().settings(chat_model::RuntimeMode::default()),
+                model_picker::new_chat_setting().is_some(),
+                None,
+            ),
             ModelRow::Tutor => {
                 let saved = model_picker::tutor_setting().is_some();
                 (model_picker::tutor_model().settings(chat_model::RuntimeMode::default()), saved, (!saved).then_some("Same as new chats"))
@@ -1142,7 +1413,11 @@ impl SettingsDialog {
         }
         match row {
             ModelRow::Text(_) => {
-                let choice = chat_model::text_generation::TextModel { provider: model.provider(), model: model.settings.model.clone().unwrap_or_default(), effort: model.settings.effort.clone() };
+                let choice = chat_model::text_generation::TextModel {
+                    provider: model.provider(),
+                    model: model.settings.model.clone().unwrap_or_default(),
+                    effort: model.settings.effort.clone(),
+                };
                 chat_model::text_generation::traits(&choice, &model.models)
             }
             ModelRow::NewChats | ModelRow::Tutor => chat_model::models::traits(model.provider(), &model.settings, model.option()),
@@ -1169,7 +1444,10 @@ impl SettingsDialog {
         let subscription = cx.subscribe_in(&picker, window, |this: &mut Self, _, event: &PickerEvent, window, cx| {
             if let (PickerEvent::Choose(provider, model), Some((row, TextPart::Model, _))) = (event, this.text_popup) {
                 match row {
-                    ModelRow::Text(feature) => crate::chat::model_picker::set_text_model_setting(feature, Some(chat_model::text_generation::TextModel::chosen(*provider, model))),
+                    ModelRow::Text(feature) => crate::chat::model_picker::set_text_model_setting(
+                        feature,
+                        Some(chat_model::text_generation::TextModel::chosen(*provider, model)),
+                    ),
                     ModelRow::NewChats | ModelRow::Tutor => Self::save_chat_row(row, Some(ModelChoice::chosen(*provider, model))),
                 }
                 this.error = None;
@@ -1214,7 +1492,12 @@ impl SettingsDialog {
     }
 
     /// Saves `feature`'s choice (`None`: its default) and closes the popup.
-    pub fn set_text_model(&mut self, feature: crate::text_models::TextFeature, choice: Option<chat_model::text_generation::TextModel>, cx: &mut Context<Self>) {
+    pub fn set_text_model(
+        &mut self,
+        feature: crate::text_models::TextFeature,
+        choice: Option<chat_model::text_generation::TextModel>,
+        cx: &mut Context<Self>,
+    ) {
         crate::chat::model_picker::set_text_model_setting(feature, choice);
         self.row_saved(cx);
     }
@@ -1275,7 +1558,16 @@ impl SettingsDialog {
         let key = row.key();
         let measure = |part: TextPart| {
             let bounds = self.text_bounds.clone();
-            canvas(move |b, _, _| { bounds.borrow_mut().insert((row, part), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+            canvas(
+                move |b, _, _| {
+                    bounds.borrow_mut().insert((row, part), b);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
         };
         let model_button = ui::Button::new(SharedString::from(format!("settings-text-model-{key}")))
             .outline()
@@ -1283,14 +1575,34 @@ impl SettingsDialog {
             .bg(pal.background)
             .trailing_icon("chevron-down")
             .accessibility_label(label.clone())
-            .child(div().flex().items_center().gap(px(6.)).min_w_0().child(crate::chat::model_picker::provider_icon(state.provider(), 13., pal.foreground)).child(div().min_w_0().max_w(px(200.)).truncate().text_color(if muted { pal.muted_foreground } else { pal.foreground }).child(label)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_w_0()
+                    .child(crate::chat::model_picker::provider_icon(state.provider(), 13., pal.foreground))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .max_w(px(200.))
+                            .truncate()
+                            .text_color(if muted { pal.muted_foreground } else { pal.foreground })
+                            .child(label),
+                    ),
+            )
             .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                 if ui::press::reopens_click(&format!("settings-model-picker-{key}"), event) {
                     return;
                 }
                 this.toggle_text_popup(row, TextPart::Model, window, cx);
             }));
-        let mut controls = div().flex().items_center().justify_end().gap(px(6.)).child(div().relative().child(model_button).child(measure(TextPart::Model)));
+        let mut controls = div()
+            .flex()
+            .items_center()
+            .justify_end()
+            .gap(px(6.))
+            .child(div().relative().child(model_button).child(measure(TextPart::Model)));
         if let Some(effort) = traits.first() {
             let fast = traits.iter().any(|t| t.kind == chat_model::models::TraitKind::Fast && t.value == "on");
             let traits_button = ui::Button::new(SharedString::from(format!("settings-text-traits-{key}")))
@@ -1298,7 +1610,11 @@ impl SettingsDialog {
                 .small()
                 .bg(pal.background)
                 .trailing_icon("chevron-down")
-                .child(div().text_color(pal.foreground).child(if fast { format!("{} · Fast", chat_model::models::traits_label(&traits)) } else { chat_model::models::traits_label(&traits) }))
+                .child(div().text_color(pal.foreground).child(if fast {
+                    format!("{} · Fast", chat_model::models::traits_label(&traits))
+                } else {
+                    chat_model::models::traits_label(&traits)
+                }))
                 .accessibility_label(format!("{} {}", effort.label, effort.value_label()))
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if ui::press::reopens_click(&format!("settings-model-traits-{key}"), event) {
@@ -1345,30 +1661,50 @@ impl SettingsDialog {
         match part {
             TextPart::Model => {
                 let picker = self.text_picker.as_ref()?.0.clone();
-                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-picker-{key}"), move |_, window, cx| close(window, cx)).child(picker)))
+                Some(above_dialog(
+                    at,
+                    div()
+                        .close_on_press_outside(format!("settings-model-picker-{key}"), move |_, window, cx| close(window, cx))
+                        .child(picker),
+                ))
             }
             TextPart::Traits => {
                 let state = Self::row_model(row, cx)?;
                 let traits = Self::row_traits(row, &state);
                 let entity = cx.entity();
                 self.trait_bounds.borrow_mut().clear();
-                let rows = crate::chat::model_picker::trait_rows("settings-text-trait", &traits, self.trait_bounds.clone(), cx, move |patch, _, cx| match row {
-                    ModelRow::Text(feature) => {
-                        let mut next = chat_model::text_generation::TextModel { provider: state.provider(), model: state.settings.model.clone().unwrap_or_default(), effort: state.settings.effort.clone() };
-                        if let Some(effort) = patch.effort {
-                            next.effort = effort;
+                let rows = crate::chat::model_picker::trait_rows(
+                    "settings-text-trait",
+                    &traits,
+                    self.trait_bounds.clone(),
+                    cx,
+                    move |patch, _, cx| match row {
+                        ModelRow::Text(feature) => {
+                            let mut next = chat_model::text_generation::TextModel {
+                                provider: state.provider(),
+                                model: state.settings.model.clone().unwrap_or_default(),
+                                effort: state.settings.effort.clone(),
+                            };
+                            if let Some(effort) = patch.effort {
+                                next.effort = effort;
+                            }
+                            entity.update(cx, |this, cx| this.set_text_model(feature, Some(next), cx));
                         }
-                        entity.update(cx, |this, cx| this.set_text_model(feature, Some(next), cx));
-                    }
-                    ModelRow::NewChats | ModelRow::Tutor => {
-                        // A trait chosen on Automatic keeps that model (T3 saves the shown selection).
-                        let mut next = crate::chat::model_picker::ModelChoice::of(&state.settings).with(&patch);
-                        next.model = state.model_id();
-                        entity.update(cx, |this, cx| this.set_chat_model(row, Some(next), cx));
-                    }
-                });
+                        ModelRow::NewChats | ModelRow::Tutor => {
+                            // A trait chosen on Automatic keeps that model (T3 saves the shown selection).
+                            let mut next = crate::chat::model_picker::ModelChoice::of(&state.settings).with(&patch);
+                            next.model = state.model_id();
+                            entity.update(cx, |this, cx| this.set_chat_model(row, Some(next), cx));
+                        }
+                    },
+                );
                 let menu = ui::Panel::popover().min_w(px(200.)).p(px(4.)).children(rows);
-                Some(above_dialog(at, div().close_on_press_outside(format!("settings-model-traits-{key}"), move |_, window, cx| close(window, cx)).child(menu)))
+                Some(above_dialog(
+                    at,
+                    div()
+                        .close_on_press_outside(format!("settings-model-traits-{key}"), move |_, window, cx| close(window, cx))
+                        .child(menu),
+                ))
             }
             TextPart::Reset => None,
         }
@@ -1429,17 +1765,38 @@ const DISABLED_FILL: u32 = 0x757575;
 
 impl SettingsDialog {
     /// A select: `choices` are labels and whether each is chosen.
-    fn select(&self, key: &'static str, _label: SharedString, choices: Vec<(SharedString, bool)>, pick: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+    fn select(
+        &self,
+        key: &'static str,
+        _label: SharedString,
+        choices: Vec<(SharedString, bool)>,
+        pick: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> AnyElement {
         let bounds = self.bounds.clone();
         if !self.select_keys.borrow().contains(&key) {
             self.select_keys.borrow_mut().push(key);
         }
         let selected = choices.iter().position(|(_, chosen)| *chosen);
-        let select = ui::Select::new(SharedString::from(format!("settings-select-{key}"))).options(choices.into_iter().map(|(label, _)| label)).selected(selected).w(px(200.)).on_change(move |ix, window, cx| pick(*ix, window, cx));
+        let select = ui::Select::new(SharedString::from(format!("settings-select-{key}")))
+            .options(choices.into_iter().map(|(label, _)| label))
+            .selected(selected)
+            .w(px(200.))
+            .on_change(move |ix, window, cx| pick(*ix, window, cx));
         div()
             .relative()
             .child(select)
-            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        bounds.borrow_mut().insert(key, b);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .into_any_element()
     }
 
@@ -1450,8 +1807,24 @@ impl SettingsDialog {
                 let bounds = self.bounds.clone();
                 div()
                     .relative()
-                    .child(ui::Switch::new(SharedString::from(format!("settings-toggle-{key}"))).checked(value).accessibility_label(key).on_change(cx.listener(move |this, on: &bool, _, cx| this.save(key, SettingValue::Bool(*on), cx))))
-                    .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                    .child(
+                        ui::Switch::new(SharedString::from(format!("settings-toggle-{key}")))
+                            .checked(value)
+                            .accessibility_label(key)
+                            .on_change(cx.listener(move |this, on: &bool, _, cx| this.save(key, SettingValue::Bool(*on), cx))),
+                    )
+                    .child(
+                        canvas(
+                            move |b, _, _| {
+                                bounds.borrow_mut().insert(key, b);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
                     .into_any_element()
             }
             Control::Select { key, options, current } => {
@@ -1498,7 +1871,18 @@ impl SettingsDialog {
                     .relative()
                     .w_full()
                     .child(ui::TextArea::new(&state).w_full())
-                    .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                    .child(
+                        canvas(
+                            move |b, _, _| {
+                                bounds.borrow_mut().insert(key, b);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    )
                     .into_any_element()
             }
             Control::Range { key, value, min, max, step, unit, disabled } => {
@@ -1525,7 +1909,20 @@ impl SettingsDialog {
                     .items_center()
                     .gap(px(12.))
                     .w(px(200.))
-                    .child(div().relative().child(slider).child(canvas(move |bounds, _, _| { registry.borrow_mut().insert(key, bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()))
+                    .child(
+                        div().relative().child(slider).child(
+                            canvas(
+                                move |bounds, _, _| {
+                                    registry.borrow_mut().insert(key, bounds);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        ),
+                    )
                     .child(div().min_w(px(50.)).text_right().text_style(ui::Type::Small).child(range_text(draft, unit)))
                     .into_any_element()
             }
@@ -1567,7 +1964,13 @@ impl SettingsDialog {
             Control::KeymapFile => div()
                 .flex()
                 .gap(px(8.))
-                .child(ui::Button::new("keymap-open").label("Open keymap.json").outline().small().on_click(|_, _, cx| crate::keymap::open_keymap_file(cx)))
+                .child(
+                    ui::Button::new("keymap-open")
+                        .label("Open keymap.json")
+                        .outline()
+                        .small()
+                        .on_click(|_, _, cx| crate::keymap::open_keymap_file(cx)),
+                )
                 .child(ui::Button::new("keymap-reload").label("Reload").outline().small().on_click(cx.listener(|_, _, _, cx| {
                     crate::keymap::reload(cx);
                     cx.notify();
@@ -1586,7 +1989,15 @@ impl SettingsDialog {
         div()
             .mt(px(28.))
             .text_color(pal.document_foreground)
-            .child(div().font_family(::ui::FONT).text_size(px(14.)).line_height(px(14. * 1.4)).font_weight(FontWeight::MEDIUM).mb(px(16.)).child("Note preview"))
+            .child(
+                div()
+                    .font_family(::ui::FONT)
+                    .text_size(px(14.))
+                    .line_height(px(14. * 1.4))
+                    .font_weight(FontWeight::MEDIUM)
+                    .mb(px(16.))
+                    .child("Note preview"),
+            )
             .child(
                 div()
                     .font_family(family.clone())
@@ -1597,8 +2008,14 @@ impl SettingsDialog {
                     .mb(px(8.))
                     .child("A little room for your thoughts"),
             )
-            .child(paragraph("Collect an idea, follow a connection, and leave space for the next one. Your notes should feel comfortable to read."))
-            .child(paragraph("Live-preview headings stay compact while you write. Reading view keeps the full heading hierarchy.").text_color(pal.muted_foreground).pt(px(14.)))
+            .child(paragraph(
+                "Collect an idea, follow a connection, and leave space for the next one. Your notes should feel comfortable to read.",
+            ))
+            .child(
+                paragraph("Live-preview headings stay compact while you write. Reading view keeps the full heading hierarchy.")
+                    .text_color(pal.muted_foreground)
+                    .pt(px(14.)),
+            )
             .into_any_element()
     }
 }
@@ -1633,15 +2050,17 @@ impl Render for SettingsDialog {
         let drawer_matches = builder_matches(&crate::workspace::floats::CATALOG, Category::PaneDrawer);
         let match_count = rows.len() + ribbon_matches + drawer_matches;
 
-        let nav = div().id("settings-nav").flex_1().overflow_y_scroll().flex().flex_col().gap(px(4.)).min_h_0().children(Category::ALL.into_iter().map(|category| {
-            let current = !searching && category == self.category;
-            ui::ListItem::new(SharedString::from(format!("settings-category-{}", category.label())), category.label())
-                .icon(category.icon())
-                .with_size(ui::Size::Lg)
-                .selected(current)
-                .flex_shrink_0()
-                .on_click(cx.listener(move |this, _, window, cx| this.set_category(category, window, cx)))
-        }));
+        let nav = div().id("settings-nav").flex_1().overflow_y_scroll().flex().flex_col().gap(px(4.)).min_h_0().children(
+            Category::ALL.into_iter().map(|category| {
+                let current = !searching && category == self.category;
+                ui::ListItem::new(SharedString::from(format!("settings-category-{}", category.label())), category.label())
+                    .icon(category.icon())
+                    .with_size(ui::Size::Lg)
+                    .selected(current)
+                    .flex_shrink_0()
+                    .on_click(cx.listener(move |this, _, window, cx| this.set_category(category, window, cx)))
+            }),
+        );
         let vault = crate::appearance::vault(cx).and_then(|v| v.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let sidebar = div()
             .flex()
@@ -1656,14 +2075,17 @@ impl Render for SettingsDialog {
             .border_r_1()
             .border_color(pal.border)
             .child(div().mx(px(12.)).mb(px(20.)).text_style(ui::Type::Heading).child("Settings"))
-            .child(
-                ui::TextField::new(&self.query).with_size(ui::Size::Lg).leading_icon("search").mb(px(16.)).when(!query.is_empty(), |field| {
-                    field.trailing(ui::Button::new("settings-search-clear").icon("x").quiet().xsmall().tooltip("Clear search").on_click(cx.listener(|this, _, window, cx| {
-                        this.query.update(cx, |state, cx| state.set_value("", window, cx));
-                        cx.notify();
-                    })))
-                }),
-            )
+            .child(ui::TextField::new(&self.query).with_size(ui::Size::Lg).leading_icon("search").mb(px(16.)).when(
+                !query.is_empty(),
+                |field| {
+                    field.trailing(ui::Button::new("settings-search-clear").icon("x").quiet().xsmall().tooltip("Clear search").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                            cx.notify();
+                        }),
+                    ))
+                },
+            ))
             .child(nav)
             .child(
                 div()
@@ -1677,7 +2099,14 @@ impl Render for SettingsDialog {
                     .min_w_0()
                     .text_color(pal.muted_foreground)
                     .child(ui::Icon::new("folder"))
-                    .child(div().min_w_0().overflow_hidden().text_style(ui::Type::Body).child(div().truncate().text_color(pal.foreground).child(vault)).child(div().text_style(ui::Type::Caption).child("Vault preferences"))),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_style(ui::Type::Body)
+                            .child(div().truncate().text_color(pal.foreground).child(vault))
+                            .child(div().text_style(ui::Type::Caption).child("Vault preferences")),
+                    ),
             );
 
         let current = self.category;
@@ -1702,7 +2131,16 @@ impl Render for SettingsDialog {
                     .child(div().mb(px(6.)).text_style(ui::Type::Display).child(title))
                     .child(div().text_style(ui::Type::Body).text_color(pal.muted_foreground).child(subtitle)),
             )
-            .child(ui::Button::new("settings-close").icon("x").quiet().flex_shrink_0().mt(px(-6.)).mr(px(-10.)).tooltip_with(::ui::Tip::new("Close settings").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close(window, cx))));
+            .child(
+                ui::Button::new("settings-close")
+                    .icon("x")
+                    .quiet()
+                    .flex_shrink_0()
+                    .mt(px(-6.))
+                    .mr(px(-10.))
+                    .tooltip_with(::ui::Tip::new("Close settings").shortcut("Esc"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx))),
+            );
 
         let mut content_children: Vec<AnyElement> = Vec::new();
         for (builder, _) in self.ribbon.iter().chain(self.drawer.iter()) {
@@ -1725,7 +2163,13 @@ impl Render for SettingsDialog {
                 .flex_1()
                 .when(searching, |c| c.child(ui::Badge::new(row.category.label()).tone(ui::Tone::Accent).self_start().mb(px(6.))))
                 .child(div().text_style(ui::Type::Large).font_weight(FontWeight::MEDIUM).child(row.title))
-                .child(div().mt(px(4.)).text_style(if shortcut { ui::Type::Caption } else { ui::Type::Small }).text_color(pal.muted_foreground).child(row.description.clone()));
+                .child(
+                    div()
+                        .mt(px(4.))
+                        .text_style(if shortcut { ui::Type::Caption } else { ui::Type::Small })
+                        .text_color(pal.muted_foreground)
+                        .child(row.description.clone()),
+                );
             // Notes & templates' row is a block: its form below the copy.
             let block = matches!(row.control, Control::Creation | Control::Organize(_, true) | Control::Instructions(_));
             content_children.push(
@@ -1737,7 +2181,11 @@ impl Render for SettingsDialog {
                     .border_b_1()
                     .border_color(pal.border)
                     .child(copy)
-                    .child(if block { div().w_full().child(control) } else { div().flex_none().max_w(relative(0.48)).text_color(pal.muted_foreground).child(control) })
+                    .child(if block {
+                        div().w_full().child(control)
+                    } else {
+                        div().flex_none().max_w(relative(0.48)).text_color(pal.muted_foreground).child(control)
+                    })
                     .into_any_element(),
             );
         }
@@ -1761,10 +2209,12 @@ impl Render for SettingsDialog {
                     3.min(content_children.len()),
                     ui::Callout::new("Only the keys that work where focus was (⌘? or ? in Vim mode).")
                         .tone(ui::Tone::Accent)
-                        .action(ui::Button::new("hotkeys-show-all").label("Show all").outline().small().on_click(cx.listener(|this, _, _, cx| {
-                            this.hotkeys_here = None;
-                            cx.notify();
-                        })))
+                        .action(ui::Button::new("hotkeys-show-all").label("Show all").outline().small().on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.hotkeys_here = None;
+                                cx.notify();
+                            },
+                        )))
                         .mt(px(16.))
                         .into_any_element(),
                 );
@@ -1778,10 +2228,12 @@ impl Render for SettingsDialog {
                 ui::EmptyState::new("No settings found")
                     .icon("search")
                     .description("Try “font”, “inbox”, or “keyboard”.")
-                    .action(ui::Button::new("settings-clear-search").label("Clear search").outline().small().on_click(cx.listener(|this, _, window, cx| {
-                        this.query.update(cx, |state, cx| state.set_value("", window, cx));
-                        cx.notify();
-                    })))
+                    .action(ui::Button::new("settings-clear-search").label("Clear search").outline().small().on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.query.update(cx, |state, cx| state.set_value("", window, cx));
+                            cx.notify();
+                        },
+                    )))
                     .py(px(60.))
                     .into_any_element(),
             );
@@ -1813,8 +2265,21 @@ impl Render for SettingsDialog {
         // `dialog p { font-size: 13px }` (the global dialog rule) with
         // `.settings-footer p`'s line height; the version keeps 11px.
         let status: AnyElement = match &self.error {
-            Some(error) => div().flex().items_center().gap(px(6.)).text_color(pal.danger).child(ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(pal.danger)).child(div().min_w_0().child(format!("Couldn’t save. {error} Try the control again."))).into_any_element(),
-            None if self.saved => div().flex().items_center().gap(px(6.)).child(ui::Icon::new("check").size(ui::IconSize::Sm).color(pal.success)).child("Changes saved").into_any_element(),
+            Some(error) => div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_color(pal.danger)
+                .child(ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(pal.danger))
+                .child(div().min_w_0().child(format!("Couldn’t save. {error} Try the control again.")))
+                .into_any_element(),
+            None if self.saved => div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(ui::Icon::new("check").size(ui::IconSize::Sm).color(pal.success))
+                .child("Changes saved")
+                .into_any_element(),
             None if self.category == Category::Notes => div().child("Use Save note settings to apply changes").into_any_element(),
             None => div().child("Changes save automatically").into_any_element(),
         };
@@ -1891,7 +2356,9 @@ impl Render for SettingsDialog {
             .capture_action(cx.listener(|this, _: &InputEscape, window, cx| {
                 // An open suggestion list (Notes & templates) takes Escape first,
                 // and the model dropup's search (it closes itself).
-                if this.creation.as_ref().is_some_and(|form| form.read(cx).picker_open()) || matches!(this.text_popup, Some((_, TextPart::Model, _))) {
+                if this.creation.as_ref().is_some_and(|form| form.read(cx).picker_open())
+                    || matches!(this.text_popup, Some((_, TextPart::Model, _)))
+                {
                     return;
                 }
                 cx.stop_propagation();
@@ -1931,7 +2398,11 @@ mod tests {
         assert_eq!(rows.iter().find(|r| r.id == "vault").unwrap().control, Control::Vault("Notes".into()));
         for category in Category::ALL {
             // Hotkeys', Ribbon's and Pane drawer's content isn't rows.
-            assert!(matches!(category, Category::Hotkeys | Category::Ribbon | Category::PaneDrawer) || rows.iter().any(|r| r.category == category), "{category:?}");
+            assert!(
+                matches!(category, Category::Hotkeys | Category::Ribbon | Category::PaneDrawer)
+                    || rows.iter().any(|r| r.category == category),
+                "{category:?}"
+            );
         }
     }
 }

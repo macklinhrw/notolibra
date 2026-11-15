@@ -31,7 +31,9 @@ pub fn pdf() -> Vec<u8> {
 /// A mono 16-bit WAV: `seconds` of a quiet 440 Hz tone.
 pub fn wav(seconds: f64) -> Vec<u8> {
     let rate = 22_050u32;
-    let samples: Vec<i16> = (0..(rate as f64 * seconds) as usize).map(|i| ((i as f64 * 440. * std::f64::consts::TAU / rate as f64).sin() * 3000.) as i16).collect();
+    let samples: Vec<i16> = (0..(rate as f64 * seconds) as usize)
+        .map(|i| ((i as f64 * 440. * std::f64::consts::TAU / rate as f64).sin() * 3000.) as i16)
+        .collect();
     let data = samples.len() as u32 * 2;
     let mut out = Vec::with_capacity(44 + data as usize);
     out.extend_from_slice(b"RIFF");
@@ -98,7 +100,14 @@ pub fn movie(path: &Path, width: usize, height: usize, frames: i64) -> Result<()
     }
     #[link(name = "CoreVideo", kind = "framework")]
     unsafe extern "C" {
-        fn CVPixelBufferCreate(allocator: *const c_void, width: usize, height: usize, format: u32, attributes: *const c_void, out: *mut *mut c_void) -> i32;
+        fn CVPixelBufferCreate(
+            allocator: *const c_void,
+            width: usize,
+            height: usize,
+            format: u32,
+            attributes: *const c_void,
+            out: *mut *mut c_void,
+        ) -> i32;
         fn CVPixelBufferLockBaseAddress(buffer: *mut c_void, flags: u64) -> i32;
         fn CVPixelBufferUnlockBaseAddress(buffer: *mut c_void, flags: u64) -> i32;
         fn CVPixelBufferGetBaseAddress(buffer: *mut c_void) -> *mut u8;
@@ -123,7 +132,8 @@ pub fn movie(path: &Path, width: usize, height: usize, frames: i64) -> Result<()
         let _: () = msg_send![&*settings, setObject: obj(AVVideoCodecTypeH264), forKey: obj(AVVideoCodecKey)];
         let _: () = msg_send![&*settings, setObject: &*w, forKey: obj(AVVideoWidthKey)];
         let _: () = msg_send![&*settings, setObject: &*h, forKey: obj(AVVideoHeightKey)];
-        let input: Option<Retained<AnyObject>> = msg_send![class!(AVAssetWriterInput), assetWriterInputWithMediaType: obj(AVMediaTypeVideo), outputSettings: &*settings];
+        let input: Option<Retained<AnyObject>> =
+            msg_send![class!(AVAssetWriterInput), assetWriterInputWithMediaType: obj(AVMediaTypeVideo), outputSettings: &*settings];
         let input = input.ok_or("input")?;
         let _: () = msg_send![&*input, setExpectsMediaDataInRealTime: Bool::NO];
         let adaptor: Option<Retained<AnyObject>> = msg_send![class!(AVAssetWriterInputPixelBufferAdaptor), assetWriterInputPixelBufferAdaptorWithAssetWriterInput: &*input, sourcePixelBufferAttributes: std::ptr::null::<AnyObject>()];

@@ -102,7 +102,14 @@ pub fn register(cx: &mut App) {
                 this.end_press(false, cx);
             }
         });
-        PomodoroWidget { place: saved_place(), press: None, bounds: Rc::default(), ticking: None, observed: None, _subscriptions: vec![activation, escape] }
+        PomodoroWidget {
+            place: saved_place(),
+            press: None,
+            bounds: Rc::default(),
+            ticking: None,
+            observed: None,
+            _subscriptions: vec![activation, escape],
+        }
     });
 }
 
@@ -273,7 +280,8 @@ impl Render for PomodoroWidget {
                 .tooltip(::ui::tip(tip))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };
-        let start_tip = if state.status == Status::Idle { format!("Start {}", state.phase.name().to_lowercase()) } else { "Resume".to_owned() };
+        let start_tip =
+            if state.status == Status::Idle { format!("Start {}", state.phase.name().to_lowercase()) } else { "Resume".to_owned() };
         let (organize_toggle, organize_skip) = (organize.clone(), organize.clone());
         let me = cx.entity().downgrade();
         let pill = div()
@@ -298,19 +306,41 @@ impl Render for PomodoroWidget {
             .line_height(relative(1.5))
             .cursor(if dragging { CursorStyle::ClosedHand } else { CursorStyle::OpenHand })
             .occlude()
-            .when(!dragging, |d| d.tooltip(::ui::tip(if minimized { "Show the timer · drag to move" } else { "Open Pomodoro · drag to move" })))
+            .when(!dragging, |d| {
+                d.tooltip(::ui::tip(if minimized { "Show the timer · drag to move" } else { "Open Pomodoro · drag to move" }))
+            })
             .child(::ui::measure(self.bounds.clone()))
             .child(::ui::ProgressRing::new(progress, 16.).inset(1.75).stroke(3.5).track(pal.border).color(tone).square_caps())
-            .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).font_features(::ui::tabular()).when(state.status == Status::Paused, |d| d.text_color(pal.muted_foreground)).child(left))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .font_features(::ui::tabular())
+                    .when(state.status == Status::Paused, |d| d.text_color(pal.muted_foreground))
+                    .child(left),
+            )
             .when(!minimized, |d| {
                 d.child(div().flex_1().min_w_0().max_w(px(180.)).truncate().text_color(pal.muted_foreground).child(label))
                     .child(if running {
-                        small("pomodoro-widget-pause", "pause", "Pause".into()).on_click(move |_, _, cx| organize_toggle.update(cx, |o, cx| o.pomodoro_change(cx, |s, _, now| pomo::pause(s, now)))).into_any_element()
+                        small("pomodoro-widget-pause", "pause", "Pause".into())
+                            .on_click(move |_, _, cx| {
+                                organize_toggle.update(cx, |o, cx| o.pomodoro_change(cx, |s, _, now| pomo::pause(s, now)))
+                            })
+                            .into_any_element()
                     } else {
-                        small("pomodoro-widget-start", "play", start_tip).on_click(move |_, _, cx| organize_toggle.update(cx, |o, cx| o.pomodoro_change(cx, |s, c, now| pomo::start(s, c, now)))).into_any_element()
+                        small("pomodoro-widget-start", "play", start_tip)
+                            .on_click(move |_, _, cx| {
+                                organize_toggle.update(cx, |o, cx| o.pomodoro_change(cx, |s, c, now| pomo::start(s, c, now)))
+                            })
+                            .into_any_element()
                     })
-                    .child(small("pomodoro-widget-skip", "skip-forward", "Skip".into()).on_click(move |_, _, cx| organize_skip.update(cx, |o, cx| o.pomodoro_change(cx, |s, c, now| pomo::skip(s, c, now)))))
-                    .child(small("pomodoro-widget-minimize", "minus", "Minimize".into()).on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx))))
+                    .child(small("pomodoro-widget-skip", "skip-forward", "Skip".into()).on_click(move |_, _, cx| {
+                        organize_skip.update(cx, |o, cx| o.pomodoro_change(cx, |s, c, now| pomo::skip(s, c, now)))
+                    }))
+                    .child(
+                        small("pomodoro-widget-minimize", "minus", "Minimize".into())
+                            .on_click(cx.listener(|this, _, _, cx| this.set_minimized(true, cx))),
+                    )
             })
             .on_mouse_down(
                 MouseButton::Left,
@@ -354,6 +384,22 @@ impl Render for PomodoroWidget {
             .absolute()
             .size_0()
         });
-        deferred(anchored().position(point(px(0.), px(0.))).child(div().w(viewport.width).h(viewport.height).child(div().absolute().right(px(right)).bottom(px(bottom)).child(::ui::floating(::ui::themed(pal.floating_scope(), pill), px(20.)))).children(listeners))).with_priority(1).into_any_element()
+        deferred(
+            anchored().position(point(px(0.), px(0.))).child(
+                div()
+                    .w(viewport.width)
+                    .h(viewport.height)
+                    .child(
+                        div()
+                            .absolute()
+                            .right(px(right))
+                            .bottom(px(bottom))
+                            .child(::ui::floating(::ui::themed(pal.floating_scope(), pill), px(20.))),
+                    )
+                    .children(listeners),
+            ),
+        )
+        .with_priority(1)
+        .into_any_element()
     }
 }

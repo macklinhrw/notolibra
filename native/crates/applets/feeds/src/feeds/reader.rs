@@ -37,7 +37,16 @@ fn clock(seconds: f64) -> String {
 
 impl ReaderHeader {
     pub fn new() -> ReaderHeader {
-        ReaderHeader { source: String::new(), title: String::new(), link: None, audio: None, player: None, duration: None, ticking: None, track: Default::default() }
+        ReaderHeader {
+            source: String::new(),
+            title: String::new(),
+            link: None,
+            audio: None,
+            player: None,
+            duration: None,
+            ticking: None,
+            track: Default::default(),
+        }
     }
 
     /// Shows another article; any playing episode stops.
@@ -68,7 +77,8 @@ impl ReaderHeader {
             self.player = Player::new(&url, false);
             // At its pane's and the master's volume.
             crate::audio::reapply(cx.entity_id(), cx);
-            let probe = cx.background_executor().spawn(async move { crate::editor::platform::probe_media(&url, false).ok().map(|p| p.duration) });
+            let probe =
+                cx.background_executor().spawn(async move { crate::editor::platform::probe_media(&url, false).ok().map(|p| p.duration) });
             cx.spawn(async move |this, cx| {
                 let duration = probe.await;
                 let _ = this.update(cx, |this, cx| {
@@ -162,7 +172,9 @@ impl Render for ReaderHeader {
             .text_color(title_color)
             .child(self.title.clone())
             .when_some(link, |d, link| {
-                d.cursor_pointer().hover(|s| s.underline()).on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenUrl(link.clone()))))
+                d.cursor_pointer()
+                    .hover(|s| s.underline())
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenUrl(link.clone()))))
             });
         let player = self.audio.as_ref().map(|_| {
             let playing = self.playing();
@@ -211,7 +223,10 @@ impl Render for ReaderHeader {
                         .cursor_pointer()
                         .child(::ui::measure(track))
                         .child(div().absolute().top_0().left_0().h_full().rounded(px(2.)).bg(pal.foreground).w(relative(fraction)))
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| this.seek(event.position.x, cx))),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, event: &MouseDownEvent, _, cx| this.seek(event.position.x, cx)),
+                        ),
                 )
         });
         div()

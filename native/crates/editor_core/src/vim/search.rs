@@ -145,7 +145,13 @@ impl Found {
 impl Pattern {
     /// The query the host highlights matches with.
     pub fn query(&self) -> SearchQuery {
-        SearchQuery { search: self.source.clone(), case_sensitive: self.case_sensitive, regexp: true, whole_word: false, replace: String::new() }
+        SearchQuery {
+            search: self.source.clone(),
+            case_sensitive: self.case_sensitive,
+            regexp: true,
+            whole_word: false,
+            replace: String::new(),
+        }
     }
 
     /// The first match whose regex match starts at or after `from`.
@@ -436,7 +442,12 @@ fn numeric_char(kind: char, rest: &[char]) -> Option<(char, usize)> {
 /// Translates Vim pattern `pattern`. `ignore_case` and `smart_case` are
 /// Vim's options: with both, a pattern with a capital letter matches case.
 /// `last_replacement` is what `~` matches.
-pub(crate) fn translate(pattern: &str, ignore_case: bool, smart_case: bool, last_replacement: Option<&str>) -> Result<Pattern, PatternError> {
+pub(crate) fn translate(
+    pattern: &str,
+    ignore_case: bool,
+    smart_case: bool,
+    last_replacement: Option<&str>,
+) -> Result<Pattern, PatternError> {
     let chars: Vec<char> = pattern.chars().collect();
     let mut t = Out::default();
     let mut start_group = None;
@@ -452,7 +463,9 @@ pub(crate) fn translate(pattern: &str, ignore_case: bool, smart_case: bool, last
     let ends_branch = |j: usize, magic: Magic| -> bool {
         match chars.get(j) {
             None => true,
-            Some('\\') => matches!(chars.get(j + 1), Some('|' | ')' | '&' | 'n')) && magic != Magic::Very || matches!(chars.get(j + 1), Some('n')),
+            Some('\\') => {
+                matches!(chars.get(j + 1), Some('|' | ')' | '&' | 'n')) && magic != Magic::Very || matches!(chars.get(j + 1), Some('n'))
+            }
             Some('|' | ')' | '&') => magic == Magic::Very,
             _ => false,
         }
@@ -493,7 +506,12 @@ pub(crate) fn translate(pattern: &str, ignore_case: bool, smart_case: bool, last
                         i += 1;
                         t.ze = Some(t.marker());
                     }
-                    other => return err(format!("\\z{} is not supported (only \\zs and \\ze)", other.map(|c| c.to_string()).unwrap_or_default())),
+                    other => {
+                        return err(format!(
+                            "\\z{} is not supported (only \\zs and \\ze)",
+                            other.map(|c| c.to_string()).unwrap_or_default()
+                        ));
+                    }
                 },
                 '1'..='9' => {
                     let n = ch as usize - '0' as usize;
@@ -685,7 +703,9 @@ pub(crate) fn translate(pattern: &str, ignore_case: bool, smart_case: bool, last
                         t.checks.push((g, Check::Cursor));
                     }
                     'd' | 'o' | 'x' | 'u' | 'U' => {
-                        let Some((c, used)) = numeric_char(k, &chars[i..]) else { return err(format!("E678: Invalid character after \\%{k}")) };
+                        let Some((c, used)) = numeric_char(k, &chars[i..]) else {
+                            return err(format!("E678: Invalid character after \\%{k}"));
+                        };
                         i += used;
                         t.literal(c);
                     }
@@ -771,7 +791,8 @@ pub(crate) struct Hit {
 /// an `e` offset (Vim's `SEARCH_END`).
 pub(crate) fn search(pattern: &Pattern, ctx: &Ctx, pos: usize, forward: bool, by_end: bool) -> Option<Hit> {
     let text = ctx.buf.text;
-    let key = |f: &Found| if by_end && f.end > f.start { f.end - text[..f.end].chars().next_back().map_or(0, char::len_utf8) } else { f.start };
+    let key =
+        |f: &Found| if by_end && f.end > f.start { f.end - text[..f.end].chars().next_back().map_or(0, char::len_utf8) } else { f.start };
     let hit = |f: &Found, wrapped: bool| Hit { start: f.start, end: f.end, wrapped };
     if forward {
         // From the cursor's line start, so a match that begins before the

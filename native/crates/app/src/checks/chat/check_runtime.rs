@@ -15,9 +15,9 @@
 
 use crate::checks::chat::check::*;
 #[allow(unused_imports)]
-use gpui_kit::*;
-#[allow(unused_imports)]
 use chat_model::Role;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 /// Clicks a probed control. Rows of the timeline are drawn from cache once
 /// laid out, so their probes are kept, not forgotten first.
@@ -46,20 +46,36 @@ fn session(pane: &Entity<ChatPane>, cx: &mut AsyncApp) -> Option<u64> {
 pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        );
     });
     r.d.frames(100, cx).await;
 
     // ---- goals ----
     r.send(pane, "/goal all the links work", cx).await;
-    let set = r.d.until(8000, cx, |cx| goal(pane, cx).is_some_and(|g| g.starts_with("Goal set") && g.ends_with("all the links work")) && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
+    let set =
+        r.d.until(8000, cx, |cx| {
+            goal(pane, cx).is_some_and(|g| g.starts_with("Goal set") && g.ends_with("all the links work"))
+                && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())
+        })
+        .await
+        .is_some();
     r.d.ok("/goal sets a goal, shown at the timeline's end", set, format!("{:?}", goal(pane, cx)));
     r.d.shot("goal", r.bounds(pane, cx), cx).await;
     r.send(pane, "/goal pause", cx).await;
     let paused = r.d.until(5000, cx, |cx| goal(pane, cx).is_some_and(|g| g.starts_with("Goal paused"))).await.is_some();
     r.d.ok("/goal pause pauses it", paused, format!("{:?}", goal(pane, cx)));
     let pressed = press(r, "chat-goal-resume", cx).await;
-    let resumed = pressed && r.d.until(8000, cx, |cx| goal(pane, cx).is_some_and(|g| g.starts_with("Goal set") || g.starts_with("Pursuing goal")) && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
+    let resumed = pressed
+        && r.d
+            .until(8000, cx, |cx| {
+                goal(pane, cx).is_some_and(|g| g.starts_with("Goal set") || g.starts_with("Pursuing goal"))
+                    && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())
+            })
+            .await
+            .is_some();
     r.d.ok("Resume (clicked) works toward it again", resumed, format!("pressed {pressed}: {:?}", goal(pane, cx)));
     let cleared = press(r, "chat-goal-clear", cx).await && r.d.until(5000, cx, |cx| goal(pane, cx).is_none()).await.is_some();
     r.d.ok("Clear (clicked) removes it", cleared, format!("{:?}", goal(pane, cx)));
@@ -69,7 +85,9 @@ pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncA
     r.focus(pane, cx);
     r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::chat::pane::session::RestartSession), cx));
     r.d.frames(100, cx).await;
-    let ended = before.is_some() && session(pane, cx).is_none() && r.record(pane, cx).is_some_and(|t| t.activities.iter().any(|a| a.title.contains("session was ended")));
+    let ended = before.is_some()
+        && session(pane, cx).is_none()
+        && r.record(pane, cx).is_some_and(|t| t.activities.iter().any(|a| a.title.contains("session was ended")));
     r.d.ok("Restart the agent's session (the palette's action) ends it", ended, format!("{before:?} → {:?}", session(pane, cx)));
     r.send(pane, "After the restart", cx).await;
     r.d.until(8000, cx, |cx| session(pane, cx).is_some() && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
@@ -77,19 +95,26 @@ pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncA
     pane.update(cx, |pane, cx| pane.toggle_details(cx));
     let clicked = press(r, "chat-details-restart-session", cx).await;
     r.d.frames(100, cx).await;
-    r.d.ok("…and from the details card", again.is_some() && clicked && session(pane, cx).is_none(), format!("{again:?} → {:?}", session(pane, cx)));
+    r.d.ok(
+        "…and from the details card",
+        again.is_some() && clicked && session(pane, cx).is_none(),
+        format!("{again:?} → {:?}", session(pane, cx)),
+    );
     pane.update(cx, |pane, cx| pane.toggle_details(cx));
 
     // ---- a generated picture in the reply ----
     r.send(pane, "IMAGE GEN", cx).await;
-    let shown = r
-        .d
-        .until(8000, cx, |cx| {
+    let shown =
+        r.d.until(8000, cx, |cx| {
             let folder = cx.update(|cx| {
                 let pane = pane.read(cx);
                 pane.thread_id().map(|id| pane.hub().read(cx).service.store().images_dir(id))
             });
-            r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.id.contains("generated-image:") && folder.as_ref().is_some_and(|f| m.text.contains(&*f.to_string_lossy()))))
+            r.record(pane, cx).is_some_and(|t| {
+                t.messages
+                    .iter()
+                    .any(|m| m.id.contains("generated-image:") && folder.as_ref().is_some_and(|f| m.text.contains(&*f.to_string_lossy())))
+            })
         })
         .await
         .is_some();
@@ -128,11 +153,25 @@ pub async fn runtime_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncA
     let chat = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned)).unwrap_or_default();
     let organize = cx.update(|cx| crate::organize::Organize::get(cx));
     let recorder = cx.update(|cx| organize.read(cx).recorder.clone());
-    let (posted_before, chimes_before) = recorder.as_ref().map(|rec| (rec.posted.lock().unwrap().len(), rec.chimes.lock().unwrap().len())).unwrap_or_default();
+    let (posted_before, chimes_before) =
+        recorder.as_ref().map(|rec| (rec.posted.lock().unwrap().len(), rec.chimes.lock().unwrap().len())).unwrap_or_default();
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
-    let chimed = r.d.until(15000, cx, |_| recorder.as_ref().is_some_and(|rec| rec.chimes.lock().unwrap().len() > chimes_before)).await.is_some();
+    let chimed =
+        r.d.until(15000, cx, |_| recorder.as_ref().is_some_and(|rec| rec.chimes.lock().unwrap().len() > chimes_before)).await.is_some();
     r.d.frames(200, cx).await;
-    let posted: Vec<String> = recorder.as_ref().map(|rec| rec.posted.lock().unwrap().iter().skip(posted_before).filter(|p| p.id == format!("chat:{chat}")).map(|p| p.title.clone()).collect()).unwrap_or_default();
+    let posted: Vec<String> = recorder
+        .as_ref()
+        .map(|rec| {
+            rec.posted
+                .lock()
+                .unwrap()
+                .iter()
+                .skip(posted_before)
+                .filter(|p| p.id == format!("chat:{chat}"))
+                .map(|p| p.title.clone())
+                .collect()
+        })
+        .unwrap_or_default();
     r.d.ok("at Sound, a reply finishing away chimes and posts no notification", chimed && posted.is_empty(), format!("{posted:?}"));
     let _ = cx.update(|cx| crate::appearance::save("chatNotifyMode", note_model::settings::SettingValue::Id("both".into()), cx));
 }

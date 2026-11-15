@@ -66,17 +66,13 @@ pub fn fold_regions(text: &str, tree: &Tree) -> Vec<FoldRegion> {
 /// would leave the bullet visible.
 fn trim_end(text: &str, limit: usize) -> usize {
     let trimmed = text[..limit].trim_end_matches(is_js_space).len();
-    let forward =
-        text[trimmed..limit].len() - text[trimmed..limit].trim_start_matches([' ', '\t']).len();
+    let forward = text[trimmed..limit].len() - text[trimmed..limit].trim_start_matches([' ', '\t']).len();
     trimmed + forward
 }
 
 fn visit(text: &str, parent: Node<'_>, depth: usize, regions: &mut Vec<FoldRegion>) {
     for node in parent.children() {
-        if matches!(
-            node.kind(),
-            NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::Table
-        ) {
+        if matches!(node.kind(), NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::Table) {
             continue;
         }
         let level = heading_level(node.kind());
@@ -103,9 +99,7 @@ fn visit(text: &str, parent: Node<'_>, depth: usize, regions: &mut Vec<FoldRegio
         }
         if node.is(NodeKind::ListItem) {
             let marker = node.child(NodeKind::ListMark);
-            let first = marker
-                .and_then(|m| m.next_sibling())
-                .or_else(|| node.first_child());
+            let first = marker.and_then(|m| m.next_sibling()).or_else(|| node.first_child());
             // ListItem.from can include indentation that live preview hides.
             // Controls and hierarchy guides share the visible marker's anchor.
             let anchor = marker.map_or(node.from(), |m| m.from()) as usize;
@@ -122,13 +116,7 @@ fn visit(text: &str, parent: Node<'_>, depth: usize, regions: &mut Vec<FoldRegio
                 });
             }
             visit(text, node, depth + 1, regions);
-        } else if matches!(
-            node.kind(),
-            NodeKind::Document
-                | NodeKind::BulletList
-                | NodeKind::OrderedList
-                | NodeKind::Blockquote
-        ) {
+        } else if matches!(node.kind(), NodeKind::Document | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::Blockquote) {
             visit(text, node, depth, regions);
         }
     }
@@ -167,11 +155,7 @@ fn list_label(source: &str) -> String {
 pub fn outer_folds<'a>(regions: &'a [FoldRegion], collapsed: &[usize]) -> Vec<&'a FoldRegion> {
     let mut result: Vec<&FoldRegion> = Vec::new();
     for region in regions {
-        if collapsed.contains(&region.anchor)
-            && !result
-                .iter()
-                .any(|parent| region.from >= parent.from && region.to <= parent.to)
-        {
+        if collapsed.contains(&region.anchor) && !result.iter().any(|parent| region.from >= parent.from && region.to <= parent.to) {
             result.push(region);
         }
     }
@@ -215,44 +199,23 @@ pub fn fold_levels(regions: &[FoldRegion], scope: Option<Scope>) -> Vec<FoldLeve
 /// `collapseTill(regions, levels, collapsed, scope)`: collapses every region
 /// at `levels` or deeper within the scope, replacing earlier folds in the
 /// scope and keeping folds outside it (those first, in their old order).
-pub fn collapse_till(
-    regions: &[FoldRegion],
-    levels: usize,
-    collapsed: &[usize],
-    scope: Option<Scope>,
-) -> Vec<usize> {
+pub fn collapse_till(regions: &[FoldRegion], levels: usize, collapsed: &[usize], scope: Option<Scope>) -> Vec<usize> {
     let entries = fold_levels(regions, scope);
-    let mut result: Vec<usize> = collapsed
-        .iter()
-        .copied()
-        .filter(|anchor| !entries.iter().any(|entry| entry.region.anchor == *anchor))
-        .collect();
-    result.extend(
-        entries
-            .iter()
-            .filter(|entry| entry.level >= levels)
-            .map(|entry| entry.region.anchor),
-    );
+    let mut result: Vec<usize> =
+        collapsed.iter().copied().filter(|anchor| !entries.iter().any(|entry| entry.region.anchor == *anchor)).collect();
+    result.extend(entries.iter().filter(|entry| entry.level >= levels).map(|entry| entry.region.anchor));
     result
 }
 
 /// `foldLevelAt`: the visible level of the item or heading at `anchor`,
 /// including leaf bullets, which have a level but no region of their own.
 pub fn fold_level_at(regions: &[FoldRegion], anchor: usize, scope: Option<Scope>) -> usize {
-    1 + fold_levels(regions, scope)
-        .iter()
-        .filter(|entry| entry.region.from < anchor && entry.region.to >= anchor)
-        .count()
+    1 + fold_levels(regions, scope).iter().filter(|entry| entry.region.from < anchor && entry.region.to >= anchor).count()
 }
 
 /// The "Collapse till" dialog's maximum: `Math.max(1, ...levels + 1)`.
 pub fn collapse_till_max(regions: &[FoldRegion], scope: Option<Scope>) -> usize {
-    fold_levels(regions, scope)
-        .iter()
-        .map(|entry| entry.level + 1)
-        .max()
-        .unwrap_or(1)
-        .max(1)
+    fold_levels(regions, scope).iter().map(|entry| entry.level + 1).max().unwrap_or(1).max(1)
 }
 
 /// The fold menu's "Collapse children" on `target` (a focus target's
@@ -271,11 +234,7 @@ pub fn can_collapse_children(regions: &[FoldRegion], anchor: usize) -> bool {
 /// The fold menu's "Expand children": drops folds anchored in
 /// `anchor..=to` (a focus target's anchor and end).
 pub fn expand_children(collapsed: &[usize], anchor: usize, to: usize) -> Vec<usize> {
-    collapsed
-        .iter()
-        .copied()
-        .filter(|&pos| pos < anchor || pos > to)
-        .collect()
+    collapsed.iter().copied().filter(|&pos| pos < anchor || pos > to).collect()
 }
 
 /// "Expand children" is offered only when something in `anchor..=to` is folded.
@@ -321,11 +280,7 @@ pub struct FoldControl<'a> {
 impl FoldControl<'_> {
     /// `aria-label`: "Expand …" or "Collapse …" with the region's label.
     pub fn label(&self) -> String {
-        format!(
-            "{} {}",
-            if self.collapsed { "Expand" } else { "Collapse" },
-            self.region.label
-        )
+        format!("{} {}", if self.collapsed { "Expand" } else { "Collapse" }, self.region.label)
     }
 }
 
@@ -349,10 +304,7 @@ pub struct FoldState {
 impl FoldState {
     /// `create`: the document's regions, nothing collapsed.
     pub fn new(text: &str, tree: &Tree) -> FoldState {
-        FoldState {
-            regions: fold_regions(text, tree),
-            collapsed: Vec::new(),
-        }
+        FoldState { regions: fold_regions(text, tree), collapsed: Vec::new() }
     }
 
     pub fn regions(&self) -> &[FoldRegion] {
@@ -394,11 +346,7 @@ impl FoldState {
             self.regions = fold_regions(doc.text, doc.tree);
             regions_changed = true;
             if !self.collapsed.is_empty() {
-                let mapped: Vec<usize> = self
-                    .collapsed
-                    .iter()
-                    .map(|&pos| map_pos(pos, doc.changes, 1))
-                    .collect();
+                let mapped: Vec<usize> = self.collapsed.iter().map(|&pos| map_pos(pos, doc.changes, 1)).collect();
                 self.collapsed = mapped.into_iter().filter(|&pos| self.known(pos)).collect();
             }
         }
@@ -407,44 +355,26 @@ impl FoldState {
                 FoldEffect::SetFocus(Some(focus)) => {
                     let focus = *focus;
                     let regions = &self.regions;
-                    self.collapsed.retain(|&pos| {
-                        !regions
-                            .iter()
-                            .any(|r| r.anchor == pos && focus >= r.anchor && focus <= r.to)
-                    });
+                    self.collapsed.retain(|&pos| !regions.iter().any(|r| r.anchor == pos && focus >= r.anchor && focus <= r.to));
                 }
                 FoldEffect::SetFocus(None) => {}
                 FoldEffect::SetFolds(anchors) => {
-                    self.collapsed = anchors
-                        .iter()
-                        .copied()
-                        .filter(|&pos| self.known(pos))
-                        .collect();
+                    self.collapsed = anchors.iter().copied().filter(|&pos| self.known(pos)).collect();
                 }
                 FoldEffect::RevealPosition(at) => {
                     let at = *at;
                     let regions = &self.regions;
-                    self.collapsed.retain(|&pos| {
-                        !regions
-                            .iter()
-                            .any(|r| r.anchor == pos && at > r.from && at <= r.to)
-                    });
+                    self.collapsed.retain(|&pos| !regions.iter().any(|r| r.anchor == pos && at > r.from && at <= r.to));
                 }
             }
         }
         if !self.collapsed.is_empty()
             && let Some(heads) = tr.selection
-            && !tr
-                .effects
-                .iter()
-                .any(|effect| matches!(effect, FoldEffect::SetFolds(_)))
+            && !tr.effects.iter().any(|effect| matches!(effect, FoldEffect::SetFolds(_)))
         {
             let regions = &self.regions;
-            self.collapsed.retain(|&pos| {
-                !regions.iter().any(|r| {
-                    r.anchor == pos && heads.iter().any(|&head| head > r.from && head <= r.to)
-                })
-            });
+            self.collapsed
+                .retain(|&pos| !regions.iter().any(|r| r.anchor == pos && heads.iter().any(|&head| head > r.from && head <= r.to)));
         }
         regions_changed || self.collapsed != before
     }
@@ -460,65 +390,39 @@ impl FoldState {
         } else {
             collapsed.push(anchor);
         }
-        let caret = self.region(anchor).and_then(|region| {
-            selection
-                .iter()
-                .any(|&(from, to)| from <= region.to && to > region.from)
-                .then_some(region.from)
-        });
+        let caret = self
+            .region(anchor)
+            .and_then(|region| selection.iter().any(|&(from, to)| from <= region.to && to > region.from).then_some(region.from));
         // setFolds filters unknown anchors; the selection rule is skipped.
-        self.collapsed = collapsed
-            .into_iter()
-            .filter(|&pos| self.known(pos))
-            .collect();
+        self.collapsed = collapsed.into_iter().filter(|&pos| self.known(pos)).collect();
         caret
     }
 
     /// Chevrons and placeholders. With bullet focus, only regions inside the
     /// focused target count (`region.anchor >= focus.from && region.to <= focus.to`).
     pub fn view(&self, focus: Option<Scope>) -> FoldView<'_> {
-        let regions: Vec<&FoldRegion> = self
-            .regions
-            .iter()
-            .filter(|region| in_scope(region, focus))
-            .collect();
+        let regions: Vec<&FoldRegion> = self.regions.iter().filter(|region| in_scope(region, focus)).collect();
         let mut placeholders: Vec<&FoldRegion> = Vec::new();
         for region in &regions {
             if self.collapsed.contains(&region.anchor)
-                && !placeholders
-                    .iter()
-                    .any(|parent| region.from >= parent.from && region.to <= parent.to)
+                && !placeholders.iter().any(|parent| region.from >= parent.from && region.to <= parent.to)
             {
                 placeholders.push(region);
             }
         }
         let controls = regions
             .iter()
-            .filter(|region| {
-                !placeholders
-                    .iter()
-                    .any(|parent| region.anchor > parent.from && region.anchor <= parent.to)
-            })
-            .map(|region| FoldControl {
-                region,
-                collapsed: self.collapsed.contains(&region.anchor),
-            })
+            .filter(|region| !placeholders.iter().any(|parent| region.anchor > parent.from && region.anchor <= parent.to))
+            .map(|region| FoldControl { region, collapsed: self.collapsed.contains(&region.anchor) })
             .collect();
-        FoldView {
-            placeholders,
-            controls,
-        }
+        FoldView { placeholders, controls }
     }
 
     /// Every collapsed region's `(from, to)`, in document order: the
     /// `collapsed_folds` hook for `editor_core::CommandContext` (list
     /// commands read `regions.find(collapsed && anchor in (from, to])`).
     pub fn collapsed_ranges(&self) -> Vec<(usize, usize)> {
-        self.regions
-            .iter()
-            .filter(|region| self.collapsed.contains(&region.anchor))
-            .map(|region| (region.from, region.to))
-            .collect()
+        self.regions.iter().filter(|region| self.collapsed.contains(&region.anchor)).map(|region| (region.from, region.to)).collect()
     }
 
     /// `hiddenByFold(state, from, to)`: whether `from..to` is out of view,
@@ -544,15 +448,7 @@ impl FoldState {
 /// axes, as live preview paints them (`live_preview::Guide`); the first axis
 /// within 5px wins. The caller excludes clicks on buttons, links and inputs,
 /// then toggles the returned region (`toggleFold`) on a primary press.
-pub fn fold_guide_at(
-    guides: impl IntoIterator<Item = (usize, f32)>,
-    x: f32,
-    regions: &[FoldRegion],
-) -> Option<&FoldRegion> {
-    let (anchor, _) = guides
-        .into_iter()
-        .find(|&(_, offset)| (x - offset).abs() <= 5.0)?;
-    regions
-        .iter()
-        .find(|region| region.anchor == anchor && region.kind == FoldKind::List)
+pub fn fold_guide_at(guides: impl IntoIterator<Item = (usize, f32)>, x: f32, regions: &[FoldRegion]) -> Option<&FoldRegion> {
+    let (anchor, _) = guides.into_iter().find(|&(_, offset)| (x - offset).abs() <= 5.0)?;
+    regions.iter().find(|region| region.anchor == anchor && region.kind == FoldKind::List)
 }

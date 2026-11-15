@@ -94,7 +94,20 @@ impl ArtboardView {
         let board = cx.new(|cx| BoardCanvas::new(location.clone(), cx));
         let chrome = cx.new(|cx| chrome::BoardChrome::new(board.clone(), cx));
         let subscription = cx.subscribe(&board, |this, _, event: &BoardEvent, cx| this.board_event(event, cx));
-        ArtboardView { location, board, chrome, parsed: None, cache: RecordCache::default(), written: None, error: None, dirty: false, first_dirty: None, commit_task: None, edited: false, _subscription: subscription }
+        ArtboardView {
+            location,
+            board,
+            chrome,
+            parsed: None,
+            cache: RecordCache::default(),
+            written: None,
+            error: None,
+            dirty: false,
+            first_dirty: None,
+            commit_task: None,
+            edited: false,
+            _subscription: subscription,
+        }
     }
 
     fn board_event(&mut self, event: &BoardEvent, cx: &mut Context<Self>) {
@@ -202,7 +215,8 @@ impl ArtboardView {
             // Hidden runs never show a panel.
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
+        let paths =
+            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 let _ = this.update(cx, |this, cx| this.insert_files(paths, None, cx));
@@ -228,9 +242,13 @@ impl ArtboardView {
                 images += 1;
                 let relative = match path.strip_prefix(&root) {
                     Ok(inside) => Ok(inside.to_string_lossy().replace('\\', "/")),
-                    Err(_) => std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| io::save_image(&root, &board, &name, &bytes)),
+                    Err(_) => {
+                        std::fs::read(&path).map_err(|e| e.to_string()).and_then(|bytes| io::save_image(&root, &board, &name, &bytes))
+                    }
                 };
-                match relative.and_then(|relative| image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string())) {
+                match relative.and_then(|relative| {
+                    image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string())
+                }) {
                     Ok((relative, info)) => placed.push((relative, info.width as f64, info.height as f64)),
                     Err(error) => problems.push(format!("Could not add {name}: {error}")),
                 }
@@ -259,7 +277,9 @@ impl ArtboardView {
             let mut placed = Vec::new();
             let mut problems = Vec::new();
             for (name, bytes) in images {
-                match io::save_image(&root, &board, &name, &bytes).and_then(|relative| image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string())) {
+                match io::save_image(&root, &board, &name, &bytes).and_then(|relative| {
+                    image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string())
+                }) {
                     Ok((relative, info)) => placed.push((relative, info.width as f64, info.height as f64)),
                     Err(error) => problems.push(error),
                 }
@@ -286,7 +306,9 @@ impl ArtboardView {
             let mut placed = Vec::new();
             let mut problems = Vec::new();
             for url in urls.into_iter().take(50) {
-                let result = io::download_image(&url, 1).and_then(|(name, bytes)| io::save_image(&root, &board, &name, &bytes)).and_then(|relative| image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string()));
+                let result = io::download_image(&url, 1).and_then(|(name, bytes)| io::save_image(&root, &board, &name, &bytes)).and_then(
+                    |relative| image_cache::decode::probe(&root.join(&relative)).map(|info| (relative, info)).map_err(|e| e.to_string()),
+                );
                 match result {
                     Ok((relative, info)) => placed.push((relative, info.width as f64, info.height as f64)),
                     Err(error) => problems.push(error),
@@ -351,7 +373,8 @@ impl ArtboardView {
             self.chrome.update(cx, |chrome, cx| chrome.toast("Nothing to export".into(), cx));
             return;
         };
-        let items: Vec<std::sync::Arc<artboard::model::Item>> = self.board.read(cx).editor.store.all().iter().filter(|item| plan.include.contains(&item.id)).cloned().collect();
+        let items: Vec<std::sync::Arc<artboard::model::Item>> =
+            self.board.read(cx).editor.store.all().iter().filter(|item| plan.include.contains(&item.id)).cloned().collect();
         let vault = self.location.vault.clone();
         let background = canvas::rgba_from(::ui::colors(cx).document);
         let card = canvas::rgba_from(::ui::colors(cx).surface);
@@ -479,7 +502,6 @@ impl Render for ArtboardView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = ::ui::colors(cx);
         if let Some(error) = self.error.clone() {
-            
             return div()
                 .size_full()
                 .flex()

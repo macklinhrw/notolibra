@@ -19,7 +19,9 @@ use super::{Piano, now_ms};
 
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use piano::model::{Key, LOWEST_KEY, HIGHEST_KEY, chord_name, clock, display_name, duration_of, keyboard_layout, note_name, recording_note, recording_title};
+use piano::model::{
+    HIGHEST_KEY, Key, LOWEST_KEY, chord_name, clock, display_name, duration_of, keyboard_layout, note_name, recording_note, recording_title,
+};
 use piano::session::Access;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
@@ -66,7 +68,16 @@ impl PianoPane {
         let trail = cx.new(|cx| Trail::new(piano.clone(), cx));
         let clock = cx.new(|cx| RecordingClock::new(piano.clone(), cx));
         let subscriptions = vec![cx.observe(&piano, |_, _, cx| cx.notify())];
-        PianoPane { piano, focus_handle: cx.focus_handle(), trail, clock, notice: None, drawn: (None, Vec::new(), 0), renders: 0, _subscriptions: subscriptions }
+        PianoPane {
+            piano,
+            focus_handle: cx.focus_handle(),
+            trail,
+            clock,
+            notice: None,
+            drawn: (None, Vec::new(), 0),
+            renders: 0,
+            _subscriptions: subscriptions,
+        }
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -142,17 +153,40 @@ impl PianoPane {
             let sounding = s.sounding();
             let chord = chord_name(sounding.iter().copied());
             let big = chord.clone().unwrap_or_else(|| if sounding.len() == 1 { display_name(sounding[0]) } else { String::new() });
-            let small = if chord.is_some() || sounding.len() > 1 { sounding.iter().map(|n| display_name(*n)).collect::<Vec<_>>().join("  ") } else { String::new() };
-            (status(s).0, big, small, s.pedal, s.recording.map(|r| match r.started_at {
-                None => "Play to start recording".to_owned(),
-                Some(started) => format!("{} · {} {}", clock(((now_ms() - started) / 1000.).max(0.)), r.notes, if r.notes == 1 { "note" } else { "notes" }),
-            }))
+            let small = if chord.is_some() || sounding.len() > 1 {
+                sounding.iter().map(|n| display_name(*n)).collect::<Vec<_>>().join("  ")
+            } else {
+                String::new()
+            };
+            (
+                status(s).0,
+                big,
+                small,
+                s.pedal,
+                s.recording.map(|r| match r.started_at {
+                    None => "Play to start recording".to_owned(),
+                    Some(started) => format!(
+                        "{} · {} {}",
+                        clock(((now_ms() - started) / 1000.).max(0.)),
+                        r.notes,
+                        if r.notes == 1 { "note" } else { "notes" }
+                    ),
+                }),
+            )
         })
     }
 
     /// Each lit key's state: `held` or `sustained`.
     pub fn key_state_for_test(&self, note: u8, cx: &App) -> Option<&'static str> {
-        self.piano.read(cx).with(|s| if s.held.contains_key(&note) { Some("held") } else if s.sustained.contains(&note) { Some("sustained") } else { None })
+        self.piano.read(cx).with(|s| {
+            if s.held.contains_key(&note) {
+                Some("held")
+            } else if s.sustained.contains(&note) {
+                Some("sustained")
+            } else {
+                None
+            }
+        })
     }
 
     pub fn trail_strokes_for_test(&self, cx: &App) -> usize {
@@ -195,7 +229,14 @@ impl KeyColors {
         let note_surface = colors.document;
         let ivory = ::ui::mix(pal.surface, pal.foreground, 0.84);
         let ebony = ::ui::mix(gpui_kit::black(), note_surface, 0.70);
-        KeyColors { ivory, ebony, accent: pal.accent, ebony_stroke: ::ui::mix(pal.foreground, ebony, 0.6), label: ::ui::mix(ivory, pal.surface, 0.55), middle: pal.surface }
+        KeyColors {
+            ivory,
+            ebony,
+            accent: pal.accent,
+            ebony_stroke: ::ui::mix(pal.foreground, ebony, 0.6),
+            label: ::ui::mix(ivory, pal.surface, 0.55),
+            middle: pal.surface,
+        }
     }
 }
 
@@ -206,7 +247,10 @@ fn paint_keyboard(bounds: Bounds<Pixels>, lit: &[(u8, bool)], colors: KeyColors,
     let at = |x: f32, y: f32| point(bounds.left() + px(x * scale), bounds.top() + px(y * scale));
     let state = |note: u8| lit.iter().find(|(n, _)| *n == note).map(|(_, held)| *held);
     // The top edge's accent line (`box-shadow: 0 -1px 0`).
-    window.paint_quad(fill(Bounds::new(point(bounds.left(), bounds.top() - px(1.)), size(bounds.size.width, px(1.))), colors.accent.opacity(0.3)));
+    window.paint_quad(fill(
+        Bounds::new(point(bounds.left(), bounds.top() - px(1.)), size(bounds.size.width, px(1.))),
+        colors.accent.opacity(0.3),
+    ));
     for key in keys.iter().filter(|k| !k.black) {
         let fill_color = match state(key.note) {
             Some(true) => colors.accent,
@@ -241,7 +285,12 @@ fn paint_keyboard(bounds: Bounds<Pixels>, lit: &[(u8, bool)], colors: KeyColors,
         };
         let origin = at(key.x * UNIT, -3.);
         let rect = Bounds::new(origin, size(px(key.width * UNIT * scale), px((BLACK_HEIGHT + 3.) * scale)));
-        window.paint_quad(fill(rect, fill_color).corner_radii(px(1. * scale)).border_widths(px((0.25 * scale).max(0.5))).border_color(colors.ebony_stroke));
+        window.paint_quad(
+            fill(rect, fill_color)
+                .corner_radii(px(1. * scale))
+                .border_widths(px((0.25 * scale).max(0.5)))
+                .border_color(colors.ebony_stroke),
+        );
     }
 }
 
@@ -266,7 +315,19 @@ impl Render for PianoPane {
             String::new()
         };
         let green = pal.success;
-        let dot = div().flex_none().size(px(7.)).rounded_full().map(|d| if on { d.bg(green).shadow(vec![BoxShadow { color: green.opacity(0.22), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(3.), inset: false }]) } else { d.bg(pal.muted_foreground).opacity(0.6) });
+        let dot = div().flex_none().size(px(7.)).rounded_full().map(|d| {
+            if on {
+                d.bg(green).shadow(vec![BoxShadow {
+                    color: green.opacity(0.22),
+                    offset: point(px(0.), px(0.)),
+                    blur_radius: px(0.),
+                    spread_radius: px(3.),
+                    inset: false,
+                }])
+            } else {
+                d.bg(pal.muted_foreground).opacity(0.6)
+            }
+        });
         let status_view = div()
             .id("piano-status")
             .flex()
@@ -302,52 +363,64 @@ impl Render for PianoPane {
         if recording.is_some() {
             bar = bar
                 .child(self.clock.clone().cached(StyleRefinement::default()))
-                .child(::ui::Button::new("piano-discard").icon("x").quiet().tooltip("Discard recording").on_click(cx.listener(|this, _, _, cx| this.discard(cx))))
-                .child(pill("piano-stop").child(::ui::Icon::filled("square").size_px(px(11.)).color(pal.foreground)).child("Stop").on_click(cx.listener(|this, _, _, cx| this.stop(cx))));
+                .child(
+                    ::ui::Button::new("piano-discard")
+                        .icon("x")
+                        .quiet()
+                        .tooltip("Discard recording")
+                        .on_click(cx.listener(|this, _, _, cx| this.discard(cx))),
+                )
+                .child(
+                    pill("piano-stop")
+                        .child(::ui::Icon::filled("square").size_px(px(11.)).color(pal.foreground))
+                        .child("Stop")
+                        .on_click(cx.listener(|this, _, _, cx| this.stop(cx))),
+                );
         } else {
-            bar = bar.child(pill("piano-record").child(::ui::Icon::filled("circle").size_px(px(13.)).color(pal.danger)).child("Record").on_click(cx.listener(|this, _, _, cx| this.record(cx))));
+            bar = bar.child(
+                pill("piano-record")
+                    .child(::ui::Icon::filled("circle").size_px(px(13.)).color(pal.danger))
+                    .child("Record")
+                    .on_click(cx.listener(|this, _, _, cx| this.record(cx))),
+            );
         }
         let notice = self.notice.as_ref().map(|notice| {
             let path = notice.path.clone();
-            div()
-                .flex()
-                .justify_center()
-                .mt(px(8.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .min_w_0()
-                        .max_w_full()
-                        .pl(px(12.))
-                        .pr(px(6.))
-                        .py(px(5.))
-                        .rounded(px(10.))
-                        .bg(pal.surface)
-                        .border_1()
-                        .border_color(pal.border)
-                        .text_size(px(12.5))
-                        .text_color(if notice.error { pal.danger } else { pal.muted_foreground })
-                        .child(div().min_w_0().child(notice.text.clone()))
-                        .children(path.map(|path| {
-                            div()
-                                .id("piano-open")
-                                .flex()
-                                .items_center()
-                                .gap(px(5.))
-                                .px(px(9.))
-                                .py(px(3.))
-                                .rounded(px(7.))
-                                .bg(pal.hover)
-                                .text_color(pal.foreground)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(pal.tool_hover).text_color(pal.hover_foreground))
-                                .child(::ui::Icon::new("file-text").size_px(px(13.)).color(pal.foreground))
-                                .child("Open")
-                                .on_click(cx.listener(move |_, _, _, cx| cx.emit(PianoEvent::OpenNote(path.clone()))))
-                        })),
-                )
+            div().flex().justify_center().mt(px(8.)).child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .min_w_0()
+                    .max_w_full()
+                    .pl(px(12.))
+                    .pr(px(6.))
+                    .py(px(5.))
+                    .rounded(px(10.))
+                    .bg(pal.surface)
+                    .border_1()
+                    .border_color(pal.border)
+                    .text_size(px(12.5))
+                    .text_color(if notice.error { pal.danger } else { pal.muted_foreground })
+                    .child(div().min_w_0().child(notice.text.clone()))
+                    .children(path.map(|path| {
+                        div()
+                            .id("piano-open")
+                            .flex()
+                            .items_center()
+                            .gap(px(5.))
+                            .px(px(9.))
+                            .py(px(3.))
+                            .rounded(px(7.))
+                            .bg(pal.hover)
+                            .text_color(pal.foreground)
+                            .cursor_pointer()
+                            .hover(move |s| s.bg(pal.tool_hover).text_color(pal.hover_foreground))
+                            .child(::ui::Icon::new("file-text").size_px(px(13.)).color(pal.foreground))
+                            .child("Open")
+                            .on_click(cx.listener(move |_, _, _, cx| cx.emit(PianoEvent::OpenNote(path.clone()))))
+                    })),
+            )
         });
         let stage = div()
             .relative()
@@ -365,7 +438,15 @@ impl Render for PianoPane {
                     .items_center()
                     .gap(px(6.))
                     .child(div().min_h(px(40.)).text_size(px(56.)).font_weight(FontWeight::LIGHT).line_height(relative(1.15)).child(big))
-                    .child(div().min_h(px(20.)).text_size(px(14.)).text_color(pal.muted_foreground).whitespace_nowrap().font_features(::ui::tabular()).child(small)),
+                    .child(
+                        div()
+                            .min_h(px(20.))
+                            .text_size(px(14.))
+                            .text_color(pal.muted_foreground)
+                            .whitespace_nowrap()
+                            .font_features(::ui::tabular())
+                            .child(small),
+                    ),
             );
         let colors = KeyColors::new(pal, cx);
         let keys = canvas(|_, _, _| {}, move |bounds, _, window, cx| paint_keyboard(bounds, &lit, colors, window, cx)).w_full().h_full();
@@ -374,9 +455,24 @@ impl Render for PianoPane {
             .w_full()
             .child(
                 // The SVG's aspect ratio, `max-height: 40vh`.
-                div().w_full().h(px(0.)).pb(relative(WHITE_HEIGHT / (LAYOUT.1 as f32 * UNIT))).relative().child(div().absolute().top_0().left_0().size_full().child(keys)),
+                div()
+                    .w_full()
+                    .h(px(0.))
+                    .pb(relative(WHITE_HEIGHT / (LAYOUT.1 as f32 * UNIT)))
+                    .relative()
+                    .child(div().absolute().top_0().left_0().size_full().child(keys)),
             )
-            .child(div().absolute().right_0().bottom(px(-18.)).text_size(px(11.)).map(|d| if pedal { d.text_color(pal.accent).font_weight(FontWeight::SEMIBOLD) } else { d.text_color(pal.muted_foreground) }).child("Pedal"));
+            .child(
+                div()
+                    .absolute()
+                    .right_0()
+                    .bottom(px(-18.))
+                    .text_size(px(11.))
+                    .map(|d| {
+                        if pedal { d.text_color(pal.accent).font_weight(FontWeight::SEMIBOLD) } else { d.text_color(pal.muted_foreground) }
+                    })
+                    .child("Pedal"),
+            );
         div()
             .id("piano-pane")
             .track_focus(&self.focus_handle)
@@ -434,13 +530,30 @@ impl Render for RecordingClock {
         let Some(recording) = recording else { return div() };
         let text = match started {
             None => "Play to start recording".to_owned(),
-            Some(started) => format!("{} · {} {}", clock(((now_ms() - started) / 1000.).max(0.)), recording.notes, if recording.notes == 1 { "note" } else { "notes" }),
+            Some(started) => format!(
+                "{} · {} {}",
+                clock(((now_ms() - started) / 1000.).max(0.)),
+                recording.notes,
+                if recording.notes == 1 { "note" } else { "notes" }
+            ),
         };
         // `piano-blink`: 1.2 s, dimmest halfway, stepped with the clock.
         let phase = (now_ms() / 1200.).fract() as f32;
         let opacity = if started.is_some() { 1. - 0.7 * (1. - (phase * 2. - 1.).abs()) } else { 1. };
-        let dot = div().flex_none().size(px(8.)).rounded_full().map(|d| if started.is_some() { d.bg(pal.danger).opacity(opacity) } else { d.border(px(1.5)).border_color(pal.danger) });
-        div().flex().items_center().gap(px(8.)).whitespace_nowrap().font_features(::ui::tabular()).text_color(pal.foreground).child(dot).child(text)
+        let dot = div()
+            .flex_none()
+            .size(px(8.))
+            .rounded_full()
+            .map(|d| if started.is_some() { d.bg(pal.danger).opacity(opacity) } else { d.border(px(1.5)).border_color(pal.danger) });
+        div()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .whitespace_nowrap()
+            .font_features(::ui::tabular())
+            .text_color(pal.foreground)
+            .child(dot)
+            .child(text)
     }
 }
 
@@ -497,7 +610,8 @@ impl Render for Trail {
                     let edge = height * 0.45;
                     let bottom = top + length;
                     let color = |y: f32| accent.opacity(alpha * fade(y));
-                    let rect = |y0: f32, y1: f32| Bounds::new(point(bounds.left() + px(x), bounds.top() + px(y0)), size(px(w), px(y1 - y0)));
+                    let rect =
+                        |y0: f32, y1: f32| Bounds::new(point(bounds.left() + px(x), bounds.top() + px(y0)), size(px(w), px(y1 - y0)));
                     let round = |top_end: bool, bottom_end: bool| Corners {
                         top_left: if top_end { radius } else { px(0.) },
                         top_right: if top_end { radius } else { px(0.) },
@@ -507,7 +621,14 @@ impl Render for Trail {
                     if top < edge {
                         let split = bottom.min(edge);
                         let gradient = linear_gradient(180., linear_color_stop(color(top), 0.), linear_color_stop(color(split), 1.));
-                        window.paint_quad(quad(rect(top, split), round(true, split >= bottom), gradient, px(0.), transparent_black(), BorderStyle::Solid));
+                        window.paint_quad(quad(
+                            rect(top, split),
+                            round(true, split >= bottom),
+                            gradient,
+                            px(0.),
+                            transparent_black(),
+                            BorderStyle::Solid,
+                        ));
                     }
                     if bottom > edge {
                         let start = top.max(edge);

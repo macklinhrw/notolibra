@@ -19,17 +19,11 @@ fn latency_note(sections: usize) -> String {
 }
 
 fn main() {
-    let iterations: usize = std::env::args()
-        .nth(1)
-        .and_then(|a| a.parse().ok())
-        .unwrap_or(300);
+    let iterations: usize = std::env::args().nth(1).and_then(|a| a.parse().ok()).unwrap_or(300);
     let note = latency_note(100);
     // JS `content.split(/\s+/).length`: the trailing "\n\n" adds one empty piece.
     let words = note.split_ascii_whitespace().count() + 1;
-    assert_eq!(
-        words, 15_605,
-        "fixture drifted from archive/electron/scripts/test-input-latency.mjs"
-    );
+    assert_eq!(words, 15_605, "fixture drifted from archive/electron/scripts/test-input-latency.mjs");
 
     let nodes = markdown::parse(&note).len();
     for _ in 0..20 {

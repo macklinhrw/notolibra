@@ -103,12 +103,7 @@ pub fn new_file_name(name: &str, language_id: Option<&str>) -> String {
 /// starts with its language's template, if it has one, and never replaces
 /// an existing file. `code_folder` is the `codeFolder` setting: empty means
 /// [`DEFAULT_CODE_FOLDER`], and `"/"` the vault root.
-pub fn create_code_file(
-    root: &Path,
-    name: &str,
-    language_id: Option<&str>,
-    code_folder: &str,
-) -> Result<CreatedCodeFile, CodeFileError> {
+pub fn create_code_file(root: &Path, name: &str, language_id: Option<&str>, code_folder: &str) -> Result<CreatedCodeFile, CodeFileError> {
     if language_id.is_some_and(|id| !CODE_LANGUAGES.iter().any(|l| l.id == id)) {
         return Err(CodeFileError::new("Choose a language for the new file.", "LANGUAGE"));
     }

@@ -74,7 +74,16 @@ pub struct Tabs {
 
 impl Tabs {
     pub fn new(id: impl Into<ElementId>) -> Tabs {
-        Tabs { id: id.into(), items: Vec::new(), selected: 0, variant: TabsVariant::Underline, size: Size::Md, force: None, on_change: None, style: StyleRefinement::default() }
+        Tabs {
+            id: id.into(),
+            items: Vec::new(),
+            selected: 0,
+            variant: TabsVariant::Underline,
+            size: Size::Md,
+            force: None,
+            on_change: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn tab(mut self, item: impl Into<TabItem>) -> Tabs {
@@ -96,7 +105,6 @@ impl Tabs {
         self.variant = variant;
         self
     }
-
 
     pub fn force_state(mut self, state: Option<(usize, Interaction)>) -> Tabs {
         self.force = state;
@@ -121,7 +129,8 @@ impl RenderOnce for Tabs {
         let size = self.size;
         let underline = self.variant == TabsVariant::Underline;
         let count = self.items.len();
-        let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("tab-{i}").into())).collect();
+        let ids: Vec<ElementId> =
+            (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("tab-{i}").into())).collect();
         let handles: Vec<FocusHandle> = ids.iter().map(|id| focus::keyed(id, window, cx)).collect();
         let enabled: Vec<bool> = self.items.iter().map(|t| !t.disabled).collect();
         let on_change = self.on_change.clone();
@@ -157,7 +166,13 @@ impl RenderOnce for Tabs {
             let forced = self.force.filter(|(i, _)| *i == index).map(|(_, state)| state);
             let ringed = forced == Some(Interaction::FocusVisible) || focus::visible(&handles[index], window);
             let hovered = !current && !item.disabled && forced == Some(Interaction::Hover);
-            let fg = if current { c.foreground } else if hovered { hover_fg } else { rest_fg };
+            let fg = if current {
+                c.foreground
+            } else if hovered {
+                hover_fg
+            } else {
+                rest_fg
+            };
             let group_name: SharedString = format!("ui-tab-{index}").into();
             let handler = self.on_change.clone();
             let handle = handles[index].clone();
@@ -182,21 +197,75 @@ impl RenderOnce for Tabs {
                 .text_color(fg)
                 .whitespace_nowrap()
                 .when(current, |d| d.font_weight(crate::tokens::CONTROL_WEIGHT))
-                .when(current && !underline, |d| d.bg(crate::mix(c.surface, c.foreground, 0.13)).shadow({ let mut s = crate::Elevation::Sm.shadows(); s.push(crate::Elevation::rim(c.foreground, 0.14)); s }))
-                .when(!current && !item.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg)).when(!underline, |d| d.hover(move |s| s.text_color(hover_fg).bg(c.foreground.opacity(0.045)))))
+                .when(current && !underline, |d| {
+                    d.bg(crate::mix(c.surface, c.foreground, 0.13)).shadow({
+                        let mut s = crate::Elevation::Sm.shadows();
+                        s.push(crate::Elevation::rim(c.foreground, 0.14));
+                        s
+                    })
+                })
+                .when(!current && !item.disabled, |d| {
+                    d.cursor_pointer()
+                        .hover(move |s| s.text_color(hover_fg))
+                        .when(!underline, |d| d.hover(move |s| s.text_color(hover_fg).bg(c.foreground.opacity(0.045))))
+                })
                 .when(hovered && !underline, |d| d.bg(c.foreground.opacity(0.045)))
                 .when(item.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
-                .when(ringed, |d| d.child(div().absolute().top_0().left_0().right_0().bottom(if underline { foot } else { px(0.) }).child(focus::inset_ring(if underline { radius::SM } else { pill_radius }, c.ring, c.background))))
-                .when_some(item.icon, |d, icon| d.child(Icon::new(icon).size(size.icon()).color(fg).when(!current && !item.disabled, |i| i.group_hover(group_name.clone(), hover_fg))))
+                .when(ringed, |d| {
+                    d.child(
+                        div().absolute().top_0().left_0().right_0().bottom(if underline { foot } else { px(0.) }).child(focus::inset_ring(
+                            if underline { radius::SM } else { pill_radius },
+                            c.ring,
+                            c.background,
+                        )),
+                    )
+                })
+                .when_some(item.icon, |d, icon| {
+                    d.child(
+                        Icon::new(icon)
+                            .size(size.icon())
+                            .color(fg)
+                            .when(!current && !item.disabled, |i| i.group_hover(group_name.clone(), hover_fg)),
+                    )
+                })
                 .child(item.label)
-                .when_some(item.count, |d, n| d.child(div().px(px(5.)).h(px(16.)).flex().items_center().rounded(radius::FULL).bg(c.foreground.opacity(if current { 0.1 } else { 0.07 })).text_style(Type::Caption).text_color(if current { c.foreground } else { c.muted_foreground }).child(n.to_string())));
+                .when_some(item.count, |d, n| {
+                    d.child(
+                        div()
+                            .px(px(5.))
+                            .h(px(16.))
+                            .flex()
+                            .items_center()
+                            .rounded(radius::FULL)
+                            .bg(c.foreground.opacity(if current { 0.1 } else { 0.07 }))
+                            .text_style(Type::Caption)
+                            .text_color(if current { c.foreground } else { c.muted_foreground })
+                            .child(n.to_string()),
+                    )
+                });
             if underline {
                 // The current tab's underline; a hovered one previews it faintly.
-                let mark = if current { Some(c.accent) } else if hovered { Some(c.foreground.opacity(0.2)) } else { None };
+                let mark = if current {
+                    Some(c.accent)
+                } else if hovered {
+                    Some(c.foreground.opacity(0.2))
+                } else {
+                    None
+                };
                 if let Some(mark) = mark {
                     tab = tab.child(div().absolute().left(px(4.)).right(px(4.)).bottom(px(-1.)).h(px(2.)).rounded_full().bg(mark));
                 } else if !item.disabled {
-                    tab = tab.child(div().absolute().left(px(4.)).right(px(4.)).bottom(px(-1.)).h(px(2.)).rounded_full().invisible().group_hover(group_name.clone(), |s| s.visible().bg(c.foreground.opacity(0.2))));
+                    tab = tab.child(
+                        div()
+                            .absolute()
+                            .left(px(4.))
+                            .right(px(4.))
+                            .bottom(px(-1.))
+                            .h(px(2.))
+                            .rounded_full()
+                            .invisible()
+                            .group_hover(group_name.clone(), |s| s.visible().bg(c.foreground.opacity(0.2))),
+                    );
                 }
             }
             if !item.disabled && !current {

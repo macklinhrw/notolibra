@@ -12,22 +12,22 @@
 //! - [`model_picker`]: the model dropup (provider rail, search,
 //!   favourites), the traits trigger and the provider marks.
 
+pub mod chat_tools;
 pub mod chips;
 pub mod find;
-pub mod pictures;
-pub mod chat_tools;
-pub mod tab_control;
-pub mod workspace_api;
 pub mod idle_compact;
 pub mod limits;
 pub mod links;
+pub mod pictures;
+pub mod tab_control;
+pub mod workspace_api;
 pub use note_editor::message_markdown as markdown;
 pub mod records;
 pub mod schedules_dialog;
+pub mod search;
 pub mod usage_page;
 pub mod usage_prices;
-pub mod search;
-pub use note_editor::markdown_blocks as markdown_blocks;
+pub use note_editor::markdown_blocks;
 pub mod model_picker;
 pub mod notify;
 pub mod pane;
@@ -35,9 +35,9 @@ pub mod unload;
 
 pub use note_editor::message_perf as perf;
 
-pub use pane::{ChatAction, ChatEvent, ChatPane, SendAction};
 /// Whether a chat's place in its timeline is kept (for the checks).
 pub use pane::position_kept_for_test as pane_position_kept_for_test;
+pub use pane::{ChatAction, ChatEvent, ChatPane, SendAction};
 
 pub use crate::host::AddToChat;
 
@@ -152,7 +152,8 @@ pub fn hub(vault: &Path, cx: &mut App) -> Option<Entity<ChatHub>> {
 /// The hub that holds `chat`, among the vault's open hubs (chat ids are
 /// unique across spaces), else the Chat applet's.
 pub fn hub_of(vault: &Path, chat: &str, cx: &mut App) -> Option<Entity<ChatHub>> {
-    let found = cx.global::<Hubs>().0.iter().find(|((v, _), hub)| v == vault && hub.read(cx).service.has_thread(chat)).map(|(_, hub)| hub.clone());
+    let found =
+        cx.global::<Hubs>().0.iter().find(|((v, _), hub)| v == vault && hub.read(cx).service.has_thread(chat)).map(|(_, hub)| hub.clone());
     found.or_else(|| hub(vault, cx))
 }
 
@@ -207,7 +208,12 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
     {
         match service.import_electron(&data) {
             Ok(report) => {
-                log::info!("chat: imported {} Electron chats ({} already here, {} unreadable)", report.imported, report.existing, report.unreadable.len());
+                log::info!(
+                    "chat: imported {} Electron chats ({} already here, {} unreadable)",
+                    report.imported,
+                    report.existing,
+                    report.unreadable.len()
+                );
                 import = Some(report);
             }
             Err(error) => {
@@ -257,7 +263,18 @@ pub fn hub_in(vault: &Path, space: Space, cx: &mut App) -> Option<Entity<ChatHub
         let limits = limits::start(cx);
         // Idle compaction's clock (`idle_compact`); it ends with the hub.
         idle_compact::start(cx).detach();
-        ChatHub { service, space, import, import_error, watch: Default::default(), views: Default::default(), _pump: pump, _sweep: sweep, _limits: limits, limit_defaults: Default::default() }
+        ChatHub {
+            service,
+            space,
+            import,
+            import_error,
+            watch: Default::default(),
+            views: Default::default(),
+            _pump: pump,
+            _sweep: sweep,
+            _limits: limits,
+            limit_defaults: Default::default(),
+        }
     });
     cx.global_mut::<Hubs>().0.insert((vault.to_owned(), space), hub.clone());
     Some(hub)

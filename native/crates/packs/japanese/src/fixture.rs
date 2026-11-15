@@ -26,8 +26,7 @@ pub fn build_fixture(dir: &Path) -> io::Result<PathBuf> {
 
 fn jmdict() -> serde_json::Value {
     let sense = |pos: &[&str], glosses: &[&str]| serde_json::json!({ "partOfSpeech": pos, "appliesToKanji": ["*"], "appliesToKana": ["*"], "related": [], "antonym": [], "field": [], "dialect": [], "misc": [], "info": [], "languageSource": [], "gloss": glosses.iter().map(|g| serde_json::json!({ "lang": "eng", "gender": null, "type": null, "text": g })).collect::<Vec<_>>() });
-    let kanji =
-        |t: &str, common: bool| serde_json::json!({ "common": common, "text": t, "tags": [] });
+    let kanji = |t: &str, common: bool| serde_json::json!({ "common": common, "text": t, "tags": [] });
     let kana = |t: &str, common: bool| serde_json::json!({ "common": common, "text": t, "tags": [], "appliesToKanji": ["*"] });
     let mut taberu_eat = sense(&["v1", "vt"], &["to eat"]);
     taberu_eat["examples"] = serde_json::json!([{ "source": { "type": "tatoeba", "value": "1001" }, "text": "食べ", "sentences": [{ "lang": "jpn", "text": "朝ご飯を食べました。" }, { "lang": "eng", "text": "I ate breakfast." }] }]);
@@ -101,11 +100,7 @@ fn lex(surface: &str, lemma: &str, kana: &str, accent: &str, pos1: &str) -> Stri
     row[14] = surface.into();
     row[15] = kana.into();
     row[25] = kana.into();
-    row[28] = if accent.contains(',') {
-        format!("\"{accent}\"")
-    } else {
-        accent.into()
-    };
+    row[28] = if accent.contains(',') { format!("\"{accent}\"") } else { accent.into() };
     row[31] = format!("{}", surface.len());
     row[32] = format!("{}", lemma.len());
     row.join(",")
@@ -118,10 +113,7 @@ pub fn write_sources(dir: &Path) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, text).unwrap();
     };
-    w(
-        "jmdict-simplified/jmdict-examples-eng-3.6.2.json",
-        &jmdict().to_string(),
-    );
+    w("jmdict-simplified/jmdict-examples-eng-3.6.2.json", &jmdict().to_string());
     w(
         "jmdict-simplified/kanjidic2-en-3.6.2.json",
         &serde_json::json!({ "version": "3.6.2", "dictDate": "2026-03-23", "databaseVersion": "2026-82", "characters": [
@@ -132,10 +124,7 @@ pub fn write_sources(dir: &Path) {
         ]})
         .to_string(),
     );
-    w(
-        "jmdict-simplified/kradfile-3.6.2.json",
-        r#"{"version":"3.6.2","kanji":{"食":["人","良"]}}"#,
-    );
+    w("jmdict-simplified/kradfile-3.6.2.json", r#"{"version":"3.6.2","kanji":{"食":["人","良"]}}"#);
     let lex_rows = [
         lex("食べる", "食べる", "タベル", "2", "動詞"),
         lex("箸", "箸", "ハシ", "1", "名詞"),
@@ -159,20 +148,13 @@ pub fn write_sources(dir: &Path) {
     // The proper-noun row needs pos2 固有名詞.
     let lex_text = lex_text.replacen("酒,*,*,*,名詞,一般", "酒,*,*,*,名詞,固有名詞", 1);
     w("unidic-cwj-3.1.1/lex_3_1.csv", &lex_text);
-    w(
-        "kanjium/accents.txt",
-        "酒\tさけ\t0\n箸\tはし\t1\nお酒\tおさけ\t0\n",
-    );
+    w("kanjium/accents.txt", "酒\tさけ\t0\n箸\tはし\t1\nお酒\tおさけ\t0\n");
     w("animCJK/svgsJa/39135.svg", SVG_KANJI);
     w("animCJK/svgsJa/21313.svg", SVG_TEN);
     w("animCJK/svgsJaKana/12354.svg", SVG_KANA);
-    w(
-        "animCJK/README.animCJK.md",
-        "# AnimCJK\n\n2026/03/09\n- something\n",
-    );
+    w("animCJK/README.animCJK.md", "# AnimCJK\n\n2026/03/09\n- something\n");
     w(
         "tubelex/tubelex-ja-310.tsv",
         "word\tcount\tvideos\tchannels\nする\t100\t1\t1\n行く\t90\t1\t1\n見る\t80\t1\t1\n食べる\t50\t1\t1\n先生\t45\t1\t1\nテレビ\t40\t1\t1\n[TOTAL]\t405\t1\t1\n",
     );
 }
-

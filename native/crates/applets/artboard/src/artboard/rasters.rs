@@ -167,7 +167,8 @@ impl Rasters {
             return;
         }
         let tick = state.tick;
-        let mut old: Vec<(u64, String)> = state.entries.iter().filter(|(_, e)| tick - e.used > 8).map(|(id, e)| (e.used, id.clone())).collect();
+        let mut old: Vec<(u64, String)> =
+            state.entries.iter().filter(|(_, e)| tick - e.used > 8).map(|(id, e)| (e.used, id.clone())).collect();
         old.sort();
         for (_, id) in old {
             if state.bytes <= BUDGET / 4 * 3 {
@@ -242,7 +243,15 @@ pub fn note_shape(item: &Item, note: &artboard::model::Note) -> Shape {
         frame: None,
         page: None,
         link: None,
-        kind: ShapeKind::Text { text: note.text.clone(), w: note.w - margin * 2., h: note.h - margin * 2., font: DrawFont::Sans, align: TextAlign::Start, auto_size: false, scale: 1. },
+        kind: ShapeKind::Text {
+            text: note.text.clone(),
+            w: note.w - margin * 2.,
+            h: note.h - margin * 2.,
+            font: DrawFont::Sans,
+            align: TextAlign::Start,
+            auto_size: false,
+            scale: 1.,
+        },
     }
 }
 
@@ -300,7 +309,9 @@ pub fn paint_into(raster: &mut Raster, item: &Item, base: KAffine, card: Rgba, o
             let radius = 6f64.min(note.w / 8.);
             let path = drawing::paint::round_rect(note.w, note.h, radius, -note.w / 2., -note.h / 2.);
             let fill = match note.color {
-                Some(color) => Rgba::parse(drawing::model::DrawColor::parse(color.as_str()).map_or("#888", |c| palette.note(c))).unwrap_or(card),
+                Some(color) => {
+                    Rgba::parse(drawing::model::DrawColor::parse(color.as_str()).map_or("#888", |c| palette.note(c))).unwrap_or(card)
+                }
                 None => card,
             };
             raster.fill(&path, fill.with_alpha(opacity as f32));

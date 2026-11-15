@@ -31,7 +31,16 @@ pub struct TextArea {
 
 impl TextArea {
     pub fn new(state: &Entity<TextareaState>) -> TextArea {
-        TextArea { state: state.clone(), invalid: false, disabled: false, rows: None, bare: false, text_px: None, force: None, style: StyleRefinement::default() }
+        TextArea {
+            state: state.clone(),
+            invalid: false,
+            disabled: false,
+            rows: None,
+            bare: false,
+            text_px: None,
+            force: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// The text's height (it scrolls beyond it).
@@ -80,18 +89,38 @@ impl RenderOnce for TextArea {
         let c = *crate::colors(cx);
         let focused = self.force == Some(Interaction::FocusVisible) || self.state.read(cx).focus_handle(cx).is_focused(window);
         let hovered = self.force == Some(Interaction::Hover);
-        let shell = |hovered| crate::components::text_field::shell(&c, crate::components::text_field::Shell { focused, invalid: self.invalid, hovered, filled: false });
+        let shell = |hovered| {
+            crate::components::text_field::shell(
+                &c,
+                crate::components::text_field::Shell { focused, invalid: self.invalid, hovered, filled: false },
+            )
+        };
         let look = shell(hovered);
         let hover = shell(true);
         let (hover_border, hover_fill) = (hover.border, hover.fill);
         let bare = self.bare;
         let frame = div()
-            .when(!bare, |d| d.px(px(8.)).py(px(5.)).rounded(radius::LG).border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).when(!self.disabled, |d| d.bg(look.fill).shadow(look.shadow.clone())))
+            .when(!bare, |d| {
+                d.px(px(8.))
+                    .py(px(5.))
+                    .rounded(radius::LG)
+                    .border_1()
+                    .border_color(if self.disabled { look.border.opacity(0.6) } else { look.border })
+                    .when(!self.disabled, |d| d.bg(look.fill).shadow(look.shadow.clone()))
+            })
             .font_family(FONT)
             .text_style(Type::Body)
             .text_color(c.foreground)
             .when(!bare && !focused && !self.disabled, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
-            .child(Textarea::new(&self.state).appearance(false).disabled(self.disabled).w_full().p_0().when_some(self.text_px, |t, size| t.text_size(size)).when_some(self.rows, |t, h| t.h(h)));
+            .child(
+                Textarea::new(&self.state)
+                    .appearance(false)
+                    .disabled(self.disabled)
+                    .w_full()
+                    .p_0()
+                    .when_some(self.text_px, |t, size| t.text_size(size))
+                    .when_some(self.rows, |t, h| t.h(h)),
+            );
         gpui_kit::base::StyledExt::refine_style(frame, &self.style)
     }
 }

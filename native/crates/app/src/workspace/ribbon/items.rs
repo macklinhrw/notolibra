@@ -25,7 +25,14 @@ pub struct Item {
     pub native: bool,
 }
 
-const fn item(id: &'static str, title: &'static str, icon: &'static str, shortcut: Option<&'static str>, hint: Option<&'static str>, native: bool) -> Item {
+const fn item(
+    id: &'static str,
+    title: &'static str,
+    icon: &'static str,
+    shortcut: Option<&'static str>,
+    hint: Option<&'static str>,
+    native: bool,
+) -> Item {
     Item { id, title, icon, shortcut, hint, native }
 }
 

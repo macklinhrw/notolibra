@@ -71,7 +71,12 @@ pub fn default_grading(data: &LessonData) -> Vec<GradingPart> {
         return vec![part(GradePart::Checks, 0.8, false), part(GradePart::Memory, 0.2, false)];
     }
     let capstone = data.assignments.iter().any(|a| a.capstone);
-    vec![part(GradePart::Assignments, 0.5, true), part(GradePart::Checks, 0.2, false), part(GradePart::Memory, 0.1, false), part(GradePart::Capstone, 0.2, capstone)]
+    vec![
+        part(GradePart::Assignments, 0.5, true),
+        part(GradePart::Checks, 0.2, false),
+        part(GradePart::Memory, 0.1, false),
+        part(GradePart::Capstone, 0.2, capstone),
+    ]
 }
 
 fn mean(values: &[f32]) -> Option<f32> {
@@ -101,9 +106,17 @@ impl LessonData {
             .into_iter()
             .map(|g| {
                 let values: Vec<f32> = match g.part {
-                    GradePart::Assignments | GradePart::Capstone => self.assignments_in(g.part).into_iter().map(|a| self.assignments[a].score().unwrap_or(0.)).collect(),
-                    GradePart::Checks => (0..self.atoms.len()).filter(|&i| self.atoms[i].kind == Kind::Skill).map(|i| self.mastery(scheduler, i, now)).collect(),
-                    GradePart::Memory => (0..self.atoms.len()).filter(|&i| self.atoms[i].kind == Kind::Memory && self.memory_ready(scheduler, i, now)).map(|i| self.mastery(scheduler, i, now)).collect(),
+                    GradePart::Assignments | GradePart::Capstone => {
+                        self.assignments_in(g.part).into_iter().map(|a| self.assignments[a].score().unwrap_or(0.)).collect()
+                    }
+                    GradePart::Checks => (0..self.atoms.len())
+                        .filter(|&i| self.atoms[i].kind == Kind::Skill)
+                        .map(|i| self.mastery(scheduler, i, now))
+                        .collect(),
+                    GradePart::Memory => (0..self.atoms.len())
+                        .filter(|&i| self.atoms[i].kind == Kind::Memory && self.memory_ready(scheduler, i, now))
+                        .map(|i| self.mastery(scheduler, i, now))
+                        .collect(),
                 };
                 PartScore { part: g.part, weight: g.weight, share: 0., score: mean(&values), required: g.required, count: values.len() }
             })
@@ -114,9 +127,20 @@ impl LessonData {
         }
         let total = parts.iter().map(|p| p.share * p.score.unwrap_or(0.)).sum::<f32>().clamp(0., 1.);
         let holding_back = (total < threshold - 1e-4)
-            .then(|| parts.iter().filter(|p| p.score.is_some()).max_by(|a, b| (a.share * (1. - a.score.unwrap_or(0.))).total_cmp(&(b.share * (1. - b.score.unwrap_or(0.))))).map(|p| p.part))
+            .then(|| {
+                parts
+                    .iter()
+                    .filter(|p| p.score.is_some())
+                    .max_by(|a, b| (a.share * (1. - a.score.unwrap_or(0.))).total_cmp(&(b.share * (1. - b.score.unwrap_or(0.)))))
+                    .map(|p| p.part)
+            })
             .flatten();
-        let unpassed: Vec<usize> = parts.iter().filter(|p| p.required).flat_map(|p| self.assignments_in(p.part)).filter(|&a| !self.assignments[a].passed(threshold)).collect();
+        let unpassed: Vec<usize> = parts
+            .iter()
+            .filter(|p| p.required)
+            .flat_map(|p| self.assignments_in(p.part))
+            .filter(|&a| !self.assignments[a].passed(threshold))
+            .collect();
         let finished = total >= threshold - 1e-4 && unpassed.is_empty() && weights > 0.;
         LessonGrade { parts, total, threshold, holding_back, unpassed, finished }
     }
@@ -141,7 +165,10 @@ mod tests {
         let now = at("2026-11-02T09:00:00Z");
         // No assignments: checks 0.8 and memory 0.2; no memories ready, so checks are all of it.
         let grade = data.grade(&s, now);
-        assert_eq!(grade.parts.iter().map(|p| (p.part, p.share, p.score)).collect::<Vec<_>>(), [(GradePart::Checks, 1., Some(0.)), (GradePart::Memory, 0., None)]);
+        assert_eq!(
+            grade.parts.iter().map(|p| (p.part, p.share, p.score)).collect::<Vec<_>>(),
+            [(GradePart::Checks, 1., Some(0.)), (GradePart::Memory, 0., None)]
+        );
         assert_eq!((grade.total, grade.holding_back, grade.finished), (0., Some(GradePart::Checks), false));
         assert_eq!(default_grading(&data).len(), 2);
     }
@@ -159,14 +186,20 @@ mod tests {
         text = assignment::record_help(&text, at("2026-11-03T19:00:00Z"), 2, "worked example", "the Layer class").unwrap();
         text = assignment::hand_in(&text, at("2026-11-03T20:00:00Z"), &[(1, pass.clone()), (2, pass.clone())], None).unwrap();
         data.assignments.push(Assignment::parse(path, &text).unwrap());
-        assert_eq!(default_grading(&data).iter().map(|p| (p.part, p.required)).collect::<Vec<_>>(), [(GradePart::Assignments, true), (GradePart::Checks, false), (GradePart::Memory, false), (GradePart::Capstone, true)]);
+        assert_eq!(
+            default_grading(&data).iter().map(|p| (p.part, p.required)).collect::<Vec<_>>(),
+            [(GradePart::Assignments, true), (GradePart::Checks, false), (GradePart::Memory, false), (GradePart::Capstone, true)]
+        );
         let s = Scheduler::default();
         let now = at("2026-11-04T09:00:00Z");
         let before = data.grade(&s, now);
         assert_eq!(before.parts[3].score, Some(0.), "a capstone not graded counts 0");
         assert_eq!(before.parts[0].score, None, "no other assignment: the part drops out");
-        let read = |p: &str| -> Result<String, String> { Ok(new_note(Kind::Skill, p.rsplit('/').next().unwrap().trim_end_matches(".md"), "M", &[], None)) };
-        let all: Vec<CriterionInput> = (1..=4).map(|c| CriterionInput { criterion: c, grade: 1., state: None, gap: None, note: String::new() }).collect();
+        let read = |p: &str| -> Result<String, String> {
+            Ok(new_note(Kind::Skill, p.rsplit('/').next().unwrap().trim_end_matches(".md"), "M", &[], None))
+        };
+        let all: Vec<CriterionInput> =
+            (1..=4).map(|c| CriterionInput { criterion: c, grade: 1., state: None, gap: None, note: String::new() }).collect();
         let graded = assignment::grade(&data, 0, &text, &all, Grader::Tutor, "", &s, now, now.naive_utc(), read).unwrap();
         let data = graded.data;
         // Full marks, but part 2 had a worked example: not passed until its redo.

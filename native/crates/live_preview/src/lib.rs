@@ -184,12 +184,7 @@ pub enum Widget {
     /// A task checkbox; toggling replaces the byte at `from + 1`.
     Checkbox { from: u32, checked: bool },
     /// A rendered link: Markdown, autolink, bare URL, wiki link or `#[[tag]]`.
-    Link {
-        from: u32,
-        label: String,
-        target: String,
-        tag: Option<String>,
-    },
+    Link { from: u32, label: String, target: String, tag: Option<String> },
     /// A horizontal rule (`lp-rule`).
     Rule,
     /// An embed (`MediaWidget` in src/editor/media-widget.ts): `![[target|label]]`,

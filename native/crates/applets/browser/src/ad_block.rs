@@ -27,30 +27,12 @@ use std::{
 /// uBlock Origin's lists are GPL-3.0, so they are fetched, never shipped.
 const LISTS: &[(&str, &str)] = &[
     ("easylist", "https://easylist.to/easylist/easylist.txt"),
-    (
-        "easyprivacy",
-        "https://easylist.to/easylist/easyprivacy.txt",
-    ),
-    (
-        "ublock-filters",
-        "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
-    ),
-    (
-        "ublock-badware",
-        "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
-    ),
-    (
-        "ublock-privacy",
-        "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
-    ),
-    (
-        "ublock-quick-fixes",
-        "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
-    ),
-    (
-        "ublock-unbreak",
-        "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
-    ),
+    ("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt"),
+    ("ublock-filters", "https://ublockorigin.github.io/uAssets/filters/filters.min.txt"),
+    ("ublock-badware", "https://ublockorigin.github.io/uAssets/filters/badware.min.txt"),
+    ("ublock-privacy", "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt"),
+    ("ublock-quick-fixes", "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt"),
+    ("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt"),
 ];
 
 /// Twitch's stream ads: TwitchAdSolutions' `vaft` (ryanbr's fork, MIT,
@@ -110,12 +92,7 @@ pub fn start(dir: PathBuf, settings_dir: &std::path::Path, test_rules: Option<St
         }
     }
     let allowed = std::fs::read_to_string(&allowed_path)
-        .map(|text| {
-            text.lines()
-                .map(str::to_owned)
-                .filter(|l| !l.is_empty())
-                .collect()
-        })
+        .map(|text| text.lines().map(str::to_owned).filter(|l| !l.is_empty()).collect())
         .unwrap_or_default();
     let state = AD_BLOCK.get_or_init(|| AdBlock {
         engine: RwLock::new(None),
@@ -147,7 +124,7 @@ fn build_engines(state: &AdBlock, dir: &std::path::Path, test_rules: Option<&str
         .iter()
         .filter_map(|(name, url)| match list_text(dir, name, url) {
             Ok(text) => Some((*name, preprocess(&text))),
-        Err(error) => {
+            Err(error) => {
                 log::warn!("filter list {name} unavailable: {error:#}");
                 None
             }
@@ -160,11 +137,7 @@ fn build_engines(state: &AdBlock, dir: &std::path::Path, test_rules: Option<&str
     }
     // uBlock Origin's own lists may use its trusted scriptlets.
     let options = |name: &str| ParseOptions {
-        permissions: if name.starts_with("ublock-") {
-            crate::ubo_resources::TRUSTED
-        } else {
-            Default::default()
-        },
+        permissions: if name.starts_with("ublock-") { crate::ubo_resources::TRUSTED } else { Default::default() },
         ..Default::default()
     };
     let build = || {
@@ -178,11 +151,7 @@ fn build_engines(state: &AdBlock, dir: &std::path::Path, test_rules: Option<&str
     // the first time (about 85 downloads) and are added after.
     if first {
         *state.engine.write().unwrap() = Some(Arc::new(build()));
-        log::info!(
-            "ad blocking ready: {fetched} of {} lists in {:?}",
-            LISTS.len(),
-            started.elapsed()
-        );
+        log::info!("ad blocking ready: {fetched} of {} lists in {:?}", LISTS.len(), started.elapsed());
     }
     // Without uBlock Origin's resources, Twitch's scriptlet still runs.
     let (tag, mut resources) = match crate::ubo_resources::load(dir) {
@@ -203,10 +172,7 @@ fn build_engines(state: &AdBlock, dir: &std::path::Path, test_rules: Option<&str
     resources.push(twitch_resource());
     let (rules, scriptlets) = scriptlet_engine(&lists, options, &resources);
     *state.scriptlets.write().unwrap() = Some(Arc::new(scriptlets));
-    log::info!(
-        "scriptlets ready: {rules} rules, uBlock Origin {tag}, in {:?}",
-        started.elapsed()
-    );
+    log::info!("scriptlets ready: {rules} rules, uBlock Origin {tag}, in {:?}", started.elapsed());
     SCRIPTLETS_READY.store(true, Ordering::Release);
 }
 
@@ -372,10 +338,8 @@ fn evaluate(expr: &str) -> bool {
 fn list_text(dir: &std::path::Path, name: &str, url: &str) -> anyhow::Result<String> {
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("{name}.txt"));
-    let age = std::fs::metadata(&path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|modified| SystemTime::now().duration_since(modified).ok());
+    let age =
+        std::fs::metadata(&path).and_then(|meta| meta.modified()).ok().and_then(|modified| SystemTime::now().duration_since(modified).ok());
     if let Some(age) = age {
         let cached = std::fs::read_to_string(&path)?;
         if age < list_expiry(&cached) {
@@ -383,12 +347,7 @@ fn list_text(dir: &std::path::Path, name: &str, url: &str) -> anyhow::Result<Str
         }
     }
     let download = || -> anyhow::Result<String> {
-        let text = ureq::get(url)
-            .call()?
-            .body_mut()
-            .with_config()
-            .limit(16 * 1024 * 1024)
-            .read_to_string()?;
+        let text = ureq::get(url).call()?.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string()?;
         Ok(text)
     };
     match download() {
@@ -483,14 +442,7 @@ pub fn decide(url: &str, source_url: &str, request_type: &str, method: &str) -> 
     if !result.should_block() {
         return Decision::Allow;
     }
-    result
-        .redirect
-        .as_deref()
-        .and_then(decode_data_url)
-        .map_or(Decision::Block, |(mime, body)| Decision::Redirect {
-            mime,
-            body,
-        })
+    result.redirect.as_deref().and_then(decode_data_url).map_or(Decision::Block, |(mime, body)| Decision::Redirect { mime, body })
 }
 
 /// adblock-rust gives redirects as `data:<mime>;base64,<body>` URLs.
@@ -498,9 +450,7 @@ fn decode_data_url(url: &str) -> Option<(String, Vec<u8>)> {
     use base64::Engine as _;
     let (head, body) = url.strip_prefix("data:")?.split_once(',')?;
     let mime = head.strip_suffix(";base64")?;
-    let body = base64::engine::general_purpose::STANDARD
-        .decode(body)
-        .ok()?;
+    let body = base64::engine::general_purpose::STANDARD.decode(body).ok()?;
     Some((mime.to_owned(), body))
 }
 
@@ -515,9 +465,7 @@ pub fn cosmetic_script(url: &str, main_frame: bool) -> Option<String> {
     let resources = engine.url_cosmetic_resources(url);
     let generic = main_frame && !resources.generichide;
     let css = hide_css(resources.hide_selectors.iter());
-    let script = COSMETIC_SCRIPT
-        .replace("__CSS__", &js_string(&css))
-        .replace("__GENERIC__", if generic { "true" } else { "false" });
+    let script = COSMETIC_SCRIPT.replace("__CSS__", &js_string(&css)).replace("__GENERIC__", if generic { "true" } else { "false" });
     // Scriptlets (`resources.injected_script`) go in separately, before the
     // page's own scripts ([`scriptlet_script`]).
     Some(script)
@@ -534,9 +482,7 @@ pub fn generic_css(url: &str, classes: &[String], ids: &[String]) -> Option<Stri
 
 fn hide_css<'a>(selectors: impl Iterator<Item = &'a String>) -> String {
     // One rule per selector: an invalid selector then drops only its own rule.
-    selectors
-        .map(|selector| format!("{selector}{{display:none!important}}\n"))
-        .collect()
+    selectors.map(|selector| format!("{selector}{{display:none!important}}\n")).collect()
 }
 
 /// A JavaScript string literal.
@@ -639,11 +585,16 @@ mod tests {
     /// and nowhere else.
     #[test]
     fn twitch_gets_vaft() {
-        let (rules, engine) = scriptlet_engine(&[("notolibra-twitch", TWITCH_RULES.to_owned())], |_| ParseOptions::default(), &[twitch_resource()]);
+        let (rules, engine) =
+            scriptlet_engine(&[("notolibra-twitch", TWITCH_RULES.to_owned())], |_| ParseOptions::default(), &[twitch_resource()]);
         assert_eq!(rules, 1);
         for url in ["https://www.twitch.tv/somechannel", "https://player.twitch.tv/?channel=x"] {
             let script = engine.url_cosmetic_resources(url).injected_script;
-            assert!(script.contains("/(^|\\.)twitch\\.tv$/.test(document.location.hostname)"), "{url}: {}", &script[..script.len().min(200)]);
+            assert!(
+                script.contains("/(^|\\.)twitch\\.tv$/.test(document.location.hostname)"),
+                "{url}: {}",
+                &script[..script.len().min(200)]
+            );
             assert!(!script.contains("twitch-videoad.js text/javascript"), "the resource line is not part of the script");
         }
         assert!(engine.url_cosmetic_resources("https://example.com/").injected_script.trim().is_empty());

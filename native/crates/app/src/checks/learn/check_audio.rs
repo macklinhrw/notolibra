@@ -35,7 +35,12 @@ fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPan
     cx.update(|cx| f(view.read(cx), cx))
 }
 
-fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
+fn with<R>(
+    d: &Driver,
+    view: &Entity<LearnPane>,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R,
+) -> Option<R> {
     let view = view.clone();
     d.with_window(cx, |window, cx| view.update(cx, |pane, cx| f(pane, window, cx)))
 }
@@ -93,7 +98,12 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let folder = format!("Learning/{TITLE}");
     let lesson_path = format!("{folder}/{TITLE}.md");
     let today = chrono::Local::now().date_naive();
-    put(vault, &lesson_path, learn::lesson::new_note(TITLE, "Hear and say a few words", learn::lesson::Pace { minutes: Some(20), finish_by: None }, None, today).as_bytes());
+    put(
+        vault,
+        &lesson_path,
+        learn::lesson::new_note(TITLE, "Hear and say a few words", learn::lesson::Pace { minutes: Some(20), finish_by: None }, None, today)
+            .as_bytes(),
+    );
     let skill_path = format!("{folder}/Atoms/Skills/Read the audio check book.md");
     put(vault, &skill_path, format!("---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: remember\ncontent:\n  - kind: reading\n    source: \"[[Audio check book.pdf]]\"\n    range: \"pp. 1–20\"\n---\n# Read the audio check book\n\nIts first words.\n").as_bytes());
     // The word's clip: a real mp3 when one is given, else a tone; the example's, a tone found by its name.
@@ -108,10 +118,23 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     );
     put(vault, &deck_path, deck.as_bytes());
     let scans = look(view, cx, |p, _| p.scans);
-    crate::index::of(vault).touched([lesson_path.clone(), skill_path.clone(), deck_path.clone(), format!("{folder}/Audio/Words/{clip_name}"), format!("{folder}/Audio/Examples/audio check example.wav")]);
+    crate::index::of(vault).touched([
+        lesson_path.clone(),
+        skill_path.clone(),
+        deck_path.clone(),
+        format!("{folder}/Audio/Words/{clip_name}"),
+        format!("{folder}/Audio/Examples/audio check example.wav"),
+    ]);
     d.until(8000, cx, |cx| look(view, cx, |p, _| p.scans > scans)).await;
     d.frames(120, cx).await;
-    let atoms: Vec<String> = look(view, cx, |p, _| p.library_for_test().lessons.iter().find(|l| l.lesson.title == TITLE).map(|l| l.atoms.iter().map(|a| a.title.clone()).collect()).unwrap_or_default());
+    let atoms: Vec<String> = look(view, cx, |p, _| {
+        p.library_for_test()
+            .lessons
+            .iter()
+            .find(|l| l.lesson.title == TITLE)
+            .map(|l| l.atoms.iter().map(|a| a.title.clone()).collect())
+            .unwrap_or_default()
+    });
     d.ok(
         "a deck lists `audio` on a review's side: recognition and listening for the word with a clip, no listening review for the word without one",
         atoms.iter().any(|a| a == "私 · listening") && atoms.iter().any(|a| a == "本") && !atoms.iter().any(|a| a == "本 · listening"),
@@ -128,7 +151,9 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     with(d, view, cx, |p, window, cx| p.practise(&atom("私"), window, cx));
     let first = plays_after(d, view, skip, cx).await;
     let looking = look(view, cx, |p, _| p.first_look_for_test());
-    let buttons = look(view, cx, |p, _| (p.clip_button_for_test(&deck_path, &field_clip), p.clip_button_for_test(&deck_path, "audio check example.wav")));
+    let buttons = look(view, cx, |p, _| {
+        (p.clip_button_for_test(&deck_path, &field_clip), p.clip_button_for_test(&deck_path, "audio check example.wav"))
+    });
     let now = look(view, cx, |p, _| p.card_audio_for_test().1);
     d.ok(
         "a card's first look draws a player for its `audio` field and one for the clip embedded in its examples, and plays the field's clip by itself (found from the lesson's folder, decoded off the UI thread)",
@@ -144,12 +169,22 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     // A real click on the embed's player: found by its name anywhere in the vault.
     let skip = played(view, cx).len();
     if let Some(b) = buttons.1 {
-        crate::checks::learn::explainer::checks::click_at(d, point(b.origin.x + b.size.width / 2., b.origin.y + b.size.height / 2.), 1, false, cx).await;
+        crate::checks::learn::explainer::checks::click_at(
+            d,
+            point(b.origin.x + b.size.width / 2., b.origin.y + b.size.height / 2.),
+            1,
+            false,
+            cx,
+        )
+        .await;
     }
     let clicked = plays_after(d, view, skip, cx).await;
     d.ok(
         "a click on the embedded clip's player plays it (a bare file name, found in the lesson's Audio folder)",
-        clicked.first().is_some_and(|p| ok_play(p, "audio check example.wav", "button") && p.file.as_deref() == Some(&format!("{folder}/Audio/Examples/audio check example.wav"))),
+        clicked.first().is_some_and(|p| {
+            ok_play(p, "audio check example.wav", "button")
+                && p.file.as_deref() == Some(&format!("{folder}/Audio/Examples/audio check example.wav"))
+        }),
         format!("{clicked:?}"),
     );
     d.key(49, " ", 0);
@@ -163,10 +198,18 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     d.frames(400, cx).await;
     let front = played(view, cx).into_iter().skip(skip).collect::<Vec<_>>();
     let front_button = look(view, cx, |p, _| p.first_look_for_test());
-    d.ok("recognition's front, with no audio on it, plays nothing", front.is_empty() && !front_button, format!("{front:?}, first look {front_button}"));
+    d.ok(
+        "recognition's front, with no audio on it, plays nothing",
+        front.is_empty() && !front_button,
+        format!("{front:?}, first look {front_button}"),
+    );
     d.key(49, " ", 0);
     let back = plays_after(d, view, skip, cx).await;
-    d.ok("Space shows the answer and the back's clip plays by itself", back.first().is_some_and(|p| ok_play(p, &field_clip, "autoplay")), format!("{back:?}"));
+    d.ok(
+        "Space shows the answer and the back's clip plays by itself",
+        back.first().is_some_and(|p| ok_play(p, &field_clip, "autoplay")),
+        format!("{back:?}"),
+    );
     d.shot("audio-back", None, cx).await;
     d.key(20, "3", 0);
     d.frames(120, cx).await;
@@ -177,7 +220,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let skip = played(view, cx).len();
     with(d, view, cx, |p, window, cx| p.practise(&atom("私 · listening"), window, cx));
     let listening = plays_after(d, view, skip, cx).await;
-    d.ok("a listening review (`front: [audio]`) plays its clip when its front shows", listening.first().is_some_and(|p| ok_play(p, &field_clip, "autoplay")), format!("{listening:?}"));
+    d.ok(
+        "a listening review (`front: [audio]`) plays its clip when its front shows",
+        listening.first().is_some_and(|p| ok_play(p, &field_clip, "autoplay")),
+        format!("{listening:?}"),
+    );
     let skip = played(view, cx).len();
     d.key(49, " ", 0);
     d.frames(400, cx).await;
@@ -187,7 +234,9 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     d.frames(40, cx).await;
 
     // Autoplay off (Learn's settings): the answer shows silently; R still plays.
-    with(d, view, cx, |p, _, cx| p.apply_settings(crate::learn::settings_view::Scope::Learn, vec![learn::settings::Change::AutoplayAudio(Some(false))], cx));
+    with(d, view, cx, |p, _, cx| {
+        p.apply_settings(crate::learn::settings_view::Scope::Learn, vec![learn::settings::Change::AutoplayAudio(Some(false))], cx)
+    });
     d.frames(120, cx).await;
     let setting = look(view, cx, |p, _| p.library_for_test().settings.autoplay_audio);
     let written = std::fs::read_to_string(vault.join(learn::settings::path())).unwrap_or_default();
@@ -201,11 +250,17 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let replayed = plays_after(d, view, skip, cx).await;
     d.ok(
         "with autoplay_audio off (set by you in Learning/Settings.md), the answer shows without its clip, and R plays it",
-        !setting.value && setting.set_by == learn::settings::SetBy::You && written.contains("autoplay_audio: false") && silent.is_empty() && replayed.first().is_some_and(|p| ok_play(p, &field_clip, "key")),
+        !setting.value
+            && setting.set_by == learn::settings::SetBy::You
+            && written.contains("autoplay_audio: false")
+            && silent.is_empty()
+            && replayed.first().is_some_and(|p| ok_play(p, &field_clip, "key")),
         format!("{setting:?}, silent {silent:?}, replayed {replayed:?}"),
     );
     with(d, view, cx, |p, _, cx| p.end_session(cx));
-    with(d, view, cx, |p, _, cx| p.apply_settings(crate::learn::settings_view::Scope::Learn, vec![learn::settings::Change::AutoplayAudio(None)], cx));
+    with(d, view, cx, |p, _, cx| {
+        p.apply_settings(crate::learn::settings_view::Scope::Learn, vec![learn::settings::Change::AutoplayAudio(None)], cx)
+    });
     d.frames(120, cx).await;
     let reset = look(view, cx, |p, _| p.library_for_test().settings.autoplay_audio);
     d.ok("Reset puts autoplay back on, the default", reset.value && reset.set_by == learn::settings::SetBy::Default, format!("{reset:?}"));

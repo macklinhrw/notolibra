@@ -18,8 +18,8 @@
 
 use super::{LinkOptions, PaneContent, PaneWorkspace};
 use crate::tools::calendar::CalendarPane;
-use crate::tools::outline::OutlinePane;
 use crate::tools::lens::LensSearch;
+use crate::tools::outline::OutlinePane;
 use crate::tools::palette::{self, Mode, OpenTab, OpenTabsView, Scope, SearchPalette, TabList, WorkspaceInfo};
 use crate::tools::saved::{SavedEvent, SavedPane, Which};
 use crate::tools::search::SearchView;
@@ -50,19 +50,23 @@ impl PaneWorkspace {
         let state = descriptor.state.clone();
         let pane_id = id.to_owned();
         let mut subscriptions = Vec::new();
-        let handler = move |this: &mut PaneWorkspace, event: &ToolEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.tool_event(&pane_id, event, window, cx);
+        let handler = move |this: &mut PaneWorkspace, event: &ToolEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+            this.tool_event(&pane_id, event, window, cx)
+        };
         let view = match descriptor.kind.as_str() {
             "search" => {
                 let drafts = self.drafts_source(cx);
                 let view = cx.new(|cx| SearchView::new(vault, &state, false, window, cx));
                 view.update(cx, |view, _| view.set_drafts(drafts));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 ToolView::Search(view)
             }
             "bookmarks" | "recent" => {
                 let which = if descriptor.kind == "bookmarks" { Which::Bookmarks } else { Which::Recent };
                 let view = cx.new(|cx| SavedPane::new(vault, which, window, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 subscriptions.push(cx.subscribe_in(&view, window, |this, _, event: &SavedEvent, window, cx| match event {
                     SavedEvent::RevealFolder(path) => this.reveal_in_files(path, window, cx),
                 }));
@@ -70,21 +74,24 @@ impl PaneWorkspace {
             }
             "activity" | "references" => {
                 let view = cx.new(|cx| ActivityPane::new(vault, descriptor.kind == "references", &state, window, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 ToolView::Activity(view)
             }
             "outline" => {
                 let view = cx.new(|cx| OutlinePane::new(&state, window, cx));
                 let source = self.followed_note();
                 view.update(cx, |view, cx| view.set_source(source, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 ToolView::Outline(view)
             }
             "calendar" => {
                 let view = cx.new(|cx| CalendarPane::new(vault, &state, window, cx));
                 let active = self.followed_path(cx);
                 view.update(cx, |view, cx| view.set_active(active, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 ToolView::Calendar(view)
             }
             "graph" => {
@@ -95,14 +102,17 @@ impl PaneWorkspace {
                 let shown: Rc<dyn Fn(&App) -> bool> = Rc::new(move |cx: &App| {
                     workspace.upgrade().is_some_and(|w| {
                         let w = w.read(cx);
-                        w.layout.group_of(&pane).is_some_and(|g| w.is_group_visible(&g.id) && g.active_view.as_deref() == Some(pane.as_str()))
+                        w.layout
+                            .group_of(&pane)
+                            .is_some_and(|g| w.is_group_visible(&g.id) && g.active_view.as_deref() == Some(pane.as_str()))
                     })
                 });
                 view.update(cx, |view, _| {
                     view.set_drafts(drafts);
                     view.set_shown(shown);
                 });
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| handler(this, event, window, cx)));
                 ToolView::Graph(view)
             }
             // The browser's History and Web bookmarks (`crate::browsing`).
@@ -273,7 +283,14 @@ impl PaneWorkspace {
     }
 
     /// `openTool(kind, state, from)`.
-    pub fn open_tool(&mut self, kind: &str, state: Map<String, Value>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_tool(
+        &mut self,
+        kind: &str,
+        state: Map<String, Value>,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         if let Some(from) = from
             && self.pane(from).is_some_and(|p| p.kind == "launcher")
         {
@@ -300,7 +317,8 @@ impl PaneWorkspace {
         pane.state = state;
         let id = match kind {
             // Full-size applets open among the documents.
-            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser" | "feeds" | "piano" | "learn" | "design-system" | "agent-tools" => {
+            "activity" | "references" | "tasks" | "schedule" | "pomodoro" | "timer" | "history" | "web-bookmarks" | "bookmarks-browser"
+            | "feeds" | "piano" | "learn" | "design-system" | "agent-tools" => {
                 let group = self.document_group(None).or_else(|| self.active_group());
                 if let Some(group) = &group {
                     self.show_group(group, cx);
@@ -329,7 +347,14 @@ impl PaneWorkspace {
                 id
             }
             "outline" | "calendar" => {
-                let right = self.layout.groups().iter().find(|g| g.views.iter().any(|v| self.layout.panels.get(v).is_some_and(|p| p.kind == "outline" || p.kind == "calendar"))).map(|g| g.id.clone());
+                let right = self
+                    .layout
+                    .groups()
+                    .iter()
+                    .find(|g| {
+                        g.views.iter().any(|v| self.layout.panels.get(v).is_some_and(|p| p.kind == "outline" || p.kind == "calendar"))
+                    })
+                    .map(|g| g.id.clone());
                 if let Some(right) = right {
                     if !self.show_group(&right, cx) {
                         return None;
@@ -347,7 +372,19 @@ impl PaneWorkspace {
                 }
             }
             _ => {
-                let tools = self.layout.groups().iter().find(|g| g.views.iter().any(|v| self.layout.panels.get(v).is_some_and(|p| matches!(p.kind.as_str(), "files" | "search" | "bookmarks" | "recent")))).map(|g| g.id.clone());
+                let tools = self
+                    .layout
+                    .groups()
+                    .iter()
+                    .find(|g| {
+                        g.views.iter().any(|v| {
+                            self.layout
+                                .panels
+                                .get(v)
+                                .is_some_and(|p| matches!(p.kind.as_str(), "files" | "search" | "bookmarks" | "recent"))
+                        })
+                    })
+                    .map(|g| g.id.clone());
                 if let Some(tools) = &tools
                     && !self.show_group(tools, cx)
                 {
@@ -422,7 +459,10 @@ impl PaneWorkspace {
                     self.open_note(&path, Some(pane), *options, None, false, window, cx);
                 }
                 None => {
-                    let request = CreateRequest { day: Some(day.clone()), ..CreateRequest::new(CreateKind::Period(note_model::creation::PeriodKind::Daily)) };
+                    let request = CreateRequest {
+                        day: Some(day.clone()),
+                        ..CreateRequest::new(CreateKind::Period(note_model::creation::PeriodKind::Daily))
+                    };
                     self.create_note(request, Some(pane.to_owned()), None, window, cx);
                 }
             },
@@ -479,7 +519,15 @@ impl PaneWorkspace {
     /// an unresolved page is created in the inbox (`createReferencedPage`).
     /// Before the index's first scan this waits for it off the UI thread,
     /// so a click never creates a page that exists.
-    pub(super) fn open_link(&mut self, from: &str, target: &str, options: LinkOptions, origin: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_link(
+        &mut self,
+        from: &str,
+        target: &str,
+        options: LinkOptions,
+        origin: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let index = crate::index::of(&self.vault);
         let (from, raw, origin) = (from.to_owned(), target.to_owned(), origin.map(str::to_owned));
         let task = cx.background_executor().spawn(async move { (index.link(&from, &raw), raw) });
@@ -494,7 +542,9 @@ impl PaneWorkspace {
                     Ok(Some(path)) => {
                         let relative = path.strip_prefix(&this.vault).unwrap_or(&path).to_string_lossy().into_owned();
                         crate::index::of(&this.vault).touched([relative]);
-                        if let Some(id) = this.open_note(&path, origin.as_deref(), LinkOptions { keep: true, ..options }, None, false, window, cx) {
+                        if let Some(id) =
+                            this.open_note(&path, origin.as_deref(), LinkOptions { keep: true, ..options }, None, false, window, cx)
+                        {
                             this.focus_pane(&id, window, cx);
                         }
                     }
@@ -511,8 +561,17 @@ impl PaneWorkspace {
     /// gets a Learn pane of its own on its page (Learn is otherwise one pane,
     /// reused, so a plain click or a ⌘-click stays in it); anything else
     /// opens as a kept tab or beside, as `open_link` does.
-    pub(super) fn open_link_separately(&mut self, from: &str, target: &str, side: bool, origin: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let options = if side { LinkOptions { side: true, ..Default::default() } } else { LinkOptions { keep: true, ..Default::default() } };
+    pub(super) fn open_link_separately(
+        &mut self,
+        from: &str,
+        target: &str,
+        side: bool,
+        origin: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let options =
+            if side { LinkOptions { side: true, ..Default::default() } } else { LinkOptions { keep: true, ..Default::default() } };
         let index = crate::index::of(&self.vault);
         let (from_owned, raw) = (from.to_owned(), target.to_owned());
         let task = cx.background_executor().spawn(async move { index.link(&from_owned, &raw).ok() });
@@ -531,7 +590,8 @@ impl PaneWorkspace {
 
     /// A lesson's note (a lesson, atom, test or assignment) under `Learning/`, which opens in Learn.
     pub(super) fn is_learn_note(&self, path: &str) -> bool {
-        path.starts_with(&format!("{}/", learn::FOLDER)) && std::fs::read_to_string(self.vault.join(path)).is_ok_and(|text| learn::is_learn_note(&text))
+        path.starts_with(&format!("{}/", learn::FOLDER))
+            && std::fs::read_to_string(self.vault.join(path)).is_ok_and(|text| learn::is_learn_note(&text))
     }
 
     /// `workspace.create(title)`: a page named `title` in the inbox, with the
@@ -583,7 +643,13 @@ impl PaneWorkspace {
         let mut list = TabList::default();
         for (entry, tabs) in self.every_workspace_tabs() {
             let current = entry.id == self.spaces.model.active;
-            list.workspaces.push(WorkspaceInfo { id: entry.id.clone(), name: entry.name.clone(), mark: entry.mark(), current, loaded: tabs.is_some() });
+            list.workspaces.push(WorkspaceInfo {
+                id: entry.id.clone(),
+                name: entry.name.clone(),
+                mark: entry.mark(),
+                current,
+                loaded: tabs.is_some(),
+            });
             for tab in tabs.into_iter().flatten() {
                 list.tabs.push(OpenTab {
                     id: tab.pane,
@@ -616,7 +682,10 @@ impl PaneWorkspace {
         // focus (the Commands scope's list).
         let available: std::collections::HashSet<&'static str> = window.available_actions(cx).iter().map(|a| a.name()).collect();
         let origin = window.focused(cx);
-        let closed: Vec<crate::tools::commands::ClosedRow> = self.recently_closed().map(|c| crate::tools::commands::ClosedRow { title: c.title.clone(), kind: c.pane.kind.clone() }).collect();
+        let closed: Vec<crate::tools::commands::ClosedRow> = self
+            .recently_closed()
+            .map(|c| crate::tools::commands::ClosedRow { title: c.title.clone(), kind: c.pane.kind.clone() })
+            .collect();
         let commands = cx.new(|cx| crate::tools::commands::CommandsView::new(available, origin, closed, window, cx));
         let vault = self.vault.clone();
         let remembered = cx.try_global::<PaletteMemory>().filter(|m| m.vault == vault).map(|m| m.state.clone()).unwrap_or_default();
@@ -630,7 +699,8 @@ impl PaneWorkspace {
         let tabs = cx.new(|cx| OpenTabsView::new(vault.clone(), source, list, scope, window, cx));
         let entity = cx.new(|cx| SearchPalette::new(mode, search, tabs, commands, cx));
         let origin = self.active_pane().unwrap_or_default();
-        let subscription = cx.subscribe_in(&entity, window, move |this, _, event: &ToolEvent, window, cx| this.tool_event(&origin, event, window, cx));
+        let subscription =
+            cx.subscribe_in(&entity, window, move |this, _, event: &ToolEvent, window, cx| this.tool_event(&origin, event, window, cx));
         // Held by the palette's layer through the subscription's lifetime.
         PALETTE_SUBSCRIPTION.with(|cell| *cell.borrow_mut() = Some(subscription));
         layer.update(cx, |layer, cx| {

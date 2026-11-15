@@ -5,7 +5,9 @@ use library::controller::{Annotation, FolderPatch, ItemPatch, LibraryController}
 use library::format::{is_library, library_knowledge_text, parse_library, serialize_library};
 use library::layout::{Layout, layout_grid};
 use library::model::{FolderColor, ShortcutKind};
-use library::query::{ColorFilter, Filters, QueryInput, RatingFilter, Scope, Shape, Sort, SortKey, TagFilter, TagMode, color_distance, query_items};
+use library::query::{
+    ColorFilter, Filters, QueryInput, RatingFilter, Scope, Shape, Sort, SortKey, TagFilter, TagMode, color_distance, query_items,
+};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -78,7 +80,12 @@ fn apply(controller: &mut LibraryController, op: &Value) {
         "update" => {
             let patch = &op["patch"];
             let optional = |key: &str| patch.get(key).map(|v| v.as_str().map(str::to_owned));
-            let patch = ItemPatch { name: patch["name"].as_str().map(str::to_owned), url: optional("url"), note: optional("note"), ..Default::default() };
+            let patch = ItemPatch {
+                name: patch["name"].as_str().map(str::to_owned),
+                url: optional("url"),
+                note: optional("note"),
+                ..Default::default()
+            };
             controller.update_items(&ids, &patch, "Edit");
         }
         "renameTag" => {
@@ -116,7 +123,9 @@ fn apply(controller: &mut LibraryController, op: &Value) {
         "redo" => controller.redo(),
         "annotate" => {
             let patch = &op["patch"];
-            let palette = patch["palette"].as_array().map(|list| list.iter().map(|pair| (pair[0].as_str().unwrap().to_owned(), pair[1].as_f64().unwrap())).collect());
+            let palette = patch["palette"]
+                .as_array()
+                .map(|list| list.iter().map(|pair| (pair[0].as_str().unwrap().to_owned(), pair[1].as_f64().unwrap())).collect());
             controller.annotate(&text("id"), &Annotation { palette, w: patch["w"].as_f64(), h: patch["h"].as_f64(), duration: None });
         }
         other => panic!("unknown op {other}"),
@@ -142,7 +151,12 @@ fn controller_edits_write_what_electron_writes() {
         if written != expected {
             let at = written.bytes().zip(expected.bytes()).position(|(a, b)| a != b).unwrap_or(written.len().min(expected.len()));
             let from = at.saturating_sub(200);
-            panic!("edits on {input}: {}\n  native: {:?}\nelectron: {:?}", case["ops"], &written[from..(at + 200).min(written.len())], &expected[from..(at + 200).min(expected.len())]);
+            panic!(
+                "edits on {input}: {}\n  native: {:?}\nelectron: {:?}",
+                case["ops"],
+                &written[from..(at + 200).min(written.len())],
+                &expected[from..(at + 200).min(expected.len())]
+            );
         }
     }
 }
@@ -170,7 +184,14 @@ fn range(value: &Value) -> Option<(f64, f64)> {
 
 fn filters(value: &Value) -> Filters {
     Filters {
-        colors: value["colors"].as_array().map(|list| list.iter().map(|c| ColorFilter { hex: c["hex"].as_str().unwrap().into(), tolerance: c["tolerance"].as_f64().unwrap() }).collect()).unwrap_or_default(),
+        colors: value["colors"]
+            .as_array()
+            .map(|list| {
+                list.iter()
+                    .map(|c| ColorFilter { hex: c["hex"].as_str().unwrap().into(), tolerance: c["tolerance"].as_f64().unwrap() })
+                    .collect()
+            })
+            .unwrap_or_default(),
         tags: value.get("tags").map(|t| TagFilter {
             values: strings(&t["values"]),
             mode: match t["mode"].as_str().unwrap() {
@@ -223,16 +244,19 @@ fn queries_list_what_electron_lists() {
 fn layouts_palettes_colours_and_keys_match() {
     let computed = read_json("computed.json");
     for case in computed["layouts"].as_array().unwrap() {
-        let sizes: Vec<(Option<f64>, Option<f64>)> = case["sizes"].as_array().unwrap().iter().map(|s| (s["w"].as_f64(), s["h"].as_f64())).collect();
+        let sizes: Vec<(Option<f64>, Option<f64>)> =
+            case["sizes"].as_array().unwrap().iter().map(|s| (s["w"].as_f64(), s["h"].as_f64())).collect();
         let layout = match case["layout"].as_str().unwrap() {
             "justified" => Layout::Justified,
             "masonry" => Layout::Masonry,
             "grid" => Layout::Grid,
             _ => Layout::List,
         };
-        let result = layout_grid(&sizes, layout, case["width"].as_f64().unwrap(), case["size"].as_f64().unwrap(), case["labels"].as_bool().unwrap());
+        let result =
+            layout_grid(&sizes, layout, case["width"].as_f64().unwrap(), case["size"].as_f64().unwrap(), case["labels"].as_bool().unwrap());
         let tiles: Vec<Vec<f64>> = result.tiles.iter().map(|t| vec![t.index as f64, t.x, t.y, t.w, t.h]).collect();
-        let expected: Vec<Vec<f64>> = case["tiles"].as_array().unwrap().iter().map(|t| t.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
+        let expected: Vec<Vec<f64>> =
+            case["tiles"].as_array().unwrap().iter().map(|t| t.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect()).collect();
         assert_eq!(tiles, expected, "{case}");
         assert_eq!(result.height, case["height"].as_f64().unwrap());
         assert_eq!(result.label, case["label"].as_f64().unwrap());
@@ -240,7 +264,8 @@ fn layouts_palettes_colours_and_keys_match() {
     for case in computed["palettes"].as_array().unwrap() {
         let pixels: Vec<u8> = case["pixels"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u8).collect();
         let palette = library::palette::extract_palette(&pixels, case["count"].as_u64().unwrap() as usize);
-        let expected: Vec<(String, f64)> = case["palette"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().into(), p[1].as_f64().unwrap())).collect();
+        let expected: Vec<(String, f64)> =
+            case["palette"].as_array().unwrap().iter().map(|p| (p[0].as_str().unwrap().into(), p[1].as_f64().unwrap())).collect();
         assert_eq!(palette, expected);
     }
     for case in computed["colours"].as_array().unwrap() {

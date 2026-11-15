@@ -23,11 +23,11 @@
 //!   and `x` on a pane do nothing new.
 
 use crate::checks::chat::check::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
+use crate::host::LinkOptions;
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::host::LinkOptions;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 #[path = "check_vim_applets.rs"]
 mod applets;
@@ -99,7 +99,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.focus(pane, cx);
     typed(r, "plain words", cx).await;
     let text = r.composer_text(pane, cx);
-    r.d.ok("regular mode: the composer types as before, with no engine", text == "plain words" && mode(cx).is_none(), format!("{text:?} {:?}", mode(cx)));
+    r.d.ok(
+        "regular mode: the composer types as before, with no engine",
+        text == "plain words" && mode(cx).is_none(),
+        format!("{text:?} {:?}", mode(cx)),
+    );
     clear(cx);
 
     // ---- the chat composer ----
@@ -112,7 +116,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let after_esc = mode(cx);
     typed(r, "0dw", cx).await;
     let text = r.composer_text(pane, cx);
-    r.d.ok("composer: hello world<Esc>0dw leaves `world` in normal mode", text == "world" && after_esc == Some(Mode::Normal) && mode(cx) == Some(Mode::Normal), format!("{text:?} {after_esc:?} {:?}", mode(cx)));
+    r.d.ok(
+        "composer: hello world<Esc>0dw leaves `world` in normal mode",
+        text == "world" && after_esc == Some(Mode::Normal) && mode(cx) == Some(Mode::Normal),
+        format!("{text:?} {after_esc:?} {:?}", mode(cx)),
+    );
     typed(r, "d2", cx).await;
     let badge = cx.update(|cx| composer.read(cx).vim_badge().map(|(_, pending)| pending));
     r.d.ok("composer: the footer shows the pending keys (`d2`)", badge.as_deref() == Some("d2"), format!("{badge:?}"));
@@ -153,7 +161,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let t1 = text(cx);
     typed(r, "0dw", cx).await;
     let t2 = text(cx);
-    r.d.ok("note: ihello <Esc>0dw", t1 == "hello alpha beta gamma\n" && t2 == "alpha beta gamma\n" && nmode(cx) == Some(Mode::Normal), format!("{t1:?} {t2:?} {:?}", nmode(cx)));
+    r.d.ok(
+        "note: ihello <Esc>0dw",
+        t1 == "hello alpha beta gamma\n" && t2 == "alpha beta gamma\n" && nmode(cx) == Some(Mode::Normal),
+        format!("{t1:?} {t2:?} {:?}", nmode(cx)),
+    );
     typed(r, "wve", cx).await;
     let visual = nmode(cx);
     let selected = cx.update(|cx| editor.read(cx).selection_for_test());
@@ -162,17 +174,26 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let t3 = text(cx);
     typed(r, "u", cx).await;
     let t4 = text(cx);
-    r.d.ok("note: wve selects `beta` in visual mode; d deletes it, u brings it back", visual == Some(Mode::Visual) && selected == (6, 10) && t3 == "alpha  gamma\n" && t4 == "alpha beta gamma\n", format!("{visual:?} {selected:?} {t3:?} {t4:?}"));
+    r.d.ok(
+        "note: wve selects `beta` in visual mode; d deletes it, u brings it back",
+        visual == Some(Mode::Visual) && selected == (6, 10) && t3 == "alpha  gamma\n" && t4 == "alpha beta gamma\n",
+        format!("{visual:?} {selected:?} {t3:?} {t4:?}"),
+    );
     // `/` opens the prompt; the pattern typed there never reaches the note.
     typed(r, "0/", cx).await;
     let prompt = cx.update(|cx| editor.read(cx).vim_prompt_for_test());
-    let prompt_focused = prompt.as_ref().is_some_and(|p| r.d.with_window(cx, |window, cx| p.read(cx).is_focused(window, cx)).unwrap_or(false));
+    let prompt_focused =
+        prompt.as_ref().is_some_and(|p| r.d.with_window(cx, |window, cx| p.read(cx).is_focused(window, cx)).unwrap_or(false));
     typed(r, "gam", cx).await;
     r.d.shot("vim-note-prompt", None, cx).await;
     enter(r, cx).await;
     let head = cx.update(|cx| editor.read(cx).selection_for_test());
     let closed = cx.update(|cx| !editor.read(cx).vim_prompt_open_for_test()) && focused(r, &editor_focus, cx);
-    r.d.ok("note: `/gam<CR>` searches through a focused prompt", prompt_focused && closed && head == (11, 11) && text(cx) == "alpha beta gamma\n", format!("prompt {prompt_focused} closed {closed} {head:?} {:?}", text(cx)));
+    r.d.ok(
+        "note: `/gam<CR>` searches through a focused prompt",
+        prompt_focused && closed && head == (11, 11) && text(cx) == "alpha beta gamma\n",
+        format!("prompt {prompt_focused} closed {closed} {head:?} {:?}", text(cx)),
+    );
     typed(r, ":s/alpha/omega/", cx).await;
     enter(r, cx).await;
     let t5 = text(cx);
@@ -190,7 +211,8 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let _ = std::fs::create_dir_all(r.vault.join("Code"));
     let _ = std::fs::write(r.vault.join("Code/vim.py"), "def f():\n    return 1\n");
     r.d.act(cx, |ws, window, cx| ws.open_code_as("Code/vim.py", None, LinkOptions::default(), false, false, window, cx));
-    let code_editor_of = |ws: &crate::workspace::PaneWorkspace, app: &App| ws.active_pane().and_then(|id| ws.code(&id)).and_then(|c| c.read(app).editor());
+    let code_editor_of =
+        |ws: &crate::workspace::PaneWorkspace, app: &App| ws.active_pane().and_then(|id| ws.code(&id)).and_then(|c| c.read(app).editor());
     r.d.until(3000, cx, |cx| r.d.read(cx, |ws, app| code_editor_of(ws, app).is_some())).await;
     let code_editor = r.d.read(cx, code_editor_of);
     let Some(code_editor) = code_editor else {
@@ -208,7 +230,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let c1 = ctext(cx);
     typed(r, "0dw", cx).await;
     let c2 = ctext(cx);
-    r.d.ok("code: starts in normal mode; ihello <Esc>0dw", start == Some(Mode::Normal) && c1 == "hello def f():\n    return 1\n" && c2 == "def f():\n    return 1\n", format!("{start:?} {c1:?} {c2:?}"));
+    r.d.ok(
+        "code: starts in normal mode; ihello <Esc>0dw",
+        start == Some(Mode::Normal) && c1 == "hello def f():\n    return 1\n" && c2 == "def f():\n    return 1\n",
+        format!("{start:?} {c1:?} {c2:?}"),
+    );
     typed(r, "jdd", cx).await;
     let c3 = ctext(cx);
     typed(r, "u", cx).await;
@@ -216,7 +242,15 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     typed(r, "ggyyp", cx).await;
     let c5 = ctext(cx);
     let badge = cx.update(|cx| code_editor.read(cx).vim_badge().is_some());
-    r.d.ok("code: jdd, u, yyp; the status bar has the badge", c3 == "def f():\n" && c4 == "def f():\n    return 1\n" && c5 == "def f():\ndef f():\n    return 1\n" && badge && cmode(cx) == Some(Mode::Normal), format!("{c3:?} {c4:?} {c5:?} badge {badge}"));
+    r.d.ok(
+        "code: jdd, u, yyp; the status bar has the badge",
+        c3 == "def f():\n"
+            && c4 == "def f():\n    return 1\n"
+            && c5 == "def f():\ndef f():\n    return 1\n"
+            && badge
+            && cmode(cx) == Some(Mode::Normal),
+        format!("{c3:?} {c4:?} {c5:?} badge {badge}"),
+    );
     typed(r, "gg/return", cx).await;
     let prompt = cx.update(|cx| code_editor.read(cx).vim_prompt_for_test()).is_some();
     enter(r, cx).await;
@@ -224,7 +258,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     typed(r, ":set relativenumber", cx).await;
     enter(r, cx).await;
     let message = cx.update(|cx| code_editor.read(cx).vim_message_for_test());
-    r.d.ok("code: `/return<CR>` through the prompt; `:set relativenumber` says what is supported", prompt && head.0 == 3 && head.1 == 5 && message.as_deref().is_some_and(|m| m.contains("'number' works")), format!("prompt {prompt} {head:?} {message:?}"));
+    r.d.ok(
+        "code: `/return<CR>` through the prompt; `:set relativenumber` says what is supported",
+        prompt && head.0 == 3 && head.1 == 5 && message.as_deref().is_some_and(|m| m.contains("'number' works")),
+        format!("prompt {prompt} {head:?} {message:?}"),
+    );
     r.d.shot("vim-code", None, cx).await;
     let copied = crate::app_clipboard::test_copied().len();
     r.d.ok("yanks went to the in-process clipboard, not the system's", copied > 0, format!("{copied} copies"));
@@ -241,10 +279,15 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.focus(pane, cx);
     typed(r, "x", cx).await;
     let text = r.composer_text(pane, cx);
-    r.d.ok("Vim mode off: the composer types `x` again, with no engine", text == "x" && mode(cx).is_none(), format!("{text:?} {:?}", mode(cx)));
+    r.d.ok(
+        "Vim mode off: the composer types `x` again, with no engine",
+        text == "x" && mode(cx).is_none(),
+        format!("{text:?} {:?}", mode(cx)),
+    );
     clear(cx);
     // A pane takes no Vim keys in regular mode: no which-key, no split, no close.
-    let note_focus = r.d.read(cx, |ws, app| ws.ordered_panes().into_iter().find_map(|id| ws.note(&id)).map(|n| n.read(app).focus_handle(app)));
+    let note_focus =
+        r.d.read(cx, |ws, app| ws.ordered_panes().into_iter().find_map(|id| ws.note(&id)).map(|n| n.read(app).focus_handle(app)));
     let Some(note_focus) = note_focus else {
         r.d.ok("regular mode: a note pane", false, "none");
         return;
@@ -256,7 +299,11 @@ pub async fn vim_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     ctrl(r, 'w', cx).await;
     typed(r, "vx", cx).await;
     let (after, tabs_after) = (groups(r, cx), r.d.read(cx, |ws, _| ws.layout_for_test().panels.len()));
-    r.d.ok("regular mode: Space, ⌃W v and `x` on a pane do nothing new", popup.is_none() && before == after && tabs == tabs_after, format!("which-key {popup:?} groups {before}→{after} tabs {tabs}→{tabs_after}"));
+    r.d.ok(
+        "regular mode: Space, ⌃W v and `x` on a pane do nothing new",
+        popup.is_none() && before == after && tabs == tabs_after,
+        format!("which-key {popup:?} groups {before}→{after} tabs {tabs}→{tabs_after}"),
+    );
     applets::regular_steps(r, cx).await;
     // Last of all: it closes every chat.
     final_steps::chat_placement_steps(r, cx).await;
@@ -288,7 +335,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     typed(r, "z", cx).await;
     let closed = which_key(r, cx);
     let message = r.d.with_window(cx, |window, cx| crate::vim_layer::message_for_test(window, cx)).flatten();
-    r.d.ok("layer: Space opens which-key at once; an unbound key cancels it with a message", open == Some(("Space".into(), true)) && closed.is_none() && message.as_deref().is_some_and(|m| m.contains("Space z")), format!("{open:?} {closed:?} {message:?}"));
+    r.d.ok(
+        "layer: Space opens which-key at once; an unbound key cancels it with a message",
+        open == Some(("Space".into(), true)) && closed.is_none() && message.as_deref().is_some_and(|m| m.contains("Space z")),
+        format!("{open:?} {closed:?} {message:?}"),
+    );
     space(r, cx).await;
     esc(r, cx).await;
     r.d.ok("layer: Escape closes which-key", which_key(r, cx).is_none(), format!("{:?}", which_key(r, cx)));
@@ -304,7 +355,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     space(r, cx).await;
     let popup = which_key(r, cx);
     esc(r, cx).await;
-    r.d.ok("layer: after Settings opens and closes, Space still opens which-key", !open && popup.is_some(), format!("settings open {open}; which-key {popup:?}"));
+    r.d.ok(
+        "layer: after Settings opens and closes, Space still opens which-key",
+        !open && popup.is_some(),
+        format!("settings open {open}; which-key {popup:?}"),
+    );
 
     // Space w v splits; ⌃W h and ⌃W l move focus. (Documents in one wide
     // group first: the chat check's window has narrow ones.)
@@ -318,14 +373,22 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     typed(r, "wv", cx).await;
     r.d.frames(200, cx).await;
     let (after, right) = (groups(r, cx), active_group(r, cx));
-    r.d.ok("layer: Space w v splits the pane", after == before + 1 && right.is_some() && right != left, format!("groups {before}→{after}, active {left:?}→{right:?}"));
+    r.d.ok(
+        "layer: Space w v splits the pane",
+        after == before + 1 && right.is_some() && right != left,
+        format!("groups {before}→{after}, active {left:?}→{right:?}"),
+    );
     ctrl(r, 'w', cx).await;
     typed(r, "h", cx).await;
     let at_h = active_group(r, cx);
     ctrl(r, 'w', cx).await;
     typed(r, "l", cx).await;
     let at_l = active_group(r, cx);
-    r.d.ok("layer: ⌃W h and ⌃W l move focus between panes", at_h == left && at_l == right, format!("⌃W h {at_h:?} ⌃W l {at_l:?}, want {left:?} then {right:?}"));
+    r.d.ok(
+        "layer: ⌃W h and ⌃W l move focus between panes",
+        at_h == left && at_l == right,
+        format!("⌃W h {at_h:?} ⌃W l {at_l:?}, want {left:?} then {right:?}"),
+    );
 
     // ⌃L from a note's normal mode (the engine passes it to the app).
     ctrl(r, 'w', cx).await;
@@ -337,7 +400,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     ctrl(r, 'l', cx).await;
     let moved = active_group(r, cx);
     let text_after = cx.update(|cx| editor.read(cx).text().to_owned());
-    r.d.ok("layer: ⌃L from a note's normal mode focuses the pane to the right", normal && moved == right && !focused(r, &editor_focus, cx) && text_before == text_after, format!("normal {normal} active {moved:?} (want {right:?})"));
+    r.d.ok(
+        "layer: ⌃L from a note's normal mode focuses the pane to the right",
+        normal && moved == right && !focused(r, &editor_focus, cx) && text_before == text_after,
+        format!("normal {normal} active {moved:?} (want {right:?})"),
+    );
 
     // gt: the next tab of the note's group.
     r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
@@ -348,7 +415,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     typed(r, "gt", cx).await;
     r.d.frames(150, cx).await;
     let next = r.d.read(cx, |ws, _| ws.active_pane());
-    r.d.ok("layer: gt from a note's normal mode shows the next tab", tabs >= 2 && next.is_some() && next != first, format!("{tabs} tabs, {first:?}→{next:?}"));
+    r.d.ok(
+        "layer: gt from a note's normal mode shows the next tab",
+        tabs >= 2 && next.is_some() && next != first,
+        format!("{tabs} tabs, {first:?}→{next:?}"),
+    );
 
     // Space l: the tab viewed before (back to the note), and again; Space j
     // the next tab, as gt.
@@ -374,7 +445,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     );
 
     // Code: the second Escape focuses the Code pane, `i` goes back.
-    let code_pane = r.d.read(cx, |ws, app| ws.ordered_panes().into_iter().find_map(|id| ws.code(&id).filter(|c| c.read(app).editor().is_some_and(|e| e.entity_id() == code_editor.entity_id())).map(|c| (id, c))));
+    let code_pane = r.d.read(cx, |ws, app| {
+        ws.ordered_panes().into_iter().find_map(|id| {
+            ws.code(&id).filter(|c| c.read(app).editor().is_some_and(|e| e.entity_id() == code_editor.entity_id())).map(|c| (id, c))
+        })
+    });
     let Some((code_id, code_pane)) = code_pane else {
         r.d.ok("layer: the code tab", false, "none");
         return;
@@ -396,20 +471,29 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     let before = groups(r, cx);
     typed(r, ":", cx).await;
     let prompt = r.d.with_window(cx, |window, cx| crate::vim_layer::prompt_for_test(window, cx)).flatten();
-    let prompt_focused = prompt.as_ref().is_some_and(|p| r.d.with_window(cx, |window, cx| p.read(cx).is_focused(window, cx)).unwrap_or(false));
+    let prompt_focused =
+        prompt.as_ref().is_some_and(|p| r.d.with_window(cx, |window, cx| p.read(cx).is_focused(window, cx)).unwrap_or(false));
     typed(r, "split", cx).await;
     r.d.shot("vim-command-line", None, cx).await;
     enter(r, cx).await;
     r.d.frames(200, cx).await;
     let after = groups(r, cx);
     let closed = r.d.with_window(cx, |window, cx| crate::vim_layer::prompt_for_test(window, cx)).flatten().is_none();
-    r.d.ok("layer: `:split` from a pane runs Split down", prompt_focused && closed && after == before + 1, format!("prompt {prompt_focused} closed {closed} groups {before}→{after}"));
+    r.d.ok(
+        "layer: `:split` from a pane runs Split down",
+        prompt_focused && closed && after == before + 1,
+        format!("prompt {prompt_focused} closed {closed} groups {before}→{after}"),
+    );
     focus(r, &pane_focus, cx);
     r.d.frames(80, cx).await;
     typed(r, ":frobnicate", cx).await;
     enter(r, cx).await;
     let message = r.d.with_window(cx, |window, cx| crate::vim_layer::message_for_test(window, cx)).flatten();
-    r.d.ok("layer: an unknown `:` command says what is supported", message.as_deref().is_some_and(|m| m.contains("E492") && m.contains(":split")), format!("{message:?}"));
+    r.d.ok(
+        "layer: an unknown `:` command says what is supported",
+        message.as_deref().is_some_and(|m| m.contains("E492") && m.contains(":split")),
+        format!("{message:?}"),
+    );
 
     // `?` on a pane: the keys for it, in Settings → Hotkeys.
     r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
@@ -434,7 +518,11 @@ async fn layer_steps(r: &mut Run, note_path: &std::path::Path, code_editor: &Ent
     esc(r, cx).await;
     let after = cx.update(|cx| editor.read(cx).text().to_owned());
     typed(r, "u", cx).await;
-    r.d.ok("layer: Space in insert mode types a space", after == format!(" {before}") && popup.is_none(), format!("{before:?}→{after:?} which-key {popup:?}"));
+    r.d.ok(
+        "layer: Space in insert mode types a space",
+        after == format!(" {before}") && popup.is_none(),
+        format!("{before:?}→{after:?} which-key {popup:?}"),
+    );
     // The arrangement as it was (the chat's group back in view).
     r.d.act(cx, |ws, window, cx| ws.restore_layout_for_test(saved, window, cx));
     r.d.frames(200, cx).await;

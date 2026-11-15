@@ -47,8 +47,7 @@ struct CMTime {
 
 // SAFETY: CMTime's layout and its Objective-C type encoding `{?=qiIq}`.
 unsafe impl Encode for CMTime {
-    const ENCODING: Encoding =
-        Encoding::Struct("?", &[Encoding::LongLong, Encoding::Int, Encoding::UInt, Encoding::LongLong]);
+    const ENCODING: Encoding = Encoding::Struct("?", &[Encoding::LongLong, Encoding::Int, Encoding::UInt, Encoding::LongLong]);
 }
 unsafe impl RefEncode for CMTime {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
@@ -259,8 +258,7 @@ pub fn probe_media(address: &str, video: bool) -> Result<MediaProbe, String> {
         let url = url(address).ok_or(UNREADABLE)?;
         // SAFETY: AVFoundation calls with live objects; null options.
         unsafe {
-            let asset: Option<Retained<AnyObject>> =
-                msg_send![class!(AVURLAsset), URLAssetWithURL: &*url, options: null::<AnyObject>()];
+            let asset: Option<Retained<AnyObject>> = msg_send![class!(AVURLAsset), URLAssetWithURL: &*url, options: null::<AnyObject>()];
             let asset = asset.ok_or(UNREADABLE)?;
             let playable: bool = msg_send![&*asset, isPlayable];
             if !playable {
@@ -334,7 +332,13 @@ impl Player {
                 None
             };
             let player: Retained<AnyObject> = msg_send![class!(AVPlayer), playerWithPlayerItem: &*item];
-            Some(Player { player, output, last: RefCell::new(None), muted: std::cell::Cell::new(false), audio: std::cell::Cell::new(crate::audio::Output::FULL) })
+            Some(Player {
+                player,
+                output,
+                last: RefCell::new(None),
+                muted: std::cell::Cell::new(false),
+                audio: std::cell::Cell::new(crate::audio::Output::FULL),
+            })
         }
     }
 

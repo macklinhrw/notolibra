@@ -226,13 +226,7 @@ pub fn line_end<T: Text + ?Sized>(text: &T, offset: usize) -> usize {
 /// Up or down by `rows`, aiming for the goal display column (the offset's
 /// own when `None`). Returns the new offset and the goal. Above the first
 /// line is the start of the text; below the last, its end.
-pub fn vertical<T: Text + ?Sized>(
-    text: &T,
-    offset: usize,
-    goal: Option<usize>,
-    rows: isize,
-    tab_size: usize,
-) -> (usize, usize) {
+pub fn vertical<T: Text + ?Sized>(text: &T, offset: usize, goal: Option<usize>, rows: isize, tab_size: usize) -> (usize, usize) {
     let (row, column) = text.point_at(offset);
     let goal = goal.unwrap_or_else(|| display_column(&text.line(row), column, tab_size));
     let target = row as isize + rows;

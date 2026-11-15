@@ -39,9 +39,5 @@ pub(crate) fn show(text: &str, plan: &Plan) -> String {
     let out = apply_edits(text, &plan.edits);
     let s = plan.selections[0];
     let (a, b) = (s.start(), s.end());
-    if a == b {
-        format!("{}|{}", &out[..a], &out[a..])
-    } else {
-        format!("{}[{}]{}", &out[..a], &out[a..b], &out[b..])
-    }
+    if a == b { format!("{}|{}", &out[..a], &out[a..]) } else { format!("{}[{}]{}", &out[..a], &out[a..b], &out[b..]) }
 }

@@ -14,13 +14,13 @@
 
 use crate::format::parse_drawing;
 use crate::geometry::{fit_shape, geometry_bounds, visual_bounds};
-use crate::model::{Shape, ShapeKind, DARK_PALETTE};
-use crate::preview_cache::{key, PreviewCache, MAX_PIXELS, PADDING, RENDERER};
-use crate::render::{render_view, Images, PaintCache, SceneOptions};
-use crate::svg::{render_svg, SvgOptions};
-use canvas_core::geom::{expand, union, Rect};
-use canvas_core::raster::{encode_png, Pixmap};
-use canvas_core::tiles::{job_key, Workers};
+use crate::model::{DARK_PALETTE, Shape, ShapeKind};
+use crate::preview_cache::{MAX_PIXELS, PADDING, PreviewCache, RENDERER, key};
+use crate::render::{Images, PaintCache, SceneOptions, render_view};
+use crate::svg::{SvgOptions, render_svg};
+use canvas_core::geom::{Rect, expand, union};
+use canvas_core::raster::{Pixmap, encode_png};
+use canvas_core::tiles::{Workers, job_key};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -102,12 +102,22 @@ impl Previews {
     /// `images` loads an image shape's attachment for the drawing at the given path.
     pub fn new(cache: PreviewCache, images: impl Fn(&std::path::Path, &str) -> Option<Arc<Pixmap>> + Send + Sync + 'static) -> Self {
         let threads = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 2));
-        Self { cache: Arc::new(cache), paint: Arc::new(PaintCache::new()), workers: Workers::new("drawing-preview", threads), waiting: Arc::default(), images: Arc::new(images), other: None }
+        Self {
+            cache: Arc::new(cache),
+            paint: Arc::new(PaintCache::new()),
+            workers: Workers::new("drawing-preview", threads),
+            waiting: Arc::default(),
+            images: Arc::new(images),
+            other: None,
+        }
     }
 
     /// Also renders the notes `other` draws (artboards embed through the same previews:
     /// `preview.worker.ts`), on the same threads, cache and keys.
-    pub fn with_other(mut self, other: impl Fn(&std::path::Path, &str, u32) -> Option<Result<Pixmap, String>> + Send + Sync + 'static) -> Self {
+    pub fn with_other(
+        mut self,
+        other: impl Fn(&std::path::Path, &str, u32) -> Option<Result<Pixmap, String>> + Send + Sync + 'static,
+    ) -> Self {
         self.other = Some(Arc::new(other));
         self
     }
@@ -128,7 +138,8 @@ impl Previews {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         std::hash::Hash::hash(&slot, &mut hasher);
         let job = std::hash::Hasher::finish(&hasher);
-        let (cache, paint, waiting, images, other) = (self.cache.clone(), self.paint.clone(), self.waiting.clone(), self.images.clone(), self.other.clone());
+        let (cache, paint, waiting, images, other) =
+            (self.cache.clone(), self.paint.clone(), self.waiting.clone(), self.images.clone(), self.other.clone());
         let run = move || {
             // Waiters that joined before the job started get this render; later ones queue another.
             let waiters = waiting.lock().expect("waiting").remove(&slot).unwrap_or_default();

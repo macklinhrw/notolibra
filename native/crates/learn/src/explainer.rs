@@ -131,7 +131,9 @@ pub fn wiki_links(html: &str) -> Vec<String> {
     fn walk(node: &Handle, out: &mut Vec<String>) {
         for child in node.children.borrow().iter() {
             match &child.data {
-                NodeData::Text { contents } => out.extend(wiki_targets(&contents.borrow()).into_iter().filter(|(_, embed)| !embed).map(|(t, _)| t)),
+                NodeData::Text { contents } => {
+                    out.extend(wiki_targets(&contents.borrow()).into_iter().filter(|(_, embed)| !embed).map(|(t, _)| t))
+                }
                 NodeData::Element { name, .. } if matches!(name.local.as_ref(), "pre" | "code" | "script" | "style") => {}
                 _ => walk(child, out),
             }
@@ -150,7 +152,8 @@ const HUES: &[&str] = &["blue", "green", "red", "cyan", "pink", "violet", "orang
 const NEUTRALS: &[&str] = &["ink", "muted", "faint", "edge", "line", "bg", "card", "raised"];
 const SHADES: &[&str] = &["50", "100", "200", "300", "400", "500", "600", "700", "800", "900", "950"];
 /// `f.scale`'s names (Plotly's).
-const SCALES: &[&str] = &["Viridis", "Plasma", "Inferno", "Magma", "Cividis", "Turbo", "Blues", "Greens", "Reds", "Greys", "RdBu", "PiYG", "Spectral"];
+const SCALES: &[&str] =
+    &["Viridis", "Plasma", "Inferno", "Magma", "Cividis", "Turbo", "Blues", "Greens", "Reds", "Greys", "RdBu", "PiYG", "Spectral"];
 const MARKERS: &[&str] = &["arrow", "dot", "bar"];
 
 /// What `f` has: the engine's methods (a test here reads them from the
@@ -159,19 +162,99 @@ const MARKERS: &[&str] = &["arrow", "dot", "bar"];
 /// which names what it has, not here.
 pub(crate) const METHODS: &[&str] = &[
     // core.js
-    "line", "arrow", "bentArrow", "polyArrow", "rect", "circle", "ellipse", "path", "polyline", "polygon", "text", "math", "group", "image", "label", "textbox",
-    "scale", "linearGradient", "radialGradient", "hatch",
-    "button", "slider", "choice", "toggle", "input", "stepper", "play", "readout", "code", "panel", "legend", "checked", "after", "every", "clearTimers", "ref", "measure", "size", "num", "width", "height",
-    "callout", "chips", "axes", "curve",
+    "line",
+    "arrow",
+    "bentArrow",
+    "polyArrow",
+    "rect",
+    "circle",
+    "ellipse",
+    "path",
+    "polyline",
+    "polygon",
+    "text",
+    "math",
+    "group",
+    "image",
+    "label",
+    "textbox",
+    "scale",
+    "linearGradient",
+    "radialGradient",
+    "hatch",
+    "button",
+    "slider",
+    "choice",
+    "toggle",
+    "input",
+    "stepper",
+    "play",
+    "readout",
+    "code",
+    "panel",
+    "legend",
+    "checked",
+    "after",
+    "every",
+    "clearTimers",
+    "ref",
+    "measure",
+    "size",
+    "num",
+    "width",
+    "height",
+    "callout",
+    "chips",
+    "axes",
+    "curve",
     // charts.js
-    "plot", "chart",
+    "plot",
+    "chart",
     // motion.js: GSAP's tweens and timelines
-    "to", "from", "fromTo", "set", "timeline", "ease",
+    "to",
+    "from",
+    "fromTo",
+    "set",
+    "timeline",
+    "ease",
     // kits.js: layout, then the kits (`timeAxis` is events on a time axis: GSAP has `timeline`)
-    "view", "grid", "graph", "tree", "stateMachine", "numberLine", "matrix", "vector", "vectorField", "grid2d", "contour", "area", "parametric", "polar",
-    "angle", "rightAngle", "brace", "dimension", "arc", "tick", "cells", "stack", "queue", "linkedList", "table", "timeAxis", "sequence", "tensor",
+    "view",
+    "grid",
+    "graph",
+    "tree",
+    "stateMachine",
+    "numberLine",
+    "matrix",
+    "vector",
+    "vectorField",
+    "grid2d",
+    "contour",
+    "area",
+    "parametric",
+    "polar",
+    "angle",
+    "rightAngle",
+    "brace",
+    "dimension",
+    "arc",
+    "tick",
+    "cells",
+    "stack",
+    "queue",
+    "linkedList",
+    "table",
+    "timeAxis",
+    "sequence",
+    "tensor",
     // scene3d.js
-    "three", "render", "orbit", "fit", "project", "label3d", "faceText", "unproject",
+    "three",
+    "render",
+    "orbit",
+    "fit",
+    "project",
+    "label3d",
+    "faceText",
+    "unproject",
 ];
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -230,7 +313,9 @@ pub fn is_colour(value: &str) -> bool {
     if alpha.is_some_and(|a| a.is_empty() || a.parse::<f32>().map_or(true, |n| !(0. ..=100.).contains(&n))) {
         return false;
     }
-    HUES.contains(&name) || NEUTRALS.contains(&name) || name.rsplit_once('-').is_some_and(|(hue, rest)| HUES.contains(&hue) && (rest == "soft" || SHADES.contains(&rest)))
+    HUES.contains(&name)
+        || NEUTRALS.contains(&name)
+        || name.rsplit_once('-').is_some_and(|(hue, rest)| HUES.contains(&hue) && (rest == "soft" || SHADES.contains(&rest)))
 }
 
 /// The string literals a script gives `key` (`fill: 'blue'`, `'marker-end': "arrow"`).
@@ -273,7 +358,8 @@ fn methods_called(text: &str) -> Vec<&str> {
 /// The classes a tag may have; `None` for a tag outside the format.
 fn classes(tag: &str) -> Option<&'static [&'static str]> {
     Some(match tag {
-        "header" | "section" | "h1" | "h2" | "h3" | "h4" | "ol" | "li" | "figcaption" | "script" | "thead" | "tbody" | "details" | "summary" | "img" | "hr" | "quiz-link" | "stop-watch" | "term-link" | "a" | "sub" | "sup" | "br" | "kbd" | "s" | "u" => &[],
+        "header" | "section" | "h1" | "h2" | "h3" | "h4" | "ol" | "li" | "figcaption" | "script" | "thead" | "tbody" | "details"
+        | "summary" | "img" | "hr" | "quiz-link" | "stop-watch" | "term-link" | "a" | "sub" | "sup" | "br" | "kbd" | "s" | "u" => &[],
         "p" => &["kicker", "byline", "note", "legend"],
         "ul" => &["checklist"],
         "aside" => &["definition", "remark", "checkpoint"],
@@ -386,7 +472,10 @@ impl Checker {
                 NodeData::Text { contents } if in_body => {
                     for (target, embed) in wiki_targets(&contents.borrow()) {
                         if embed {
-                            self.problem(format!("![[{target}]]"), "embeds aren't in the format (link with [[…]], or show a picture with <img>)");
+                            self.problem(
+                                format!("![[{target}]]"),
+                                "embeds aren't in the format (link with [[…]], or show a picture with <img>)",
+                            );
                         }
                     }
                 }
@@ -442,7 +531,12 @@ impl Checker {
             }
         }
         if tag == "figure" {
-            let has = |want: &[&str]| node.children.borrow().iter().any(|c| matches!(&c.data, NodeData::Element { name, .. } if want.contains(&name.local.as_ref())));
+            let has = |want: &[&str]| {
+                node.children
+                    .borrow()
+                    .iter()
+                    .any(|c| matches!(&c.data, NodeData::Element { name, .. } if want.contains(&name.local.as_ref())))
+            };
             if !has(&["script", "table", "pre", "img"]) {
                 self.figures_without_program += 1;
             }
@@ -452,7 +546,12 @@ impl Checker {
             if text.trim().is_empty() {
                 return;
             }
-            let figure = node.parent.take().inspect(|p| node.parent.set(Some(p.clone()))).and_then(|p| p.upgrade()).is_some_and(|p| matches!(&p.data, NodeData::Element { name, .. } if name.local.as_ref() == "figure"));
+            let figure = node
+                .parent
+                .take()
+                .inspect(|p| node.parent.set(Some(p.clone())))
+                .and_then(|p| p.upgrade())
+                .is_some_and(|p| matches!(&p.data, NodeData::Element { name, .. } if name.local.as_ref() == "figure"));
             let where_ = if figure { "a figure's script" } else { "the page's script" };
             self.script(where_, &text);
             if figure && !has_word(&text, "figure") {
@@ -481,7 +580,13 @@ impl Checker {
         // What the engine would report or stop on once the figure runs, where the file already shows it.
         for name in methods_called(text) {
             if !METHODS.contains(&name) {
-                self.problem(where_, &format!("calls f.{name}, which isn't in the format{}", nearest(name, METHODS).replace("nearest: ", "nearest: f.").replace(", ", ", f.")));
+                self.problem(
+                    where_,
+                    &format!(
+                        "calls f.{name}, which isn't in the format{}",
+                        nearest(name, METHODS).replace("nearest: ", "nearest: f.").replace(", ", ", f.")
+                    ),
+                );
             }
         }
         if !charts {
@@ -515,7 +620,14 @@ impl Checker {
             {
                 let name = &rest[1..1 + end];
                 if !SCALES.iter().any(|s| s.eq_ignore_ascii_case(name)) {
-                    self.problem(where_, &format!("f.scale(\"{name}\") isn't a colour scale the format has{} (it has {})", nearest(name, SCALES), SCALES.join(", ")));
+                    self.problem(
+                        where_,
+                        &format!(
+                            "f.scale(\"{name}\") isn't a colour scale the format has{} (it has {})",
+                            nearest(name, SCALES),
+                            SCALES.join(", ")
+                        ),
+                    );
                 }
             }
         }
@@ -544,7 +656,8 @@ pub fn check(html: &str) -> Vec<String> {
 
 /// [`check`], with the lesson's `components.js` (when the page loads it).
 pub fn check_with(html: &str, components: Option<&str>) -> Vec<String> {
-    let mut checker = Checker { problems: Vec::new(), ids: HashSet::new(), refs: BTreeSet::new(), downloads: Vec::new(), figures_without_program: 0 };
+    let mut checker =
+        Checker { problems: Vec::new(), ids: HashSet::new(), refs: BTreeSet::new(), downloads: Vec::new(), figures_without_program: 0 };
     if !uses_format(html) {
         checker.problem("the head", "must load the runtime: <script src=\"explainer.js\"></script>");
     }
@@ -574,7 +687,14 @@ pub fn check_with(html: &str, components: Option<&str>) -> Vec<String> {
     }
     if checker.figures_without_program > 0 {
         let n = checker.figures_without_program;
-        checker.problem("<figure>", &format!("{n} figure{} hold{} no program, table, code or picture", if n == 1 { "" } else { "s" }, if n == 1 { "s" } else { "" }));
+        checker.problem(
+            "<figure>",
+            &format!(
+                "{n} figure{} hold{} no program, table, code or picture",
+                if n == 1 { "" } else { "s" },
+                if n == 1 { "s" } else { "" }
+            ),
+        );
     }
     checker.problems
 }
@@ -654,7 +774,8 @@ figure({ width: 300, height: 100 }, f => { f.rect(0, 0, 10, 10, { stroke: 'blue'
         assert!(has("f.scale(\"Viridos\") isn't a colour scale the format has; nearest: Viridis"), "{problems:?}");
         assert!(!has("f.zzz") && problems.iter().filter(|p| p.contains("calls f.")).count() == 2, "only f itself is read: {problems:?}");
         // Charts take colours as Plotly and Chart.js write them.
-        let chart = GOOD.replace("f.rect(0, 0, 10, 10, { stroke: 'blue' });", "f.plot([{ y: [1, 2], fill: 'tozeroy', line: { color: 'tomato' } }]);");
+        let chart = GOOD
+            .replace("f.rect(0, 0, 10, 10, { stroke: 'blue' });", "f.plot([{ y: [1, 2], fill: 'tozeroy', line: { color: 'tomato' } }]);");
         assert_eq!(check(&chart), Vec::<String>::new());
     }
 
@@ -690,21 +811,30 @@ figure({ width: 300, height: 100 }, f => { f.rect(0, 0, 10, 10, { stroke: 'blue'
         let mut at = 0;
         for (name, source) in ENGINE {
             let marker = format!("// ===== {name} =====");
-            let found = RUNTIME[at..].find(&marker).unwrap_or_else(|| panic!("explainer.js lacks {name} after the modules before it: run scripts/learn/build_runtime.py"));
+            let found = RUNTIME[at..]
+                .find(&marker)
+                .unwrap_or_else(|| panic!("explainer.js lacks {name} after the modules before it: run scripts/learn/build_runtime.py"));
             let start = at + found + marker.len();
-            assert!(RUNTIME[start..].trim_start().starts_with(source.trim_end()), "explainer.js's {name} isn't the file's: run scripts/learn/build_runtime.py");
+            assert!(
+                RUNTIME[start..].trim_start().starts_with(source.trim_end()),
+                "explainer.js's {name} isn't the file's: run scripts/learn/build_runtime.py"
+            );
             at = start;
         }
         assert_eq!(ENGINE[0].0, "core.js");
         // The browser runtime has nothing of the engine the app lacks: its other parts are the browser's own (its 3D rasterizer, its host).
         let parts: Vec<&str> = RUNTIME.match_indices("\n// ===== ").filter_map(|(i, _)| RUNTIME[i + 10..].split(" =====").next()).collect();
         let browser: Vec<&&str> = parts.iter().filter(|name| !ENGINE.iter().any(|(engine, _)| engine == *name)).collect();
-        assert!(browser.iter().all(|name| ["scene3d-raster.js", "browser.js"].contains(name)), "explainer.js has parts the app's engine lacks: {browser:?}");
+        assert!(
+            browser.iter().all(|name| ["scene3d-raster.js", "browser.js"].contains(name)),
+            "explainer.js has parts the app's engine lacks: {browser:?}"
+        );
         // f's methods: the core's (its table of topics) and each module's `f.name = …`.
         let core = ENGINE[0].1;
         let table = &core[core.find("const TOPICS = {};").unwrap()..];
         let table = &table[..table.find("})) for").unwrap()];
-        let mut names: Vec<String> = table.split('\'').skip(1).step_by(2).flat_map(|list| list.split(' ').map(str::to_owned).collect::<Vec<_>>()).collect();
+        let mut names: Vec<String> =
+            table.split('\'').skip(1).step_by(2).flat_map(|list| list.split(' ').map(str::to_owned).collect::<Vec<_>>()).collect();
         for (_, source) in &ENGINE[1..] {
             for (i, _) in source.match_indices("    f.") {
                 let rest = &source[i + 6..];
@@ -722,7 +852,8 @@ figure({ width: 300, height: 100 }, f => { f.rect(0, 0, 10, 10, { stroke: 'blue'
 
     #[test]
     fn wiki_links_are_found_in_the_text_and_embeds_flagged() {
-        let page = GOOD.replace("<p>See", "<p>As in [[Chain rule#Paths|the chain rule]] and [[Backprop]], not <code>[[x]]</code> ![[Pic.png]] See");
+        let page = GOOD
+            .replace("<p>See", "<p>As in [[Chain rule#Paths|the chain rule]] and [[Backprop]], not <code>[[x]]</code> ![[Pic.png]] See");
         assert_eq!(wiki_links(&page), vec!["Chain rule#Paths".to_string(), "Backprop".to_string()]);
         assert!(check(&page).iter().any(|p| p.starts_with("![[Pic.png]]")), "{:?}", check(&page));
         assert_eq!(wiki_links("<script>f.polyline([['a', 'b']])</script>"), Vec::<String>::new());
@@ -730,9 +861,14 @@ figure({ width: 300, height: 100 }, f => { f.rect(0, 0, 10, 10, { stroke: 'blue'
 
     #[test]
     fn a_lessons_components_are_checked_as_scripts() {
-        let page = GOOD.replace("<script src=\"explainer.js\"></script>", "<script src=\"explainer.js\"></script>\n<script src=\"components.js\"></script>");
+        let page = GOOD.replace(
+            "<script src=\"explainer.js\"></script>",
+            "<script src=\"explainer.js\"></script>\n<script src=\"components.js\"></script>",
+        );
         assert!(check_with(&page, Some("function box(f) { f.rect(0, 0, 1, 1); }")).is_empty());
-        assert!(check_with(&page, Some("function box(f) { document.body.x = 1; }")).iter().any(|p| p.contains("components.js: uses document")));
+        assert!(
+            check_with(&page, Some("function box(f) { document.body.x = 1; }")).iter().any(|p| p.contains("components.js: uses document"))
+        );
         assert!(check_with(&page, None).iter().any(|p| p.contains("isn't beside the page")));
     }
 

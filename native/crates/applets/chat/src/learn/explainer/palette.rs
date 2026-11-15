@@ -18,14 +18,27 @@ pub struct Palette {
 }
 
 /// The eight hues (the house style's, `explainer.js`'s `HUES`).
-pub const HUES: [(&str, u32); 8] = [("blue", 0x60a5fa), ("green", 0x4ade80), ("red", 0xf87171), ("cyan", 0x22d3ee), ("pink", 0xf472b6), ("violet", 0xc4b5fd), ("orange", 0xfb923c), ("yellow", 0xfacc15)];
+pub const HUES: [(&str, u32); 8] = [
+    ("blue", 0x60a5fa),
+    ("green", 0x4ade80),
+    ("red", 0xf87171),
+    ("cyan", 0x22d3ee),
+    ("pink", 0xf472b6),
+    ("violet", 0xc4b5fd),
+    ("orange", 0xfb923c),
+    ("yellow", 0xfacc15),
+];
 
 /// A colour as the engine takes and gives one: `#rrggbb`, or `#rrggbbaa`
 /// when it isn't opaque.
 pub fn hex(color: Hsla) -> String {
     let c = Rgba::from(color);
     let byte = |v: f32| (v.clamp(0., 1.) * 255.).round() as u8;
-    if c.a >= 0.998 { format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b)) } else { format!("#{:02x}{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b), byte(c.a)) }
+    if c.a >= 0.998 {
+        format!("#{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b))
+    } else {
+        format!("#{:02x}{:02x}{:02x}{:02x}", byte(c.r), byte(c.g), byte(c.b), byte(c.a))
+    }
 }
 
 /// `#rgb`, `#rrggbb` or `#rrggbbaa` (a colour the engine computed), as

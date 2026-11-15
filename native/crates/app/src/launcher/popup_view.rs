@@ -15,7 +15,9 @@
 
 use super::applets::{self, Applet, Category};
 use super::{LauncherEvent, LauncherPane, Look, applet_icon, recent};
-use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, IndentInline, MoveDown, MoveLeft, MoveRight, MoveUp, OutdentInline};
+use gpui_kit::component::input::{
+    Enter as InputEnter, Escape as InputEscape, IndentInline, MoveDown, MoveLeft, MoveRight, MoveUp, OutdentInline,
+};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::ops::Range;
 use ui::StyledExt as _;
@@ -47,7 +49,11 @@ impl LauncherPane {
         let mut items: Vec<&'static Applet> = applets::find("", self.category, &[]);
         items.sort_by_key(|applet| applet.name.to_lowercase());
         let recents: Vec<&'static Applet> = if self.category == Category::All {
-            recent::ids(cx).iter().filter_map(|id| applets::APPLETS.iter().find(|applet| applet.id == id)).take(self.popup_columns()).collect()
+            recent::ids(cx)
+                .iter()
+                .filter_map(|id| applets::APPLETS.iter().find(|applet| applet.id == id))
+                .take(self.popup_columns())
+                .collect()
         } else {
             Vec::new()
         };
@@ -140,7 +146,17 @@ impl LauncherPane {
             .px(px(PAD))
             .pt(px(18.))
             .pb(px(14.))
-            .child(ui::TextField::new(&self.query).bare().leading(ui::Icon::new("layout-grid").size_px(px(24.))).input_text_size(px(24.)).flex_1().min_w_0().h(px(40.)).px_0().gap(px(12.)))
+            .child(
+                ui::TextField::new(&self.query)
+                    .bare()
+                    .leading(ui::Icon::new("layout-grid").size_px(px(24.)))
+                    .input_text_size(px(24.))
+                    .flex_1()
+                    .min_w_0()
+                    .h(px(40.))
+                    .px_0()
+                    .gap(px(12.)),
+            )
             .capture_action(cx.listener(|this, _: &MoveLeft, _, cx| {
                 cx.stop_propagation();
                 this.popup_move(-1, 0, cx);
@@ -200,7 +216,11 @@ impl LauncherPane {
         let tile = |index: usize, applet: &'static Applet, cx: &mut Context<Self>| {
             let chosen = index == self.selected;
             let enabled = Self::enabled(applet, cx);
-            let description: SharedString = if applet.action == super::Action::DailyNote && !daily_enabled { "Enable daily notes in Settings".into() } else { applet.description.into() };
+            let description: SharedString = if applet.action == super::Action::DailyNote && !daily_enabled {
+                "Enable daily notes in Settings".into()
+            } else {
+                applet.description.into()
+            };
             let bounds = bounds.clone();
             div()
                 .id(("launcher-popup-tile", index))
@@ -219,8 +239,28 @@ impl LauncherPane {
                 .when(enabled && !chosen, |this| this.cursor_pointer().hover(move |s| s.bg(look.tile_hover)))
                 .when(!enabled, |this| this.opacity(0.45))
                 .child(applet_icon(applet, 56., 15., 26., &c))
-                .child(div().w_full().text_center().text_style(ui::Type::Small).whitespace_nowrap().overflow_hidden().text_ellipsis().child(applet.name))
-                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(index, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .child(
+                    div()
+                        .w_full()
+                        .text_center()
+                        .text_style(ui::Type::Small)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(applet.name),
+                )
+                .child(
+                    canvas(
+                        move |b, _, _| {
+                            bounds.borrow_mut().insert(index, b);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
+                )
                 .tooltip(move |window, cx| ::ui::Tip::new(description.clone()).build(window, cx))
                 .on_mouse_move(cx.listener(move |this, _: &MouseMoveEvent, _, cx| {
                     if this.selected != index {

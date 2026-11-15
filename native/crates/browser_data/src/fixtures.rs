@@ -18,9 +18,10 @@ const DAY_MS: i64 = 86_400_000;
 
 /// A 1×1 PNG.
 pub const PNG: &[u8] = &[
-    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00,
-    0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99,
-    0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63,
+    0xF8, 0xCF, 0xC0, 0xF0, 0x1F, 0x00, 0x05, 0x00, 0x01, 0xFF, 0x89, 0x99, 0x3D, 0x1D, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+    0xAE, 0x42, 0x60, 0x82,
 ];
 
 /// Firefox's places schema (version 87), the tables the importers read and
@@ -89,7 +90,10 @@ pub fn write_places(profile: &Path) -> rusqlite::Result<()> {
         for (j, (days, kind)) in visits.iter().enumerate() {
             // Distinct milliseconds per visit (Firefox's are microseconds).
             let time = NOW_MS - days * DAY_MS + j as i64 * 1000;
-            connection.execute("INSERT INTO moz_historyvisits (place_id, visit_date, visit_type, session) VALUES (?1, ?2, ?3, 0)", params![id, us(time), kind])?;
+            connection.execute(
+                "INSERT INTO moz_historyvisits (place_id, visit_date, visit_type, session) VALUES (?1, ?2, ?3, 0)",
+                params![id, us(time), kind],
+            )?;
         }
     }
     // The tree: roots with Firefox's GUIDs, then the user's entries.
@@ -272,7 +276,19 @@ pub fn write_web_data(profile: &Path, now_ms: i64, origin: &str) -> std::io::Res
         ("", "nl_none_insecure", "none-value", &host, "/", now_ms + 30 * day, false, false, 0, 1, false),
         ("", "nl_path", "path-value", &host, "/private", now_ms + 30 * day, false, false, 256, 1, false),
         ("^partitionKey=%28https%2Ctop.example.test%29", "nl_chips", "chips-value", &host, "/", now_ms + 30 * day, true, false, 0, 2, true),
-        ("^partitionKey=%28https%2Ctop.example.test%2Cf%29", "nl_chips_aba", "aba-value", &host, "/", now_ms + 30 * day, true, false, 0, 2, true),
+        (
+            "^partitionKey=%28https%2Ctop.example.test%2Cf%29",
+            "nl_chips_aba",
+            "aba-value",
+            &host,
+            "/",
+            now_ms + 30 * day,
+            true,
+            false,
+            0,
+            2,
+            true,
+        ),
         ("", "nl_both", "from-database", &host, "/", now_ms + 30 * day, false, false, 256, 1, false),
         // Five years ahead: past Chromium's 400-day cap, and created three years ago.
         ("", "nl_long", "long-value", &host, "/", now_ms + 5 * 365 * day, false, false, 256, 1, false),
@@ -302,9 +318,7 @@ pub fn write_web_data(profile: &Path, now_ms: i64, origin: &str) -> std::io::Res
         .and_then(|bytes| crate::import::firefox::session::decode_mozlz4(&bytes).ok())
         .and_then(|text| serde_json::from_slice::<serde_json::Value>(&text).ok())
         .unwrap_or_else(|| json!({ "version": ["sessionrestore", 1], "session": { "lastUpdate": now_ms }, "windows": [] }));
-    let attributes = |context: u64, partition: &str| {
-        json!({ "firstPartyDomain": "", "geckoViewSessionContextId": "", "partitionKey": partition, "privateBrowsingId": 0, "userContextId": context })
-    };
+    let attributes = |context: u64, partition: &str| json!({ "firstPartyDomain": "", "geckoViewSessionContextId": "", "partitionKey": partition, "privateBrowsingId": 0, "userContextId": context });
     session["cookies"] = json!([
         { "host": parent, "name": "nl_session", "value": "session-value", "path": "/", "secure": true, "httponly": true, "sameSite": 1, "schemeMap": 2, "originAttributes": attributes(0, "") },
         { "host": host, "name": "nl_session_plain", "value": "session-plain-value", "path": "/", "sameSite": 256, "schemeMap": 1, "originAttributes": attributes(0, "") },
@@ -354,12 +368,29 @@ pub fn write_web_data(profile: &Path, now_ms: i64, origin: &str) -> std::io::Res
     )?;
     // One value stored as TEXT rather than a BLOB.
     let connection = Connection::open(profile.join("storage/default").join(folder(origin)).join("ls/data.sqlite")).map_err(io)?;
-    connection.execute("INSERT INTO data (key, utf16_length, conversion_type, compression_type, value) VALUES ('nl_text', 14, 1, 0, 'stored as text')", []).map_err(io)?;
+    connection
+        .execute(
+            "INSERT INTO data (key, utf16_length, conversion_type, compression_type, value) VALUES ('nl_text', 14, 1, 0, 'stored as text')",
+            [],
+        )
+        .map_err(io)?;
     drop(connection);
     let other = "https://other.example.test:8443";
     write_area(&folder(other), other, &[("nl_other", b"other".to_vec(), 5, 1, 0)])?;
-    write_area(&format!("{}^userContextId=1", folder(origin)), &format!("{origin}^userContextId=1"), &[("nl_container", b"x".to_vec(), 1, 1, 0)])?;
-    write_area(&format!("{}^partitionKey=%28https%2Ctop.example.test%29", folder(origin)), origin, &[("nl_partitioned", b"x".to_vec(), 1, 1, 0)])?;
-    write_area("moz-extension+++0b1c2d3e-aaaa-bbbb-cccc-000000000000", "moz-extension://0b1c2d3e-aaaa-bbbb-cccc-000000000000", &[("nl_extension", b"x".to_vec(), 1, 1, 0)])?;
+    write_area(
+        &format!("{}^userContextId=1", folder(origin)),
+        &format!("{origin}^userContextId=1"),
+        &[("nl_container", b"x".to_vec(), 1, 1, 0)],
+    )?;
+    write_area(
+        &format!("{}^partitionKey=%28https%2Ctop.example.test%29", folder(origin)),
+        origin,
+        &[("nl_partitioned", b"x".to_vec(), 1, 1, 0)],
+    )?;
+    write_area(
+        "moz-extension+++0b1c2d3e-aaaa-bbbb-cccc-000000000000",
+        "moz-extension://0b1c2d3e-aaaa-bbbb-cccc-000000000000",
+        &[("nl_extension", b"x".to_vec(), 1, 1, 0)],
+    )?;
     Ok(())
 }

@@ -16,7 +16,10 @@ use crate::yaml::{Kind, Node, Value, parse_document};
 
 #[path = "settings_organize.rs"]
 mod organize;
-pub use organize::{PomodoroProfile, check_sync_url, default_profiles as default_pomodoro_profiles, set_pomodoro_profiles, validate as validate_pomodoro_profiles};
+pub use organize::{
+    PomodoroProfile, check_sync_url, default_profiles as default_pomodoro_profiles, set_pomodoro_profiles,
+    validate as validate_pomodoro_profiles,
+};
 #[path = "settings_ribbon.rs"]
 mod ribbon;
 pub use ribbon::set_ribbon;
@@ -691,10 +694,7 @@ fn number(key: &str, node: Option<&Node>, min: f64, max: f64, step: f64) -> Resu
     let message = || format!("{key} must be between {min} and {max}, in steps of {step}.");
     match scalar(node) {
         Some(Value::Num(value))
-            if value.is_finite()
-                && *value >= min
-                && *value <= max
-                && (value / step - (value / step).round()).abs() <= 0.00001 =>
+            if value.is_finite() && *value >= min && *value <= max && (value / step - (value / step).round()).abs() <= 0.00001 =>
         {
             Ok(*value as f32)
         }
@@ -752,10 +752,15 @@ impl Settings {
 /// `PeriodSchema` inside `periodicNotes`: every kind, each with all four
 /// fields of the right type.
 fn periods(node: Option<&Node>) -> Result<Periods, String> {
-    let message = || "periodicNotes must give daily, weekly, monthly, quarterly and yearly rules, each with enabled (true or false) and folder, format and template (text).".to_owned();
+    let message = || {
+        "periodicNotes must give daily, weekly, monthly, quarterly and yearly rules, each with enabled (true or false) and folder, format and template (text).".to_owned()
+    };
     let Some(Node { kind: Kind::Map { items, .. }, .. }) = node else { return Err(message()) };
     let get = |items: &[crate::yaml::Pair], key: &str| -> Option<Node> {
-        items.iter().find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key)).and_then(|pair| pair.value.clone())
+        items
+            .iter()
+            .find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key))
+            .and_then(|pair| pair.value.clone())
     };
     let mut rules = Periods::default();
     for kind in PeriodKind::ALL {
@@ -907,7 +912,9 @@ pub fn read_settings_over(text: &str, base: Settings) -> Result<Settings, String
             }
             "chatAutoCompact" => {
                 settings.chat_auto_compact = match scalar(node) {
-                    Some(Value::Num(value)) if *value == 0. || (*value >= 100_000. && *value <= 1_000_000. && value.fract() == 0.) => *value as u32,
+                    Some(Value::Num(value)) if *value == 0. || (*value >= 100_000. && *value <= 1_000_000. && value.fract() == 0.) => {
+                        *value as u32
+                    }
                     _ => return Err("chatAutoCompact must be 0, or between 100,000 and 1,000,000 tokens.".into()),
                 }
             }
@@ -969,7 +976,11 @@ pub fn yaml_string(value: &str) -> String {
     let written = if plain { value.to_owned() } else { crate::frontmatter::json_string(value) };
     // Whatever YAML would read differently goes quoted.
     match parse_document(&format!("k: {written}")).contents.map(|node| node.kind) {
-        Some(Kind::Map { items, .. }) if items.len() == 1 && matches!(scalar(items[0].value.as_ref()), Some(Value::Str(text)) if text == value) => written,
+        Some(Kind::Map { items, .. })
+            if items.len() == 1 && matches!(scalar(items[0].value.as_ref()), Some(Value::Str(text)) if text == value) =>
+        {
+            written
+        }
         _ => crate::frontmatter::json_string(value),
     }
 }
@@ -1013,7 +1024,12 @@ pub fn set_periodic_notes(text: &str, rules: &Periods) -> Result<String, String>
                 None => format!("{yaml}{eol}{}", block.trim_end_matches(['\n', '\r'])),
             };
             let body = &text[parts.body..];
-            format!("{}{yaml}{}{}", &text[..parts.yaml.start], &text[parts.yaml.end..parts.body], if body.is_empty() { DEFAULT_BODY } else { body })
+            format!(
+                "{}{yaml}{}{}",
+                &text[..parts.yaml.start],
+                &text[parts.yaml.end..parts.body],
+                if body.is_empty() { DEFAULT_BODY } else { body }
+            )
         }
     };
     let read = read_settings(&out)?;
@@ -1052,7 +1068,8 @@ fn patch(text: &str, key: &str, yaml: &str) -> Result<String, String> {
     // A flow map (`{ … }`, which the Electron app writes for a vault it gave
     // settings from nothing): values are replaced in place, new keys go
     // after the last one, and text with flow indicators is quoted.
-    let flow = matches!(map.as_ref().map(|map| &map.kind), Some(Kind::Map { flow: true, .. })) && !text[parts.yaml.clone()].trim().is_empty();
+    let flow =
+        matches!(map.as_ref().map(|map| &map.kind), Some(Kind::Map { flow: true, .. })) && !text[parts.yaml.clone()].trim().is_empty();
     let quoted;
     let yaml = if flow && !yaml.starts_with('"') && yaml.contains([',', '[', ']', '{', '}']) {
         quoted = crate::frontmatter::json_string(yaml);
@@ -1061,9 +1078,7 @@ fn patch(text: &str, key: &str, yaml: &str) -> Result<String, String> {
         yaml
     };
     let existing = match map.as_ref().map(|map| &map.kind) {
-        Some(Kind::Map { items, .. }) => {
-            items.iter().find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key))
-        }
+        Some(Kind::Map { items, .. }) => items.iter().find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key)),
         _ => None,
     };
     match existing {
@@ -1170,7 +1185,10 @@ mod tests {
     fn reads_chat_notify_mode() {
         assert_eq!(Settings::default().chat_notify_mode(), ChatNotifyMode::Both);
         assert_eq!(read_settings("---\nchatNotify: false\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Off);
-        assert_eq!(read_settings("---\nchatNotify: false\nchatNotifyMode: sound\n---\n").unwrap().chat_notify_mode(), ChatNotifyMode::Sound);
+        assert_eq!(
+            read_settings("---\nchatNotify: false\nchatNotifyMode: sound\n---\n").unwrap().chat_notify_mode(),
+            ChatNotifyMode::Sound
+        );
         assert!(read_settings("---\nchatNotifyMode: loud\n---\n").unwrap_err().contains("chatNotifyMode"));
     }
 
@@ -1184,9 +1202,15 @@ mod tests {
     #[test]
     fn reads_the_chat_composer_and_list_settings() {
         let d = Settings::default();
-        assert_eq!((d.chat_follow_up, d.chat_send_shortcut, d.chat_slash_skills, d.chat_settle_after_days, d.chat_timestamps), (FollowUp::Steer, SendShortcut::Enter, true, 3, TimestampFormat::Locale));
+        assert_eq!(
+            (d.chat_follow_up, d.chat_send_shortcut, d.chat_slash_skills, d.chat_settle_after_days, d.chat_timestamps),
+            (FollowUp::Steer, SendShortcut::Enter, true, 3, TimestampFormat::Locale)
+        );
         let s = read_settings("---\nchatFollowUp: queue\nchatSendShortcut: mod-enter-multiline\nchatShowSkillsInSlashMenu: false\nchatSettleAfterDays: 0\nchatTimestampFormat: 24-hour\n---\n").unwrap();
-        assert_eq!((s.chat_follow_up, s.chat_send_shortcut, s.chat_slash_skills, s.chat_settle_after_days, s.chat_timestamps), (FollowUp::Queue, SendShortcut::ModEnterMultiline, false, 0, TimestampFormat::Hours24));
+        assert_eq!(
+            (s.chat_follow_up, s.chat_send_shortcut, s.chat_slash_skills, s.chat_settle_after_days, s.chat_timestamps),
+            (FollowUp::Queue, SendShortcut::ModEnterMultiline, false, 0, TimestampFormat::Hours24)
+        );
         assert!(read_settings("---\nchatFollowUp: later\n---\n").unwrap_err().contains("chatFollowUp"));
         assert!(read_settings("---\nchatSettleAfterDays: 2\n---\n").unwrap_err().contains("chatSettleAfterDays"));
         assert!(SendShortcut::ModEnterMultiline.requires_modifier("a\nb") && !SendShortcut::ModEnterMultiline.requires_modifier("a"));
@@ -1195,15 +1219,24 @@ mod tests {
     #[test]
     fn reads_chat_idle_compaction() {
         assert_eq!(Settings::default().chat_idle_compaction, None);
-        assert_eq!(read_settings("---\nchatIdleCompaction: beforeCacheExpires\n---\n").unwrap().chat_idle_compaction, Some("beforeCacheExpires"));
-        assert_eq!(read_settings("---\nchatIdleCompaction: soon\n---\n").unwrap_err(), "chatIdleCompaction must be onReturn, beforeCacheExpires or off.");
+        assert_eq!(
+            read_settings("---\nchatIdleCompaction: beforeCacheExpires\n---\n").unwrap().chat_idle_compaction,
+            Some("beforeCacheExpires")
+        );
+        assert_eq!(
+            read_settings("---\nchatIdleCompaction: soon\n---\n").unwrap_err(),
+            "chatIdleCompaction must be onReturn, beforeCacheExpires or off."
+        );
     }
 
     #[test]
     fn reads_chat_auto_compact() {
         assert_eq!(Settings::default().chat_auto_compact, 0);
         assert_eq!(read_settings("---\nchatAutoCompact: 200000\n---\n").unwrap().chat_auto_compact, 200_000);
-        assert_eq!(read_settings("---\nchatAutoCompact: 5000\n---\n").unwrap_err(), "chatAutoCompact must be 0, or between 100,000 and 1,000,000 tokens.");
+        assert_eq!(
+            read_settings("---\nchatAutoCompact: 5000\n---\n").unwrap_err(),
+            "chatAutoCompact must be 0, or between 100,000 and 1,000,000 tokens."
+        );
     }
 
     #[test]
@@ -1266,12 +1299,18 @@ mod tests {
         assert_eq!(set_theme("", ThemeId::Gruvbox).unwrap(), format!("---\ntheme: gruvbox\n---\n{DEFAULT_BODY}"));
         assert_eq!(set_theme("Notes.\n", ThemeId::Gruvbox).unwrap(), "---\ntheme: gruvbox\n---\nNotes.\n");
         // An empty body gets the default body, as `patchSettingsDocument` gives it.
-        assert_eq!(set_theme("---\nfontSize: 18\n---\n", ThemeId::Gruvbox).unwrap(), format!("---\nfontSize: 18\ntheme: gruvbox\n---\n{DEFAULT_BODY}"));
+        assert_eq!(
+            set_theme("---\nfontSize: 18\n---\n", ThemeId::Gruvbox).unwrap(),
+            format!("---\nfontSize: 18\ntheme: gruvbox\n---\n{DEFAULT_BODY}")
+        );
         // Unreadable settings are refused rather than rewritten.
         assert!(set_theme("---\nfontSize: [\n---\n", ThemeId::Gruvbox).is_err());
         assert!(set_theme("---\nfontSize: 18\n", ThemeId::Gruvbox).is_err());
         // A flow map is patched in place (the Electron app writes them).
-        assert_eq!(set_theme("---\n{fontSize: 18}\n---\n", ThemeId::Gruvbox).unwrap(), format!("---\n{{fontSize: 18,\n theme: gruvbox}}\n---\n{DEFAULT_BODY}"));
+        assert_eq!(
+            set_theme("---\n{fontSize: 18}\n---\n", ThemeId::Gruvbox).unwrap(),
+            format!("---\n{{fontSize: 18,\n theme: gruvbox}}\n---\n{DEFAULT_BODY}")
+        );
         let flow = "---\n{\n  fontSize: 19,\n  theme: tokyo-night\n}\n---\n\n# Workspace settings\n";
         assert_eq!(set_theme(flow, ThemeId::Gruvbox).unwrap(), flow.replace("tokyo-night", "gruvbox"));
         let out = set_property(flow, "pomodoroWidget", &SettingValue::Bool(false)).unwrap();
@@ -1296,7 +1335,8 @@ mod tests {
         assert_eq!(settings.boolean("mathTabOut"), Some(false));
         assert_eq!(settings.boolean("fontSize"), None);
         assert!(read_settings("---\ndefaultMode: source\n---\n").unwrap_err().contains("defaultMode"));
-        let calendar = read_settings("---\ncalendarWeekStart: monday\ncalendarConfirmCreate: false\ncalendarNoteDots: false\n---\n").unwrap();
+        let calendar =
+            read_settings("---\ncalendarWeekStart: monday\ncalendarConfirmCreate: false\ncalendarNoteDots: false\n---\n").unwrap();
         assert!(calendar.calendar_monday && !calendar.calendar_confirm_create && !calendar.calendar_note_dots);
         assert!(read_settings("---\ncalendarWeekStart: wrong\n---\n").unwrap_err().contains("calendarWeekStart"));
         let defaults = read_settings("# Workspace settings\n").unwrap();
@@ -1316,7 +1356,10 @@ mod tests {
         assert!(set_property(text, "autoPair", &SettingValue::Bool(false)).unwrap().contains("autoPair: false\n"));
         assert!(set_property(text, "defaultMode", &SettingValue::Id("read")).unwrap().contains("defaultMode: read\n"));
         // Out of range: the schema's message, and nothing to write.
-        assert_eq!(set_property(text, "fontSize", &SettingValue::Number(30.)).unwrap_err(), "fontSize must be between 12 and 24, in steps of 1.");
+        assert_eq!(
+            set_property(text, "fontSize", &SettingValue::Number(30.)).unwrap_err(),
+            "fontSize must be between 12 and 24, in steps of 1."
+        );
         assert!(set_property(text, "lineWidth", &SettingValue::Number(490.)).is_err());
     }
 
@@ -1347,9 +1390,16 @@ mod tests {
     #[test]
     fn writes_text_and_periodic_rules() {
         let text = "---\ntheme: gruvbox\n---\nBody\n";
-        assert_eq!(set_property(text, "uniqueFolder", &SettingValue::Text("Inbox/Zettels".into())).unwrap(), "---\ntheme: gruvbox\nuniqueFolder: Inbox/Zettels\n---\nBody\n");
+        assert_eq!(
+            set_property(text, "uniqueFolder", &SettingValue::Text("Inbox/Zettels".into())).unwrap(),
+            "---\ntheme: gruvbox\nuniqueFolder: Inbox/Zettels\n---\nBody\n"
+        );
         assert!(set_property(text, "uniqueTemplate", &SettingValue::Text(String::new())).unwrap().contains("uniqueTemplate: \"\"\n"));
-        assert!(set_property(text, "uniqueFormat", &SettingValue::Text("[Note] YYYY".into())).unwrap().contains("uniqueFormat: \"[Note] YYYY\"\n"));
+        assert!(
+            set_property(text, "uniqueFormat", &SettingValue::Text("[Note] YYYY".into()))
+                .unwrap()
+                .contains("uniqueFormat: \"[Note] YYYY\"\n")
+        );
         assert!(set_property(text, "inbox", &SettingValue::Text("2026".into())).unwrap().contains("inbox: \"2026\"\n"));
         let mut rules = Periods::default();
         rules.get_mut(PeriodKind::Daily).folder = "Personal/Journal".into();

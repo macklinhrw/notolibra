@@ -82,7 +82,16 @@ fn path_of(result: &Result<Destination, (String, String)>) -> Option<&str> {
 }
 
 fn links_fixture(name: &str) -> Vault {
-    let files = ["Course/Home.md", "Course/Lesson one.md", "Archive/Lesson one.md", "Course/sub/日本語.md", "Other/Target.md", "assets/Guide.pdf", "assets/Audio.mp3", "assets/Exercise.html"];
+    let files = [
+        "Course/Home.md",
+        "Course/Lesson one.md",
+        "Archive/Lesson one.md",
+        "Course/sub/日本語.md",
+        "Other/Target.md",
+        "assets/Guide.pdf",
+        "assets/Audio.mp3",
+        "assets/Exercise.html",
+    ];
     Vault::new(name, &files.map(|f| (f, "# Note\n")))
 }
 
@@ -102,7 +111,10 @@ fn resolves_local_root_shortest_unique_encoded_and_unicode_note_paths() {
 fn opens_attachment_names_local_files_and_folders_preserving_pdf_fragments() {
     let v = links_fixture("attachments");
     let from = "Course/Home.md";
-    assert_eq!(v.resolve_plain(from, &wiki("Guide.pdf")), Ok(Destination::Pdf { path: "assets/Guide.pdf".into(), fragment: String::new() }));
+    assert_eq!(
+        v.resolve_plain(from, &wiki("Guide.pdf")),
+        Ok(Destination::Pdf { path: "assets/Guide.pdf".into(), fragment: String::new() })
+    );
     let url = format!("file://{}#page=51", v.root.join("assets/Guide.pdf").display());
     assert_eq!(v.resolve_plain(from, &url), Ok(Destination::Pdf { path: "assets/Guide.pdf".into(), fragment: "page=51".into() }));
     let url = format!("file://{}", v.root.join("Course/Lesson one.md").display()).replace(' ', "%20");
@@ -130,7 +142,12 @@ fn resolves_encoded_wiki_targets_inserted_by_the_file_picker() {
 fn keeps_native_app_urls_and_web_links_blocks_executable_protocols_and_missing_paths() {
     let v = links_fixture("external");
     let from = "Course/Home.md";
-    for target in ["https://example.com/a?q=b#part", "mailto:test@example.com", "obsidian://open?vault=Notes&file=Home", "zotero://open-pdf/library/items/TEST?page=2"] {
+    for target in [
+        "https://example.com/a?q=b#part",
+        "mailto:test@example.com",
+        "obsidian://open?vault=Notes&file=Home",
+        "zotero://open-pdf/library/items/TEST?page=2",
+    ] {
         assert_eq!(v.resolve_plain(from, target), Ok(Destination::External { url: target.into() }));
     }
     for target in ["javascript:alert(1)", "data:text/html,hello", "file:///missing/file.pdf", &wiki("Missing")] {

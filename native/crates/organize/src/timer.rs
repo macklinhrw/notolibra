@@ -67,7 +67,9 @@ pub fn parse_timer(input: &str) -> Option<(i64, Option<String>)> {
     static UNITS: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
     static BARE: std::sync::OnceLock<fancy_regex::Regex> = std::sync::OnceLock::new();
     let clock = CLOCK.get_or_init(|| fancy_regex::Regex::new(r"(?:^|\s)([0-9]{1,2}):([0-5][0-9])(?::([0-5][0-9]))?(?=\s|$)").unwrap());
-    let units = UNITS.get_or_init(|| fancy_regex::Regex::new(r"(?i)([0-9]+(?:\.[0-9]+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])").unwrap());
+    let units = UNITS.get_or_init(|| {
+        fancy_regex::Regex::new(r"(?i)([0-9]+(?:\.[0-9]+)?)\s*(hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])").unwrap()
+    });
     let bare = BARE.get_or_init(|| fancy_regex::Regex::new(r"(?:^|\s)([0-9]+(?:\.[0-9]+)?)(?=\s|$)").unwrap());
     let mut rest = input.trim().to_owned();
     let mut length = 0f64;
@@ -88,9 +90,7 @@ pub fn parse_timer(input: &str) -> Option<(i64, Option<String>)> {
             found = true;
         }
         rest = units.replace_all(rest.as_str(), " ").into_owned();
-        if !found
-            && let Ok(Some(c)) = bare.captures(rest.as_str())
-        {
+        if !found && let Ok(Some(c)) = bare.captures(rest.as_str()) {
             length = c[1].parse::<f64>().unwrap_or(0.) * 60_000.;
             found = true;
             let whole = c.get(0).unwrap();
@@ -103,7 +103,13 @@ pub fn parse_timer(input: &str) -> Option<(i64, Option<String>)> {
         return None;
     }
     let lower = rest.to_lowercase();
-    let label = if lower.starts_with("for ") { &rest[4..] } else if lower.starts_with("of ") { &rest[3..] } else { rest.as_str() };
+    let label = if lower.starts_with("for ") {
+        &rest[4..]
+    } else if lower.starts_with("of ") {
+        &rest[3..]
+    } else {
+        rest.as_str()
+    };
     let label: String = label.trim_start().chars().take(80).collect();
     Some((length, (!label.is_empty()).then_some(label)))
 }
@@ -151,7 +157,18 @@ pub fn length_label(ms: i64) -> String {
 }
 
 pub fn start_timer(id: String, length: i64, now: i64, label: Option<String>) -> Timer {
-    Timer { id, label, length, initial: Some(length), status: TimerStatus::Running, ends_at: Some(now + length), remaining: None, finished_at: None, dismissed: false, created_at: now }
+    Timer {
+        id,
+        label,
+        length,
+        initial: Some(length),
+        status: TimerStatus::Running,
+        ends_at: Some(now + length),
+        remaining: None,
+        finished_at: None,
+        dismissed: false,
+        created_at: now,
+    }
 }
 
 pub fn pause(timer: &Timer, now: i64) -> Timer {
@@ -170,15 +187,28 @@ pub fn resume(timer: &Timer, now: i64) -> Timer {
 
 /// Back to its full length, running; also starts a finished timer again.
 pub fn restart(timer: &Timer, now: i64) -> Timer {
-    Timer { status: TimerStatus::Running, ends_at: Some(now + timer.length), remaining: None, finished_at: None, dismissed: false, ..timer.clone() }
+    Timer {
+        status: TimerStatus::Running,
+        ends_at: Some(now + timer.length),
+        remaining: None,
+        finished_at: None,
+        dismissed: false,
+        ..timer.clone()
+    }
 }
 
 /// A minute more; a finished timer runs again for that minute.
 pub fn add_minute(timer: &Timer, now: i64) -> Timer {
     match timer.status {
-        TimerStatus::Running => Timer { ends_at: Some(timer.ends_at.unwrap_or(now) + 60_000), length: timer.length + 60_000, ..timer.clone() },
-        TimerStatus::Paused => Timer { remaining: Some(timer.remaining.unwrap_or(timer.length) + 60_000), length: timer.length + 60_000, ..timer.clone() },
-        TimerStatus::Done => Timer { status: TimerStatus::Running, ends_at: Some(now + 60_000), finished_at: None, dismissed: false, ..timer.clone() },
+        TimerStatus::Running => {
+            Timer { ends_at: Some(timer.ends_at.unwrap_or(now) + 60_000), length: timer.length + 60_000, ..timer.clone() }
+        }
+        TimerStatus::Paused => {
+            Timer { remaining: Some(timer.remaining.unwrap_or(timer.length) + 60_000), length: timer.length + 60_000, ..timer.clone() }
+        }
+        TimerStatus::Done => {
+            Timer { status: TimerStatus::Running, ends_at: Some(now + 60_000), finished_at: None, dismissed: false, ..timer.clone() }
+        }
     }
 }
 
@@ -296,7 +326,11 @@ pub fn elapsed_of(watch: &Stopwatch, now: i64) -> i64 {
 }
 
 pub fn start_watch(watch: &Stopwatch, now: i64) -> Stopwatch {
-    if watch.status == WatchStatus::Running { watch.clone() } else { Stopwatch { status: WatchStatus::Running, started_at: Some(now), ..watch.clone() } }
+    if watch.status == WatchStatus::Running {
+        watch.clone()
+    } else {
+        Stopwatch { status: WatchStatus::Running, started_at: Some(now), ..watch.clone() }
+    }
 }
 
 pub fn pause_watch(watch: &Stopwatch, now: i64) -> Stopwatch {
@@ -346,7 +380,14 @@ pub fn lap_rows(watch: &Stopwatch, now: i64) -> Vec<LapRow> {
         rows.push(LapRow { number: totals.len() + 1, split: total - last, total, current: true, fastest: false, slowest: false });
     }
     for (index, split) in splits.iter().enumerate().rev() {
-        rows.push(LapRow { number: index + 1, split: *split, total: totals[index], current: false, fastest: Some(*split) == fastest, slowest: Some(*split) == slowest });
+        rows.push(LapRow {
+            number: index + 1,
+            split: *split,
+            total: totals[index],
+            current: false,
+            fastest: Some(*split) == fastest,
+            slowest: Some(*split) == slowest,
+        });
     }
     rows
 }
@@ -383,7 +424,11 @@ impl Stopwatch {
             status,
             elapsed: elapsed as i64,
             started_at: o.get("startedAt").and_then(Value::as_f64).map(|v| v as i64),
-            laps: o.get("laps").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_f64).map(|v| v as i64).collect()).unwrap_or_default(),
+            laps: o
+                .get("laps")
+                .and_then(Value::as_array)
+                .map(|l| l.iter().filter_map(Value::as_f64).map(|v| v as i64).collect())
+                .unwrap_or_default(),
         }
     }
 }
@@ -413,8 +458,14 @@ mod tests {
         for refused in ["", "tea", "0", "25h"] {
             assert_eq!(parse_timer(refused), None, "{refused}");
         }
-        assert_eq!((clock(299_001), clock(59_000), clock(3_723_000), clock(0)), ("5:00".into(), "0:59".into(), "1:02:03".into(), "0:00".into()));
-        assert_eq!((length_label(300_000), length_label(90_000), length_label(4_800_000)), ("5 min".into(), "1 min 30 s".into(), "1 h 20 min".into()));
+        assert_eq!(
+            (clock(299_001), clock(59_000), clock(3_723_000), clock(0)),
+            ("5:00".into(), "0:59".into(), "1:02:03".into(), "0:00".into())
+        );
+        assert_eq!(
+            (length_label(300_000), length_label(90_000), length_label(4_800_000)),
+            ("5 min".into(), "1 min 30 s".into(), "1 h 20 min".into())
+        );
     }
 
     #[test]
@@ -451,12 +502,27 @@ mod tests {
         let watch = start_watch(&watch, 20000);
         assert_eq!(elapsed_of(&watch, 21000), 11000);
         let watch = lap(&watch, 22000);
-        let rows: Vec<(usize, i64, i64, bool, bool, bool)> = lap_rows(&watch, 23000).iter().map(|r| (r.number, r.split, r.total, r.current, r.fastest, r.slowest)).collect();
-        assert_eq!(rows, [(4, 1000, 13000, true, false, false), (3, 4000, 12000, false, false, false), (2, 5000, 8000, false, false, true), (1, 3000, 3000, false, true, false)]);
+        let rows: Vec<(usize, i64, i64, bool, bool, bool)> =
+            lap_rows(&watch, 23000).iter().map(|r| (r.number, r.split, r.total, r.current, r.fastest, r.slowest)).collect();
+        assert_eq!(
+            rows,
+            [
+                (4, 1000, 13000, true, false, false),
+                (3, 4000, 12000, false, false, false),
+                (2, 5000, 8000, false, false, true),
+                (1, 3000, 3000, false, true, false)
+            ]
+        );
         assert_eq!(reset_watch(), Stopwatch::default());
         assert_eq!(lap(&Stopwatch::default(), 5), Stopwatch::default());
-        assert_eq!((stopwatch_clock(5279), stopwatch_clock(750_000), stopwatch_clock(3_723_450)), ("0:05.27".into(), "12:30.00".into(), "1:02:03.45".into()));
-        assert_eq!(Stopwatch::restore(&json!({ "status": "running", "elapsed": 10, "startedAt": 5, "laps": [3, "x"] })), Stopwatch { status: WatchStatus::Running, elapsed: 10, started_at: Some(5), laps: vec![3] });
+        assert_eq!(
+            (stopwatch_clock(5279), stopwatch_clock(750_000), stopwatch_clock(3_723_450)),
+            ("0:05.27".into(), "12:30.00".into(), "1:02:03.45".into())
+        );
+        assert_eq!(
+            Stopwatch::restore(&json!({ "status": "running", "elapsed": 10, "startedAt": 5, "laps": [3, "x"] })),
+            Stopwatch { status: WatchStatus::Running, elapsed: 10, started_at: Some(5), laps: vec![3] }
+        );
         assert_eq!(Stopwatch::restore(&json!("nope")), Stopwatch::default());
     }
 }

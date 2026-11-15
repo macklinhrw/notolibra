@@ -43,7 +43,8 @@ pub enum CardState {
 }
 
 impl CardState {
-    pub const ALL: [CardState; 6] = [CardState::New, CardState::TaughtNotStarted, CardState::Learning, CardState::Due, CardState::Mastered, CardState::Suspended];
+    pub const ALL: [CardState; 6] =
+        [CardState::New, CardState::TaughtNotStarted, CardState::Learning, CardState::Due, CardState::Mastered, CardState::Suspended];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -262,7 +263,9 @@ impl LessonData {
         match &card.after {
             After::Start => true,
             After::Place(_) => card.after_reached,
-            After::Review(name) => self.sibling(ai, name).is_some_and(|s| self.atoms[s].memory.state.is_some_and(|st| st.stability >= card.stability - 1e-4)),
+            After::Review(name) => {
+                self.sibling(ai, name).is_some_and(|s| self.atoms[s].memory.state.is_some_and(|st| st.stability >= card.stability - 1e-4))
+            }
         }
     }
 
@@ -414,7 +417,12 @@ impl LessonData {
     pub fn cards(&self, li: usize, scheduler: &Scheduler, now: DateTime<Utc>, query: &CardQuery) -> CardList {
         let unit_of: Option<Vec<usize>> = query.unit.map(|u| {
             let outline = self.outline();
-            outline.get(u).map(|entries| entries.iter().filter_map(|e| if let crate::library::Entry::Atom(a) = e { Some(*a) } else { None }).collect()).unwrap_or_default()
+            outline
+                .get(u)
+                .map(|entries| {
+                    entries.iter().filter_map(|e| if let crate::library::Entry::Atom(a) = e { Some(*a) } else { None }).collect()
+                })
+                .unwrap_or_default()
         });
         let words: Vec<String> = query.text.as_deref().unwrap_or("").to_lowercase().split_whitespace().map(str::to_owned).collect();
         let mut list = CardList::default();
@@ -469,11 +477,27 @@ impl LessonData {
                 Some(CardFilter::NeedsSense) => card.needs_sense,
             };
             let atom = &self.atoms[ai];
-            let row = ReviewRow { atom: ai, review: card.review.clone(), state, due: atom.memory.due.filter(|_| !atom.memory.is_new()), recall: self.mastery(scheduler, ai, now), lapses: atom.memory.lapses, reps: atom.memory.reps };
+            let row = ReviewRow {
+                atom: ai,
+                review: card.review.clone(),
+                state,
+                due: atom.memory.due.filter(|_| !atom.memory.is_new()),
+                recall: self.mastery(scheduler, ai, now),
+                lapses: atom.memory.lapses,
+                reps: atom.memory.reps,
+            };
             let key = (card.deck.clone(), card.id.clone());
             if last.as_ref() != Some(&key) {
                 let heading = self.deck_card(ai).map_or_else(|| atom.title.clone(), |c| c.heading.clone());
-                rows.push(CardRow { lesson: li, deck: card.deck.clone(), id: card.id.clone(), heading, shared: false, needs_sense: card.needs_sense, reviews: Vec::new() });
+                rows.push(CardRow {
+                    lesson: li,
+                    deck: card.deck.clone(),
+                    id: card.id.clone(),
+                    heading,
+                    shared: false,
+                    needs_sense: card.needs_sense,
+                    reviews: Vec::new(),
+                });
                 last = Some(key);
             }
             let current = rows.last_mut().expect("a row");
@@ -552,7 +576,13 @@ impl LessonData {
 
     /// The notes to write to suspend (or restore) card `id` of `deck`:
     /// every review of it gets `suspended=yes` on its schedule line.
-    pub fn suspend_card(&self, deck: &str, id: &str, suspended: bool, read: &dyn Fn(&str) -> Option<String>) -> Result<Vec<(String, String)>, String> {
+    pub fn suspend_card(
+        &self,
+        deck: &str,
+        id: &str,
+        suspended: bool,
+        read: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Vec<(String, String)>, String> {
         let d = self.decks.iter().find(|d| d.path == deck).ok_or_else(|| format!("No deck {deck} in this lesson."))?;
         let card = d.card(id).ok_or_else(|| format!("No card {id} in {}.", d.title))?;
         let mut reviews: Vec<String> = d.reviews.iter().map(|r| r.name.clone()).collect();
@@ -576,7 +606,13 @@ impl LessonData {
     /// The notes to write to move card `id` from deck `from` to deck `to`
     /// (both this lesson's, or `to` a new deck's path): its section and its
     /// schedule lines go with it.
-    pub fn move_card(&self, from: &str, id: &str, to: &str, read: &dyn Fn(&str) -> Option<String>) -> Result<Vec<(String, String)>, String> {
+    pub fn move_card(
+        &self,
+        from: &str,
+        id: &str,
+        to: &str,
+        read: &dyn Fn(&str) -> Option<String>,
+    ) -> Result<Vec<(String, String)>, String> {
         if from == to {
             return Ok(Vec::new());
         }
@@ -592,7 +628,10 @@ impl LessonData {
             Some(_) => read(to).ok_or_else(|| format!("Couldn't read {to}."))?,
             None => deck::new_note(&self.lesson.title, &source.requires, &source.fields, &source.reviews),
         };
-        let mut files = vec![(from.to_owned(), deck::without_card(&from_text, id).unwrap_or(from_text)), (to.to_owned(), deck::with_card(&to_text, card))];
+        let mut files = vec![
+            (from.to_owned(), deck::without_card(&from_text, id).unwrap_or(from_text)),
+            (to.to_owned(), deck::with_card(&to_text, card)),
+        ];
         let from_schedule = deck::schedule_path(from);
         if let Some(text) = read(&from_schedule) {
             let lines = deck::card_lines(&text, id);
@@ -628,7 +667,10 @@ fn sort_rows(rows: &mut [CardRow], sort: CardSort, data: &LessonData) {
             let unit = |r: &CardRow| {
                 let ai = r.reviews.first().map(|v| v.atom).unwrap_or(0);
                 let skills = data.skills_of_memory(ai);
-                outline.iter().position(|u| u.iter().any(|e| matches!(e, crate::library::Entry::Atom(a) if skills.contains(a)))).unwrap_or(usize::MAX)
+                outline
+                    .iter()
+                    .position(|u| u.iter().any(|e| matches!(e, crate::library::Entry::Atom(a) if skills.contains(a))))
+                    .unwrap_or(usize::MAX)
             };
             rows.sort_by_key(|r| (unit(r), r.reviews.first().map(|v| v.atom)));
         }
@@ -726,23 +768,33 @@ mod tests {
         assert_eq!((cards[0].group.clone(), cards[0].parent), (Some(GroupKey::Deck("Learning/L/Atoms/Decks/D.md".into())), teacher));
         // Taught where no content of the lesson reaches: a node of its own.
         let mut far = LessonData::default();
-        far.add_deck(Deck::parse("Learning/L/Atoms/Decks/D.md", &DECK.replace("page=10", "page=900").replace("page=30", "page=901")).unwrap(), &Schedule::default());
+        far.add_deck(
+            Deck::parse("Learning/L/Atoms/Decks/D.md", &DECK.replace("page=10", "page=900").replace("page=30", "page=901")).unwrap(),
+            &Schedule::default(),
+        );
         let map = crate::map::build(&[&far]);
         assert_eq!(map.nodes.iter().find(|n| n.kind == crate::map::MapKind::Cards).map(|n| n.parent), Some(None));
         assert!(!map.nodes.iter().any(|n| n.kind == crate::map::MapKind::Memory), "no card is a moon of its own");
         assert_eq!(data.card_groups(&s, now)[0].key, cards[0].group.clone().unwrap());
         // Its cards require a skill: one moon of that skill, and the Cards tab's skill filter finds them.
         let mut data = LessonData::default();
-        let skill = crate::atom::Atom::parse("Learning/L/Atoms/Skills/Read.md", "---\ntype: skill-atom\nlesson: \"[[L]]\"\n---\n# Read\n").unwrap();
+        let skill =
+            crate::atom::Atom::parse("Learning/L/Atoms/Skills/Read.md", "---\ntype: skill-atom\nlesson: \"[[L]]\"\n---\n# Read\n").unwrap();
         data.atoms.push(skill);
-        let deck = DECK.replace("taught_in: \"[[Book.pdf#page=10]]\"\n", "requires: [\"[[Read]]\"]\n").replace("taught_in: \"[[Book.pdf#page=30]]\"\n", "");
+        let deck = DECK
+            .replace("taught_in: \"[[Book.pdf#page=10]]\"\n", "requires: [\"[[Read]]\"]\n")
+            .replace("taught_in: \"[[Book.pdf#page=30]]\"\n", "");
         data.add_deck(Deck::parse("Learning/L/Atoms/Decks/D.md", &deck).unwrap(), &Schedule::default());
         let map = crate::map::build(&[&data]);
         let moon = map.nodes.iter().find(|n| n.kind == crate::map::MapKind::Cards).unwrap();
         assert_eq!((moon.group.clone(), moon.parent), (Some(GroupKey::Skill(0)), Some(0)));
         assert_eq!(map.nodes.len(), 2, "the skill and its one moon");
         let untaught = lesson(None);
-        assert_eq!(untaught.cards(0, &s, now, &CardQuery { deck: Some("Learning/L/Atoms/Decks/D.md".into()), ..Default::default() }).rows.len(), 2, "cards not taught yet are listed too");
+        assert_eq!(
+            untaught.cards(0, &s, now, &CardQuery { deck: Some("Learning/L/Atoms/Decks/D.md".into()), ..Default::default() }).rows.len(),
+            2,
+            "cards not taught yet are listed too"
+        );
         let of_skill = data.cards(0, &s, now, &CardQuery { skill: Some(0), ..Default::default() });
         assert_eq!(of_skill.rows.len(), 2);
         assert!(data.cards(0, &s, now, &CardQuery { skill: Some(1), ..Default::default() }).rows.is_empty());
@@ -772,7 +824,8 @@ mod tests {
         assert_eq!(all.counts.new, 2);
         let found = data.cards(0, &s, now, &CardQuery { text: Some("drink".into()), ..Default::default() });
         assert_eq!(found.rows.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["nomu"]);
-        let ready = data.cards(0, &s, now, &CardQuery { filter: Some(CardFilter::State(CardState::TaughtNotStarted)), ..Default::default() });
+        let ready =
+            data.cards(0, &s, now, &CardQuery { filter: Some(CardFilter::State(CardState::TaughtNotStarted)), ..Default::default() });
         assert!(ready.rows.iter().all(|r| r.reviews.len() == 1 && r.reviews[0].review == "recognition"));
         let groups = data.card_groups(&s, now);
         assert_eq!(groups.len(), 1);
@@ -829,7 +882,9 @@ mod tests {
 
     fn skill(lesson: &str, source: &str, range: &str, studied: bool) -> String {
         let mark = if studied { format!("[\"{source} · {range}\"]") } else { "[]".into() };
-        format!("---\ntype: skill-atom\nlesson: \"[[{lesson}]]\"\ncontent:\n  - kind: reading\n    source: \"{source}\"\n    range: \"{range}\"\nstudied: {mark}\n---\n# Read\n")
+        format!(
+            "---\ntype: skill-atom\nlesson: \"[[{lesson}]]\"\ncontent:\n  - kind: reading\n    source: \"{source}\"\n    range: \"{range}\"\nstudied: {mark}\n---\n# Read\n"
+        )
     }
 
     const L1: &str = "---\ntype: memory-deck\nlesson: \"[[Japanese]]\"\ntaught_in: \"[[Tobira 1.pdf#page=40]]\"\nfields: [word, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [meaning]\n  - name: production\n    kind: type\n    front: [meaning]\n    back: [word]\n---\n\n## する\nid: suru\nword: する\nsenses:\n  - { sense: 0, gloss: \"to do\" }\nlist_gloss: do (the book's)\n\n## 食べる\nid: taberu\nword: 食べる\nmeaning: to eat\n";
@@ -841,17 +896,25 @@ mod tests {
 
     fn names(library: &crate::library::Library, li: usize, now: DateTime<Utc>) -> Vec<(String, bool)> {
         let data = &library.lessons[li];
-        library.queue(&Scheduler::default(), now, Some(li)).into_iter().filter_map(|q| match q.item {
-            crate::library::Item::Memory(i) => Some((data.atoms[i].title.clone(), q.new)),
-            _ => None,
-        }).collect()
+        library
+            .queue(&Scheduler::default(), now, Some(li))
+            .into_iter()
+            .filter_map(|q| match q.item {
+                crate::library::Item::Memory(i) => Some((data.atoms[i].title.clone(), q.new)),
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
     fn back_matter_teaches_only_its_own_pages() {
         let v = vault("back-matter");
         let now = Local::now().with_timezone(&Utc);
-        let two = |studied: &str| format!("---\ntype: skill-atom\nlesson: \"[[Book]]\"\ncontent:\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 25–46\"\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 238–241\"\nstudied: [{studied}]\n---\n# Unit 1\n");
+        let two = |studied: &str| {
+            format!(
+                "---\ntype: skill-atom\nlesson: \"[[Book]]\"\ncontent:\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 25–46\"\n  - kind: reading\n    source: \"[[Book.pdf]]\"\n    range: \"pp. 238–241\"\nstudied: [{studied}]\n---\n# Unit 1\n"
+            )
+        };
         write(&v, "Learning/Book/Book.md", &lesson_note("Book"));
         write(&v, "Learning/Book/Atoms/Skills/Unit 2.md", &skill("Book", "[[Book.pdf]]", "pp. 47–68", false));
         let deck = "---\ntype: memory-deck\nlesson: \"[[Book]]\"\n---\n\n## one\ntaught_in: \"[[Book.pdf#page=44]]\"\n\n## two\ntaught_in: \"[[Book.pdf#page=60]]\"\n\n## three\ntaught_in: \"[[Book.pdf#page=239]]\"\n\n## four\ntaught_in: \"[[Book.pdf#page=20]]\"\n";
@@ -862,8 +925,16 @@ mod tests {
             let data = &library.lessons[0];
             ["one", "two", "three", "four"].map(|n| data.is_taught(data.atom_named(n).unwrap()))
         };
-        assert_eq!(taught("\"[[Book.pdf]] · pp. 25–46\""), [true, false, false, true], "the unit's pages, not the booklet's; page 20, which no item covers, by any item past it");
-        assert_eq!(taught("\"[[Book.pdf]] · pp. 238–241\""), [false, false, true, true], "the booklet teaches its own pages, not every page before it");
+        assert_eq!(
+            taught("\"[[Book.pdf]] · pp. 25–46\""),
+            [true, false, false, true],
+            "the unit's pages, not the booklet's; page 20, which no item covers, by any item past it"
+        );
+        assert_eq!(
+            taught("\"[[Book.pdf]] · pp. 238–241\""),
+            [false, false, true, true],
+            "the booklet teaches its own pages, not every page before it"
+        );
     }
 
     #[test]
@@ -886,7 +957,11 @@ mod tests {
         };
         write(&v, unit_1, &skill("Book", "[[Book.pdf]]", "pp. 31–37", false));
         assert_eq!(taught(), [false, false, false], "nothing marked done, nothing skipped");
-        write(&v, unit_1, &skill("Book", "[[Book.pdf]]", "pp. 31–37", false).replace("studied: []\n", "studied: []\nskipped: \"2026-11-04T10:00:00Z\"\n"));
+        write(
+            &v,
+            unit_1,
+            &skill("Book", "[[Book.pdf]]", "pp. 31–37", false).replace("studied: []\n", "studied: []\nskipped: \"2026-11-04T10:00:00Z\"\n"),
+        );
         assert_eq!(taught(), [true, false, true], "its pages, and page 20, which no item covers, by an item past it; not the next unit's");
         std::fs::remove_file(v.join(unit_1)).unwrap();
         assert_eq!(taught(), [false, false, false], "dropped: no note left to count");
@@ -943,9 +1018,23 @@ mod tests {
         assert_eq!(library.lessons[li].card_state(&Scheduler::default(), suru, now), CardState::Learning);
 
         // The new sense, once its stability holds, joins the first review, newest marked.
-        let held = crate::deck::Entry { memory: crate::schedule::Memory { state: Some(fsrs::MemoryState { stability: 4., difficulty: 5., stability_fast: 4. }), last_review: Some(now - chrono::Duration::days(3)), due: Some(now + chrono::Duration::days(3)), reps: 2, lapses: 0 }, score: Some(1.), ..Default::default() };
+        let held = crate::deck::Entry {
+            memory: crate::schedule::Memory {
+                state: Some(fsrs::MemoryState { stability: 4., difficulty: 5., stability_fast: 4. }),
+                last_review: Some(now - chrono::Duration::days(3)),
+                due: Some(now + chrono::Duration::days(3)),
+                reps: 2,
+                lapses: 0,
+            },
+            score: Some(1.),
+            ..Default::default()
+        };
         let schedule = std::fs::read_to_string(v.join("Learning/Japanese/Atoms/Decks/L1.schedule.md")).unwrap();
-        write(&v, "Learning/Japanese/Atoms/Decks/L1.schedule.md", &crate::deck::with_entry(Some(&schedule), "L1", "suru", "sense 3", &held));
+        write(
+            &v,
+            "Learning/Japanese/Atoms/Decks/L1.schedule.md",
+            &crate::deck::with_entry(Some(&schedule), "L1", "suru", "sense 3", &held),
+        );
         let library = scan(&v, now);
         let data = &library.lessons[li];
         assert_eq!(data.atoms[suru].answer, "1. to do\n2. to put on (a tie) *(new)*");
@@ -963,7 +1052,11 @@ mod tests {
         let month = local.format("%Y-%m").to_string();
         let new = crate::log::append(None, "Japanese", &crate::log::line(local, "B", crate::schedule::Rating::Good, false, "1d"));
         write(&v, &format!("Learning/Japanese/Review log {month}.md"), &new);
-        write(&v, "Learning/Japanese/Review log 2020-01.md", &crate::log::append(None, "Japanese", "- 2020-01-01 10:00 · [[C]] · Good · next in 1d"));
+        write(
+            &v,
+            "Learning/Japanese/Review log 2020-01.md",
+            &crate::log::append(None, "Japanese", "- 2020-01-01 10:00 · [[C]] · Good · next in 1d"),
+        );
         let library = scan(&v, now);
         let data = &library.lessons[0];
         assert_eq!(data.done_today, (1, 1));
@@ -984,7 +1077,11 @@ mod tests {
         write(&v, "Learning/Japanese/Japanese.md", &lesson_note("Japanese"));
         let html = "<!doctype html><html><head><title>Verbs</title></head><body><main><h1>Verbs</h1><section id=\"ichidan\"><h2>Ichidan</h2><p>one two three four five six seven eight nine ten</p></section><section id=\"godan\"><h2>Godan</h2><p>one two three four five six seven eight nine ten</p></section></main></body></html>";
         write(&v, "Learning/Japanese/Content/Verbs.html", html);
-        write(&v, "Learning/Japanese/Atoms/Decks/Verbs.md", "---\ntype: memory-deck\nlesson: \"[[Japanese]]\"\n---\n\n## 食べる\nid: taberu\ntaught_in: \"[[Verbs.html#ichidan]]\"\n\n### Question\nたべる?\n\n### Answer\nto eat\n\n## 書く\nid: kaku\ntaught_in: \"[[Verbs.html#godan]]\"\n\n### Question\nかく?\n\n### Answer\nto write\n");
+        write(
+            &v,
+            "Learning/Japanese/Atoms/Decks/Verbs.md",
+            "---\ntype: memory-deck\nlesson: \"[[Japanese]]\"\n---\n\n## 食べる\nid: taberu\ntaught_in: \"[[Verbs.html#ichidan]]\"\n\n### Question\nたべる?\n\n### Answer\nto eat\n\n## 書く\nid: kaku\ntaught_in: \"[[Verbs.html#godan]]\"\n\n### Question\nかく?\n\n### Answer\nto write\n",
+        );
         let mut library = scan(&v, now);
         let page = "Learning/Japanese/Content/Verbs.html".to_owned();
         let read = |furthest: f32| move |p: &str| (p == "Learning/Japanese/Content/Verbs.html").then_some((furthest, false));
@@ -1008,12 +1105,19 @@ mod tests {
         let memory = scheduler.review(&Default::default(), crate::schedule::Rating::Good, now - chrono::Duration::days(2)).unwrap();
         // 100 decks of 150 cards, two reviews each, every review scheduled: 30,000 reviews.
         for d in 0..100 {
-            let mut deck = format!("---\ntype: memory-deck\nlesson: \"[[Japanese]]\"\ntaught_in: \"[[Tobira 1.pdf#page={}]]\"\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    front: [meaning]\n    back: [word]\n---\n", d + 1);
+            let mut deck = format!(
+                "---\ntype: memory-deck\nlesson: \"[[Japanese]]\"\ntaught_in: \"[[Tobira 1.pdf#page={}]]\"\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    front: [meaning]\n    back: [word]\n---\n",
+                d + 1
+            );
             let mut schedule = crate::deck::new_schedule(&format!("Unit {d}"));
             for c in 0..150 {
                 deck.push_str(&format!("\n## word {d}-{c}\nid: w{d}-{c}\nword: 語{d}-{c}\nreading: ご{c}\n\n### Meaning\nmeaning {c}, with a longer gloss to read\n\n### Examples\n- an example sentence for the word {c}\n"));
                 for review in ["recognition", "production"] {
-                    schedule.push_str(&crate::deck::line(&format!("w{d}-{c}"), review, &crate::deck::Entry { memory, score: Some(1.), ..Default::default() }));
+                    schedule.push_str(&crate::deck::line(
+                        &format!("w{d}-{c}"),
+                        review,
+                        &crate::deck::Entry { memory, score: Some(1.), ..Default::default() },
+                    ));
                     schedule.push('\n');
                 }
             }
@@ -1044,8 +1148,10 @@ mod tests {
         assert_eq!(rows, 15_000);
         let (search, found) = time(CardQuery { text: Some("語42-1".into()), ..Default::default() });
         assert_eq!(found, 61, "語42-1, 語42-10…19, 語42-100…149");
-        let (filtered, _) = time(CardQuery { filter: Some(CardFilter::State(CardState::Due)), sort: CardSort::Recall, ..Default::default() });
-        let (deck, in_deck) = time(CardQuery { deck: Some("Learning/Japanese/Atoms/Decks/Unit 7.md".into()), sort: CardSort::Lapses, ..Default::default() });
+        let (filtered, _) =
+            time(CardQuery { filter: Some(CardFilter::State(CardState::Due)), sort: CardSort::Recall, ..Default::default() });
+        let (deck, in_deck) =
+            time(CardQuery { deck: Some("Learning/Japanese/Atoms/Decks/Unit 7.md".into()), sort: CardSort::Lapses, ..Default::default() });
         assert_eq!(in_deck, 150);
         let started = std::time::Instant::now();
         let groups = library.lessons[0].card_groups(&scheduler, now);
@@ -1076,8 +1182,14 @@ mod tests {
         let t = std::time::Instant::now();
         let _ = data.scheduled_practices();
         let practices = t.elapsed();
-        eprintln!("the course page: units {units_time:?}, current unit {current_time:?}, grade {grade_time:?}, memory summary {summary_time:?}, progress {progress_time:?}, the lesson's queue {lesson_queue:?}, practices {practices:?}");
-        eprintln!("the Cards tab: every card {all:?}, a search {search:?}, due by recall {filtered:?}, a deck by lapses {deck:?}; the map's moons {group_time:?} ({} groups), the map {map_time:?} ({} nodes)", groups.len(), map.nodes.len());
+        eprintln!(
+            "the course page: units {units_time:?}, current unit {current_time:?}, grade {grade_time:?}, memory summary {summary_time:?}, progress {progress_time:?}, the lesson's queue {lesson_queue:?}, practices {practices:?}"
+        );
+        eprintln!(
+            "the Cards tab: every card {all:?}, a search {search:?}, due by recall {filtered:?}, a deck by lapses {deck:?}; the map's moons {group_time:?} ({} groups), the map {map_time:?} ({} nodes)",
+            groups.len(),
+            map.nodes.len()
+        );
         assert_eq!(counts.total(), 30_000);
         assert!(scan_time < std::time::Duration::from_secs(3), "scan took {scan_time:?}");
         let _ = std::fs::remove_dir_all(&v);
@@ -1112,16 +1224,26 @@ mod tests {
         let hand = more.replace("new_per_day: 10", "new_per_day: 12").replace("set_by: {}\n", "");
         let lesson = crate::lesson::Lesson::parse("Learning/L/L.md", &hand).unwrap();
         assert_eq!((lesson.new_per_day, lesson.set_by("new_per_day")), (12, SetBy::You));
-        let tutor = crate::settings::apply(&note, &[crate::settings::Change::NewPerDay(Some(10))], SetBy::Tutor, lesson.default_limits()).unwrap().replace("minutes_per_day: 30", "minutes_per_day: 90");
+        let tutor = crate::settings::apply(&note, &[crate::settings::Change::NewPerDay(Some(10))], SetBy::Tutor, lesson.default_limits())
+            .unwrap()
+            .replace("minutes_per_day: 30", "minutes_per_day: 90");
         let lesson = crate::lesson::Lesson::parse("Learning/L/L.md", &tutor).unwrap();
-        assert_eq!((lesson.new_per_day, lesson.set_by("new_per_day")), (10, SetBy::Tutor), "a value the tutor set stays when the minutes change");
+        assert_eq!(
+            (lesson.new_per_day, lesson.set_by("new_per_day")),
+            (10, SetBy::Tutor),
+            "a value the tutor set stays when the minutes change"
+        );
     }
 
     #[test]
     fn a_review_limit_caps_its_new_cards() {
         let v = vault("caps");
         let now = Local::now().with_timezone(&Utc);
-        write(&v, "Learning/Japanese/Japanese.md", &lesson_note("Japanese").replace("sequence: []", "review_limits: [{ review: recognition, new: 1 }]\nsequence: []"));
+        write(
+            &v,
+            "Learning/Japanese/Japanese.md",
+            &lesson_note("Japanese").replace("sequence: []", "review_limits: [{ review: recognition, new: 1 }]\nsequence: []"),
+        );
         write(&v, "Learning/Japanese/Atoms/Skills/Read.md", &skill("Japanese", "[[Tobira 1.pdf]]", "pp. 1–50", true));
         write(&v, "Learning/Japanese/Atoms/Decks/L1.md", L1);
         let library = scan(&v, now);
@@ -1130,7 +1252,13 @@ mod tests {
         let mut data = library.lessons[0].clone();
         // The settings across lessons cap every lesson's new cards.
         data.lesson.review_limits.clear();
-        let library = crate::library::Library { lessons: vec![data], settings: crate::settings::Settings { new_per_day: crate::settings::Setting { value: 0, set_by: crate::settings::SetBy::You }, ..Default::default() } };
+        let library = crate::library::Library {
+            lessons: vec![data],
+            settings: crate::settings::Settings {
+                new_per_day: crate::settings::Setting { value: 0, set_by: crate::settings::SetBy::You },
+                ..Default::default()
+            },
+        };
         assert!(names(&library, 0, now).is_empty());
     }
 }

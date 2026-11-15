@@ -35,10 +35,10 @@ impl Check {
 
 /// A 1x1 red PNG, the favicon page's icon.
 pub(crate) const ICON_PNG: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
-    0x00, 0x00, 0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41,
-    0x54, 0x08, 0xd7, 0x63, 0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00,
-    0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x01, 0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xde, 0x00, 0x00, 0x00, 0x0c, 0x49, 0x44, 0x41, 0x54, 0x08, 0xd7, 0x63,
+    0xf8, 0xcf, 0xc0, 0x00, 0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xdd, 0x8d, 0xb0, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+    0x42, 0x60, 0x82,
 ];
 
 const DOWNLOAD_BODY: &str = "notolibra download check\n";
@@ -46,31 +46,80 @@ const DOWNLOAD_BODY: &str = "notolibra download check\n";
 fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
     let html = |body: &str| format!("<!doctype html><meta charset=utf-8><style>body{{margin:0;font:18px sans-serif}}</style>{body}");
     match path {
-        "/link" => ("200 OK", html("<title>link</title><a id=a href=/target style='position:absolute;left:40px;top:40px;width:240px;height:80px;display:block;background:#ddf'>a link</a>"), vec![]),
-        "/select" => ("200 OK", html("<title>select</title><select id=s style='position:absolute;left:40px;top:40px;width:200px;height:36px;font-size:18px' onchange=\"document.title='select:'+this.value\"><option>alpha<option>beta<optgroup label=more><option>gamma</optgroup></select><p style='position:absolute;top:200px;left:40px'>Right-click anywhere</p>"), vec![]),
-        "/auth" => ("401 Unauthorized", html("<title>needs sign-in</title>"), vec![("WWW-Authenticate", "Basic realm=\"Notolibra check\"".into())]),
-        "/file" => ("200 OK", html("<title>file</title><input id=f type=file style='position:absolute;left:40px;top:40px;width:300px;height:40px' onchange=\"document.title='file:'+this.files[0].name+':'+this.files[0].size\">"), vec![]),
-        "/download" => ("200 OK", html("<title>download</title><a href=/data.txt download style='position:absolute;left:40px;top:40px;width:240px;height:60px;display:block;background:#dfd'>download</a>"), vec![]),
-        "/data.txt" => ("200 OK", DOWNLOAD_BODY.into(), vec![("Content-Type", "text/plain".into()), ("Content-Disposition", "attachment; filename=\"check data.txt\"".into())]),
-        "/popup" => ("200 OK", html("<title>popup</title><button style='position:absolute;left:40px;top:40px;width:240px;height:60px' onclick=\"window.open('/opened','_blank')\">open</button>"), vec![]),
+        "/link" => (
+            "200 OK",
+            html(
+                "<title>link</title><a id=a href=/target style='position:absolute;left:40px;top:40px;width:240px;height:80px;display:block;background:#ddf'>a link</a>",
+            ),
+            vec![],
+        ),
+        "/select" => (
+            "200 OK",
+            html(
+                "<title>select</title><select id=s style='position:absolute;left:40px;top:40px;width:200px;height:36px;font-size:18px' onchange=\"document.title='select:'+this.value\"><option>alpha<option>beta<optgroup label=more><option>gamma</optgroup></select><p style='position:absolute;top:200px;left:40px'>Right-click anywhere</p>",
+            ),
+            vec![],
+        ),
+        "/auth" => {
+            ("401 Unauthorized", html("<title>needs sign-in</title>"), vec![("WWW-Authenticate", "Basic realm=\"Notolibra check\"".into())])
+        }
+        "/file" => (
+            "200 OK",
+            html(
+                "<title>file</title><input id=f type=file style='position:absolute;left:40px;top:40px;width:300px;height:40px' onchange=\"document.title='file:'+this.files[0].name+':'+this.files[0].size\">",
+            ),
+            vec![],
+        ),
+        "/download" => (
+            "200 OK",
+            html(
+                "<title>download</title><a href=/data.txt download style='position:absolute;left:40px;top:40px;width:240px;height:60px;display:block;background:#dfd'>download</a>",
+            ),
+            vec![],
+        ),
+        "/data.txt" => (
+            "200 OK",
+            DOWNLOAD_BODY.into(),
+            vec![("Content-Type", "text/plain".into()), ("Content-Disposition", "attachment; filename=\"check data.txt\"".into())],
+        ),
+        "/popup" => (
+            "200 OK",
+            html(
+                "<title>popup</title><button style='position:absolute;left:40px;top:40px;width:240px;height:60px' onclick=\"window.open('/opened','_blank')\">open</button>",
+            ),
+            vec![],
+        ),
         // Reports, once it's surely adopted, that it knows its opener.
-        "/opened" => ("200 OK", html("<title>opened</title><script>setTimeout(() => document.title = 'opened:' + !!window.opener, 500)</script>"), vec![]),
+        "/opened" => (
+            "200 OK",
+            html("<title>opened</title><script>setTimeout(() => document.title = 'opened:' + !!window.opener, 500)</script>"),
+            vec![],
+        ),
         "/favicon" => ("200 OK", html("<title>favicon</title><link rel=icon href=/icon.png><p>icon</p>"), vec![]),
         "/icon.png" => ("200 OK", String::new(), vec![("Content-Type", "image/png".into())]),
         // A looping tone (made in the page) and a silent frame from another
         // site: the ribbon's Audio panel (`audio`).
-        "/audio" => ("200 OK", html("<title>audio</title><script>\
+        "/audio" => (
+            "200 OK",
+            html(
+                "<title>audio</title><script>\
             const rate = 8000, n = rate; const b = new ArrayBuffer(44 + n * 2), d = new DataView(b); const w = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));\
             w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);\
             for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 16, true);\
             const a = document.createElement('audio'); a.loop = true; a.src = URL.createObjectURL(new Blob([b], { type: 'audio/wav' })); document.documentElement.appendChild(a);\
             a.play().then(() => document.title = 'audio:playing', e => document.title = 'audio:' + e.name);\
-            document.write('<iframe src=\"http://localhost:' + location.port + '/inner\"></iframe>');</script>"), vec![]),
+            document.write('<iframe src=\"http://localhost:' + location.port + '/inner\"></iframe>');</script>",
+            ),
+            vec![],
+        ),
         // The audio check's page (`workspace::audio_check`): a looping tone
         // in an `<audio controls>` (a player, so it is listed paused too)
         // at the page's own volume 0.5, and a Web Audio oscillator, both
         // made in the page; `play()` and the context may wait for a gesture.
-        "/volume" => ("200 OK", html("<title>volume</title><p>volume</p><script>\
+        "/volume" => (
+            "200 OK",
+            html(
+                "<title>volume</title><p>volume</p><script>\
             const rate = 8000, n = rate; const b = new ArrayBuffer(44 + n * 2), d = new DataView(b); const w = (o, t) => [...t].forEach((c, i) => d.setUint8(o + i, c.charCodeAt(0)));\
             w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, rate, true); d.setUint32(28, rate * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); w(36, 'data'); d.setUint32(40, n * 2, true);\
             for (let i = 0; i < n; i++) d.setInt16(44 + i * 2, Math.sin(i / rate * 2 * Math.PI * 440) * 16, true);\
@@ -78,30 +127,69 @@ fn page(path: &str) -> (&'static str, String, Vec<(&'static str, String)>) {
             const a = document.createElement('audio'); a.loop = true; a.controls = true; a.style.width = '300px'; a.src = src; document.body.appendChild(a); a.volume = 0.5;\
             const ctx = new AudioContext(); const o = ctx.createOscillator(), g = ctx.createGain(); g.gain.value = 0.0005; o.connect(g); g.connect(ctx.destination); o.start();\
             window.__page = { a, ctx, more() { const m = new Audio(); m.src = src; m.loop = true; m.volume = 0.8; document.body.appendChild(m); m.play().catch(() => {}); return m; } };\
-            a.play().then(() => document.title = 'volume:playing', e => document.title = 'volume:' + e.name);</script>"), vec![]),
+            a.play().then(() => document.title = 'volume:playing', e => document.title = 'volume:' + e.name);</script>",
+            ),
+            vec![],
+        ),
         "/find" => ("200 OK", html("<title>find</title><p>apple banana apple cherry apple</p>"), vec![]),
-        "/tab" => ("200 OK", html("<title>tab</title><input id=a onfocus=\"document.title='tab:a'\" style='position:absolute;left:40px;top:40px;width:200px;height:36px'><input id=b onfocus=\"document.title='tab:b'\" style='position:absolute;left:40px;top:120px;width:200px;height:36px'>"), vec![]),
+        "/tab" => (
+            "200 OK",
+            html(
+                "<title>tab</title><input id=a onfocus=\"document.title='tab:a'\" style='position:absolute;left:40px;top:40px;width:200px;height:36px'><input id=b onfocus=\"document.title='tab:b'\" style='position:absolute;left:40px;top:120px;width:200px;height:36px'>",
+            ),
+            vec![],
+        ),
         // A page on 127.0.0.1 holding a frame from localhost, another site,
         // so it renders in another process (site isolation). The frame
         // posts what happens in it; the page shows it as its title.
-        "/frame" => ("200 OK", html("<title>frame</title><script>addEventListener('message', e => document.title = e.data); document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:40px;top:40px;width:400px;height:300px;border:0;outline:1px solid #888\"></iframe>')</script>"), vec![]),
-        "/inner" => ("200 OK", html("<title>inner</title><style>body{height:1500px}</style>\
+        "/frame" => (
+            "200 OK",
+            html(
+                "<title>frame</title><script>addEventListener('message', e => document.title = e.data); document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:40px;top:40px;width:400px;height:300px;border:0;outline:1px solid #888\"></iframe>')</script>",
+            ),
+            vec![],
+        ),
+        "/inner" => (
+            "200 OK",
+            html(
+                "<title>inner</title><style>body{height:1500px}</style>\
             <button style='position:absolute;left:0;top:0;width:200px;height:80px;cursor:pointer' onclick=\"parent.postMessage('frame-click:' + event.detail, '*')\">click</button>\
             <input id=i style='position:absolute;left:0;top:100px;width:200px;height:40px;font-size:20px' oninput=\"parent.postMessage('frame-value:' + this.value, '*')\">\
-            <script>addEventListener('scroll', () => parent.postMessage('frame-scroll:' + (scrollY > 0), '*')); parent.postMessage('frame-ready', '*')</script>"), vec![]),
+            <script>addEventListener('scroll', () => parent.postMessage('frame-scroll:' + (scrollY > 0), '*')); parent.postMessage('frame-ready', '*')</script>",
+            ),
+            vec![],
+        ),
         // A range input over a cross-site frame (as a player's volume
         // slider lies over its extensions' frame).
-        "/range" => ("200 OK", html("<title>range</title><script>document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:0;top:0;width:600px;height:200px;border:0\"></iframe>')</script>\
-            <input id=r type=range min=0 max=100 value=50 style='position:absolute;left:40px;top:40px;width:400px;height:30px;margin:0' oninput=\"document.title = 'range:' + this.value\">"), vec![]),
+        "/range" => (
+            "200 OK",
+            html(
+                "<title>range</title><script>document.write('<iframe src=\"http://localhost:' + location.port + '/inner\" style=\"position:absolute;left:0;top:0;width:600px;height:200px;border:0\"></iframe>')</script>\
+            <input id=r type=range min=0 max=100 value=50 style='position:absolute;left:40px;top:40px;width:400px;height:30px;margin:0' oninput=\"document.title = 'range:' + this.value\">",
+            ),
+            vec![],
+        ),
         // Text, a link and a button; the page's drags and the click show
         // in its title.
-        "/drag" => ("200 OK", html("<title>drag</title><p id=t style='position:absolute;left:40px;top:40px;margin:0;font-size:24px'>select this text and drag it</p>\
+        "/drag" => (
+            "200 OK",
+            html(
+                "<title>drag</title><p id=t style='position:absolute;left:40px;top:40px;margin:0;font-size:24px'>select this text and drag it</p>\
             <a id=a href=/target style='position:absolute;left:40px;top:120px;width:200px;height:40px;display:block;background:#ddf'>a link</a>\
             <button id=b style='position:absolute;left:40px;top:200px;width:200px;height:50px'>after</button>\
             <script>const seen = []; const note = s => { seen.push(s); document.title = 'drag:' + seen.join(',') }; addEventListener('mousedown', e => note('down-' + (e.target.id || e.target.nodeName)));\
             addEventListener('dragstart', e => note('start-' + (e.target.id || e.target.nodeName))); addEventListener('dragend', e => note('end-' + e.dataTransfer.dropEffect));\
-            a.onclick = e => e.preventDefault(); b.onclick = () => note('click')</script>"), vec![]),
-        "/ime" => ("200 OK", html("<title>ime</title><input id=i autofocus style='position:absolute;left:40px;top:40px;width:300px;height:40px;font-size:20px' oninput=\"document.title='value:'+this.value\">"), vec![]),
+            a.onclick = e => e.preventDefault(); b.onclick = () => note('click')</script>",
+            ),
+            vec![],
+        ),
+        "/ime" => (
+            "200 OK",
+            html(
+                "<title>ime</title><input id=i autofocus style='position:absolute;left:40px;top:40px;width:300px;height:40px;font-size:20px' oninput=\"document.title='value:'+this.value\">",
+            ),
+            vec![],
+        ),
         _ => ("200 OK", html("<title>target</title><p>target page</p>"), vec![]),
     }
 }
@@ -115,7 +203,9 @@ fn fingerprint_page(request: &str) -> String {
     let header = |name: &str| {
         request
             .lines()
-            .find_map(|line| line.split_once(':').filter(|(key, _)| key.trim().eq_ignore_ascii_case(name)).map(|(_, value)| value.trim().to_owned()))
+            .find_map(|line| {
+                line.split_once(':').filter(|(key, _)| key.trim().eq_ignore_ascii_case(name)).map(|(_, value)| value.trim().to_owned())
+            })
             .unwrap_or_default()
     };
     let headers = serde_json::json!({
@@ -145,7 +235,12 @@ fn check_fingerprint(check: &mut Check, report: &str) {
         return;
     };
     let pairs = |key: &str| -> Vec<(String, String)> {
-        fp[key].as_array().into_iter().flatten().map(|b| (b["brand"].as_str().unwrap_or("").to_owned(), b["version"].as_str().unwrap_or("").to_owned())).collect()
+        fp[key]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|b| (b["brand"].as_str().unwrap_or("").to_owned(), b["version"].as_str().unwrap_or("").to_owned()))
+            .collect()
     };
     let (brands, full) = (pairs("brands"), pairs("full"));
     let grease = |name: &str| name.starts_with("Not") && name.ends_with("Brand") && name.len() >= 11;
@@ -157,7 +252,10 @@ fn check_fingerprint(check: &mut Check, report: &str) {
     );
     let names = |list: &[(String, String)]| list.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>();
     let versions_agree = brands.len() == full.len()
-        && brands.iter().zip(&full).all(|((_, major), (_, version))| version.split('.').next() == Some(major.as_str()) && version.split('.').count() == 4);
+        && brands
+            .iter()
+            .zip(&full)
+            .all(|((_, major), (_, version))| version.split('.').next() == Some(major.as_str()) && version.split('.').count() == 4);
     check.expect("client hints: fullVersionList matches brands", names(&brands) == names(&full) && versions_agree, format!("{full:?}"));
     let platform_version = fp["platformVersion"].as_str().unwrap_or("");
     check.expect("client hints: a platform version", !platform_version.is_empty(), platform_version);
@@ -188,7 +286,11 @@ fn check_fingerprint(check: &mut Check, report: &str) {
         fp["notification"] == "default" && fp["query"] == "prompt",
         format!("{} / {}", fp["notification"], fp["query"]),
     );
-    check.expect("window.chrome: app, csi() and loadTimes(), as in Chrome", fp["chrome"] == "app,csi,loadTimes:number:number", &fp["chrome"]);
+    check.expect(
+        "window.chrome: app, csi() and loadTimes(), as in Chrome",
+        fp["chrome"] == "app,csi,loadTimes:number:number",
+        &fp["chrome"],
+    );
     check.expect(
         "the PDF viewer: navigator.plugins, mimeTypes and pdfViewerEnabled",
         fp["plugins"] == 5 && fp["mimeTypes"] == 2 && fp["pdf"] == true,
@@ -218,7 +320,8 @@ pub(crate) fn serve() -> Option<u16> {
                     page(&target)
                 };
                 let body: Vec<u8> = if target == "/icon.png" { ICON_PNG.to_vec() } else { body.into_bytes() };
-                let mut head = format!("HTTP/1.1 {status}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+                let mut head =
+                    format!("HTTP/1.1 {status}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
                 if !headers.iter().any(|(name, _)| *name == "Content-Type") {
                     head.push_str("Content-Type: text/html\r\n");
                 }
@@ -254,7 +357,9 @@ async fn audio(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pat
     let Some(port) = serve() else { return };
     let state = cx.update(|cx| browser.read(cx).page_state());
     cx.update(|cx| browser.read(cx).navigate(&format!("http://127.0.0.1:{port}/audio")));
-    let listed = |cx: &mut AsyncApp| cx.update(|cx| crate::audio::sources(cx)).into_iter().map(|s| (s.key.clone(), s.playing, s.muted)).collect::<Vec<_>>();
+    let listed = |cx: &mut AsyncApp| {
+        cx.update(|cx| crate::audio::sources(cx)).into_iter().map(|s| (s.key.clone(), s.playing, s.muted)).collect::<Vec<_>>()
+    };
     let mut key = None;
     for i in 0..50 {
         timer(200).await;
@@ -279,7 +384,12 @@ async fn audio(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pat
     }
     timer(500).await;
     picture("audio-playing", cx);
-    for (control, playing, muted) in [(Control::Pause, false, false), (Control::Play, true, false), (Control::Mute(true), true, true), (Control::Mute(false), true, false)] {
+    for (control, playing, muted) in [
+        (Control::Pause, false, false),
+        (Control::Play, true, false),
+        (Control::Mute(true), true, true),
+        (Control::Mute(false), true, false),
+    ] {
         cx.update(|cx| crate::audio::control(&key, control, cx));
         let mut seen = Vec::new();
         for _ in 0..10 {
@@ -292,14 +402,24 @@ async fn audio(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pat
         }
         if control == Control::Mute(true) {
             // The page unmutes itself, as Twitch's player does: the tab stays muted.
-            cx.update(|cx| browser.read(cx).run_script("document.querySelectorAll('audio').forEach(a => { a.muted = false; a.volume = 1 })"));
+            cx.update(|cx| {
+                browser.read(cx).run_script("document.querySelectorAll('audio').forEach(a => { a.muted = false; a.volume = 1 })")
+            });
             timer(600).await;
             let audible = cx.update(|cx| browser.read(cx).page_state().lock().unwrap().page.clone()).and_then(|h| h.audible());
             log::info!("engine-ui: page unmuted itself: {:?} audible {audible:?}", listed(cx));
         }
         let now = listed(cx);
-        check.expect(&format!("{control:?} keeps the page listed"), seen.iter().all(|s| !s.starts_with("[]")) && now.len() == 1, seen.join(" | "));
-        check.expect(&format!("{control:?} shows its state"), now.first().is_some_and(|(_, p, m)| (*p, *m) == (playing, muted)), format!("{now:?}"));
+        check.expect(
+            &format!("{control:?} keeps the page listed"),
+            seen.iter().all(|s| !s.starts_with("[]")) && now.len() == 1,
+            seen.join(" | "),
+        );
+        check.expect(
+            &format!("{control:?} shows its state"),
+            now.first().is_some_and(|(_, p, m)| (*p, *m) == (playing, muted)),
+            format!("{now:?}"),
+        );
     }
     log::info!("engine-ui: audio {} passed, {} failed {:?}", check.passed.len(), check.failed.len(), check.failed);
 }
@@ -403,9 +523,35 @@ async fn google(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &Pa
     timer(300).await;
     // notolibra.probe3567@gmail.com, key by key.
     let keys: &[(u16, &str, usize)] = &[
-        (45, "n", 0), (31, "o", 0), (17, "t", 0), (31, "o", 0), (37, "l", 0), (34, "i", 0), (11, "b", 0), (15, "r", 0), (0, "a", 0),
-        (47, ".", 0), (35, "p", 0), (15, "r", 0), (31, "o", 0), (11, "b", 0), (14, "e", 0), (20, "3", 0), (23, "5", 0), (22, "6", 0), (26, "7", 0),
-        (19, "@", 1 << 17), (5, "g", 0), (46, "m", 0), (0, "a", 0), (34, "i", 0), (37, "l", 0), (47, ".", 0), (8, "c", 0), (31, "o", 0), (46, "m", 0),
+        (45, "n", 0),
+        (31, "o", 0),
+        (17, "t", 0),
+        (31, "o", 0),
+        (37, "l", 0),
+        (34, "i", 0),
+        (11, "b", 0),
+        (15, "r", 0),
+        (0, "a", 0),
+        (47, ".", 0),
+        (35, "p", 0),
+        (15, "r", 0),
+        (31, "o", 0),
+        (11, "b", 0),
+        (14, "e", 0),
+        (20, "3", 0),
+        (23, "5", 0),
+        (22, "6", 0),
+        (26, "7", 0),
+        (19, "@", 1 << 17),
+        (5, "g", 0),
+        (46, "m", 0),
+        (0, "a", 0),
+        (34, "i", 0),
+        (37, "l", 0),
+        (47, ".", 0),
+        (8, "c", 0),
+        (31, "o", 0),
+        (46, "m", 0),
     ];
     for &(code, text, modifiers) in keys {
         mac::post_key_with(ns, code, text, modifiers);
@@ -547,9 +693,15 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     check.expect("<select> opens a gpui menu", open, format!("{:?}", cx.update(|cx| browser.read(cx).requests_for_test())));
     if open {
         // Keys go to the menu once it has focus.
-        let focused = wait_for!(2000, window
-            .update(cx, |_, window, cx| browser.read(cx).page_menu_for_test().is_some_and(|menu| menu.focus_handle(cx).is_focused(window)))
-            .unwrap_or(false));
+        let focused = wait_for!(
+            2000,
+            window
+                .update(cx, |_, window, cx| browser
+                    .read(cx)
+                    .page_menu_for_test()
+                    .is_some_and(|menu| menu.focus_handle(cx).is_focused(window)))
+                .unwrap_or(false)
+        );
         log::info!("engine-ui: <select> menu focused: {focused}");
         timer(200).await;
         picture("select");
@@ -561,7 +713,13 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let position = point(px(x as f32), px(y as f32));
         for input in [
             PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
-            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
             PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1 }),
         ] {
             let _ = window.update(cx, |_, window, cx| {
@@ -588,7 +746,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             seen |= cx.update(|cx| browser.read(cx).requests_for_test().1);
         }
         let open_now = cx.update(|cx| browser.read(cx).requests_for_test().1);
-        check.expect("<select> clicked again closes its menu, without opening it again", reopened && !open_now, format!("opened {reopened}, seen open after {seen}, open at the end {open_now}"));
+        check.expect(
+            "<select> clicked again closes its menu, without opening it again",
+            reopened && !open_now,
+            format!("opened {reopened}, seen open after {seen}, open at the end {open_now}"),
+        );
         if open_now {
             mac::post_key_with(ns, 53, "\u{1b}", 0);
             timer(200).await;
@@ -631,7 +793,8 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             let sample = || {
                 let (pixels, width, height) = crate::edges_check::window_pixels(ns)?;
                 let scale = width as f32 / f32::from(viewport.width);
-                let (x, y) = (((f32::from(probe.x) * scale) as usize).min(width - 1), ((f32::from(probe.y) * scale) as usize).min(height - 1));
+                let (x, y) =
+                    (((f32::from(probe.x) * scale) as usize).min(width - 1), ((f32::from(probe.y) * scale) as usize).min(height - 1));
                 let i = (y * width + x) * 4;
                 Some([pixels[i], pixels[i + 1], pixels[i + 2]])
             };
@@ -641,7 +804,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             mac::send_mouse(ns, mac::MouseKind::Moved, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
             mac::send_mouse(ns, mac::MouseKind::Down, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
             mac::send_mouse(ns, mac::MouseKind::Up, f64::from(f32::from(center.x)), f64::from(f32::from(center.y)));
-            let shown = wait_for!(2000, { timer(30).await; sample() != before });
+            let shown = wait_for!(2000, {
+                timer(30).await;
+                sample() != before
+            });
             picture("more-menu");
             check.expect(
                 "the toolbar's ⋯ menu draws over the page",
@@ -654,7 +820,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
                 timer(30).await;
             }
             mac::post_key_with(ns, 53, "\u{1b}", 0);
-            let closed = wait_for!(2000, { timer(30).await; sample() == before });
+            let closed = wait_for!(2000, {
+                timer(30).await;
+                sample() == before
+            });
             if !closed {
                 picture("more-menu-escape");
             }
@@ -677,7 +846,9 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     }
 
     // 4b. A JavaScript alert, drawn by gpui and dismissed with Return.
-    cx.update(|cx| browser.read(cx).run_script("setTimeout(() => { alert('A page dialog, drawn by GPUI'); document.title = 'alert:done' }, 10)"));
+    cx.update(|cx| {
+        browser.read(cx).run_script("setTimeout(() => { alert('A page dialog, drawn by GPUI'); document.title = 'alert:done' }, 10)")
+    });
     let shown = wait_for!(3000, cx.update(|cx| window.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false)));
     check.expect("alert() drawn by gpui", shown, "");
     if shown {
@@ -730,7 +901,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     });
     if !chosen {
         let dialog = cx.update(|cx| window.update(cx, |_, window, cx| window.has_active_dialog(cx)).unwrap_or(false));
-        log::info!("engine-ui: file chooser not answered; pending {:?}, a dialog open: {dialog}", cx.update(|cx| browser.read(cx).requests_for_test()));
+        log::info!(
+            "engine-ui: file chooser not answered; pending {:?}, a dialog open: {dialog}",
+            cx.update(|cx| browser.read(cx).requests_for_test())
+        );
         picture("file-chooser-stuck");
     }
     check.expect("file chooser answered", chosen && Some(title()) == expected, format!("{} (expected {expected:?})", title()));
@@ -796,17 +970,30 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     opened.borrow_mut().clear();
     if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
         for kind in [crate::browser_engine::MouseKind::Down, crate::browser_engine::MouseKind::Up] {
-            page.send_mouse(&crate::browser_engine::MouseInput { kind, x: 120., y: 80., button: MouseButton::Right, pressed: None, click_count: 1, modifiers: Modifiers::default() });
+            page.send_mouse(&crate::browser_engine::MouseInput {
+                kind,
+                x: 120.,
+                y: 80.,
+                button: MouseButton::Right,
+                pressed: None,
+                click_count: 1,
+                modifiers: Modifiers::default(),
+            });
         }
     }
     let menu = wait_for!(3000, cx.update(|cx| browser.read(cx).requests_for_test().1));
-    let chosen = menu && cx.update(|cx| browser.update(cx, |pane, cx| pane.choose_page_menu_for_test(engine_sys::context::OPEN_LINK_IN_NEW_TAB, cx)));
+    let chosen = menu
+        && cx.update(|cx| browser.update(cx, |pane, cx| pane.choose_page_menu_for_test(engine_sys::context::OPEN_LINK_IN_NEW_TAB, cx)));
     let asked = wait_for!(3000, !opened.borrow().is_empty());
     let tab = opened.borrow().first().cloned();
     let active = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
     check.expect(
         "Open Link in New Tab opens a tab behind this one",
-        chosen && asked && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_none() && t.background) && title() == "link" && active == opener,
+        chosen
+            && asked
+            && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_none() && t.background)
+            && title() == "link"
+            && active == opener,
         format!("menu {menu}, {tab:?}, opener {}", title()),
     );
     if let Some(workspace) = &workspace {
@@ -825,7 +1012,15 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         opened.borrow_mut().clear();
         if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
             for kind in [crate::browser_engine::MouseKind::Down, crate::browser_engine::MouseKind::Up] {
-                page.send_mouse(&crate::browser_engine::MouseInput { kind, x: 120., y: 80., button, pressed: None, click_count: 1, modifiers: Modifiers { platform, ..Modifiers::default() } });
+                page.send_mouse(&crate::browser_engine::MouseInput {
+                    kind,
+                    x: 120.,
+                    y: 80.,
+                    button,
+                    pressed: None,
+                    click_count: 1,
+                    modifiers: Modifiers { platform, ..Modifiers::default() },
+                });
             }
         }
         let asked = wait_for!(3000, !opened.borrow().is_empty());
@@ -833,7 +1028,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let active = workspace.as_ref().and_then(|w| cx.update(|cx| w.read(cx).active_pane()));
         check.expect(
             &format!("{name} opens the link in a tab behind this one"),
-            asked && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_some() && t.background) && title() == "link" && active == opener,
+            asked
+                && tab.as_ref().is_some_and(|t| t.url.ends_with("/target") && t.tab.is_some() && t.background)
+                && title() == "link"
+                && active == opener,
             format!("{tab:?}, opener {}", title()),
         );
         if let Some(workspace) = &workspace {
@@ -856,7 +1054,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let _ = window.update(cx, |_, window, cx| browser.read(cx).page_focus_for_test().focus(window, cx));
     let text_input = wait_for!(3000, state.lock().unwrap().text_input);
     check.expect("text field reports text input", text_input, "");
-    cx.update(|cx| browser.read(cx).run_script("document.title = 'focus:' + document.hasFocus() + ':' + (document.activeElement && document.activeElement.id)"));
+    cx.update(|cx| {
+        browser
+            .read(cx)
+            .run_script("document.title = 'focus:' + document.hasFocus() + ':' + (document.activeElement && document.activeElement.id)")
+    });
     let _ = wait_for!(2000, title().starts_with("focus:"));
     log::info!("engine-ui: before composing, {}", title());
     cx.update(|cx| browser.read(cx).run_script("document.title = 'ime'"));
@@ -899,7 +1101,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         // badssl's page has a red background; the refused page is Chromium's error page.
         cx.update(|cx| browser.read(cx).run_script("document.title = 'cert:' + getComputedStyle(document.body).backgroundColor + ':' + document.body.innerText.slice(0, 40).replace(/\\s+/g, ' ')"));
         let _ = wait_for!(3000, title().starts_with("cert:"));
-        check.expect("back to safety refuses the page", closed && !title().contains("rgb(255, 0, 0)") && title().starts_with("cert:"), title());
+        check.expect(
+            "back to safety refuses the page",
+            closed && !title().contains("rgb(255, 0, 0)") && title().starts_with("cert:"),
+            title(),
+        );
     }
 
     // 11b. Find in page and zoom.
@@ -923,7 +1129,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     cx.update(|cx| browser.read(cx).run_script("document.title = 'zoom:' + (window.__width / innerWidth).toFixed(2)"));
     let zoomed = wait_for!(3000, title().starts_with("zoom:"));
     let factor = cx.update(|cx| browser.read(cx).page().map(|page| page.zoom()));
-    check.expect("zoom 200% halves the page's width in CSS pixels", zoomed && title() == "zoom:2.00" && factor.is_some_and(|f| (f - 2.0).abs() < 0.01), format!("{} (engine reports {factor:?})", title()));
+    check.expect(
+        "zoom 200% halves the page's width in CSS pixels",
+        zoomed && title() == "zoom:2.00" && factor.is_some_and(|f| (f - 2.0).abs() < 0.01),
+        format!("{} (engine reports {factor:?})", title()),
+    );
     if let Some(page) = cx.update(|cx| browser.read(cx).page()) {
         page.set_zoom(1.0);
     }
@@ -1039,21 +1249,39 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     click(140., 225.);
     let clicked = wait_for!(2000, title().ends_with(",click"));
     let shown = watch.finish(Duration::from_millis(300), cx).await;
-    check.expect("a page's drags start no system drag in a hidden window", shown.is_ok(), shown.err().unwrap_or_else(|| "nothing on screen".into()));
-    check.expect("the page sees its drags start and end cancelled", drags == "drag:down-t,start-#text,end-none,down-a,start-a,end-none", &drags);
+    check.expect(
+        "a page's drags start no system drag in a hidden window",
+        shown.is_ok(),
+        shown.err().unwrap_or_else(|| "nothing on screen".into()),
+    );
+    check.expect(
+        "the page sees its drags start and end cancelled",
+        drags == "drag:down-t,start-#text,end-none,down-a,start-a,end-none",
+        &drags,
+    );
     check.expect("the page takes a click after its refused drags", clicked, title());
 
     // 12. The sandbox: every helper process is Seatbelt-sandboxed.
-    let helpers = std::process::Command::new("ps").args(["-ax", "-o", "args="]).output().ok().map(|out| String::from_utf8_lossy(&out.stdout).into_owned()).unwrap_or_default();
-    let mine: Vec<&str> = helpers.lines().filter(|line| line.contains("Notolibra Engine Helper") && line.contains(&format!("{}", std::process::id())) || line.contains("Notolibra Engine Helper") && line.contains("--type=renderer")).collect();
+    let helpers = std::process::Command::new("ps")
+        .args(["-ax", "-o", "args="])
+        .output()
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
+    let mine: Vec<&str> = helpers
+        .lines()
+        .filter(|line| {
+            line.contains("Notolibra Engine Helper") && line.contains(&format!("{}", std::process::id()))
+                || line.contains("Notolibra Engine Helper") && line.contains("--type=renderer")
+        })
+        .collect();
     let renderers: Vec<&&str> = mine.iter().filter(|line| line.contains("--type=renderer")).collect();
     let sandboxed = renderers.iter().all(|line| line.contains("--seatbelt-client"));
-    check.expect("renderers run sandboxed", !renderers.is_empty() && sandboxed, format!("{} renderers, all with --seatbelt-client: {sandboxed}", renderers.len()));
-
-    log::info!(
-        "engine-ui: {} passed, {} failed ({})",
-        check.passed.len(),
-        check.failed.len(),
-        check.failed.join(", ")
+    check.expect(
+        "renderers run sandboxed",
+        !renderers.is_empty() && sandboxed,
+        format!("{} renderers, all with --seatbelt-client: {sandboxed}", renderers.len()),
     );
+
+    log::info!("engine-ui: {} passed, {} failed ({})", check.passed.len(), check.failed.len(), check.failed.join(", "));
 }

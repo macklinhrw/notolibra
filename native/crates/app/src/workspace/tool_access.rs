@@ -122,7 +122,9 @@ impl PaneWorkspace {
             None => chat.and_then(|chat| {
                 self.all_panes()
                     .into_iter()
-                    .filter(|id| self.pane(id).is_some_and(|p| p.kind == "browser" && p.state.get(OWNER_KEY).and_then(Value::as_str) == Some(chat)))
+                    .filter(|id| {
+                        self.pane(id).is_some_and(|p| p.kind == "browser" && p.state.get(OWNER_KEY).and_then(Value::as_str) == Some(chat))
+                    })
                     .max_by_key(|id| self.recency.rank(id))
             }),
         };
@@ -152,7 +154,8 @@ impl PaneWorkspace {
             Some(PaneContent::Epub(epub)) => {
                 let epub = epub.read(cx);
                 if let Some(spread) = epub.current() {
-                    let chapter = if spread.info.chapter.is_empty() { String::new() } else { format!("chapter “{}”, ", spread.info.chapter) };
+                    let chapter =
+                        if spread.info.chapter.is_empty() { String::new() } else { format!("chapter “{}”, ", spread.info.chapter) };
                     info.details.push(format!("{chapter}{}% through", (spread.info.fraction * 100.).round() as i64));
                 }
                 info.selection = epub.selection().filter(|s| !s.dragging).map(|s| short(&s.text, 300));
@@ -171,8 +174,12 @@ impl PaneWorkspace {
                         info.details.push(format!("in {}", cwd.display()));
                     }
                     match (terminal.exited(), terminal.foreground()) {
-                        (Some(code), _) => info.details.push(format!("its shell exited{}", code.map(|c| format!(" with code {c}")).unwrap_or_default())),
-                        (None, Some((_, program))) => info.details.push(format!("running {}", if program.is_empty() { "a command".to_owned() } else { format!("`{program}`") })),
+                        (Some(code), _) => {
+                            info.details.push(format!("its shell exited{}", code.map(|c| format!(" with code {c}")).unwrap_or_default()))
+                        }
+                        (None, Some((_, program))) => info
+                            .details
+                            .push(format!("running {}", if program.is_empty() { "a command".to_owned() } else { format!("`{program}`") })),
                         (None, None) => info.details.push("at its prompt".into()),
                     }
                     info.selection = terminal.selection_text().map(|s| short(&s, 300));
@@ -214,7 +221,10 @@ impl PaneWorkspace {
             Some(PaneContent::Code(code)) => {
                 let code = code.read(cx);
                 match code.document() {
-                    Some(document) => TabContents::Text(format!("{path}{}", if code.dirty(cx) { " (with unsaved edits)" } else { "" }), document.read(cx).text().to_string()),
+                    Some(document) => TabContents::Text(
+                        format!("{path}{}", if code.dirty(cx) { " (with unsaved edits)" } else { "" }),
+                        document.read(cx).text().to_string(),
+                    ),
                     None => TabContents::None("This Code tab shows no file.".into()),
                 }
             }
@@ -229,7 +239,9 @@ impl PaneWorkspace {
                 }
                 None => TabContents::None("This terminal has no shell.".into()),
             },
-            Some(PaneContent::Organize(_)) if pane.kind == "tasks" || pane.kind == "schedule" => TabContents::Tool("tasks_schedule", serde_json::json!({})),
+            Some(PaneContent::Organize(_)) if pane.kind == "tasks" || pane.kind == "schedule" => {
+                TabContents::Tool("tasks_schedule", serde_json::json!({}))
+            }
             _ => TabContents::None(format!("A {} tab has no contents to read; list_tabs describes it.", pane.kind)),
         }
     }
@@ -247,21 +259,33 @@ impl PaneWorkspace {
                 let tab = tab.trim();
                 let id = self.find_tab(tab).or_else(|| {
                     let bare = tab.trim_end_matches('/');
-                    self.all_panes().into_iter().find(|id| browser(id).is_some_and(|b| b.read(cx).page.lock().unwrap().url.trim_end_matches('/') == bare))
+                    self.all_panes()
+                        .into_iter()
+                        .find(|id| browser(id).is_some_and(|b| b.read(cx).page.lock().unwrap().url.trim_end_matches('/') == bare))
                 });
-                let Some(id) = id else { return Err(format!("There is no tab {tab}; list_tabs lists them (web pages are “browser” tabs).")) };
+                let Some(id) = id else {
+                    return Err(format!("There is no tab {tab}; list_tabs lists them (web pages are “browser” tabs)."));
+                };
                 if self.pane(&id).is_some_and(|p| p.kind != "browser") {
                     return Err(format!("Tab {tab} isn't a web page; list_tabs lists the “browser” tabs."));
                 }
                 id
             }
-            None => match self.active_pane().filter(|id| self.pane(id).is_some_and(|p| p.kind == "browser")).or_else(|| self.recent_browser_pane()) {
+            None => match self
+                .active_pane()
+                .filter(|id| self.pane(id).is_some_and(|p| p.kind == "browser"))
+                .or_else(|| self.recent_browser_pane())
+            {
                 Some(id) => id,
                 None => return Err("No web page is open. browse opens one.".into()),
             },
         };
-        let Some(pane) = browser(&id) else { return Err(format!("Web tab {id} hasn't loaded yet; browse with `tab` set to it, or show it first.")) };
-        let visible = self.layout.group_of(&id).is_some_and(|group| group.active_view.as_deref() == Some(id.as_str()) && self.layout.visible_groups().iter().any(|g| g.id == group.id));
+        let Some(pane) = browser(&id) else {
+            return Err(format!("Web tab {id} hasn't loaded yet; browse with `tab` set to it, or show it first."));
+        };
+        let visible = self.layout.group_of(&id).is_some_and(|group| {
+            group.active_view.as_deref() == Some(id.as_str()) && self.layout.visible_groups().iter().any(|g| g.id == group.id)
+        });
         Ok(WebTab { id, pane, visible })
     }
 
@@ -283,7 +307,9 @@ impl PaneWorkspace {
         let control = TabControl::of(tab.pane.entity_id(), cx);
         let title = tab.pane.read(cx).title.to_string();
         let vault = crate::appearance::vault(cx).map(|v| v.to_owned());
-        match crate::app_tools::tab_control::refusal(&control, chat, &tab.id, &title, |other| crate::app_tools::tab_control::chat_title(vault.as_deref(), other, cx)) {
+        match crate::app_tools::tab_control::refusal(&control, chat, &tab.id, &title, |other| {
+            crate::app_tools::tab_control::chat_title(vault.as_deref(), other, cx)
+        }) {
             Some(why) => Err(why),
             None => {
                 crate::app_tools::tab_control::note_acting(tab.pane.entity_id(), chat);
@@ -310,7 +336,8 @@ impl PaneWorkspace {
     /// The web tab `chat` controls that is focused, else the one of them
     /// viewed last.
     fn chat_web_tab(&self, chat: &str, cx: &App) -> Option<String> {
-        let controls = |id: &String| matches!(self.contents.get(id), Some(PaneContent::Browser(b)) if TabControl::of(b.entity_id(), cx).lets(chat));
+        let controls =
+            |id: &String| matches!(self.contents.get(id), Some(PaneContent::Browser(b)) if TabControl::of(b.entity_id(), cx).lets(chat));
         if let Some(focused) = self.active_pane().filter(|id| controls(id)) {
             return Some(focused);
         }
@@ -325,8 +352,13 @@ impl PaneWorkspace {
     /// The terminal tab `tab` names: its id, else a terminal titled so (ignoring case).
     fn find_terminal(&self, tab: &str) -> Option<String> {
         let tab = tab.trim();
-        let terminals: Vec<String> = self.ordered_panes().into_iter().filter(|id| self.pane(id).is_some_and(|p| p.kind == "terminal")).collect();
-        terminals.iter().find(|id| id.as_str() == tab).or_else(|| terminals.iter().find(|id| self.title(id).title.to_lowercase() == tab.to_lowercase())).cloned()
+        let terminals: Vec<String> =
+            self.ordered_panes().into_iter().filter(|id| self.pane(id).is_some_and(|p| p.kind == "terminal")).collect();
+        terminals
+            .iter()
+            .find(|id| id.as_str() == tab)
+            .or_else(|| terminals.iter().find(|id| self.title(id).title.to_lowercase() == tab.to_lowercase()))
+            .cloned()
     }
 
     /// The terminal `tab` names (its id or title), else the focused tab when
@@ -336,18 +368,28 @@ impl PaneWorkspace {
         let id = match tab {
             Some(tab) => match self.find_terminal(tab) {
                 Some(id) => id,
-                None if self.find_tab(tab).is_some() => return Err(format!("Tab {tab} isn't a terminal; list_tabs lists the “terminal” tabs.")),
+                None if self.find_tab(tab).is_some() => {
+                    return Err(format!("Tab {tab} isn't a terminal; list_tabs lists the “terminal” tabs."));
+                }
                 None => return Err(format!("There is no terminal {tab}; list_tabs lists the “terminal” tabs.")),
             },
             None => {
                 let terminal = |id: &String| self.pane(id).is_some_and(|p| p.kind == "terminal");
-                match self.active_pane().filter(terminal).or_else(|| self.ordered_panes().into_iter().filter(terminal).max_by_key(|id| self.recency.rank(id))) {
+                match self
+                    .active_pane()
+                    .filter(terminal)
+                    .or_else(|| self.ordered_panes().into_iter().filter(terminal).max_by_key(|id| self.recency.rank(id)))
+                {
                     Some(id) => id,
                     None => return Err("No terminal is open.".into()),
                 }
             }
         };
-        let Some(pane) = self.terminal(&id) else { return Err(format!("Terminal {id} hasn't started yet (its tab hasn't been shown since the app started); ask the user to show it, or open your own with open_terminal.")) };
+        let Some(pane) = self.terminal(&id) else {
+            return Err(format!(
+                "Terminal {id} hasn't started yet (its tab hasn't been shown since the app started); ask the user to show it, or open your own with open_terminal."
+            ));
+        };
         let title = self.title(&id).title.to_string();
         Ok(TerminalTab { id, pane, title })
     }
@@ -364,13 +406,18 @@ impl PaneWorkspace {
             Some(tab) => self.terminal_tab(Some(tab), cx)?,
             None => {
                 let controls = |id: &String| matches!(self.contents.get(id), Some(PaneContent::Terminal(t)) if TabControl::of(t.entity_id(), cx).lets(chat));
-                let own = self.active_pane().filter(|id| controls(id)).or_else(|| self.ordered_panes().into_iter().filter(|id| controls(id)).max_by_key(|id| self.recency.rank(id)));
+                let own = self
+                    .active_pane()
+                    .filter(|id| controls(id))
+                    .or_else(|| self.ordered_panes().into_iter().filter(|id| controls(id)).max_by_key(|id| self.recency.rank(id)));
                 self.terminal_tab(own.as_deref(), cx)?
             }
         };
         let control = TabControl::of(tab.pane.entity_id(), cx);
         let vault = crate::appearance::vault(cx).map(|v| v.to_owned());
-        match crate::app_tools::tab_control::terminal_refusal(&control, chat, &tab.id, &tab.title, |other| crate::app_tools::tab_control::chat_title(vault.as_deref(), other, cx)) {
+        match crate::app_tools::tab_control::terminal_refusal(&control, chat, &tab.id, &tab.title, |other| {
+            crate::app_tools::tab_control::chat_title(vault.as_deref(), other, cx)
+        }) {
             Some(why) => Err(why),
             None => {
                 crate::app_tools::tab_control::note_acting(tab.pane.entity_id(), chat);
@@ -385,7 +432,15 @@ impl PaneWorkspace {
     /// (`tab_control`, kept in its state with `because`, which its strip
     /// shows). It comes on screen without taking the keyboard from where
     /// the user is; its view, and its shell, start with the next frame.
-    pub fn open_terminal_for_chat(&mut self, cwd: &std::path::Path, title: Option<&str>, because: Option<&str>, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub fn open_terminal_for_chat(
+        &mut self,
+        cwd: &std::path::Path,
+        title: Option<&str>,
+        because: Option<&str>,
+        chat: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let mut state = self.terminal_state();
         state.insert(crate::app_tools::terminal::CWD_KEY.into(), Value::String(cwd.to_string_lossy().into_owned()));
         if let Some(title) = title {
@@ -399,7 +454,11 @@ impl PaneWorkspace {
         }
         let mut pane = pane_layout::layout::PaneDescriptor::new("terminal");
         pane.state = state;
-        let recent = self.ordered_panes().into_iter().filter(|id| self.pane(id).is_some_and(|p| p.kind == "terminal")).max_by_key(|id| self.recency.rank(id));
+        let recent = self
+            .ordered_panes()
+            .into_iter()
+            .filter(|id| self.pane(id).is_some_and(|p| p.kind == "terminal"))
+            .max_by_key(|id| self.recency.rank(id));
         let id = match recent.and_then(|id| self.layout.group_of(&id).map(|g| g.id.clone())) {
             Some(group) => {
                 if self.hidden_by_maximize(&group) {
@@ -409,7 +468,9 @@ impl PaneWorkspace {
                 self.add(pane, Some(&group), None, true, window, cx)
             }
             None => {
-                let origin = chat.and_then(|chat| self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat))));
+                let origin = chat.and_then(|chat| {
+                    self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat)))
+                });
                 self.maximized = None;
                 let group = self.document_group(origin.as_deref()).or_else(|| self.active_group());
                 let id = self.add(pane, group.as_deref(), group.as_ref().map(|_| pane_layout::geometry::Edge::Bottom), true, window, cx);
@@ -485,7 +546,12 @@ impl PaneWorkspace {
     /// A web tab's or terminal's view was made: its owner comes from the pane's state, the
     /// view redraws when controllers change (its strip), and owner changes
     /// made on the tab (Take over) are kept in the state.
-    pub(super) fn watch_tab_control<T: 'static>(&mut self, view: &Entity<T>, state: &serde_json::Map<String, Value>, cx: &mut Context<Self>) -> Subscription {
+    pub(super) fn watch_tab_control<T: 'static>(
+        &mut self,
+        view: &Entity<T>,
+        state: &serde_json::Map<String, Value>,
+        cx: &mut Context<Self>,
+    ) -> Subscription {
         let control = TabControl::entity(cx);
         let entity = view.entity_id();
         let owner = state.get(OWNER_KEY).and_then(Value::as_str).map(str::to_owned);
@@ -496,7 +562,14 @@ impl PaneWorkspace {
             if *pane != entity {
                 return;
             }
-            let id = this.contents.iter().find(|(_, c)| matches!(c, PaneContent::Browser(b) if b.entity_id() == entity) || matches!(c, PaneContent::Terminal(t) if t.entity_id() == entity)).map(|(id, _)| id.clone());
+            let id = this
+                .contents
+                .iter()
+                .find(|(_, c)| {
+                    matches!(c, PaneContent::Browser(b) if b.entity_id() == entity)
+                        || matches!(c, PaneContent::Terminal(t) if t.entity_id() == entity)
+                })
+                .map(|(id, _)| id.clone());
             if let Some(descriptor) = id.and_then(|id| this.layout.panels.get_mut(&id)) {
                 match owner {
                     Some(owner) => descriptor.state.insert(OWNER_KEY.into(), Value::String(owner.clone())),
@@ -514,7 +587,9 @@ impl PaneWorkspace {
     /// Shows a vault file (with a heading, block or `#page=` fragment) or a
     /// web address beside the chat's pane (`open_in_app`).
     pub fn show_for_chat(&mut self, target: &str, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
-        let origin = chat.and_then(|chat| self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat))));
+        let origin = chat.and_then(|chat| {
+            self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat)))
+        });
         if target.starts_with("http://") || target.starts_with("https://") {
             self.open_url(target, origin.as_deref(), window, cx);
             return;
@@ -527,8 +602,19 @@ impl PaneWorkspace {
     /// editor), straight from its path, so a file just written opens before
     /// the index has it (`download_file`'s `open`). Whether it opened.
     pub fn open_file_for_chat(&mut self, relative: &str, chat: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let origin = chat.and_then(|chat| self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat))));
+        let origin = chat.and_then(|chat| {
+            self.ordered_panes().into_iter().find(|id| self.chat_view(id).is_some_and(|v| v.read(cx).thread_id() == Some(chat)))
+        });
         let path = self.vault.join(relative);
-        self.open_note_at(&path, origin.as_deref(), LinkOptions { side: origin.is_some(), keep: true, ..Default::default() }, None, false, window, cx).is_some()
+        self.open_note_at(
+            &path,
+            origin.as_deref(),
+            LinkOptions { side: origin.is_some(), keep: true, ..Default::default() },
+            None,
+            false,
+            window,
+            cx,
+        )
+        .is_some()
     }
 }

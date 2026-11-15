@@ -39,8 +39,22 @@ const fn rgb(value: u32) -> Rgb {
 /// terminal keeps: its theme sets only the background, foreground, cursor
 /// and selection.
 pub const XTERM_ANSI: [Rgb; 16] = [
-    rgb(0x2e3436), rgb(0xcc0000), rgb(0x4e9a06), rgb(0xc4a000), rgb(0x3465a4), rgb(0x75507b), rgb(0x06989a), rgb(0xd3d7cf),
-    rgb(0x555753), rgb(0xef2929), rgb(0x8ae234), rgb(0xfce94f), rgb(0x729fcf), rgb(0xad7fa8), rgb(0x34e2e2), rgb(0xeeeeec),
+    rgb(0x2e3436),
+    rgb(0xcc0000),
+    rgb(0x4e9a06),
+    rgb(0xc4a000),
+    rgb(0x3465a4),
+    rgb(0x75507b),
+    rgb(0x06989a),
+    rgb(0xd3d7cf),
+    rgb(0x555753),
+    rgb(0xef2929),
+    rgb(0x8ae234),
+    rgb(0xfce94f),
+    rgb(0x729fcf),
+    rgb(0xad7fa8),
+    rgb(0x34e2e2),
+    rgb(0xeeeeec),
 ];
 
 impl Palette {
@@ -139,7 +153,6 @@ pub struct Snapshot {
     pub alternate_scroll: bool,
 }
 
-
 /// What a frame reads from the terminal itself, under its lock.
 pub(crate) struct Modes {
     pub scrollbar: GhosttyTerminalScrollbar,
@@ -220,7 +233,10 @@ impl Renderer {
         let lines = self.get(RENDER_DATA_ROWS, 0u16) as usize;
         let dirty = self.get(RENDER_DATA_DIRTY, RENDER_DIRTY_FULL);
         let colors = self.get(RENDER_DATA_COLORS, GhosttyRenderStateColors::default());
-        let cursor = self.get(RENDER_DATA_CURSOR, GhosttyRenderStateCursor { size: std::mem::size_of::<GhosttyRenderStateCursor>(), ..Default::default() });
+        let cursor = self.get(
+            RENDER_DATA_CURSOR,
+            GhosttyRenderStateCursor { size: std::mem::size_of::<GhosttyRenderStateCursor>(), ..Default::default() },
+        );
         let full = self.full || dirty == RENDER_DIRTY_FULL || columns != self.columns || lines != self.cache.len();
         if full {
             self.cache = vec![Cached::default(); lines];
@@ -228,7 +244,9 @@ impl Renderer {
         }
         let mut iterator = self.rows;
         // SAFETY: fills the iterator from the render state.
-        unsafe { ghostty_render_state_get(self.state, RENDER_DATA_ROW_ITERATOR, (&mut iterator as *mut GhosttyRenderStateRowIterator).cast()) };
+        unsafe {
+            ghostty_render_state_get(self.state, RENDER_DATA_ROW_ITERATOR, (&mut iterator as *mut GhosttyRenderStateRowIterator).cast())
+        };
         let mut selection = Vec::new();
         let mut y = 0;
         // SAFETY: the iterator walks the state's rows, top to bottom.
@@ -238,8 +256,12 @@ impl Renderer {
             if full || dirty != RENDER_DIRTY_FALSE && row_dirty {
                 self.cache[y] = self.read_row(&colors, columns);
             }
-            let mut range = GhosttyRenderStateRowSelection { size: std::mem::size_of::<GhosttyRenderStateRowSelection>(), ..Default::default() };
-            if unsafe { ghostty_render_state_row_get(self.rows, ROW_DATA_SELECTION, (&mut range as *mut GhosttyRenderStateRowSelection).cast()) } == SUCCESS {
+            let mut range =
+                GhosttyRenderStateRowSelection { size: std::mem::size_of::<GhosttyRenderStateRowSelection>(), ..Default::default() };
+            if unsafe {
+                ghostty_render_state_row_get(self.rows, ROW_DATA_SELECTION, (&mut range as *mut GhosttyRenderStateRowSelection).cast())
+            } == SUCCESS
+            {
                 let end = (range.end_x as usize + 1).min(columns);
                 if end > range.start_x as usize {
                     selection.push((y, range.start_x as usize, end));
@@ -295,7 +317,9 @@ impl Renderer {
             loop {
                 let mut buffer = GhosttyBuffer { ptr: self.grapheme.as_mut_ptr(), cap: self.grapheme.len(), len: 0 };
                 // SAFETY: a buffer of `cap` bytes.
-                let result = unsafe { ghostty_render_state_row_cells_get(self.cells, CELLS_DATA_GRAPHEMES_UTF8, (&mut buffer as *mut GhosttyBuffer).cast()) };
+                let result = unsafe {
+                    ghostty_render_state_row_cells_get(self.cells, CELLS_DATA_GRAPHEMES_UTF8, (&mut buffer as *mut GhosttyBuffer).cast())
+                };
                 if result == OUT_OF_SPACE && buffer.len > self.grapheme.len() {
                     self.grapheme.resize(buffer.len, 0);
                     continue;
@@ -352,7 +376,9 @@ impl Renderer {
                 // SAFETY: the current cell's style and resolved background.
                 unsafe {
                     ghostty_render_state_row_cells_get(self.cells, CELLS_DATA_STYLE, (&mut style as *mut GhosttyStyle).cast());
-                    if ghostty_render_state_row_cells_get(self.cells, CELLS_DATA_BG_COLOR, (&mut background as *mut GhosttyColorRgb).cast()) == SUCCESS {
+                    if ghostty_render_state_row_cells_get(self.cells, CELLS_DATA_BG_COLOR, (&mut background as *mut GhosttyColorRgb).cast())
+                        == SUCCESS
+                    {
                         bg = color(background);
                     }
                 }
@@ -396,7 +422,13 @@ impl Renderer {
                     if run.ascii
                         && ascii
                         && run.column + run.cells == this
-                        && (blank || (run.color == fg && run.bold == bold && run.italic == italic && run.underline == underline && run.strike == strike && run.dim == dim)) =>
+                        && (blank
+                            || (run.color == fg
+                                && run.bold == bold
+                                && run.italic == italic
+                                && run.underline == underline
+                                && run.strike == strike
+                                && run.dim == dim)) =>
                 {
                     run.text.push_str(&text);
                     run.cells += cells;

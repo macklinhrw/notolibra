@@ -286,4 +286,3 @@ pub fn save_with(patch: impl FnOnce(&str) -> Result<String, String>, cx: &mut Ap
 }
 
 gpui_kit::actions!(appearance, [OpenSettings, OpenVault, Quit]);
-

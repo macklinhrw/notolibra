@@ -61,12 +61,28 @@ fn square(t: f64) -> f64 {
 }
 
 fn options(name: &str) -> StrokeOptions {
-    let pen = StrokeOptions { size: 6.125, thinning: 0.62, smoothing: 0.62, streamline: 0.4, simulate_pressure: false, last: true, ..Default::default() };
+    let pen = StrokeOptions {
+        size: 6.125,
+        thinning: 0.62,
+        smoothing: 0.62,
+        streamline: 0.4,
+        simulate_pressure: false,
+        last: true,
+        ..Default::default()
+    };
     match name {
         "pen" => pen,
         "penXl" => StrokeOptions { size: 17.5, ..pen },
         "mouse" => StrokeOptions { thinning: 0.5, simulate_pressure: true, ..pen },
-        "highlight" => StrokeOptions { size: 29.0, thinning: 0.0, smoothing: 0.6, streamline: 0.5, simulate_pressure: false, last: true, ..Default::default() },
+        "highlight" => StrokeOptions {
+            size: 29.0,
+            thinning: 0.0,
+            smoothing: 0.6,
+            streamline: 0.5,
+            simulate_pressure: false,
+            last: true,
+            ..Default::default()
+        },
         "defaults" => StrokeOptions::default(),
         "tapered" => StrokeOptions {
             size: 12.0,
@@ -147,7 +163,11 @@ fn stroke_points_match_the_library_exactly() {
         assert_eq!(actual.len(), expected.len(), "{input}");
         for (a, e) in actual.iter().zip(expected) {
             let e: Vec<f64> = e.as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect();
-            assert_eq!([a.point[0], a.point[1], a.pressure, a.vector[0], a.vector[1], a.distance, a.running_length].as_slice(), e.as_slice(), "{input}");
+            assert_eq!(
+                [a.point[0], a.point[1], a.pressure, a.vector[0], a.vector[1], a.distance, a.running_length].as_slice(),
+                e.as_slice(),
+                "{input}"
+            );
         }
     }
 }

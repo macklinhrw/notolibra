@@ -102,7 +102,13 @@ pub fn html(group: &ParseNode, options: &Options) -> Result<DomNode> {
 }
 
 /// The op builder; `has_limits` when called for a `supsub` it handles.
-pub fn html_op(group: &ParseNode, sup: Option<&ParseNode>, sub: Option<&ParseNode>, has_limits: bool, options: &Options) -> Result<DomNode> {
+pub fn html_op(
+    group: &ParseNode,
+    sup: Option<&ParseNode>,
+    sub: Option<&ParseNode>,
+    has_limits: bool,
+    options: &Options,
+) -> Result<DomNode> {
     let Kind::Op(op) = &group.kind else { unreachable!() };
     let style = options.style;
     let large = style.size() == Style::DISPLAY.size() && matches!(&op.base, OpBase::Symbol(n) if n != "\\smallint");
@@ -121,7 +127,13 @@ pub fn html_op(group: &ParseNode, sup: Option<&ParseNode>, sub: Option<&ParseNod
                 Some(_) => "\\iiint",
                 None => name.as_str(),
             };
-            let sym = make_symbol(symbol_name, font, Mode::Math, Some(options), vec!["mop", "op-symbol", if large { "large-op" } else { "small-op" }]);
+            let sym = make_symbol(
+                symbol_name,
+                font,
+                Mode::Math,
+                Some(options),
+                vec!["mop", "op-symbol", if large { "large-op" } else { "small-op" }],
+            );
             let symbol_italic = sym.italic;
             base = DomNode::Symbol(sym);
             if let Some(stash) = stash {
@@ -134,7 +146,10 @@ pub fn html_op(group: &ParseNode, sup: Option<&ParseNode>, sub: Option<&ParseNod
                 let oval = static_svg(oval_name, options);
                 let mut vlist = make_vlist(
                     Position::IndividualShift,
-                    vec![VListChild::Elem(VListElem::shifted(base, 0.0)), VListChild::Elem(VListElem::shifted(DomNode::Span(oval), if large { 0.08 } else { 0.0 }))],
+                    vec![
+                        VListChild::Elem(VListElem::shifted(base, 0.0)),
+                        VListChild::Elem(VListElem::shifted(DomNode::Span(oval), if large { 0.08 } else { 0.0 })),
+                    ],
                     options,
                 );
                 vlist.classes.insert(0, "mop");
@@ -184,7 +199,13 @@ pub fn html_operatorname(group: &ParseNode, options: &Options) -> Result<DomNode
     html_operatorname_with(group, None, None, false, options)
 }
 
-pub fn html_operatorname_with(group: &ParseNode, sup: Option<&ParseNode>, sub: Option<&ParseNode>, has_limits: bool, options: &Options) -> Result<DomNode> {
+pub fn html_operatorname_with(
+    group: &ParseNode,
+    sup: Option<&ParseNode>,
+    sub: Option<&ParseNode>,
+    has_limits: bool,
+    options: &Options,
+) -> Result<DomNode> {
     let Kind::OperatorName { body, .. } = &group.kind else { unreachable!() };
     let base = if !body.is_empty() {
         let body: Vec<ParseNode> = body
@@ -208,7 +229,10 @@ pub fn html_operatorname_with(group: &ParseNode, sup: Option<&ParseNode>, sub: O
 }
 
 fn op_node(mode: Mode, limits: bool, base: OpBase) -> ParseNode {
-    ParseNode::new(mode, Kind::Op(OpNode { limits, always_handle_sup_sub: false, suppress_base_shift: false, parent_is_sup_sub: false, base }))
+    ParseNode::new(
+        mode,
+        Kind::Op(OpNode { limits, always_handle_sup_sub: false, suppress_base_shift: false, parent_is_sup_sub: false, base }),
+    )
 }
 
 fn big_op(p: &mut Parser, c: &Context, _: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
@@ -270,9 +294,32 @@ fn operatorname(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option
 pub fn define(r: &mut Registry) {
     r.def(
         &[
-            "\\coprod", "\\bigvee", "\\bigwedge", "\\biguplus", "\\bigcap", "\\bigcup", "\\intop", "\\prod", "\\sum", "\\bigotimes",
-            "\\bigoplus", "\\bigodot", "\\bigsqcup", "\\smallint", "\u{220F}", "\u{2210}", "\u{2211}", "\u{22c0}", "\u{22c1}", "\u{22c2}",
-            "\u{22c3}", "\u{2a00}", "\u{2a01}", "\u{2a02}", "\u{2a04}", "\u{2a06}",
+            "\\coprod",
+            "\\bigvee",
+            "\\bigwedge",
+            "\\biguplus",
+            "\\bigcap",
+            "\\bigcup",
+            "\\intop",
+            "\\prod",
+            "\\sum",
+            "\\bigotimes",
+            "\\bigoplus",
+            "\\bigodot",
+            "\\bigsqcup",
+            "\\smallint",
+            "\u{220F}",
+            "\u{2210}",
+            "\u{2211}",
+            "\u{22c0}",
+            "\u{22c1}",
+            "\u{22c2}",
+            "\u{22c3}",
+            "\u{2a00}",
+            "\u{2a01}",
+            "\u{2a02}",
+            "\u{2a04}",
+            "\u{2a06}",
         ],
         FunctionSpec::new(0, big_op),
     );
@@ -287,7 +334,10 @@ pub fn define(r: &mut Registry) {
     );
     r.def(&["\\det", "\\gcd", "\\inf", "\\lim", "\\max", "\\min", "\\Pr", "\\sup"], FunctionSpec::new(0, named_limits));
     r.def(
-        &["\\int", "\\iint", "\\iiint", "\\oint", "\\oiint", "\\oiiint", "\u{222b}", "\u{222c}", "\u{222d}", "\u{222e}", "\u{222f}", "\u{2230}"],
+        &[
+            "\\int", "\\iint", "\\iiint", "\\oint", "\\oiint", "\\oiiint", "\u{222b}", "\u{222c}", "\u{222d}", "\u{222e}", "\u{222f}",
+            "\u{2230}",
+        ],
         FunctionSpec::new(0, integral).in_argument(),
     );
     r.def(&["\\operatorname@", "\\operatornamewithlimits"], FunctionSpec::new(1, operatorname));

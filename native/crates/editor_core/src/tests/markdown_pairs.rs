@@ -5,10 +5,7 @@ use crate::{ChangeSpec, Config, EditorSelection, EditorState, MarkdownPair, hist
 
 /// `markdown({ base: markdownLanguage })` plus `generatedPairs`.
 fn pairing_config() -> Config {
-    Config {
-        auto_pair: true,
-        ..Config::bare()
-    }
+    Config { auto_pair: true, ..Config::bare() }
 }
 
 /// The test file's `editor(doc, from, to)`.
@@ -21,10 +18,7 @@ fn editor(doc: &str) -> Editor {
 }
 
 fn editor_at(doc: &str, from: usize, to: usize) -> Editor {
-    Editor {
-        state: EditorState::new(doc, pairing_config())
-            .with_selection(EditorSelection::single(from, to)),
-    }
+    Editor { state: EditorState::new(doc, pairing_config()).with_selection(EditorSelection::single(from, to)) }
 }
 
 impl Editor {
@@ -33,12 +27,9 @@ impl Editor {
         for c in text.chars() {
             let c = c.to_string();
             let main = self.state.selection().main();
-            let tr =
-                apply_markdown_pair(&self.state, main.from, main.to, &c).unwrap_or_else(|| {
-                    self.state
-                        .update([ChangeSpec::replace(main.from, main.to, c.as_str())])
-                        .with_cursor(main.from + c.len())
-                });
+            let tr = apply_markdown_pair(&self.state, main.from, main.to, &c).unwrap_or_else(|| {
+                self.state.update([ChangeSpec::replace(main.from, main.to, c.as_str())]).with_cursor(main.from + c.len())
+            });
             self.state.apply(tr);
         }
     }
@@ -79,11 +70,7 @@ fn grows_emphasis_and_code_delimiters_and_skips_generated_closers() {
         assert_eq!(e.cursor(), prefix.len() + marker.len(), "{marker}");
         e.r#type("words");
         e.r#type(marker);
-        assert_eq!(
-            e.text(),
-            format!("{prefix}{marker}words{marker}"),
-            "{marker}"
-        );
+        assert_eq!(e.text(), format!("{prefix}{marker}words{marker}"), "{marker}");
         assert_eq!(e.cursor(), e.text().len(), "{marker}");
     }
 }
@@ -150,12 +137,7 @@ fn preserves_star_bullets_and_literal_markers_in_words_escapes_code_and_metadata
         ("\\", 1, "*", "\\*"),
         ("`code`", 3, "*", "`co*de`"),
         ("```\ncode\n```", 6, "**", "```\nco**de\n```"),
-        (
-            "---\ntitle: value\n---\n",
-            11,
-            "*",
-            "---\ntitle: *value\n---\n",
-        ),
+        ("---\ntitle: value\n---\n", 11, "*", "---\ntitle: *value\n---\n"),
     ] {
         let mut e = editor_at(doc, position, position);
         e.r#type(typed);
@@ -221,14 +203,7 @@ fn closes_a_fence_typed_on_its_own_line_on_the_next_line_so_the_markdown_below_s
 
 #[test]
 fn restores_generated_pairs_through_undo_redo() {
-    let mut state = EditorState::new(
-        "",
-        Config {
-            auto_pair: true,
-            history: true,
-            ..Config::bare()
-        },
-    );
+    let mut state = EditorState::new("", Config { auto_pair: true, history: true, ..Config::bare() });
     for c in ["*", "*"] {
         let main = state.selection().main();
         let tr = apply_markdown_pair(&state, main.from, main.to, c).expect("pairs");
@@ -243,12 +218,6 @@ fn restores_generated_pairs_through_undo_redo() {
 
 #[test]
 fn does_not_pair_in_read_only_documents() {
-    let state = EditorState::new(
-        "",
-        Config {
-            read_only: true,
-            ..pairing_config()
-        },
-    );
+    let state = EditorState::new("", Config { read_only: true, ..pairing_config() });
     assert!(apply_markdown_pair(&state, 0, 0, "*").is_none());
 }

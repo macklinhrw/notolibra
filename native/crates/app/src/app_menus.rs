@@ -12,19 +12,21 @@ use gpui_kit::*;
 /// item's shortcut from the keymap as it is when the menus are set.
 pub fn install_menus(cx: &mut App) {
     use gpui_kit::{Menu, MenuItem};
-    cx.set_menus([
-        Menu::new("Notolibra").items([
-            MenuItem::action("Settings…", OpenSettings),
-            MenuItem::separator(),
-            MenuItem::action("Quit Notolibra", Quit),
-        ]),
-        Menu::new("File").items([MenuItem::action("Open Vault…", OpenVault)]),
-    ]
-    .into_iter()
-    // View's Zen Mode (`crate::workspace::zen`; AppKit adds Enter Full Screen).
-    .chain(crate::workspace::zen::menus())
-    // History and Bookmarks (`crate::browsing`).
-    .chain(crate::browsing::menus()));
+    cx.set_menus(
+        [
+            Menu::new("Notolibra").items([
+                MenuItem::action("Settings…", OpenSettings),
+                MenuItem::separator(),
+                MenuItem::action("Quit Notolibra", Quit),
+            ]),
+            Menu::new("File").items([MenuItem::action("Open Vault…", OpenVault)]),
+        ]
+        .into_iter()
+        // View's Zen Mode (`crate::workspace::zen`; AppKit adds Enter Full Screen).
+        .chain(crate::workspace::zen::menus())
+        // History and Bookmarks (`crate::browsing`).
+        .chain(crate::browsing::menus()),
+    );
 }
 
 /// ⌘Q: code files with unsaved edits ask first (Save, Don't Save; Cancel
@@ -40,11 +42,18 @@ fn quit(cx: &mut App) {
         [one] => format!("Save changes to “{one}” before quitting?"),
         many => format!("Save changes to {} files before quitting?", many.len()),
     };
-    let description = if unsaved.len() > 1 { format!("{}. Your changes are lost if you don't save them.", unsaved.join(", ")) } else { "Your changes are lost if you don't save them.".to_owned() };
-    let question = ui::Confirm::new("quit-unsaved", title).description(description).confirm("Save").cancel("Don't Save").keep("Cancel").on_cancel(|_, cx| {
-        crate::code::service::discard_on_quit();
-        cx.quit();
-    });
+    let description = if unsaved.len() > 1 {
+        format!("{}. Your changes are lost if you don't save them.", unsaved.join(", "))
+    } else {
+        "Your changes are lost if you don't save them.".to_owned()
+    };
+    let question =
+        ui::Confirm::new("quit-unsaved", title).description(description).confirm("Save").cancel("Don't Save").keep("Cancel").on_cancel(
+            |_, cx| {
+                crate::code::service::discard_on_quit();
+                cx.quit();
+            },
+        );
     let _ = window.update(cx, |_, window, cx| {
         ui::confirm(window, cx, question, |_, cx| match crate::code::service::flush_all(cx) {
             Ok(()) => cx.quit(),

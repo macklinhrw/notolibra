@@ -6,7 +6,12 @@ use std::time::Instant;
 fn main() {
     let iterations: usize = std::env::args().nth(1).and_then(|s| s.parse().ok()).unwrap_or(20);
     let check: serde_json::Value = serde_json::from_str(include_str!("../assets/check.json")).unwrap();
-    let ids: Vec<Vec<i32>> = check["ids"].as_array().unwrap().iter().map(|a| a.as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i32).collect()).collect();
+    let ids: Vec<Vec<i32>> = check["ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a.as_array().unwrap().iter().map(|v| v.as_i64().unwrap() as i32).collect())
+        .collect();
     let mut wasm = tts::engine::Engine::new(tts::native::V2G).unwrap();
     let which = std::env::args().nth(2).unwrap_or_default();
     if which != "native" {
@@ -47,5 +52,11 @@ fn report(name: &str, iterations: usize, ids: &[Vec<i32>], mut synth: impl FnMut
     let total = started.elapsed().as_secs_f64();
     let audio = samples as f64 / 24_000.;
     let per_round = audio / iterations as f64;
-    println!("{name}: {:.0}x real time (mean), {:.0}x (best round), {:.1} ms per {:.1} s round", audio / total, per_round / best, best * 1e3, per_round);
+    println!(
+        "{name}: {:.0}x real time (mean), {:.0}x (best round), {:.1} ms per {:.1} s round",
+        audio / total,
+        per_round / best,
+        best * 1e3,
+        per_round
+    );
 }

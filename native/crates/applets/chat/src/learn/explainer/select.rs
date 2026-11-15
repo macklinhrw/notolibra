@@ -295,7 +295,8 @@ impl Selection {
     /// The unit and byte at a point: the unit under it (`strict`), or else the nearest.
     pub fn hit(&self, p: Point<Pixels>, strict: bool) -> Option<(usize, usize)> {
         let pad = px(3.);
-        let inside = |b: &Bounds<Pixels>| p.x >= b.left() - pad && p.x <= b.right() + pad && p.y >= b.top() - pad && p.y <= b.bottom() + pad;
+        let inside =
+            |b: &Bounds<Pixels>| p.x >= b.left() - pad && p.x <= b.right() + pad && p.y >= b.top() - pad && p.y <= b.bottom() + pad;
         if let Some((i, unit)) = self.units.iter().find(|(_, u)| inside(&u.bounds)) {
             return Some((*i, unit.byte_at(p)));
         }
@@ -304,11 +305,26 @@ impl Selection {
         }
         // Nearest: a unit level with the point, else the closest above or below.
         let distance = |b: &Bounds<Pixels>| {
-            let dy = if p.y < b.top() { b.top() - p.y } else if p.y > b.bottom() { p.y - b.bottom() } else { px(0.) };
-            let dx = if p.x < b.left() { b.left() - p.x } else if p.x > b.right() { p.x - b.right() } else { px(0.) };
+            let dy = if p.y < b.top() {
+                b.top() - p.y
+            } else if p.y > b.bottom() {
+                p.y - b.bottom()
+            } else {
+                px(0.)
+            };
+            let dx = if p.x < b.left() {
+                b.left() - p.x
+            } else if p.x > b.right() {
+                p.x - b.right()
+            } else {
+                px(0.)
+            };
             (f32::from(dy), f32::from(dx))
         };
-        let (i, unit) = self.units.iter().min_by(|a, b| distance(&a.1.bounds).partial_cmp(&distance(&b.1.bounds)).unwrap_or(std::cmp::Ordering::Equal))?;
+        let (i, unit) = self
+            .units
+            .iter()
+            .min_by(|a, b| distance(&a.1.bounds).partial_cmp(&distance(&b.1.bounds)).unwrap_or(std::cmp::Ordering::Equal))?;
         Some((*i, unit.byte_at(p)))
     }
 
@@ -368,7 +384,11 @@ impl Selection {
         match (self.grain, self.pressed) {
             (Grain::Character, _) | (_, None) => self.focus = Some(at),
             (grain, Some((a, b))) => {
-                let (wa, wb) = if grain == Grain::Word { self.word_around(at) } else { ((at.0, 0), (at.0, self.units.get(&at.0).map_or(0, |u| u.text.len()))) };
+                let (wa, wb) = if grain == Grain::Word {
+                    self.word_around(at)
+                } else {
+                    ((at.0, 0), (at.0, self.units.get(&at.0).map_or(0, |u| u.text.len())))
+                };
                 if at < a {
                     (self.anchor, self.focus) = (Some(b), Some(wa));
                 } else {
@@ -430,7 +450,15 @@ pub struct CodeLine {
 }
 
 impl CodeLine {
-    pub fn new(text: SharedString, runs: Vec<TextRun>, font_size: Pixels, line_height: Pixels, wrap: bool, slot: Option<Slot>, selection_color: Hsla) -> CodeLine {
+    pub fn new(
+        text: SharedString,
+        runs: Vec<TextRun>,
+        font_size: Pixels,
+        line_height: Pixels,
+        wrap: bool,
+        slot: Option<Slot>,
+        selection_color: Hsla,
+    ) -> CodeLine {
         CodeLine { text, runs, font_size, line_height, wrap, slot, selection_color }
     }
 
@@ -487,10 +515,24 @@ impl Element for CodeLine {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, CodeLineState) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, CodeLineState) {
         let rows: Rc<RefCell<Option<(Option<Pixels>, Vec<(usize, Rc<ShapedLine>)>)>>> = Rc::default();
         let slot = rows.clone();
-        let this = CodeLine { text: self.text.clone(), runs: self.runs.clone(), font_size: self.font_size, line_height: self.line_height, wrap: self.wrap, slot: None, selection_color: self.selection_color };
+        let this = CodeLine {
+            text: self.text.clone(),
+            runs: self.runs.clone(),
+            font_size: self.font_size,
+            line_height: self.line_height,
+            wrap: self.wrap,
+            slot: None,
+            selection_color: self.selection_color,
+        };
         let mut style = Style::default();
         if self.wrap {
             style.size.width = relative(1.).into();
@@ -516,7 +558,15 @@ impl Element for CodeLine {
         (id, CodeLineState { rows })
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, state: &mut CodeLineState, window: &mut Window, _: &mut App) {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut CodeLineState,
+        window: &mut Window,
+        _: &mut App,
+    ) {
         let width = self.wrap.then_some(bounds.size.width);
         let fresh = !state.rows.borrow().as_ref().is_some_and(|(w, _)| *w == width);
         if fresh {
@@ -525,7 +575,16 @@ impl Element for CodeLine {
         }
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, state: &mut CodeLineState, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut CodeLineState,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let rows = state.rows.borrow();
         let Some((_, rows)) = rows.as_ref() else { return };
         let mut unit_runs = Vec::new();
@@ -533,7 +592,14 @@ impl Element for CodeLine {
         for (i, (start, row)) in rows.iter().enumerate() {
             let top = bounds.origin.y + self.line_height * i as f32;
             lines.push((top, self.line_height));
-            unit_runs.push(Run { start: *start, end: start + row.len(), line: i, x: bounds.origin.x, width: row.width, shaped: Some(row.clone()) });
+            unit_runs.push(Run {
+                start: *start,
+                end: start + row.len(),
+                line: i,
+                x: bounds.origin.x,
+                width: row.width,
+                shaped: Some(row.clone()),
+            });
         }
         if let Some(slot) = &self.slot {
             // A blank line is drawn as one space; it copies as nothing.
@@ -668,7 +734,10 @@ impl LearnPane {
 
     /// Verification runs: the units drawn (their text, location and bounds).
     pub fn explainer_units_for_test(&self) -> Vec<(usize, String, Location, Bounds<Pixels>)> {
-        self.explainer.as_ref().map(|e| e.selection.borrow().units.iter().map(|(i, u)| (*i, u.text.clone(), u.location.clone(), u.bounds)).collect()).unwrap_or_default()
+        self.explainer
+            .as_ref()
+            .map(|e| e.selection.borrow().units.iter().map(|(i, u)| (*i, u.text.clone(), u.location.clone(), u.bounds)).collect())
+            .unwrap_or_default()
     }
 
     /// Verification runs: the window point of a byte in a unit.

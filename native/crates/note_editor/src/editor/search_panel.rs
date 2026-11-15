@@ -4,8 +4,8 @@
 //! replace all, and ×. The editor owns the query and runs the commands.
 
 use ::ui::{InputEscape, InputEvent, InputState};
-use gpui_kit::*;
 use editor_core::search::SearchQuery;
+use gpui_kit::*;
 use ui::StyledExt as _;
 
 /// What the panel asks the editor to do.
@@ -45,9 +45,7 @@ impl SearchPanel {
             cx.subscribe_in(&search, window, |this, _, event: &InputEvent, _, cx| match event {
                 InputEvent::Change => this.commit(cx),
                 // Enter finds the next match; Shift-Enter the previous one.
-                InputEvent::PressEnter { shift, .. } => {
-                    cx.emit(if *shift { SearchPanelEvent::Previous } else { SearchPanelEvent::Next })
-                }
+                InputEvent::PressEnter { shift, .. } => cx.emit(if *shift { SearchPanelEvent::Previous } else { SearchPanelEvent::Next }),
                 _ => {}
             }),
             cx.subscribe_in(&replace, window, |this, _, event: &InputEvent, _, cx| match event {
@@ -122,7 +120,14 @@ impl Render for SearchPanel {
         // Match case, regexp and whole word, as toggles inside the find field.
         let option = |id: &'static str, glyph: &'static str, tip: &'static str, on: bool, field: fn(&mut SearchQuery) -> &mut bool| {
             let entity = entity.clone();
-            ::ui::Button::new(id).label(glyph).quiet().xsmall().selected(on).tab_stop(false).tooltip(tip).on_click(move |_, _, cx| entity.update(cx, |panel, cx| panel.toggle(field, cx)))
+            ::ui::Button::new(id)
+                .label(glyph)
+                .quiet()
+                .xsmall()
+                .selected(on)
+                .tab_stop(false)
+                .tooltip(tip)
+                .on_click(move |_, _, cx| entity.update(cx, |panel, cx| panel.toggle(field, cx)))
         };
         let options = div()
             .flex()
@@ -153,11 +158,29 @@ impl Render for SearchPanel {
             .child(
                 row()
                     .child(::ui::TextField::new(&self.search).leading_icon("search").trailing(options).small().w(px(300.)))
-                    .child(send("search-prev", || SearchPanelEvent::Previous).icon("arrow-up").quiet().small().tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")))
-                    .child(send("search-next", || SearchPanelEvent::Next).icon("arrow-down").quiet().small().tooltip_with(::ui::Tip::new("Next match").shortcut("↵")))
+                    .child(
+                        send("search-prev", || SearchPanelEvent::Previous)
+                            .icon("arrow-up")
+                            .quiet()
+                            .small()
+                            .tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")),
+                    )
+                    .child(
+                        send("search-next", || SearchPanelEvent::Next)
+                            .icon("arrow-down")
+                            .quiet()
+                            .small()
+                            .tooltip_with(::ui::Tip::new("Next match").shortcut("↵")),
+                    )
                     .child(send("search-all", || SearchPanelEvent::SelectAll).label("Select all").ghost().small())
                     .child(div().flex_1())
-                    .child(send("search-close", || SearchPanelEvent::Close).icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))),
+                    .child(
+                        send("search-close", || SearchPanelEvent::Close)
+                            .icon("x")
+                            .quiet()
+                            .small()
+                            .tooltip_with(::ui::Tip::new("Close").shortcut("Esc")),
+                    ),
             )
             .child(
                 row()

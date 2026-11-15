@@ -6,11 +6,11 @@
 
 use super::table::{self, Entry, Focus, LEADER, LOCAL_LEADER, Lookup, Table, Token};
 use crate::vim_mode::{Answer, PromptKind, VimUi};
+use ::ui::StyledExt as _;
 use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::rc::Rc;
-use ::ui::StyledExt as _;
 use std::time::Duration;
 
 /// After a prefix other than the leader, which-key waits this long
@@ -167,12 +167,20 @@ impl VimLayer {
     }
 
     /// Opens a list (`vim_layer::open_list`).
-    pub(super) fn open_list(&mut self, title: String, items: Vec<String>, selected: usize, choose: Option<Rc<dyn Fn(String, &mut Window, &mut App)>>, cx: &mut Context<Self>) {
+    pub(super) fn open_list(
+        &mut self,
+        title: String,
+        items: Vec<String>,
+        selected: usize,
+        choose: Option<Rc<dyn Fn(String, &mut Window, &mut App)>>,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel(cx);
         let selected = selected.min(items.len().saturating_sub(1));
         let scroll = ScrollHandle::new();
         scroll.scroll_to_item(selected);
-        self.list = Some(List { title: title.into(), items: items.into_iter().map(SharedString::from).collect(), selected, choose, scroll });
+        self.list =
+            Some(List { title: title.into(), items: items.into_iter().map(SharedString::from).collect(), selected, choose, scroll });
         cx.notify();
     }
 
@@ -251,7 +259,14 @@ impl VimLayer {
     }
 
     /// The first keys of a sequence: true when they begin or complete one.
-    pub(super) fn start(&mut self, mut typed: Vec<Token>, contexts: Vec<KeyContext>, focus: Focus, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(super) fn start(
+        &mut self,
+        mut typed: Vec<Token>,
+        contexts: Vec<KeyContext>,
+        focus: Focus,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let table = crate::keymap::vim_table(cx);
         self.count = None;
         let mut empty = table.lookup(&typed, &contexts, focus).is_empty();
@@ -380,7 +395,12 @@ impl VimLayer {
                     cx.notify();
                     return true;
                 }
-                if empty && digits > 0 && digits < typed.len() && self.count.is_none() && !self.table.lookup(&typed[digits..], &self.contexts, self.focus).is_empty() {
+                if empty
+                    && digits > 0
+                    && digits < typed.len()
+                    && self.count.is_none()
+                    && !self.table.lookup(&typed[digits..], &self.contexts, self.focus).is_empty()
+                {
                     // A count, then the command (`12G`).
                     self.count = count_of(&typed[..digits]);
                     self.advance(typed.split_off(digits), window, cx);
@@ -414,7 +434,12 @@ impl VimLayer {
             self.say(format!("{title} doesn’t work here"), true, window, cx);
             return;
         }
-        log::info!("vim layer: {}{} → {}", count.map(|c| c.to_string()).unwrap_or_default(), table::label(&entry.tokens), entry.id.unwrap_or(name));
+        log::info!(
+            "vim layer: {}{} → {}",
+            count.map(|c| c.to_string()).unwrap_or_default(),
+            table::label(&entry.tokens),
+            entry.id.unwrap_or(name)
+        );
         // The handler reads it when it runs (dispatch is deferred).
         cx.set_global(PendingCount(count));
         window.dispatch_action(action, cx);
@@ -511,21 +536,39 @@ impl VimLayer {
         self.cancel(cx);
         self.origin = window.focused(cx);
         let layer = cx.weak_entity();
-        self.ui.open_prompt(PromptKind::Command, "", move |answer, window, cx| {
-            let _ = layer.update(cx, |layer, cx| layer.answer(answer, window, cx));
-        }, window, cx);
+        self.ui.open_prompt(
+            PromptKind::Command,
+            "",
+            move |answer, window, cx| {
+                let _ = layer.update(cx, |layer, cx| layer.answer(answer, window, cx));
+            },
+            window,
+            cx,
+        );
         cx.notify();
     }
 
     /// A prompt a view answers itself (`vim_layer::open_prompt`).
-    pub(super) fn open_view_prompt(&mut self, kind: PromptKind, asker: Rc<dyn Fn(Answer, &mut Window, &mut App)>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_view_prompt(
+        &mut self,
+        kind: PromptKind,
+        asker: Rc<dyn Fn(Answer, &mut Window, &mut App)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.cancel(cx);
         self.origin = None;
         self.asker = Some(asker);
         let layer = cx.weak_entity();
-        self.ui.open_prompt(kind, "", move |answer, window, cx| {
-            let _ = layer.update(cx, |layer, cx| layer.answer(answer, window, cx));
-        }, window, cx);
+        self.ui.open_prompt(
+            kind,
+            "",
+            move |answer, window, cx| {
+                let _ = layer.update(cx, |layer, cx| layer.answer(answer, window, cx));
+            },
+            window,
+            cx,
+        );
         cx.notify();
     }
 
@@ -588,9 +631,27 @@ impl VimLayer {
                     .w(px(220.))
                     .h(px(22.))
                     .min_w_0()
-                    .child(div().w(px(44.)).flex_none().text_right().font_family(::ui::MONO).text_color(c.foreground).child(table::token_label(&next.token)))
+                    .child(
+                        div()
+                            .w(px(44.))
+                            .flex_none()
+                            .text_right()
+                            .font_family(::ui::MONO)
+                            .text_color(c.foreground)
+                            .child(table::token_label(&next.token)),
+                    )
                     .child(div().text_color(c.muted_foreground).child("→"))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().when(group, |d| d.text_color(c.accent)).when(!group, |d| d.text_color(c.foreground)).child(text))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .when(group, |d| d.text_color(c.accent))
+                            .when(!group, |d| d.text_color(c.foreground))
+                            .child(text),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -612,7 +673,16 @@ impl VimLayer {
                     .min_w_0()
                     .child(div().w(px(44.)).flex_none().text_right().font_family(::ui::MONO).text_color(c.foreground).child(keys))
                     .child(div().text_color(c.muted_foreground).child("→"))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c.foreground).child(title))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(c.foreground)
+                            .child(title),
+                    )
                     .into_any_element()
             })
             .collect();
@@ -624,7 +694,11 @@ impl VimLayer {
                 .pt(px(6.))
                 .border_t_1()
                 .border_color(c.floating_edge())
-                .child(div().text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(if more > 0 { format!("This view’s own keys ({more} more: Space ? lists them all)") } else { "This view’s own keys".to_owned() }))
+                .child(div().text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(if more > 0 {
+                    format!("This view’s own keys ({more} more: Space ? lists them all)")
+                } else {
+                    "This view’s own keys".to_owned()
+                }))
                 .child(div().flex().flex_wrap().gap_x(px(12.)).gap_y(px(2.)).text_style(::ui::Type::Small).children(own_rows))
         });
         let panel = ::ui::Panel::popover()
@@ -700,9 +774,21 @@ impl VimLayer {
             .map(|(row, item)| {
                 let line = div().font_family(::ui::MONO).whitespace_nowrap().child(item.clone());
                 if picker {
-                    ::ui::MenuRow::new(("vim-list-row", row), item.clone()).active(row == list.selected).on_click(cx.listener(move |this, _, window, cx| this.choose(row, window, cx))).into_any_element()
+                    ::ui::MenuRow::new(("vim-list-row", row), item.clone())
+                        .active(row == list.selected)
+                        .on_click(cx.listener(move |this, _, window, cx| this.choose(row, window, cx)))
+                        .into_any_element()
                 } else {
-                    div().id(("vim-list-row", row)).px(px(8.)).h(px(20.)).flex().items_center().when(row == list.selected, |d| d.bg(c.floating_selected())).text_color(c.foreground).child(line).into_any_element()
+                    div()
+                        .id(("vim-list-row", row))
+                        .px(px(8.))
+                        .h(px(20.))
+                        .flex()
+                        .items_center()
+                        .when(row == list.selected, |d| d.bg(c.floating_selected()))
+                        .text_color(c.foreground)
+                        .child(line)
+                        .into_any_element()
                 }
             })
             .collect();
@@ -722,7 +808,13 @@ impl VimLayer {
                     .track_scroll(&list.scroll)
                     .text_style(::ui::Type::Small)
                     .children(rows)
-                    .when(empty, |d| d.child(div().px(px(8.)).text_color(c.muted_foreground).child(if picker { "No history yet" } else { "(no output)" }))),
+                    .when(empty, |d| {
+                        d.child(div().px(px(8.)).text_color(c.muted_foreground).child(if picker {
+                            "No history yet"
+                        } else {
+                            "(no output)"
+                        }))
+                    }),
             )
             .child(div().px(px(4.)).text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(hint));
         Some(self.bottom(panel.into_any_element(), viewport))
@@ -731,9 +823,19 @@ impl VimLayer {
     fn message_panel(&self, viewport: Size<Pixels>, cx: &App) -> Option<AnyElement> {
         let (text, error) = self.message.clone()?;
         let c = ::ui::colors(cx);
-        let panel = ::ui::Panel::popover().max_w((viewport.width - px(48.)).min(px(720.)).max(px(200.))).px(px(10.)).py(px(6.)).text_style(::ui::Type::Small).text_color(if error { c.danger } else { c.foreground }).child(text);
+        let panel = ::ui::Panel::popover()
+            .max_w((viewport.width - px(48.)).min(px(720.)).max(px(200.)))
+            .px(px(10.))
+            .py(px(6.))
+            .text_style(::ui::Type::Small)
+            .text_color(if error { c.danger } else { c.foreground })
+            .child(text);
         let at = point((viewport.width / 2.).max(px(0.)), viewport.height - px(40.));
-        Some(deferred(anchored().anchor(Anchor::BottomCenter).position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(4).into_any_element())
+        Some(
+            deferred(anchored().anchor(Anchor::BottomCenter).position(at).snap_to_window_with_margin(px(8.)).child(panel))
+                .with_priority(4)
+                .into_any_element(),
+        )
     }
 
     /// `panel` at the window's foot, centred (the scrim under it takes
@@ -744,7 +846,15 @@ impl VimLayer {
 
     /// `panel` centred `above` the window's foot.
     fn bottom_at(&self, panel: AnyElement, viewport: Size<Pixels>, above: Pixels) -> AnyElement {
-        let layer = div().w(viewport.width).h(viewport.height).flex().flex_col().justify_end().items_center().pb(above).child(div().id("vim-layer-panel").occlude().child(panel));
+        let layer = div()
+            .w(viewport.width)
+            .h(viewport.height)
+            .flex()
+            .flex_col()
+            .justify_end()
+            .items_center()
+            .pb(above)
+            .child(div().id("vim-layer-panel").occlude().child(panel));
         deferred(anchored().position(point(px(0.), px(0.))).child(layer)).with_priority(4).into_any_element()
     }
 }
@@ -764,23 +874,19 @@ impl Render for VimLayer {
                 // A press outside the popup cancels it (which-key, resize
                 // mode, the prompt): the overlay takes all input.
                 d.child(
-                    deferred(
-                        anchored().position(point(px(0.), px(0.))).child(
-                            div()
-                                .id("vim-layer-scrim")
-                                .w(viewport.width)
-                                .h(viewport.height)
-                                .occlude()
-                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                                    cx.stop_propagation();
-                                    if this.ui.prompt.is_some() {
-                                        this.answer(Answer::Cancel, window, cx);
-                                    }
-                                    this.close_list(cx);
-                                    this.cancel(cx);
-                                })),
+                    deferred(anchored().position(point(px(0.), px(0.))).child(
+                        div().id("vim-layer-scrim").w(viewport.width).h(viewport.height).occlude().on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _, window, cx| {
+                                cx.stop_propagation();
+                                if this.ui.prompt.is_some() {
+                                    this.answer(Answer::Cancel, window, cx);
+                                }
+                                this.close_list(cx);
+                                this.cancel(cx);
+                            }),
                         ),
-                    )
+                    ))
                     .with_priority(3),
                 )
             })

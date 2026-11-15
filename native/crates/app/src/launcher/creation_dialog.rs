@@ -21,8 +21,8 @@ use note_model::creation::{PeriodKind, moment};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
-use vault_ops::creation::{CreateKind, CreateRequest, planned_destination};
 use ui::StyledExt as _;
+use vault_ops::creation::{CreateKind, CreateRequest, planned_destination};
 
 actions!(creation_dialog, [CancelCreation, SubmitCreation]);
 
@@ -44,7 +44,14 @@ pub struct InsertTarget {
 
 /// Opens the dialog over `window`: New note options, or with `insert`,
 /// Insert template (⌥⇧⌘T, `/template`).
-pub fn open(vault: PathBuf, workspace: WeakEntity<PaneWorkspace>, from: Option<String>, insert: Option<InsertTarget>, window: &mut Window, cx: &mut App) {
+pub fn open(
+    vault: PathBuf,
+    workspace: WeakEntity<PaneWorkspace>,
+    from: Option<String>,
+    insert: Option<InsertTarget>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let focus_template = insert.is_some();
     let dialog = cx.new(|cx| CreationDialog::new(vault, workspace, from, insert, window, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(dialog.downgrade()));
@@ -87,7 +94,14 @@ pub struct CreationDialog {
 }
 
 impl CreationDialog {
-    fn new(vault: PathBuf, workspace: WeakEntity<PaneWorkspace>, from: Option<String>, insert: Option<InsertTarget>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        vault: PathBuf,
+        workspace: WeakEntity<PaneWorkspace>,
+        from: Option<String>,
+        insert: Option<InsertTarget>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let settings = super::creation_settings(cx);
         let kind = match settings.new_note_mode {
             note_model::creation::NewNoteMode::Unique => CreateKind::Unique,
@@ -106,7 +120,12 @@ impl CreationDialog {
                 this.submit(window, cx);
             }
         };
-        let subscriptions = vec![cx.subscribe(&title, changed), cx.subscribe(&day, changed), cx.subscribe_in(&title, window, enter), cx.subscribe_in(&day, window, enter)];
+        let subscriptions = vec![
+            cx.subscribe(&title, changed),
+            cx.subscribe(&day, changed),
+            cx.subscribe_in(&title, window, enter),
+            cx.subscribe_in(&day, window, enter),
+        ];
         // The templates folder's notes, read off the UI thread.
         let root = vault.clone();
         let folder = settings.templates_folder.trim_matches('/').to_owned();
@@ -185,7 +204,13 @@ impl CreationDialog {
                 let stamp = moment::format(now, &settings.unique_format);
                 if title.trim().is_empty() { stamp } else { format!("{stamp} - {}", title.trim()) }
             }
-            CreateKind::Named => if title.is_empty() { "Untitled".into() } else { title },
+            CreateKind::Named => {
+                if title.is_empty() {
+                    "Untitled".into()
+                } else {
+                    title
+                }
+            }
             CreateKind::Period(period) => {
                 let day = note_model::creation::model::parse_day(&self.day_text(cx)).unwrap_or(now.date());
                 let date = note_model::creation::model::period_date(period, day);
@@ -196,7 +221,11 @@ impl CreationDialog {
     }
 
     fn values(&self, cx: &App) -> HashMap<String, String> {
-        self.fields.iter().map(|(name, state)| (name.clone(), state.read(cx).value().to_string())).filter(|(_, value)| !value.is_empty()).collect()
+        self.fields
+            .iter()
+            .map(|(name, state)| (name.clone(), state.read(cx).value().to_string()))
+            .filter(|(_, value)| !value.is_empty())
+            .collect()
     }
 
     /// Reads the template preview 120 ms after the last change.
@@ -346,14 +375,23 @@ impl Render for CreationDialog {
         let entity = cx.entity().downgrade();
         // Note type.
         let mut kinds = vec![(CreateKind::Unique, "Unique note · Zettel".to_owned()), (CreateKind::Named, "Named note".to_owned())];
-        kinds.extend(PeriodKind::ALL.into_iter().filter(|p| settings.periodic_notes.get(*p).enabled).map(|p| (CreateKind::Period(p), format!("{} note", p.label()))));
+        kinds.extend(
+            PeriodKind::ALL
+                .into_iter()
+                .filter(|p| settings.periodic_notes.get(*p).enabled)
+                .map(|p| (CreateKind::Period(p), format!("{} note", p.label()))),
+        );
         let kind_values: Vec<CreateKind> = kinds.iter().map(|(kind, _)| *kind).collect();
-        let kind_select = ui::Select::new("creation-kind").options(kinds.iter().map(|(_, label)| label.clone())).selected(kinds.iter().position(|(kind, _)| *kind == self.kind)).w_full().on_change({
-            let entity = entity.clone();
-            move |index, _, cx| {
-                let _ = entity.update(cx, |this, cx| this.set_kind(kind_values[*index], cx));
-            }
-        });
+        let kind_select = ui::Select::new("creation-kind")
+            .options(kinds.iter().map(|(_, label)| label.clone()))
+            .selected(kinds.iter().position(|(kind, _)| *kind == self.kind))
+            .w_full()
+            .on_change({
+                let entity = entity.clone();
+                move |index, _, cx| {
+                    let _ = entity.update(cx, |this, cx| this.set_kind(kind_values[*index], cx));
+                }
+            });
         // Template.
         let template = self.template(cx);
         let folder = settings.templates_folder.trim_matches('/').to_owned();
@@ -368,12 +406,16 @@ impl Render for CreationDialog {
         }
         options.extend(self.templates.iter().map(|path| (path.clone(), short(path))));
         let template_values: Vec<String> = options.iter().map(|(path, _)| path.clone()).collect();
-        let template_select = ui::Select::new("creation-template").options(options.iter().map(|(_, label)| label.clone())).selected(options.iter().position(|(path, _)| *path == template)).w_full().on_change({
-            let entity = entity.clone();
-            move |index, _, cx| {
-                let _ = entity.update(cx, |this, cx| this.set_template(template_values[*index].clone(), cx));
-            }
-        });
+        let template_select = ui::Select::new("creation-template")
+            .options(options.iter().map(|(_, label)| label.clone()))
+            .selected(options.iter().position(|(path, _)| *path == template))
+            .w_full()
+            .on_change({
+                let entity = entity.clone();
+                move |index, _, cx| {
+                    let _ = entity.update(cx, |this, cx| this.set_template(template_values[*index].clone(), cx));
+                }
+            });
         let periodic = matches!(self.kind, CreateKind::Period(_));
         let now = chrono::Local::now().naive_local();
         let day = self.day_text(cx);
@@ -406,7 +448,9 @@ impl Render for CreationDialog {
         let fields = self.preview.as_ref().map(|preview| preview.fields.clone()).unwrap_or_default();
         for template_field in fields {
             if !self.fields.contains_key(&template_field.name) {
-                let state = cx.new(|cx| InputState::new(window, cx).placeholder(template_field.options.as_ref().map(|o| o.join(" · ")).unwrap_or_default()));
+                let state = cx.new(|cx| {
+                    InputState::new(window, cx).placeholder(template_field.options.as_ref().map(|o| o.join(" · ")).unwrap_or_default())
+                });
                 self._subscriptions.push(cx.subscribe(&state, |this: &mut Self, _, event: &InputEvent, cx| {
                     if let InputEvent::Change = event {
                         this.refresh_preview(cx);
@@ -421,18 +465,44 @@ impl Render for CreationDialog {
             }
         }
         if !inserting {
-            body = body.child(div().flex().items_center().gap(px(6.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Icon::new("folder").size(ui::IconSize::Xs)).child(div().min_w_0().child(format!("{}: {destination}", if periodic { "Opens or creates" } else { "Creates" }))));
+            body = body.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(ui::Icon::new("folder").size(ui::IconSize::Xs))
+                    .child(div().min_w_0().child(format!("{}: {destination}", if periodic { "Opens or creates" } else { "Creates" }))),
+            );
         }
         if let Some(preview) = &self.preview {
             // Inserting adds only the template; new notes start with the properties.
-            let shown = if periodic || inserting { preview.content.clone() } else { with_note_properties(&preview.content, now.date(), Some(settings.periodic_notes.daily()), self.kind == CreateKind::Unique).0 };
+            let shown = if periodic || inserting {
+                preview.content.clone()
+            } else {
+                with_note_properties(&preview.content, now.date(), Some(settings.periodic_notes.daily()), self.kind == CreateKind::Unique).0
+            };
             let open = self.preview_open;
-            body = body.child(ui::Disclosure::new("creation-preview-toggle", "Template preview").detail("Templater compatible").open(open).on_toggle(cx.listener(|this, open: &bool, _, cx| {
-                this.preview_open = *open;
-                cx.notify();
-            })));
+            body = body.child(
+                ui::Disclosure::new("creation-preview-toggle", "Template preview").detail("Templater compatible").open(open).on_toggle(
+                    cx.listener(|this, open: &bool, _, cx| {
+                        this.preview_open = *open;
+                        cx.notify();
+                    }),
+                ),
+            );
             if open {
-                body = body.child(ui::Card::new().sunken().p(px(12.)).max_h(px(200.)).overflow_hidden().text_style(ui::Type::Small).font_family(ui::MONO).child(shown));
+                body = body.child(
+                    ui::Card::new()
+                        .sunken()
+                        .p(px(12.))
+                        .max_h(px(200.))
+                        .overflow_hidden()
+                        .text_style(ui::Type::Small)
+                        .font_family(ui::MONO)
+                        .child(shown),
+                );
             }
         }
         if let Some(error) = &self.error {
@@ -450,8 +520,18 @@ impl Render for CreationDialog {
             "Create note"
         };
         let disabled = self.pending || self.loading || self.error.is_some() || (inserting && self.preview.is_none());
-        let cancel = ui::Button::new("creation-cancel").label("Cancel").ghost().disabled(self.pending).on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
-        let create = ui::Button::new("creation-create").label(label).primary().loading(self.pending || self.loading).disabled(disabled && !(self.pending || self.loading)).shortcut("↵").on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+        let cancel = ui::Button::new("creation-cancel")
+            .label("Cancel")
+            .ghost()
+            .disabled(self.pending)
+            .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)));
+        let create = ui::Button::new("creation-create")
+            .label(label)
+            .primary()
+            .loading(self.pending || self.loading)
+            .disabled(disabled && !(self.pending || self.loading))
+            .shortcut("↵")
+            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
         body = body.child(div().flex().justify_end().gap(px(8.)).mt(px(8.)).child(cancel).child(create));
         div()
             .key_context("CreationDialog")

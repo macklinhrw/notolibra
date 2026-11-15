@@ -314,7 +314,11 @@ impl Roll {
 
     fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         // Zoom about the playhead when it's in view, else the middle.
-        let anchor = if self.position >= self.left && self.position <= self.left + self.span() { self.position } else { self.left + self.span() / 2. };
+        let anchor = if self.position >= self.left && self.position <= self.left + self.span() {
+            self.position
+        } else {
+            self.left + self.span() / 2.
+        };
         let fraction = (anchor - self.left) / self.span();
         self.zoom = zoom.clamp(0.1, 8.);
         self.left = anchor - fraction * self.span();
@@ -352,14 +356,19 @@ impl Roll {
             if let Played::Note { start, length, note, velocity } = *played {
                 let y = bounds.top() + px(2. + (self.high - note) as f32 / rows * (h - 4.));
                 let width = px(((length / self.length) as f32 * w).max(1.));
-                window.paint_quad(fill(Bounds::new(point(x_of(start), y), size(width, px(1.5))), c.accent.opacity(0.25 + velocity as f32 / 127. * 0.6)));
+                window.paint_quad(fill(
+                    Bounds::new(point(x_of(start), y), size(width, px(1.5))),
+                    c.accent.opacity(0.25 + velocity as f32 / 127. * 0.6),
+                ));
             }
         }
         // The part the roll shows.
         let a = x_of(self.left).max(bounds.left());
         let b = x_of(self.left + self.span()).min(bounds.right()).max(a + px(4.));
         let shown = Bounds::new(point(a, bounds.top()), size(b - a, bounds.size.height));
-        window.paint_quad(fill(shown, c.foreground.opacity(0.06)).corner_radii(px(3.)).border_widths(px(1.)).border_color(c.foreground.opacity(0.35)));
+        window.paint_quad(
+            fill(shown, c.foreground.opacity(0.06)).corner_radii(px(3.)).border_widths(px(1.)).border_color(c.foreground.opacity(0.35)),
+        );
         window.paint_quad(fill(Bounds::new(point(x_of(self.position), bounds.top()), size(px(1.5), bounds.size.height)), c.success));
     }
 
@@ -377,16 +386,28 @@ impl Roll {
                 window.paint_quad(fill(Bounds::new(point(left, y), size(right - left, px(ROW))), c.foreground.opacity(0.045)));
             }
             if note % 12 == 0 {
-                window.paint_quad(fill(Bounds::new(point(bounds.left(), y + px(ROW - 0.5)), size(bounds.size.width, px(0.5))), c.foreground.opacity(0.15)));
+                window.paint_quad(fill(
+                    Bounds::new(point(bounds.left(), y + px(ROW - 0.5)), size(bounds.size.width, px(0.5))),
+                    c.foreground.opacity(0.15),
+                ));
             }
         }
         // A line each second (each 10 when zoomed out), stronger each minute.
-        let step = if per >= 30. { 1. } else if per >= 6. { 5. } else { 30. };
+        let step = if per >= 30. {
+            1.
+        } else if per >= 6. {
+            5.
+        } else {
+            30.
+        };
         let mut t = (self.left / step).floor() * step;
         while t <= self.left + self.span() {
             if t >= self.left {
                 let strong = (t % 60.).abs() < 1e-6;
-                window.paint_quad(fill(Bounds::new(point(x_of(t), bounds.top()), size(px(0.5), bounds.size.height)), c.foreground.opacity(if strong { 0.2 } else { 0.07 })));
+                window.paint_quad(fill(
+                    Bounds::new(point(x_of(t), bounds.top()), size(px(0.5), bounds.size.height)),
+                    c.foreground.opacity(if strong { 0.2 } else { 0.07 }),
+                ));
             }
             t += step;
         }
@@ -398,7 +419,10 @@ impl Roll {
                 }
                 let a = x_of(start).max(left);
                 let b = x_of(start + length).min(right);
-                window.paint_quad(fill(Bounds::new(point(a, bounds.bottom() - px(3.)), size(b - a, px(3.))), c.muted_foreground.opacity(0.4)));
+                window.paint_quad(fill(
+                    Bounds::new(point(a, bounds.bottom() - px(3.)), size(b - a, px(3.))),
+                    c.muted_foreground.opacity(0.4),
+                ));
             }
         }
         // The notes: lit while sounding.
@@ -418,7 +442,10 @@ impl Roll {
         }
         // The playhead.
         if self.position >= self.left && self.position <= self.left + self.span() {
-            window.paint_quad(fill(Bounds::new(point(x_of(self.position) - px(1.), bounds.top()), size(px(2.), bounds.size.height)), c.success));
+            window.paint_quad(fill(
+                Bounds::new(point(x_of(self.position) - px(1.), bounds.top()), size(px(2.), bounds.size.height)),
+                c.success,
+            ));
         }
     }
 }
@@ -487,10 +514,13 @@ impl Render for Roll {
             .bg(c.background)
             // Its own clicks; the wheel still scrolls the note, sideways the roll.
             .block_mouse_except_scroll()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                window.focus(&this.focus, cx);
-                cx.stop_propagation();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 let k = &event.keystroke;
                 if k.modifiers.platform || k.modifiers.control || k.modifiers.alt {
@@ -545,14 +575,39 @@ impl Render for Roll {
                             .tooltip("To the start (Home)")
                             .on_click(cx.listener(|this, _, _, cx| this.seek(0., cx))),
                     )
-                    .child(div().font_family(ui::MONO).child(format!("{} / {}", Self::time_label(self.position), Self::time_label(self.length))))
+                    .child(div().font_family(ui::MONO).child(format!(
+                        "{} / {}",
+                        Self::time_label(self.position),
+                        Self::time_label(self.length)
+                    )))
                     .when_some(self.loading.as_ref(), |row, names| {
-                        row.child(div().flex().items_center().gap_1().child(ui::Spinner::new("roll-loading").size_px(px(12.))).child(format!("Loading {}…", names.join(", "))))
+                        row.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .child(ui::Spinner::new("roll-loading").size_px(px(12.)))
+                                .child(format!("Loading {}…", names.join(", "))),
+                        )
                     })
                     .child(div().flex_1())
                     .child(div().child(self.sound_label()))
-                    .child(ui::Button::new("roll-zoom-out").icon("zoom-out").quiet().small().tooltip("Zoom out (-)").on_click(cx.listener(|this, _, _, cx| this.set_zoom(this.zoom / 1.5, cx))))
-                    .child(ui::Button::new("roll-zoom-in").icon("zoom-in").quiet().small().tooltip("Zoom in (=)").on_click(cx.listener(|this, _, _, cx| this.set_zoom(this.zoom * 1.5, cx))))
+                    .child(
+                        ui::Button::new("roll-zoom-out")
+                            .icon("zoom-out")
+                            .quiet()
+                            .small()
+                            .tooltip("Zoom out (-)")
+                            .on_click(cx.listener(|this, _, _, cx| this.set_zoom(this.zoom / 1.5, cx))),
+                    )
+                    .child(
+                        ui::Button::new("roll-zoom-in")
+                            .icon("zoom-in")
+                            .quiet()
+                            .small()
+                            .tooltip("Zoom in (=)")
+                            .on_click(cx.listener(|this, _, _, cx| this.set_zoom(this.zoom * 1.5, cx))),
+                    )
                     .child(
                         ui::Button::new("roll-source")
                             .icon("code-xml")
@@ -565,12 +620,15 @@ impl Render for Roll {
             .child(
                 div()
                     .id("roll-overview")
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                        window.focus(&this.focus, cx);
-                        this.dragging_overview = true;
-                        this.overview_seek(event.position.x, cx);
-                        cx.stop_propagation();
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus, cx);
+                            this.dragging_overview = true;
+                            this.overview_seek(event.position.x, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
                     .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                         if this.dragging_overview && event.pressed_button == Some(MouseButton::Left) {
                             this.overview_seek(event.position.x, cx);
@@ -586,14 +644,17 @@ impl Render for Roll {
                     .id("roll-notes")
                     .relative()
                     .cursor(CursorStyle::Arrow)
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                        window.focus(&this.focus, cx);
-                        let x = f32::from(event.position.x - this.roll_bounds.left()) - GUTTER;
-                        if x >= 0. {
-                            this.seek(this.left + (x / this.per_second()) as f64, cx);
-                        }
-                        cx.stop_propagation();
-                    }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus, cx);
+                            let x = f32::from(event.position.x - this.roll_bounds.left()) - GUTTER;
+                            if x >= 0. {
+                                this.seek(this.left + (x / this.per_second()) as f64, cx);
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
                     .child(roll)
                     .children(names.into_iter().map(|(note, y)| {
                         div()

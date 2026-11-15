@@ -98,9 +98,7 @@ impl PaneWorkspace {
         let changed = self.change_visibility(groups, show, cx);
         if changed {
             self.after_change(window, cx);
-            if !show
-                && let Some(active) = self.active_pane()
-            {
+            if !show && let Some(active) = self.active_pane() {
                 self.focus_pane(&active, window, cx);
             }
         }
@@ -122,7 +120,11 @@ impl PaneWorkspace {
         let ids: Vec<&str> = groups.iter().map(String::as_str).collect();
         let Some(mut next) = set_sizing_visibility(&intent, &ids, show) else {
             self.show_status(
-                if show { "There is not enough room to show these panes. Enlarge the window or hide another pane." } else { "Keep at least one pane visible." },
+                if show {
+                    "There is not enough room to show these panes. Enlarge the window or hide another pane."
+                } else {
+                    "Keep at least one pane visible."
+                },
                 cx,
             );
             return false;

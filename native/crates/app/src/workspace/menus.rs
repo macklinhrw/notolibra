@@ -19,7 +19,12 @@ use pane_layout::geometry::Edge;
 /// Recently closed ▸: the tabs closed this session, newest first, each
 /// reopening where it was (`closed_tabs`); the first shows ⇧⌘T. Disabled
 /// while there are none.
-fn with_recently_closed(workspace: &WeakEntity<PaneWorkspace>, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn with_recently_closed(
+    workspace: &WeakEntity<PaneWorkspace>,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let Some(this) = workspace.upgrade() else { return menu };
     let closed: Vec<(String, String)> = this.read(cx).recently_closed().take(10).map(|c| (c.title.clone(), c.pane.kind.clone())).collect();
     if closed.is_empty() {
@@ -50,13 +55,22 @@ fn item(
     })
 }
 
-pub fn pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: String) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub fn pane_actions(
+    workspace: WeakEntity<PaneWorkspace>,
+    pane: String,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| build_pane_actions(workspace.clone(), &pane, menu, window, cx)
 }
 
 /// The Pane actions menu for a tab (the header's ⋯ and the tab's context
 /// menu).
-pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+pub fn build_pane_actions(
+    workspace: WeakEntity<PaneWorkspace>,
+    pane: &str,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let Some(this) = workspace.upgrade() else { return menu };
     let state = this.read(cx);
     let Some(group) = state.layout.group_of(pane).cloned() else { return menu };
@@ -71,7 +85,9 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
         .iter()
         .filter(|g| g.id != group.id)
         .enumerate()
-        .map(|(at, g)| (g.id.clone(), g.active_view.as_deref().map(|v| state.title(v).title.to_string()).unwrap_or_else(|| format!("pane {}", at + 1))))
+        .map(|(at, g)| {
+            (g.id.clone(), g.active_view.as_deref().map(|v| state.title(v).title.to_string()).unwrap_or_else(|| format!("pane {}", at + 1)))
+        })
         .collect();
     let swaps: Vec<(Edge, bool, bool)> = [Edge::Left, Edge::Top, Edge::Bottom, Edge::Right]
         .into_iter()
@@ -79,7 +95,8 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
         .collect();
     let (id, group_id) = (pane.to_owned(), group.id.clone());
     // Into another workspace's main pane (2026-10-03 in the Electron app).
-    let elsewhere: Vec<pane_layout::workspaces::WorkspaceEntry> = state.workspaces().list.iter().filter(|e| e.id != state.workspaces().active).cloned().collect();
+    let elsewhere: Vec<pane_layout::workspaces::WorkspaceEntry> =
+        state.workspaces().list.iter().filter(|e| e.id != state.workspaces().active).cloned().collect();
     // Tab ▸ and Pane ▸ (Macklin, October 27, 2026: "getting cluttered, pane
     // items should go under a pane submenu and tab items under a tab
     // submenu"), then Recently closed.
@@ -106,12 +123,14 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
                     Some(right_only) => this.close_tabs(&id, right_only, window, cx),
                 }
             };
-            menu.item(item(&workspace, "Minimize tab", "arrow-down-to-line", move |this, window, cx| this.minimize(&minimize, false, window, cx)))
-                .submenu_with_icon(Some(::ui::menu::icon("move")), "Move", window, cx, moves)
-                .separator()
-                .item(item(&workspace, "Close tab", "x", close(None)).action(Box::new(CloseTab)))
-                .item(item(&workspace, "Close other tabs", "list-x", close(Some(false))).disabled(tabs < 2))
-                .item(item(&workspace, "Close tabs to the right", "arrow-right-to-line", close(Some(true))).disabled(index + 1 >= tabs))
+            menu.item(item(&workspace, "Minimize tab", "arrow-down-to-line", move |this, window, cx| {
+                this.minimize(&minimize, false, window, cx)
+            }))
+            .submenu_with_icon(Some(::ui::menu::icon("move")), "Move", window, cx, moves)
+            .separator()
+            .item(item(&workspace, "Close tab", "x", close(None)).action(Box::new(CloseTab)))
+            .item(item(&workspace, "Close other tabs", "list-x", close(Some(false))).disabled(tabs < 2))
+            .item(item(&workspace, "Close tabs to the right", "arrow-right-to-line", close(Some(true))).disabled(index + 1 >= tabs))
         }
     };
     let pane_menu = {
@@ -120,17 +139,29 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
             let mut menu = menu.min_w(px(190.));
             let maximize = {
                 let group = group_id.clone();
-                item(&workspace, if maximized { "Restore panes" } else { "Maximize pane" }, if maximized { "minimize-2" } else { "maximize-2" }, move |this, window, cx| this.toggle_maximize(&group, window, cx))
-                    .action(Box::new(ToggleMaximize))
+                item(
+                    &workspace,
+                    if maximized { "Restore panes" } else { "Maximize pane" },
+                    if maximized { "minimize-2" } else { "maximize-2" },
+                    move |this, window, cx| this.toggle_maximize(&group, window, cx),
+                )
+                .action(Box::new(ToggleMaximize))
             };
             // A floating pane docks rather than splitting or floating (`floats`).
             if floating {
                 let group = group_id.clone();
-                menu = menu.item(item(&workspace, "Dock", "pin", move |this, window, cx| this.dock(&group, window, cx)).action(Box::new(ToggleFloat))).item(maximize);
+                menu = menu
+                    .item(
+                        item(&workspace, "Dock", "pin", move |this, window, cx| this.dock(&group, window, cx))
+                            .action(Box::new(ToggleFloat)),
+                    )
+                    .item(maximize);
             } else {
                 let split = |edge: Edge| {
                     let id = id.clone();
-                    move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.split(&id, edge, true, window, cx)
+                    move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+                        this.split(&id, edge, true, window, cx)
+                    }
                 };
                 let group = group_id.clone();
                 menu = menu
@@ -142,13 +173,21 @@ pub fn build_pane_actions(workspace: WeakEntity<PaneWorkspace>, pane: &str, menu
             // With one tab, minimizing it takes the pane too (as the drawer's).
             let minimize = id.clone();
             let settings = group_id.clone();
-            menu.item(item(&workspace, "Minimize pane", "panel-bottom-close", move |this, window, cx| this.minimize(&minimize, tabs > 1, window, cx)))
-                .separator()
-                .submenu_with_icon(Some(::ui::menu::icon("arrow-left-right")), "Swap", window, cx, pane_directions(&workspace, &group_id, &swaps, true))
-                .submenu_with_icon(Some(::ui::menu::icon("move")), "Move", window, cx, pane_directions(&workspace, &group_id, &swaps, false))
-                .submenu_with_icon(Some(::ui::menu::icon("scaling")), "Resize", window, cx, pane_resizes(&workspace, &group_id))
-                .separator()
-                .item(item(&workspace, "Pane settings…", "sliders-horizontal", move |this, _, cx| this.open_pane_settings(&settings, cx)))
+            menu.item(item(&workspace, "Minimize pane", "panel-bottom-close", move |this, window, cx| {
+                this.minimize(&minimize, tabs > 1, window, cx)
+            }))
+            .separator()
+            .submenu_with_icon(
+                Some(::ui::menu::icon("arrow-left-right")),
+                "Swap",
+                window,
+                cx,
+                pane_directions(&workspace, &group_id, &swaps, true),
+            )
+            .submenu_with_icon(Some(::ui::menu::icon("move")), "Move", window, cx, pane_directions(&workspace, &group_id, &swaps, false))
+            .submenu_with_icon(Some(::ui::menu::icon("scaling")), "Resize", window, cx, pane_resizes(&workspace, &group_id))
+            .separator()
+            .item(item(&workspace, "Pane settings…", "sliders-horizontal", move |this, _, cx| this.open_pane_settings(&settings, cx)))
         }
     };
     let menu = menu
@@ -189,7 +228,9 @@ fn tab_moves(
             menu = menu.separator();
             for (target, title) in &others {
                 let (id, target) = (id.clone(), target.clone());
-                menu = menu.item(item(&workspace, format!("To {title}"), "panel-top", move |this, window, cx| this.move_to_group(&id, &target, window, cx)));
+                menu = menu.item(item(&workspace, format!("To {title}"), "panel-top", move |this, window, cx| {
+                    this.move_to_group(&id, &target, window, cx)
+                }));
             }
         }
         if !elsewhere.is_empty() {
@@ -208,7 +249,15 @@ fn tab_moves(
                                 .gap(px(8.))
                                 .min_w_0()
                                 .child(super::ribbon::switcher::mark(&entry, 16., cx))
-                                .child(gpui_kit::div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(text).child(entry.name.clone()))
+                                .child(
+                                    gpui_kit::div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_color(text)
+                                        .child(entry.name.clone()),
+                                )
                         })
                         .on_click(move |_, window, cx| {
                             let _ = workspace.update(cx, |this, cx| this.move_to_workspace(&id, &target, window, cx));
@@ -223,7 +272,12 @@ fn tab_moves(
 }
 
 /// Pane ▸ Swap ▸ and Move ▸: the pane past its neighbour on a side.
-fn pane_directions(workspace: &WeakEntity<PaneWorkspace>, group_id: &str, swaps: &[(Edge, bool, bool)], swap: bool) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn pane_directions(
+    workspace: &WeakEntity<PaneWorkspace>,
+    group_id: &str,
+    swaps: &[(Edge, bool, bool)],
+    swap: bool,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (workspace, group_id, swaps) = (workspace.clone(), group_id.to_owned(), swaps.to_vec());
     move |menu, _, _| {
         let mut menu = menu;
@@ -236,8 +290,10 @@ fn pane_directions(workspace: &WeakEntity<PaneWorkspace>, group_id: &str, swaps:
             };
             let (group, side) = (group_id.clone(), *side);
             menu = menu.item(
-                item(&workspace, label, name, move |this, window, cx| if swap { this.swap_pane(&group, side, window, cx) } else { this.move_pane(&group, side, window, cx) })
-                    .disabled(if swap { !can_swap } else { !can_move }),
+                item(&workspace, label, name, move |this, window, cx| {
+                    if swap { this.swap_pane(&group, side, window, cx) } else { this.move_pane(&group, side, window, cx) }
+                })
+                .disabled(if swap { !can_swap } else { !can_move }),
             );
         }
         menu
@@ -245,12 +301,17 @@ fn pane_directions(workspace: &WeakEntity<PaneWorkspace>, group_id: &str, swaps:
 }
 
 /// Pane ▸ Resize ▸.
-fn pane_resizes(workspace: &WeakEntity<PaneWorkspace>, group_id: &str) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+fn pane_resizes(
+    workspace: &WeakEntity<PaneWorkspace>,
+    group_id: &str,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let (workspace, group_id) = (workspace.clone(), group_id.to_owned());
     move |menu, _, _| {
         let resize = |horizontal: bool, amount: f64| {
             let group = group_id.clone();
-            move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.resize_pane(&group, horizontal, amount, window, cx)
+            move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+                this.resize_pane(&group, horizontal, amount, window, cx)
+            }
         };
         menu.item(item(&workspace, "Wider", "move-horizontal", resize(true, 64.)))
             .item(item(&workspace, "Narrower", "fold-horizontal", resize(true, -64.)))
@@ -262,11 +323,20 @@ fn pane_resizes(workspace: &WeakEntity<PaneWorkspace>, group_id: &str) -> impl F
 /// List tabs: every tab in a group, the active one checked, each with a
 /// close button. The list stays open while tabs close from it (it is built
 /// again in place), and ends with Close other tabs.
-pub fn tab_list(workspace: WeakEntity<PaneWorkspace>, group: String) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub fn tab_list(
+    workspace: WeakEntity<PaneWorkspace>,
+    group: String,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| build_tab_list(workspace.clone(), group.clone(), menu, window, cx)
 }
 
-fn build_tab_list(workspace: WeakEntity<PaneWorkspace>, group: String, menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn build_tab_list(
+    workspace: WeakEntity<PaneWorkspace>,
+    group: String,
+    menu: PopupMenu,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let Some(this) = workspace.upgrade() else { return menu };
     let state = this.read(cx);
     let Some(g) = state.layout.group(&group).cloned() else { return menu };
@@ -296,7 +366,16 @@ fn build_tab_list(workspace: WeakEntity<PaneWorkspace>, group: String, menu: Pop
                 .w_full()
                 .min_w_0()
                 .child(ui::Icon::new(name).size(ui::IconSize::Sm).color(muted))
-                .child(gpui_kit::div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(text).child(title.clone()))
+                .child(
+                    gpui_kit::div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_color(text)
+                        .child(title.clone()),
+                )
                 .when(active, |this| this.child(ui::Icon::new("check").size(ui::IconSize::Sm).color(c.accent)))
                 // Closes this tab and keeps the list open.
                 .child(
@@ -327,7 +406,9 @@ fn build_tab_list(workspace: WeakEntity<PaneWorkspace>, group: String, menu: Pop
     if rows.len() > 1
         && let Some(active) = g.active_view.clone()
     {
-        menu = menu.separator().item(item(&workspace, "Close other tabs", "list-x", move |this, window, cx| this.close_tabs(&active, false, window, cx)));
+        menu = menu
+            .separator()
+            .item(item(&workspace, "Close other tabs", "list-x", move |this, window, cx| this.close_tabs(&active, false, window, cx)));
     }
     with_recently_closed(&workspace, menu.separator(), window, cx)
 }
@@ -339,13 +420,16 @@ fn build_tab_list(workspace: WeakEntity<PaneWorkspace>, group: String, menu: Pop
 pub fn toggle_choices(state: &PaneWorkspace, slot: super::toggles::Slot) -> Vec<(Option<pane_layout::toggle::ToggleTarget>, String, bool)> {
     use pane_layout::toggle::{ToggleTarget, column_targets, same_toggle_target};
     let current = state.toggle_target(slot);
-    let mut choices: Vec<(ToggleTarget, String)> = column_targets(&state.layout).into_iter().enumerate().map(|(i, t)| (t, format!("Column {}", i + 1))).collect();
+    let mut choices: Vec<(ToggleTarget, String)> =
+        column_targets(&state.layout).into_iter().enumerate().map(|(i, t)| (t, format!("Column {}", i + 1))).collect();
     if let Some(ToggleTarget::Column(groups)) = &current
         && !choices.iter().any(|(t, _)| same_toggle_target(Some(t), current.as_ref()))
     {
         choices.push((ToggleTarget::Column(groups.clone()), format!("Column {}", choices.len() + 1)));
     }
-    choices.extend(state.layout.tiled_groups().iter().enumerate().map(|(i, g)| (ToggleTarget::Group(g.id.clone()), format!("Pane {}", i + 1))));
+    choices.extend(
+        state.layout.tiled_groups().iter().enumerate().map(|(i, g)| (ToggleTarget::Group(g.id.clone()), format!("Pane {}", i + 1))),
+    );
     let mut rows: Vec<(Option<ToggleTarget>, String, bool)> = choices
         .into_iter()
         .map(|(target, label)| {
@@ -356,7 +440,13 @@ pub fn toggle_choices(state: &PaneWorkspace, slot: super::toggles::Slot) -> Vec<
                 .map(|g| g.views.iter().map(|v| state.title(v).title.to_string()).collect::<Vec<_>>().join(", "))
                 .collect();
             let shown = members.iter().filter(|g| state.is_group_visible(g)).count();
-            let suffix = if shown == 0 { " · Hidden" } else if shown < members.len() { " · Partly hidden" } else { "" };
+            let suffix = if shown == 0 {
+                " · Hidden"
+            } else if shown < members.len() {
+                " · Partly hidden"
+            } else {
+                ""
+            };
             let names = if names.is_empty() { "Empty pane".to_owned() } else { names.join(" + ") };
             let checked = same_toggle_target(current.as_ref(), Some(&target));
             (Some(target), format!("{label}{suffix} — {names}"), checked)
@@ -366,7 +456,13 @@ pub fn toggle_choices(state: &PaneWorkspace, slot: super::toggles::Slot) -> Vec<
     rows
 }
 
-pub fn toggle_targets(workspace: WeakEntity<PaneWorkspace>, slot: super::toggles::Slot, menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+pub fn toggle_targets(
+    workspace: WeakEntity<PaneWorkspace>,
+    slot: super::toggles::Slot,
+    menu: PopupMenu,
+    _: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let Some(this) = workspace.upgrade() else { return menu };
     let rows = toggle_choices(this.read(cx), slot);
     let mut menu = menu.min_w(px(220.)).max_w(px(340.));
@@ -385,7 +481,9 @@ pub fn toggle_targets(workspace: WeakEntity<PaneWorkspace>, slot: super::toggles
 
 /// The titlebar's Workspace views menu: reopen tools, a new tab, reset, and
 /// the vault's Open vault, Reveal vault in Finder and New folder at vault root.
-pub fn workspace_views(workspace: WeakEntity<PaneWorkspace>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+pub fn workspace_views(
+    workspace: WeakEntity<PaneWorkspace>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, _, _| {
         menu.min_w(px(200.))
             .item(item(&workspace, "Files", "files", |this, window, cx| this.open_files(window, cx)))
@@ -424,9 +522,7 @@ pub fn workspace_views(workspace: WeakEntity<PaneWorkspace>) -> impl Fn(PopupMen
             .item(item(&workspace, "Reveal vault in Finder", "folder-open", |this, _, cx| this.reveal_vault(cx)))
             .item(item(&workspace, "New folder at vault root", "folder-plus", |this, window, cx| this.new_folder_at_root(window, cx)))
             .separator()
-            .item(PopupMenuItem::label(
-                "⌥-drag a tab to move its whole pane. F6 moves between groups.",
-            ))
+            .item(PopupMenuItem::label("⌥-drag a tab to move its whole pane. F6 moves between groups."))
     }
 }
 
@@ -446,5 +542,8 @@ pub fn new_tab_choice(menu: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu
             let _ = cx;
         }))
         .separator()
-        .item(PopupMenuItem::new("Home page and search settings…").on_click(|_, _, cx| crate::settings_dialog::open_at(crate::settings_dialog::Category::WebPages, cx)))
+        .item(
+            PopupMenuItem::new("Home page and search settings…")
+                .on_click(|_, _, cx| crate::settings_dialog::open_at(crate::settings_dialog::Category::WebPages, cx)),
+        )
 }

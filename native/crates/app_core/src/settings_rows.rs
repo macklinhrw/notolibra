@@ -42,7 +42,27 @@ pub enum Category {
 impl Category {
     /// The Electron dialog's order.
     /// Web pages is the native app's own (the Electron app has no browser).
-    pub const ALL: [Category; 19] = [Category::General, Category::Ribbon, Category::PaneDrawer, Category::Editor, Category::Math, Category::Notes, Category::Calendar, Category::Notifications, Category::Tasks, Category::Pomodoro, Category::Chat, Category::TextGeneration, Category::Appearance, Category::Code, Category::Music, Category::Files, Category::Search, Category::WebPages, Category::Hotkeys];
+    pub const ALL: [Category; 19] = [
+        Category::General,
+        Category::Ribbon,
+        Category::PaneDrawer,
+        Category::Editor,
+        Category::Math,
+        Category::Notes,
+        Category::Calendar,
+        Category::Notifications,
+        Category::Tasks,
+        Category::Pomodoro,
+        Category::Chat,
+        Category::TextGeneration,
+        Category::Appearance,
+        Category::Code,
+        Category::Music,
+        Category::Files,
+        Category::Search,
+        Category::WebPages,
+        Category::Hotkeys,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -81,13 +101,19 @@ impl Category {
             Category::Tasks => "The completion log, and syncing tasks with Macklin Life.",
             Category::Pomodoro => "Focus sessions, breaks and the focus log.",
             Category::Chat => "The model and permissions new chats start with, and when Claude compacts a long conversation.",
-            Category::TextGeneration => "The model that writes titles and note suggestions, and your own rules for them. Saved for the app; the rules for this vault.",
+            Category::TextGeneration => {
+                "The model that writes titles and note suggestions, and your own rules for them. Saved for the app; the rules for this vault."
+            }
             Category::Appearance => "Adjust how your notes look and read.",
             Category::Files => "Choose how notes are created and opened.",
             Category::Search => "Find notes by what they mean, not only the words they use.",
-            Category::WebPages => "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault.",
+            Category::WebPages => {
+                "Home page, search engine, new tabs, dark mode, video letterboxing, history and importing for the pages you browse. Saved for the app, not this vault."
+            }
             Category::Code => "The Code applet: which files it opens, where new ones go, and language servers.",
-            Category::Music => "What plays your scores by default: the built-in sound, or your own instruments. A score can choose each staff’s sound in its Instruments panel.",
+            Category::Music => {
+                "What plays your scores by default: the built-in sound, or your own instruments. A score can choose each staff’s sound in its Instruments panel."
+            }
             Category::Hotkeys => "Every shortcut, in regular or Vim mode. Change them in keymap.json.",
         }
     }
@@ -120,9 +146,24 @@ impl Category {
 /// A row's control (`Toggle`, `Range`, `<select>`, or a fixed value).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Control {
-    Select { key: &'static str, options: Vec<(&'static str, &'static str)>, current: &'static str },
-    Range { key: &'static str, value: f32, min: f32, max: f32, step: f32, unit: &'static str, disabled: bool },
-    Toggle { key: &'static str, value: bool },
+    Select {
+        key: &'static str,
+        options: Vec<(&'static str, &'static str)>,
+        current: &'static str,
+    },
+    Range {
+        key: &'static str,
+        value: f32,
+        min: f32,
+        max: f32,
+        step: f32,
+        unit: &'static str,
+        disabled: bool,
+    },
+    Toggle {
+        key: &'static str,
+        value: bool,
+    },
     /// `.settings-value`.
     Value(SharedString),
     /// The current vault's name and a Change… button (Open vault).

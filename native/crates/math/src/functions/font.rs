@@ -58,8 +58,20 @@ fn old_font(p: &mut Parser, c: &Context, _: Vec<ParseNode>, _: Vec<Option<ParseN
 pub fn define(r: &mut Registry) {
     r.def(
         &[
-            "\\mathrm", "\\mathit", "\\mathbf", "\\mathnormal", "\\mathsfit", "\\mathbb", "\\mathcal", "\\mathfrak", "\\mathscr", "\\mathsf",
-            "\\mathtt", "\\Bbb", "\\bold", "\\frak",
+            "\\mathrm",
+            "\\mathit",
+            "\\mathbf",
+            "\\mathnormal",
+            "\\mathsfit",
+            "\\mathbb",
+            "\\mathcal",
+            "\\mathfrak",
+            "\\mathscr",
+            "\\mathsf",
+            "\\mathtt",
+            "\\Bbb",
+            "\\bold",
+            "\\frak",
         ],
         FunctionSpec::new(1, font).in_argument(),
     );

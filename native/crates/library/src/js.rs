@@ -13,7 +13,8 @@ use unicode_normalization::char::is_combining_mark;
 pub fn is_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
+        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
     )
 }
 
@@ -59,7 +60,9 @@ pub fn string(value: &Value) -> String {
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => json::number(*n),
         Value::String(s) => s.clone(),
-        Value::Array(items) => items.iter().map(|item| if item.is_null() { String::new() } else { string(item) }).collect::<Vec<_>>().join(","),
+        Value::Array(items) => {
+            items.iter().map(|item| if item.is_null() { String::new() } else { string(item) }).collect::<Vec<_>>().join(",")
+        }
         Value::Object(_) => "[object Object]".into(),
     }
 }
@@ -326,11 +329,7 @@ pub fn extname(name: &str) -> &str {
 /// Node's `path.basename(name, ext)`.
 pub fn basename<'a>(name: &'a str, ext: &str) -> &'a str {
     let base = name.trim_end_matches('/').rsplit('/').next().unwrap_or(name);
-    if !ext.is_empty() && base != ext {
-        base.strip_suffix(ext).unwrap_or(base)
-    } else {
-        base
-    }
+    if !ext.is_empty() && base != ext { base.strip_suffix(ext).unwrap_or(base) } else { base }
 }
 
 #[cfg(test)]

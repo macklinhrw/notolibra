@@ -6,8 +6,8 @@ use crate::font_metrics::{CharacterMetrics, get_character_metrics};
 use crate::options::Options;
 use crate::parse_node::Mode;
 use crate::symbols::{self, SymbolFont};
-use crate::units::{Measurement, calculate_size, em_string, js_number, make_em};
 use crate::unicode::wide_character_font;
+use crate::units::{Measurement, calculate_size, em_string, js_number, make_em};
 
 /// `lookupSymbol`: the symbol's replacement text and its metrics.
 pub fn lookup_symbol(value: &str, font_name: &str, mode: Mode) -> (String, Option<CharacterMetrics>) {
@@ -259,7 +259,6 @@ pub fn make_span(classes: Vec<&'static str>, children: Vec<DomNode>, options: Op
     span
 }
 
-
 /// `makeSvgSpan`: no sizing from children.
 pub fn make_svg_span(classes: Vec<&'static str>, svg: SvgNode, options: Option<&Options>) -> Span {
     new_span(classes, vec![DomNode::Svg(svg)], options, None)
@@ -439,7 +438,8 @@ pub fn make_vlist(position: Position, children: Vec<VListChild>, _options: &Opti
         let empty = make_span(vec![], vec![], None, None);
         let mut depth_strut = make_span(vec!["vlist"], vec![DomNode::Span(empty)], None, None);
         depth_strut.style.set_em(Prop::Height, -min_pos);
-        let top_strut = make_span(vec!["vlist-s"], vec![DomNode::Symbol(SymbolNode::new("\u{200b}", 0.0, 0.0, 0.0, 0.0, 0.0, vec![]))], None, None);
+        let top_strut =
+            make_span(vec!["vlist-s"], vec![DomNode::Symbol(SymbolNode::new("\u{200b}", 0.0, 0.0, 0.0, 0.0, 0.0, vec![]))], None, None);
         vec![
             DomNode::Span(make_span(vec!["vlist-r"], vec![DomNode::Span(vlist), DomNode::Span(top_strut)], None, None)),
             DomNode::Span(make_span(vec!["vlist-r"], vec![DomNode::Span(depth_strut)], None, None)),
@@ -499,4 +499,3 @@ pub fn static_svg(value: &str, options: &Options) -> Span {
     span.style.set_em(Prop::Width, width);
     span
 }
-

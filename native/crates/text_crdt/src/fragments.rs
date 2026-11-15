@@ -287,7 +287,8 @@ impl FragmentList {
                 let fragment = &self.fragments[id];
                 if line + fragment.lines() >= row {
                     // The line starts after the (row - line)th line break in this fragment.
-                    let (index, _) = fragment.text.bytes().enumerate().filter(|(_, b)| *b == b'\n').nth(row - line - 1).expect("line break");
+                    let (index, _) =
+                        fragment.text.bytes().enumerate().filter(|(_, b)| *b == b'\n').nth(row - line - 1).expect("line break");
                     return start + index + 1;
                 }
                 line += fragment.lines();

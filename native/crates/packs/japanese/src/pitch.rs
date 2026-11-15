@@ -172,11 +172,7 @@ pub struct EntryIndex {
 }
 
 fn normalize_kana(value: &str) -> Option<String> {
-    if value.is_empty() || value == "*" {
-        None
-    } else {
-        Some(katakana_to_hiragana(value))
-    }
+    if value.is_empty() || value == "*" { None } else { Some(katakana_to_hiragana(value)) }
 }
 
 fn normalize_form(value: &str) -> Option<String> {
@@ -187,18 +183,7 @@ fn normalize_form(value: &str) -> Option<String> {
     if n.is_empty() { None } else { Some(n) }
 }
 
-const PROPER_NOUN_MISC: &[&str] = &[
-    "person",
-    "surname",
-    "given",
-    "place",
-    "company",
-    "organization",
-    "product",
-    "group",
-    "ship",
-    "work",
-];
+const PROPER_NOUN_MISC: &[&str] = &["person", "surname", "given", "place", "company", "organization", "product", "group", "ship", "work"];
 
 fn jmdict_pos_class(value: &str) -> Option<PosClass> {
     let n = value.trim().to_lowercase();
@@ -236,9 +221,7 @@ fn add(map: &mut HashMap<(String, String), BTreeSet<String>>, form: &str, readin
     if form.is_empty() {
         return;
     }
-    map.entry((form.to_string(), reading.to_string()))
-        .or_default()
-        .insert(id.to_string());
+    map.entry((form.to_string(), reading.to_string())).or_default().insert(id.to_string());
 }
 
 impl EntryIndex {
@@ -278,34 +261,21 @@ impl EntryIndex {
                         pos_classes.insert(class);
                     }
                 }
-                if sense
-                    .misc
-                    .iter()
-                    .any(|m| PROPER_NOUN_MISC.contains(&m.as_str()))
-                {
+                if sense.misc.iter().any(|m| PROPER_NOUN_MISC.contains(&m.as_str())) {
                     allows_proper_noun = true;
                 }
             }
             if pos_classes.is_empty() {
                 pos_classes.insert(PosClass::NounGeneral);
             }
-            index.by_entry_id.insert(
-                id.to_string(),
-                IndexEntry {
-                    forms,
-                    kana_forms,
-                    pos_classes,
-                    allows_proper_noun,
-                },
-            );
+            index.by_entry_id.insert(id.to_string(), IndexEntry { forms, kana_forms, pos_classes, allows_proper_noun });
             if let (Some(c), Some(k)) = (canonical, first_kana) {
                 add(&mut index.by_canonical_form_reading, c, k, id);
             }
             for kana in &word.kana {
                 let reading = kana.text.as_str();
                 add(&mut index.by_reading_reading, reading, reading, id);
-                let all = kana.applies_to_kanji.is_empty()
-                    || kana.applies_to_kanji.iter().any(|a| a == "*");
+                let all = kana.applies_to_kanji.is_empty() || kana.applies_to_kanji.iter().any(|a| a == "*");
                 for kanji in &word.kanji {
                     if all || kana.applies_to_kanji.contains(&kanji.text) {
                         add(&mut index.by_form_reading, &kanji.text, reading, id);
@@ -338,10 +308,7 @@ fn pos_compatible(class: PosClass, entry: &IndexEntry) -> bool {
     match class {
         PosClass::NounProper => entry.allows_proper_noun,
         PosClass::Other | PosClass::SuffixPrefixAuxiliary => true,
-        PosClass::NounGeneral => {
-            entry.pos_classes.contains(&PosClass::NounGeneral)
-                || entry.pos_classes.contains(&PosClass::Numeral)
-        }
+        PosClass::NounGeneral => entry.pos_classes.contains(&PosClass::NounGeneral) || entry.pos_classes.contains(&PosClass::Numeral),
         c => entry.pos_classes.contains(&c),
     }
 }
@@ -358,9 +325,7 @@ fn rejections(row: &Row, entry: &IndexEntry) -> BTreeSet<Rejection> {
     let mut reasons = BTreeSet::new();
     let lemma = matches_orthography(row.lemma, entry);
     let surface = matches_orthography(Some(row.surface_form), entry);
-    let distinct_lemma = row
-        .lemma
-        .is_some_and(|l| !l.is_empty() && l != row.surface_form && l != row.reading);
+    let distinct_lemma = row.lemma.is_some_and(|l| !l.is_empty() && l != row.surface_form && l != row.reading);
     let compatible = lemma.0 || (!distinct_lemma && surface.0);
     if !compatible {
         if lemma.1 || surface.1 {
@@ -383,47 +348,20 @@ enum Bucket {
 }
 
 /// remlang's `resolveDeterministicMatch`.
-fn resolve(
-    row: &Row,
-    index: &EntryIndex,
-    stats: &mut ImportStats,
-    validate: bool,
-) -> Option<(String, MatchType)> {
+fn resolve(row: &Row, index: &EntryIndex, stats: &mut ImportStats, validate: bool) -> Option<(String, MatchType)> {
     let key = |form: &str| (form.to_string(), row.reading.to_string());
     let distinct_lemma = row.lemma.filter(|l| *l != row.surface_form);
-    let mut strategies: Vec<(MatchType, Bucket, Option<&BTreeSet<String>>)> = vec![(
-        MatchType::FormReading,
-        Bucket::FormReading,
-        index.by_form_reading.get(&key(row.surface_form)),
-    )];
+    let mut strategies: Vec<(MatchType, Bucket, Option<&BTreeSet<String>>)> =
+        vec![(MatchType::FormReading, Bucket::FormReading, index.by_form_reading.get(&key(row.surface_form)))];
     if let Some(l) = distinct_lemma {
-        strategies.push((
-            MatchType::LemmaFormReading,
-            Bucket::FormReading,
-            index.by_form_reading.get(&key(l)),
-        ));
+        strategies.push((MatchType::LemmaFormReading, Bucket::FormReading, index.by_form_reading.get(&key(l))));
     }
-    strategies.push((
-        MatchType::CanonicalFormReading,
-        Bucket::Canonical,
-        index.by_canonical_form_reading.get(&key(row.surface_form)),
-    ));
+    strategies.push((MatchType::CanonicalFormReading, Bucket::Canonical, index.by_canonical_form_reading.get(&key(row.surface_form))));
     if let Some(l) = distinct_lemma {
-        strategies.push((
-            MatchType::LemmaCanonicalFormReading,
-            Bucket::Canonical,
-            index.by_canonical_form_reading.get(&key(l)),
-        ));
+        strategies.push((MatchType::LemmaCanonicalFormReading, Bucket::Canonical, index.by_canonical_form_reading.get(&key(l))));
     }
-    if row
-        .lemma
-        .is_none_or(|l| l == row.reading || l == row.surface_form)
-    {
-        strategies.push((
-            MatchType::ReadingReading,
-            Bucket::ReadingReading,
-            index.by_reading_reading.get(&key(row.surface_form)),
-        ));
+    if row.lemma.is_none_or(|l| l == row.reading || l == row.surface_form) {
+        strategies.push((MatchType::ReadingReading, Bucket::ReadingReading, index.by_reading_reading.get(&key(row.surface_form))));
     }
     let mut found_any = false;
     let mut reasons = BTreeSet::new();
@@ -440,8 +378,7 @@ fn resolve(
             }
         }
         if !validate {
-            return (candidates.len() == 1)
-                .then(|| (candidates.iter().next().expect("one").clone(), match_type));
+            return (candidates.len() == 1).then(|| (candidates.iter().next().expect("one").clone(), match_type));
         }
         let mut compatible = Vec::new();
         for id in candidates {
@@ -549,16 +486,10 @@ pub fn import_unidic(
             continue;
         }
         let orth_base = field(14);
-        let surface_form = normalize_form(if !orth_base.is_empty() && orth_base != "*" {
-            orth_base
-        } else {
-            field(0)
-        })
-        .unwrap_or_default();
+        let surface_form = normalize_form(if !orth_base.is_empty() && orth_base != "*" { orth_base } else { field(0) }).unwrap_or_default();
         let lemma = normalize_form(field(11));
         let reading = normalize_kana(field(25)).or_else(|| normalize_kana(field(10)));
-        let Some(reading) = reading.filter(|_| !surface_form.is_empty() && surface_form != "*")
-        else {
+        let Some(reading) = reading.filter(|_| !surface_form.is_empty() && surface_form != "*") else {
             out.stats.rows_without_headword += 1;
             continue;
         };
@@ -568,13 +499,7 @@ pub fn import_unidic(
             out.stats.invalid_accent_rows += 1;
             continue;
         }
-        let row = Row {
-            surface_form: &surface_form,
-            reading: &reading,
-            lemma: lemma.as_deref(),
-            pos1: field(4),
-            pos2: field(5),
-        };
+        let row = Row { surface_form: &surface_form, reading: &reading, lemma: lemma.as_deref(), pos1: field(4), pos2: field(5) };
         let Some((entry_id, match_type)) = resolve(&row, index, &mut out.stats, true) else {
             continue;
         };
@@ -588,14 +513,7 @@ pub fn import_unidic(
         let lexeme = Some(field(31).to_string()).filter(|s| !s.is_empty());
         let lemma_id = Some(field(32).to_string()).filter(|s| !s.is_empty());
         for (order, &accent) in accents.iter().enumerate() {
-            let key = (
-                entry_id.clone(),
-                surface_form.clone(),
-                reading.clone(),
-                pronunciation.clone(),
-                accent,
-                order,
-            );
+            let key = (entry_id.clone(), surface_form.clone(), reading.clone(), pronunciation.clone(), accent, order);
             if !seen.insert(key) {
                 out.stats.duplicate_variants_skipped += 1;
                 continue;
@@ -651,11 +569,7 @@ pub fn import_kanjium(
         let surface_form = cols.next().unwrap_or("").trim().to_string();
         let raw_reading = cols.next().unwrap_or("").trim();
         let raw_accent = cols.next().unwrap_or("").trim().to_string();
-        let raw_reading = if raw_reading.is_empty() && is_kana_only(&surface_form) {
-            surface_form.as_str()
-        } else {
-            raw_reading
-        };
+        let raw_reading = if raw_reading.is_empty() && is_kana_only(&surface_form) { surface_form.as_str() } else { raw_reading };
         let reading = normalize_kana(raw_reading);
         if raw_accent.is_empty() {
             out.stats.rows_without_accent += 1;
@@ -671,13 +585,7 @@ pub fn import_kanjium(
             out.stats.invalid_accent_rows += 1;
             continue;
         }
-        let row = Row {
-            surface_form: &surface_form,
-            reading: &reading,
-            lemma: None,
-            pos1: "名詞",
-            pos2: "一般",
-        };
+        let row = Row { surface_form: &surface_form, reading: &reading, lemma: None, pos1: "名詞", pos2: "一般" };
         let Some((entry_id, match_type)) = resolve(&row, index, &mut out.stats, false) else {
             continue;
         };
@@ -688,13 +596,7 @@ pub fn import_kanjium(
         out.stats.matched_rows += 1;
         let morae = mora_count(&reading);
         for (order, &accent) in accents.iter().enumerate() {
-            let key = (
-                entry_id.clone(),
-                surface_form.clone(),
-                reading.clone(),
-                accent,
-                order,
-            );
+            let key = (entry_id.clone(), surface_form.clone(), reading.clone(), accent, order);
             if !seen.insert(key) {
                 out.stats.duplicate_variants_skipped += 1;
                 continue;
@@ -746,11 +648,7 @@ pub struct AuditSample {
 }
 
 /// `rows` are tagged with their source (true for UniDic).
-pub fn audit(
-    rows: &[(PitchRow, bool)],
-    words: &HashMap<String, (String, String)>,
-    sample_limit: usize,
-) -> Audit {
+pub fn audit(rows: &[(PitchRow, bool)], words: &HashMap<String, (String, String)>, sample_limit: usize) -> Audit {
     // (entry, display reading) → distinct (source, accent, pattern) → lemma ids
     #[derive(Default)]
     struct BucketAcc {
@@ -762,14 +660,9 @@ pub fn audit(
     }
     let mut buckets: BTreeMap<(String, String), BucketAcc> = BTreeMap::new();
     for (row, unidic) in rows {
-        let bucket = buckets
-            .entry((row.entry_id.clone(), row.pronunciation.clone()))
-            .or_default();
+        let bucket = buckets.entry((row.entry_id.clone(), row.pronunciation.clone())).or_default();
         let pattern = row.accent_pattern.map(|p| format!("{p:?}"));
-        if bucket
-            .variants
-            .insert((*unidic, row.accent_number, pattern.clone()))
-        {
+        if bucket.variants.insert((*unidic, row.accent_number, pattern.clone())) {
             if *unidic {
                 bucket.unidic_variants.insert((row.accent_number, pattern));
                 bucket.unidic_accents.insert(row.accent_number);
@@ -812,11 +705,7 @@ pub fn audit(
         }
     }
     samples.sort_by(|a, b| {
-        (&a.canonical_form, &a.canonical_reading, &a.display_reading).cmp(&(
-            &b.canonical_form,
-            &b.canonical_reading,
-            &b.display_reading,
-        ))
+        (&a.canonical_form, &a.canonical_reading, &a.display_reading).cmp(&(&b.canonical_form, &b.canonical_reading, &b.display_reading))
     });
     samples.truncate(sample_limit);
     audit.samples = samples;
@@ -831,30 +720,14 @@ mod tests {
     fn word(id: &str, kanji: &[&str], kana: &[&str], pos: &[&str]) -> Entry {
         Entry {
             id: id.into(),
-            kanji: kanji
-                .iter()
-                .map(|t| KanjiForm {
-                    text: t.to_string(),
-                    ..Default::default()
-                })
-                .collect(),
-            kana: kana
-                .iter()
-                .map(|t| KanaForm {
-                    text: t.to_string(),
-                    applies_to_kanji: vec!["*".into()],
-                    ..Default::default()
-                })
-                .collect(),
+            kanji: kanji.iter().map(|t| KanjiForm { text: t.to_string(), ..Default::default() }).collect(),
+            kana: kana.iter().map(|t| KanaForm { text: t.to_string(), applies_to_kanji: vec!["*".into()], ..Default::default() }).collect(),
             sense: if pos.is_empty() {
                 vec![]
             } else {
                 vec![Sense {
                     part_of_speech: pos.iter().map(|p| p.to_string()).collect(),
-                    gloss: vec![Gloss {
-                        text: "x".into(),
-                        ..Default::default()
-                    }],
+                    gloss: vec![Gloss { text: "x".into(), ..Default::default() }],
                     ..Default::default()
                 }]
             },
@@ -887,11 +760,7 @@ mod tests {
         row[14] = orth_base.into();
         row[15] = pron_base.into();
         row[25] = kana_base.into();
-        row[28] = if accent.contains(',') {
-            format!("\"{accent}\"")
-        } else {
-            accent.into()
-        };
+        row[28] = if accent.contains(',') { format!("\"{accent}\"") } else { accent.into() };
         row[31] = lexeme.into();
         row[32] = lemma_id.into();
         row.join(",")
@@ -908,30 +777,8 @@ mod tests {
         let words = [word("1577140", &["何処"], &["どこ"], &[])];
         let r = run(
             vec![
-                lex(
-                    "どこ",
-                    "ドコ",
-                    "床",
-                    "どこ",
-                    "ドコ",
-                    "ドコ",
-                    "0",
-                    "7246889795863040",
-                    "26364",
-                    NOUN,
-                ),
-                lex(
-                    "どこ",
-                    "ドコ",
-                    "何処",
-                    "どこ",
-                    "ドコ",
-                    "ドコ",
-                    "1",
-                    "7490706465759744",
-                    "27251",
-                    NOUN,
-                ),
+                lex("どこ", "ドコ", "床", "どこ", "ドコ", "ドコ", "0", "7246889795863040", "26364", NOUN),
+                lex("どこ", "ドコ", "何処", "どこ", "ドコ", "ドコ", "1", "7490706465759744", "27251", NOUN),
             ],
             &words,
         );
@@ -945,12 +792,7 @@ mod tests {
     #[test]
     fn kana_only_entries_still_import() {
         let words = [word("1000520", &[], &["あら"], &[])];
-        let r = run(
-            vec![lex(
-                "あら", "アラ", "あら", "あら", "アラ", "アラ", "1", "1100", "1100", NOUN,
-            )],
-            &words,
-        );
+        let r = run(vec![lex("あら", "アラ", "あら", "あら", "アラ", "アラ", "1", "1100", "1100", NOUN)], &words);
         assert_eq!(r.rows.len(), 1);
         assert_eq!(r.rows[0].entry_id, "1000520");
         assert_eq!(r.rows[0].accent_number, 1);
@@ -962,30 +804,8 @@ mod tests {
         let words = [word("1585310", &["六", "６", "陸"], &["ろく"], &["num"])];
         let r = run(
             vec![
-                lex(
-                    "六",
-                    "ロク",
-                    "六",
-                    "六",
-                    "ロク",
-                    "ロク",
-                    "2",
-                    "11251311144215040",
-                    "40932",
-                    ["名詞", "数詞", "*", "*"],
-                ),
-                lex(
-                    "六",
-                    "ロク",
-                    "ロク",
-                    "六",
-                    "ロク",
-                    "ロク",
-                    "1",
-                    "56563009958584832",
-                    "205775",
-                    ["名詞", "固有名詞", "人名", "一般"],
-                ),
+                lex("六", "ロク", "六", "六", "ロク", "ロク", "2", "11251311144215040", "40932", ["名詞", "数詞", "*", "*"]),
+                lex("六", "ロク", "ロク", "六", "ロク", "ロク", "1", "56563009958584832", "205775", ["名詞", "固有名詞", "人名", "一般"]),
             ],
             &words,
         );
@@ -997,21 +817,8 @@ mod tests {
     #[test]
     fn unrelated_lemmas_do_not_attach_through_rewritten_surfaces() {
         let words = [word("2761830", &["〆る"], &["しめる"], &["v1", "vt"])];
-        let r = run(
-            vec![lex(
-                "〆れ",
-                "シメル",
-                "締める",
-                "〆る",
-                "シメル",
-                "シメル",
-                "2",
-                "1001",
-                "1001",
-                ["動詞", "*", "*", "*"],
-            )],
-            &words,
-        );
+        let r =
+            run(vec![lex("〆れ", "シメル", "締める", "〆る", "シメル", "シメル", "2", "1001", "1001", ["動詞", "*", "*", "*"])], &words);
         assert_eq!(r.rows.len(), 0);
         assert_eq!(r.stats.rejected_lemma_mismatch_rows, 1);
     }
@@ -1019,21 +826,7 @@ mod tests {
     #[test]
     fn katakana_loanwords_do_not_collide_with_hiragana_verbs() {
         let words = [word("1003910", &[], &["くねる"], &["v1"])];
-        let r = run(
-            vec![lex(
-                "クネル",
-                "クネル",
-                "クネル-quenelle",
-                "クネル",
-                "クネル",
-                "クネル",
-                "1",
-                "2001",
-                "2001",
-                NOUN,
-            )],
-            &words,
-        );
+        let r = run(vec![lex("クネル", "クネル", "クネル-quenelle", "クネル", "クネル", "クネル", "1", "2001", "2001", NOUN)], &words);
         assert_eq!(r.rows.len(), 0);
         assert_eq!(r.stats.no_candidate_rows, 1);
     }
@@ -1043,21 +836,8 @@ mod tests {
         let words = [word("2122310", &[], &["え"], &["int"])];
         let r = run(
             vec![
-                lex(
-                    "え",
-                    "エ",
-                    "え",
-                    "え",
-                    "エ",
-                    "エ",
-                    "0",
-                    "3001",
-                    "3001",
-                    ["感動詞", "*", "*", "*"],
-                ),
-                lex(
-                    "え", "エ", "衣", "え", "エ", "エ", "1", "3002", "3002", NOUN,
-                ),
+                lex("え", "エ", "え", "え", "エ", "エ", "0", "3001", "3001", ["感動詞", "*", "*", "*"]),
+                lex("え", "エ", "衣", "え", "エ", "エ", "1", "3002", "3002", NOUN),
             ],
             &words,
         );
@@ -1070,12 +850,7 @@ mod tests {
     #[test]
     fn kanjium_matching_is_unchanged_for_non_nouns() {
         let words = [word("2122310", &[], &["え"], &["int"])];
-        let r = import_kanjium(
-            vec!["え\tえ\t0".to_string()].into_iter(),
-            &words,
-            None,
-            None,
-        );
+        let r = import_kanjium(vec!["え\tえ\t0".to_string()].into_iter(), &words, None, None);
         assert_eq!(r.rows.len(), 1);
         assert_eq!(r.rows[0].entry_id, "2122310");
         assert_eq!(r.rows[0].accent_number, 0);
@@ -1087,52 +862,22 @@ mod tests {
     #[test]
     fn quoted_multi_accent_rows_keep_every_accent() {
         let words = [word("1", &["鴨"], &["かも"], &["n"])];
-        let r = run(
-            vec![lex(
-                "鴨", "カモ", "鴨", "鴨", "カモ", "カモ", "1,0", "9", "9", NOUN,
-            )],
-            &words,
-        );
-        assert_eq!(
-            r.rows
-                .iter()
-                .map(|r| (r.accent_number, r.accent_order))
-                .collect::<Vec<_>>(),
-            vec![(1, 1), (0, 2)]
-        );
+        let r = run(vec![lex("鴨", "カモ", "鴨", "鴨", "カモ", "カモ", "1,0", "9", "9", NOUN)], &words);
+        assert_eq!(r.rows.iter().map(|r| (r.accent_number, r.accent_order)).collect::<Vec<_>>(), vec![(1, 1), (0, 2)]);
         assert_eq!(r.stats.invalid_accent_rows, 0);
     }
 
     #[test]
     fn kanjium_keeps_accents_written_with_a_part_of_speech_and_covered_entries_skip() {
-        let words = [
-            word("1", &["２つ"], &["ふたつ"], &["num"]),
-            word("2", &[], &["かさかさ"], &["adv"]),
-        ];
-        let r = import_kanjium(
-            vec![
-                "２つ\tふたつ\t(副)0,(名)3".into(),
-                "かさかさ\t\t(副)1,(形動)0".into(),
-            ]
-            .into_iter(),
-            &words,
-            None,
-            None,
-        );
+        let words = [word("1", &["２つ"], &["ふたつ"], &["num"]), word("2", &[], &["かさかさ"], &["adv"])];
+        let r =
+            import_kanjium(vec!["２つ\tふたつ\t(副)0,(名)3".into(), "かさかさ\t\t(副)1,(形動)0".into()].into_iter(), &words, None, None);
         assert_eq!(
-            r.rows
-                .iter()
-                .map(|r| (r.entry_id.as_str(), r.accent_number))
-                .collect::<Vec<_>>(),
+            r.rows.iter().map(|r| (r.entry_id.as_str(), r.accent_number)).collect::<Vec<_>>(),
             vec![("1", 0), ("1", 3), ("2", 1), ("2", 0)]
         );
         let covered: HashSet<String> = ["1".to_string()].into();
-        let r = import_kanjium(
-            vec!["２つ\tふたつ\t3".into()].into_iter(),
-            &words,
-            None,
-            Some(&covered),
-        );
+        let r = import_kanjium(vec!["２つ\tふたつ\t3".into()].into_iter(), &words, None, Some(&covered));
         assert!(r.rows.is_empty());
         assert_eq!(r.stats.skipped_covered_entry_rows, 1);
     }

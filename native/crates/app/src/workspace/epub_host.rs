@@ -61,16 +61,33 @@ impl PaneWorkspace {
     }
 
     /// `openNote` for a book (`kind === 'epub'`).
-    pub(super) fn open_epub(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, fragment: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub(super) fn open_epub(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        fragment: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let keep = options.keep || options.side;
         let location = |fragment: &str| {
             let mut location = Map::new();
             location.insert("fragment".into(), Value::String(fragment.to_owned()));
-            location.insert("serial".into(), Value::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)));
+            location.insert(
+                "serial".into(),
+                Value::from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)),
+            );
             Value::Object(location)
         };
         // `revealTarget`: a reader already open for the book, in any group.
-        let existing = (!options.side).then(|| self.ordered_panes().into_iter().find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == "epub" && p.resource.as_deref() == Some(relative)))).flatten();
+        let existing = (!options.side)
+            .then(|| {
+                self.ordered_panes()
+                    .into_iter()
+                    .find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == "epub" && p.resource.as_deref() == Some(relative)))
+            })
+            .flatten();
         if let Some(existing) = existing {
             if keep {
                 self.keep(&existing, cx);
@@ -120,7 +137,15 @@ impl PaneWorkspace {
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
         // The group's clean preview gives way.
         let preview = (!options.side && !keep && !options.background)
-            .then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview) && !self.titles.get(*id).is_some_and(|t| t.dirty)).cloned())
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| {
+                        self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview)
+                            && !self.titles.get(*id).is_some_and(|t| t.dirty)
+                    })
+                    .cloned()
+            })
             .flatten();
         if let Some(preview) = preview {
             self.replace_pane(&preview, pane, window, cx);
@@ -176,7 +201,10 @@ impl PaneWorkspace {
         // The caret goes after the item's line, not onto its link, which
         // would show the link's raw source (Macklin, November 14, 2026).
         let offset = offset.map(|offset| std::fs::read_to_string(&absolute).map_or(offset, |text| line_end(&text, offset)));
-        let open = self.ordered_panes().into_iter().find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == "note" && p.resource.as_deref() == Some(path)));
+        let open = self
+            .ordered_panes()
+            .into_iter()
+            .find(|id| self.layout.panels.get(id).is_some_and(|p| p.kind == "note" && p.resource.as_deref() == Some(path)));
         if let Some(open) = open {
             if let Some(group) = self.layout.group_of(&open).map(|g| g.id.clone()) {
                 self.show_group(&group, cx);

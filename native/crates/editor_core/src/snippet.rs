@@ -69,11 +69,10 @@ impl ActiveSnippet {
     }
 
     fn selection_inside_field(&self, selection: &EditorSelection) -> bool {
-        selection.ranges().iter().all(|range| {
-            self.ranges
-                .iter()
-                .any(|r| r.field == self.active && r.from <= range.from && r.to >= range.to)
-        })
+        selection
+            .ranges()
+            .iter()
+            .all(|range| self.ranges.iter().any(|r| r.field == self.active && r.from <= range.from && r.to >= range.to))
     }
 
     pub fn has_next(&self) -> bool {
@@ -87,11 +86,7 @@ impl ActiveSnippet {
 
 /// `fieldSelection`: every range of field `field`, the first one main.
 fn field_selection(ranges: &[FieldRange], field: usize) -> EditorSelection {
-    let selected: Vec<_> = ranges
-        .iter()
-        .filter(|r| r.field == field)
-        .map(|r| EditorSelection::range(r.from, r.to))
-        .collect();
+    let selected: Vec<_> = ranges.iter().filter(|r| r.field == field).map(|r| EditorSelection::range(r.from, r.to)).collect();
     EditorSelection::create(selected, 0)
 }
 
@@ -270,12 +265,7 @@ fn unescape_braces(text: &str) -> String {
 /// `snippet(template)(view, null, from, to)`: the transaction inserting it
 /// over `from..to` (extended over the selection when `to` is its start),
 /// and the snippet to keep active (when it has fields after the first).
-pub fn insert_snippet(
-    state: &EditorState,
-    snippet: &Snippet,
-    from: usize,
-    to: usize,
-) -> (Transaction, Option<ActiveSnippet>) {
+pub fn insert_snippet(state: &EditorState, snippet: &Snippet, from: usize, to: usize) -> (Transaction, Option<ActiveSnippet>) {
     let (text, ranges) = snippet.instantiate(state, from);
     let main = state.selection().main();
     let to = if to == main.from { main.to } else { to };

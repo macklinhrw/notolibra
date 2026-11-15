@@ -63,10 +63,11 @@ impl Page {
 
     fn has_grams(&self, grams: &[u32]) -> bool {
         let bits = self.grams.len() * 64;
-        bits > 0 && grams.iter().all(|&g| {
-            let bit = gram_bit(g, bits);
-            self.grams[bit / 64] & (1 << (bit % 64)) != 0
-        })
+        bits > 0
+            && grams.iter().all(|&g| {
+                let bit = gram_bit(g, bits);
+                self.grams[bit / 64] & (1 << (bit % 64)) != 0
+            })
     }
 }
 

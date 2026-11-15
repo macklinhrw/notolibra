@@ -4,9 +4,9 @@
 //! selected option, monospace labels with the keyword icon).
 
 use crate::appearance::Colors;
-use gpui_kit::gpui;
-use gpui::{AnyElement, App, ParentElement, Styled, Window, prelude::*, px};
 use editor_core::math::MathCompletion;
+use gpui::{AnyElement, App, ParentElement, Styled, Window, prelude::*, px};
+use gpui_kit::gpui;
 
 /// Rows shown at once (`max-height: 10em` at the list's line height).
 pub const VISIBLE: usize = 7;
@@ -33,7 +33,11 @@ pub fn render(
     let rows = completion.options[first..end].iter().enumerate().map(|(offset, (label, _))| {
         let index = first + offset;
         let accept = on_accept.clone();
-        ::ui::MenuRow::new(("math-completion", index), label.clone()).icon("sigma").font_family(mono.clone()).active(index == selected).on_press(move |_, window, cx| accept(index, window, cx))
+        ::ui::MenuRow::new(("math-completion", index), label.clone())
+            .icon("sigma")
+            .font_family(mono.clone())
+            .active(index == selected)
+            .on_press(move |_, window, cx| accept(index, window, cx))
     });
     let popup = ::ui::floating_surface(&u).id("math-completion-popup").occlude().min_w(px(250.)).p(px(4.)).flex().flex_col().children(rows);
     crate::popup_place::place(popup, at)

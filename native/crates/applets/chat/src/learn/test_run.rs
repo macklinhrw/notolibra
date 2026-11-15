@@ -158,13 +158,24 @@ impl LearnPane {
                     observers.push(cx.observe(&written, |_, _, cx| cx.notify()));
                     written
                 });
-                Answer { chosen: r.and_then(|r| r.chosen), thoughts, written, code: None, seconds: r.map_or(0, |r| r.seconds), checking: false, dont_know: r.is_some_and(|r| r.dont_know) }
+                Answer {
+                    chosen: r.and_then(|r| r.chosen),
+                    thoughts,
+                    written,
+                    code: None,
+                    seconds: r.map_or(0, |r| r.seconds),
+                    checking: false,
+                    dont_know: r.is_some_and(|r| r.dont_know),
+                }
             })
             .collect();
         let grades = finished.then(|| if test.status == test_atom::Status::Taken { self.grades_shown(li, ti) } else { Vec::new() });
         // A placement still to take: the questions asked so far, then the next where an answer settles the most.
         let placement = (test.kind == test_atom::TestKind::Placement && !finished).then(|| {
-            let start = learn::placement::Start::from_notes(&self.read_note(path).unwrap_or_default(), &self.read_note(&data.lesson.path).unwrap_or_default());
+            let start = learn::placement::Start::from_notes(
+                &self.read_note(path).unwrap_or_default(),
+                &self.read_note(&data.lesson.path).unwrap_or_default(),
+            );
             let mut asked = learn::placement::asked_order(&test.questions);
             let plan = learn::placement::plan(data, ti, &asked, start, 0, chrono::Utc::now());
             if let Some(next) = plan.next {
@@ -178,7 +189,9 @@ impl LearnPane {
         };
         if test.status == test_atom::Status::Pending {
             let at = chrono::Utc::now();
-            let started = self.read_note(path).and_then(|text| props::set(&text, &[("status", PropertyValue::Text("started".into())), ("started", props::time_value(at))]));
+            let started = self.read_note(path).and_then(|text| {
+                props::set(&text, &[("status", PropertyValue::Text("started".into())), ("started", props::time_value(at))])
+            });
             match started {
                 Ok(text) => {
                     let test = &mut self.library.lessons[li].tests[ti];
@@ -203,7 +216,20 @@ impl LearnPane {
             }
         });
         self.keep_predictions(cx);
-        self.test_run = Some(TestRun { test: path.to_owned(), index, answers, shown: Instant::now(), results: finished, grades, from: self.page.clone(), self_grading: None, disputing: None, placement, _clock: clock, _observers: observers });
+        self.test_run = Some(TestRun {
+            test: path.to_owned(),
+            index,
+            answers,
+            shown: Instant::now(),
+            results: finished,
+            grades,
+            from: self.page.clone(),
+            self_grading: None,
+            disputing: None,
+            placement,
+            _clock: clock,
+            _observers: observers,
+        });
         self.assignment_run = None;
         self.session = None;
         self.list_open = false;
@@ -240,7 +266,11 @@ impl LearnPane {
         test_atom::grade(&data.tests[ti])
             .into_iter()
             .map(|g| {
-                let next = data.atom_named(&g.skill).and_then(|ai| data.atoms[ai].memory.due).map(|due| short_interval(due - now)).unwrap_or_default();
+                let next = data
+                    .atom_named(&g.skill)
+                    .and_then(|ai| data.atoms[ai].memory.due)
+                    .map(|due| short_interval(due - now))
+                    .unwrap_or_default();
                 (g, next)
             })
             .collect()
@@ -294,9 +324,11 @@ impl LearnPane {
     /// Chooses an option for the question shown (or changes the one
     /// chosen), until the test is finished.
     pub fn choose(&mut self, option: usize, cx: &mut Context<Self>) {
-        let count = self.test_now().and_then(|(_, _, t)| self.test_run.as_ref().and_then(|r| t.questions.get(r.index))).map_or(0, |q| match &q.kind {
-            Kind::MultipleChoice { options, .. } => options.len(),
-            _ => 0,
+        let count = self.test_now().and_then(|(_, _, t)| self.test_run.as_ref().and_then(|r| t.questions.get(r.index))).map_or(0, |q| {
+            match &q.kind {
+                Kind::MultipleChoice { options, .. } => options.len(),
+                _ => 0,
+            }
         });
         if let Some(run) = &mut self.test_run
             && run.grades.is_none()
@@ -328,7 +360,9 @@ impl LearnPane {
         let path = run.test.clone();
         let written = self.read_note(&path).and_then(|text| {
             let start = text.len() - props::body(&text).len();
-            question::with_response(&text[start..], index, &response).map(|body| format!("{}{body}", &text[..start])).ok_or_else(|| "Couldn't find the question in the test's note.".to_owned())
+            question::with_response(&text[start..], index, &response)
+                .map(|body| format!("{}{body}", &text[..start]))
+                .ok_or_else(|| "Couldn't find the question in the test's note.".to_owned())
         });
         match written {
             Ok(text) => self.save(vec![(path, text)], cx),
@@ -357,39 +391,50 @@ impl LearnPane {
         let old = question.response.clone();
         // No answer (yet, or any more): only the thoughts and time, once
         // there are thoughts or something was written before.
-        let unanswered = || (old.is_some() || !thoughts.is_empty()).then(|| Response { seconds, over, thoughts: thoughts.clone(), ..Default::default() });
+        let unanswered = || {
+            (old.is_some() || !thoughts.is_empty()).then(|| Response { seconds, over, thoughts: thoughts.clone(), ..Default::default() })
+        };
         // A written answer typed after "I don't know" replaces it.
         let written_now = answer.written.as_ref().is_some_and(|w| !w.read(cx).text().trim().is_empty());
         let dont_know = answer.dont_know && !(matches!(question.kind, Kind::FreeResponse) && written_now);
         let response = if dont_know {
-            let answered = if old.as_ref().is_some_and(|r| r.dont_know) { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
+            let answered =
+                if old.as_ref().is_some_and(|r| r.dont_know) { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
             Some(Response { answered, over, ..Response::dont_know(seconds, thoughts.clone()) })
-        } else { match &question.kind {
-            Kind::MultipleChoice { .. } => match answer.chosen {
-                Some(chosen) => {
-                    let same = old.as_ref().is_some_and(|r| r.chosen == Some(chosen));
-                    let answered = if same { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
-                    Some(Response { answered, over, ..Response::choice(chosen, question.is_correct(chosen), seconds, thoughts.clone()) })
+        } else {
+            match &question.kind {
+                Kind::MultipleChoice { .. } => match answer.chosen {
+                    Some(chosen) => {
+                        let same = old.as_ref().is_some_and(|r| r.chosen == Some(chosen));
+                        let answered = if same { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
+                        Some(Response {
+                            answered,
+                            over,
+                            ..Response::choice(chosen, question.is_correct(chosen), seconds, thoughts.clone())
+                        })
+                    }
+                    None => unanswered(),
+                },
+                Kind::FreeResponse => {
+                    let written = answer.written.as_ref().map(|w| w.read(cx).text().trim().to_owned()).unwrap_or_default();
+                    if written.is_empty() {
+                        unanswered()
+                    } else {
+                        let same = old.as_ref().is_some_and(|r| r.answer.trim() == written);
+                        let answered = if same { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
+                        Some(Response { answered, seconds, over, answer: written, thoughts: thoughts.clone(), ..Default::default() })
+                    }
                 }
-                None => unanswered(),
-            },
-            Kind::FreeResponse => {
-                let written = answer.written.as_ref().map(|w| w.read(cx).text().trim().to_owned()).unwrap_or_default();
-                if written.is_empty() {
-                    unanswered()
-                } else {
-                    let same = old.as_ref().is_some_and(|r| r.answer.trim() == written);
-                    let answered = if same { old.as_ref().and_then(|r| r.answered) } else { Some(chrono::Utc::now()) };
-                    Some(Response { answered, seconds, over, answer: written, thoughts: thoughts.clone(), ..Default::default() })
-                }
+                // The submitted code, check and grade stay as Submit wrote them.
+                Kind::Code { .. } => match &old {
+                    Some(r) if question.is_answered() && !r.dont_know => {
+                        Some(Response { seconds, over, thoughts: thoughts.clone(), ..r.clone() })
+                    }
+                    _ => unanswered(),
+                },
+                Kind::Unsupported(_) => None,
             }
-            // The submitted code, check and grade stay as Submit wrote them.
-            Kind::Code { .. } => match &old {
-                Some(r) if question.is_answered() && !r.dont_know => Some(Response { seconds, over, thoughts: thoughts.clone(), ..r.clone() }),
-                _ => unanswered(),
-            },
-            Kind::Unsupported(_) => None,
-        } };
+        };
         let Some(response) = response else { return };
         if !dont_know
             && let Some(run) = &mut self.test_run
@@ -406,7 +451,10 @@ impl LearnPane {
     /// "I don't know" on the question shown: answered, graded 0, no guess
     /// rate (it costs nothing a guess wouldn't). Again, it's taken back.
     pub fn dont_know(&mut self, cx: &mut Context<Self>) {
-        let supported = self.test_now().and_then(|(_, _, t)| self.test_run.as_ref().and_then(|r| t.questions.get(r.index))).is_some_and(|q| q.is_supported());
+        let supported = self
+            .test_now()
+            .and_then(|(_, _, t)| self.test_run.as_ref().and_then(|r| t.questions.get(r.index)))
+            .is_some_and(|q| q.is_supported());
         if let Some(run) = &mut self.test_run
             && run.grades.is_none()
             && supported
@@ -449,7 +497,14 @@ impl LearnPane {
         let text = code.editor.read(cx).rope().to_string();
         let thoughts = answer.thoughts.read(cx).text().trim().to_owned();
         let seconds = answer.seconds;
-        let response = Response { answered: Some(chrono::Utc::now()), seconds, over: time.map_or(0, |t| seconds.saturating_sub(t)), answer: text, thoughts, ..Default::default() };
+        let response = Response {
+            answered: Some(chrono::Utc::now()),
+            seconds,
+            over: time.map_or(0, |t| seconds.saturating_sub(t)),
+            answer: text,
+            thoughts,
+            ..Default::default()
+        };
         if let Some(run) = &mut self.test_run {
             run.answers[index].dont_know = false;
         }
@@ -473,7 +528,11 @@ impl LearnPane {
                         run.answers[index].checking = false;
                     }
                     let graded = practice.then(|| (if run.passed { 1. } else { 0. }, Grader::App));
-                    this.write_response(index, Response { grade: graded.map(|g| g.0), graded: graded.map(|g| g.1), check: Some(run), ..response }, cx);
+                    this.write_response(
+                        index,
+                        Response { grade: graded.map(|g| g.0), graded: graded.map(|g| g.1), check: Some(run), ..response },
+                        cx,
+                    );
                     cx.notify();
                 }
             });
@@ -519,7 +578,9 @@ impl LearnPane {
         let Some(run) = &self.test_run else { return };
         if run.results {
             // From the results, Previous goes to the last question.
-            if by < 0 && let Some((_, _, test)) = self.test_now() {
+            if by < 0
+                && let Some((_, _, test)) = self.test_now()
+            {
                 let last = test.questions.len().saturating_sub(1);
                 self.go_to_question(last, window, cx);
             }
@@ -587,7 +648,10 @@ impl LearnPane {
     /// waits for the free-response and code answers' grades. Either way its
     /// tutor is told (`test_finished`).
     pub fn finish_test(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.test_run.as_ref().is_none_or(|r| r.grades.is_some()) || self.unanswered(cx) > 0 || self.test_run.as_ref().is_some_and(|r| r.answers.iter().any(|a| a.checking)) {
+        if self.test_run.as_ref().is_none_or(|r| r.grades.is_some())
+            || self.unanswered(cx) > 0
+            || self.test_run.as_ref().is_some_and(|r| r.answers.iter().any(|a| a.checking))
+        {
             return;
         }
         self.keep_answer(cx);
@@ -628,7 +692,15 @@ impl LearnPane {
         let text = self.with_library_answers(li, ti, text);
         // Read as `read_note` reads, so the writes merge with changes since.
         let read = |p: &str| self.read_note(p);
-        let finished = grading::finish(&self.library.lessons[li], ti, &text, &self.scheduler, chrono::Utc::now(), chrono::Local::now().naive_local(), read);
+        let finished = grading::finish(
+            &self.library.lessons[li],
+            ti,
+            &text,
+            &self.scheduler,
+            chrono::Utc::now(),
+            chrono::Local::now().naive_local(),
+            read,
+        );
         let shown = match finished {
             Ok(Finished::Scored(scored)) => {
                 self.save(scored.files, cx);
@@ -653,7 +725,11 @@ impl LearnPane {
         if let Some(vault) = &self.vault {
             let data = &self.library.lessons[li];
             // A practice: the tutor hears only when there is something to correct.
-            let message = if data.tests[ti].is_practice() { super::agents::practice_finished_message(data, ti) } else { Some(super::agents::test_finished_message_in(data, ti, &shown)) };
+            let message = if data.tests[ti].is_practice() {
+                super::agents::practice_finished_message(data, ti)
+            } else {
+                Some(super::agents::test_finished_message_in(data, ti, &shown))
+            };
             if let Some(message) = message {
                 super::agents::tell_tutor(vault, &data.lesson, message, cx);
             }
@@ -677,7 +753,13 @@ impl LearnPane {
             return Ok(text);
         }
         let text = self.with_library_answers(li, ti, text);
-        props::set(&text, &[("status", PropertyValue::Text(test.status.id().into())), ("taken", test.taken.map_or(PropertyValue::Null, props::time_value))])
+        props::set(
+            &text,
+            &[
+                ("status", PropertyValue::Text(test.status.id().into())),
+                ("taken", test.taken.map_or(PropertyValue::Null, props::time_value)),
+            ],
+        )
     }
 
     /// `text` (the test's note) with every response as the library has it,
@@ -701,7 +783,12 @@ impl LearnPane {
     /// comes later, replaces it. The last grade scores the test (once).
     pub fn self_grade(&mut self, index: usize, grade: f32, cx: &mut Context<Self>) {
         let Some((li, ti, test)) = self.test_now() else { return };
-        if test.is_open() || test.questions.get(index).is_none_or(|q| q.grade().is_some() && q.response.as_ref().and_then(|r| r.graded) == Some(Grader::Tutor)) {
+        if test.is_open()
+            || test
+                .questions
+                .get(index)
+                .is_none_or(|q| q.grade().is_some() && q.response.as_ref().and_then(|r| r.graded) == Some(Grader::Tutor))
+        {
             return;
         }
         let path = test.path.clone();
@@ -726,7 +813,15 @@ impl LearnPane {
         if scoring {
             // Read as `read_note` reads, so the writes merge with changes since.
             let read = |p: &str| self.read_note(p);
-            match grading::score(&self.library.lessons[li], ti, &text, &self.scheduler, chrono::Utc::now(), chrono::Local::now().naive_local(), read) {
+            match grading::score(
+                &self.library.lessons[li],
+                ti,
+                &text,
+                &self.scheduler,
+                chrono::Utc::now(),
+                chrono::Local::now().naive_local(),
+                read,
+            ) {
                 Ok(scored) => {
                     self.save(scored.files, cx);
                     self.library.lessons[li] = scored.data;
@@ -814,7 +909,10 @@ impl LearnPane {
             return;
         }
         // The last asked: it needs an answer before the search goes on.
-        let answered = self.test_now().zip(self.test_run.as_ref()).is_some_and(|((_, _, t), r)| r.answers.get(r.index).is_some_and(|a| a.is_answered(&t.questions[r.index], cx)));
+        let answered = self
+            .test_now()
+            .zip(self.test_run.as_ref())
+            .is_some_and(|((_, _, t), r)| r.answers.get(r.index).is_some_and(|a| a.is_answered(&t.questions[r.index], cx)));
         if !answered {
             return;
         }
@@ -1012,7 +1110,12 @@ impl LearnPane {
     pub fn boxes_for_test(&self, cx: &App) -> Option<(String, Option<String>, Option<String>, bool)> {
         let run = self.test_run.as_ref()?;
         let answer = run.answers.get(run.index)?;
-        Some((answer.thoughts.read(cx).text().to_owned(), answer.written.as_ref().map(|w| w.read(cx).text().to_owned()), answer.code.as_ref().map(|c| c.editor.read(cx).rope().to_string()), answer.checking))
+        Some((
+            answer.thoughts.read(cx).text().to_owned(),
+            answer.written.as_ref().map(|w| w.read(cx).text().to_owned()),
+            answer.code.as_ref().map(|c| c.editor.read(cx).rope().to_string()),
+            answer.checking,
+        ))
     }
 
     /// The skills' results shown, once the test is scored.

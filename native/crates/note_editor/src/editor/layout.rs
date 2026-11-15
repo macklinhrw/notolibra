@@ -10,12 +10,9 @@
 //! 16px monospace code lines on the code background, 12px fence edges, inline
 //! code at 0.85em with 5px of padding on each side, and tags with 2px.
 
-use gpui_kit::gpui;
 use super::theme::Theme;
-use gpui::{
-    Font, FontStyle, FontWeight, Hsla, Pixels, SharedString, ShapedLine, StrikethroughStyle,
-    TextRun, Window, px,
-};
+use gpui::{Font, FontStyle, FontWeight, Hsla, Pixels, ShapedLine, SharedString, StrikethroughStyle, TextRun, Window, px};
+use gpui_kit::gpui;
 use live_preview::{CodeLine, Decorations, LineStyle, MarkStyle, Widget};
 use std::{ops::Range, rc::Rc};
 
@@ -38,7 +35,9 @@ pub enum FragmentKind {
     Bullet,
     /// An ordered list's number, shaped, drawn at the marker slot's left.
     Number(ShapedLine),
-    Checkbox { checked: bool },
+    Checkbox {
+        checked: bool,
+    },
     Rule,
     /// A media embed's box (`super::media`).
     Embed(Rc<super::media::EmbedLayout>),
@@ -114,7 +113,12 @@ fn context_chip(widget: &live_preview::ChipWidget, body: &Font, metrics: Metrics
     let shape = |text: String, size: Pixels, weight: FontWeight, color: Hsla| {
         let mut font = font.clone();
         font.weight = weight;
-        text_system.shape_line(SharedString::from(text.clone()), size, &[TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None }], None)
+        text_system.shape_line(
+            SharedString::from(text.clone()),
+            size,
+            &[TextRun { len: text.len(), font, color, background_color: None, underline: None, strikethrough: None }],
+            None,
+        )
     };
     let tint = if widget.live { theme.accent } else { theme.link };
     let id = text_system.resolve_font(&font);
@@ -265,9 +269,7 @@ impl Fragment {
     fn source_for_x(&self, x: Pixels) -> u32 {
         match self.source {
             SourceMap::Direct { start } => match &self.kind {
-                FragmentKind::Text(line) => {
-                    start + line.closest_index_for_x(x - self.x - self.pad_left) as u32
-                }
+                FragmentKind::Text(line) => start + line.closest_index_for_x(x - self.x - self.pad_left) as u32,
                 _ => start,
             },
             SourceMap::Atomic { from, to } => {
@@ -333,16 +335,8 @@ struct TextStyle {
 /// A stretch of display content before shaping.
 #[derive(Clone, Debug)]
 enum Piece {
-    Text {
-        text: String,
-        style: TextStyle,
-        source: SourceMap,
-    },
-    Widget {
-        widget: Widget,
-        from: u32,
-        to: u32,
-    },
+    Text { text: String, style: TextStyle, source: SourceMap },
+    Widget { widget: Widget, from: u32, to: u32 },
 }
 
 /// A chat code block's side insets.
@@ -445,10 +439,7 @@ impl LineDecorations {
             && a.code == b.code
             && a.code_edge == b.code_edge
             && a.guides.len() == b.guides.len()
-            && a.guides
-                .iter()
-                .zip(&b.guides)
-                .all(|(x, y)| x.x == y.x && x.first == y.first && x.last == y.last)
+            && a.guides.iter().zip(&b.guides).all(|(x, y)| x.x == y.x && x.first == y.first && x.last == y.last)
             && self.marks == other.marks
             && self.replacements == other.replacements
             && self.tokens == other.tokens
@@ -547,27 +538,15 @@ pub fn replace_inline(lines: &[Range<u32>], split: &mut [LineDecorations], range
 pub fn split_decorations(decorations: &Decorations, lines: &[Range<u32>]) -> Vec<LineDecorations> {
     let mut result: Vec<LineDecorations> = lines
         .iter()
-        .map(|line| LineDecorations {
-            style: decorations.lines.get(&line.start).cloned().unwrap_or_default(),
-            ..Default::default()
-        })
+        .map(|line| LineDecorations { style: decorations.lines.get(&line.start).cloned().unwrap_or_default(), ..Default::default() })
         .collect();
     let line_of = |pos: u32| lines.partition_point(|line| line.end < pos).min(lines.len().saturating_sub(1));
     let relative_widget = |widget: &Widget, base: u32| match widget {
-        Widget::Bullet { position, number } => Widget::Bullet {
-            position: position.saturating_sub(base),
-            number: number.clone(),
-        },
-        Widget::Checkbox { from, checked } => Widget::Checkbox {
-            from: from.saturating_sub(base),
-            checked: *checked,
-        },
-        Widget::Link { from, label, target, tag } => Widget::Link {
-            from: from.saturating_sub(base),
-            label: label.clone(),
-            target: target.clone(),
-            tag: tag.clone(),
-        },
+        Widget::Bullet { position, number } => Widget::Bullet { position: position.saturating_sub(base), number: number.clone() },
+        Widget::Checkbox { from, checked } => Widget::Checkbox { from: from.saturating_sub(base), checked: *checked },
+        Widget::Link { from, label, target, tag } => {
+            Widget::Link { from: from.saturating_sub(base), label: label.clone(), target: target.clone(), tag: tag.clone() }
+        }
         Widget::Rule => Widget::Rule,
         Widget::FoldPlaceholder { anchor } => Widget::FoldPlaceholder { anchor: *anchor },
         Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => widget.clone(),
@@ -578,19 +557,12 @@ pub fn split_decorations(decorations: &Decorations, lines: &[Range<u32>]) -> Vec
             let line = &lines[index];
             let (from, to) = (mark.from.max(line.start), mark.to.min(line.end));
             if from < to {
-                result[index].marks.push(live_preview::Mark {
-                    from: from - line.start,
-                    to: to - line.start,
-                    style: mark.style.clone(),
-                });
+                result[index].marks.push(live_preview::Mark { from: from - line.start, to: to - line.start, style: mark.style.clone() });
             }
         }
     }
     for replacement in &decorations.replacements {
-        let (first, last) = (
-            line_of(replacement.from),
-            line_of(replacement.to.saturating_sub(1).max(replacement.from)),
-        );
+        let (first, last) = (line_of(replacement.from), line_of(replacement.to.saturating_sub(1).max(replacement.from)));
         for index in first..=last {
             let line = &lines[index];
             let (from, to) = (replacement.from.max(line.start), replacement.to.min(line.end));
@@ -599,9 +571,7 @@ pub fn split_decorations(decorations: &Decorations, lines: &[Range<u32>]) -> Vec
                     from: from - line.start,
                     to: to - line.start,
                     // The widget belongs to the line where it starts.
-                    widget: (index == first)
-                        .then(|| replacement.widget.as_ref().map(|w| relative_widget(w, line.start)))
-                        .flatten(),
+                    widget: (index == first).then(|| replacement.widget.as_ref().map(|w| relative_widget(w, line.start))).flatten(),
                 });
             }
         }
@@ -715,10 +685,7 @@ pub fn layout_line(
     // Reading view's `ol { padding-left: 20px }` puts numbered items' text
     // at 20px, whatever the number's width (it hangs outside, `::marker`).
     let marker_width = |list: live_preview::ListLine| {
-        let numbered = line
-            .replacements
-            .iter()
-            .any(|r| matches!(r.widget, Some(Widget::Bullet { number: Some(_), .. })));
+        let numbered = line.replacements.iter().any(|r| matches!(r.widget, Some(Widget::Bullet { number: Some(_), .. })));
         if metrics.reading && (numbered || list.continuation) && list.marker_width > 20. && list.marker_width != 24. {
             20.
         } else {
@@ -736,11 +703,8 @@ pub fn layout_line(
     let row_height = if code { metrics.code_line_height } else { metrics.line_height };
 
     // A hidden fence line is a 12px strip.
-    let fully_hidden = style.code_edge
-        && decorations
-            .replacements
-            .iter()
-            .any(|r| r.from <= source.start && r.to >= source.end && r.widget.is_none());
+    let fully_hidden =
+        style.code_edge && decorations.replacements.iter().any(|r| r.from <= source.start && r.to >= source.end && r.widget.is_none());
     if fully_hidden {
         // Reading view: `.markdown pre { padding: 16px }`, below its margin.
         // Chat: the opening fence is the block's header (language, Wrap,
@@ -838,14 +802,7 @@ pub fn layout_line(
             })
             .fold((strut_top, height - strut_top), |(a, b), (up, down)| (a.max(up), b.max(down)));
         let height = height.max(above + below);
-        rows.push(Row {
-            y,
-            height,
-            baseline: y + above,
-            start_x,
-            fragments,
-            source,
-        });
+        rows.push(Row { y, height, baseline: y + above, start_x, fragments, source });
         y += height;
     }
     if rows.is_empty() {
@@ -881,10 +838,7 @@ pub fn layout_line(
 
 /// A row's source range from its fragments.
 fn row_source(fragments: &[Fragment], line: Range<u32>, first: bool) -> Range<u32> {
-    let start = fragments
-        .first()
-        .map(|f| f.source_range().start)
-        .unwrap_or(line.start);
+    let start = fragments.first().map(|f| f.source_range().start).unwrap_or(line.start);
     let end = fragments.last().map(|f| f.source_range().end).unwrap_or(start);
     (if first { line.start } else { start })..end
 }
@@ -893,11 +847,7 @@ fn base_style(style: &LineStyle, theme: &Theme, metrics: Metrics) -> TextStyle {
     TextStyle {
         mono: style.code.is_some(),
         scale: 1.,
-        weight: if style.heading.is_some() {
-            FontWeight::SEMIBOLD
-        } else {
-            FontWeight::NORMAL
-        },
+        weight: if style.heading.is_some() { FontWeight::SEMIBOLD } else { FontWeight::NORMAL },
         italic: false,
         color: match (style.code, style.heading) {
             // `.cm-content { color: var(--editor-text, var(--note-text)) }`.
@@ -919,25 +869,14 @@ fn base_style(style: &LineStyle, theme: &Theme, metrics: Metrics) -> TextStyle {
 }
 
 fn body_font(base: &TextStyle, theme: &Theme) -> Font {
-    let mut font = gpui::font(if base.mono {
-        theme.mono_family.clone()
-    } else {
-        theme.body_family.clone()
-    });
+    let mut font = gpui::font(if base.mono { theme.mono_family.clone() } else { theme.body_family.clone() });
     font.weight = FontWeight::NORMAL;
     font
 }
 
 /// Splits the line into visible text pieces (styled by the marks over them)
 /// and widgets, skipping hidden ranges.
-fn build_pieces(
-    text: &str,
-    line: Range<u32>,
-    decorations: &LineDecorations,
-    base: &TextStyle,
-    theme: &Theme,
-    reading: bool,
-) -> Vec<Piece> {
+fn build_pieces(text: &str, line: Range<u32>, decorations: &LineDecorations, base: &TextStyle, theme: &Theme, reading: bool) -> Vec<Piece> {
     // Replacements touching this line, in order.
     let replacements: Vec<_> = decorations
         .replacements
@@ -945,11 +884,7 @@ fn build_pieces(
         .filter(|r| r.to > line.start && r.from < line.end || (r.from == r.to && r.from >= line.start && r.from <= line.end))
         .collect();
     // Marks over this line.
-    let marks: Vec<_> = decorations
-        .marks
-        .iter()
-        .filter(|m| m.to > line.start && m.from < line.end)
-        .collect();
+    let marks: Vec<_> = decorations.marks.iter().filter(|m| m.to > line.start && m.from < line.end).collect();
 
     // Boundaries where the style can change.
     let mut cuts: Vec<u32> = vec![line.start, line.end];
@@ -982,11 +917,7 @@ fn build_pieces(
                 && !emitted_widgets.contains(&replacement.from)
             {
                 emitted_widgets.push(replacement.from);
-                pieces.push(Piece::Widget {
-                    widget: widget.clone(),
-                    from: replacement.from,
-                    to: replacement.to,
-                });
+                pieces.push(Piece::Widget { widget: widget.clone(), from: replacement.from, to: replacement.to });
             }
         }
         if from == to {
@@ -999,11 +930,7 @@ fn build_pieces(
         for mark in marks.iter().filter(|m| m.from <= from && m.to >= to) {
             apply_mark(&mut style, &mark.style, theme, reading);
         }
-        if let Some((_, _, class)) = decorations
-            .tokens
-            .iter()
-            .find(|(f, t, _)| *f <= from && *t >= to)
-        {
+        if let Some((_, _, class)) = decorations.tokens.iter().find(|(f, t, _)| *f <= from && *t >= to) {
             style.color = theme.syntax(*class);
         }
         if let Some((_, _, span)) = decorations.styled.iter().find(|(f, t, _)| *f <= from && *t >= to) {
@@ -1019,33 +946,21 @@ fn build_pieces(
         }
         let slice = &text[from as usize..to as usize];
         // Merge with the previous piece when the style and source continue.
-        if let Some(Piece::Text {
-            text: previous,
-            style: previous_style,
-            source: SourceMap::Direct { start },
-        }) = pieces.last_mut()
+        if let Some(Piece::Text { text: previous, style: previous_style, source: SourceMap::Direct { start } }) = pieces.last_mut()
             && *previous_style == style
             && *start + previous.len() as u32 == from
         {
             previous.push_str(slice);
             continue;
         }
-        pieces.push(Piece::Text {
-            text: slice.to_owned(),
-            style,
-            source: SourceMap::Direct { start: from },
-        });
+        pieces.push(Piece::Text { text: slice.to_owned(), style, source: SourceMap::Direct { start: from } });
     }
     // A widget whose replacement starts at the very end (empty range).
     for replacement in replacements.iter().filter(|r| r.from == line.end) {
         if let Some(widget) = &replacement.widget
             && !emitted_widgets.contains(&replacement.from)
         {
-            pieces.push(Piece::Widget {
-                widget: widget.clone(),
-                from: replacement.from,
-                to: replacement.to,
-            });
+            pieces.push(Piece::Widget { widget: widget.clone(), from: replacement.from, to: replacement.to });
         }
     }
     pieces
@@ -1108,17 +1023,9 @@ fn apply_mark(style: &mut TextStyle, mark: &MarkStyle, theme: &Theme, reading: b
 }
 
 fn font_for(style: &TextStyle, theme: &Theme) -> Font {
-    let mut font = gpui::font(if style.mono {
-        theme.mono_family.clone()
-    } else {
-        theme.body_family.clone()
-    });
+    let mut font = gpui::font(if style.mono { theme.mono_family.clone() } else { theme.body_family.clone() });
     font.weight = style.weight;
-    font.style = if style.italic {
-        FontStyle::Italic
-    } else {
-        FontStyle::Normal
-    };
+    font.style = if style.italic { FontStyle::Italic } else { FontStyle::Normal };
     font
 }
 
@@ -1175,18 +1082,11 @@ fn shape_pieces(
                             color: style.color,
                             background_color: None,
                             underline: None,
-                            strikethrough: style.strike.then_some(StrikethroughStyle {
-                                thickness: px(1.),
-                                color: Some(style.color),
-                            }),
+                            strikethrough: style.strike.then_some(StrikethroughStyle { thickness: px(1.), color: Some(style.color) }),
                         });
                     }
                 }
-                let size = if style.mono && style.scale == 1. {
-                    metrics.code_font_size
-                } else {
-                    metrics.font_size * style.scale
-                };
+                let size = if style.mono && style.scale == 1. { metrics.code_font_size } else { metrics.font_size * style.scale };
                 let shaping = Rc::new(Shaping { text: SharedString::from(group_text), size, runs });
                 let shaped = text_system.shape_line(shaping.text.clone(), size, &shaping.runs, None);
                 // The metrics `ShapedLine::paint` centres with.
@@ -1199,20 +1099,12 @@ fn shape_pieces(
                 let mut rest = shaped;
                 let mut consumed = 0usize;
                 for piece in &pieces[index..end] {
-                    let Piece::Text {
-                        text,
-                        style,
-                        source,
-                    } = piece
-                    else {
+                    let Piece::Text { text, style, source } = piece else {
                         continue;
                     };
                     let local = text.len();
-                    let (head, tail) = if consumed + local < rest.len() + consumed {
-                        rest.split_at(local)
-                    } else {
-                        (rest.clone(), ShapedLine::default())
-                    };
+                    let (head, tail) =
+                        if consumed + local < rest.len() + consumed { rest.split_at(local) } else { (rest.clone(), ShapedLine::default()) };
                     consumed += local;
                     rest = tail;
                     let width = head.width() + pad * 2.;
@@ -1239,26 +1131,35 @@ fn shape_pieces(
 }
 
 fn same_source_kind(a: &Piece, b: &Piece) -> bool {
-    matches!(
-        (a, b),
-        (
-            Piece::Text { source: SourceMap::Direct { .. }, .. },
-            Piece::Text { source: SourceMap::Direct { .. }, .. }
-        )
-    )
+    matches!((a, b), (Piece::Text { source: SourceMap::Direct { .. }, .. }, Piece::Text { source: SourceMap::Direct { .. }, .. }))
 }
 
 /// Shapes a reminder chip (`reminderChip` in src/reminders/render.ts): its
 /// label is `reminderLabel` for now, so it reads "Today 9:00 PM" and turns to
 /// the danger colour once due.
-fn reminder_chip(date: &str, time: &str, recurrence: Option<&str>, base: &TextStyle, body: &Font, metrics: Metrics, theme: &Theme, window: &mut Window) -> ReminderChip {
+fn reminder_chip(
+    date: &str,
+    time: &str,
+    recurrence: Option<&str>,
+    base: &TextStyle,
+    body: &Font,
+    metrics: Metrics,
+    theme: &Theme,
+    window: &mut Window,
+) -> ReminderChip {
     let now = note_model::js_date::JsDate::new(
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64),
         note_model::js_date::Zone::Local,
     );
     let label = note_model::reminders::reminder_label(date, time, now);
     // Reading view (`renderReminders`) keeps the chip's own colours.
-    let color = if !metrics.reading { base.color } else if label.due { theme.danger } else { theme.accent };
+    let color = if !metrics.reading {
+        base.color
+    } else if label.due {
+        theme.danger
+    } else {
+        theme.accent
+    };
     let repeat_color = if metrics.reading { theme.ui_muted } else { color };
     let text_system = window.text_system().clone();
     let mut font = body.clone();
@@ -1319,10 +1220,7 @@ fn widget_fragment(
         // The marker slot's width is the line's list marker width; the
         // wrapper fixes it up (`marker_slot`), as the slot is set by CSS.
         Widget::Bullet { number: None, .. } => blank(FragmentKind::Bullet, px(0.)),
-        Widget::Bullet {
-            number: Some(number),
-            ..
-        } => {
+        Widget::Bullet { number: Some(number), .. } => {
             let mut font = body.clone();
             font.features = gpui::FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]));
             let shaped = text_system.shape_line(
@@ -1447,19 +1345,11 @@ fn widget_fragment(
 /// inside a word only when it can't fit (`overflow-wrap: anywhere`). The
 /// first row starts at `first_indent`, later rows at `rest_indent` (the
 /// list's hanging indent). Trailing spaces may hang past the edge, as in CSS.
-fn wrap(
-    mut fragments: Vec<Fragment>,
-    width: Pixels,
-    first_indent: Pixels,
-    rest_indent: Pixels,
-    _line_len: usize,
-) -> Vec<Vec<Fragment>> {
+fn wrap(mut fragments: Vec<Fragment>, width: Pixels, first_indent: Pixels, rest_indent: Pixels, _line_len: usize) -> Vec<Vec<Fragment>> {
     // Marker widgets take the slot between the indent and the text column.
     let slot = rest_indent - first_indent;
     for fragment in &mut fragments {
-        if matches!(fragment.kind, FragmentKind::Bullet | FragmentKind::Number(_))
-            && fragment.width == px(0.)
-        {
+        if matches!(fragment.kind, FragmentKind::Bullet | FragmentKind::Number(_)) && fragment.width == px(0.) {
             fragment.width = slot.max(px(20.));
         }
         if matches!(fragment.kind, FragmentKind::Rule) {
@@ -1489,9 +1379,7 @@ fn wrap(
             continue;
         }
         // Find the last break opportunity that fits in this fragment.
-        let FragmentKind::Text(line) = &fragment.kind else {
-            unreachable!()
-        };
+        let FragmentKind::Text(line) = &fragment.kind else { unreachable!() };
         let text = line.text.clone();
         let available = room - fragment.pad_left;
         let mut split = None;
@@ -1507,7 +1395,9 @@ fn wrap(
                 break;
             }
         }
-        if split.is_none() && row.iter().all(|f| matches!(f.kind, FragmentKind::Bullet | FragmentKind::Number(_) | FragmentKind::Checkbox { .. })) {
+        if split.is_none()
+            && row.iter().all(|f| matches!(f.kind, FragmentKind::Bullet | FragmentKind::Number(_) | FragmentKind::Checkbox { .. }))
+        {
             // Nothing fits and the row has no text yet: break inside the
             // word at the last character that fits, keeping at least one.
             let mut index = line.closest_index_for_x(available).min(text.len());
@@ -1597,10 +1487,8 @@ fn carry_to_break(row: &mut Vec<Fragment>, next: &Fragment) -> Vec<Fragment> {
         // An opportunity inside fragment `j`.
         if let FragmentKind::Text(line) = &row[j].kind {
             let text = line.text.to_string();
-            let inside = unicode_linebreak::linebreaks(&text)
-                .map(|(index, _)| index)
-                .filter(|&index| index > 0 && index < text.len())
-                .last();
+            let inside =
+                unicode_linebreak::linebreaks(&text).map(|(index, _)| index).filter(|&index| index > 0 && index < text.len()).last();
             if let Some(index) = inside {
                 let mut tail = row.split_off(j);
                 let fragment = tail.remove(0);
@@ -1625,9 +1513,7 @@ fn splittable(fragment: &Fragment) -> bool {
 
 /// Splits a text fragment at display byte `index`.
 fn split_fragment(fragment: &Fragment, index: usize) -> (Fragment, Fragment) {
-    let FragmentKind::Text(line) = &fragment.kind else {
-        unreachable!()
-    };
+    let FragmentKind::Text(line) = &fragment.kind else { unreachable!() };
     let (left, right) = line.split_at(index);
     let pad = fragment.pad_left;
     let head = Fragment {
@@ -1647,9 +1533,7 @@ fn split_fragment(fragment: &Fragment, index: usize) -> (Fragment, Fragment) {
         len: fragment.len - index as u32,
         kind: FragmentKind::Text(right),
         source: match fragment.source {
-            SourceMap::Direct { start } => SourceMap::Direct {
-                start: start + index as u32,
-            },
+            SourceMap::Direct { start } => SourceMap::Direct { start: start + index as u32 },
             atomic => atomic,
         },
         shaping: fragment.shaping.clone().map(|(shaping, start)| (shaping, start + index as u32)),
@@ -1681,32 +1565,20 @@ impl LineLayout {
             }
         }
         // Inside hidden syntax or past the content: the nearest edge.
-        let x = row
-            .fragments
-            .iter()
-            .filter(|f| f.source_range().end <= pos)
-            .map(|f| f.x + f.width)
-            .last()
-            .unwrap_or(row.start_x);
+        let x = row.fragments.iter().filter(|f| f.source_range().end <= pos).map(|f| f.x + f.width).last().unwrap_or(row.start_x);
         (index, x)
     }
 
     /// The source offset at a point relative to the line's top-left.
     pub fn source_at(&self, x: Pixels, y: Pixels) -> u32 {
-        let row = self
-            .rows
-            .iter()
-            .find(|row| y < row.y + row.height)
-            .unwrap_or_else(|| self.rows.last().expect("a line has a row"));
+        let row = self.rows.iter().find(|row| y < row.y + row.height).unwrap_or_else(|| self.rows.last().expect("a line has a row"));
         let Some(first) = row.fragments.first() else {
             return row.source.end;
         };
         if x <= first.x {
             // Left of the text: the first position after a marker widget.
             return match first.kind {
-                FragmentKind::Bullet | FragmentKind::Number(_) | FragmentKind::Checkbox { .. } => {
-                    first.source_range().end
-                }
+                FragmentKind::Bullet | FragmentKind::Number(_) | FragmentKind::Checkbox { .. } => first.source_range().end,
                 _ => first.source_for_x(x),
             };
         }
@@ -1716,22 +1588,13 @@ impl LineLayout {
             }
         }
         let last = row.fragments.last().expect("checked above");
-        if std::ptr::eq(row, self.rows.last().expect("a line has a row")) {
-            row.source.end
-        } else {
-            last.source_range().end
-        }
+        if std::ptr::eq(row, self.rows.last().expect("a line has a row")) { row.source.end } else { last.source_range().end }
     }
 
     /// Selection rectangles (relative to the line) for the source range
     /// `from..to`; `through_end` extends the last row to `line_right` when
     /// the selection continues onto the next line.
-    pub fn selection_rects(
-        &self,
-        from: u32,
-        to: u32,
-        line_right: Pixels,
-    ) -> Vec<(Pixels, Pixels, Pixels, Pixels)> {
+    pub fn selection_rects(&self, from: u32, to: u32, line_right: Pixels) -> Vec<(Pixels, Pixels, Pixels, Pixels)> {
         let through_end = to > self.source.end;
         let mut rects = Vec::new();
         for (index, row) in self.rows.iter().enumerate() {
@@ -1772,13 +1635,7 @@ impl LineLayout {
                 return (index, x);
             }
         }
-        let x = row
-            .fragments
-            .iter()
-            .filter(|f| f.source_range().end <= pos)
-            .map(|f| f.x + f.width)
-            .last()
-            .unwrap_or(row.start_x);
+        let x = row.fragments.iter().filter(|f| f.source_range().end <= pos).map(|f| f.x + f.width).last().unwrap_or(row.start_x);
         (index, x)
     }
 }
@@ -1788,7 +1645,19 @@ mod tests {
     use super::*;
 
     fn fragment(source: SourceMap, x: f32, width: f32, len: u32) -> Fragment {
-        Fragment { x: px(x), width: px(width), pad_left: px(0.), kind: FragmentKind::Bullet, source, len, backdrop: None, underline: None, ascent: px(0.), descent: px(0.), shaping: None }
+        Fragment {
+            x: px(x),
+            width: px(width),
+            pad_left: px(0.),
+            kind: FragmentKind::Bullet,
+            source,
+            len,
+            backdrop: None,
+            underline: None,
+            ascent: px(0.),
+            descent: px(0.),
+            shaping: None,
+        }
     }
 
     fn row(y: f32, source: Range<u32>, fragments: Vec<Fragment>) -> Row {
@@ -1818,7 +1687,10 @@ mod tests {
         assert_eq!(layout.selection_rects(10, 11, px(494.)), vec![(px(120.), px(24.), px(6.), px(24.))]);
         // The `(`'s, and the link's own range over both rows.
         assert_eq!(layout.selection_rects(0, 1, px(494.)), vec![(px(400.), px(0.), px(6.), px(24.))]);
-        assert_eq!(layout.selection_rects(1, 10, px(494.)), vec![(px(406.), px(0.), px(40.), px(24.)), (px(20.), px(24.), px(100.), px(24.))]);
+        assert_eq!(
+            layout.selection_rects(1, 10, px(494.)),
+            vec![(px(406.), px(0.), px(40.), px(24.)), (px(20.), px(24.), px(100.), px(24.))]
+        );
         // A selection on through the line break ends inside the text column.
         assert_eq!(layout.selection_rects(10, 12, px(130.)), vec![(px(120.), px(24.), px(10.), px(24.))]);
     }

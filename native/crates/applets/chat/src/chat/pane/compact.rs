@@ -54,7 +54,8 @@ impl ChatPane {
     /// Compact and send: the compaction starts, the message queues behind it.
     pub(super) fn compact_then_send(&mut self, cx: &mut Context<Self>) {
         let Some(thread) = self.thread.clone() else { return };
-        let update = self.hub.update(cx, |hub, cx| hub.command(Command::AutoCompact { thread, kind: TurnKind::ReturnCompaction, at: now_ms() }, cx));
+        let update =
+            self.hub.update(cx, |hub, cx| hub.command(Command::AutoCompact { thread, kind: TurnKind::ReturnCompaction, at: now_ms() }, cx));
         self.error = update.errors.last().cloned();
         self.queue_composer(cx);
         self.list.set_follow_mode(FollowMode::Tail);
@@ -84,7 +85,9 @@ impl ChatPane {
         let tip = if kept {
             format!("Your next message keeps all {count} tokens of history. Click to compact first.")
         } else {
-            format!("This chat has been idle long enough for {agent}’s prompt cache to expire. Your next message first summarizes its {count} tokens of history, so it starts faster and uses less of your limits. Click to keep the full history.")
+            format!(
+                "This chat has been idle long enough for {agent}’s prompt cache to expire. Your next message first summarizes its {count} tokens of history, so it starts faster and uses less of your limits. Click to keep the full history."
+            )
         };
         Some(
             ::ui::Button::new("chat-compact-first")

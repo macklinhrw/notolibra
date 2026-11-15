@@ -17,10 +17,7 @@
 //!   renderer": entirely DOM; not ported.
 
 use markdown::parse;
-use note_model::callouts::{
-    CalloutFold, CalloutModel, callout_blocks, callout_header, callout_models,
-    callout_paragraph_break,
-};
+use note_model::callouts::{CalloutFold, CalloutModel, callout_blocks, callout_header, callout_models, callout_paragraph_break};
 
 fn models(doc: &str) -> Vec<CalloutModel> {
     callout_models(doc, &parse(doc))
@@ -47,26 +44,14 @@ fn starts_a_paragraph_of_its_own_when_typing_on_the_empty_line_under_a_callout()
     let doc = "> [!note] Review\n> - Last point.\n\npost-hint version";
     let gap = doc.find("\n\n").unwrap() + 1;
     let (state, caret) = type_text(doc, "N", gap);
-    assert_eq!(
-        state,
-        "> [!note] Review\n> - Last point.\n\nN\npost-hint version"
-    );
+    assert_eq!(state, "> [!note] Review\n> - Last point.\n\nN\npost-hint version");
     assert_eq!(caret, gap + 2);
     let (state, _) = type_text(&state, "ew", caret);
-    assert_eq!(
-        state,
-        "> [!note] Review\n> - Last point.\n\nNew\npost-hint version"
-    );
-    assert_eq!(
-        models(&state)[0].source(&state),
-        "> [!note] Review\n> - Last point."
-    );
+    assert_eq!(state, "> [!note] Review\n> - Last point.\n\nNew\npost-hint version");
+    assert_eq!(models(&state)[0].source(&state), "> [!note] Review\n> - Last point.");
     // Continuing the callout on purpose, with ">", still works.
     let (quote, _) = type_text(doc, ">", gap);
-    assert_eq!(
-        quote,
-        "> [!note] Review\n> - Last point.\n>\npost-hint version"
-    );
+    assert_eq!(quote, "> [!note] Review\n> - Last point.\n>\npost-hint version");
 }
 
 #[test]
@@ -111,11 +96,7 @@ fn supports_every_standard_type_aliases_case_insensitive_identifiers_and_fallbac
         ("custom", "note"),
     ];
     for (kind, style) in cases {
-        assert_eq!(
-            callout_header(&format!("[!{kind}]")).map(|h| h.style),
-            Some(style),
-            "{kind}"
-        );
+        assert_eq!(callout_header(&format!("[!{kind}]")).map(|h| h.style), Some(style), "{kind}");
         let doc = format!("> [!{kind}]");
         assert_eq!(models(&doc).len(), 1, "{kind}");
     }
@@ -126,10 +107,7 @@ fn supports_default_titles_title_only_callouts_folding_and_nested_callouts() {
     let tip = "> [!tip]";
     let tree = parse(tip);
     let block = &callout_blocks(tip, &tree, callout_models(tip, &tree)[0])[0];
-    assert_eq!(
-        (block.title, block.header.title.as_str(), block.body_from),
-        (None, "Tip", None)
-    );
+    assert_eq!((block.title, block.header.title.as_str(), block.body_from), (None, "Tip", None));
 
     let doc = "> [!warning]+ Outer\n>\n> > [!question]- Inner\n> > Details.";
     let tree = parse(doc);
@@ -137,22 +115,16 @@ fn supports_default_titles_title_only_callouts_folding_and_nested_callouts() {
     assert_eq!(found.len(), 1);
     let blocks = callout_blocks(doc, &tree, found[0]);
     assert_eq!(blocks.len(), 2);
-    assert_eq!(
-        blocks.iter().map(|b| b.header.fold).collect::<Vec<_>>(),
-        [CalloutFold::Open, CalloutFold::Closed]
-    );
+    assert_eq!(blocks.iter().map(|b| b.header.fold).collect::<Vec<_>>(), [CalloutFold::Open, CalloutFold::Closed]);
     assert_eq!(blocks.iter().map(|b| b.depth).collect::<Vec<_>>(), [0, 1]);
     assert!(doc[blocks[1].body_from.unwrap()..blocks[1].to].contains("Details."));
 }
 
 #[test]
 fn leaves_code_escaped_markers_and_normal_blockquotes_unchanged() {
-    for source in [
-        "```md\n> [!info] literal\n```",
-        "> \\[!info] literal",
-        "> Plain quotation\n> [!info] not a header",
-        "`> [!info] literal`",
-    ] {
+    for source in
+        ["```md\n> [!info] literal\n```", "> \\[!info] literal", "> Plain quotation\n> [!info] not a header", "`> [!info] literal`"]
+    {
         assert!(models(source).is_empty(), "{source:?}");
     }
 }
@@ -163,8 +135,5 @@ fn tracks_exact_source_ranges_without_reserializing_and_recognizes_callouts_insi
     let found = models(source);
     assert_eq!(found, [CalloutModel { from: 8, to: 31 }]);
     assert_eq!(found[0].source(source), "> [!info] Title\n> Body.");
-    assert_eq!(
-        models("> Outer quote\n>\n> > [!tip] Nested\n> > Body.").len(),
-        1
-    );
+    assert_eq!(models("> Outer quote\n>\n> > [!tip] Nested\n> > Body.").len(), 1);
 }

@@ -43,21 +43,29 @@ fn text<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 /// whether it warns, and whether it's reached.
 pub fn claude_report(info: &Value) -> LimitReport {
     let status = text(info, "status");
-    let mut report = LimitReport { warning: status.map(|s| s == "allowed_warning"), reached: Some(claude_blocked(info)), ..Default::default() };
+    let mut report =
+        LimitReport { warning: status.map(|s| s == "allowed_warning"), reached: Some(claude_blocked(info)), ..Default::default() };
     if let (Some(kind), Some(utilization)) = (text(info, "rateLimitType"), info.get("utilization").and_then(Value::as_f64)) {
         let minutes = match kind {
             "five_hour" => Some(SESSION_MINS),
             "overage" => None,
             _ => Some(WEEK_MINS),
         };
-        report.windows.push(LimitWindow { id: kind.to_owned(), used_percent: (utilization * 100.).clamp(0., 100.), minutes, resets_at: seconds_to_ms(info.get("resetsAt")) });
+        report.windows.push(LimitWindow {
+            id: kind.to_owned(),
+            used_percent: (utilization * 100.).clamp(0., 100.),
+            minutes,
+            resets_at: seconds_to_ms(info.get("resetsAt")),
+        });
     }
     report
 }
 
 /// A rejected request that overage didn't cover (T3's `blocked`).
 pub fn claude_blocked(info: &Value) -> bool {
-    let overage = matches!(text(info, "overageStatus"), Some("allowed" | "allowed_warning")) || info.get("isUsingOverage") == Some(&Value::Bool(true)) || info.get("overageInUse") == Some(&Value::Bool(true));
+    let overage = matches!(text(info, "overageStatus"), Some("allowed" | "allowed_warning"))
+        || info.get("isUsingOverage") == Some(&Value::Bool(true))
+        || info.get("overageInUse") == Some(&Value::Bool(true));
     text(info, "status") == Some("rejected") && !overage
 }
 
@@ -132,12 +140,22 @@ pub fn codex_windows(snapshot: &Value) -> Vec<LimitWindow> {
         let Some(window) = snapshot.get(id).filter(|w| w.is_object()) else { continue };
         let Some(used) = window.get("usedPercent").and_then(Value::as_f64).filter(|u| u.is_finite()) else { continue };
         let minutes = window.get("windowDurationMins").and_then(Value::as_i64).unwrap_or(fallback);
-        windows.push(LimitWindow { id: id.into(), used_percent: used.clamp(0., 100.), minutes: Some(minutes), resets_at: seconds_to_ms(window.get("resetsAt")) });
+        windows.push(LimitWindow {
+            id: id.into(),
+            used_percent: used.clamp(0., 100.),
+            minutes: Some(minutes),
+            resets_at: seconds_to_ms(window.get("resetsAt")),
+        });
     }
     if let Some(individual) = snapshot.get("individualLimit").filter(|w| w.is_object())
         && let Some(remaining) = individual.get("remainingPercent").and_then(Value::as_f64)
     {
-        windows.push(LimitWindow { id: "individual".into(), used_percent: (100. - remaining).clamp(0., 100.), minutes: Some(MONTH_MINS), resets_at: seconds_to_ms(individual.get("resetsAt")) });
+        windows.push(LimitWindow {
+            id: "individual".into(),
+            used_percent: (100. - remaining).clamp(0., 100.),
+            minutes: Some(MONTH_MINS),
+            resets_at: seconds_to_ms(individual.get("resetsAt")),
+        });
     }
     windows
 }
@@ -147,7 +165,8 @@ pub fn codex_windows(snapshot: &Value) -> Vec<LimitWindow> {
 /// session cached, which may predate a reset or a fresher reading).
 pub fn codex_report(update: &Value, previous: Option<&Value>) -> Option<LimitReport> {
     let before = previous.map(codex_windows).unwrap_or_default();
-    let windows: Vec<LimitWindow> = codex_windows(update).into_iter().filter(|w| before.iter().find(|b| b.id == w.id).is_none_or(|b| b != w)).collect();
+    let windows: Vec<LimitWindow> =
+        codex_windows(update).into_iter().filter(|w| before.iter().find(|b| b.id == w.id).is_none_or(|b| b != w)).collect();
     let reached = match update.get("rateLimitReachedType") {
         Some(Value::Null) | None => (update.get("spendControlReached") == Some(&Value::Bool(true))).then_some(true),
         Some(_) => Some(true),
@@ -170,7 +189,9 @@ pub fn codex_resets_at(snapshot: Option<&Value>) -> Option<Millis> {
 pub fn codex_limit_error(error: &Value) -> bool {
     match error.get("codexErrorInfo") {
         Some(Value::String(code)) => code == "usageLimitExceeded" || code == "rateLimitExceeded",
-        Some(Value::Object(info)) => info.get("responseTooManyFailedAttempts").and_then(|r| r.get("httpStatusCode")).and_then(Value::as_i64) == Some(429),
+        Some(Value::Object(info)) => {
+            info.get("responseTooManyFailedAttempts").and_then(|r| r.get("httpStatusCode")).and_then(Value::as_i64) == Some(429)
+        }
         _ => false,
     }
 }
@@ -186,7 +207,10 @@ mod tests {
         let report = claude_report(&info);
         assert_eq!(report.warning, Some(true));
         assert_eq!(report.reached, Some(false));
-        assert_eq!(report.windows, [LimitWindow { id: "five_hour".into(), used_percent: 83., minutes: Some(300), resets_at: Some(1_800_000_000_000) }]);
+        assert_eq!(
+            report.windows,
+            [LimitWindow { id: "five_hour".into(), used_percent: 83., minutes: Some(300), resets_at: Some(1_800_000_000_000) }]
+        );
         // T3's fixtures: a bare "allowed" has no window.
         assert!(claude_report(&json!({ "status": "allowed" })).windows.is_empty());
         let rejected = json!({ "status": "rejected", "rateLimitType": "seven_day", "resetsAt": 1_800_007_200 });

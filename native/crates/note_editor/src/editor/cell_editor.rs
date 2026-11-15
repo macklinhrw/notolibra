@@ -129,7 +129,11 @@ impl CellEditor {
             }
         }
         // At the end: the word before.
-        self.value.split_word_bound_indices().last().filter(|(i, w)| i + w.len() == offset && w.chars().any(char::is_alphanumeric)).map_or(offset..offset, |(i, w)| i..i + w.len())
+        self.value
+            .split_word_bound_indices()
+            .last()
+            .filter(|(i, w)| i + w.len() == offset && w.chars().any(char::is_alphanumeric))
+            .map_or(offset..offset, |(i, w)| i..i + w.len())
     }
 
     pub fn select_all(&mut self) {

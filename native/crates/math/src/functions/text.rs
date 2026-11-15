@@ -19,7 +19,11 @@ fn options_with_font(font: Option<&str>, options: &Options) -> Options {
         Some("\\textbf") => options.with_text_font_weight("textbf"),
         Some("\\textmd") => options.with_text_font_weight("textmd"),
         Some("\\emph") => {
-            if options.font_shape == "textit" { options.with_text_font_shape("textup") } else { options.with_text_font_shape("textit") }
+            if options.font_shape == "textit" {
+                options.with_text_font_shape("textup")
+            } else {
+                options.with_text_font_shape("textit")
+            }
         }
         Some("\\textit") => options.with_text_font_shape("textit"),
         Some("\\textup") => options.with_text_font_shape("textup"),

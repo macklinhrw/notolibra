@@ -270,7 +270,21 @@ pub struct Item {
 
 impl Item {
     pub fn new(id: impl Into<String>, z: impl Into<String>, kind: Kind) -> Self {
-        Item { id: id.into(), z: z.into(), x: 0., y: 0., scale: 1., rotation: 0., opacity: 1., flip_x: false, flip_y: false, locked: false, parent: None, added: 0., kind }
+        Item {
+            id: id.into(),
+            z: z.into(),
+            x: 0.,
+            y: 0.,
+            scale: 1.,
+            rotation: 0.,
+            opacity: 1.,
+            flip_x: false,
+            flip_y: false,
+            locked: false,
+            parent: None,
+            added: 0.,
+            kind,
+        }
     }
     pub fn item_type(&self) -> ItemType {
         match self.kind {
@@ -478,7 +492,14 @@ pub fn parse_item(value: &Value) -> Option<Item> {
                 let values: Vec<f64> = c.iter().map(|v| coordinate(Some(v))).collect::<Option<_>>()?;
                 (values[2] > 0. && values[3] > 0.).then(|| clamp_crop([values[0], values[1], values[2], values[3]], w, h))
             });
-            Kind::Image(Image { src: js::slice_units(src, 2048).to_owned(), w, h, crop, gray: flag(record, "gray"), pixel: flag(record, "pixel") })
+            Kind::Image(Image {
+                src: js::slice_units(src, 2048).to_owned(),
+                w,
+                h,
+                crop,
+                gray: flag(record, "gray"),
+                pixel: flag(record, "pixel"),
+            })
         }
         "note" => Kind::Note(Note {
             text: record.get("text").and_then(Value::as_str).map_or(String::new(), |t| js::slice_units(t, 100_000).to_owned()),
@@ -512,8 +533,13 @@ pub fn parse_item(value: &Value) -> Option<Item> {
             item.rotation = 0.;
             item.flip_x = false;
             item.flip_y = false;
-            let name = record.get("name").and_then(Value::as_str).filter(|n| !js::trim(n).is_empty()).map(|n| js::slice_units(n, 200).to_owned());
-            Kind::Group(Group { name, color: record.get("color").and_then(Value::as_str).and_then(DrawColor::parse), open: flag(record, "open") })
+            let name =
+                record.get("name").and_then(Value::as_str).filter(|n| !js::trim(n).is_empty()).map(|n| js::slice_units(n, 200).to_owned());
+            Kind::Group(Group {
+                name,
+                color: record.get("color").and_then(Value::as_str).and_then(DrawColor::parse),
+                open: flag(record, "open"),
+            })
         }
         _ => return None,
     };
@@ -695,7 +721,8 @@ mod tests {
         let item = parse(r#"{"id":"x","type":"image","z":"a0","src":"[[a.png]]","w":100,"h":100,"crop":[90,90,50,50]}"#).unwrap();
         assert_eq!(item.image().unwrap().crop, Some([50., 50., 50., 50.]));
         assert_eq!(image_path("[[/Refs/A b.png]]"), "Refs/A b.png");
-        let note = Item::new("n", "a0", Kind::Note(Note { text: "Hello".into(), w: 120., h: 50., fixed: false, compact: false, color: None }));
+        let note =
+            Item::new("n", "a0", Kind::Note(Note { text: "Hello".into(), w: 120., h: 50., fixed: false, compact: false, color: None }));
         assert!(!item_json(&note).contains("scale"));
     }
 

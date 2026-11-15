@@ -48,7 +48,15 @@ pub fn patch(key: &str, value: Value) -> Map<String, Value> {
 /// A focus ring: `outline: 2px solid var(--accent)` offset by `offset` px
 /// (negative insets it), around a box with `radius`.
 pub fn ring(color: Hsla, offset: f32, radius: f32) -> Div {
-    div().absolute().top(px(-offset - 2.)).left(px(-offset - 2.)).right(px(-offset - 2.)).bottom(px(-offset - 2.)).border_2().border_color(color).rounded(px(radius + offset + 2.))
+    div()
+        .absolute()
+        .top(px(-offset - 2.))
+        .left(px(-offset - 2.))
+        .right(px(-offset - 2.))
+        .bottom(px(-offset - 2.))
+        .border_2()
+        .border_color(color)
+        .rounded(px(radius + offset + 2.))
 }
 
 /// `toLocaleString()` for counts: thousands separated by commas.

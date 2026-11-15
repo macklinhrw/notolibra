@@ -84,7 +84,14 @@ impl ReaderColors {
                 oklch(0.46, 0.13, 268.),
                 oklch(0.88, 0.045, 85.),
                 false,
-                Some([oklch(0.23, 0.012, 70.), oklch(0.47, 0.012, 70.), oklch(0.46, 0.13, 268.), oklch(0.91, 0.03, 268.), oklch(0.925, 0.008, 85.), oklch(0.88, 0.01, 85.)]),
+                Some([
+                    oklch(0.23, 0.012, 70.),
+                    oklch(0.47, 0.012, 70.),
+                    oklch(0.46, 0.13, 268.),
+                    oklch(0.91, 0.03, 268.),
+                    oklch(0.925, 0.008, 85.),
+                    oklch(0.88, 0.01, 85.),
+                ]),
             ),
             PageTheme::Sepia => (
                 oklch(0.915, 0.036, 80.),
@@ -92,7 +99,14 @@ impl ReaderColors {
                 oklch(0.45, 0.1, 40.),
                 oklch(0.83, 0.06, 75.),
                 false,
-                Some([oklch(0.28, 0.035, 58.), oklch(0.44, 0.035, 60.), oklch(0.45, 0.1, 40.), oklch(0.85, 0.05, 60.), oklch(0.865, 0.038, 78.), oklch(0.82, 0.035, 78.)]),
+                Some([
+                    oklch(0.28, 0.035, 58.),
+                    oklch(0.44, 0.035, 60.),
+                    oklch(0.45, 0.1, 40.),
+                    oklch(0.85, 0.05, 60.),
+                    oklch(0.865, 0.038, 78.),
+                    oklch(0.82, 0.035, 78.),
+                ]),
             ),
             PageTheme::Night => (
                 oklch(0.13, 0.003, 270.),
@@ -100,11 +114,24 @@ impl ReaderColors {
                 oklch(0.76, 0.07, 290.),
                 oklch(0.32, 0.035, 290.),
                 true,
-                Some([oklch(0.80, 0.006, 80.), oklch(0.62, 0.006, 80.), oklch(0.78, 0.07, 265.), oklch(0.26, 0.03, 265.), oklch(0.20, 0.004, 270.), oklch(0.24, 0.004, 270.)]),
+                Some([
+                    oklch(0.80, 0.006, 80.),
+                    oklch(0.62, 0.006, 80.),
+                    oklch(0.78, 0.07, 265.),
+                    oklch(0.26, 0.03, 265.),
+                    oklch(0.20, 0.004, 270.),
+                    oklch(0.24, 0.004, 270.),
+                ]),
             ),
         };
-        let [ui_text, ui_muted, accent, accent_soft, hover, border] =
-            ui.unwrap_or([role(Var::Text), role(Var::Muted), role(Var::Accent), role(Var::AccentSoft), role(Var::Hover), role(Var::Border)]);
+        let [ui_text, ui_muted, accent, accent_soft, hover, border] = ui.unwrap_or([
+            role(Var::Text),
+            role(Var::Muted),
+            role(Var::Accent),
+            role(Var::AccentSoft),
+            role(Var::Hover),
+            role(Var::Border),
+        ]);
         ReaderColors {
             bg,
             text,

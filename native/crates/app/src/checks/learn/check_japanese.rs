@@ -34,7 +34,12 @@ fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPan
     cx.update(|cx| f(view.read(cx), cx))
 }
 
-fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
+fn with<R>(
+    d: &Driver,
+    view: &Entity<LearnPane>,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R,
+) -> Option<R> {
     let view = view.clone();
     d.with_window(cx, |window, cx| view.update(cx, |pane, cx| f(pane, window, cx)))
 }
@@ -56,7 +61,12 @@ fn put(vault: &Path, path: &str, text: &str) {
 }
 
 fn logged(log: &Path, kind: &str) -> Vec<Value> {
-    std::fs::read_to_string(log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["type"] == kind).collect()
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["type"] == kind)
+        .collect()
 }
 
 /// Calls `tool` through the tutor on this check's lesson; its answer and whether it failed.
@@ -69,7 +79,16 @@ async fn tool(d: &Driver, vault: &Path, log: &Path, tutor: &str, name: &str, mut
     cx.update(|cx| {
         if let Some(hub) = crate::chat::hub_in(vault, crate::chat::Space::Learn, cx) {
             hub.update(cx, |hub, cx| {
-                hub.command(chat_model::Command::Send { thread: tutor.to_owned(), client_id: format!("check-japanese-{}", uuid::Uuid::new_v4()), text, context: Vec::new(), workspace: None }, cx);
+                hub.command(
+                    chat_model::Command::Send {
+                        thread: tutor.to_owned(),
+                        client_id: format!("check-japanese-{}", uuid::Uuid::new_v4()),
+                        text,
+                        context: Vec::new(),
+                        workspace: None,
+                    },
+                    cx,
+                );
             });
         }
     });
@@ -85,7 +104,8 @@ async fn tool(d: &Driver, vault: &Path, log: &Path, tutor: &str, name: &str, mut
 /// there, else the fixture, built (again, when an older fixture is there).
 fn ensure_pack() -> Result<(PathBuf, bool), String> {
     let path = crate::learn::packs::japanese::data_path(app_core::vaults::support_dir());
-    let fixture = |p: &Path| pack_japanese::Pack::open(p).map(|pack| pack.entry_count() <= pack_japanese::fixture::ENTRIES as usize).unwrap_or(true);
+    let fixture =
+        |p: &Path| pack_japanese::Pack::open(p).map(|pack| pack.entry_count() <= pack_japanese::fixture::ENTRIES as usize).unwrap_or(true);
     if !path.exists() || fixture(&path) {
         let dir = path.parent().ok_or("no folder for the pack")?;
         let _ = std::fs::create_dir_all(dir);
@@ -125,7 +145,17 @@ async fn drag_path(d: &Driver, points: &[Point<Pixels>], cx: &mut AsyncApp) {
     let Some(&first) = points.first() else { return };
     let modifiers = Modifiers::default();
     mouse(d, PlatformInput::MouseMove(MouseMoveEvent { position: first, pressed_button: None, modifiers }), cx);
-    mouse(d, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: first, modifiers, click_count: 1, first_mouse: false }), cx);
+    mouse(
+        d,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: first,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
     d.frames(16, cx).await;
     let mut last = first;
     for pair in points.windows(2) {
@@ -156,11 +186,28 @@ async fn click(d: &Driver, at: Point<Pixels>, cx: &mut AsyncApp) {
 /// unmarked skill teaches its page's card; `record_decision` retires one
 /// as known (its pages teach) and one as dropped (its note gone, nothing
 /// taught); Undo brings the unmarked skill back, untaught again.
-async fn placement_teaches(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &Path, tutor: &str, folder: &str, cx: &mut AsyncApp) {
-    let skill = |n: u32, range: &str| (format!("{folder}/Atoms/Skills/Follow Beginning Lesson {n}.md"), format!("---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: understand\ncontent:\n  - kind: reading\n    source: \"[[Japanese check placement.pdf]]\"\n    range: \"{range}\"\n---\n# Follow Beginning Lesson {n}\n\nIts conversations and words.\n"));
+async fn placement_teaches(
+    d: &mut Driver,
+    view: &Entity<LearnPane>,
+    vault: &Path,
+    log: &Path,
+    tutor: &str,
+    folder: &str,
+    cx: &mut AsyncApp,
+) {
+    let skill = |n: u32, range: &str| {
+        (
+            format!("{folder}/Atoms/Skills/Follow Beginning Lesson {n}.md"),
+            format!(
+                "---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: understand\ncontent:\n  - kind: reading\n    source: \"[[Japanese check placement.pdf]]\"\n    range: \"{range}\"\n---\n# Follow Beginning Lesson {n}\n\nIts conversations and words.\n"
+            ),
+        )
+    };
     let (one, two) = (skill(1, "pp. 31–37"), skill(2, "pp. 53–59"));
     let deck_path = format!("{folder}/Atoms/Decks/Placement words.md");
-    let deck = format!("---\ntype: memory-deck\nlesson: \"[[{TITLE}]]\"\nfields: [word, meaning]\n---\n\n## 専攻\nid: senkou\nmeaning: major (field of study)\ntaught_in: \"[[Japanese check placement.pdf#page=34]]\"\n\n## 趣味\nid: shumi\nmeaning: hobby\ntaught_in: \"[[Japanese check placement.pdf#page=55]]\"\n");
+    let deck = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{TITLE}]]\"\nfields: [word, meaning]\n---\n\n## 専攻\nid: senkou\nmeaning: major (field of study)\ntaught_in: \"[[Japanese check placement.pdf#page=34]]\"\n\n## 趣味\nid: shumi\nmeaning: hobby\ntaught_in: \"[[Japanese check placement.pdf#page=55]]\"\n"
+    );
     for (path, text) in [&one, &two, &(deck_path.clone(), deck)] {
         put(vault, path, text);
     }
@@ -189,13 +236,20 @@ async fn placement_teaches(d: &mut Driver, view: &Entity<LearnPane>, vault: &Pat
         format!("{after:?}, failed {failed}, Lesson 2's note left {two_left}, Lesson 1's note: {one_text} / {text}"),
     );
     let store = crate::chat::Space::Learn.store_root();
-    let id = learn::decision::parse_in(&read(vault, &learn::decision::path(folder)), &store).into_iter().find(|x| x.moves == ["retire_atom"]).map(|x| x.id);
+    let id = learn::decision::parse_in(&read(vault, &learn::decision::path(folder)), &store)
+        .into_iter()
+        .find(|x| x.moves == ["retire_atom"])
+        .map(|x| x.id);
     let undone = id.as_deref().map(|id| learn::decision::undo(vault, &store, folder, id));
     if let Some(Ok(written)) = &undone {
         crate::index::of(vault).touched(written.clone());
     }
     let reverted = d.until(8000, cx, |cx| look(view, cx, taught) == Some((false, false))).await.and_then(|_| look(view, cx, taught));
-    d.ok("undoing it brings the skill back unmarked: its cards untaught again", matches!(undone, Some(Ok(_))) && reverted == Some((false, false)), format!("{undone:?} {reverted:?}"));
+    d.ok(
+        "undoing it brings the skill back unmarked: its cards untaught again",
+        matches!(undone, Some(Ok(_))) && reverted == Some((false, false)),
+        format!("{undone:?} {reverted:?}"),
+    );
 }
 
 /// The made-up list: common words with their readings and English, two
@@ -226,7 +280,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     // The pack: the real file, else the fixture.
     install_pack();
     let installed = INSTALLED.get().cloned().unwrap_or_else(|| Err("not installed".into()));
-    d.ok("the Japanese pack is installed from the check's support folder (the real file, else a fixture built there)", installed.is_ok() && learn::pack::registry().get("japanese").is_some(), format!("{installed:?}"));
+    d.ok(
+        "the Japanese pack is installed from the check's support folder (the real file, else a fixture built there)",
+        installed.is_ok() && learn::pack::registry().get("japanese").is_some(),
+        format!("{installed:?}"),
+    );
     let Ok((_, fixture)) = installed else { return };
     log::info!("learn: the Japanese pack is the {}", if fixture { "fixture" } else { "real file" });
     let pack = learn_japanese::installed().expect("installed");
@@ -234,32 +292,67 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let folder = format!("Learning/{TITLE}");
     let lesson_path = format!("{folder}/{TITLE}.md");
     let today = chrono::Local::now().date_naive();
-    put(vault, &lesson_path, &learn::lesson::new_note(TITLE, "Read and say common Japanese words", learn::lesson::Pace { minutes: Some(20), finish_by: None }, None, today));
+    put(
+        vault,
+        &lesson_path,
+        &learn::lesson::new_note(
+            TITLE,
+            "Read and say common Japanese words",
+            learn::lesson::Pace { minutes: Some(20), finish_by: None },
+            None,
+            today,
+        ),
+    );
     let skill_path = format!("{folder}/Atoms/Skills/Read the Japanese check book.md");
-    put(vault, &skill_path, &format!("---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: remember\ncontent:\n  - kind: reading\n    source: \"[[Japanese check book.pdf]]\"\n    range: \"pp. 1–20\"\n---\n# Read the Japanese check book\n\nIts first lesson's words.\n"));
+    put(
+        vault,
+        &skill_path,
+        &format!(
+            "---\ntype: skill-atom\nlesson: \"[[{TITLE}]]\"\nbloom: remember\ncontent:\n  - kind: reading\n    source: \"[[Japanese check book.pdf]]\"\n    range: \"pp. 1–20\"\n---\n# Read the Japanese check book\n\nIts first lesson's words.\n"
+        ),
+    );
     let scans = look(view, cx, |p, _| p.scans);
     crate::index::of(vault).touched([lesson_path.clone(), skill_path.clone()]);
     scanned(d, view, scans, cx).await;
 
     // lookup_word: jmdict-simplified's shape, with pitch, frequency, examples and kanji.
-    let (text, failed) = tool(d, vault, log, tutor, "lookup_word", json!({ "word": "taberu", "examples_for_sense": 0, "kanji": true }), cx).await;
+    let (text, failed) =
+        tool(d, vault, log, tutor, "lookup_word", json!({ "word": "taberu", "examples_for_sense": 0, "kanji": true }), cx).await;
     let found: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     let word = &found["words"][0];
     d.ok(
         "lookup_word finds 食べる by its romaji: jmdict-simplified's entry with its pitch, frequency, card id and a sense's examples",
-        !failed && word["id"] == "1358280" && word["cardId"] == "jmdict-1358280" && word["kana"][0]["text"] == "たべる" && word["sense"][0]["gloss"][0]["text"] == "to eat" && word["pitch"][0]["drop"] == 2 && word["frequencyRank"].is_number() && found["examples"]["sentences"].as_array().is_some_and(|s| !s.is_empty()),
+        !failed
+            && word["id"] == "1358280"
+            && word["cardId"] == "jmdict-1358280"
+            && word["kana"][0]["text"] == "たべる"
+            && word["sense"][0]["gloss"][0]["text"] == "to eat"
+            && word["pitch"][0]["drop"] == 2
+            && word["frequencyRank"].is_number()
+            && found["examples"]["sentences"].as_array().is_some_and(|s| !s.is_empty()),
         text.chars().take(600).collect::<String>(),
     );
     let (text, failed) = tool(d, vault, log, tutor, "lookup_word", json!({ "word": "食", "senses": 1 }), cx).await;
-    d.ok("lookup_word refuses a key it doesn't take, naming those it does", failed && text.contains("word, id, examples_for_sense, kanji, limit"), &text);
+    d.ok(
+        "lookup_word refuses a key it doesn't take, naming those it does",
+        failed && text.contains("word, id, examples_for_sense, kanji, limit"),
+        &text,
+    );
     let (text, _) = tool(d, vault, log, tutor, "lookup_word", json!({ "word": "食べる", "kanji": true }), cx).await;
     let k: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-    d.ok("lookup_word gives a kanji's KANJIDIC2 data on request (its stroke count, no outlines)", k["kanji"][0]["literal"] == "食" && k["kanji"][0]["strokeCount"] == 9 && k["kanji"][0].get("strokes").is_none(), text.chars().take(400).collect::<String>());
+    d.ok(
+        "lookup_word gives a kanji's KANJIDIC2 data on request (its stroke count, no outlines)",
+        k["kanji"][0]["literal"] == "食" && k["kanji"][0]["strokeCount"] == 9 && k["kanji"][0].get("strokes").is_none(),
+        text.chars().take(400).collect::<String>(),
+    );
 
     // A deck with pack: japanese, its card from the pack (as the tutor makes it from lookup_word).
     let reading = word["kana"][0]["text"].as_str().unwrap_or("").to_owned();
     let drop = word["pitch"][0]["drop"].as_u64().unwrap_or(0);
-    let gloss = word["sense"][0]["gloss"].as_array().map(|g| g.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+    let gloss = word["sense"][0]["gloss"]
+        .as_array()
+        .map(|g| g.iter().filter_map(|x| x["text"].as_str()).collect::<Vec<_>>().join("; "))
+        .unwrap_or_default();
     let deck_args = json!({
         "deck": "Lesson 1 words",
         "pack": "japanese",
@@ -277,7 +370,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     wrong["pack"] = json!(Value::Null);
     wrong.as_object_mut().map(|o| o.remove("pack"));
     let (text, failed) = tool(d, vault, log, tutor, "write_deck", wrong, cx).await;
-    d.ok("write_deck refuses a pack's review kind on a deck without its pack", failed && text.contains("not reading") && text.contains("given with `pack`"), &text);
+    d.ok(
+        "write_deck refuses a pack's review kind on a deck without its pack",
+        failed && text.contains("not reading") && text.contains("given with `pack`"),
+        &text,
+    );
     let scans = look(view, cx, |p, _| p.scans);
     let (text, failed) = tool(d, vault, log, tutor, "write_deck", deck_args, cx).await;
     let deck_path = format!("{folder}/Atoms/Decks/Lesson 1 words.md");
@@ -307,16 +404,35 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let (first, first_failed) = tool(d, vault, log, tutor, "write_deck", form_deck("[[Audio/窓.mp3]]"), cx).await;
     let before = read(vault, &form_path);
     let (again, again_failed) = tool(d, vault, log, tutor, "write_deck", form_deck("[[Audio/窓 2.mp3]]"), cx).await;
-    let (only, only_failed) = tool(d, vault, log, tutor, "write_deck", json!({ "deck": "Form words", "cards": [{ "id": "mado", "fields": { "audio": "[[Audio/窓 3.mp3]]" } }] }), cx).await;
+    let (only, only_failed) = tool(
+        d,
+        vault,
+        log,
+        tutor,
+        "write_deck",
+        json!({ "deck": "Form words", "cards": [{ "id": "mado", "fields": { "audio": "[[Audio/窓 3.mp3]]" } }] }),
+        cx,
+    )
+    .await;
     let after = read(vault, &form_path);
     d.ok(
         "write_deck writes reviews' sides as flow lists and keeps a card's quoted place; a clip-only update changes only the clip",
-        !first_failed && !again_failed && !only_failed && before.contains("    front: [word]\n    back: [reading, meaning, audio]\n") && before.contains("taught_in: \"[[Japanese check book.pdf#page=34]]\"\n") && !before.contains("\"[word]\"") && after == before.replace("[[Audio/窓.mp3]]", "[[Audio/窓 3.mp3]]"),
+        !first_failed
+            && !again_failed
+            && !only_failed
+            && before.contains("    front: [word]\n    back: [reading, meaning, audio]\n")
+            && before.contains("taught_in: \"[[Japanese check book.pdf#page=34]]\"\n")
+            && !before.contains("\"[word]\"")
+            && after == before.replace("[[Audio/窓.mp3]]", "[[Audio/窓 3.mp3]]"),
         format!("{first}\n{again}\n{only}\n{before}\n---- after\n{after}"),
     );
     let li = look(view, cx, |p, _| p.library_for_test().lessons.iter().position(|l| l.lesson.title == TITLE)).unwrap_or(0);
     let (status, _) = tool(d, vault, log, tutor, "lesson_status", json!({}), cx).await;
-    d.ok("lesson_status ends with the pack's guide once a deck uses it", status.contains("## The Japanese pack (`pack: japanese`)") && status.contains("pitch-listen"), status.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>());
+    d.ok(
+        "lesson_status ends with the pack's guide once a deck uses it",
+        status.contains("## The Japanese pack (`pack: japanese`)") && status.contains("pitch-listen"),
+        status.chars().rev().take(300).collect::<String>().chars().rev().collect::<String>(),
+    );
 
     // Taught (Mark done reaches page 3), then its first look: furigana and the pitch graph.
     with(d, view, cx, |p, window, cx| p.open_skill(&skill_path, window, cx));
@@ -335,7 +451,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
         format!("first look {looking}, drawn {drawn:?}"),
     );
     if fixture || drawn.iter().any(|l| l.starts_with("strokes")) {
-        d.ok("the first look gives each kanji's stroke count from the pack", drawn.iter().any(|l| l == "strokes 食 9"), format!("{drawn:?}"));
+        d.ok(
+            "the first look gives each kanji's stroke count from the pack",
+            drawn.iter().any(|l| l == "strokes 食 9"),
+            format!("{drawn:?}"),
+        );
     }
     d.shot("ja-first-look", None, cx).await;
     d.key(49, " ", 0);
@@ -357,18 +477,26 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let outcome = look(view, cx, |p, cx| p.kind_for_test(cx).and_then(|k| k.2));
     d.ok(
         "Return grades the reading: right, and the app suggests Good or Easy",
-        outcome.as_ref().is_some_and(|o| o.verdict == learn::typed::Verdict::Right && matches!(o.rating, learn::schedule::Rating::Good | learn::schedule::Rating::Easy)),
+        outcome.as_ref().is_some_and(|o| {
+            o.verdict == learn::typed::Verdict::Right && matches!(o.rating, learn::schedule::Rating::Good | learn::schedule::Rating::Easy)
+        }),
         format!("{outcome:?}"),
     );
     d.shot("ja-reading", None, cx).await;
     // The learner's own rating: Hard, over the suggestion.
     d.key(19, "2", 0);
     let schedule = learn::deck::schedule_path(&deck_path);
-    let rated = d.until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · reading") && l.contains("reps=1"))).await.is_some();
-    let logged_hard = d.until(3000, cx, |_| {
-        let month = chrono::Local::now().format("%Y-%m").to_string();
-        read(vault, &format!("{folder}/Review log {month}.md")).lines().any(|l| l.contains("[[食べる · reading]] · Hard"))
-    }).await.is_some();
+    let rated = d
+        .until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · reading") && l.contains("reps=1")))
+        .await
+        .is_some();
+    let logged_hard = d
+        .until(3000, cx, |_| {
+            let month = chrono::Local::now().format("%Y-%m").to_string();
+            read(vault, &format!("{folder}/Review log {month}.md")).lines().any(|l| l.contains("[[食べる · reading]] · Hard"))
+        })
+        .await
+        .is_some();
     d.ok("the learner's rating (Hard, over the app's suggestion) is the one written", rated && logged_hard, read(vault, &schedule));
     with(d, view, cx, |p, _, cx| p.end_session(cx));
     d.frames(40, cx).await;
@@ -387,13 +515,25 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let drawn = crate::learn::packs::japanese::render::drawn_for_test();
     d.ok(
         "a click on た marks a fall after the first mora: wrong, Again suggested, and both graphs drawn (yours and the right one)",
-        probe.as_ref().is_some_and(|(id, v, o)| id == "pitch" && v["marked"] == 1 && o.as_ref().is_some_and(|o| o.verdict == learn::typed::Verdict::Wrong && o.rating == learn::schedule::Rating::Again && o.summary.contains("nakadaka"))) && drawn.iter().any(|l| l == "pitch たべる 1") && drawn.iter().any(|l| l == "pitch たべる 2"),
+        probe.as_ref().is_some_and(|(id, v, o)| {
+            id == "pitch"
+                && v["marked"] == 1
+                && o.as_ref().is_some_and(|o| {
+                    o.verdict == learn::typed::Verdict::Wrong
+                        && o.rating == learn::schedule::Rating::Again
+                        && o.summary.contains("nakadaka")
+                })
+        }) && drawn.iter().any(|l| l == "pitch たべる 1")
+            && drawn.iter().any(|l| l == "pitch たべる 2"),
         format!("{probe:?} {drawn:?}"),
     );
     d.shot("ja-pitch", None, cx).await;
     // Return takes the suggestion.
     d.key(36, "\r", 0);
-    let missed = d.until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · pitch ·") && l.contains("reps=1"))).await.is_some();
+    let missed = d
+        .until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · pitch ·") && l.contains("reps=1")))
+        .await
+        .is_some();
     d.ok("Return takes the app's suggested rating (Again), written to the card's schedule", missed, read(vault, &schedule));
     with(d, view, cx, |p, _, cx| p.end_session(cx));
     d.frames(40, cx).await;
@@ -403,11 +543,20 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     unsafe { std::env::set_var("NOTOLIBRA_TTS_SILENT", "20") };
     with(d, view, cx, |p, window, cx| p.practise(&atom("食べる · pitch-listen"), window, cx));
     d.frames(100, cx).await;
-    let sung = d.until(60_000, cx, |cx| look(view, cx, |p, cx| p.kind_for_test(cx).is_some_and(|k| k.1["sung"].as_array().is_some_and(|s| !s.is_empty() && s.iter().all(|x| !x.is_null()))))).await.is_some();
+    let sung = d
+        .until(60_000, cx, |cx| {
+            look(view, cx, |p, cx| {
+                p.kind_for_test(cx).is_some_and(|k| k.1["sung"].as_array().is_some_and(|s| !s.is_empty() && s.iter().all(|x| !x.is_null())))
+            })
+        })
+        .await
+        .is_some();
     d.frames(60, cx).await;
     let probe = look(view, cx, |p, cx| p.kind_for_test(cx).map(|k| k.1)).unwrap_or(Value::Null);
     let choices: Vec<u64> = probe["choices"].as_array().map(|a| a.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
-    let each_ok = probe["sung"].as_array().is_some_and(|s| s.iter().all(|x| x["morae"].as_array().is_some_and(|m| m.len() == 3 && m.iter().all(|y| y["ok"] == true))));
+    let each_ok = probe["sung"]
+        .as_array()
+        .is_some_and(|s| s.iter().all(|x| x["morae"].as_array().is_some_and(|m| m.len() == 3 && m.iter().all(|y| y["ok"] == true))));
     d.ok(
         "pitch-listen sings たべる on three accents that sound different (0, 1, 2), each mora's measured pitch high or low as its accent says",
         sung && choices == [0, 1, 2] && each_ok,
@@ -419,7 +568,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     d.key(19, "2", 0);
     d.frames(60, cx).await;
     let played = look(view, cx, |p, cx| p.kind_for_test(cx).map(|k| k.1["played"].clone()));
-    d.ok("each reading plays: a click on the first's button, the key 2 for the second", played.as_ref().is_some_and(|p| p == &json!([0, 1])), format!("{played:?}"));
+    d.ok(
+        "each reading plays: a click on the first's button, the key 2 for the second",
+        played.as_ref().is_some_and(|p| p == &json!([0, 1])),
+        format!("{played:?}"),
+    );
     let right = choices.iter().position(|&c| c == drop).unwrap_or(0);
     match target(view, &format!("pick:{right}"), cx) {
         Some(at) => click(d, at, cx).await,
@@ -427,10 +580,17 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     }
     d.frames(120, cx).await;
     let outcome = look(view, cx, |p, cx| p.kind_for_test(cx).and_then(|k| k.2));
-    d.ok("picking the reading with the right accent is right, Good suggested", outcome.as_ref().is_some_and(|o| o.verdict == learn::typed::Verdict::Right && o.rating == learn::schedule::Rating::Good), format!("{outcome:?}"));
+    d.ok(
+        "picking the reading with the right accent is right, Good suggested",
+        outcome.as_ref().is_some_and(|o| o.verdict == learn::typed::Verdict::Right && o.rating == learn::schedule::Rating::Good),
+        format!("{outcome:?}"),
+    );
     d.shot("ja-pitch-listen", None, cx).await;
     d.key(36, "\r", 0);
-    let heard = d.until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · pitch-listen") && l.contains("reps=1"))).await.is_some();
+    let heard = d
+        .until(5000, cx, |_| read(vault, &schedule).lines().any(|l| l.contains("jmdict-1358280 · pitch-listen") && l.contains("reps=1")))
+        .await
+        .is_some();
     d.ok("its rating is written to the card's schedule", heard, read(vault, &schedule));
     with(d, view, cx, |p, _, cx| p.end_session(cx));
     d.frames(40, cx).await;
@@ -438,20 +598,39 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     // stroke: 十 written with real drags along its medians, one stroke out of order first.
     let kanji_path = format!("{folder}/Atoms/Decks/Kanji.md");
     let scans = look(view, cx, |p, _| p.scans);
-    put(vault, &kanji_path, &format!("---\ntype: memory-deck\nlesson: \"[[{TITLE}]]\"\npack: japanese\ntaught_in: \"[[Japanese check book.pdf#page=3]]\"\nfields: [kanji, meaning, on, kun]\nreviews:\n  - name: recognition\n    front: [kanji]\n    back: [meaning, on, kun]\n  - name: stroke\n    kind: stroke\n    front: [meaning]\n    back: [kanji]\n---\n\n## 十\nid: kanji-十\nmeaning: ten\non: ジュウ\nkun: とお\n"));
+    put(
+        vault,
+        &kanji_path,
+        &format!(
+            "---\ntype: memory-deck\nlesson: \"[[{TITLE}]]\"\npack: japanese\ntaught_in: \"[[Japanese check book.pdf#page=3]]\"\nfields: [kanji, meaning, on, kun]\nreviews:\n  - name: recognition\n    front: [kanji]\n    back: [meaning, on, kun]\n  - name: stroke\n    kind: stroke\n    front: [meaning]\n    back: [kanji]\n---\n\n## 十\nid: kanji-十\nmeaning: ten\non: ジュウ\nkun: とお\n"
+        ),
+    );
     crate::index::of(vault).touched([kanji_path.clone()]);
     scanned(d, view, scans, cx).await;
     with(d, view, cx, |p, window, cx| p.practise(&format!("{kanji_path}#十 · stroke"), window, cx));
     d.frames(200, cx).await;
     let probe = || move |p: &LearnPane, cx: &App| p.kind_for_test(cx);
     let started = look(view, cx, probe());
-    let medians: Vec<Vec<[i32; 2]>> = pack.data.kanji('十').map(|c| c.strokes.iter().map(|s| s.median.clone()).collect()).unwrap_or_default();
+    let medians: Vec<Vec<[i32; 2]>> =
+        pack.data.kanji('十').map(|c| c.strokes.iter().map(|s| s.median.clone()).collect()).unwrap_or_default();
     let boxed = started.as_ref().map(|k| k.1["box"].clone()).unwrap_or(Value::Null);
-    d.ok("a stroke review shows its writing box for the card's kanji", started.as_ref().is_some_and(|k| k.0 == "stroke" && k.1["characters"] == "十" && k.1["strokes"] == 2) && boxed.is_array() && medians.len() == 2, format!("{started:?}"));
+    d.ok(
+        "a stroke review shows its writing box for the card's kanji",
+        started.as_ref().is_some_and(|k| k.0 == "stroke" && k.1["characters"] == "十" && k.1["strokes"] == 2)
+            && boxed.is_array()
+            && medians.len() == 2,
+        format!("{started:?}"),
+    );
     // The vertical stroke first: wrong order.
     drag_path(d, &on_box(&boxed, &medians[1]), cx).await;
     let after_wrong = look(view, cx, probe()).map(|k| k.1).unwrap_or(Value::Null);
-    d.ok("the second stroke drawn first is refused as out of order, nothing accepted", after_wrong["next"] == 0 && after_wrong["mistakes"] == 1 && after_wrong["last_miss"].as_str().is_some_and(|m| m.contains("wrong order")), after_wrong.to_string());
+    d.ok(
+        "the second stroke drawn first is refused as out of order, nothing accepted",
+        after_wrong["next"] == 0
+            && after_wrong["mistakes"] == 1
+            && after_wrong["last_miss"].as_str().is_some_and(|m| m.contains("wrong order")),
+        after_wrong.to_string(),
+    );
     drag_path(d, &on_box(&boxed, &medians[0]), cx).await;
     let after_one = look(view, cx, probe()).map(|k| k.1).unwrap_or(Value::Null);
     drag_path(d, &on_box(&boxed, &medians[1]), cx).await;
@@ -459,13 +638,19 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let done = look(view, cx, probe());
     d.ok(
         "then each stroke drawn in order along its median is accepted, and the app grades it Hard for the one mistake",
-        after_one["next"] == 1 && done.as_ref().is_some_and(|k| k.1["done"] == true && k.1["suggested"] == "Hard" && k.2.as_ref().is_some_and(|o| o.rating == learn::schedule::Rating::Hard)),
+        after_one["next"] == 1
+            && done.as_ref().is_some_and(|k| {
+                k.1["done"] == true && k.1["suggested"] == "Hard" && k.2.as_ref().is_some_and(|o| o.rating == learn::schedule::Rating::Hard)
+            }),
         format!("{after_one} / {done:?}"),
     );
     d.shot("ja-stroke", None, cx).await;
     d.key(36, "\r", 0);
     let kanji_schedule = learn::deck::schedule_path(&kanji_path);
-    let wrote = d.until(5000, cx, |_| read(vault, &kanji_schedule).lines().any(|l| l.contains("kanji-十 · stroke") && l.contains("reps=1"))).await.is_some();
+    let wrote = d
+        .until(5000, cx, |_| read(vault, &kanji_schedule).lines().any(|l| l.contains("kanji-十 · stroke") && l.contains("reps=1")))
+        .await
+        .is_some();
     d.ok("Return takes the stroke review's grade, written to the kanji's schedule", wrote, read(vault, &kanji_schedule));
     with(d, view, cx, |p, _, cx| p.end_session(cx));
     d.frames(40, cx).await;
@@ -490,7 +675,15 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let mut dry = base.clone();
     dry["dry_run"] = json!(true);
     let (dry_text, failed) = tool(d, vault, log, tutor, "import_deck", dry, cx).await;
-    d.ok("import_deck's dry run through the Japanese pack reports its links and writes nothing", !failed && dry_text.contains("Would import 12 rows") && dry_text.contains("Links through the pack:") && dry_text.contains("id: jmdict-1169870") && dry_text.contains("Nothing was written"), dry_text.chars().take(900).collect::<String>());
+    d.ok(
+        "import_deck's dry run through the Japanese pack reports its links and writes nothing",
+        !failed
+            && dry_text.contains("Would import 12 rows")
+            && dry_text.contains("Links through the pack:")
+            && dry_text.contains("id: jmdict-1169870")
+            && dry_text.contains("Nothing was written"),
+        dry_text.chars().take(900).collect::<String>(),
+    );
     let (text, failed) = tool(d, vault, log, tutor, "import_deck", base.clone(), cx).await;
     let library = learn::library::Library::scan(vault, today);
     let data = library.lessons.iter().find(|l| l.lesson.title == TITLE).cloned().unwrap_or_default();
@@ -505,11 +698,20 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let record_path = learn::list::record::path(&folder, LIST);
     let record = learn::list::record::Record::parse(&record_path, &read(vault, &record_path)).unwrap_or_default();
     let pending = record.pending.clone();
-    d.ok("rows without a gloss (する, はし) are uncertain, pending with their candidates", pending.len() >= 2 && text.contains("uncertain"), format!("{pending:?}\n{text}"));
+    d.ok(
+        "rows without a gloss (する, はし) are uncertain, pending with their candidates",
+        pending.len() >= 2 && text.contains("uncertain"),
+        format!("{pending:?}\n{text}"),
+    );
     let (batch, failed) = tool(d, vault, log, tutor, "resolve_links", json!({ "list": LIST }), cx).await;
-    d.ok("resolve_links without choices lists the uncertain rows with their candidates (jmdict ids)", !failed && batch.contains("jmdict-"), batch.chars().take(800).collect::<String>());
+    d.ok(
+        "resolve_links without choices lists the uncertain rows with their candidates (jmdict ids)",
+        !failed && batch.contains("jmdict-"),
+        batch.chars().take(800).collect::<String>(),
+    );
     // The deck builder's choices: each pending row's first candidate, its first sense.
-    let deck_cards: Vec<(String, String)> = data.decks.iter().flat_map(|x| x.cards.iter().map(|c| (c.id.clone(), c.heading.clone()))).collect();
+    let deck_cards: Vec<(String, String)> =
+        data.decks.iter().flat_map(|x| x.cards.iter().map(|c| (c.id.clone(), c.heading.clone()))).collect();
     let mut choices = Vec::new();
     for (_, id) in &pending {
         let heading = deck_cards.iter().find(|(i, _)| i == id).map(|(_, h)| h.clone()).unwrap_or_else(|| id.clone());
@@ -527,7 +729,9 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, log: &P
     let suru = data.decks.iter().flat_map(|x| x.cards.iter()).find(|c| c.heading == "する");
     d.ok(
         "resolve_links takes the chosen entries: no row pending, する's card has its JMdict id and the chosen sense",
-        !failed && record.pending.is_empty() && suru.is_some_and(|c| c.id.starts_with("jmdict-") && !c.senses().is_empty() && !c.needs_sense()),
+        !failed
+            && record.pending.is_empty()
+            && suru.is_some_and(|c| c.id.starts_with("jmdict-") && !c.senses().is_empty() && !c.needs_sense()),
         format!("{text}\n{:?}", suru),
     );
     let _ = li;

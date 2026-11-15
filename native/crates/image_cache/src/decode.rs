@@ -149,7 +149,15 @@ mod fallback {
     pub fn probe(bytes: &[u8]) -> Result<Info, DecodeError> {
         let mut decoder = reader(bytes)?.into_decoder().map_err(|e| DecodeError::Unsupported(e.to_string()))?;
         let (w, h) = decoder.dimensions();
-        let swap = decoder.orientation().is_ok_and(|o| matches!(o, image::metadata::Orientation::Rotate90 | image::metadata::Orientation::Rotate270 | image::metadata::Orientation::Rotate90FlipH | image::metadata::Orientation::Rotate270FlipH));
+        let swap = decoder.orientation().is_ok_and(|o| {
+            matches!(
+                o,
+                image::metadata::Orientation::Rotate90
+                    | image::metadata::Orientation::Rotate270
+                    | image::metadata::Orientation::Rotate90FlipH
+                    | image::metadata::Orientation::Rotate270FlipH
+            )
+        });
         Ok(if swap { Info { width: h, height: w } } else { Info { width: w, height: h } })
     }
 
@@ -185,7 +193,9 @@ mod fallback {
         let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
         let mut out = Vec::new();
         let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, (quality * 100.).round().clamp(1., 100.) as u8);
-        encoder.encode(&rgb, bitmap.width, bitmap.height, image::ExtendedColorType::Rgb8).map_err(|e| DecodeError::Unsupported(e.to_string()))?;
+        encoder
+            .encode(&rgb, bitmap.width, bitmap.height, image::ExtendedColorType::Rgb8)
+            .map_err(|e| DecodeError::Unsupported(e.to_string()))?;
         Ok(out)
     }
 }
@@ -220,9 +230,22 @@ mod imageio {
         fn CGImageSourceCreateWithData(data: CFDataRef, options: CFDictionaryRef) -> CGImageSourceRef;
         fn CGImageSourceGetCount(source: CGImageSourceRef) -> usize;
         fn CGImageSourceCopyPropertiesAtIndex(source: CGImageSourceRef, index: usize, options: CFDictionaryRef) -> CFDictionaryRef;
-        fn CGImageSourceCreateThumbnailAtIndex(source: CGImageSourceRef, index: usize, options: CFDictionaryRef) -> *mut core_graphics::sys::CGImage;
-        fn CGImageDestinationCreateWithData(data: CFMutableDataRef, kind: CFStringRef, count: usize, options: CFDictionaryRef) -> CGImageDestinationRef;
-        fn CGImageDestinationAddImage(destination: CGImageDestinationRef, image: *mut core_graphics::sys::CGImage, properties: CFDictionaryRef);
+        fn CGImageSourceCreateThumbnailAtIndex(
+            source: CGImageSourceRef,
+            index: usize,
+            options: CFDictionaryRef,
+        ) -> *mut core_graphics::sys::CGImage;
+        fn CGImageDestinationCreateWithData(
+            data: CFMutableDataRef,
+            kind: CFStringRef,
+            count: usize,
+            options: CFDictionaryRef,
+        ) -> CGImageDestinationRef;
+        fn CGImageDestinationAddImage(
+            destination: CGImageDestinationRef,
+            image: *mut core_graphics::sys::CGImage,
+            properties: CFDictionaryRef,
+        );
         fn CGImageDestinationFinalize(destination: CGImageDestinationRef) -> bool;
         static kCGImagePropertyPixelWidth: CFStringRef;
         static kCGImagePropertyPixelHeight: CFStringRef;
@@ -389,7 +412,18 @@ mod imageio {
         crate::bitmap::premultiply(&mut pixels);
         let space = CGColorSpace::create_with_name(unsafe { kCGColorSpaceSRGB }).unwrap_or_else(CGColorSpace::create_device_rgb);
         let provider = core_graphics::data_provider::CGDataProvider::from_buffer(std::sync::Arc::new(pixels));
-        let image = CGImage::new(bitmap.width as usize, bitmap.height as usize, 8, 32, bitmap.width as usize * 4, &space, 2 | (2 << 12), &provider, false, 0);
+        let image = CGImage::new(
+            bitmap.width as usize,
+            bitmap.height as usize,
+            8,
+            32,
+            bitmap.width as usize * 4,
+            &space,
+            2 | (2 << 12),
+            &provider,
+            false,
+            0,
+        );
         // SAFETY: a new mutable data object, owned by `Owned`.
         let data = unsafe { CFDataCreateMutable(std::ptr::null(), 0) };
         if data.is_null() {
@@ -397,14 +431,20 @@ mod imageio {
         }
         let data = Owned(data as CFTypeRef);
         let kind = CFString::new(kind);
-        let destination = unsafe { CGImageDestinationCreateWithData(data.0 as CFMutableDataRef, kind.as_concrete_TypeRef(), 1, std::ptr::null()) };
+        let destination =
+            unsafe { CGImageDestinationCreateWithData(data.0 as CFMutableDataRef, kind.as_concrete_TypeRef(), 1, std::ptr::null()) };
         if destination.is_null() {
             return None;
         }
         let destination = Owned(destination);
-        let properties = quality.map(|q| options(&[(unsafe { kCGImageDestinationLossyCompressionQuality }, CFNumber::from(q).as_CFType())]));
+        let properties =
+            quality.map(|q| options(&[(unsafe { kCGImageDestinationLossyCompressionQuality }, CFNumber::from(q).as_CFType())]));
         unsafe {
-            CGImageDestinationAddImage(destination.0, image.as_ptr(), properties.as_ref().map_or(std::ptr::null(), |p| p.as_concrete_TypeRef()));
+            CGImageDestinationAddImage(
+                destination.0,
+                image.as_ptr(),
+                properties.as_ref().map_or(std::ptr::null(), |p| p.as_concrete_TypeRef()),
+            );
             if !CGImageDestinationFinalize(destination.0) {
                 return None;
             }

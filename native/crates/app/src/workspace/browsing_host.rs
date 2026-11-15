@@ -20,29 +20,49 @@ use serde_json::{Map, Value};
 
 impl PaneWorkspace {
     /// The History or Web bookmarks pane's view.
-    pub(super) fn mount_browsing(&mut self, id: &str, kind: &str, state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Option<(ToolView, Vec<Subscription>)> {
+    pub(super) fn mount_browsing(
+        &mut self,
+        id: &str,
+        kind: &str,
+        state: &Map<String, Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(ToolView, Vec<Subscription>)> {
         let pane_id = id.to_owned();
         let tool_pane = id.to_owned();
         let mut subscriptions = Vec::new();
-        let on_browsing = move |this: &mut PaneWorkspace, event: &BrowsingEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.browsing_event(&pane_id, event, window, cx);
-        let on_tool = move |this: &mut PaneWorkspace, event: &ToolEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.tool_event(&tool_pane, event, window, cx);
+        let on_browsing = move |this: &mut PaneWorkspace, event: &BrowsingEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+            this.browsing_event(&pane_id, event, window, cx)
+        };
+        let on_tool = move |this: &mut PaneWorkspace, event: &ToolEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+            this.tool_event(&tool_pane, event, window, cx)
+        };
         let view = match kind {
             "history" => {
                 let view = cx.new(|cx| browsing::history_view::HistoryView::new(state, window, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                subscriptions.push(
+                    cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)),
+                );
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
                 ToolView::History(view)
             }
             "web-bookmarks" => {
                 let view = cx.new(|cx| browsing::bookmarks_view::BookmarksView::new(state, window, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                subscriptions.push(
+                    cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)),
+                );
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
                 ToolView::WebBookmarks(view)
             }
             "bookmarks-browser" => {
                 let view = cx.new(|cx| browsing::bookmarks_browser::BookmarksBrowser::new(state, window, cx));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)));
-                subscriptions.push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
+                subscriptions.push(
+                    cx.subscribe_in(&view, window, move |this, _, event: &BrowsingEvent, window, cx| on_browsing(this, event, window, cx)),
+                );
+                subscriptions
+                    .push(cx.subscribe_in(&view, window, move |this, _, event: &ToolEvent, window, cx| on_tool(this, event, window, cx)));
                 ToolView::BookmarksBrowser(view)
             }
             _ => return None,
@@ -112,7 +132,10 @@ impl PaneWorkspace {
             let tab = views.remove(at);
             let mut after = from + 1;
             if opened.background {
-                while after < views.len() && self.recency.rank(&views[after]) == 0 && self.layout.panels.get(&views[after]).is_some_and(|p| p.kind == "browser") {
+                while after < views.len()
+                    && self.recency.rank(&views[after]) == 0
+                    && self.layout.panels.get(&views[after]).is_some_and(|p| p.kind == "browser")
+                {
                     after += 1;
                 }
             }
@@ -135,7 +158,9 @@ impl PaneWorkspace {
 
     /// The browser tab opened at `url` (for checks).
     pub fn pane_showing_for_test(&self, url: &str) -> Option<String> {
-        self.all_panes().into_iter().find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
+        self.all_panes()
+            .into_iter()
+            .find(|id| self.layout.panels[id].kind == "browser" && self.layout.panels[id].resource.as_deref() == Some(url))
     }
 
     /// The number of browser tabs (for checks).
@@ -229,17 +254,30 @@ impl PaneWorkspace {
         }
         // The deepest lesson folder holding the page.
         let library = learn::library::Library::scan(&self.vault, chrono::Local::now().date_naive());
-        let lesson = library.lessons.iter().filter(|l| l.lesson.path.rsplit_once('/').is_some_and(|(folder, _)| from.starts_with(&format!("{folder}/")))).max_by_key(|l| l.lesson.path.len()).map(|l| l.lesson.clone());
+        let lesson = library
+            .lessons
+            .iter()
+            .filter(|l| l.lesson.path.rsplit_once('/').is_some_and(|(folder, _)| from.starts_with(&format!("{folder}/"))))
+            .max_by_key(|l| l.lesson.path.len())
+            .map(|l| l.lesson.clone());
         let Some(lesson) = lesson else {
             self.show_status("This explainer isn't in a lesson, so it has no tutor.", cx);
             return;
         };
-        let section = tutor["section"].as_object().and_then(|s| Some((s.get("number")?.as_u64()? as usize, s.get("title").and_then(Value::as_str).unwrap_or("").to_owned())));
-        let location = crate::learn::explainer::select::Location { section, figure: tutor["figure"].as_str().map(str::to_owned).filter(|f| !f.is_empty()), kind: block_kind(tutor["kind"].as_str().unwrap_or("")) };
+        let section = tutor["section"]
+            .as_object()
+            .and_then(|s| Some((s.get("number")?.as_u64()? as usize, s.get("title").and_then(Value::as_str).unwrap_or("").to_owned())));
+        let location = crate::learn::explainer::select::Location {
+            section,
+            figure: tutor["figure"].as_str().map(str::to_owned).filter(|f| !f.is_empty()),
+            kind: block_kind(tutor["kind"].as_str().unwrap_or("")),
+        };
         let selected = crate::learn::explainer::select::Selected { text, start: location.clone(), end: location };
         let fallback = from.rsplit('/').next().unwrap_or(from).trim_end_matches(".html").to_owned();
         let title = tutor["title"].as_str().filter(|t| !t.trim().is_empty()).map(str::to_owned).unwrap_or(fallback);
-        let Some(record) = crate::learn::agents::explainer_record(from, &title, Some((&lesson.path, &lesson.title)), &selected) else { return };
+        let Some(record) = crate::learn::agents::explainer_record(from, &title, Some((&lesson.path, &lesson.title)), &selected) else {
+            return;
+        };
         self.open_tutor(&lesson.path, None, vec![record], Some(pane), window, cx);
     }
 }

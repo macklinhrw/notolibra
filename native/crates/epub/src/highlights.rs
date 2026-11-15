@@ -206,7 +206,10 @@ mod tests {
         let cfi = "epubcfi(/6/4[chap01ref]!/4[body01]/10[para05],/2/1:1,/3:4)";
         let location = HighlightLocation { cfi: cfi.into(), color: HighlightColor::Important };
         let link = highlight_link(BOOK, &location, "Chapter [1] | intro");
-        assert_eq!(link, "[[Books/Letters from a Stoic.epub#cfi=epubcfi(/6/4%5Bchap01ref%5D!/4%5Bbody01%5D/10%5Bpara05%5D,/2/1:1,/3:4)&color=important|Chapter 1 intro]]");
+        assert_eq!(
+            link,
+            "[[Books/Letters from a Stoic.epub#cfi=epubcfi(/6/4%5Bchap01ref%5D!/4%5Bbody01%5D/10%5Bpara05%5D,/2/1:1,/3:4)&color=important|Chapter 1 intro]]"
+        );
         let fragment = &link[link.find('#').unwrap() + 1..link.find('|').unwrap()];
         assert_eq!(parse_highlight_fragment(fragment), Some(location.clone()));
         assert_eq!(parse_highlight_fragment(&js::decode_uri_component(fragment).unwrap()), Some(location));
@@ -220,7 +223,10 @@ mod tests {
     fn links_bookmarks_to_the_page_they_mark() {
         let cfi = "epubcfi(/6/4[chap01ref]!/4[body01]/10[para05]/2/1:3)";
         let link = bookmark_link(BOOK, cfi, "Letter [2]");
-        assert_eq!(link, "[[Books/Letters from a Stoic.epub#bookmark=epubcfi(/6/4%5Bchap01ref%5D!/4%5Bbody01%5D/10%5Bpara05%5D/2/1:3)|Letter 2]]");
+        assert_eq!(
+            link,
+            "[[Books/Letters from a Stoic.epub#bookmark=epubcfi(/6/4%5Bchap01ref%5D!/4%5Bbody01%5D/10%5Bpara05%5D/2/1:3)|Letter 2]]"
+        );
         let fragment = &link[link.find('#').unwrap() + 1..link.find('|').unwrap()];
         assert_eq!(parse_bookmark_fragment(fragment).as_deref(), Some(cfi));
         assert_eq!(parse_highlight_fragment(fragment), None);
@@ -234,7 +240,10 @@ mod tests {
         assert_eq!(highlight_fill("note"), "#086ddd");
         assert_eq!(highlight_fill("x"), "#ffd000");
         let location = HighlightLocation { cfi: "epubcfi(/6/2!/4/2/1:0)".into(), color: HighlightColor::Yellow };
-        assert_eq!(quote_with_link("a.epub", &location, " One \r\n\n two ", ""), "> One\n> two\n\n[[a.epub#cfi=epubcfi(/6/2!/4/2/1:0)&color=yellow]]");
+        assert_eq!(
+            quote_with_link("a.epub", &location, " One \r\n\n two ", ""),
+            "> One\n> two\n\n[[a.epub#cfi=epubcfi(/6/2!/4/2/1:0)&color=yellow]]"
+        );
         assert_eq!(book_link("a#b^c%.epub"), "[[a%23b%5Ec%25.epub]]");
         assert_eq!(parse_highlight_fragment("#cfi=epubcfi()"), None);
         assert_eq!(parse_highlight_fragment("x=1&cfi=epubcfi(/2)&color=Note").map(|l| l.color), Some(HighlightColor::Note));

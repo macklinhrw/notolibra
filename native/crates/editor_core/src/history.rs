@@ -32,10 +32,7 @@ pub struct HistoryConfig {
 
 impl Default for HistoryConfig {
     fn default() -> Self {
-        HistoryConfig {
-            min_depth: 100,
-            new_group_delay: 500,
-        }
+        HistoryConfig { min_depth: 100, new_group_delay: 500 }
     }
 }
 
@@ -92,17 +89,10 @@ pub(crate) struct HistEvent {
 
 impl HistEvent {
     fn set_sel_after(&self, after: Vec<EditorSelection>) -> HistEvent {
-        HistEvent {
-            selections_after: after,
-            ..self.clone()
-        }
+        HistEvent { selections_after: after, ..self.clone() }
     }
 
-    fn from_transaction(
-        state: &EditorState,
-        tr: &Transaction,
-        selection: Option<EditorSelection>,
-    ) -> Option<HistEvent> {
+    fn from_transaction(state: &EditorState, tr: &Transaction, selection: Option<EditorSelection>) -> Option<HistEvent> {
         let effects = state.inverted_effects(tr);
         if effects.is_empty() && tr.changes.is_empty() {
             return None;
@@ -123,14 +113,7 @@ impl HistEvent {
     }
 
     fn selection(selections: Vec<EditorSelection>) -> HistEvent {
-        HistEvent {
-            changes: None,
-            effects: vec![],
-            mapped: None,
-            start_selection: None,
-            selections_after: selections,
-            steps: vec![],
-        }
+        HistEvent { changes: None, effects: vec![], mapped: None, start_selection: None, selections_after: selections, steps: vec![] }
     }
 }
 
@@ -146,17 +129,8 @@ pub struct History {
     prev_user_event: Option<&'static str>,
 }
 
-fn update_branch(
-    branch: &[HistEvent],
-    to: usize,
-    max_len: usize,
-    new_event: HistEvent,
-) -> Vec<HistEvent> {
-    let start = if to + 1 > max_len + 20 {
-        to - max_len - 1
-    } else {
-        0
-    };
+fn update_branch(branch: &[HistEvent], to: usize, max_len: usize, new_event: HistEvent) -> Vec<HistEvent> {
+    let start = if to + 1 > max_len + 20 { to - max_len - 1 } else { 0 };
     let mut result = branch[start..to].to_vec();
     result.push(new_event);
     result
@@ -178,32 +152,20 @@ fn is_adjacent(a: &ChangeDesc, b: &ChangeDesc) -> bool {
 }
 
 fn eq_selection_shape(a: &EditorSelection, b: &EditorSelection) -> bool {
-    a.ranges().len() == b.ranges().len()
-        && a.ranges()
-            .iter()
-            .zip(b.ranges())
-            .all(|(x, y)| x.is_empty() == y.is_empty())
+    a.ranges().len() == b.ranges().len() && a.ranges().iter().zip(b.ranges()).all(|(x, y)| x.is_empty() == y.is_empty())
 }
 
 fn add_selection(branch: &[HistEvent], selection: &EditorSelection) -> Vec<HistEvent> {
     let Some(last) = branch.last() else {
         return vec![HistEvent::selection(vec![selection.clone()])];
     };
-    let skip = last
-        .selections_after
-        .len()
-        .saturating_sub(MAX_SELECTIONS_PER_EVENT);
+    let skip = last.selections_after.len().saturating_sub(MAX_SELECTIONS_PER_EVENT);
     let mut sels = last.selections_after[skip..].to_vec();
     if sels.last().is_some_and(|s| s.eq(selection, false)) {
         return branch.to_vec();
     }
     sels.push(selection.clone());
-    update_branch(
-        branch,
-        branch.len() - 1,
-        usize::MAX / 2,
-        last.set_sel_after(sels),
-    )
+    update_branch(branch, branch.len() - 1, usize::MAX / 2, last.set_sel_after(sels))
 }
 
 fn pop_selection(branch: &[HistEvent]) -> Vec<HistEvent> {
@@ -233,23 +195,11 @@ fn add_mapping_to_branch(branch: &[HistEvent], mapping: &ChangeDesc) -> Vec<Hist
         length -= 1;
         selections = event.selections_after;
     }
-    if selections.is_empty() {
-        vec![]
-    } else {
-        vec![HistEvent::selection(selections)]
-    }
+    if selections.is_empty() { vec![] } else { vec![HistEvent::selection(selections)] }
 }
 
-fn map_event(
-    event: &HistEvent,
-    mapping: &ChangeDesc,
-    extra_selections: &[EditorSelection],
-) -> HistEvent {
-    let mut selections: Vec<EditorSelection> = event
-        .selections_after
-        .iter()
-        .map(|s| s.map(mapping, -1))
-        .collect();
+fn map_event(event: &HistEvent, mapping: &ChangeDesc, extra_selections: &[EditorSelection]) -> HistEvent {
+    let mut selections: Vec<EditorSelection> = event.selections_after.iter().map(|s| s.map(mapping, -1)).collect();
     selections.extend_from_slice(extra_selections);
     let Some(changes) = &event.changes else {
         return HistEvent::selection(selections);
@@ -271,9 +221,7 @@ fn map_event(
 }
 
 fn joinable_user_event(event: &str) -> bool {
-    ["input.type", "delete"].iter().any(|prefix| {
-        event == *prefix || event.starts_with(prefix) && event.as_bytes()[prefix.len()] == b'.'
-    })
+    ["input.type", "delete"].iter().any(|prefix| event == *prefix || event.starts_with(prefix) && event.as_bytes()[prefix.len()] == b'.')
 }
 
 fn select_user_event(event: &str) -> bool {
@@ -290,8 +238,7 @@ impl History {
     }
 
     fn within_delay(&self, time: u64, delay: u64) -> bool {
-        self.prev_time
-            .is_some_and(|prev| time.saturating_sub(prev) < delay)
+        self.prev_time.is_some_and(|prev| time.saturating_sub(prev) < delay)
     }
 
     fn add_changes(
@@ -309,9 +256,7 @@ impl History {
                 last.changes.as_ref().is_some_and(|c| !c.is_empty())
                     && user_event.is_none_or(joinable_user_event)
                     && (last.selections_after.is_empty()
-                        && self
-                            .prev_time
-                            .is_some_and(|prev| time.saturating_sub(prev) < config.new_group_delay)
+                        && self.prev_time.is_some_and(|prev| time.saturating_sub(prev) < config.new_group_delay)
                         && is_adjacent(last.changes.as_ref().expect("checked"), changes)
                         || user_event == Some("input.type.compose"))
             }
@@ -323,13 +268,7 @@ impl History {
             let mut effects = map_effects(&event.effects, last_changes);
             effects.extend(last.effects.iter().cloned());
             let merged = HistEvent {
-                changes: Some(
-                    event
-                        .changes
-                        .as_ref()
-                        .expect("checked")
-                        .compose(last_changes),
-                ),
+                changes: Some(event.changes.as_ref().expect("checked").compose(last_changes)),
                 effects,
                 mapped: last.mapped.clone(),
                 start_selection: last.start_selection.clone(),
@@ -341,26 +280,11 @@ impl History {
             let len = done.len();
             done = update_branch(&done, len, config.min_depth, event);
         }
-        History {
-            done,
-            undone: vec![],
-            prev_time: Some(time),
-            prev_user_event: user_event,
-        }
+        History { done, undone: vec![], prev_time: Some(time), prev_user_event: user_event }
     }
 
-    fn add_selection_event(
-        self,
-        selection: &EditorSelection,
-        time: u64,
-        user_event: Option<&'static str>,
-        delay: u64,
-    ) -> History {
-        let last = self
-            .done
-            .last()
-            .map(|e| e.selections_after.as_slice())
-            .unwrap_or(&[]);
+    fn add_selection_event(self, selection: &EditorSelection, time: u64, user_event: Option<&'static str>, delay: u64) -> History {
+        let last = self.done.last().map(|e| e.selections_after.as_slice()).unwrap_or(&[]);
         if let Some(last_sel) = last.last()
             && self.within_delay(time, delay)
             && user_event == self.prev_user_event
@@ -369,12 +293,7 @@ impl History {
         {
             return self;
         }
-        History {
-            done: add_selection(&self.done, selection),
-            undone: self.undone,
-            prev_time: Some(time),
-            prev_user_event: user_event,
-        }
+        History { done: add_selection(&self.done, selection), undone: self.undone, prev_time: Some(time), prev_user_event: user_event }
     }
 
     fn add_mapping(&self, mapping: &ChangeDesc) -> History {
@@ -392,29 +311,15 @@ impl History {
         let time = tr.time.unwrap_or(0);
         if let Some(from_hist) = &tr.from_history {
             let item = HistEvent::from_transaction(state, tr, Some(from_hist.selection.clone()));
-            let other = if from_hist.side == Side::Done {
-                &self.undone
-            } else {
-                &self.done
-            };
+            let other = if from_hist.side == Side::Done { &self.undone } else { &self.done };
             let other = match item {
                 Some(item) => update_branch(other, other.len(), config.min_depth, item),
                 None => add_selection(other, state.selection()),
             };
             return if from_hist.side == Side::Done {
-                History {
-                    done: from_hist.rest.clone(),
-                    undone: other,
-                    prev_time: None,
-                    prev_user_event: None,
-                }
+                History { done: from_hist.rest.clone(), undone: other, prev_time: None, prev_user_event: None }
             } else {
-                History {
-                    done: other,
-                    undone: from_hist.rest.clone(),
-                    prev_time: None,
-                    prev_user_event: None,
-                }
+                History { done: other, undone: from_hist.rest.clone(), prev_time: None, prev_user_event: None }
             };
         }
         let mut history = self.clone();
@@ -422,21 +327,12 @@ impl History {
             history = history.isolate();
         }
         if tr.add_to_history == Some(false) {
-            return if tr.changes.is_empty() {
-                history
-            } else {
-                history.add_mapping(tr.changes.desc())
-            };
+            return if tr.changes.is_empty() { history } else { history.add_mapping(tr.changes.desc()) };
         }
         if let Some(event) = HistEvent::from_transaction(state, tr, None) {
             history = history.add_changes(event, time, tr.user_event, config, tr.join_history);
         } else if tr.selection.is_some() {
-            history = history.add_selection_event(
-                state.selection(),
-                time,
-                tr.user_event,
-                config.new_group_delay,
-            );
+            history = history.add_selection_event(state.selection(), time, tr.user_event, config.new_group_delay);
         }
         if matches!(tr.isolate, Some(Isolate::Full | Isolate::After)) {
             history = history.isolate();
@@ -446,34 +342,16 @@ impl History {
 
     /// `HistoryState.pop`.
     fn pop(&self, side: Side, state: &EditorState, only_selection: bool) -> Option<Transaction> {
-        let branch = if side == Side::Done {
-            &self.done
-        } else {
-            &self.undone
-        };
+        let branch = if side == Side::Done { &self.done } else { &self.undone };
         let event = branch.last()?;
-        let selection = event.selections_after.first().cloned().unwrap_or_else(|| {
-            match (&event.start_selection, &event.changes) {
-                (Some(start), Some(changes)) => start.map(&changes.inverted_desc(), 1),
-                _ => state.selection().clone(),
-            }
+        let selection = event.selections_after.first().cloned().unwrap_or_else(|| match (&event.start_selection, &event.changes) {
+            (Some(start), Some(changes)) => start.map(&changes.inverted_desc(), 1),
+            _ => state.selection().clone(),
         });
         if only_selection && !event.selections_after.is_empty() {
             let mut tr = state.select(event.selections_after.last().expect("non-empty").clone());
-            tr.from_history = Some(Box::new(FromHistory {
-                side,
-                rest: pop_selection(branch),
-                selection,
-                steps: vec![],
-            }));
-            return Some(
-                tr.user_event(if side == Side::Done {
-                    "select.undo"
-                } else {
-                    "select.redo"
-                })
-                .scroll(),
-            );
+            tr.from_history = Some(Box::new(FromHistory { side, rest: pop_selection(branch), selection, steps: vec![] }));
+            return Some(tr.user_event(if side == Side::Done { "select.undo" } else { "select.redo" }).scroll());
         }
         let changes = event.changes.clone()?;
         let mut rest = branch[..branch.len() - 1].to_vec();
@@ -482,17 +360,8 @@ impl History {
         }
         let mut tr = Transaction::new(changes).with_effects(event.effects.iter().cloned());
         tr.selection = event.start_selection.clone();
-        tr.from_history = Some(Box::new(FromHistory {
-            side,
-            rest,
-            selection,
-            steps: event.steps.clone(),
-        }));
-        Some(
-            tr.unfiltered()
-                .user_event(if side == Side::Done { "undo" } else { "redo" })
-                .scroll(),
-        )
+        tr.from_history = Some(Box::new(FromHistory { side, rest, selection, steps: event.steps.clone() }));
+        Some(tr.unfiltered().user_event(if side == Side::Done { "undo" } else { "redo" }).scroll())
     }
 
     /// Undoable change events (`undoDepth`).
@@ -557,12 +426,8 @@ mod tests {
         fn new(doc: &str) -> Clocked {
             let time = Arc::new(AtomicU64::new(1_000_000));
             let clock = time.clone();
-            let config = Config {
-                history: true,
-                ..Config::bare()
-            };
-            let state = EditorState::new(doc, config)
-                .with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
+            let config = Config { history: true, ..Config::bare() };
+            let state = EditorState::new(doc, config).with_clock(Arc::new(move || clock.load(Ordering::SeqCst)));
             Clocked { state, time }
         }
 
@@ -604,11 +469,7 @@ mod tests {
     fn isolation_and_user_events_split_groups() {
         let mut e = Clocked::new("");
         e.type_at_cursor("a");
-        let tr = e
-            .state
-            .replace_selection("b")
-            .user_event("input.type")
-            .isolate(Isolate::Before);
+        let tr = e.state.replace_selection("b").user_event("input.type").isolate(Isolate::Before);
         e.state.apply(tr);
         e.type_at_cursor("c");
         // A non-joinable event ("input") never joins the previous group.
@@ -626,15 +487,9 @@ mod tests {
     #[test]
     fn non_adjacent_changes_split_groups() {
         let mut e = Clocked::new("0123456789");
-        let tr = e
-            .state
-            .update([ChangeSpec::insert(0, "a")])
-            .user_event("input.type");
+        let tr = e.state.update([ChangeSpec::insert(0, "a")]).user_event("input.type");
         e.state.apply(tr);
-        let tr = e
-            .state
-            .update([ChangeSpec::insert(8, "b")])
-            .user_event("input.type");
+        let tr = e.state.update([ChangeSpec::insert(8, "b")]).user_event("input.type");
         e.state.apply(tr);
         e.state.run(undo);
         assert_eq!(e.text(), "a0123456789");
@@ -643,10 +498,7 @@ mod tests {
     #[test]
     fn restores_selection_on_undo() {
         let mut e = Clocked::new("hello world");
-        e.state = e
-            .state
-            .clone()
-            .with_selection(EditorSelection::single(6, 11));
+        e.state = e.state.clone().with_selection(EditorSelection::single(6, 11));
         e.type_at_cursor("there");
         assert_eq!(e.text(), "hello there");
         e.state.run(undo);
@@ -660,18 +512,12 @@ mod tests {
     #[test]
     fn composition_always_joins() {
         let mut e = Clocked::new("");
-        let tr = e
-            .state
-            .replace_selection("k")
-            .user_event("input.type.compose.start");
+        let tr = e.state.replace_selection("k").user_event("input.type.compose.start");
         e.state.apply(tr);
         e.tick(5_000);
         let sel = e.state.selection().main().head();
-        let tr = e
-            .state
-            .update([ChangeSpec::replace(sel - 1, sel, "か")])
-            .with_cursor(sel - 1 + "か".len())
-            .user_event("input.type.compose");
+        let tr =
+            e.state.update([ChangeSpec::replace(sel - 1, sel, "か")]).with_cursor(sel - 1 + "か".len()).user_event("input.type.compose");
         e.state.apply(tr);
         assert_eq!(e.text(), "か");
         e.state.run(undo);
@@ -681,15 +527,9 @@ mod tests {
     #[test]
     fn non_history_changes_are_mapped() {
         let mut e = Clocked::new("abc");
-        e.state = e
-            .state
-            .clone()
-            .with_selection(EditorSelection::single_cursor(3));
+        e.state = e.state.clone().with_selection(EditorSelection::single_cursor(3));
         e.type_at_cursor("d");
-        let tr = e
-            .state
-            .update([ChangeSpec::insert(0, "X")])
-            .add_to_history(false);
+        let tr = e.state.update([ChangeSpec::insert(0, "X")]).add_to_history(false);
         e.state.apply(tr);
         assert_eq!(e.text(), "Xabcd");
         e.state.run(undo);
@@ -701,10 +541,7 @@ mod tests {
     fn undo_selection_steps_through_selections() {
         let mut e = Clocked::new("abcdef");
         e.type_at_cursor("x");
-        let tr = e
-            .state
-            .select(EditorSelection::single_cursor(4))
-            .user_event("select");
+        let tr = e.state.select(EditorSelection::single_cursor(4)).user_event("select");
         e.state.apply(tr);
         assert!(e.state.run(undo_selection));
         assert_eq!(e.state.selection().main().head(), 1);

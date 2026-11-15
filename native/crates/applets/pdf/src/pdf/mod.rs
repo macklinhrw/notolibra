@@ -21,31 +21,31 @@
 //! so a layout saved by either app restores in the other.
 
 pub mod annotations;
-pub mod fixture;
 mod assets;
 pub mod bytes;
 mod canvas;
 pub mod engine;
-pub mod highlights_note;
-mod js;
 #[cfg(target_os = "macos")]
 mod engine_mac;
+pub mod fixture;
 mod highlighting;
-mod overlays;
-mod trace;
+pub mod highlights_note;
+mod js;
 pub mod layout;
 pub mod links;
-mod vim;
 pub mod model;
+mod overlays;
 pub mod render;
 mod sidebar;
 pub mod text;
 pub mod textindex;
 mod toolbar;
+mod trace;
+mod vim;
 
+use ::ui::{InputEvent, InputState};
 use engine::PageBox;
 use futures::StreamExt as _;
-use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use layout::{CSS_PER_POINT, PageLayout, Rect, ScrollMode, SpreadMode};
 use links::{Annotation, Location, Passage};
@@ -65,9 +65,34 @@ pub use sidebar::PdfSidebar;
 actions!(
     pdf_pane,
     [
-        Find, CloseFind, ZoomIn, ZoomOut, ZoomReset, ActualSize, NextPage, PreviousPage, Copy, SelectAll, LineUp, LineDown, ScreenUp, ScreenDown, Top, Bottom, Cancel, SaveTrace,
+        Find,
+        CloseFind,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        ActualSize,
+        NextPage,
+        PreviousPage,
+        Copy,
+        SelectAll,
+        LineUp,
+        LineDown,
+        ScreenUp,
+        ScreenDown,
+        Top,
+        Bottom,
+        Cancel,
+        SaveTrace,
         // Vim mode's (docs/keymaps.md → Readers).
-        ScrollLeft, ScrollRight, ToggleDark, ToggleDualPage, ToggleSidebar, FitWidth, FitPage, HighlightSelection, Rotate
+        ScrollLeft,
+        ScrollRight,
+        ToggleDark,
+        ToggleDualPage,
+        ToggleSidebar,
+        FitWidth,
+        FitPage,
+        HighlightSelection,
+        Rotate
     ]
 );
 
@@ -403,7 +428,14 @@ impl PdfPane {
         self.web.as_deref()
     }
 
-    fn build(vault: PathBuf, path: String, state: &Map<String, Value>, web: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn build(
+        vault: PathBuf,
+        path: String,
+        state: &Map<String, Value>,
+        web: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let file = vault.join(&path);
         let get = |key: &str| state.get(key);
         let number = |key: &str, allowed: &[i64]| get(key).and_then(Value::as_i64).filter(|v| allowed.contains(v));
@@ -417,7 +449,11 @@ impl PdfPane {
                 _ => SidebarMode::Thumbnails,
             },
             sidebar_width: get("pdfSidebarWidth").and_then(Value::as_f64).filter(|v| v.is_finite()).map_or(300., |v| v.clamp(220., 600.)),
-            color: get("pdfColor").and_then(Value::as_str).filter(|c| links::COLORS.iter().any(|(name, _)| name == c)).unwrap_or(links::COLORS[0].0).to_owned(),
+            color: get("pdfColor")
+                .and_then(Value::as_str)
+                .filter(|c| links::COLORS.iter().any(|(name, _)| name == c))
+                .unwrap_or(links::COLORS[0].0)
+                .to_owned(),
         };
         let page_input = cx.new(|cx| InputState::new(window, cx).default_value(page.to_string()));
         let zoom_input = cx.new(|cx| InputState::new(window, cx).default_value("100"));
@@ -621,7 +657,6 @@ impl PdfPane {
         }
     }
 
-
     // Opening.
 
     /// Reads the file and opens it off the UI thread: the rasterizer and
@@ -661,7 +696,15 @@ impl PdfPane {
         let render = RenderService::start(loaded.document.clone(), threads, render_tx);
         let generation = self.generation;
         let exact = loaded.boxes_exact;
-        self.doc = Some(Doc { boxes: loaded.boxes, boxes_exact: exact, bytes: loaded.bytes, render, model: None, index: None, stamp: loaded.stamp });
+        self.doc = Some(Doc {
+            boxes: loaded.boxes,
+            boxes_exact: exact,
+            bytes: loaded.bytes,
+            render,
+            model: None,
+            index: None,
+            stamp: loaded.stamp,
+        });
         if !exact {
             // The remaining pages' boxes, off the UI thread; until they
             // arrive the pages repeat the first's size, as PDF.js's do.
@@ -928,7 +971,8 @@ impl PdfPane {
             ModelEvent::Text(page, Err(error)) => {
                 log::warn!("pdf: text of page {} failed: {error}", page + 1);
                 self.search.searched.insert(page);
-                self.texts.insert(page, Arc::new(PageText { view: [0., 0., 0., 0.], rotate: 0, items: Vec::new(), styles: HashMap::new() }));
+                self.texts
+                    .insert(page, Arc::new(PageText { view: [0., 0., 0., 0.], rotate: 0, items: Vec::new(), styles: HashMap::new() }));
             }
             ModelEvent::Outline(outline) => {
                 self.outline = Some(outline);
@@ -988,7 +1032,8 @@ impl PdfPane {
             // Preset zooms follow the viewport.
             let scale = match this.zoom.parse::<f64>() {
                 Ok(v) if v > 0. => v,
-                _ => layout::preset_scale(&this.zoom, reference, (container, this.viewport.1), this.scroll_mode, this.spread_mode).unwrap_or(this.scale),
+                _ => layout::preset_scale(&this.zoom, reference, (container, this.viewport.1), this.scroll_mode, this.spread_mode)
+                    .unwrap_or(this.scale),
             };
             (scale, container)
         };
@@ -1134,7 +1179,12 @@ impl PdfPane {
     fn go_to_input(&mut self, value: &str, _window: &mut Window, cx: &mut Context<Self>) {
         // `Number(pageInput)`; a label also names its page.
         let value = value.trim();
-        let number = value.parse::<f64>().ok().filter(|v| v.is_finite()).map(|v| v.round().max(1.) as usize).or_else(|| self.labels.as_ref().and_then(|labels| labels.iter().position(|l| l == value).map(|i| i + 1)));
+        let number = value
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .map(|v| v.round().max(1.) as usize)
+            .or_else(|| self.labels.as_ref().and_then(|labels| labels.iter().position(|l| l == value).map(|i| i + 1)));
         match number {
             Some(number) => self.jump_to_page(number, cx),
             None => {
@@ -1180,7 +1230,9 @@ impl PdfPane {
         self.layout_key = None;
         let before = self.scale;
         self.relayout();
-        if (self.scale - before).abs() > 1e-12 && let Some((index, x, y)) = anchor {
+        if (self.scale - before).abs() > 1e-12
+            && let Some((index, x, y)) = anchor
+        {
             self.scroll_to_point(index, x, y, true);
             self.layout_key = None;
             self.relayout();
@@ -1377,7 +1429,6 @@ impl PdfPane {
         self.canvas.update(cx, |_, cx| cx.notify());
     }
 
-
     // Selection and copying.
 
     fn set_selection(&mut self, selection: Option<(TextPos, TextPos)>, cx: &mut Context<Self>) {
@@ -1455,7 +1506,10 @@ impl PdfPane {
             let base = self.area.clone().unwrap_or(Location { page: self.page as u32, ..Default::default() });
             vec![(base, String::new())]
         } else {
-            passages.iter().map(|p| (Location { page: p.page, selection: Some(p.selection), rect: None, color: None }, p.text.clone())).collect()
+            passages
+                .iter()
+                .map(|p| (Location { page: p.page, selection: Some(p.selection), rect: None, color: None }, p.text.clone()))
+                .collect()
         };
         let text = locations
             .into_iter()
@@ -1477,7 +1531,11 @@ impl PdfPane {
         } else if let Some(area) = &self.area {
             links::source_link(&self.path, area.page, None, color.as_deref(), area.rect, None)
         } else if !self.passages.is_empty() {
-            self.passages.iter().map(|p| links::source_link(&self.path, p.page, Some(p.selection), color.as_deref(), None, None)).collect::<Vec<_>>().join("\n")
+            self.passages
+                .iter()
+                .map(|p| links::source_link(&self.path, p.page, Some(p.selection), color.as_deref(), None, None))
+                .collect::<Vec<_>>()
+                .join("\n")
         } else {
             links::source_link(&self.path, self.page as u32, None, color.as_deref(), None, None)
         };
@@ -1667,7 +1725,11 @@ impl PdfPane {
                 if waited.elapsed() > Duration::from_millis(100) {
                     log::debug!("pdf: search: waited {:.0} ms for page {}", waited.elapsed().as_secs_f64() * 1000., page + 1);
                 }
-                let found = if ready { reader.page(page).map(|text| text::find(&text::search_text(&text.items), &query)).unwrap_or_default() } else { Vec::new() };
+                let found = if ready {
+                    reader.page(page).map(|text| text::find(&text::search_text(&text.items), &query)).unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
                 let hit = !found.is_empty();
                 if hit && !found_any {
                     log::debug!("pdf: search: first hit on page {} after {offset} pages", page + 1);
@@ -1889,8 +1951,6 @@ impl PdfPane {
         self.doc.as_ref().map_or_else(Vec::new, |doc| doc.render.take_times())
     }
 
-
-
     pub fn canvas(&self) -> &Entity<PdfCanvas> {
         &self.canvas
     }
@@ -1966,7 +2026,9 @@ impl PdfPane {
 
     pub fn thumbnails_ready(&self, count: usize) -> bool {
         let width = (render::PREVIEW_WIDTH * self.dpr).round() as u32;
-        (0..count.min(self.page_count())).all(|page| self.cache.has_preview(&render::PreviewKey { page: page as u32, rotation: self.rotation, dark: self.prefs.dark, width }))
+        (0..count.min(self.page_count())).all(|page| {
+            self.cache.has_preview(&render::PreviewKey { page: page as u32, rotation: self.rotation, dark: self.prefs.dark, width })
+        })
     }
 
     pub fn set_search_for_test(&mut self, query: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -2059,7 +2121,11 @@ impl PdfPane {
     /// start; a point in the margin just right of it, level with the gap
     /// between its second and third lines; its items; and the tuple of its
     /// fourth to sixth lines, to highlight.
-    pub fn column_probe_for_test(&mut self, page: usize, window: &mut Window) -> Option<(Point<Pixels>, Point<Pixels>, Vec<usize>, links::Selection)> {
+    pub fn column_probe_for_test(
+        &mut self,
+        page: usize,
+        window: &mut Window,
+    ) -> Option<(Point<Pixels>, Point<Pixels>, Vec<usize>, links::Selection)> {
         let geometry = self.page_geometry(page, window)?;
         let text = self.texts.get(&page)?.clone();
         let block = geometry.blocks.iter().filter(|b| b.lines.len() >= 6).max_by(|a, b| a.rect[0].total_cmp(&b.rect[0]))?;
@@ -2141,7 +2207,13 @@ fn load(vault: &Path, relative: &str, first_page: usize) -> Result<Loaded, Strin
     boxes.resize(count, fill);
     let boxes_exact = known == count;
     let boxes = Arc::new(boxes);
-    log::info!("pdf: load: {} {:.1} ms, open {:.1} ms, {known} page boxes {:.1} ms", if bytes.is_mapped() { "mapped" } else { "read" }, read.as_secs_f64() * 1000., (parsed - read).as_secs_f64() * 1000., (started.elapsed() - parsed).as_secs_f64() * 1000.);
+    log::info!(
+        "pdf: load: {} {:.1} ms, open {:.1} ms, {known} page boxes {:.1} ms",
+        if bytes.is_mapped() { "mapped" } else { "read" },
+        read.as_secs_f64() * 1000.,
+        (parsed - read).as_secs_f64() * 1000.,
+        (started.elapsed() - parsed).as_secs_f64() * 1000.
+    );
     let stamp = Some((meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len()));
     Ok(Loaded { bytes, document, boxes, boxes_exact, stamp })
 }

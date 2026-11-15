@@ -10,7 +10,9 @@ use crate::functions::{Context, FunctionSpec, Registry};
 use crate::lexer::Token;
 use crate::macro_expander::MacroDef;
 use crate::options::Options;
-use crate::parse_node::{AlignSpec, ArrayNode, ColSeparation, Kind, Mode, ParseNode, StyleStr, Tag, assert_character_group, assert_symbol, wrong_type};
+use crate::parse_node::{
+    AlignSpec, ArrayNode, ColSeparation, Kind, Mode, ParseNode, StyleStr, Tag, assert_character_group, assert_symbol, wrong_type,
+};
 use crate::parser::{Parser, set_text_macro};
 use crate::style::Style;
 use crate::units::{Measurement, calculate_size, em_string};
@@ -224,7 +226,8 @@ pub fn html(group: &ParseNode, options: &Options) -> Result<DomNode> {
         let local = options.having_style(Style::SCRIPT).size_multiplier;
         arraycolsep = 0.2778 * (local / options.size_multiplier);
     }
-    let baselineskip = if a.col_separation_type == Some(ColSeparation::Cd) { calculate_size(&Measurement::new(3.0, "ex"), options)? } else { 12.0 * pt };
+    let baselineskip =
+        if a.col_separation_type == Some(ColSeparation::Cd) { calculate_size(&Measurement::new(3.0, "ex"), options)? } else { 12.0 * pt };
     let jot = 3.0 * pt;
     let arrayskip = a.arraystretch * baselineskip;
     let arstrut_height = 0.7 * arrayskip;
@@ -287,7 +290,9 @@ pub fn html(group: &ParseNode, options: &Options) -> Result<DomNode> {
             let shift = rw.pos - offset;
             let mut span = match tags.get(r) {
                 Some(Tag::Auto(true)) => make_span(vec!["eqn-num"], vec![], Some(options), None),
-                Some(Tag::Manual(tag)) => make_span(vec![], build_expression(tag, options, RealGroup::Yes, (None, None))?, Some(options), None),
+                Some(Tag::Manual(tag)) => {
+                    make_span(vec![], build_expression(tag, options, RealGroup::Yes, (None, None))?, Some(options), None)
+                }
                 _ => make_span(vec![], vec![], Some(options), None),
             };
             span.depth = rw.depth;
@@ -485,7 +490,11 @@ fn column_specs(arg: &ParseNode, separators: bool) -> Result<Vec<AlignSpec>> {
 fn array_env(p: &mut Parser, c: &EnvContext, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     let cols = column_specs(&args[0], true)?;
     let max = cols.len();
-    parse_array(p, ArrayOptions { cols: Some(cols), hskip_before_and_after: true, max_num_cols: Some(max), ..Default::default() }, d_cell_style(&c.env_name))
+    parse_array(
+        p,
+        ArrayOptions { cols: Some(cols), hskip_before_and_after: true, max_num_cols: Some(max), ..Default::default() },
+        d_cell_style(&c.env_name),
+    )
 }
 
 fn matrix_env(p: &mut Parser, c: &EnvContext, _: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
@@ -499,7 +508,11 @@ fn matrix_env(p: &mut Parser, c: &EnvContext, _: Vec<ParseNode>, _: Vec<Option<P
         _ => Some(("\\Vert", "\\Vert")),
     };
     let mut col_align = "c".to_owned();
-    let mut o = ArrayOptions { hskip_before_and_after: false, cols: Some(vec![AlignSpec::Align { align: "c".into(), pregap: None, postgap: None }]), ..Default::default() };
+    let mut o = ArrayOptions {
+        hskip_before_and_after: false,
+        cols: Some(vec![AlignSpec::Align { align: "c".into(), pregap: None, postgap: None }]),
+        ..Default::default()
+    };
     if c.env_name.ends_with('*') {
         p.consume_spaces()?;
         if p.fetch()?.text == "[" {
@@ -540,7 +553,11 @@ fn subarray_env(p: &mut Parser, _: &EnvContext, args: Vec<ParseNode>, _: Vec<Opt
     if cols.len() > 1 {
         return Err(ParseError::new("{subarray} can contain only one column"));
     }
-    let res = parse_array(p, ArrayOptions { cols: Some(cols), hskip_before_and_after: false, arraystretch: 0.5, ..Default::default() }, StyleStr::Script)?;
+    let res = parse_array(
+        p,
+        ArrayOptions { cols: Some(cols), hskip_before_and_after: false, arraystretch: 0.5, ..Default::default() },
+        StyleStr::Script,
+    )?;
     if let Kind::Array(arr) = &res.kind
         && !arr.body.is_empty()
         && arr.body[0].len() > 1
@@ -563,7 +580,12 @@ fn cases_env(p: &mut Parser, c: &EnvContext, _: Vec<ParseNode>, _: Vec<Option<Pa
     let r = c.env_name.contains('r');
     Ok(ParseNode::new(
         c.mode,
-        Kind::LeftRight { body: vec![res], left: if r { "." } else { "\\{" }.into(), right: if r { "\\}" } else { "." }.into(), right_color: None },
+        Kind::LeftRight {
+            body: vec![res],
+            left: if r { "." } else { "\\{" }.into(),
+            right: if r { "\\}" } else { "." }.into(),
+            right_color: None,
+        },
     ))
 }
 
@@ -587,7 +609,14 @@ fn gathered_env(p: &mut Parser, c: &EnvContext, _: Vec<ParseNode>, _: Vec<Option
 fn equation_env(p: &mut Parser, c: &EnvContext, _: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     validate_ams(p, &c.env_name)?;
     let leqno = p.settings.leqno;
-    let o = ArrayOptions { auto_tag: get_auto_tag(&c.env_name), empty_single_row: true, single_row: true, max_num_cols: Some(1), leqno, ..Default::default() };
+    let o = ArrayOptions {
+        auto_tag: get_auto_tag(&c.env_name),
+        empty_single_row: true,
+        single_row: true,
+        max_num_cols: Some(1),
+        leqno,
+        ..Default::default()
+    };
     parse_array(p, o, StyleStr::Display)
 }
 
@@ -609,7 +638,10 @@ pub fn define(map: &mut HashMap<&'static str, EnvSpec>) {
     for name in ["array", "darray"] {
         map.insert(name, env(1, array_env));
     }
-    for name in ["matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "matrix*", "pmatrix*", "bmatrix*", "Bmatrix*", "vmatrix*", "Vmatrix*"] {
+    for name in [
+        "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "matrix*", "pmatrix*", "bmatrix*", "Bmatrix*", "vmatrix*",
+        "Vmatrix*",
+    ] {
         map.insert(name, env(0, matrix_env));
     }
     map.insert("smallmatrix", env(0, smallmatrix_env));

@@ -27,8 +27,8 @@
 //!
 //! Each check logs `tools: PASS` or `tools: FAIL`, then a summary.
 
-use crate::tools::ToolView;
 use crate::capture::mac;
+use crate::tools::ToolView;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,9 @@ use std::time::{Duration, Instant};
 /// The run's folder: `NOTOLIBRA_TOOLS_DIR` for the `persist` and `restore`
 /// pair (both runs use one vault), else one per run.
 pub fn scratch_dir() -> PathBuf {
-    std::env::var_os("NOTOLIBRA_TOOLS_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-tools-test-{}", std::process::id())))
+    std::env::var_os("NOTOLIBRA_TOOLS_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-tools-test-{}", std::process::id())))
 }
 
 fn day_offset(days: i64) -> String {
@@ -64,9 +66,59 @@ pub fn latency_note() -> String {
 
 /// Words for generated notes.
 const WORDS: &[&str] = &[
-    "memory", "practice", "spaced", "review", "language", "grammar", "kanji", "reading", "listening", "habit", "morning", "evening", "project", "design", "system", "editor", "pane",
-    "search", "index", "block", "page", "link", "tag", "calendar", "outline", "focus", "attention", "theory", "music", "piano", "chord", "scale", "rhythm", "game", "engine", "card",
-    "deck", "strategy", "training", "model", "data", "vault", "note", "journal", "idea", "question", "answer", "evidence", "source", "quote", "book", "chapter", "summary",
+    "memory",
+    "practice",
+    "spaced",
+    "review",
+    "language",
+    "grammar",
+    "kanji",
+    "reading",
+    "listening",
+    "habit",
+    "morning",
+    "evening",
+    "project",
+    "design",
+    "system",
+    "editor",
+    "pane",
+    "search",
+    "index",
+    "block",
+    "page",
+    "link",
+    "tag",
+    "calendar",
+    "outline",
+    "focus",
+    "attention",
+    "theory",
+    "music",
+    "piano",
+    "chord",
+    "scale",
+    "rhythm",
+    "game",
+    "engine",
+    "card",
+    "deck",
+    "strategy",
+    "training",
+    "model",
+    "data",
+    "vault",
+    "note",
+    "journal",
+    "idea",
+    "question",
+    "answer",
+    "evidence",
+    "source",
+    "quote",
+    "book",
+    "chapter",
+    "summary",
 ];
 
 /// A deterministic note of a few paragraphs, lists and links.
@@ -149,12 +201,16 @@ pub fn scratch_vault() -> PathBuf {
     if std::env::var("NOTOLIBRA_TOOLS_TEST").as_deref() == Ok("meaning") {
         // Notes a question finds only by meaning, and search by meaning on.
         let meaning = [
-            ("Cooking/Kefir.md", "# Kefir\n\nKeep the grains in whole milk on the counter for a day, then strain them out. It turns tangy and a little fizzy.\n"),
+            (
+                "Cooking/Kefir.md",
+                "# Kefir\n\nKeep the grains in whole milk on the counter for a day, then strain them out. It turns tangy and a little fizzy.\n",
+            ),
             ("Tech/Keyboard.md", "# Keyboard\n\nThe Kinesis Advantage360 with Clique switches, split and tented.\n"),
             (".second-brain/settings.md", ""),
         ];
         for (file, text) in meaning {
-            let text = if text.is_empty() { SETTINGS.replace("inbox: Inbox\n", "inbox: Inbox\nsearchByMeaning: true\n") } else { text.to_owned() };
+            let text =
+                if text.is_empty() { SETTINGS.replace("inbox: Inbox\n", "inbox: Inbox\nsearchByMeaning: true\n") } else { text.to_owned() };
             let path = vault.join(file);
             let _ = std::fs::create_dir_all(path.parent().unwrap());
             let _ = std::fs::write(path, text);
@@ -285,7 +341,14 @@ impl Run {
                     if let Some((x, y, w, h)) = rect {
                         let header = f64::from(crate::workspace::HEADER_HEIGHT);
                         let ribbon = f64::from(crate::workspace::RIBBON);
-                        let crop = image::imageops::crop_imm(&image, ((x + ribbon) * scale) as u32, ((y + header) * scale) as u32, (w * scale) as u32, ((h - header) * scale) as u32).to_image();
+                        let crop = image::imageops::crop_imm(
+                            &image,
+                            ((x + ribbon) * scale) as u32,
+                            ((y + header) * scale) as u32,
+                            (w * scale) as u32,
+                            ((h - header) * scale) as u32,
+                        )
+                        .to_image();
                         let _ = crop.save(self.dir.join(format!("{}-pane-{name}.png", self.stem)));
                     }
                     match image.save(&file) {
@@ -328,9 +391,33 @@ impl Run {
     fn type_text(&self, text: &str) {
         for ch in text.chars() {
             let code: u16 = match ch.to_ascii_lowercase() {
-                'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-                'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-                'k' => 40, 'n' => 45, 'm' => 46, ' ' => 49,
+                'a' => 0,
+                's' => 1,
+                'd' => 2,
+                'f' => 3,
+                'h' => 4,
+                'g' => 5,
+                'z' => 6,
+                'x' => 7,
+                'c' => 8,
+                'v' => 9,
+                'b' => 11,
+                'q' => 12,
+                'w' => 13,
+                'e' => 14,
+                'r' => 15,
+                'y' => 16,
+                't' => 17,
+                'o' => 31,
+                'u' => 32,
+                'i' => 34,
+                'p' => 35,
+                'l' => 37,
+                'j' => 38,
+                'k' => 40,
+                'n' => 45,
+                'm' => 46,
+                ' ' => 49,
                 _ => continue,
             };
             mac::post_key(self.ns(), true, code, &ch.to_string());
@@ -357,7 +444,10 @@ impl Run {
 
     fn open_note(&self, cx: &mut AsyncApp, path: &str) -> Option<String> {
         let full = self.vault.join(path);
-        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
+        self.act(cx, |ws, window, cx| {
+            ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten()
     }
 
     fn search(&self, cx: &mut AsyncApp) -> Option<Entity<crate::tools::search::SearchView>> {
@@ -401,7 +491,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut check = Check { passed: 0, failed: Vec::new() };
     mac::set_content_size(run.ns(), 1400., 900.);
     run.frames(600, cx).await;
-    let pages: Vec<String> = run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
+    let pages: Vec<String> =
+        run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
     for page in pages {
         run.act(cx, |ws, window, cx| ws.close(&page, window, cx));
     }
@@ -424,10 +515,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     } else {
         functional(&run, &mut check, cx).await;
     }
-    if std::env::var_os("NOTOLIBRA_TOOLS_DIR").is_none() && std::env::var_os("NOTOLIBRA_ELECTRON_STORAGE").is_some_and(|d| PathBuf::from(d) == scratch_electron()) {
+    if std::env::var_os("NOTOLIBRA_TOOLS_DIR").is_none()
+        && std::env::var_os("NOTOLIBRA_ELECTRON_STORAGE").is_some_and(|d| PathBuf::from(d) == scratch_electron())
+    {
         let _ = std::fs::remove_dir_all(scratch_electron().parent().unwrap_or(Path::new("/nonexistent")));
     }
-    log::info!("tools: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+    log::info!(
+        "tools: {} passed, {} failed{}",
+        check.passed,
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) }
+    );
 }
 
 /// Search by meaning (`NOTOLIBRA_TOOLS_TEST=meaning`, with the model in
@@ -438,7 +536,11 @@ async fn meaning(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     wait_index(run, cx).await;
     let vault = run.vault.clone();
     let started = run.until(60_000, cx, |_, _| crate::embeddings::get(&vault).is_some()).await;
-    check.ok("search by meaning starts when its setting is on and the model is here", started.is_some(), format!("{:?}", cx.update(|cx| crate::embeddings::state(cx))));
+    check.ok(
+        "search by meaning starts when its setting is on and the model is here",
+        started.is_some(),
+        format!("{:?}", cx.update(|cx| crate::embeddings::state(cx))),
+    );
     let Some(embeddings) = crate::embeddings::get(&vault) else { return };
     let current = run.until(120_000, cx, |_, _| embeddings.status().current && embeddings.status().notes > 0).await;
     check.ok("every note is embedded", current.is_some(), format!("{:?}", embeddings.status()));
@@ -454,20 +556,39 @@ async fn meaning(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.until(5000, cx, |_, cx| cx.update(|cx| view.read(cx).rows_for_test().iter().any(|r| r.0 == "meaning"))).await;
     }
     let rows = view.as_ref().map(|v| cx.update(|cx| v.read(cx).rows_for_test())).unwrap_or_default();
-    check.ok("the palette lists a note by meaning for a question in other words", rows.iter().any(|r| r.0 == "meaning" && r.1 == "Cooking/Kefir.md"), format!("{rows:?}"));
+    check.ok(
+        "the palette lists a note by meaning for a question in other words",
+        rows.iter().any(|r| r.0 == "meaning" && r.1 == "Cooking/Kefir.md"),
+        format!("{rows:?}"),
+    );
     run.frames(300, cx).await;
     run.shot("lens-meaning", cx);
     run.key(53, "\u{1b}", 0);
     run.frames(150, cx).await;
     // A note written now is found by meaning once the index hears of it.
-    let _ = std::fs::write(vault.join("Travel/Shikoku.md"), "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n").or_else(|_| {
+    let _ = std::fs::write(
+        vault.join("Travel/Shikoku.md"),
+        "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n",
+    )
+    .or_else(|_| {
         let _ = std::fs::create_dir_all(vault.join("Travel"));
-        std::fs::write(vault.join("Travel/Shikoku.md"), "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n")
+        std::fs::write(
+            vault.join("Travel/Shikoku.md"),
+            "# Shikoku\n\nThe henro walks to all 88 temples on the island, about 1,200 km on foot.\n",
+        )
     });
     let found = run
-        .until(30_000, cx, |_, _| embeddings.search("pilgrimage on foot around many temples", "", 3).is_ok_and(|hits| hits.first().is_some_and(|h| h.path == "Travel/Shikoku.md")))
+        .until(30_000, cx, |_, _| {
+            embeddings
+                .search("pilgrimage on foot around many temples", "", 3)
+                .is_ok_and(|hits| hits.first().is_some_and(|h| h.path == "Travel/Shikoku.md"))
+        })
         .await;
-    check.ok("a note written later is found by meaning", found.is_some(), format!("{:?}", embeddings.search("pilgrimage on foot around many temples", "", 3)));
+    check.ok(
+        "a note written later is found by meaning",
+        found.is_some(),
+        format!("{:?}", embeddings.search("pilgrimage on foot around many temples", "", 3)),
+    );
     // The Search applet: between the pages and the blocks, badged Meaning.
     run.open_tool(cx, "search", Default::default());
     run.frames(100, cx).await;
@@ -481,14 +602,27 @@ async fn meaning(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.until(5000, cx, |_, cx| cx.update(|cx| view.update(cx, |v, cx| v.rows_for_test(cx)).iter().any(|r| r.1 == "meaning"))).await;
     }
     let rows = applet.as_ref().map(|v| cx.update(|cx| v.update(cx, |v, cx| v.rows_for_test(cx)))).unwrap_or_default();
-    check.ok("the Search applet lists notes close in meaning", rows.iter().any(|r| r.1 == "meaning" && r.0 == "Cooking/Kefir.md"), format!("{rows:?}"));
+    check.ok(
+        "the Search applet lists notes close in meaning",
+        rows.iter().any(|r| r.1 == "meaning" && r.0 == "Cooking/Kefir.md"),
+        format!("{rows:?}"),
+    );
     run.frames(200, cx).await;
     run.shot("search-meaning", cx);
     // The agents' search_vault.
-    let call = crate::app_tools::Call { name: "search_vault".into(), args: crate::app_tools::args::Args::from_value(&serde_json::json!({ "query": "split ergonomic keyboard" })), vault: vault.clone(), chat: None };
+    let call = crate::app_tools::Call {
+        name: "search_vault".into(),
+        args: crate::app_tools::args::Args::from_value(&serde_json::json!({ "query": "split ergonomic keyboard" })),
+        vault: vault.clone(),
+        chat: None,
+    };
     let task = cx.update(|cx| crate::app_tools::host::run(call, cx));
     let answer = task.await;
-    check.ok("search_vault lists notes close in meaning", answer.success && answer.text.contains("Notes close in meaning") && answer.text.contains("[[Tech/Keyboard]]"), &answer.text);
+    check.ok(
+        "search_vault lists notes close in meaning",
+        answer.success && answer.text.contains("Notes close in meaning") && answer.text.contains("[[Tech/Keyboard]]"),
+        &answer.text,
+    );
 }
 
 async fn wait_index(run: &Run, cx: &mut AsyncApp) -> Option<Duration> {
@@ -518,7 +652,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let (searched, kind_after, _) = run.active(cx);
     let shown_search = run.read(cx, |ws, _| ws.active_of_kind("search"));
-    check.ok("the Search applet opens from the launcher popup as a new tab", kind == "note" && kind_after == "search" && searched != launcher && shown_search.as_deref() == Some(searched.as_str()), format!("{kind} → {kind_after}"));
+    check.ok(
+        "the Search applet opens from the launcher popup as a new tab",
+        kind == "note" && kind_after == "search" && searched != launcher && shown_search.as_deref() == Some(searched.as_str()),
+        format!("{kind} → {kind_after}"),
+    );
     let indexed = wait_index(run, cx).await;
     check.ok("the vault index finishes its first scan", indexed.is_some(), "timed out");
     let Some(search) = run.search(cx) else {
@@ -530,7 +668,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let shown = run.until(3000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     let rows = cx.update(|cx| search.update(cx, |s, cx| s.rows_for_test(cx)));
     let titles: Vec<&str> = rows.iter().filter(|r| r.1 == "page").map(|r| r.2.as_str()).collect();
-    check.ok("typed query ranks the exact page first", titles.first() == Some(&"Japanese") && titles.get(1) == Some(&"Japanese history"), format!("{rows:?}"));
+    check.ok(
+        "typed query ranks the exact page first",
+        titles.first() == Some(&"Japanese") && titles.get(1) == Some(&"Japanese history"),
+        format!("{rows:?}"),
+    );
     check.ok("blocks follow pages", rows.iter().filter(|r| r.1 == "block").count() == 3 && rows[2].1 == "block", format!("{rows:?}"));
     run.frames(30, cx).await;
     let first = cx.update(|cx| search.read(cx).first_results_ms);
@@ -540,19 +682,33 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // flash between keystrokes), then backspace back to "japanese".
     run.type_text("h");
     let (pending, kept) = cx.update(|cx| search.update(cx, |s, cx| (!s.ready_for_test(), s.rows_for_test(cx).len())));
-    check.ok("typing keeps the last rows until the answer comes", !pending || kept == rows.len(), format!("pending {pending}, {kept} rows (had {})", rows.len()));
+    check.ok(
+        "typing keeps the last rows until the answer comes",
+        !pending || kept == rows.len(),
+        format!("pending {pending}, {kept} rows (had {})", rows.len()),
+    );
     run.key(51, "\u{7f}", 0);
     run.until(3000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     // ↓ ↓ Enter: the first block opens at its offset.
     run.key(125, "\u{F701}", 0);
     run.key(125, "\u{F701}", 0);
-    check.ok("arrows move the selection", cx.update(|cx| search.read(cx).selected_for_test()) == 2, cx.update(|cx| search.read(cx).selected_for_test()));
+    check.ok(
+        "arrows move the selection",
+        cx.update(|cx| search.read(cx).selected_for_test()) == 2,
+        cx.update(|cx| search.read(cx).selected_for_test()),
+    );
     run.key(36, "\r", 0);
     run.frames(300, cx).await;
     let (_, kind, resource) = run.active(cx);
     let caret = run.caret(cx);
     let expected = crate::checks::tools::check::JAPANESE.find("Japanese here").unwrap() - "---\naliases: [Nihongo]\n---\n".len();
-    check.ok("Enter opens the block at its match", kind == "note" && resource.as_deref() == Some("Course/Japanese.md") && caret.as_ref().is_some_and(|(at, _)| *at as usize == expected), format!("{resource:?} {:?} (want {expected})", caret.map(|c| c.0)));
+    check.ok(
+        "Enter opens the block at its match",
+        kind == "note"
+            && resource.as_deref() == Some("Course/Japanese.md")
+            && caret.as_ref().is_some_and(|(at, _)| *at as usize == expected),
+        format!("{resource:?} {:?} (want {expected})", caret.map(|c| c.0)),
+    );
 
     // Filters and counts, with the Search tab shown again.
     run.act(cx, |ws, window, cx| {
@@ -560,7 +716,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             ws.activate(&id, false, window, cx);
         }
     });
-    cx.update(|cx| search.update(cx, |s, cx| s.set_filters(note_model::search::SearchFilters { kind: note_model::search::ResultKind::Blocks, ..Default::default() }, cx)));
+    cx.update(|cx| {
+        search.update(cx, |s, cx| {
+            s.set_filters(note_model::search::SearchFilters { kind: note_model::search::ResultKind::Blocks, ..Default::default() }, cx)
+        })
+    });
     run.until(2000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     let counts = cx.update(|cx| search.read(cx).counts_for_test());
     check.ok("Blocks hides pages and keeps counts", counts == Some((0, 3)), format!("{counts:?}"));
@@ -570,7 +730,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     cx.update(|cx| search.update(cx, |s, cx| s.toggle_refine_for_test(cx)));
     cx.update(|cx| search.update(cx, |s, cx| s.set_filters(Default::default(), cx)));
     let state = run.read(cx, |ws, _| ws.first_of_kind("search").and_then(|id| ws.pane(&id).map(|p| p.state.clone()))).unwrap_or_default();
-    check.ok("query and filters live in the pane's state", state.get("query").and_then(|v| v.as_str()) == Some("japanese") && state.contains_key("searchFilters"), format!("{state:?}"));
+    check.ok(
+        "query and filters live in the pane's state",
+        state.get("query").and_then(|v| v.as_str()) == Some("japanese") && state.contains_key("searchFilters"),
+        format!("{state:?}"),
+    );
 
     // Search in folder.
     let mut scoped = serde_json::Map::new();
@@ -585,7 +749,13 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.until(2000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     let rows = cx.update(|cx| search.update(cx, |s, cx| s.rows_for_test(cx)));
-    check.ok("a folder scope keeps results inside it", !rows.is_empty() && rows.iter().all(|r| r.0.starts_with("Course/")) && cx.update(|cx| search.read(cx).scope().to_owned()) == "Course", format!("{rows:?}"));
+    check.ok(
+        "a folder scope keeps results inside it",
+        !rows.is_empty()
+            && rows.iter().all(|r| r.0.starts_with("Course/"))
+            && cx.update(|cx| search.read(cx).scope().to_owned()) == "Course",
+        format!("{rows:?}"),
+    );
     run.shot("search-scope", cx);
     run.act(cx, |ws, window, cx| {
         if let Some(ToolView::Search(view)) = ws.first_of_kind("search").and_then(|id| ws.tool(&id)) {
@@ -600,7 +770,8 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     run.act(cx, |ws, window, cx| ws.activate(&welcome, true, window, cx));
     let end = run.caret(cx).map(|(_, text)| text.len() as u32).unwrap_or(0);
-    run.read(cx, |ws, cx| ws.note_view(&welcome).map(|n| n.read(cx).editor())).map(|editor| cx.update(|cx| editor.update(cx, |e, cx| e.place_caret_for_test(end, cx))));
+    run.read(cx, |ws, cx| ws.note_view(&welcome).map(|n| n.read(cx).editor()))
+        .map(|editor| cx.update(|cx| editor.update(cx, |e, cx| e.place_caret_for_test(end, cx))));
     run.type_text(" zqxjv");
     run.frames(50, cx).await;
     let dirty = run.read(cx, |ws, _| ws.title(&welcome).dirty);
@@ -611,7 +782,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.until(2000, cx, |_, cx| cx.update(|cx| search.read(cx).ready_for_test())).await;
     let counts = cx.update(|cx| search.read(cx).counts_for_test());
-    check.ok("an unsaved edit is found before it's saved", counts.is_some_and(|(_, blocks)| blocks == 1), format!("dirty {dirty}, {counts:?}"));
+    check.ok(
+        "an unsaved edit is found before it's saved",
+        counts.is_some_and(|(_, blocks)| blocks == 1),
+        format!("dirty {dirty}, {counts:?}"),
+    );
 
     // Create page.
     run.act(cx, |ws, window, cx| {
@@ -631,7 +806,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     cx.update(|cx| search.update(cx, |s, cx| s.create_for_test(cx)));
     run.frames(400, cx).await;
     let (_, kind, resource) = run.active(cx);
-    check.ok("Create page writes the inbox page and opens it", can && vault.join("Inbox/Brand new idea.md").is_file() && kind == "note" && resource.as_deref() == Some("Inbox/Brand new idea.md"), format!("{can} {resource:?}"));
+    check.ok(
+        "Create page writes the inbox page and opens it",
+        can && vault.join("Inbox/Brand new idea.md").is_file() && kind == "note" && resource.as_deref() == Some("Inbox/Brand new idea.md"),
+        format!("{can} {resource:?}"),
+    );
 
     // The ⌘K palette, from the note.
     let (shown_note, _, _) = run.active(cx);
@@ -639,13 +818,23 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(100, cx).await;
     run.key(40, "k", mac::CMD);
     run.frames(150, cx).await;
-    check.ok("⌘K opens the palette on All notes", run.palette_open(cx) == Some(crate::tools::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
-    let lens = |run: &Run, cx: &mut AsyncApp| run.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten();
+    check.ok(
+        "⌘K opens the palette on All notes",
+        run.palette_open(cx) == Some(crate::tools::palette::Mode::All),
+        format!("{:?}", run.palette_open(cx)),
+    );
+    let lens = |run: &Run, cx: &mut AsyncApp| {
+        run.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten()
+    };
     // Nothing typed: recent notes, then applets (no Today since October 22, 2026).
     if let Some(view) = lens(run, cx) {
         run.until(2000, cx, |_, cx| cx.update(|cx| view.read(cx).rows_for_test().first().is_some_and(|r| r.0 == "page"))).await;
         let rows = cx.update(|cx| view.read(cx).rows_for_test());
-        check.ok("the empty palette lists recent notes, then applets, and no Today", rows.first().is_some_and(|r| r.0 == "page") && rows.iter().any(|r| r.0 == "applet") && !rows.iter().any(|r| r.0 == "today"), format!("{rows:?}"));
+        check.ok(
+            "the empty palette lists recent notes, then applets, and no Today",
+            rows.first().is_some_and(|r| r.0 == "page") && rows.iter().any(|r| r.0 == "applet") && !rows.iter().any(|r| r.0 == "today"),
+            format!("{rows:?}"),
+        );
     }
     run.frames(300, cx).await;
     run.shot("lens-today", cx);
@@ -686,7 +875,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.key(125, "\u{F701}", 0);
         run.frames(60, cx).await;
         let after = cx.update(|cx| (view.read(cx).query().to_owned(), view.read(cx).selection_for_test().0));
-        check.ok("while it shows, keys go to the preview, not the search", before == after && cx.update(|cx| view.read(cx).peeking()), format!("{before:?} {after:?}"));
+        check.ok(
+            "while it shows, keys go to the preview, not the search",
+            before == after && cx.update(|cx| view.read(cx).peeking()),
+            format!("{before:?} {after:?}"),
+        );
         tap(run);
         run.frames(60, cx).await;
         let hidden = cx.update(|cx| !view.read(cx).peeking());
@@ -717,18 +910,28 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let panel_width = |run: &Run, cx: &mut AsyncApp| run.with_window(cx, |_, cx| view.read(cx).refine_width()).unwrap_or(0.);
         cx.update(|cx| view.update(cx, |v, cx| v.toggle_refine(cx)));
         run.frames(300, cx).await;
-        check.ok("Refine opens its section, widening the panel", (panel_width(run, cx) - crate::tools::lens_chrome::REFINE_WIDTH).abs() < 0.5, panel_width(run, cx));
-        cx.update(|cx| view.update(cx, |v, cx| {
-            let mut f = v.filters();
-            f.whole_word = true;
-            v.set_filters(f, cx);
-        }));
+        check.ok(
+            "Refine opens its section, widening the panel",
+            (panel_width(run, cx) - crate::tools::lens_chrome::REFINE_WIDTH).abs() < 0.5,
+            panel_width(run, cx),
+        );
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                let mut f = v.filters();
+                f.whole_word = true;
+                v.set_filters(f, cx);
+            })
+        });
         run.frames(200, cx).await;
         run.shot("palette-refine", cx);
         cx.update(|cx| view.update(cx, |v, cx| v.toggle_refine(cx)));
         run.frames(300, cx).await;
         let kept = cx.update(|cx| view.read(cx).filters().whole_word);
-        check.ok("Refine closes and its filters still apply", panel_width(run, cx) < 0.5 && kept, format!("{} {kept}", panel_width(run, cx)));
+        check.ok(
+            "Refine closes and its filters still apply",
+            panel_width(run, cx) < 0.5 && kept,
+            format!("{} {kept}", panel_width(run, cx)),
+        );
         run.shot("palette-refined", cx);
         cx.update(|cx| view.update(cx, |v, cx| v.clear_refinements(cx)));
         run.frames(100, cx).await;
@@ -799,14 +1002,27 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // ⇧⌘K is the Tabs toggle's shortcut: there, back to search.
     run.key(40, "k", mac::CMD | mac::SHIFT);
     run.frames(80, cx).await;
-    check.ok("⇧⌘K there goes back to search", run.palette_open(cx) == Some(crate::tools::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
+    check.ok(
+        "⇧⌘K there goes back to search",
+        run.palette_open(cx) == Some(crate::tools::palette::Mode::All),
+        format!("{:?}", run.palette_open(cx)),
+    );
     run.key(40, "k", mac::CMD | mac::SHIFT);
     run.frames(80, cx).await;
     run.key(40, "k", mac::CMD);
     run.frames(80, cx).await;
-    check.ok("⌘K there switches to All notes", run.palette_open(cx) == Some(crate::tools::palette::Mode::All), format!("{:?}", run.palette_open(cx)));
+    check.ok(
+        "⌘K there switches to All notes",
+        run.palette_open(cx) == Some(crate::tools::palette::Mode::All),
+        format!("{:?}", run.palette_open(cx)),
+    );
     // Escape closed it above: opened again, the search starts empty.
-    let query = run.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| (p.read(cx).search.read(cx).query().to_owned(), p.read(cx).search.read(cx).filters().count()))).flatten();
+    let query = run
+        .with_window(cx, |window, cx| {
+            crate::tools::palette::current(window, cx)
+                .map(|p| (p.read(cx).search.read(cx).query().to_owned(), p.read(cx).search.read(cx).filters().count()))
+        })
+        .flatten();
     check.ok("closing and opening the palette clears the search", query == Some((String::new(), 0)), format!("{query:?}"));
     run.key(40, "k", mac::CMD);
     run.frames(80, cx).await;
@@ -819,13 +1035,24 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(18, "!", mac::SHIFT);
     run.type_text("t welcome");
     run.frames(100, cx).await;
-    check.ok("typing “!t ” switches to Open tabs", run.palette_open(cx) == Some(crate::tools::palette::Mode::Tabs), format!("{:?}", run.palette_open(cx)));
-    let tab_rows = run.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).tabs.read(cx).rows_for_test())).flatten().unwrap_or_default();
+    check.ok(
+        "typing “!t ” switches to Open tabs",
+        run.palette_open(cx) == Some(crate::tools::palette::Mode::Tabs),
+        format!("{:?}", run.palette_open(cx)),
+    );
+    let tab_rows = run
+        .with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).tabs.read(cx).rows_for_test()))
+        .flatten()
+        .unwrap_or_default();
     check.ok("Open tabs filters with the rest of “!t ”", tab_rows.first().is_some_and(|r| r.1 == "Welcome"), format!("{tab_rows:?}"));
     run.key(36, "\r", 0);
     run.frames(200, cx).await;
     let (id, _, resource) = run.active(cx);
-    check.ok("Enter switches to the open tab", run.palette_open(cx).is_none() && id == welcome && resource.as_deref() == Some("Welcome.md"), format!("{resource:?}"));
+    check.ok(
+        "Enter switches to the open tab",
+        run.palette_open(cx).is_none() && id == welcome && resource.as_deref() == Some("Welcome.md"),
+        format!("{resource:?}"),
+    );
     // A note chosen on All notes opens (closing first once dropped the open).
     run.key(40, "k", mac::CMD);
     run.frames(150, cx).await;
@@ -839,7 +1066,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(36, "\r", 0);
     run.frames(200, cx).await;
     let (_, kind, resource) = run.active(cx);
-    check.ok("Enter on All notes opens the note", run.palette_open(cx).is_none() && kind == "note" && resource.as_deref() == Some("Topic.md"), format!("{kind} {resource:?}"));
+    check.ok(
+        "Enter on All notes opens the note",
+        run.palette_open(cx).is_none() && kind == "note" && resource.as_deref() == Some("Topic.md"),
+        format!("{kind} {resource:?}"),
+    );
     palette_workspaces(run, check, cx).await;
 
     saved(run, check, cx).await;
@@ -855,7 +1086,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let kinds = ["search", "bookmarks", "recent", "activity", "references", "outline", "calendar"];
     let missing: Vec<&str> = kinds.iter().copied().filter(|k| !text.contains(&format!("\"{k}\""))).collect();
     check.ok("the layout saves every tool", missing.is_empty(), format!("missing {missing:?}"));
-    check.ok("the layout saves their state", text.contains("\"searchFilters\"") && text.contains("\"month\"") && text.contains("\"level\""), "state keys missing");
+    check.ok(
+        "the layout saves their state",
+        text.contains("\"searchFilters\"") && text.contains("\"month\"") && text.contains("\"level\""),
+        "state keys missing",
+    );
 }
 
 /// Open tabs across workspaces: a second workspace with a note open,
@@ -872,7 +1107,11 @@ async fn palette_workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(900, cx).await;
     run.act(cx, |ws, window, cx| ws.switch_workspace(&home, window, cx));
     run.frames(200, cx).await;
-    check.ok("a second workspace with a note, the first shown again", !research.is_empty() && !pane.is_empty() && run.read(cx, |ws, _| ws.active_workspace().id.clone()) == home, format!("{research} {pane}"));
+    check.ok(
+        "a second workspace with a note, the first shown again",
+        !research.is_empty() && !pane.is_empty() && run.read(cx, |ws, _| ws.active_workspace().id.clone()) == home,
+        format!("{research} {pane}"),
+    );
     run.key(40, "k", mac::CMD | mac::SHIFT);
     run.frames(150, cx).await;
     let tabs = run.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).tabs.clone())).flatten();
@@ -887,11 +1126,18 @@ async fn palette_workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(120, cx).await;
     let scope = cx.update(|cx| tabs.read(cx).scope());
     let lines = cx.update(|cx| tabs.read(cx).lines_for_test());
-    let headings: Vec<(String, bool)> = lines.iter().filter_map(|l| match l {
-        crate::tools::open_tabs::TabLine::Workspace { name, current, .. } => Some((name.clone(), *current)),
-        _ => None,
-    }).collect();
-    check.ok("Tab shows All workspaces, grouped, the shown one first", scope == crate::tools::open_tabs::Scope::All && headings.len() == 2 && headings[0].1 && headings[1].0 == "Research", format!("{scope:?} {headings:?}"));
+    let headings: Vec<(String, bool)> = lines
+        .iter()
+        .filter_map(|l| match l {
+            crate::tools::open_tabs::TabLine::Workspace { name, current, .. } => Some((name.clone(), *current)),
+            _ => None,
+        })
+        .collect();
+    check.ok(
+        "Tab shows All workspaces, grouped, the shown one first",
+        scope == crate::tools::open_tabs::Scope::All && headings.len() == 2 && headings[0].1 && headings[1].0 == "Research",
+        format!("{scope:?} {headings:?}"),
+    );
     let theirs = cx.update(|cx| tabs.read(cx).tabs_for_test()).into_iter().any(|t| t.0 == research && t.1 == pane && t.2 == "Japanese");
     check.ok("the other workspace's note is listed by (workspace, pane)", theirs, "missing");
     // Filtered, for the picture: matches marked in titles and places.
@@ -909,7 +1155,11 @@ async fn palette_workspaces(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(300, cx).await;
     let (id, _, resource) = run.active(cx);
     let now = run.read(cx, |ws, _| ws.active_workspace().id.clone());
-    check.ok("Enter on another workspace's tab switches there and shows it", chosen && run.palette_open(cx).is_none() && now == research && id == pane && resource.as_deref() == Some("Course/Japanese.md"), format!("{now} {id} {resource:?}"));
+    check.ok(
+        "Enter on another workspace's tab switches there and shows it",
+        chosen && run.palette_open(cx).is_none() && now == research && id == pane && resource.as_deref() == Some("Course/Japanese.md"),
+        format!("{now} {id} {resource:?}"),
+    );
     // Back to the first workspace for the remaining checks.
     run.act(cx, |ws, window, cx| ws.switch_workspace(&home, window, cx));
     run.frames(200, cx).await;
@@ -931,7 +1181,11 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("Bookmarks reads the Electron app's", rows(cx) == ["Topic.md"], format!("{:?}", rows(cx)));
     let group = run.read(cx, |ws, _| ws.first_of_kind("bookmarks").and_then(|id| ws.group_tabs(&id)));
     let files_group = run.read(cx, |ws, _| ws.first_of_kind("files").and_then(|id| ws.group_tabs(&id)));
-    check.ok("Bookmarks joins the Files group", group.as_ref().map(|g| &g.0) == files_group.as_ref().map(|g| &g.0), format!("{group:?} {files_group:?}"));
+    check.ok(
+        "Bookmarks joins the Files group",
+        group.as_ref().map(|g| &g.0) == files_group.as_ref().map(|g| &g.0),
+        format!("{group:?} {files_group:?}"),
+    );
     cx.update(|cx| {
         crate::shared_prefs::toggle_bookmark(&vault, "Course", cx);
         crate::shared_prefs::toggle_bookmark(&vault, "Welcome.md", cx);
@@ -948,7 +1202,11 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         .flatten()
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
         .any(|text| text.contains("Welcome.md") && text.contains("\"bookmark\""));
-    check.ok("by default the Electron storage is only read", value["bookmarks"] == serde_json::json!(["Topic.md"]) && !cx.update(|_| crate::shared_prefs::write_back_enabled()), stored.clone());
+    check.ok(
+        "by default the Electron storage is only read",
+        value["bookmarks"] == serde_json::json!(["Topic.md"]) && !cx.update(|_| crate::shared_prefs::write_back_enabled()),
+        stored.clone(),
+    );
     check.ok("this app's changes are kept in its own file", mirror, "no operations in explorer-prefs");
     run.shot_pane("bookmarks", Some("bookmarks"), cx);
     cx.update(|cx| crate::shared_prefs::toggle_bookmark(&vault, "Topic.md", cx));
@@ -956,11 +1214,16 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("removing a bookmark drops its row", rows(cx) == ["Course", "Welcome.md"], format!("{:?}", rows(cx)));
     // A change in the Electron app (its scratch storage written, as it
     // would) is followed, with this app's changes replayed over it.
-    let mut changed: serde_json::Value = serde_json::from_str(&crate::tools::leveldb::read(&electron, &key).and_then(|(_, v)| v).unwrap_or_default()).unwrap_or_default();
+    let mut changed: serde_json::Value =
+        serde_json::from_str(&crate::tools::leveldb::read(&electron, &key).and_then(|(_, v)| v).unwrap_or_default()).unwrap_or_default();
     changed["bookmarks"] = serde_json::json!(["Topic.md", "Japanese history.md"]);
     let _ = crate::tools::leveldb::write(&electron, &key, &changed.to_string(), None);
     let followed = run.until(6000, cx, |_, cx| rows(cx).iter().any(|p| p == "Japanese history.md")).await;
-    check.ok("a bookmark added in the Electron app appears over this app's", followed.is_some() && rows(cx) == ["Japanese history.md", "Course", "Welcome.md"], format!("{:?}", rows(cx)));
+    check.ok(
+        "a bookmark added in the Electron app appears over this app's",
+        followed.is_some() && rows(cx) == ["Japanese history.md", "Course", "Welcome.md"],
+        format!("{:?}", rows(cx)),
+    );
     // Opt in: the merged lists are written to the (scratch) Electron storage,
     // its other keys kept, after a backup.
     cx.update(|cx| crate::shared_prefs::set_write_back(true, cx));
@@ -968,7 +1231,14 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let stored = crate::tools::leveldb::read(&electron, &key).and_then(|(_, v)| v).unwrap_or_default();
     let value: serde_json::Value = serde_json::from_str(&stored).unwrap_or_default();
     let backup = crate::vaults::support_dir().is_some_and(|d| d.join("electron-local-storage-backup/CURRENT").is_file());
-    check.ok("with sharing on, changes reach the Electron storage", value["bookmarks"] == serde_json::json!(["Japanese history.md", "Course", "Welcome.md"]) && value["sort"] == "modified-desc" && value["expanded"] == serde_json::json!(["Course"]) && backup, format!("{stored} backup {backup}"));
+    check.ok(
+        "with sharing on, changes reach the Electron storage",
+        value["bookmarks"] == serde_json::json!(["Japanese history.md", "Course", "Welcome.md"])
+            && value["sort"] == "modified-desc"
+            && value["expanded"] == serde_json::json!(["Course"])
+            && backup,
+        format!("{stored} backup {backup}"),
+    );
     cx.update(|cx| crate::shared_prefs::set_write_back(false, cx));
     // A click opens the note.
     cx.update(|cx| bookmarks.update(cx, |b, cx| b.open_for_test("Japanese history.md", cx)));
@@ -988,7 +1258,11 @@ async fn saved(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         return;
     };
     let recent_rows = cx.update(|cx| recent.update(cx, |r, cx| r.rows(cx).into_iter().map(|r| r.path).collect::<Vec<_>>()));
-    check.ok("Recent files lists opened documents, newest first", recent_rows.first().map(String::as_str) == Some("Course/Japanese.md") && recent_rows.get(1).map(String::as_str) == Some("Topic.md"), format!("{recent_rows:?}"));
+    check.ok(
+        "Recent files lists opened documents, newest first",
+        recent_rows.first().map(String::as_str) == Some("Course/Japanese.md") && recent_rows.get(1).map(String::as_str) == Some("Topic.md"),
+        format!("{recent_rows:?}"),
+    );
     run.shot_pane("recent", Some("recent"), cx);
 }
 
@@ -1007,7 +1281,11 @@ async fn activity(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.until(3000, cx, |_, cx| result(cx).is_some()).await;
     let first = result(cx);
     let top = first.as_ref().and_then(|r| r.rows.first().and_then(|row| row.path.clone()));
-    check.ok("Recently edited lists the newest edit first", first.as_ref().is_some_and(|r| r.rows.len() == 25 && r.pages >= 2) && top.as_deref() != Some("Notes/note-00.md"), format!("{top:?} {:?}", first.as_ref().map(|r| (r.total, r.pages))));
+    check.ok(
+        "Recently edited lists the newest edit first",
+        first.as_ref().is_some_and(|r| r.rows.len() == 25 && r.pages >= 2) && top.as_deref() != Some("Notes/note-00.md"),
+        format!("{top:?} {:?}", first.as_ref().map(|r| (r.total, r.pages))),
+    );
     run.shot_pane("activity", Some("activity"), cx);
     cx.update(|cx| pane.update(cx, |p, cx| p.set_page_for_test(1, cx)));
     run.until(2000, cx, |_, cx| result(cx).is_some_and(|r| r.page == 1)).await;
@@ -1018,7 +1296,11 @@ async fn activity(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
     });
     run.until(2000, cx, |_, cx| result(cx).is_some_and(|r| r.total == 1)).await;
-    check.ok("the filter matches names and folders before paging", result(cx).is_some_and(|r| r.total == 1 && r.page == 0), format!("{:?}", result(cx).map(|r| (r.total, r.page))));
+    check.ok(
+        "the filter matches names and folders before paging",
+        result(cx).is_some_and(|r| r.total == 1 && r.page == 0),
+        format!("{:?}", result(cx).map(|r| (r.total, r.page))),
+    );
     cx.update(|cx| pane.update(cx, |p, cx| p.set_mode_for_test(note_model::activity::ActivityMode::Created, cx)));
     run.frames(150, cx).await;
 
@@ -1033,17 +1315,31 @@ async fn activity(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     let refs_result = |cx: &mut AsyncApp| cx.update(|cx| refs.read(cx).result_for_test().cloned());
     run.until(3000, cx, |_, cx| refs_result(cx).is_some()).await;
-    let rows: Vec<(String, usize, usize, bool)> = refs_result(cx).map(|r| r.rows.iter().map(|row| (row.title.clone(), row.count, row.sources, row.tag)).collect()).unwrap_or_default();
-    check.ok("Most referenced counts links and tags together", rows.first().is_some_and(|r| r.0 == "Topic" && r.1 == 5 && r.2 == 3 && r.3), format!("{rows:?}"));
+    let rows: Vec<(String, usize, usize, bool)> = refs_result(cx)
+        .map(|r| r.rows.iter().map(|row| (row.title.clone(), row.count, row.sources, row.tag)).collect())
+        .unwrap_or_default();
+    check.ok(
+        "Most referenced counts links and tags together",
+        rows.first().is_some_and(|r| r.0 == "Topic" && r.1 == 5 && r.2 == 3 && r.3),
+        format!("{rows:?}"),
+    );
     run.shot_pane("references", Some("references"), cx);
     cx.update(|cx| refs.update(cx, |p, cx| p.set_filter_for_test(note_model::activity::ActivityFilter::Tags, cx)));
     run.until(2000, cx, |_, cx| refs_result(cx).is_some_and(|r| r.rows.iter().all(|row| row.tag))).await;
     let tags: Vec<String> = refs_result(cx).map(|r| r.rows.iter().map(|row| row.title.clone()).collect()).unwrap_or_default();
-    check.ok("Tags lists tags, including ones with no note", tags.contains(&"Topic".to_owned()) && tags.contains(&"NewTag".to_owned()), format!("{tags:?}"));
+    check.ok(
+        "Tags lists tags, including ones with no note",
+        tags.contains(&"Topic".to_owned()) && tags.contains(&"NewTag".to_owned()),
+        format!("{tags:?}"),
+    );
     cx.update(|cx| refs.update(cx, |p, cx| p.open_row_for_test("NewTag", cx)));
     run.frames(400, cx).await;
     let (_, _, resource) = run.active(cx);
-    check.ok("a tag with no note opens a new page", run.vault.join("Inbox/NewTag.md").is_file() && resource.as_deref() == Some("Inbox/NewTag.md"), format!("{resource:?}"));
+    check.ok(
+        "a tag with no note opens a new page",
+        run.vault.join("Inbox/NewTag.md").is_file() && resource.as_deref() == Some("Inbox/NewTag.md"),
+        format!("{resource:?}"),
+    );
     cx.update(|cx| refs.update(cx, |p, cx| p.set_mode_for_test(note_model::activity::ActivityMode::Referenced, cx)));
     run.until(2000, cx, |_, cx| refs_result(cx).is_some()).await;
     run.frames(100, cx).await;
@@ -1061,10 +1357,18 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     let rect = run.read(cx, |ws, _| ws.group_tabs(&id).and_then(|g| ws.tool_group_rect(&g.0)));
     let width = run.read(cx, |ws, _| ws.layout_width());
-    check.ok("Outline docks at the right edge, 300 px", rect.is_some_and(|(x, _, w, _)| (w - 300.).abs() < 2. && (x + w - width).abs() < 2.), format!("{rect:?} of {width}"));
+    check.ok(
+        "Outline docks at the right edge, 300 px",
+        rect.is_some_and(|(x, _, w, _)| (w - 300.).abs() < 2. && (x + w - width).abs() < 2.),
+        format!("{rect:?} of {width}"),
+    );
     let rows = |cx: &mut AsyncApp| cx.update(|cx| outline.read(cx).rows_for_test());
     let titles: Vec<(String, usize)> = rows(cx).into_iter().map(|(t, d, _)| (t, d)).collect();
-    check.ok("Outline lists the headings as a tree", titles == [("Lesson".into(), 0), ("Grammar".into(), 1), ("Wa and ga".into(), 2), ("Vocabulary".into(), 1), ("Review".into(), 0)], format!("{titles:?}"));
+    check.ok(
+        "Outline lists the headings as a tree",
+        titles == [("Lesson".into(), 0), ("Grammar".into(), 1), ("Wa and ga".into(), 2), ("Vocabulary".into(), 1), ("Review".into(), 0)],
+        format!("{titles:?}"),
+    );
     check.ok("the first section is current", rows(cx).first().is_some_and(|r| r.2), format!("{:?}", rows(cx)));
     run.shot_pane("outline", Some("outline"), cx);
     // A click keeps focus in the outline; the editor shows the heading.
@@ -1079,7 +1383,11 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let caret = run.read(cx, |ws, cx| ws.note_view(&note).map(|n| n.read(cx).editor().read(cx).selection_for_test().1));
     let focus_kept = run.with_window(cx, |window, cx| outline.read(cx).focus_handle.is_focused(window)).unwrap_or(false);
-    check.ok("a click shows the heading and keeps the outline's focus", bounds.is_some() && caret == Some(target as u32) && focus_kept, format!("{bounds:?} caret {caret:?} want {target}, focus {focus_kept}"));
+    check.ok(
+        "a click shows the heading and keeps the outline's focus",
+        bounds.is_some() && caret == Some(target as u32) && focus_kept,
+        format!("{bounds:?} caret {caret:?} want {target}, focus {focus_kept}"),
+    );
     // ↓ then Enter: the next heading, and the editor takes focus.
     run.key(125, "\u{F701}", 0);
     run.key(36, "\r", 0);
@@ -1090,7 +1398,11 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let ws = run.workspace.read(cx);
         ws.note_view(&note).is_some_and(|n| n.read(cx).editor().read(cx).focus_handle(cx).is_focused(window))
     });
-    check.ok("↓ and Enter jump and focus the editor", caret == Some(next as u32) && editor_focused == Some(true), format!("caret {caret:?} want {next}, focus {editor_focused:?}"));
+    check.ok(
+        "↓ and Enter jump and focus the editor",
+        caret == Some(next as u32) && editor_focused == Some(true),
+        format!("caret {caret:?} want {next}, focus {editor_focused:?}"),
+    );
     // Depth, folding, search.
     cx.update(|cx| outline.update(cx, |o, cx| o.set_level_for_test(2, cx)));
     let titles: Vec<String> = rows(cx).into_iter().map(|(t, _, _)| t).collect();
@@ -1100,7 +1412,10 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The depth bar under the pointer: a press at the first dot's right
     // neighbour sets depth 1.
     let bar = cx.update(|cx| outline.read(cx).depth_bounds_for_test());
-    let (x, y) = (f64::from(f32::from(bar.left())) + 4. + f64::from(f32::from(bar.size.width) - 8.) / 6., f64::from(f32::from(bar.top() + bar.size.height / 2.)));
+    let (x, y) = (
+        f64::from(f32::from(bar.left())) + 4. + f64::from(f32::from(bar.size.width) - 8.) / 6.,
+        f64::from(f32::from(bar.top() + bar.size.height / 2.)),
+    );
     mac::send_mouse(run.ns(), mac::MouseKind::Down, x, y);
     mac::send_mouse(run.ns(), mac::MouseKind::Up, x, y);
     run.frames(100, cx).await;
@@ -1128,7 +1443,11 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let long = run.open_note(cx, "Long.md").unwrap_or_default();
     run.frames(400, cx).await;
     let titles: Vec<String> = rows(cx).into_iter().map(|(t, _, _)| t).collect();
-    check.ok("the outline follows the note shown", titles.len() == 101 && titles.first().map(String::as_str) == Some("Welcome"), format!("{} rows", titles.len()));
+    check.ok(
+        "the outline follows the note shown",
+        titles.len() == 101 && titles.first().map(String::as_str) == Some("Welcome"),
+        format!("{} rows", titles.len()),
+    );
     let section = cx.update(|cx| outline.read(cx).heading_from_for_test("Section 40")).unwrap_or(0);
     run.act(cx, |ws, window, cx| {
         if let Some(note) = ws.note_view(&long) {
@@ -1138,9 +1457,21 @@ async fn outline(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.frames(400, cx).await;
     let current: Option<String> = rows(cx).into_iter().find(|r| r.2).map(|r| r.0);
-    let (scroll, top) = run.read(cx, |ws, cx| ws.note_view(&long).map(|n| { let e = n.read(cx).editor(); let e = e.read(cx); (f32::from(e.scroll_y()), e.top_position()) })).unwrap_or_default();
+    let (scroll, top) = run
+        .read(cx, |ws, cx| {
+            ws.note_view(&long).map(|n| {
+                let e = n.read(cx).editor();
+                let e = e.read(cx);
+                (f32::from(e.scroll_y()), e.top_position())
+            })
+        })
+        .unwrap_or_default();
     let position = cx.update(|cx| outline.read(cx).position_for_test());
-    check.ok("the current section follows the editor's scroll", current.as_deref() == Some("Section 40"), format!("{current:?}: scroll {scroll}, top {top}, outline {position}, section at {section}"));
+    check.ok(
+        "the current section follows the editor's scroll",
+        current.as_deref() == Some("Section 40"),
+        format!("{current:?}: scroll {scroll}, top {top}, outline {position}, section at {section}"),
+    );
     run.shot("outline-long", cx);
 }
 
@@ -1151,7 +1482,11 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(300, cx).await;
     let outline_group = run.read(cx, |ws, _| ws.first_of_kind("outline").and_then(|o| ws.group_tabs(&o)).map(|g| g.0));
     let calendar_group = run.read(cx, |ws, _| ws.group_tabs(&id).map(|g| g.0));
-    check.ok("Calendar joins the Outline's group", outline_group.is_some() && outline_group == calendar_group, format!("{outline_group:?} {calendar_group:?}"));
+    check.ok(
+        "Calendar joins the Outline's group",
+        outline_group.is_some() && outline_group == calendar_group,
+        format!("{outline_group:?} {calendar_group:?}"),
+    );
     let Some(ToolView::Calendar(calendar)) = run.tool(cx, "calendar") else {
         check.ok("a Calendar pane", false, "none");
         return;
@@ -1159,7 +1494,11 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let days = |cx: &mut AsyncApp| cx.update(|cx| calendar.read(cx).days_for_test());
     let today = day_offset(0);
     let shown = days(cx);
-    check.ok("today and the notes' dots show", shown.iter().any(|d| d.0 == today && d.1 && d.3) && shown.iter().any(|d| d.0 == yesterday && d.3), format!("{:?}", shown.iter().filter(|d| d.1 || d.3).collect::<Vec<_>>()));
+    check.ok(
+        "today and the notes' dots show",
+        shown.iter().any(|d| d.0 == today && d.1 && d.3) && shown.iter().any(|d| d.0 == yesterday && d.3),
+        format!("{:?}", shown.iter().filter(|d| d.1 || d.3).collect::<Vec<_>>()),
+    );
     // Opening yesterday's note: the day is the followed one.
     run.act(cx, |ws, window, cx| {
         if let Some(ToolView::Calendar(view)) = ws.first_of_kind("calendar").and_then(|id| ws.tool(&id)) {
@@ -1170,7 +1509,11 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(300, cx).await;
     let (_, _, resource) = run.active(cx);
     let selected = days(cx).into_iter().find(|d| d.2).map(|d| d.0);
-    check.ok("a day opens its note, which becomes the selected day", resource.as_deref() == Some(format!("Journal/{yesterday}.md").as_str()) && selected.as_deref() == Some(yesterday.as_str()), format!("{resource:?} {selected:?}"));
+    check.ok(
+        "a day opens its note, which becomes the selected day",
+        resource.as_deref() == Some(format!("Journal/{yesterday}.md").as_str()) && selected.as_deref() == Some(yesterday.as_str()),
+        format!("{resource:?} {selected:?}"),
+    );
     run.act(cx, |ws, window, cx| {
         if let Some(ToolView::Calendar(view)) = ws.first_of_kind("calendar").and_then(|id| ws.tool(&id)) {
             view.update(cx, |view, cx| view.focus_grid(window, cx));
@@ -1187,18 +1530,32 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.frames(200, cx).await;
     let asking = run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
-    check.ok("a missing day asks before creating", asking && !vault.join(format!("Journal/{missing}.md")).exists(), format!("dialog {asking}"));
+    check.ok(
+        "a missing day asks before creating",
+        asking && !vault.join(format!("Journal/{missing}.md")).exists(),
+        format!("dialog {asking}"),
+    );
     run.shot("calendar-confirm", cx);
     run.with_window(cx, |window, cx| gpui_kit::component::WindowExt::close_dialog(window, cx));
     run.frames(100, cx).await;
     // Without confirmation, and with weeks from Monday.
     let settings = vault.join(".second-brain/settings.md");
-    let text = std::fs::read_to_string(&settings).unwrap_or_default().replacen("---\ninbox", "---\ncalendarConfirmCreate: false\ncalendarWeekStart: monday\ninbox", 1);
+    let text = std::fs::read_to_string(&settings).unwrap_or_default().replacen(
+        "---\ninbox",
+        "---\ncalendarConfirmCreate: false\ncalendarWeekStart: monday\ninbox",
+        1,
+    );
     let _ = std::fs::write(&settings, text);
     let read = run.until(5000, cx, |_, cx| cx.update(|cx| !calendar.read(cx).settings_for_test().confirm)).await;
-    check.ok("Settings → Calendar keys apply", read.is_some() && cx.update(|cx| calendar.read(cx).settings_for_test().monday), format!("{:?}", cx.update(|cx| calendar.read(cx).settings_for_test())));
+    check.ok(
+        "Settings → Calendar keys apply",
+        read.is_some() && cx.update(|cx| calendar.read(cx).settings_for_test().monday),
+        format!("{:?}", cx.update(|cx| calendar.read(cx).settings_for_test())),
+    );
     let first_column = days(cx).first().map(|d| d.0.clone()).unwrap_or_default();
-    let monday = chrono::NaiveDate::parse_from_str(&first_column, "%Y-%m-%d").map(|d| chrono::Datelike::weekday(&d) == chrono::Weekday::Mon).unwrap_or(false);
+    let monday = chrono::NaiveDate::parse_from_str(&first_column, "%Y-%m-%d")
+        .map(|d| chrono::Datelike::weekday(&d) == chrono::Weekday::Mon)
+        .unwrap_or(false);
     check.ok("weeks start on Monday", monday, first_column);
     run.act(cx, |ws, window, cx| {
         if let Some(ToolView::Calendar(view)) = ws.first_of_kind("calendar").and_then(|id| ws.tool(&id)) {
@@ -1206,7 +1563,11 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
     });
     let created = run.until(3000, cx, |run, cx| run.active(cx).2.as_deref() == Some(format!("Journal/{missing}.md").as_str())).await;
-    check.ok("without confirmation a day's note is created and opened", created.is_some() && vault.join(format!("Journal/{missing}.md")).is_file(), format!("{:?}", run.active(cx).2));
+    check.ok(
+        "without confirmation a day's note is created and opened",
+        created.is_some() && vault.join(format!("Journal/{missing}.md")).is_file(),
+        format!("{:?}", run.active(cx).2),
+    );
     // Keys: Page Up moves a month back; arrows move days.
     run.act(cx, |ws, window, cx| {
         if let Some(ToolView::Calendar(view)) = ws.first_of_kind("calendar").and_then(|id| ws.tool(&id)) {
@@ -1220,7 +1581,11 @@ async fn calendar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(124, "\u{F703}", 0);
     run.frames(60, cx).await;
     let focused = cx.update(|cx| calendar.read(cx).focused_for_test());
-    check.ok("Page Up and → move the focused day", after != before && focused.ends_with("-02"), format!("{before} → {after}, focused {focused}"));
+    check.ok(
+        "Page Up and → move the focused day",
+        after != before && focused.ends_with("-02"),
+        format!("{before} → {after}, focused {focused}"),
+    );
     run.shot("calendar-monday", cx);
 }
 
@@ -1231,7 +1596,12 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let scan = wait_index(run, cx).await;
     let notes = cx.update(|cx| crate::tools::index::IndexService::of(&vault, cx).read(cx).last);
     check.ok("first scan of the generated vault", scan.is_some() && notes.notes >= 3840, format!("{notes:?}"));
-    log::info!("tools perf: first scan {} notes in {:.0} ms (index {:.0} ms)", notes.notes, started.elapsed().as_secs_f64() * 1000., notes.elapsed_ms);
+    log::info!(
+        "tools perf: first scan {} notes in {:.0} ms (index {:.0} ms)",
+        notes.notes,
+        started.elapsed().as_secs_f64() * 1000.,
+        notes.elapsed_ms
+    );
     let index = cx.update(|cx| crate::tools::index::IndexService::of(&vault, cx).read(cx).index.clone());
     let mut idle = Vec::new();
     for _ in 0..3 {
@@ -1255,7 +1625,12 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.draw();
         let drawn = typed.elapsed().as_secs_f64() * 1000.;
         first_pages.push(drawn);
-        log::info!("tools perf: {query:?}: {} pages, {} blocks; index {raw_ms:.1} ms; typed to drawn {drawn:.1} ms ({:?})", raw.page_count, raw.block_count, shown);
+        log::info!(
+            "tools perf: {query:?}: {} pages, {} blocks; index {raw_ms:.1} ms; typed to drawn {drawn:.1} ms ({:?})",
+            raw.page_count,
+            raw.block_count,
+            shown
+        );
     }
     first_pages.sort_by(f64::total_cmp);
     let worst = first_pages.last().copied().unwrap_or(f64::MAX);
@@ -1290,7 +1665,11 @@ async fn interop(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(1500, cx).await;
     let saved = cx.update(|cx| crate::shared_prefs::saved(&vault, cx));
     log::info!("tools: interop read bookmarks {:?}, recent {:?}", saved.bookmarks, saved.recent);
-    check.ok("the Electron app's bookmarks are read", saved.bookmarks.iter().any(|b| b == "Course") && saved.bookmarks.iter().any(|b| b == "Welcome.md"), format!("{:?}", saved.bookmarks));
+    check.ok(
+        "the Electron app's bookmarks are read",
+        saved.bookmarks.iter().any(|b| b == "Course") && saved.bookmarks.iter().any(|b| b == "Welcome.md"),
+        format!("{:?}", saved.bookmarks),
+    );
     // Writing back is opt-in; the script's profile is a scratch copy under /tmp.
     cx.update(|cx| crate::shared_prefs::set_write_back(true, cx));
     cx.update(|cx| crate::shared_prefs::toggle_bookmark(&vault, "Japanese history.md", cx));
@@ -1358,7 +1737,11 @@ async fn rename_latency(run: &Run, cx: &mut AsyncApp) {
             format!("p50 {:.1} p95 {:.1} max {:.1} ms", pct(0.5), pct(0.95), pct(1.))
         };
         let worst: Vec<String> = late.iter().enumerate().filter(|(_, l)| **l > 20.).map(|(i, l)| format!("#{i} +{l:.0}")).collect();
-        log::info!("rename latency: {label}: {keys} keys; work {}; stalls {}; stalled keys {worst:?}", summary(&mut work), summary(&mut late));
+        log::info!(
+            "rename latency: {label}: {keys} keys; work {}; stalls {}; stalled keys {worst:?}",
+            summary(&mut work),
+            summary(&mut late)
+        );
     };
     type_for("before", 30, cx).await;
     let renamed = format!("{stem} renamed");
@@ -1386,7 +1769,10 @@ async fn persist(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.open_note(cx, "Course/Japanese.md");
     let mut search = serde_json::Map::new();
     search.insert("query".into(), "japanese".into());
-    search.insert("searchFilters".into(), serde_json::json!({ "kind": "blocks", "caseSensitive": false, "wholeWord": true, "exactPhrase": false }));
+    search.insert(
+        "searchFilters".into(),
+        serde_json::json!({ "kind": "blocks", "caseSensitive": false, "wholeWord": true, "exactPhrase": false }),
+    );
     run.open_tool(cx, "search", search);
     run.open_tool(cx, "bookmarks", Default::default());
     run.open_tool(cx, "recent", Default::default());
@@ -1410,7 +1796,13 @@ async fn persist(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         _ => None,
     });
     let _ = std::fs::write(scratch_dir().join("month.txt"), month.unwrap_or_default());
-    check.ok("tools opened for the next run", run.read(cx, |ws, _| ["search", "bookmarks", "recent", "references", "activity", "outline", "calendar"].iter().all(|k| ws.first_of_kind(k).is_some())), "a tool is missing");
+    check.ok(
+        "tools opened for the next run",
+        run.read(cx, |ws, _| {
+            ["search", "bookmarks", "recent", "references", "activity", "outline", "calendar"].iter().all(|k| ws.first_of_kind(k).is_some())
+        }),
+        "a tool is missing",
+    );
 }
 
 /// The second run: each tool is back with its state.
@@ -1426,11 +1818,19 @@ async fn restore(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     if let Some(ToolView::Search(search)) = run.tool(cx, "search") {
         let (query, filters) = cx.update(|cx| (search.read(cx).query().to_owned(), search.read(cx).filters()));
-        check.ok("Search keeps its query and filters", query == "japanese" && filters.kind == note_model::search::ResultKind::Blocks && filters.whole_word, format!("{query:?} {filters:?}"));
+        check.ok(
+            "Search keeps its query and filters",
+            query == "japanese" && filters.kind == note_model::search::ResultKind::Blocks && filters.whole_word,
+            format!("{query:?} {filters:?}"),
+        );
     }
     if let Some(ToolView::Activity(refs)) = run.tool(cx, "references") {
         let state = cx.update(|cx| refs.read(cx).state_for_test());
-        check.ok("References keeps its mode and filter", state.0 == note_model::activity::ActivityMode::Referenced && state.1 == note_model::activity::ActivityFilter::Tags, format!("{state:?}"));
+        check.ok(
+            "References keeps its mode and filter",
+            state.0 == note_model::activity::ActivityMode::Referenced && state.1 == note_model::activity::ActivityFilter::Tags,
+            format!("{state:?}"),
+        );
     }
     if let Some(ToolView::Outline(outline)) = run.tool(cx, "outline") {
         let level = cx.update(|cx| outline.read(cx).level_for_test());

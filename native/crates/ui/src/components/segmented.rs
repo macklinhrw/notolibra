@@ -70,7 +70,16 @@ pub struct Segmented {
 
 impl Segmented {
     pub fn new(id: impl Into<ElementId>) -> Segmented {
-        Segmented { id: id.into(), segments: Vec::new(), selected: 0, size: Size::Md, full_width: false, force: None, on_change: None, style: StyleRefinement::default() }
+        Segmented {
+            id: id.into(),
+            segments: Vec::new(),
+            selected: 0,
+            size: Size::Md,
+            full_width: false,
+            force: None,
+            on_change: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn segment(mut self, segment: impl Into<Segment>) -> Segmented {
@@ -87,7 +96,6 @@ impl Segmented {
         self.selected = index;
         self
     }
-
 
     /// Segments share the whole width equally.
     pub fn full_width(mut self) -> Segmented {
@@ -122,7 +130,8 @@ impl RenderOnce for Segmented {
         let thumb_shadows = vec![Elevation::rim_flush(c.foreground, crate::tint::alpha(&c, 0., 0.06)), Elevation::Sm.shadows()[0].clone()];
         let hover_bg = c.foreground.opacity(0.035);
         let pressed_bg = c.foreground.opacity(0.07);
-        let ids: Vec<ElementId> = (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("segment-{i}").into())).collect();
+        let ids: Vec<ElementId> =
+            (0..count).map(|i| ElementId::NamedChild(std::sync::Arc::new(self.id.clone()), format!("segment-{i}").into())).collect();
         let handles: Vec<FocusHandle> = ids.iter().map(|id| focus::keyed(id, window, cx)).collect();
         let enabled: Vec<bool> = self.segments.iter().map(|s| !s.disabled).collect();
         let on_change = self.on_change.clone();
@@ -190,10 +199,14 @@ impl RenderOnce for Segmented {
                 .when(checked, |d| d.bg(thumb).shadow(thumb_shadows.clone()))
                 .when(!checked && forced == Some(Interaction::Hover), |d| d.text_color(hover_fg).bg(hover_bg))
                 .when(!checked && forced == Some(Interaction::Pressed), |d| d.text_color(hover_fg).bg(pressed_bg))
-                .when(!checked && !segment.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(hover_fg).bg(hover_bg)).active(move |s| s.bg(pressed_bg)))
+                .when(!checked && !segment.disabled, |d| {
+                    d.cursor_pointer().hover(move |s| s.text_color(hover_fg).bg(hover_bg)).active(move |s| s.bg(pressed_bg))
+                })
                 .when(segment.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
                 .when(ringed, |d| d.relative().child(focus::inset_ring(radius::inside(radius::MD, px(2.)), c.ring, c.background)))
-                .when_some(segment.icon, |d, icon| d.child(Icon::new(icon).size(size.icon()).color(fg).group_hover(group_name.clone(), hover_fg)))
+                .when_some(segment.icon, |d, icon| {
+                    d.child(Icon::new(icon).size(size.icon()).color(fg).group_hover(group_name.clone(), hover_fg))
+                })
                 .when_some(segment.label, |d, label| d.child(label))
                 .when_some(tooltip, |d, tooltip| d.tooltip(crate::components::tooltip::tip(tooltip)))
                 .when_some(handler, |d, handler| d.on_change(move |_, _, window, cx| handler(&index, window, cx)));

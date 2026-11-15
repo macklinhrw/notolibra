@@ -6,7 +6,8 @@
 use crate::fractional;
 use crate::layout::Layout;
 use crate::model::{
-    FileKind, FolderColor, LibraryData, LibraryFolder, LibraryItem, RuleGroup, RuleNode, Shortcut, ShortcutKind, SmartFolder, TagGroup, item_path, new_id,
+    FileKind, FolderColor, LibraryData, LibraryFolder, LibraryItem, RuleGroup, RuleNode, Shortcut, ShortcutKind, SmartFolder, TagGroup,
+    item_path, new_id,
 };
 use crate::query::{self, Counts, Filters, QueryInput, Scope, Sort, SortKey};
 use canvas_core::json::Value;
@@ -72,7 +73,14 @@ pub struct SavedView {
 impl Default for SavedView {
     fn default() -> Self {
         let view = ViewState::default();
-        SavedView { sort: view.sort, layout: view.layout, size: view.size, with_subfolders: view.with_subfolders, show_inspector: view.show_inspector, show_sidebar: view.show_sidebar }
+        SavedView {
+            sort: view.sort,
+            layout: view.layout,
+            size: view.size,
+            with_subfolders: view.with_subfolders,
+            show_inspector: view.show_inspector,
+            show_sidebar: view.show_sidebar,
+        }
     }
 }
 
@@ -242,7 +250,14 @@ impl LibraryController {
     /// The view's part kept per device.
     pub fn saved_view(&self) -> SavedView {
         let v = &self.view;
-        SavedView { sort: v.sort, layout: v.layout, size: v.size, with_subfolders: v.with_subfolders, show_inspector: v.show_inspector, show_sidebar: v.show_sidebar }
+        SavedView {
+            sort: v.sort,
+            layout: v.layout,
+            size: v.size,
+            with_subfolders: v.with_subfolders,
+            show_inspector: v.show_inspector,
+            show_sidebar: v.show_sidebar,
+        }
     }
 
     /// Data changes since the host last took them.
@@ -416,7 +431,14 @@ impl LibraryController {
     /// The items the grid shows now, cached per data version and view.
     pub fn visible(&mut self) -> Visible {
         let v = &self.view;
-        let key = VisibleKey { scope: v.scope.clone(), search: v.search.clone(), filters: v.filters.clone(), sort: v.sort, seed: v.seed, with_subfolders: v.with_subfolders };
+        let key = VisibleKey {
+            scope: v.scope.clone(),
+            search: v.search.clone(),
+            filters: v.filters.clone(),
+            sort: v.sort,
+            seed: v.seed,
+            with_subfolders: v.with_subfolders,
+        };
         if let Some((version, cached, items)) = &self.visible
             && *version == self.version
             && *cached == key
@@ -481,7 +503,9 @@ impl LibraryController {
     /// through the visible order.
     pub fn select(&mut self, id: &str, mode: SelectMode) {
         let selection = match mode {
-            SelectMode::Toggle if self.view.selection.iter().any(|own| own == id) => self.view.selection.iter().filter(|own| *own != id).cloned().collect(),
+            SelectMode::Toggle if self.view.selection.iter().any(|own| own == id) => {
+                self.view.selection.iter().filter(|own| *own != id).cloned().collect()
+            }
             SelectMode::Toggle => {
                 let mut list = self.view.selection.clone();
                 list.push(id.to_owned());
@@ -516,7 +540,11 @@ impl LibraryController {
     /// new, as `data.items.map` is.
     fn map_items(data: &mut LibraryData, ids: &[String], mut change: impl FnMut(&Arc<LibraryItem>) -> Option<LibraryItem>) {
         let set: HashSet<&str> = ids.iter().map(String::as_str).collect();
-        let items = data.items.iter().map(|item| if set.contains(item.id.as_str()) { change(item).map_or_else(|| item.clone(), Arc::new) } else { item.clone() }).collect();
+        let items = data
+            .items
+            .iter()
+            .map(|item| if set.contains(item.id.as_str()) { change(item).map_or_else(|| item.clone(), Arc::new) } else { item.clone() })
+            .collect();
         data.items = Arc::new(items);
     }
 
@@ -593,7 +621,11 @@ impl LibraryController {
         let now = self.now();
         self.edit(if move_out { "Move to folder" } else { "Add to folder" }, |data| {
             Self::map_items(data, ids, |item| {
-                let mut folders: Vec<String> = if move_out { item.folders.iter().filter(|id| from.is_some_and(|from| *id != from)).cloned().collect() } else { item.folders.clone() };
+                let mut folders: Vec<String> = if move_out {
+                    item.folders.iter().filter(|id| from.is_some_and(|from| *id != from)).cloned().collect()
+                } else {
+                    item.folders.clone()
+                };
                 if !folders.iter().any(|id| id == folder) {
                     folders.push(folder.to_owned());
                 }
@@ -656,15 +688,23 @@ impl LibraryController {
     /// returns their files that no other item uses, for the host to trash.
     pub fn empty_trash(&mut self, ids: Option<&[String]>) -> Vec<String> {
         let only: Option<HashSet<&str>> = ids.map(|ids| ids.iter().map(String::as_str).collect());
-        let removed: Vec<Arc<LibraryItem>> =
-            self.data.items.iter().filter(|item| item.deleted.is_some_and(|d| d != 0.) && only.as_ref().is_none_or(|only| only.contains(item.id.as_str()))).cloned().collect();
+        let removed: Vec<Arc<LibraryItem>> = self
+            .data
+            .items
+            .iter()
+            .filter(|item| item.deleted.is_some_and(|d| d != 0.) && only.as_ref().is_none_or(|only| only.contains(item.id.as_str())))
+            .cloned()
+            .collect();
         if removed.is_empty() {
             return Vec::new();
         }
         let gone: HashSet<String> = removed.iter().map(|item| item.id.clone()).collect();
-        let kept: HashSet<String> = self.data.items.iter().filter(|item| !gone.contains(&item.id)).map(|item| item_path(&item.src)).collect();
+        let kept: HashSet<String> =
+            self.data.items.iter().filter(|item| !gone.contains(&item.id)).map(|item| item_path(&item.src)).collect();
         // The TypeScript returns the files even when the edit is refused (read-only); nothing is returned then.
-        if !self.edit("Delete permanently", |data| data.items = Arc::new(data.items.iter().filter(|item| !gone.contains(&item.id)).cloned().collect())) {
+        if !self.edit("Delete permanently", |data| {
+            data.items = Arc::new(data.items.iter().filter(|item| !gone.contains(&item.id)).cloned().collect())
+        }) {
             return Vec::new();
         }
         removed.iter().map(|item| item_path(&item.src)).filter(|path| !kept.contains(path)).collect()
@@ -810,7 +850,13 @@ impl LibraryController {
                     })
                     .collect(),
             );
-            data.quick_access = Arc::new(data.quick_access.iter().filter(|entry| !(entry.kind == ShortcutKind::Folder && ids.contains(&entry.id))).cloned().collect());
+            data.quick_access = Arc::new(
+                data.quick_access
+                    .iter()
+                    .filter(|entry| !(entry.kind == ShortcutKind::Folder && ids.contains(&entry.id)))
+                    .cloned()
+                    .collect(),
+            );
         })
     }
 
@@ -823,8 +869,17 @@ impl LibraryController {
         let saved = id.clone();
         self.edit(label, |data| {
             let existing = data.smart_folders.iter().find(|entry| entry.id == saved).map(|entry| entry.order.clone());
-            let order = existing.clone().unwrap_or_else(|| Self::order_after(folder.parent.as_deref(), data.smart_folders.iter().map(|f| (f.parent.as_deref(), f.order.as_str()))));
-            let next = SmartFolder { id: saved.clone(), name: folder.name, parent: folder.parent, order, color: folder.color, rules: folder.rules };
+            let order = existing.clone().unwrap_or_else(|| {
+                Self::order_after(folder.parent.as_deref(), data.smart_folders.iter().map(|f| (f.parent.as_deref(), f.order.as_str())))
+            });
+            let next = SmartFolder {
+                id: saved.clone(),
+                name: folder.name,
+                parent: folder.parent,
+                order,
+                color: folder.color,
+                rules: folder.rules,
+            };
             let mut list = (*data.smart_folders).clone();
             match list.iter_mut().find(|entry| entry.id == saved) {
                 Some(entry) if existing.is_some() => *entry = next,
@@ -849,7 +904,9 @@ impl LibraryController {
                 }
             }
             data.smart_folders = Arc::new(data.smart_folders.iter().filter(|f| !ids.contains(&f.id)).cloned().collect());
-            data.quick_access = Arc::new(data.quick_access.iter().filter(|entry| !(entry.kind == ShortcutKind::Smart && ids.contains(&entry.id))).cloned().collect());
+            data.quick_access = Arc::new(
+                data.quick_access.iter().filter(|entry| !(entry.kind == ShortcutKind::Smart && ids.contains(&entry.id))).cloned().collect(),
+            );
         })
     }
 
@@ -887,9 +944,19 @@ impl LibraryController {
                     })
                     .collect(),
             );
-            data.tag_groups = Arc::new(data.tag_groups.iter().map(|group| if has(&group.tags) { TagGroup { tags: swap(&group.tags), ..group.clone() } } else { group.clone() }).collect());
+            data.tag_groups = Arc::new(
+                data.tag_groups
+                    .iter()
+                    .map(|group| if has(&group.tags) { TagGroup { tags: swap(&group.tags), ..group.clone() } } else { group.clone() })
+                    .collect(),
+            );
             data.starred_tags = Arc::new(swap(&data.starred_tags));
-            data.smart_folders = Arc::new(data.smart_folders.iter().map(|folder| SmartFolder { rules: rename_in_rules(&folder.rules, &lower, &target), ..folder.clone() }).collect());
+            data.smart_folders = Arc::new(
+                data.smart_folders
+                    .iter()
+                    .map(|folder| SmartFolder { rules: rename_in_rules(&folder.rules, &lower, &target), ..folder.clone() })
+                    .collect(),
+            );
         })
     }
 
@@ -911,7 +978,15 @@ impl LibraryController {
                     })
                     .collect(),
             );
-            data.tag_groups = Arc::new(data.tag_groups.iter().map(|group| TagGroup { tags: group.tags.iter().filter(|own| own.to_lowercase() != lower).cloned().collect(), ..group.clone() }).collect());
+            data.tag_groups = Arc::new(
+                data.tag_groups
+                    .iter()
+                    .map(|group| TagGroup {
+                        tags: group.tags.iter().filter(|own| own.to_lowercase() != lower).cloned().collect(),
+                        ..group.clone()
+                    })
+                    .collect(),
+            );
             data.starred_tags = Arc::new(data.starred_tags.iter().filter(|own| own.to_lowercase() != lower).cloned().collect());
         })
     }
@@ -944,7 +1019,9 @@ impl LibraryController {
     }
 
     pub fn delete_tag_group(&mut self, id: &str) -> bool {
-        self.edit("Delete tag group", |data| data.tag_groups = Arc::new(data.tag_groups.iter().filter(|group| group.id != id).cloned().collect()))
+        self.edit("Delete tag group", |data| {
+            data.tag_groups = Arc::new(data.tag_groups.iter().filter(|group| group.id != id).cloned().collect())
+        })
     }
 
     pub fn toggle_quick_access(&mut self, kind: ShortcutKind, id: &str) -> bool {
@@ -964,7 +1041,14 @@ impl LibraryController {
         let counts = self.counts();
         let starred: HashSet<&String> = self.data.starred_tags.iter().collect();
         let mut tags: Vec<(String, usize)> = counts.tags.iter().map(|(tag, count)| (tag.clone(), *count)).collect();
-        tags.sort_by(|a, b| starred.contains(&b.0).cmp(&starred.contains(&a.0)).then(b.1.cmp(&a.1)).then_with(|| crate::js::locale_compare(&a.0, &b.0)).then_with(|| a.0.cmp(&b.0)));
+        tags.sort_by(|a, b| {
+            starred
+                .contains(&b.0)
+                .cmp(&starred.contains(&a.0))
+                .then(b.1.cmp(&a.1))
+                .then_with(|| crate::js::locale_compare(&a.0, &b.0))
+                .then_with(|| a.0.cmp(&b.0))
+        });
         tags
     }
 
@@ -986,7 +1070,13 @@ pub fn rename_in_rules(group: &RuleGroup, lower: &str, target: &str) -> RuleGrou
                     Some(Value::Array(values)) => {
                         let mut next = rule.clone();
                         next.value = Some(Value::Array(
-                            values.iter().map(|value| match value.as_str() { Some(tag) if tag.to_lowercase() == lower => Value::from(target), _ => value.clone() }).collect(),
+                            values
+                                .iter()
+                                .map(|value| match value.as_str() {
+                                    Some(tag) if tag.to_lowercase() == lower => Value::from(target),
+                                    _ => value.clone(),
+                                })
+                                .collect(),
                         ));
                         RuleNode::Rule(next)
                     }

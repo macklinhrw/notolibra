@@ -23,7 +23,28 @@ use gpui_kit::*;
 
 actions!(
     books_pane,
-    [MoveLeft, MoveRight, MoveUp, MoveDown, MoveFirst, MoveLast, Open, OpenBeside, Parent, NextPage, PreviousPage, FocusSearch, GoToFolder, SwitchSide, Back, CycleOrder, ToggleLayout, ToggleNested, ToggleFolders, Hints]
+    [
+        MoveLeft,
+        MoveRight,
+        MoveUp,
+        MoveDown,
+        MoveFirst,
+        MoveLast,
+        Open,
+        OpenBeside,
+        Parent,
+        NextPage,
+        PreviousPage,
+        FocusSearch,
+        GoToFolder,
+        SwitchSide,
+        Back,
+        CycleOrder,
+        ToggleLayout,
+        ToggleNested,
+        ToggleFolders,
+        Hints
+    ]
 );
 
 /// What a cursor stop on the shelf opens.
@@ -203,17 +224,23 @@ impl BooksPane {
             (Step::Up, Some(i)) => Some(i.saturating_sub(1)),
             // ← folds an open folder, else goes to its parent's row.
             (Step::Left, Some(i)) => match row {
-                Some(RailRow::Folder(f)) if self.open.contains(&self.shelf.folders[f].path) && !self.shelf.folders[f].children.is_empty() => {
+                Some(RailRow::Folder(f))
+                    if self.open.contains(&self.shelf.folders[f].path) && !self.shelf.folders[f].children.is_empty() =>
+                {
                     self.open.remove(&self.shelf.folders[f].path.clone());
                     self.save(cx);
                     Some(i)
                 }
-                Some(RailRow::Folder(f)) => self.shelf.folders[f].parent.and_then(|p| rows.iter().position(|r| *r == RailRow::Folder(p))).or(Some(i)),
+                Some(RailRow::Folder(f)) => {
+                    self.shelf.folders[f].parent.and_then(|p| rows.iter().position(|r| *r == RailRow::Folder(p))).or(Some(i))
+                }
                 _ => Some(i),
             },
             // → unfolds a folded folder, else opens the row.
             (Step::Right, Some(i)) => match row {
-                Some(RailRow::Folder(f)) if !self.open.contains(&self.shelf.folders[f].path) && !self.shelf.folders[f].children.is_empty() => {
+                Some(RailRow::Folder(f))
+                    if !self.open.contains(&self.shelf.folders[f].path) && !self.shelf.folders[f].children.is_empty() =>
+                {
                     self.open.insert(self.shelf.folders[f].path.clone());
                     self.save(cx);
                     Some(i)

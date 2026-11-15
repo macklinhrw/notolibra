@@ -35,7 +35,10 @@ impl ReviewKind for Listen {
     }
     fn unavailable(&self, input: &KindInput) -> Option<String> {
         if reading_of(input).is_none() || input.field("pitch").map(learn_japanese::accents).unwrap_or_default().is_empty() {
-            return Some("This card needs a `reading` and a `pitch` (its accent) to be heard with other accents, so it shows as a flip card.".to_owned());
+            return Some(
+                "This card needs a `reading` and a `pitch` (its accent) to be heard with other accents, so it shows as a flip card."
+                    .to_owned(),
+            );
         }
         None
     }
@@ -69,7 +72,22 @@ impl ReviewKind for Listen {
                         None => serde_json::Value::Null,
                     })
                     .collect();
-                let targets: serde_json::Map<String, serde_json::Value> = v.targets.borrow().iter().map(|(k, b)| (k.clone(), serde_json::json!([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]))).collect();
+                let targets: serde_json::Map<String, serde_json::Value> = v
+                    .targets
+                    .borrow()
+                    .iter()
+                    .map(|(k, b)| {
+                        (
+                            k.clone(),
+                            serde_json::json!([
+                                f32::from(b.origin.x),
+                                f32::from(b.origin.y),
+                                f32::from(b.size.width),
+                                f32::from(b.size.height)
+                            ]),
+                        )
+                    })
+                    .collect();
                 serde_json::json!({ "targets": targets, "choices": v.choices, "accents": v.accents, "sung": sung, "played": v.played, "picked": v.picked, "verdict": v.result.as_ref().map(|r| r.verdict.label()), "rating": v.result.as_ref().map(|r| r.rating.label()) })
             }) as Rc<dyn Fn(&App) -> serde_json::Value>
         };
@@ -104,7 +122,8 @@ impl ListenView {
         let choices = grade::choices(&accents, morae);
         let sung = vec![None; choices.len()];
         let (r, drops) = (reading.clone(), choices.clone());
-        let task = cx.background_executor().spawn(async move { drops.iter().map(|&d| learn_japanese::voice::sing(&r, d)).collect::<Vec<_>>() });
+        let task =
+            cx.background_executor().spawn(async move { drops.iter().map(|&d| learn_japanese::voice::sing(&r, d)).collect::<Vec<_>>() });
         cx.spawn(async move |this, cx| {
             let sung = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -113,7 +132,20 @@ impl ListenView {
             });
         })
         .detach();
-        ListenView { input, reading, morae, accents, choices, sung, playing: None, played: Vec::new(), picked: None, result: None, answered, targets: Rc::default() }
+        ListenView {
+            input,
+            reading,
+            morae,
+            accents,
+            choices,
+            sung,
+            playing: None,
+            played: Vec::new(),
+            picked: None,
+            result: None,
+            answered,
+            targets: Rc::default(),
+        }
     }
 
     /// Plays choice `i` (once it is sung).
@@ -163,21 +195,37 @@ impl Render for ListenView {
             };
             let mut row = div().flex().items_center().gap_3().px_3().py_2().rounded(ui::radius::LG).border_1().border_color(c.border);
             let targets = self.targets.clone();
-            row = row.child(div().relative().child(
-                ui::Button::new(("ja-listen-play", i))
-                    .icon(if self.playing == Some(i) { "volume-2" } else { "play" })
-                    .label(format!("{}", i + 1))
-                    .outline()
-                    .shortcut((i + 1).to_string())
-                    .disabled(!ready)
-                    .on_click(cx.listener(move |this, _, _, cx| this.play(i, cx))),
-            ).child(super::pitch::probe(&targets, format!("play:{i}"))));
+            row = row.child(
+                div()
+                    .relative()
+                    .child(
+                        ui::Button::new(("ja-listen-play", i))
+                            .icon(if self.playing == Some(i) { "volume-2" } else { "play" })
+                            .label(format!("{}", i + 1))
+                            .outline()
+                            .shortcut((i + 1).to_string())
+                            .disabled(!ready)
+                            .on_click(cx.listener(move |this, _, _, cx| this.play(i, cx))),
+                    )
+                    .child(super::pitch::probe(&targets, format!("play:{i}"))),
+            );
             match &self.result {
                 // After the pick: each choice's graph, the right one marked.
                 Some(_) => {
                     let right = self.accents.contains(&drop);
-                    let tone = if right { c.success } else if self.picked == Some(i) { c.danger } else { c.muted_foreground };
-                    row = row.child(pitch_graph(&self.reading, drop, "が", tone, c)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{drop}: {}", grade::pattern_name(drop, self.morae))));
+                    let tone = if right {
+                        c.success
+                    } else if self.picked == Some(i) {
+                        c.danger
+                    } else {
+                        c.muted_foreground
+                    };
+                    row = row.child(pitch_graph(&self.reading, drop, "が", tone, c)).child(
+                        div()
+                            .text_style(ui::Type::Small)
+                            .text_color(c.muted_foreground)
+                            .child(format!("{drop}: {}", grade::pattern_name(drop, self.morae))),
+                    );
                     if right {
                         row = row.child(ui::Badge::new("Right").tone(ui::Tone::Success));
                     } else if self.picked == Some(i) {
@@ -185,12 +233,25 @@ impl Render for ListenView {
                     }
                 }
                 None => {
-                    row = row.child(div().flex_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match (&failed, ready) {
-                        (Some(e), _) => e.clone(),
-                        (None, true) => format!("Reading {}", i + 1),
-                        (None, false) => "Being sung…".to_owned(),
-                    }));
-                    row = row.child(div().relative().child(ui::Button::new(("ja-listen-pick", i)).label("This one").small().ghost().on_click(cx.listener(move |this, _, window, cx| this.pick(i, window, cx)))).child(super::pitch::probe(&targets, format!("pick:{i}"))));
+                    row = row.child(div().flex_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(
+                        match (&failed, ready) {
+                            (Some(e), _) => e.clone(),
+                            (None, true) => format!("Reading {}", i + 1),
+                            (None, false) => "Being sung…".to_owned(),
+                        },
+                    ));
+                    row = row.child(
+                        div()
+                            .relative()
+                            .child(
+                                ui::Button::new(("ja-listen-pick", i))
+                                    .label("This one")
+                                    .small()
+                                    .ghost()
+                                    .on_click(cx.listener(move |this, _, window, cx| this.pick(i, window, cx))),
+                            )
+                            .child(super::pitch::probe(&targets, format!("pick:{i}"))),
+                    );
                 }
             }
             list = list.child(row);
@@ -199,10 +260,19 @@ impl Render for ListenView {
             .flex()
             .flex_col()
             .gap_4()
-            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Listen to each, then pick the one said with the right accent."))
+            .child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("Listen to each, then pick the one said with the right accent."),
+            )
             .child(plain_word(&word, WORD))
             .child(list)
-            .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Sung by the app's voice on each accent: listen for the highs and lows, not the vowels."))
+            .child(
+                div()
+                    .text_style(ui::Type::Caption)
+                    .text_color(c.muted_foreground)
+                    .child("Sung by the app's voice on each accent: listen for the highs and lows, not the vowels."),
+            )
     }
 }
-

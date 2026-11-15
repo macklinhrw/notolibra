@@ -50,7 +50,12 @@ unsafe extern "C" fn size(_: GhosttyTerminal, userdata: *mut c_void, out: *mut G
     let effects = unsafe { &*(userdata as *const Effects) };
     let Some(size) = *effects.size.lock().unwrap() else { return false };
     unsafe {
-        *out = GhosttySizeReportSize { rows: size.lines, columns: size.columns, cell_width: size.cell_width.into(), cell_height: size.cell_height.into() };
+        *out = GhosttySizeReportSize {
+            rows: size.lines,
+            columns: size.columns,
+            cell_width: size.cell_width.into(),
+            cell_height: size.cell_height.into(),
+        };
     }
     true
 }
@@ -140,7 +145,15 @@ impl Vt {
 
     pub fn resize(&mut self, size: WindowSize) {
         // SAFETY: a live terminal.
-        unsafe { ghostty_terminal_resize(self.raw, size.columns.max(1), size.lines.max(1), size.cell_width.max(1).into(), size.cell_height.max(1).into()) };
+        unsafe {
+            ghostty_terminal_resize(
+                self.raw,
+                size.columns.max(1),
+                size.lines.max(1),
+                size.cell_width.max(1).into(),
+                size.cell_height.max(1).into(),
+            )
+        };
     }
 
     /// The theme's colours as the terminal's defaults, so OSC 4, 10 and 11
@@ -245,7 +258,12 @@ impl Vt {
     }
 
     pub fn select_word(&self, grid_ref: GhosttyGridRef) -> Option<GhosttySelection> {
-        let options = GhosttyTerminalSelectWordOptions { size: std::mem::size_of::<GhosttyTerminalSelectWordOptions>(), grid_ref, boundary_codepoints: std::ptr::null(), boundary_codepoints_len: 0 };
+        let options = GhosttyTerminalSelectWordOptions {
+            size: std::mem::size_of::<GhosttyTerminalSelectWordOptions>(),
+            grid_ref,
+            boundary_codepoints: std::ptr::null(),
+            boundary_codepoints_len: 0,
+        };
         let mut out = GhosttySelection::default();
         // SAFETY: options with Ghostty's default word boundaries.
         (unsafe { ghostty_terminal_select_word(self.raw, &options, &mut out) } == SUCCESS).then_some(out)
@@ -273,7 +291,13 @@ impl Vt {
     /// The selection as plain text, wrapped rows joined and trailing blanks
     /// trimmed (Ghostty's copy).
     pub fn selection_text(&self) -> Option<String> {
-        let options = GhosttyTerminalSelectionFormatOptions { size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(), emit: FORMAT_PLAIN, unwrap: true, trim: true, selection: std::ptr::null() };
+        let options = GhosttyTerminalSelectionFormatOptions {
+            size: std::mem::size_of::<GhosttyTerminalSelectionFormatOptions>(),
+            emit: FORMAT_PLAIN,
+            unwrap: true,
+            trim: true,
+            selection: std::ptr::null(),
+        };
         let (mut ptr, mut len) = (std::ptr::null_mut(), 0usize);
         // SAFETY: out-pointers for an allocation freed by `take`.
         let result = unsafe { ghostty_terminal_selection_format_alloc(self.raw, std::ptr::null(), options, &mut ptr, &mut len) };
@@ -307,7 +331,14 @@ impl Vt {
     pub fn format_with(&self, emit: std::ffi::c_int, unwrap: bool) -> String {
         let mut extra = GhosttyFormatterTerminalExtra { size: std::mem::size_of::<GhosttyFormatterTerminalExtra>(), ..Default::default() };
         extra.screen.size = std::mem::size_of::<GhosttyFormatterScreenExtra>();
-        let options = GhosttyFormatterTerminalOptions { size: std::mem::size_of::<GhosttyFormatterTerminalOptions>(), emit, unwrap, trim: true, extra, selection: std::ptr::null() };
+        let options = GhosttyFormatterTerminalOptions {
+            size: std::mem::size_of::<GhosttyFormatterTerminalOptions>(),
+            emit,
+            unwrap,
+            trim: true,
+            extra,
+            selection: std::ptr::null(),
+        };
         let mut formatter: GhosttyFormatter = std::ptr::null_mut();
         // SAFETY: the formatter borrows this terminal only for this call.
         unsafe {

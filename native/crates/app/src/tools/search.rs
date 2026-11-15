@@ -26,7 +26,7 @@
 //!   They come off the UI thread after the word results, as the palette's.
 
 use super::index::IndexService;
-use super::{ ToolEvent, marked_runs, patch};
+use super::{ToolEvent, marked_runs, patch};
 use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -289,7 +289,13 @@ impl SearchView {
             let (results, has_page, elapsed) = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.running = false;
-                log::debug!("search: {:?} in {:.1} ms ({} pages, {} blocks)", request.query, elapsed.as_secs_f64() * 1000., results.page_count, results.block_count);
+                log::debug!(
+                    "search: {:?} in {:.1} ms ({} pages, {} blocks)",
+                    request.query,
+                    elapsed.as_secs_f64() * 1000.,
+                    results.page_count,
+                    results.block_count
+                );
                 this.response = Some(Response { request, results, has_page });
                 if this.queued {
                     this.queued = false;
@@ -306,7 +312,10 @@ impl SearchView {
     /// they come, if the query and scope are still the ones shown.
     fn run_meaning(&mut self, request: &Request, cx: &mut Context<Self>) {
         let strict = request.filters.case_sensitive || request.filters.whole_word || request.filters.exact_phrase;
-        if strict || request.filters.kind != ResultKind::All || self.meaning.as_ref().is_some_and(|(q, scope, _)| *q == request.query && *scope == request.scope) {
+        if strict
+            || request.filters.kind != ResultKind::All
+            || self.meaning.as_ref().is_some_and(|(q, scope, _)| *q == request.query && *scope == request.scope)
+        {
             return;
         }
         let Some(embeddings) = crate::embeddings::get(&self.root) else { return };
@@ -336,7 +345,11 @@ impl SearchView {
     /// already listed as pages, at most [`MEANING_ROWS`].
     fn meaning_rows(&self) -> Vec<SearchHit> {
         let strict = self.filters.case_sensitive || self.filters.whole_word || self.filters.exact_phrase;
-        let Some((_, _, hits)) = self.meaning.as_ref().filter(|(q, scope, _)| *q == self.query && *scope == self.scope && self.filters.kind == ResultKind::All && !strict) else {
+        let Some((_, _, hits)) = self
+            .meaning
+            .as_ref()
+            .filter(|(q, scope, _)| *q == self.query && *scope == self.scope && self.filters.kind == ResultKind::All && !strict)
+        else {
             return Vec::new();
         };
         let pages: Vec<&str> = self.current().map(|r| r.results.pages.iter().map(|p| p.path.as_str()).collect()).unwrap_or_default();
@@ -354,7 +367,9 @@ impl SearchView {
             return self.recent(cx);
         }
         match self.current() {
-            Some(response) => response.results.pages.iter().cloned().chain(self.meaning_rows()).chain(response.results.blocks.iter().cloned()).collect(),
+            Some(response) => {
+                response.results.pages.iter().cloned().chain(self.meaning_rows()).chain(response.results.blocks.iter().cloned()).collect()
+            }
             None => self
                 .shown
                 .iter()
@@ -391,7 +406,14 @@ impl SearchView {
         paths.truncate(20);
         paths
             .into_iter()
-            .map(|path| SearchHit { kind: HitKind::Page, title: titles.get(&path).cloned().unwrap_or_default(), path, text: String::new(), position: 0, score: 0 })
+            .map(|path| SearchHit {
+                kind: HitKind::Page,
+                title: titles.get(&path).cloned().unwrap_or_default(),
+                path,
+                text: String::new(),
+                position: 0,
+                score: 0,
+            })
             .collect()
     }
 
@@ -447,7 +469,22 @@ impl SearchView {
     /// The first rows drawn for the current query: (path, kind, title), for
     /// verification runs.
     pub fn rows_for_test(&self, cx: &mut App) -> Vec<(String, &'static str, String)> {
-        self.hits(cx).into_iter().map(|h| (h.path, if h.score == MEANING { "meaning" } else if h.kind == HitKind::Page { "page" } else { "block" }, h.title)).collect()
+        self.hits(cx)
+            .into_iter()
+            .map(|h| {
+                (
+                    h.path,
+                    if h.score == MEANING {
+                        "meaning"
+                    } else if h.kind == HitKind::Page {
+                        "page"
+                    } else {
+                        "block"
+                    },
+                    h.title,
+                )
+            })
+            .collect()
     }
 
     pub fn counts_for_test(&self) -> Option<(usize, usize)> {
@@ -499,12 +536,26 @@ struct RowColors {
 fn row_colors(pal: &ui::Colors, selected: bool, hovered: bool) -> RowColors {
     if hovered {
         let text = pal.list_hover_foreground;
-        RowColors { background: Some(pal.list_hover), border: if selected { pal.input } else { gpui_kit::transparent_black() }, text, secondary: text, mark: text, excerpt: text }
+        RowColors {
+            background: Some(pal.list_hover),
+            border: if selected { pal.input } else { gpui_kit::transparent_black() },
+            text,
+            secondary: text,
+            mark: text,
+            excerpt: text,
+        }
     } else if selected {
         let text = pal.selected_foreground;
         RowColors { background: Some(pal.selected), border: pal.input, text, secondary: text, mark: text, excerpt: text }
     } else {
-        RowColors { background: None, border: gpui_kit::transparent_black(), text: pal.foreground, secondary: pal.muted_foreground, mark: pal.selected_foreground, excerpt: pal.foreground }
+        RowColors {
+            background: None,
+            border: gpui_kit::transparent_black(),
+            text: pal.foreground,
+            secondary: pal.muted_foreground,
+            mark: pal.selected_foreground,
+            excerpt: pal.foreground,
+        }
     }
 }
 
@@ -516,7 +567,13 @@ impl SearchView {
         let meaning = hit.score == MEANING;
         let font = |size_weight: FontWeight| Font { family: ::ui::FONT.into(), weight: size_weight, ..gpui_kit::font(::ui::FONT) };
         let title_ranges = highlight_ranges(&hit.title, &self.query, self.filters);
-        let title = StyledText::new(hit.title.clone()).with_runs(marked_runs(&hit.title, &title_ranges, font(FontWeight::MEDIUM), colors.text, colors.mark));
+        let title = StyledText::new(hit.title.clone()).with_runs(marked_runs(
+            &hit.title,
+            &title_ranges,
+            font(FontWeight::MEDIUM),
+            colors.text,
+            colors.mark,
+        ));
         let detail = match hit.kind {
             HitKind::Block => {
                 let text = hit.text.replace('\n', " ");
@@ -525,7 +582,13 @@ impl SearchView {
                     .text_style(ui::Type::Small)
                     .line_clamp(2)
                     .overflow_hidden()
-                    .child(StyledText::new(text.clone()).with_runs(marked_runs(&text, &ranges, font(FontWeight::NORMAL), colors.excerpt, colors.mark)))
+                    .child(StyledText::new(text.clone()).with_runs(marked_runs(
+                        &text,
+                        &ranges,
+                        font(FontWeight::NORMAL),
+                        colors.excerpt,
+                        colors.mark,
+                    )))
                     .into_any_element()
             }
             HitKind::Page => div()
@@ -555,7 +618,13 @@ impl SearchView {
             .text_color(colors.text)
             .cursor_pointer()
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                let next = if *hovered { Some(index) } else if this.hovered == Some(index) { None } else { this.hovered };
+                let next = if *hovered {
+                    Some(index)
+                } else if this.hovered == Some(index) {
+                    None
+                } else {
+                    this.hovered
+                };
                 if next != this.hovered {
                     this.hovered = next;
                     cx.notify_visual();
@@ -580,9 +649,37 @@ impl SearchView {
                 this.open(&open_hit, options, cx);
                 cx.notify();
             }))
-            .child(div().mt(px(2.)).flex_none().child(ui::Icon::new(if meaning { "sparkles" } else if hit.kind == HitKind::Page { "file-text" } else { "hash" }).color(colors.secondary)))
-            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_style(ui::Type::Body).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)).child(detail))
-            .child(ui::Badge::new(if meaning { "Meaning" } else if hit.kind == HitKind::Page { "Page" } else { "Block" }).mt(px(1.)))
+            .child(
+                div().mt(px(2.)).flex_none().child(
+                    ui::Icon::new(if meaning {
+                        "sparkles"
+                    } else if hit.kind == HitKind::Page {
+                        "file-text"
+                    } else {
+                        "hash"
+                    })
+                    .color(colors.secondary),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().text_style(ui::Type::Body).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
+                    .child(detail),
+            )
+            .child(
+                ui::Badge::new(if meaning {
+                    "Meaning"
+                } else if hit.kind == HitKind::Page {
+                    "Page"
+                } else {
+                    "Block"
+                })
+                .mt(px(1.)),
+            )
             .into_any_element()
     }
 
@@ -614,13 +711,20 @@ impl SearchView {
     fn render_filters(&self, pal: &ui::Colors, cx: &mut Context<Self>) -> Div {
         let kinds = [ResultKind::All, ResultKind::Pages, ResultKind::Blocks];
         let kind = self.filters.kind;
-        let toggle = |id: &'static str, icon: &'static str, tip: &'static str, pressed: bool, apply: fn(&mut SearchFilters), cx: &mut Context<Self>| {
-            ui::Button::new(id).icon(icon).quiet().small().selected(pressed).tooltip(tip).on_click(cx.listener(move |this, _, window, cx| {
-                let mut filters = this.filters;
-                apply(&mut filters);
-                this.set_filters(filters, cx);
-                this.focus_input(window, cx);
-            }))
+        let toggle = |id: &'static str,
+                      icon: &'static str,
+                      tip: &'static str,
+                      pressed: bool,
+                      apply: fn(&mut SearchFilters),
+                      cx: &mut Context<Self>| {
+            ui::Button::new(id).icon(icon).quiet().small().selected(pressed).tooltip(tip).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    let mut filters = this.filters;
+                    apply(&mut filters);
+                    this.set_filters(filters, cx);
+                    this.focus_input(window, cx);
+                },
+            ))
         };
         div()
             .flex()
@@ -632,19 +736,46 @@ impl SearchView {
             .py(px(7.))
             .border_b_1()
             .border_color(pal.border)
-            .child(ui::Segmented::new("search-kind").segments(["All", "Pages", "Blocks"]).small().selected(kinds.iter().position(|k| *k == kind).unwrap_or(0)).on_change(cx.listener(move |this, index: &usize, window, cx| {
-                let mut filters = this.filters;
-                filters.kind = kinds[*index];
-                this.set_filters(filters, cx);
-                this.focus_input(window, cx);
-            })))
+            .child(
+                ui::Segmented::new("search-kind")
+                    .segments(["All", "Pages", "Blocks"])
+                    .small()
+                    .selected(kinds.iter().position(|k| *k == kind).unwrap_or(0))
+                    .on_change(cx.listener(move |this, index: &usize, window, cx| {
+                        let mut filters = this.filters;
+                        filters.kind = kinds[*index];
+                        this.set_filters(filters, cx);
+                        this.focus_input(window, cx);
+                    })),
+            )
             .child(
                 div()
                     .flex()
                     .gap(px(2.))
-                    .child(toggle("search-case", "case-sensitive", "Match case", self.filters.case_sensitive, |f| f.case_sensitive = !f.case_sensitive, cx))
-                    .child(toggle("search-word", "whole-word", "Match whole words (strict; no fuzzy page names)", self.filters.whole_word, |f| f.whole_word = !f.whole_word, cx))
-                    .child(toggle("search-phrase", "quote", "Match the exact phrase in order (strict; no fuzzy page names)", self.filters.exact_phrase, |f| f.exact_phrase = !f.exact_phrase, cx)),
+                    .child(toggle(
+                        "search-case",
+                        "case-sensitive",
+                        "Match case",
+                        self.filters.case_sensitive,
+                        |f| f.case_sensitive = !f.case_sensitive,
+                        cx,
+                    ))
+                    .child(toggle(
+                        "search-word",
+                        "whole-word",
+                        "Match whole words (strict; no fuzzy page names)",
+                        self.filters.whole_word,
+                        |f| f.whole_word = !f.whole_word,
+                        cx,
+                    ))
+                    .child(toggle(
+                        "search-phrase",
+                        "quote",
+                        "Match the exact phrase in order (strict; no fuzzy page names)",
+                        self.filters.exact_phrase,
+                        |f| f.exact_phrase = !f.exact_phrase,
+                        cx,
+                    )),
             )
     }
 }
@@ -672,7 +803,11 @@ impl Render for SearchView {
             }))
             .when(self.palette, |input| input.on_close(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(ToolEvent::Close))));
         let scope = (!self.scope.is_empty()).then(|| {
-            div().px(px(12.)).pt(px(8.)).child(ui::Chip::new("search-scope", self.scope.clone()).icon("folder").on_remove(cx.listener(|this, _, _, cx| this.clear_scope(cx))))
+            div().px(px(12.)).pt(px(8.)).child(
+                ui::Chip::new("search-scope", self.scope.clone())
+                    .icon("folder")
+                    .on_remove(cx.listener(|this, _, _, cx| this.clear_scope(cx))),
+            )
         });
         let count = self.filters.count();
         let refine = ui::Button::new("search-refine")
@@ -708,14 +843,21 @@ impl Render for SearchView {
         })
         .track_scroll(&self.scroll)
         .size_full();
-        let current = self.current().map(|r| (r.results.page_count > r.results.pages.len() || r.results.block_count > r.results.blocks.len(), hits.is_empty()));
+        let current = self
+            .current()
+            .map(|r| (r.results.page_count > r.results.pages.len() || r.results.block_count > r.results.blocks.len(), hits.is_empty()));
         let empty = (!self.query.trim().is_empty() && !self.running && current.is_some_and(|(_, none)| none)).then(|| {
             let kinds = match self.filters.kind {
                 ResultKind::All => "pages or blocks",
                 ResultKind::Pages => "pages",
                 ResultKind::Blocks => "blocks",
             };
-            div().absolute().inset_0().child(ui::EmptyState::new(format!("No matching {kinds}")).icon("search").description("Try fewer words, or turn off strict matching under Refine.").size_full())
+            div().absolute().inset_0().child(
+                ui::EmptyState::new(format!("No matching {kinds}"))
+                    .icon("search")
+                    .description("Try fewer words, or turn off strict matching under Refine.")
+                    .size_full(),
+            )
         });
         let more = current.filter(|(more, _)| *more).map(|_| {
             let at_max = self.limit >= MAX_LIMIT;

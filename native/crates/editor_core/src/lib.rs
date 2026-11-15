@@ -46,12 +46,8 @@ mod tests;
 pub use change::{ChangeDesc, ChangeSet, ChangeSpec, MapMode};
 pub use doc::{Document, Line, normalize_line_breaks};
 pub use history::{History, HistoryConfig, HistoryStep, redo, undo};
-pub use input::{
-    CompositionPhase, EditorCommand, compose, insert_text, insert_text_in_range, paste, run_command,
-};
+pub use input::{CompositionPhase, EditorCommand, compose, insert_text, insert_text_in_range, paste, run_command};
 pub use pairs::{MarkdownPair, PairEdit, pair_edit, valid_pairs};
 pub use selection::{EditorSelection, SelectionRange};
-pub use state::{
-    Clock, Config, EditorState, Effect, Isolate, RangeChange, Transaction, system_clock,
-};
+pub use state::{Clock, Config, EditorState, Effect, Isolate, RangeChange, Transaction, system_clock};
 pub use view::{CommandContext, FocusTarget, FoldRegion, NoView, ViewHooks};

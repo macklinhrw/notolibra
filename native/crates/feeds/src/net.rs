@@ -12,7 +12,8 @@ pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
 /// `timeout`.
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 
-const ACCEPT: &str = "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5";
+const ACCEPT: &str =
+    "application/rss+xml, application/atom+xml, application/feed+json, application/xml;q=0.9, text/xml;q=0.9, text/html;q=0.8, */*;q=0.5";
 
 #[derive(Clone, Debug)]
 pub struct Response {
@@ -94,9 +95,20 @@ impl Net for Ureq {
         let mut response = request.call().map_err(map_error)?;
         let status = response.status();
         let final_url = response.get_uri().to_string();
-        let headers = response.headers().iter().map(|(k, v)| (k.as_str().to_ascii_lowercase(), v.to_str().unwrap_or_default().to_owned())).collect();
-        let body = if status.as_u16() == 304 { Vec::new() } else { response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(map_error)? };
-        Ok(Response { status: status.as_u16(), status_text: status.canonical_reason().unwrap_or_default().to_owned(), url: final_url, headers, body })
+        let headers =
+            response.headers().iter().map(|(k, v)| (k.as_str().to_ascii_lowercase(), v.to_str().unwrap_or_default().to_owned())).collect();
+        let body = if status.as_u16() == 304 {
+            Vec::new()
+        } else {
+            response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().map_err(map_error)?
+        };
+        Ok(Response {
+            status: status.as_u16(),
+            status_text: status.canonical_reason().unwrap_or_default().to_owned(),
+            url: final_url,
+            headers,
+            body,
+        })
     }
 }
 
@@ -104,7 +116,11 @@ fn map_error(error: ureq::Error) -> NetError {
     match error {
         ureq::Error::Timeout(_) => NetError::Timeout,
         ureq::Error::BodyExceedsLimit(_) => NetError::TooLarge,
-        ureq::Error::Io(io) if io.to_string().contains("exceeds limit") || io.get_ref().is_some_and(|inner| inner.to_string().contains("limit")) => NetError::TooLarge,
+        ureq::Error::Io(io)
+            if io.to_string().contains("exceeds limit") || io.get_ref().is_some_and(|inner| inner.to_string().contains("limit")) =>
+        {
+            NetError::TooLarge
+        }
         ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::TimedOut => NetError::Timeout,
         other => NetError::Other(format!("The address could not be reached: {other}.")),
     }
@@ -142,7 +158,10 @@ mod tests {
     fn decodes_the_declared_charset() {
         assert_eq!(decode("\u{feff}héllo".as_bytes(), None), "héllo");
         assert_eq!(decode(b"caf\xe9", Some("text/xml; charset=ISO-8859-1")), "café");
-        assert_eq!(decode(b"<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>\x93q\x94</a>", Some("application/xml")), "<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>“q”</a>");
+        assert_eq!(
+            decode(b"<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>\x93q\x94</a>", Some("application/xml")),
+            "<?xml version=\"1.0\" encoding=\"windows-1252\"?><a>“q”</a>"
+        );
         assert_eq!(decode(b"plain", Some("text/plain; charset=nonsense")), "plain");
     }
 }

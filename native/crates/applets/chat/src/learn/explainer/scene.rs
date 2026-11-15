@@ -185,7 +185,14 @@ fn number(shape: &Value, key: &str) -> f32 {
 pub fn rect_of(shape: &Value, t: &Affine, opacity: f32, k: f32) -> Rect {
     let (x, y) = t.apply(number(shape, "x"), number(shape, "y"));
     let scale = t.length() * k;
-    Rect { shape: shape as *const Value as usize, x: (x * k).round() as i32, y: (y * k).round() as i32, w: (number(shape, "w") * scale).round().max(1.) as u32, h: (number(shape, "h") * scale).round().max(1.) as u32, opacity }
+    Rect {
+        shape: shape as *const Value as usize,
+        x: (x * k).round() as i32,
+        y: (y * k).round() as i32,
+        w: (number(shape, "w") * scale).round().max(1.) as u32,
+        h: (number(shape, "h") * scale).round().max(1.) as u32,
+        opacity,
+    }
 }
 
 fn walk<'v>(shapes: &'v [Value], t: Affine, opacity: f32, out: &mut Vec<(&'v Value, Affine, f32)>) {
@@ -250,7 +257,12 @@ fn render(renderer: &Renderer, shots: &[Shot], quality: Quality) -> (Vec<Picture
 }
 
 fn images(pictures: Vec<Picture>) -> (Vec<Option<Arc<RenderImage>>>, Vec<Vec<f32>>) {
-    pictures.into_iter().map(|(bgra, w, h, seen)| (image::RgbaImage::from_raw(w, h, bgra).map(|buffer| Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))), seen)).unzip()
+    pictures
+        .into_iter()
+        .map(|(bgra, w, h, seen)| {
+            (image::RgbaImage::from_raw(w, h, bgra).map(|buffer| Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]))), seen)
+        })
+        .unzip()
 }
 
 /// A point of the world as a frame writes it: `[x, y, z]`.
@@ -313,14 +325,28 @@ impl Scenes {
             // The objects it is inside (their places in the scene's list) don't hide it.
             list.push(scene3d::Probe { point, inside: inside_of(probe) });
             let at = list.len() - 1;
-            let unless = probe.get("unless").and_then(Value::as_array).into_iter().flatten().filter_map(point_of).map(|p| {
-                list.push(p.into());
-                list.len() - 1
-            }).collect();
-            let also = probe.get("also").and_then(Value::as_array).into_iter().flatten().filter_map(point_of).map(|p| {
-                list.push(scene3d::Probe { point: p, inside: inside_of(probe) });
-                list.len() - 1
-            }).collect();
+            let unless = probe
+                .get("unless")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(point_of)
+                .map(|p| {
+                    list.push(p.into());
+                    list.len() - 1
+                })
+                .collect();
+            let also = probe
+                .get("also")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(point_of)
+                .map(|p| {
+                    list.push(scene3d::Probe { point: p, inside: inside_of(probe) });
+                    list.len() - 1
+                })
+                .collect();
             let hidden = probe.get("hidden").and_then(Value::as_f64).map_or(0., |h| h.clamp(0., 1.) as f32);
             probes.insert(group as *const Value as usize, Probe { scene, at, unless, also, hidden });
         }
@@ -331,7 +357,9 @@ impl Scenes {
                 let id = format!("{prefix}{}", object.geometry);
                 if !self.renderer.contains(&id) && !named.contains(&id) {
                     self.stats.fetched += 1;
-                    if let Some(geometry) = engine.buffer_text(place, &object.geometry).and_then(|json| serde_json::from_str::<scene3d::Geometry>(&json).ok()) {
+                    if let Some(geometry) =
+                        engine.buffer_text(place, &object.geometry).and_then(|json| serde_json::from_str::<scene3d::Geometry>(&json).ok())
+                    {
                         self.renderer.insert(&id, &geometry);
                     }
                 }
@@ -346,7 +374,12 @@ impl Scenes {
             for probe in &points {
                 (probe.point.map(f64::to_bits), &probe.inside).hash(&mut hasher);
             }
-            entries.push(Entry { shape: shape as *const Value as usize, scene: Arc::new(scene), content: hasher.finish(), probes: Arc::new(points) });
+            entries.push(Entry {
+                shape: shape as *const Value as usize,
+                scene: Arc::new(scene),
+                content: hasher.finish(),
+                probes: Arc::new(points),
+            });
         }
         self.frames.insert(address, Parsed { frame: frame.clone(), entries, probes });
         // Buffers no recent frame of any figure names are let go (the engine has released them, or will).
@@ -375,7 +408,9 @@ impl Scenes {
     pub fn label_opacity(&self, place: usize, frame: &Rc<Vec<Value>>, group: &Value) -> f32 {
         let Some(parsed) = self.frames.get(&(Rc::as_ptr(frame) as usize)) else { return 1. };
         let Some(probe) = parsed.probes.get(&(group as *const Value as usize)) else { return 1. };
-        let Some(shown) = self.places.get(&place).and_then(|p| p.shown.as_ref()).filter(|shown| Rc::ptr_eq(&shown.frame, frame)) else { return 1. };
+        let Some(shown) = self.places.get(&place).and_then(|p| p.shown.as_ref()).filter(|shown| Rc::ptr_eq(&shown.frame, frame)) else {
+            return 1.;
+        };
         let seen = |at: usize| shown.seen.get(probe.scene).and_then(|list| list.get(at)).is_none_or(|v| *v >= 0.5);
         if seen(probe.at) && probe.also.iter().all(|at| seen(*at)) && !probe.unless.iter().any(|at| seen(*at)) { 1. } else { probe.hidden }
     }
@@ -408,7 +443,14 @@ impl Scenes {
 /// its scenes' pictures ready. `current` when they are (made here if that's
 /// quick), else the last frame whose pictures are, while `current`'s are
 /// made off the UI thread. `k` is the display's pixels a figure unit.
-pub fn resolve(cell: &Rc<RefCell<Scenes>>, place: usize, current: &Rc<Vec<Value>>, k: f32, entity: &WeakEntity<LearnPane>, cx: &mut App) -> Rc<Vec<Value>> {
+pub fn resolve(
+    cell: &Rc<RefCell<Scenes>>,
+    place: usize,
+    current: &Rc<Vec<Value>>,
+    k: f32,
+    entity: &WeakEntity<LearnPane>,
+    cx: &mut App,
+) -> Rc<Vec<Value>> {
     let mut scenes = cell.borrow_mut();
     let scenes = &mut *scenes;
     scenes.stats.paints += 1;
@@ -417,7 +459,17 @@ pub fn resolve(cell: &Rc<RefCell<Scenes>>, place: usize, current: &Rc<Vec<Value>
     if rects.len() != parsed.entries.len() || rects.is_empty() {
         return current.clone();
     }
-    let shots: Vec<Shot> = parsed.entries.iter().zip(&rects).map(|(entry, rect)| Shot { scene: entry.scene.clone(), size: picture_size(rect), opacity: rect.opacity, probes: entry.probes.clone() }).collect();
+    let shots: Vec<Shot> = parsed
+        .entries
+        .iter()
+        .zip(&rects)
+        .map(|(entry, rect)| Shot {
+            scene: entry.scene.clone(),
+            size: picture_size(rect),
+            opacity: rect.opacity,
+            probes: entry.probes.clone(),
+        })
+        .collect();
     let keys: Vec<u64> = parsed
         .entries
         .iter()
@@ -544,18 +596,36 @@ pub fn resolve(cell: &Rc<RefCell<Scenes>>, place: usize, current: &Rc<Vec<Value>
 
 /// A scene as agents read it: where its camera is, what it looks at, and how many objects it draws.
 pub fn describe(shape: &Value) -> String {
-    let triple = |v: Option<&Value>| v.and_then(Value::as_array).filter(|a| a.len() == 3).map(|a| format!("({})", a.iter().map(|n| format!("{}", (n.as_f64().unwrap_or(0.) * 100.).round() / 100.)).collect::<Vec<_>>().join(", ")));
+    let triple = |v: Option<&Value>| {
+        v.and_then(Value::as_array).filter(|a| a.len() == 3).map(|a| {
+            format!(
+                "({})",
+                a.iter().map(|n| format!("{}", (n.as_f64().unwrap_or(0.) * 100.).round() / 100.)).collect::<Vec<_>>().join(", ")
+            )
+        })
+    };
     let camera = shape.get("camera");
     let objects = shape.get("objects").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let count = |kind: &str| objects.iter().filter(|o| o.get("kind").and_then(Value::as_str) == Some(kind)).count();
     let mut kinds = Vec::new();
-    for (kind, one, many) in [("mesh", "mesh", "meshes"), ("lines", "line", "lines"), ("segments", "set of segments", "sets of segments"), ("points", "set of points", "sets of points")] {
+    for (kind, one, many) in [
+        ("mesh", "mesh", "meshes"),
+        ("lines", "line", "lines"),
+        ("segments", "set of segments", "sets of segments"),
+        ("points", "set of points", "sets of points"),
+    ] {
         let n = count(kind);
         if n > 0 {
             kinds.push(format!("{n} {}", if n == 1 { one } else { many }));
         }
     }
-    let mut out = format!("3D scene at ({:.0}, {:.0}), {:.0} × {:.0}", number(shape, "x"), number(shape, "y"), number(shape, "w"), number(shape, "h"));
+    let mut out = format!(
+        "3D scene at ({:.0}, {:.0}), {:.0} × {:.0}",
+        number(shape, "x"),
+        number(shape, "y"),
+        number(shape, "w"),
+        number(shape, "h")
+    );
     match (triple(camera.and_then(|c| c.get("position"))), triple(camera.and_then(|c| c.get("target")))) {
         (Some(position), Some(target)) => out.push_str(&format!(": camera at {position} looking at {target}")),
         (Some(position), None) => out.push_str(&format!(": camera at {position}")),

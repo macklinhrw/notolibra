@@ -70,7 +70,10 @@ fn stamp_of(row: &Row, field: &str) -> String {
 }
 
 fn latest(stamps: &Map<String, Value>, fallback: &str) -> String {
-    stamps.values().filter_map(Value::as_str).fold(fallback.to_owned(), |max, stamp| if stamp > max.as_str() { stamp.to_owned() } else { max })
+    stamps
+        .values()
+        .filter_map(Value::as_str)
+        .fold(fallback.to_owned(), |max, stamp| if stamp > max.as_str() { stamp.to_owned() } else { max })
 }
 
 /// `mergeRow`: per field, the value changed last wins; on a tie the
@@ -183,8 +186,10 @@ mod tests {
     // tests/task-occurrences.test.ts › merges per field, in any order
     #[test]
     fn merges_per_field_in_any_order() {
-        let fields = task(json!({ "id": "t", "title": "Run", "notes": null, "project": null, "section": null, "parent_id": null, "labels": [], "priority": 4, "date": "2026-10-05", "time": null, "duration": null,
-            "recurrence": null, "starts_on": null, "ends_on": null, "completed_at": null, "position": 0, "created_at": "2026-10-01T00:00:00.000Z", "deleted_at": null }));
+        let fields = task(
+            json!({ "id": "t", "title": "Run", "notes": null, "project": null, "section": null, "parent_id": null, "labels": [], "priority": 4, "date": "2026-10-05", "time": null, "duration": null,
+            "recurrence": null, "starts_on": null, "ends_on": null, "completed_at": null, "position": 0, "created_at": "2026-10-01T00:00:00.000Z", "deleted_at": null }),
+        );
         let base = stamp_row(None, fields, "2026-10-01T00:00:00.000Z");
         let with = |row: &Row, key: &str, value: Value| {
             let mut next = row.clone();
@@ -196,7 +201,10 @@ mod tests {
         let one = merge_row(Some(&merge_row(Some(&base), &phone)), &desk);
         let two = merge_row(Some(&merge_row(Some(&base), &desk)), &phone);
         assert!(same_value(&Value::Object(one.clone()), &Value::Object(two)));
-        assert_eq!((one["title"].as_str(), one["time"].as_str(), one["date"].as_str(), one["updated_at"].as_str()), (Some("Run 5k"), Some("06:00"), Some("2026-10-05"), Some("2026-10-03T00:00:00.000Z")));
+        assert_eq!(
+            (one["title"].as_str(), one["time"].as_str(), one["date"].as_str(), one["updated_at"].as_str()),
+            (Some("Run 5k"), Some("06:00"), Some("2026-10-05"), Some("2026-10-03T00:00:00.000Z"))
+        );
         let titled = stamp_row(Some(&base), with(&base, "title", json!("Run far")), "2026-10-04T00:00:00.000Z");
         let merged = merge_row(Some(&phone), &titled);
         assert_eq!((merged["title"].as_str(), merged["time"].as_str()), (Some("Run far"), Some("07:00")));

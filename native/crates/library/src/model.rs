@@ -96,7 +96,14 @@ impl PartialEq for LibraryItem {
 
 impl LibraryItem {
     /// An item with the required fields; the rest empty.
-    pub fn new(id: impl Into<String>, src: impl Into<String>, name: impl Into<String>, ext: impl Into<String>, size: f64, added: f64) -> Self {
+    pub fn new(
+        id: impl Into<String>,
+        src: impl Into<String>,
+        name: impl Into<String>,
+        ext: impl Into<String>,
+        size: f64,
+        added: f64,
+    ) -> Self {
         LibraryItem {
             id: id.into(),
             src: src.into(),
@@ -373,7 +380,16 @@ pub enum FileKind {
 }
 
 impl FileKind {
-    pub const ALL: [FileKind; 8] = [FileKind::Image, FileKind::Video, FileKind::Audio, FileKind::Pdf, FileKind::Text, FileKind::Font, FileKind::Model, FileKind::Other];
+    pub const ALL: [FileKind; 8] = [
+        FileKind::Image,
+        FileKind::Video,
+        FileKind::Audio,
+        FileKind::Pdf,
+        FileKind::Text,
+        FileKind::Font,
+        FileKind::Model,
+        FileKind::Other,
+    ];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -547,7 +563,10 @@ pub fn item_json(item: &LibraryItem) -> String {
         out.insert("note", Value::from(note));
     }
     if let Some(palette) = item.palette.as_ref().filter(|p| !p.is_empty()) {
-        let list = palette.iter().map(|(hex, share)| Value::Array(vec![Value::from(hex.as_str()), Value::Number(js::round(share * 10.) / 10.)])).collect();
+        let list = palette
+            .iter()
+            .map(|(hex, share)| Value::Array(vec![Value::from(hex.as_str()), Value::Number(js::round(share * 10.) / 10.)]))
+            .collect();
         out.insert("palette", Value::Array(list));
     }
     if let Some(deleted) = item.deleted.filter(|d| *d != 0.) {
@@ -564,13 +583,22 @@ pub fn parse_rule(value: &Value, depth: usize) -> Option<RuleNode> {
     }
     match r.get("match").and_then(Value::as_str) {
         Some(m @ ("all" | "any")) => {
-            let rules = r.get("rules").and_then(Value::as_array).map(|list| list.iter().take(100).filter_map(|rule| parse_rule(rule, depth + 1)).collect()).unwrap_or_default();
+            let rules = r
+                .get("rules")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().take(100).filter_map(|rule| parse_rule(rule, depth + 1)).collect())
+                .unwrap_or_default();
             Some(RuleNode::Group(RuleGroup { all: m == "all", not: r.get("not") == Some(&Value::Bool(true)), rules }))
         }
         _ => {
             let field = r.get("field")?.as_str()?;
             let op = r.get("op")?.as_str()?;
-            Some(RuleNode::Rule(Rule { field: field.into(), op: op.into(), value: r.get("value").cloned(), unit: r.get("unit").and_then(Value::as_str).map(str::to_owned) }))
+            Some(RuleNode::Rule(Rule {
+                field: field.into(),
+                op: op.into(),
+                value: r.get("value").cloned(),
+                unit: r.get("unit").and_then(Value::as_str).map(str::to_owned),
+            }))
         }
     }
 }
@@ -668,7 +696,8 @@ pub fn parse_data(record: &Map) -> (LibraryData, Vec<Value>) {
             _ => unknown.push(value.clone()),
         }
     }
-    let objects = |key: &str| record.get(key).and_then(Value::as_array).unwrap_or(&[]).iter().filter_map(Value::as_object).collect::<Vec<&Map>>();
+    let objects =
+        |key: &str| record.get(key).and_then(Value::as_array).unwrap_or(&[]).iter().filter_map(Value::as_object).collect::<Vec<&Map>>();
     let mut folders = Vec::new();
     for r in objects("folders") {
         let (Some(id), Some(name)) = (id_of(r.get("id")), r.get("name").and_then(Value::as_str)) else { continue };
@@ -686,7 +715,10 @@ pub fn parse_data(record: &Map) -> (LibraryData, Vec<Value>) {
     let mut smart_folders = Vec::new();
     for r in objects("smartFolders") {
         let rules = r.get("rules").and_then(|rules| parse_rule(rules, 0));
-        let (Some(id), Some(name), Some(RuleNode::Group(rules))) = (id_of(r.get("id")), r.get("name").and_then(Value::as_str), rules) else { continue };
+        let (Some(id), Some(name), Some(RuleNode::Group(rules))) = (id_of(r.get("id")), r.get("name").and_then(Value::as_str), rules)
+        else {
+            continue;
+        };
         smart_folders.push(SmartFolder {
             id: id.into(),
             name: js::slice(name, 200).into(),
@@ -699,7 +731,12 @@ pub fn parse_data(record: &Map) -> (LibraryData, Vec<Value>) {
     let mut tag_groups = Vec::new();
     for r in objects("tagGroups") {
         let (Some(id), Some(name)) = (id_of(r.get("id")), r.get("name").and_then(Value::as_str)) else { continue };
-        tag_groups.push(TagGroup { id: id.into(), name: js::slice(name, 200).into(), tags: strings(r.get("tags"), 2000), color: FolderColor::of(r.get("color")) });
+        tag_groups.push(TagGroup {
+            id: id.into(),
+            name: js::slice(name, 200).into(),
+            tags: strings(r.get("tags"), 2000),
+            color: FolderColor::of(r.get("color")),
+        });
     }
     let mut quick_access = Vec::new();
     for r in objects("quickAccess") {
@@ -762,7 +799,10 @@ mod tests {
         assert_eq!(item.w, None);
         assert_eq!(item.palette, Some(vec![("aabbcc".into(), 100.)]));
         assert_eq!(item.deleted, None);
-        assert_eq!(item_json(&item), r#"{"id":"x","src":"[[Lib/Pic.JPG]]","name":"Pic","ext":"jpg","size":0,"added":0,"modified":0,"tags":["a"],"rating":5,"palette":[["aabbcc",100]]}"#);
+        assert_eq!(
+            item_json(&item),
+            r#"{"id":"x","src":"[[Lib/Pic.JPG]]","name":"Pic","ext":"jpg","size":0,"added":0,"modified":0,"tags":["a"],"rating":5,"palette":[["aabbcc",100]]}"#
+        );
         assert_eq!(file_kind("PNG"), FileKind::Image);
         assert_eq!(file_kind("aif"), FileKind::Audio);
         assert!(!decodable("heic"));

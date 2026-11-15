@@ -236,7 +236,10 @@ fn format(rate: f64) -> StreamFormat {
 
 fn set<T>(unit: AudioUnit, id: u32, scope: u32, element: u32, value: &T, what: &str) -> Result<(), String> {
     // SAFETY: `value` is the property's documented type.
-    check(unsafe { AudioUnitSetProperty(unit, id, scope, element, value as *const T as *const c_void, std::mem::size_of::<T>() as u32) }, what)
+    check(
+        unsafe { AudioUnitSetProperty(unit, id, scope, element, value as *const T as *const c_void, std::mem::size_of::<T>() as u32) },
+        what,
+    )
 }
 
 fn new_unit(sound: Sound) -> Result<AudioUnit, String> {
@@ -346,7 +349,14 @@ pub fn name(sound: Sound) -> String {
 }
 
 /// Each mixer input pulls the instrument in its slot, or gives silence.
-unsafe extern "C" fn pull(refcon: *mut c_void, flags: *mut u32, time: *const TimeStamp, _bus: u32, frames: u32, data: *mut BufferList) -> OSStatus {
+unsafe extern "C" fn pull(
+    refcon: *mut c_void,
+    flags: *mut u32,
+    time: *const TimeStamp,
+    _bus: u32,
+    frames: u32,
+    data: *mut BufferList,
+) -> OSStatus {
     // SAFETY: refcon is a slot of the leaked `Shared`; the rest is the
     // render call's own arguments.
     unsafe {
@@ -367,7 +377,14 @@ unsafe extern "C" fn pull(refcon: *mut c_void, flags: *mut u32, time: *const Tim
 }
 
 /// Before the mixer renders a buffer: the MIDI due in it.
-unsafe extern "C" fn notify(refcon: *mut c_void, flags: *mut u32, _time: *const TimeStamp, _bus: u32, frames: u32, data: *mut BufferList) -> OSStatus {
+unsafe extern "C" fn notify(
+    refcon: *mut c_void,
+    flags: *mut u32,
+    _time: *const TimeStamp,
+    _bus: u32,
+    frames: u32,
+    data: *mut BufferList,
+) -> OSStatus {
     // SAFETY: refcon is the leaked `Shared`.
     let shared = unsafe { &*(refcon as *const Shared) };
     // SAFETY: the render call's own flags.
@@ -512,7 +529,9 @@ impl Engine {
                 check(AudioComponentInstanceNew(component, &mut unit), "opening the output")?;
                 let mut device = StreamFormat::default();
                 let mut size = std::mem::size_of::<StreamFormat>() as u32;
-                if AudioUnitGetProperty(unit, STREAM_FORMAT, OUTPUT, 0, &mut device as *mut _ as *mut c_void, &mut size) == 0 && device.sample_rate > 8000. {
+                if AudioUnitGetProperty(unit, STREAM_FORMAT, OUTPUT, 0, &mut device as *mut _ as *mut c_void, &mut size) == 0
+                    && device.sample_rate > 8000.
+                {
                     rate = device.sample_rate;
                 }
                 Some(unit)
@@ -544,7 +563,14 @@ impl Engine {
             AudioUnitSetParameter(mixer, 0, OUTPUT, 0, 1., 0);
             if let Some(unit) = output_unit {
                 set(unit, STREAM_FORMAT, INPUT, 0, &stereo, "output format")?;
-                set(unit, MAKE_CONNECTION, INPUT, 0, &Connection { source: mixer, source_output: 0, dest_input: 0 }, "connecting the output")?;
+                set(
+                    unit,
+                    MAKE_CONNECTION,
+                    INPUT,
+                    0,
+                    &Connection { source: mixer, source_output: 0, dest_input: 0 },
+                    "connecting the output",
+                )?;
                 check(AudioUnitInitialize(unit), "starting the output")?;
             }
             let engine = Engine {
@@ -650,19 +676,19 @@ impl Engine {
                     state.sounds.insert(sound, Status::Loading);
                     loading.push(name(sound));
                     let job = move || {
-                            let started = Instant::now();
-                            let result = self.load(sound);
-                            let mut state = self.state.lock().unwrap();
-                            match result {
-                                Ok(loaded) => {
-                                    log::info!("score: {} ready after {:.1} s", name(sound), started.elapsed().as_secs_f64());
-                                    state.sounds.insert(sound, Status::Ready(loaded));
-                                }
-                                Err(error) => {
-                                    log::warn!("score: {} {error}; its staves play the built-in sound", name(sound));
-                                    state.sounds.insert(sound, Status::Failed(error));
-                                }
+                        let started = Instant::now();
+                        let result = self.load(sound);
+                        let mut state = self.state.lock().unwrap();
+                        match result {
+                            Ok(loaded) => {
+                                log::info!("score: {} ready after {:.1} s", name(sound), started.elapsed().as_secs_f64());
+                                state.sounds.insert(sound, Status::Ready(loaded));
                             }
+                            Err(error) => {
+                                log::warn!("score: {} {error}; its staves play the built-in sound", name(sound));
+                                state.sounds.insert(sound, Status::Failed(error));
+                            }
+                        }
                     };
                     if let Sound::Pigments(_) = sound {
                         pigments_thread(Box::new(job));
@@ -729,8 +755,12 @@ impl Engine {
             let mut keyswitches = Keyswitches::default();
             if sound != Sound::BuiltIn {
                 let probe = match sound {
-                    Sound::Bbc(family, patch) => crate::instruments::ALL.iter().find(|i| i.bbc == Some((family, patch))).map(|i| i.probe).unwrap_or(60),
-                    Sound::Pigments(preset) => crate::instruments::ALL.iter().find(|i| i.pigments == Some(preset)).map(|i| i.probe).unwrap_or(60),
+                    Sound::Bbc(family, patch) => {
+                        crate::instruments::ALL.iter().find(|i| i.bbc == Some((family, patch))).map(|i| i.probe).unwrap_or(60)
+                    }
+                    Sound::Pigments(preset) => {
+                        crate::instruments::ALL.iter().find(|i| i.pigments == Some(preset)).map(|i| i.probe).unwrap_or(60)
+                    }
                     _ => 60,
                 };
                 let deadline = Instant::now() + Duration::from_secs(90);
@@ -996,7 +1026,8 @@ fn choose_patch(unit: AudioUnit, family: &str, patch: &str) -> Result<(), String
         let data = CFDataCreate(std::ptr::null(), state.as_ptr(), state.len() as isize);
         let key = cf_string("jucePluginState");
         CFDictionarySetValue(copy, key, data);
-        let status = AudioUnitSetProperty(unit, CLASS_INFO, GLOBAL, 0, &copy as *const _ as *const c_void, std::mem::size_of::<CFTypeRef>() as u32);
+        let status =
+            AudioUnitSetProperty(unit, CLASS_INFO, GLOBAL, 0, &copy as *const _ as *const c_void, std::mem::size_of::<CFTypeRef>() as u32);
         CFRelease(key);
         CFRelease(data);
         CFRelease(copy);
@@ -1022,7 +1053,8 @@ fn choose_preset(unit: AudioUnit, name: &str) -> Result<(), String> {
         let data = CFDataCreate(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize);
         let key = cf_string("Controller State");
         CFDictionarySetValue(copy, key, data);
-        let status = AudioUnitSetProperty(unit, CLASS_INFO, GLOBAL, 0, &copy as *const _ as *const c_void, std::mem::size_of::<CFTypeRef>() as u32);
+        let status =
+            AudioUnitSetProperty(unit, CLASS_INFO, GLOBAL, 0, &copy as *const _ as *const c_void, std::mem::size_of::<CFTypeRef>() as u32);
         CFRelease(key);
         CFRelease(data);
         CFRelease(copy);

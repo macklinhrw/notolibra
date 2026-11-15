@@ -47,7 +47,9 @@ impl ChatPane {
     }
 
     fn open_comment(&mut self, citation: ContextRecord, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| ::ui::TextInput::sized("Add an optional comment…", citation.text("comment").unwrap_or(""), 13., window, cx, |_, _, _| {}));
+        let input = cx.new(|cx| {
+            ::ui::TextInput::sized("Add an optional comment…", citation.text("comment").unwrap_or(""), 13., window, cx, |_, _, _| {})
+        });
         let pane = cx.entity().downgrade();
         let field = input.clone();
         input.update(cx, |input, _| {
@@ -73,7 +75,9 @@ impl ChatPane {
         let Some((citation, _)) = self.citing.editing.take() else { return };
         let comment: Option<String> = comment.map(|c| c.trim().chars().take(COMMENT_LIMIT).collect());
         // Kept, changed, or (editing one saved before) cleared.
-        if let Some(comment) = comment.filter(|c| Some(c.as_str()) != citation.text("comment") && (!c.is_empty() || citation.text("comment").is_some())) {
+        if let Some(comment) =
+            comment.filter(|c| Some(c.as_str()) != citation.text("comment") && (!c.is_empty() || citation.text("comment").is_some()))
+        {
             let old = chat_model::context::context_link(&citation.kind, &citation.id, &chat_model::context::record_label(&citation));
             let mut updated = citation.clone();
             if comment.is_empty() {
@@ -96,18 +100,53 @@ impl ChatPane {
     /// The comment field, over the composer while a citation's comment is written.
     pub(super) fn render_cite_banner(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
         let (citation, input) = self.citing.editing.as_ref()?;
-        let quote = chat_model::context::quote_label(&ContextRecord { fields: { let mut f = citation.fields.clone(); f.remove("comment"); f }, ..citation.clone() });
+        let quote = chat_model::context::quote_label(&ContextRecord {
+            fields: {
+                let mut f = citation.fields.clone();
+                f.remove("comment");
+                f
+            },
+            ..citation.clone()
+        });
         let field = input.clone();
         Some(
             ::ui::Banner::new("chat-cite-comment")
                 .icon(::ui::Icon::new("quote").size_px(px(12.)).color(pal.muted_foreground))
-                .content(div().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(FontWeight::MEDIUM).child("Comment on the quote")).child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("“{quote}”"))))
+                .content(
+                    div()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .child(div().font_weight(FontWeight::MEDIUM).child("Comment on the quote"))
+                        .child(
+                            div()
+                                .text_style(::ui::Type::Caption)
+                                .text_color(pal.muted_foreground)
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .text_ellipsis()
+                                .child(format!("“{quote}”")),
+                        ),
+                )
                 .body(div().pt(px(4.)).child(::ui::TextField::input(input).xsmall().w_full()))
-                .action(div().relative().child(probe::probe("chat-cite-skip")).child(::ui::Button::new("chat-cite-skip").label("Skip").ghost().xsmall().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_comment(None, window, cx)))))
-                .action(div().relative().child(probe::probe("chat-cite-save")).child(::ui::Button::new("chat-cite-save").label("Save").primary().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                    let text = field.read(cx).text(cx);
-                    this.save_comment(Some(text), window, cx);
-                })))),
+                .action(
+                    div().relative().child(probe::probe("chat-cite-skip")).child(
+                        ::ui::Button::new("chat-cite-skip")
+                            .label("Skip")
+                            .ghost()
+                            .xsmall()
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save_comment(None, window, cx))),
+                    ),
+                )
+                .action(div().relative().child(probe::probe("chat-cite-save")).child(
+                    ::ui::Button::new("chat-cite-save").label("Save").primary().xsmall().on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            let text = field.read(cx).text(cx);
+                            this.save_comment(Some(text), window, cx);
+                        },
+                    )),
+                )),
         )
     }
 
@@ -119,7 +158,12 @@ impl ChatPane {
         let selection = editor.selection();
         let (from, to) = (selection.anchor.min(selection.head) as usize, selection.anchor.max(selection.head) as usize);
         let text = editor.text().to_owned();
-        let Some(chip) = chat_model::context::context_references(&text).into_iter().find(|r| r.kind == "chat-quote" && r.start <= from && to <= r.end && (from < to || (from > r.start && from < r.end))) else { return false };
+        let Some(chip) = chat_model::context::context_references(&text)
+            .into_iter()
+            .find(|r| r.kind == "chat-quote" && r.start <= from && to <= r.end && (from < to || (from > r.start && from < r.end)))
+        else {
+            return false;
+        };
         let Some(record) = self.records_for(&text).into_iter().find(|r| r.id == chip.id) else { return false };
         self.open_comment(record, window, cx);
         cx.notify();

@@ -43,7 +43,11 @@ pub fn placed_in(tasks: &[Arc<TaskEntry>], slot: &BlockSlot) -> Vec<Arc<TaskEntr
 /// Tasks placed in `routine`'s blocks from `day` on: what follows a
 /// routine when "this and following" gives it a new id.
 pub fn placed_from(tasks: &[Arc<TaskEntry>], routine: &str, day: &str) -> Vec<crate::document::TaskRef> {
-    tasks.iter().filter(|t| t.block.as_ref().is_some_and(|b| b.routine == routine && b.day.as_str() >= day)).map(|t| t.reference()).collect()
+    tasks
+        .iter()
+        .filter(|t| t.block.as_ref().is_some_and(|b| b.routine == routine && b.day.as_str() >= day))
+        .map(|t| t.reference())
+        .collect()
 }
 
 /// The planned minutes of `tasks` (their ⏱), and how many have none.
@@ -123,7 +127,11 @@ pub fn fill_source(routine: &TaskEntry, index: &TaskIndex) -> Option<FillSource>
         names.contains(&normal(leaf))
     });
     match (project, label) {
-        (Some(project), label) => Some(FillSource { name: project.name.rsplit('/').next().unwrap_or(&project.name).to_owned(), path: Some(project.path.clone()), label }),
+        (Some(project), label) => Some(FillSource {
+            name: project.name.rsplit('/').next().unwrap_or(&project.name).to_owned(),
+            path: Some(project.path.clone()),
+            label,
+        }),
         (None, Some(label)) => Some(FillSource { name: format!("#{label}"), path: None, label: Some(label) }),
         (None, None) => None,
     }
@@ -149,11 +157,16 @@ pub fn fill_candidates(index: &TaskIndex, ledger: &dyn Ledger, source: &FillSour
     let mut found: Vec<Arc<TaskEntry>> = index
         .tasks
         .iter()
-        .filter(|t| source.path.as_deref() == Some(t.path.as_str()) || label.as_ref().is_some_and(|l| t.labels.iter().any(|x| x.to_lowercase() == *l)))
+        .filter(|t| {
+            source.path.as_deref() == Some(t.path.as_str())
+                || label.as_ref().is_some_and(|l| t.labels.iter().any(|x| x.to_lowercase() == *l))
+        })
         .filter(|t| placeable(t, ledger, day, today))
         .cloned()
         .collect();
-    found.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.date.as_deref().unwrap_or("9999").cmp(b.date.as_deref().unwrap_or("9999"))));
+    found.sort_by(|a, b| {
+        a.priority.cmp(&b.priority).then_with(|| a.date.as_deref().unwrap_or("9999").cmp(b.date.as_deref().unwrap_or("9999")))
+    });
     found
 }
 
@@ -185,7 +198,8 @@ pub fn fill(candidates: &[Arc<TaskEntry>], room: u32) -> Vec<Arc<TaskEntry>> {
 /// Today's open to-dos and overdue ones not yet placed in a block from
 /// today on ("Not yet placed").
 pub fn unplaced(index: &TaskIndex, ledger: &dyn Ledger, today: &str) -> Vec<Arc<TaskEntry>> {
-    let mut found: Vec<Arc<TaskEntry>> = index.tasks.iter().filter(|t| placeable(t, ledger, today, today) && open_date(t, ledger, today).is_some()).cloned().collect();
+    let mut found: Vec<Arc<TaskEntry>> =
+        index.tasks.iter().filter(|t| placeable(t, ledger, today, today) && open_date(t, ledger, today).is_some()).cloned().collect();
     found.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.priority.cmp(&b.priority)));
     found
 }
@@ -232,7 +246,9 @@ pub fn label_times(occurrences: &[Occurrence], index: &TaskIndex, today: &str, n
             None => times.push(LabelTime { label, done, planned: length }),
         }
     }
-    times.sort_by(|a, b| (a.label == NO_LABEL).cmp(&(b.label == NO_LABEL)).then_with(|| b.planned.cmp(&a.planned)).then_with(|| a.label.cmp(&b.label)));
+    times.sort_by(|a, b| {
+        (a.label == NO_LABEL).cmp(&(b.label == NO_LABEL)).then_with(|| b.planned.cmp(&a.planned)).then_with(|| a.label.cmp(&b.label))
+    });
     times
 }
 
@@ -267,7 +283,14 @@ mod tests {
     const WORK: &str = "- [ ] Redesign mockups #work ⏱ 45m 🧱 wk3 2026-11-05 ⏫ 🆔 mk\n- [ ] Budget bar #work ⏱ 30m 🧱 wk3 2026-11-05 🆔 bb\n- [ ] Hover lag #work 📅 2026-11-04 🆔 hv\n";
 
     fn index() -> TaskIndex {
-        TaskIndex::from_contents("Tasks", &[("Tasks/Weekdays.md".into(), ROUTINES.into()), ("Tasks/Interview prep.md".into(), PREP.into()), ("Tasks/Notolibra.md".into(), WORK.into())])
+        TaskIndex::from_contents(
+            "Tasks",
+            &[
+                ("Tasks/Weekdays.md".into(), ROUTINES.into()),
+                ("Tasks/Interview prep.md".into(), PREP.into()),
+                ("Tasks/Notolibra.md".into(), WORK.into()),
+            ],
+        )
     }
 
     fn day_of(index: &TaskIndex, data: &TaskData) -> Vec<Occurrence> {
@@ -292,7 +315,13 @@ mod tests {
         assert_eq!(phase(wk3, DAY, 16 * 60), Phase::Next);
         assert_eq!(summary(iv2, &placed), "0 of 2 tasks done");
         // A moved occurrence keeps its day, so it keeps its tasks.
-        let data = crate::ledger::with_exception(&TaskData::default(), "iv2", DAY, Some(crate::ledger::Change::Move { date: None, time: Some("15:40".into()), duration: Some(90) }), "2026-11-05T20:00:00.000Z");
+        let data = crate::ledger::with_exception(
+            &TaskData::default(),
+            "iv2",
+            DAY,
+            Some(crate::ledger::Change::Move { date: None, time: Some("15:40".into()), duration: Some(90) }),
+            "2026-11-05T20:00:00.000Z",
+        );
         let moved = day_of(&index, &data).into_iter().find(|o| o.task.id.as_deref() == Some("iv2")).unwrap();
         assert_eq!((moved.time.as_deref(), slot_of(&moved)), (Some("15:40"), Some(slot)));
     }
@@ -303,7 +332,10 @@ mod tests {
         let ledger = LedgerIndex::new(&TaskData::default());
         let iv3 = index.by_id["iv3"].clone();
         let source = fill_source(&iv3, &index).unwrap();
-        assert_eq!((source.name.as_str(), source.path.as_deref(), source.label.as_deref()), ("Interview prep", Some("Tasks/Interview prep.md"), Some("interview")));
+        assert_eq!(
+            (source.name.as_str(), source.path.as_deref(), source.label.as_deref()),
+            ("Interview prep", Some("Tasks/Interview prep.md"), Some("interview"))
+        );
         // Priority first, then date; placed, later-dated and finished ones out.
         let candidates = fill_candidates(&index, &ledger, &source, DAY, DAY);
         assert_eq!(candidates.iter().map(|t| t.id.as_deref().unwrap()).collect::<Vec<_>>(), ["rev", "mock", "gn"]);
@@ -340,7 +372,8 @@ mod tests {
     fn label_colours_are_stable() {
         assert_eq!(label_slot("work"), label_slot("Work"));
         assert!(label_slot("interview") < LABEL_ROLES);
-        let slots: std::collections::HashSet<usize> = ["work", "interview", "japanese", "health", "care", "meal", "home"].iter().map(|l| label_slot(l)).collect();
+        let slots: std::collections::HashSet<usize> =
+            ["work", "interview", "japanese", "health", "care", "meal", "home"].iter().map(|l| label_slot(l)).collect();
         assert!(slots.len() >= 3, "labels spread over the roles: {slots:?}");
     }
 }

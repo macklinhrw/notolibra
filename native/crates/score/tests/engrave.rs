@@ -83,12 +83,17 @@ fn engraves() {
         return;
     }
     let palette = score::Palette { text: "#123456".into() };
-    let engraving = score::engrave_lilypond("\\relative c'' { \\tempo 4 = 90 \\key d \\major d4 fis8 a d4 cis | d1 \\bar \"|.\" }", &palette, 500.).unwrap();
+    let engraving =
+        score::engrave_lilypond("\\relative c'' { \\tempo 4 = 90 \\key d \\major d4 fis8 a d4 cis | d1 \\bar \"|.\" }", &palette, 500.)
+            .unwrap();
     assert_eq!(engraving.width, 500.);
     assert!(engraving.height > 40. && engraving.height < 200., "{}", engraving.height);
     assert!(engraving.svg.contains("color=\"#123456\" fill=\"#123456\""));
     assert_eq!(count(&engraving.svg, "class=\"note\""), 6);
-    assert!(engraving.svg.contains("<tspan font-family=\"Apple Symbols\">\u{2669}</tspan>"), "metronome mark as Unicode, in a font that has it");
+    assert!(
+        engraving.svg.contains("<tspan font-family=\"Apple Symbols\">\u{2669}</tspan>"),
+        "metronome mark as Unicode, in a font that has it"
+    );
     assert!(!engraving.svg.contains("font-family=\"Leipzig\""));
     // Long music breaks into systems, not wider pages.
     let long = format!("{{ {} }}", "c'8 d' e' f' g' a' b' c'' ".repeat(24));
@@ -114,7 +119,10 @@ fn geometry_matches_the_engraving() {
     // Three bars, one staff each, inside the picture.
     assert_eq!(geometry.staves.len(), 3, "{:?}", geometry.staves);
     for staff in &geometry.staves {
-        assert!(staff.left >= 0. && staff.right <= engraving.width + 0.5 && staff.top > 0. && staff.space > 4. && staff.space < 12., "{staff:?}");
+        assert!(
+            staff.left >= 0. && staff.right <= engraving.width + 0.5 && staff.top > 0. && staff.space > 4. && staff.space < 12.,
+            "{staff:?}"
+        );
     }
     // Every note, chord note and rest is found, left to right in time.
     let voice = &score.staves[0].voices[0];
@@ -197,7 +205,9 @@ words = \lyricmode { La -- cri -- mo -- sa }
     assert_eq!(score.tempos.len(), 1, "one Larghetto, not one per part");
     let sung: Vec<String> = score.staves[0].voices[0].iter().flat_map(|e| e.lyrics.iter().map(|(_, s)| s.text.clone())).collect();
     assert_eq!(sung, ["La", "cri", "mo", "sa"], "the tie and slur hold syllables");
-    assert!(score.staves[0].voices[0].iter().any(|e| e.post.contains(&score::lilypond::ast::Post::Text { above: true, text: "cresc.".into() })));
+    assert!(
+        score.staves[0].voices[0].iter().any(|e| e.post.contains(&score::lilypond::ast::Post::Text { above: true, text: "cresc.".into() }))
+    );
     // What the editor writes keeps the names and lyrics.
     let written = score::write::write(&score);
     let again = score::read_lilypond(&written).unwrap_or_else(|e| panic!("{e}\n{written}"));
@@ -269,7 +279,15 @@ ped = { s4\sustainOn s2. | s1\sustainOff\sustainOn }
     let quarter = score::frac::Frac::new(1, 4);
     let pedal = read.pedal(0);
     assert_eq!(pedal, read.pedal(1));
-    assert_eq!(pedal, [(score::frac::Frac::ZERO, true), (quarter * score::frac::Frac::int(4), false), (quarter * score::frac::Frac::int(4), true), (quarter * score::frac::Frac::int(8), false)]);
+    assert_eq!(
+        pedal,
+        [
+            (score::frac::Frac::ZERO, true),
+            (quarter * score::frac::Frac::int(4), false),
+            (quarter * score::frac::Frac::int(4), true),
+            (quarter * score::frac::Frac::int(8), false)
+        ]
+    );
     // The line's dynamics set both hands' loudness.
     let notes = score::midi::notes(&read);
     assert!(notes.iter().filter(|n| n.0 < score::frac::Frac::int(1)).all(|n| n.3 == 50), "{notes:?}");
@@ -310,7 +328,10 @@ fn grace_notes() {
     let graces: Vec<(Option<&str>, score::frac::Frac)> = voice.iter().filter(|e| e.grace.is_some()).map(|e| (e.grace, e.time)).collect();
     let half = score::frac::Frac::new(1, 2);
     let quarter = score::frac::Frac::new(1, 4);
-    assert_eq!(graces, [(Some("acciaccatura"), quarter), (Some("grace"), half), (Some("grace"), half), (Some("appoggiatura"), half + quarter)]);
+    assert_eq!(
+        graces,
+        [(Some("acciaccatura"), quarter), (Some("grace"), half), (Some("grace"), half), (Some("appoggiatura"), half + quarter)]
+    );
     assert_eq!(read.end(), score::frac::Frac::int(1));
     // \relative counts them.
     assert!(voice.iter().any(|e| matches!(&e.kind, score::model::Kind::Note { pitches, .. } if pitches[0].0.octave == 5 && pitches[0].0.step == 2 && e.grace.is_some())));
@@ -335,7 +356,10 @@ fn grace_notes() {
 
     // Written back the same.
     let written = score::write::write(&read);
-    assert!(written.contains("\\acciaccatura c''8") && written.contains("\\grace { e''16 f'' }") && written.contains("\\appoggiatura a''8"), "{written}");
+    assert!(
+        written.contains("\\acciaccatura c''8") && written.contains("\\grace { e''16 f'' }") && written.contains("\\appoggiatura a''8"),
+        "{written}"
+    );
     let again = score::read_lilypond(&written).unwrap();
     let kinds = |s: &score::model::Score| s.staves[0].voices[0].iter().map(|e| (e.time, e.length, e.grace)).collect::<Vec<_>>();
     assert_eq!(kinds(&again), kinds(&read), "{written}");

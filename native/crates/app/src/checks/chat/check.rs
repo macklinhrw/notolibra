@@ -24,58 +24,58 @@
 use crate::chat::ChatPane;
 use crate::checks::code::check::{Driver, SHIFT, stats};
 use crate::workspace::{LinkOptions, PaneWorkspace};
-use chat_model::*;
 use chat_model::Role;
+use chat_model::*;
 use gpui_kit::*;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-#[path = "check_find.rs"]
-mod find;
-#[path = "check_titles.rs"]
-mod titles;
-#[path = "check_code_actions.rs"]
-mod code_actions;
-#[path = "check_restore.rs"]
-mod restore;
-#[path = "check_unload.rs"]
-mod unload;
-#[path = "check_runtime.rs"]
-mod runtime;
-#[path = "check_keys.rs"]
-mod keys;
 #[path = "check_attachments.rs"]
 mod attachments;
-#[path = "check_search.rs"]
-mod search;
-#[path = "check_links.rs"]
-mod links;
-#[path = "check_limits.rs"]
-mod limits;
-#[path = "check_delegate.rs"]
-mod delegate;
-#[path = "check_schedules.rs"]
-mod schedules;
-#[path = "check_idle_compact.rs"]
-mod idle_compact;
-#[path = "check_status.rs"]
-mod status;
-#[path = "check_visuals.rs"]
-mod visuals;
-#[path = "check_visual_hover.rs"]
-mod visual_hover;
-#[path = "check_proposals.rs"]
-mod proposals;
-#[path = "check_vim.rs"]
-mod vim;
+#[path = "check_code_actions.rs"]
+mod code_actions;
 #[path = "check_composer2.rs"]
 mod composer2;
 #[path = "check_composer3.rs"]
 mod composer3;
+#[path = "check_delegate.rs"]
+mod delegate;
+#[path = "check_find.rs"]
+mod find;
+#[path = "check_idle_compact.rs"]
+mod idle_compact;
+#[path = "check_keys.rs"]
+mod keys;
+#[path = "check_limits.rs"]
+mod limits;
+#[path = "check_links.rs"]
+mod links;
+#[path = "check_proposals.rs"]
+mod proposals;
+#[path = "check_restore.rs"]
+mod restore;
+#[path = "check_runtime.rs"]
+mod runtime;
+#[path = "check_schedules.rs"]
+mod schedules;
+#[path = "check_search.rs"]
+mod search;
+#[path = "check_status.rs"]
+mod status;
+#[path = "check_titles.rs"]
+mod titles;
+#[path = "check_unload.rs"]
+mod unload;
 #[path = "check_usage.rs"]
 mod usage;
+#[path = "check_vim.rs"]
+mod vim;
+#[path = "check_visual_hover.rs"]
+mod visual_hover;
+#[path = "check_visuals.rs"]
+mod visuals;
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-chat-test-{}", std::process::id()))
@@ -129,7 +129,19 @@ fn big_thread(vault: &str) -> ThreadRecord {
     for n in 0..1000usize {
         let at = base + n as i64 * 60_000;
         let turn = format!("turn-{n}");
-        messages.push(Arc::new(ChatMessage { id: format!("u-{n}"), role: Role::User, text: format!("Question {n}: how does the garden grow this time?"), created_at: at, turn_id: Some(turn.clone()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None }));
+        messages.push(Arc::new(ChatMessage {
+            id: format!("u-{n}"),
+            role: Role::User,
+            text: format!("Question {n}: how does the garden grow this time?"),
+            created_at: at,
+            turn_id: Some(turn.clone()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        }));
         for k in 0..7 {
             activities.push(Arc::new(ChatActivity {
                 id: format!("a-{n}-{k}"),
@@ -149,9 +161,41 @@ fn big_thread(vault: &str) -> ThreadRecord {
                 site: None,
             }));
         }
-        messages.push(Arc::new(ChatMessage { id: format!("assistant:a-{n}"), role: Role::Assistant, text: reply(n), created_at: at + 500, turn_id: Some(turn.clone()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None }));
-        messages.push(Arc::new(ChatMessage { id: format!("assistant:b-{n}"), role: Role::Assistant, text: reply(n + 1), created_at: at + 3000, turn_id: Some(turn.clone()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None }));
-        turns.push(ChatTurn { id: turn, started_at: at, completed_at: Some(at + 4000), state: TurnState::Completed, error: None, kind: None, anchor: None });
+        messages.push(Arc::new(ChatMessage {
+            id: format!("assistant:a-{n}"),
+            role: Role::Assistant,
+            text: reply(n),
+            created_at: at + 500,
+            turn_id: Some(turn.clone()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        }));
+        messages.push(Arc::new(ChatMessage {
+            id: format!("assistant:b-{n}"),
+            role: Role::Assistant,
+            text: reply(n + 1),
+            created_at: at + 3000,
+            turn_id: Some(turn.clone()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        }));
+        turns.push(ChatTurn {
+            id: turn,
+            started_at: at,
+            completed_at: Some(at + 4000),
+            state: TurnState::Completed,
+            error: None,
+            kind: None,
+            anchor: None,
+        });
     }
     let meta: ThreadMeta = serde_json::from_value(json!({ "id": "b16a0000-0000-4000-8000-000000001000", "vault": vault, "title": "A thousand turns", "createdAt": base, "updatedAt": base + 60_000_000,
         "settings": { "mode": "approval-required" }, "status": "idle", "linksMigrated": true, "note": { "path": "Conversations/big.md", "through": base + 60_000_000 } }))
@@ -165,15 +209,40 @@ pub const RICH_REPLY: &str = "## Results\n\n| Plant | Water | Light |\n| --- | :
 /// A finished chat whose reply is [`RICH_REPLY`].
 fn rich_thread(vault: &str) -> ThreadRecord {
     let at = 1_760_500_000_000i64;
-    let message = |id: &str, role: Role, text: &str, created_at: i64| Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: Some("rich-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None });
+    let message = |id: &str, role: Role, text: &str, created_at: i64| {
+        Arc::new(ChatMessage {
+            id: id.into(),
+            role,
+            text: text.into(),
+            created_at,
+            turn_id: Some("rich-turn".into()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        })
+    };
     let meta: ThreadMeta = serde_json::from_value(json!({ "id": "41c40000-0000-4000-8000-000000000001", "vault": vault, "title": "Rich reply", "createdAt": at, "updatedAt": at + 5000,
         "settings": { "mode": "approval-required" }, "status": "idle", "linksMigrated": true, "note": { "path": "Conversations/rich.md", "through": at + 5000 } }))
     .unwrap();
     ThreadRecord {
         meta,
-        messages: vec![message("rich-u", Role::User, "Show me **everything** you can draw.", at), message("assistant:rich-a", Role::Assistant, RICH_REPLY, at + 2000)],
+        messages: vec![
+            message("rich-u", Role::User, "Show me **everything** you can draw.", at),
+            message("assistant:rich-a", Role::Assistant, RICH_REPLY, at + 2000),
+        ],
         activities: Vec::new(),
-        turns: vec![ChatTurn { id: "rich-turn".into(), started_at: at, completed_at: Some(at + 3000), state: TurnState::Completed, error: None, kind: None, anchor: None }],
+        turns: vec![ChatTurn {
+            id: "rich-turn".into(),
+            started_at: at,
+            completed_at: Some(at + 3000),
+            state: TurnState::Completed,
+            error: None,
+            kind: None,
+            anchor: None,
+        }],
     }
 }
 
@@ -223,16 +292,41 @@ const LONG_CHAT: &str = "10c10000-0000-4000-8000-000000000001";
 /// A Claude chat 150k tokens full, last used two hours ago: the resume banner's case.
 fn long_claude_thread(vault: &str) -> ThreadRecord {
     let at = now() - 2 * 3_600_000;
-    let message = |id: &str, role: Role, text: &str, created_at: i64| Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: Some("long-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None });
+    let message = |id: &str, role: Role, text: &str, created_at: i64| {
+        Arc::new(ChatMessage {
+            id: id.into(),
+            role,
+            text: text.into(),
+            created_at,
+            turn_id: Some("long-turn".into()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        })
+    };
     let meta: ThreadMeta = serde_json::from_value(json!({ "id": LONG_CHAT, "vault": vault, "title": "A long Claude chat", "createdAt": at - 60_000, "updatedAt": at,
         "settings": { "mode": "approval-required", "provider": "claude", "model": "claude-opus-5-5" }, "status": "idle", "linksMigrated": true,
         "usage": { "used": 250_000, "max": 1_000_000, "at": at } }))
     .unwrap();
     ThreadRecord {
         meta,
-        messages: vec![message("long-u", Role::User, "Read everything in the garden.", at - 60_000), message("assistant:long-a", Role::Assistant, "Done: the garden holds many notes.", at - 30_000)],
+        messages: vec![
+            message("long-u", Role::User, "Read everything in the garden.", at - 60_000),
+            message("assistant:long-a", Role::Assistant, "Done: the garden holds many notes.", at - 30_000),
+        ],
         activities: Vec::new(),
-        turns: vec![ChatTurn { id: "long-turn".into(), started_at: at - 60_000, completed_at: Some(at), state: TurnState::Completed, error: None, kind: None, anchor: None }],
+        turns: vec![ChatTurn {
+            id: "long-turn".into(),
+            started_at: at - 60_000,
+            completed_at: Some(at),
+            state: TurnState::Completed,
+            error: None,
+            kind: None,
+            anchor: None,
+        }],
     }
 }
 
@@ -242,7 +336,21 @@ pub const WIDE_CHAT: &str = "41c40000-0000-4000-8000-000000000091";
 
 fn wide_thread(vault: &str) -> ThreadRecord {
     let at = 1_760_600_000_000i64;
-    let message = |id: &str, role: Role, text: &str, created_at: i64| Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: Some("wide-turn".into()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None });
+    let message = |id: &str, role: Role, text: &str, created_at: i64| {
+        Arc::new(ChatMessage {
+            id: id.into(),
+            role,
+            text: text.into(),
+            created_at,
+            turn_id: Some("wide-turn".into()),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        })
+    };
     let meta: ThreadMeta = serde_json::from_value(json!({ "id": WIDE_CHAT, "vault": vault, "title": "A chat whose title is long enough to run well past the edge of the header", "createdAt": at, "updatedAt": at + 5000,
         "settings": { "mode": "approval-required" }, "status": "idle", "linksMigrated": true }))
     .unwrap();
@@ -251,18 +359,42 @@ fn wide_thread(vault: &str) -> ThreadRecord {
     let reply = "See https://example.invalid/a/really/long/url/without/any/spaces/that/keeps/going/and/going/0123456789abcdef0123456789abcdef and `a_really_long_inline_code_identifier_that_does_not_break_anywhere_at_all_0123456789`.";
     ThreadRecord {
         meta,
-        messages: vec![message("wide-u", Role::User, "Read https://example.invalid/an/unbreakable/address/that/is/longer/than/the/bubble/0123456789abcdef please.", at), message("assistant:wide-a", Role::Assistant, reply, at + 4000)],
-        activities: vec![
-            activity(json!({ "id": "wide-cmd", "turnId": "wide-turn", "kind": "command", "status": "completed", "title": "Ran a command whose title alone is long enough to run past the edge of the chat column",
-                "detail": "/bin/zsh -lc 'grep -rn something-very-long-and-unbreakable-0123456789abcdef0123456789abcdef Ideas'", "output": "nothing", "exitCode": 0, "createdAt": at + 1000, "updatedAt": at + 1100 })),
-            // A heredoc: its row shows the first line; the script shows when it opens.
-            activity(json!({ "id": "wide-heredoc", "turnId": "wide-turn", "kind": "command", "status": "completed", "title": "Ran command",
-                "detail": format!("/bin/zsh -lc 'cd /tmp && cat > parse.py <<EOF\n{}EOF\npython3 parse.py'", "import json\nprint(json.dumps({\"line\": 1}))\n".repeat(12)), "output": "ok", "exitCode": 0, "createdAt": at + 1100, "updatedAt": at + 1150 })),
-            activity(json!({ "id": "wide-read", "turnId": "wide-turn", "kind": "tool", "status": "completed", "title": format!("Read {long}"), "createdAt": at + 1200, "updatedAt": at + 1300, "paths": [long] })),
-            activity(json!({ "id": "wide-edit", "turnId": "wide-turn", "kind": "file-change", "status": "completed", "title": "Edited files", "createdAt": at + 1400, "updatedAt": at + 1500,
-                "files": [{ "path": long, "kind": "update", "diff": "@@ -1 +1 @@\n-old\n+new" }] })),
+        messages: vec![
+            message(
+                "wide-u",
+                Role::User,
+                "Read https://example.invalid/an/unbreakable/address/that/is/longer/than/the/bubble/0123456789abcdef please.",
+                at,
+            ),
+            message("assistant:wide-a", Role::Assistant, reply, at + 4000),
         ],
-        turns: vec![ChatTurn { id: "wide-turn".into(), started_at: at, completed_at: Some(at + 5000), state: TurnState::Completed, error: None, kind: None, anchor: None }],
+        activities: vec![
+            activity(
+                json!({ "id": "wide-cmd", "turnId": "wide-turn", "kind": "command", "status": "completed", "title": "Ran a command whose title alone is long enough to run past the edge of the chat column",
+                "detail": "/bin/zsh -lc 'grep -rn something-very-long-and-unbreakable-0123456789abcdef0123456789abcdef Ideas'", "output": "nothing", "exitCode": 0, "createdAt": at + 1000, "updatedAt": at + 1100 }),
+            ),
+            // A heredoc: its row shows the first line; the script shows when it opens.
+            activity(
+                json!({ "id": "wide-heredoc", "turnId": "wide-turn", "kind": "command", "status": "completed", "title": "Ran command",
+                "detail": format!("/bin/zsh -lc 'cd /tmp && cat > parse.py <<EOF\n{}EOF\npython3 parse.py'", "import json\nprint(json.dumps({\"line\": 1}))\n".repeat(12)), "output": "ok", "exitCode": 0, "createdAt": at + 1100, "updatedAt": at + 1150 }),
+            ),
+            activity(
+                json!({ "id": "wide-read", "turnId": "wide-turn", "kind": "tool", "status": "completed", "title": format!("Read {long}"), "createdAt": at + 1200, "updatedAt": at + 1300, "paths": [long] }),
+            ),
+            activity(
+                json!({ "id": "wide-edit", "turnId": "wide-turn", "kind": "file-change", "status": "completed", "title": "Edited files", "createdAt": at + 1400, "updatedAt": at + 1500,
+                "files": [{ "path": long, "kind": "update", "diff": "@@ -1 +1 @@\n-old\n+new" }] }),
+            ),
+        ],
+        turns: vec![ChatTurn {
+            id: "wide-turn".into(),
+            started_at: at,
+            completed_at: Some(at + 5000),
+            state: TurnState::Completed,
+            error: None,
+            kind: None,
+            anchor: None,
+        }],
     }
 }
 
@@ -321,7 +453,10 @@ impl Run {
 
     async fn idle_with(&self, pane: &Entity<ChatPane>, replies: usize, ms: u64, cx: &mut AsyncApp) -> bool {
         self.d
-            .until(ms, cx, |cx| self.record(pane, cx).is_some_and(|r| !r.meta.status.busy() && r.messages.iter().filter(|m| m.role == Role::Assistant).count() >= replies))
+            .until(ms, cx, |cx| {
+                self.record(pane, cx)
+                    .is_some_and(|r| !r.meta.status.busy() && r.messages.iter().filter(|m| m.role == Role::Assistant).count() >= replies)
+            })
             .await
             .is_some()
     }
@@ -343,10 +478,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let source = chat_store::import::electron_folder(&electron, &vault_key);
     let _ = std::fs::create_dir_all(source.join("images/e1a00000-0000-4000-8000-000000000001"));
     let base = 1_759_000_000_000i64;
-    let _ = std::fs::write(source.join("e1a00000-0000-4000-8000-000000000001.json"), serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000001", &vault_key, "Garden questions", base)).unwrap());
-    let _ = std::fs::write(source.join("e1a00000-0000-4000-8000-000000000002.json"), serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000002", &vault_key, "Second Electron chat", base + 86_400_000)).unwrap());
+    let _ = std::fs::write(
+        source.join("e1a00000-0000-4000-8000-000000000001.json"),
+        serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000001", &vault_key, "Garden questions", base)).unwrap(),
+    );
+    let _ = std::fs::write(
+        source.join("e1a00000-0000-4000-8000-000000000002.json"),
+        serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000002", &vault_key, "Second Electron chat", base + 86_400_000))
+            .unwrap(),
+    );
     let _ = std::fs::write(source.join("images/e1a00000-0000-4000-8000-000000000001/x.png"), b"\x89PNG");
-    let _ = std::fs::write(source.join("other.json"), serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000003", "/elsewhere", "Elsewhere", base)).unwrap());
+    let _ = std::fs::write(
+        source.join("other.json"),
+        serde_json::to_vec(&electron_thread("e1a00000-0000-4000-8000-000000000003", "/elsewhere", "Elsewhere", base)).unwrap(),
+    );
     let electron_before = tree(&electron);
     // The big chat for the performance steps, written into the native store directly.
     let perf = steps.contains("perf") || steps.contains("all");
@@ -399,7 +544,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     };
     let Some(claude) = fake_claude() else {
-        log::error!("chat: FAIL no fake-claude (build it with `cargo build -p chat_runtime --bin fake-claude`, or set NOTOLIBRA_CLAUDE_PATH)");
+        log::error!(
+            "chat: FAIL no fake-claude (build it with `cargo build -p chat_runtime --bin fake-claude`, or set NOTOLIBRA_CLAUDE_PATH)"
+        );
         return;
     };
     // SAFETY: set before the chat runtime starts; nothing reads them concurrently.
@@ -440,13 +587,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.frames(800, cx).await;
     let pane_width = r.bounds(&pane, cx).map(|b| f32::from(b.size.width)).unwrap_or(0.);
     r.d.ok("it docks beside the documents, 360–520 px wide", (355. ..=525.).contains(&pane_width), format!("{pane_width} px"));
-    let ready = r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.state == ProviderState::Ready)).await.is_some();
+    let ready =
+        r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.state == ProviderState::Ready)).await.is_some();
     let models = cx.update(|cx| pane.read(cx).hub().read(cx).service.codex.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
     r.d.ok("Codex is found and lists its models", ready && models == ["fake-model", "fake-large"], format!("{models:?}"));
     r.d.shot("empty", r.bounds(&pane, cx), cx).await;
     // New chats start on Claude until a model is used; these steps start on Codex.
     let fresh = cx.update(|cx| pane.read(cx).settings_for_test(cx));
-    r.d.ok("a new chat starts on Claude's default before any model is used", fresh.provider() == ProviderId::Claude && fresh.model.is_none(), format!("{fresh:?}"));
+    r.d.ok(
+        "a new chat starts on Claude's default before any model is used",
+        fresh.provider() == ProviderId::Claude && fresh.model.is_none(),
+        format!("{fresh:?}"),
+    );
     crate::chat::model_picker::remember_model(&ChatSettings { provider: Some(ProviderId::Codex), ..Default::default() });
     if steps == "controls" {
         controls_steps(&mut r, &pane, cx).await;
@@ -549,7 +701,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     }
     if steps == "delegate" || steps == "schedules" {
-        if steps == "delegate" { delegate::delegate_steps(&mut r, &pane, cx).await } else { schedules::schedule_steps(&mut r, &pane, cx).await }
+        if steps == "delegate" {
+            delegate::delegate_steps(&mut r, &pane, cx).await
+        } else {
+            schedules::schedule_steps(&mut r, &pane, cx).await
+        }
         r.d.summary();
         return;
     }
@@ -587,7 +743,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let import_ok = import.as_ref().is_some_and(|i| i.imported == 2 && i.other_vault == 1 && i.images == 1 && i.unreadable.is_empty());
     r.d.ok("the Electron chats for this vault are imported once, with their images", import_ok, format!("{import:?}"));
     let titles: Vec<String> = list.iter().map(|s| s.title.clone()).collect();
-    r.d.ok("the imported chats are listed", titles.contains(&"Garden questions".to_owned()) && titles.contains(&"Second Electron chat".to_owned()), format!("{titles:?}"));
+    r.d.ok(
+        "the imported chats are listed",
+        titles.contains(&"Garden questions".to_owned()) && titles.contains(&"Second Electron chat".to_owned()),
+        format!("{titles:?}"),
+    );
     r.d.ok("Electron's files are untouched", tree(&electron) == electron_before, "changed");
     let first = "e1a00000-0000-4000-8000-000000000001".to_owned();
     let shown = first.clone();
@@ -603,10 +763,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             && t.meta.lifecycle.pinned_at == Some(base + 1000)
             && t.messages[0].context.as_ref().is_some_and(|c| c[0].text("path") == Some("Ideas/Garden.md"))
     });
-    r.d.ok("an imported chat opens with its messages, work, settings, pin and Codex thread", loaded && lossless, format!("{:?}", imported.map(|t| (t.messages.len(), t.meta.settings))));
+    r.d.ok(
+        "an imported chat opens with its messages, work, settings, pin and Codex thread",
+        loaded && lossless,
+        format!("{:?}", imported.map(|t| (t.messages.len(), t.meta.settings))),
+    );
     r.d.frames(300, cx).await;
     let rows = cx.update(|cx| pane.read(cx).row_kinds());
-    r.d.ok("its timeline shows the question, the work folded behind “Worked for”, and the reply", rows == ["user", "fold:Worked for 5.0s", "assistant"], format!("{rows:?}"));
+    r.d.ok(
+        "its timeline shows the question, the work folded behind “Worked for”, and the reply",
+        rows == ["user", "fold:Worked for 5.0s", "assistant"],
+        format!("{rows:?}"),
+    );
     r.d.shot("imported", r.bounds(&pane, cx), cx).await;
     // Opening the fold shows the step, its file as a chip.
     let turn = cx.update(|cx| pane.read(cx).turn_of_fold(0)).unwrap_or_default();
@@ -614,14 +782,22 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.frames(150, cx).await;
     let rows = cx.update(|cx| pane.read(cx).row_kinds());
     let titled = chat_model::timeline::path_title("Read Garden.md", &["Ideas/Garden.md".to_owned()]);
-    r.d.ok("a click opens the fold: its steps show, titled beside their file chips", rows == ["user", "fold:Worked for 5.0s (open)", "work:1", "assistant"] && titled == "Read", format!("{rows:?} {titled}"));
+    r.d.ok(
+        "a click opens the fold: its steps show, titled beside their file chips",
+        rows == ["user", "fold:Worked for 5.0s (open)", "work:1", "assistant"] && titled == "Read",
+        format!("{rows:?} {titled}"),
+    );
     r.d.shot("fold-open", r.bounds(&pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.toggle_fold(&turn, cx));
     r.d.frames(100, cx).await;
     let rows = cx.update(|cx| pane.read(cx).row_kinds());
     r.d.ok("and closes it again", rows == ["user", "fold:Worked for 5.0s", "assistant"], format!("{rows:?}"));
     let again = cx.update(|cx| pane.read(cx).hub().clone()).update(cx, |hub, _| hub.service.import_electron(&electron).ok());
-    r.d.ok("running the import again changes nothing", again.as_ref().is_some_and(|a| a.imported == 0 && a.existing == 2), format!("{again:?}"));
+    r.d.ok(
+        "running the import again changes nothing",
+        again.as_ref().is_some_and(|a| a.imported == 0 && a.existing == 2),
+        format!("{again:?}"),
+    );
 
     // ---- a new chat: Enter sends, the reply streams ----
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
@@ -638,16 +814,34 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.d.key(51, "\u{7f}", 0);
     r.d.frames(50, cx).await;
     // The model and permissions for this chat, chosen before it starts.
-    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { model: Some(Some("fake-large".into())), effort: Some(Some("medium".into())), mode: Some(RuntimeMode::AutoAcceptEdits), ..Default::default() }, cx));
+    pane.update(cx, |pane, cx| {
+        pane.configure_for_test(
+            SettingsPatch {
+                model: Some(Some("fake-large".into())),
+                effort: Some(Some("medium".into())),
+                mode: Some(RuntimeMode::AutoAcceptEdits),
+                ..Default::default()
+            },
+            cx,
+        )
+    });
     let sent_at = Instant::now();
     r.send(&pane, "Hello garden", cx).await;
     let cleared = r.composer_text(&pane, cx).is_empty();
     let replied = r.idle_with(&pane, 1, 8000, cx).await;
     let record = r.record(&pane, cx);
     let reply = record.as_ref().and_then(|t| t.messages.iter().find(|m| m.role == Role::Assistant)).map(|m| m.text.clone());
-    r.d.ok("Enter sends; the composer clears and the reply streams in", cleared && replied && reply.as_deref() == Some("Received “Hello garden” and workspace state."), format!("{reply:?} in {:?}", sent_at.elapsed()));
+    r.d.ok(
+        "Enter sends; the composer clears and the reply streams in",
+        cleared && replied && reply.as_deref() == Some("Received “Hello garden” and workspace state."),
+        format!("{reply:?} in {:?}", sent_at.elapsed()),
+    );
     let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").last();
-    let settings_ok = turn.as_ref().is_some_and(|t| t["params"]["model"] == "fake-large" && t["params"]["effort"] == "medium" && t["params"]["sandboxPolicy"]["type"] == "workspaceWrite");
+    let settings_ok = turn.as_ref().is_some_and(|t| {
+        t["params"]["model"] == "fake-large"
+            && t["params"]["effort"] == "medium"
+            && t["params"]["sandboxPolicy"]["type"] == "workspaceWrite"
+    });
     r.d.ok("the turn carries the chat's model, reasoning and permissions", settings_ok, format!("{turn:?}"));
     let title = record.as_ref().map(|t| t.meta.title.clone()).unwrap_or_default();
     r.d.ok("the chat is titled from its first message", title == "Hello garden", &title);
@@ -656,31 +850,55 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.send(&pane, "RUN COMMAND please", cx).await;
     let asked = r.d.until(5000, cx, |cx| !r.approvals(&pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(&pane, cx).first().cloned();
-    r.d.ok("an approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command), format!("{approval:?}"));
+    r.d.ok(
+        "an approval waits above the composer",
+        asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command),
+        format!("{approval:?}"),
+    );
     r.d.frames(30, cx).await;
     r.d.shot("approval", r.bounds(&pane, cx), cx).await;
     // On the step that asked, a pointer on the composer (November 4, 2026; T3 1f8530ec3).
     let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
-    r.d.ok("the approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
+    r.d.ok(
+        "the approval shows on the step that asked",
+        inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()),
+        format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)),
+    );
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
     let answered = r.idle_with(&pane, 3, 5000, cx).await;
     let last = r.record(&pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()));
-    r.d.ok("allowing it lets the command run", answered && last.as_deref() == Some("The folder contains Garden.md.") && r.approvals(&pane, cx).is_empty(), format!("{last:?}"));
+    r.d.ok(
+        "allowing it lets the command run",
+        answered && last.as_deref() == Some("The folder contains Garden.md.") && r.approvals(&pane, cx).is_empty(),
+        format!("{last:?}"),
+    );
     r.d.frames(100, cx).await;
     let rows = cx.update(|cx| pane.read(cx).row_kinds());
-    let folded = rows.len() == 5 && rows[..3] == ["user", "assistant", "user"] && rows[3].starts_with("fold:Worked for ") && rows[4] == "assistant";
+    let folded =
+        rows.len() == 5 && rows[..3] == ["user", "assistant", "user"] && rows[3].starts_with("fold:Worked for ") && rows[4] == "assistant";
     r.d.ok("the finished turn folds its step and first reply behind “Worked for”", folded, format!("{rows:?}"));
     r.d.shot("folded", r.bounds(&pane, cx), cx).await;
 
     // ---- Stop ----
     r.send(&pane, "SLOW", cx).await;
-    let streaming = r.d.until(5000, cx, |cx| r.record(&pane, cx).and_then(|t| t.messages.last().cloned()).is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . . ."))).await.is_some();
+    let streaming =
+        r.d.until(5000, cx, |cx| {
+            r.record(&pane, cx)
+                .and_then(|t| t.messages.last().cloned())
+                .is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . . ."))
+        })
+        .await
+        .is_some();
     let rows = cx.update(|cx| pane.read(cx).row_kinds());
     let label = cx.update(|cx| pane.read(cx).working_label(cx));
     let working = rows.iter().rposition(|k| k == "user").is_some_and(|u| rows.get(u + 1).map(String::as_str) == Some("working"));
-    r.d.ok("the live turn shows “Working for …” under your message", working && label.as_deref().is_some_and(|l| l.starts_with("Working for ") && l.ends_with('s')), format!("{rows:?} {label:?}"));
+    r.d.ok(
+        "the live turn shows “Working for …” under your message",
+        working && label.as_deref().is_some_and(|l| l.starts_with("Working for ") && l.ends_with('s')),
+        format!("{rows:?} {label:?}"),
+    );
     r.d.shot("streaming", r.bounds(&pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.stop(cx));
     let stopped = r.d.until(5000, cx, |cx| r.record(&pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
@@ -697,22 +915,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let seen = std::cell::RefCell::new(Vec::<String>::new());
         let partial = std::cell::RefCell::new(None::<String>);
         let list_early = std::cell::Cell::new(false);
-        let done = r.d.until(12_000, cx, |cx| {
-            let shown = cx.update(|cx| pane.read(cx).shown_reply_for_test(cx));
-            let busy = r.record(&pane, cx).is_some_and(|t| t.meta.status.busy());
-            if let Some((shown, full)) = shown.filter(|(_, full)| full.starts_with("Intro") && busy) {
-                if !finished.contains(&shown.as_str()) || (mode == "turn" && !shown.is_empty()) {
-                    partial.borrow_mut().get_or_insert(shown.clone());
+        let done =
+            r.d.until(12_000, cx, |cx| {
+                let shown = cx.update(|cx| pane.read(cx).shown_reply_for_test(cx));
+                let busy = r.record(&pane, cx).is_some_and(|t| t.meta.status.busy());
+                if let Some((shown, full)) = shown.filter(|(_, full)| full.starts_with("Intro") && busy) {
+                    if !finished.contains(&shown.as_str()) || (mode == "turn" && !shown.is_empty()) {
+                        partial.borrow_mut().get_or_insert(shown.clone());
+                    }
+                    if shown == blocks && full.contains("A final paragraph that streams") {
+                        list_early.set(true);
+                    }
+                    if seen.borrow().last() != Some(&shown) {
+                        seen.borrow_mut().push(shown);
+                    }
                 }
-                if shown == blocks && full.contains("A final paragraph that streams") {
-                    list_early.set(true);
-                }
-                if seen.borrow().last() != Some(&shown) {
-                    seen.borrow_mut().push(shown);
-                }
-            }
-            !busy && r.record(&pane, cx).is_some_and(|t| t.messages.last().is_some_and(|m| m.text.ends_with("ends here.")))
-        }).await.is_some();
+                !busy && r.record(&pane, cx).is_some_and(|t| t.messages.last().is_some_and(|m| m.text.ends_with("ends here.")))
+            })
+            .await
+            .is_some();
         r.d.frames(30, cx).await;
         let last = cx.update(|cx| pane.read(cx).shown_reply_for_test(cx));
         let whole = last.as_ref().is_some_and(|(shown, full)| shown == full && full.ends_with("ends here."));
@@ -724,13 +945,24 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
                 format!("seen {seen:?}, partial {:?}", partial.borrow()),
             );
         } else {
-            r.d.ok("“Wait for the full response” shows the reply only when it ends", done && whole && partial.borrow().is_none(), format!("seen {seen:?}, partial {:?}", partial.borrow()));
+            r.d.ok(
+                "“Wait for the full response” shows the reply only when it ends",
+                done && whole && partial.borrow().is_none(),
+                format!("seen {seen:?}, partial {:?}", partial.borrow()),
+            );
         }
     }
     let _ = cx.update(|cx| crate::appearance::save("chatResponseStreaming", note_model::settings::SettingValue::Id("paragraph"), cx));
 
     // ---- the conversation note ----
-    let noted = r.d.until(5000, cx, |cx| r.record(&pane, cx).and_then(|t| t.meta.note).is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.contains("SLOW")))).await.is_some();
+    let noted =
+        r.d.until(5000, cx, |cx| {
+            r.record(&pane, cx)
+                .and_then(|t| t.meta.note)
+                .is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.contains("SLOW")))
+        })
+        .await
+        .is_some();
     let thread = r.record(&pane, cx);
     let note = thread.as_ref().and_then(|t| t.meta.note.clone());
     let text = note.as_ref().and_then(|n| std::fs::read_to_string(r.vault.join(&n.path)).ok()).unwrap_or_default();
@@ -764,8 +996,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     r.send(&pane, "THREAD TURNS again", cx).await;
     let resumed = r.idle_with(&pane, 5, 5000, cx).await;
     let record = r.record(&pane, cx);
-    let resumed_ok = record.as_ref().is_some_and(|t| t.meta.provider_thread_id == codex_thread && !t.activities.iter().any(|a| a.kind == ActivityKind::Notice))
-        && r.log().iter().any(|e| e["method"] == "thread/resume" && Some(e["params"]["threadId"].as_str().unwrap_or("")) == codex_thread.as_deref());
+    let resumed_ok = record
+        .as_ref()
+        .is_some_and(|t| t.meta.provider_thread_id == codex_thread && !t.activities.iter().any(|a| a.kind == ActivityKind::Notice))
+        && r.log()
+            .iter()
+            .any(|e| e["method"] == "thread/resume" && Some(e["params"]["threadId"].as_str().unwrap_or("")) == codex_thread.as_deref());
     r.d.ok("and resumes its Codex thread", resumed && resumed_ok, format!("{:?}", record.map(|t| t.meta.provider_thread_id)));
     r.d.shot("resumed", r.bounds(&pane, cx), cx).await;
 
@@ -801,7 +1037,17 @@ fn mouse(r: &Run, event: PlatformInput, cx: &mut AsyncApp) {
 /// Presses at `from`, drags to `to` and lets go, in process (no window-server events).
 async fn drag(r: &Run, from: Point<Pixels>, to: Point<Pixels>, clicks: usize, cx: &mut AsyncApp) {
     let modifiers = Modifiers::default();
-    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count: clicks, first_mouse: false }), cx);
+    mouse(
+        r,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: from,
+            modifiers,
+            click_count: clicks,
+            first_mouse: false,
+        }),
+        cx,
+    );
     if from != to {
         let middle = point((from.x + to.x) / 2., (from.y + to.y) / 2.);
         for position in [middle, to] {
@@ -908,7 +1154,10 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     // `PLAN`, `IMAGE GEN`), each step opened.
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        );
     });
     r.d.frames(100, cx).await;
     r.send(pane, "WARN ME RETRY ONCE PLAN IMAGE GEN", cx).await;
@@ -919,7 +1168,11 @@ async fn overflow_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     });
     r.d.frames(200, cx).await;
     r.d.shot("overflow-notices", r.bounds(pane, cx), cx).await;
-    r.d.ok("the engine's notices, task list and picture show as steps", done && cx.update(|cx| pane.read(cx).row_kinds()).iter().any(|k| k.starts_with("work:")), format!("{:?}", cx.update(|cx| pane.read(cx).row_kinds())));
+    r.d.ok(
+        "the engine's notices, task list and picture show as steps",
+        done && cx.update(|cx| pane.read(cx).row_kinds()).iter().any(|k| k.starts_with("work:")),
+        format!("{:?}", cx.update(|cx| pane.read(cx).row_kinds())),
+    );
 }
 
 async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
@@ -931,7 +1184,11 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let reply = "assistant:rich-a";
     let doc = cx.update(|cx| pane.read(cx).message_doc(reply));
     let kinds = doc.as_ref().map(|d| d.borrow().rendered_kinds()).unwrap_or_default();
-    r.d.ok("a reply draws its table, callout and formulas as notes do", ["table", "callout", "inline-math", "math"].iter().all(|k| kinds.contains(k)), format!("{kinds:?}"));
+    r.d.ok(
+        "a reply draws its table, callout and formulas as notes do",
+        ["table", "callout", "inline-math", "math"].iter().all(|k| kinds.contains(k)),
+        format!("{kinds:?}"),
+    );
     r.d.shot("rich", r.bounds(pane, cx), cx).await;
     let Some(doc) = doc else { return };
 
@@ -943,7 +1200,11 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         drag(r, from, to, 1, cx).await;
     }
     let selected = cx.update(|cx| pane.read(cx).selection());
-    r.d.ok("dragging over a reply selects its text", selected.as_ref().is_some_and(|(m, t)| m == reply && t == wanted), format!("{selected:?} from {points:?}"));
+    r.d.ok(
+        "dragging over a reply selects its text",
+        selected.as_ref().is_some_and(|(m, t)| m == reply && t == wanted),
+        format!("{selected:?} from {points:?}"),
+    );
     r.d.shot("selection", r.bounds(pane, cx), cx).await;
     r.d.key(8, "c", crate::checks::code::check::CMD);
     r.d.frames(50, cx).await;
@@ -956,12 +1217,19 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.quote_selection(window, cx)));
     r.d.frames(50, cx).await;
     let quoted = r.composer_text(pane, cx);
-    let cited = cx.update(|cx| pane.read(cx).draft_records(cx)).into_iter().any(|c| c.kind == "chat-quote" && c.text("text") == Some("Copy this sentence"));
+    let cited = cx
+        .update(|cx| pane.read(cx).draft_records(cx))
+        .into_iter()
+        .any(|c| c.kind == "chat-quote" && c.text("text") == Some("Copy this sentence"));
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(50, cx).await;
     r.d.ok(
         "a selection in a reply offers Cite, which puts it in the composer as a citation chip",
-        offered && cited && quoted.starts_with("[Copy this sentence](brain-context://v1/chat-quote/chat-quote_") && cx.update(|cx| pane.read(cx).selection()).is_none() && !cx.update(|cx| pane.read(cx).citing_for_test()),
+        offered
+            && cited
+            && quoted.starts_with("[Copy this sentence](brain-context://v1/chat-quote/chat-quote_")
+            && cx.update(|cx| pane.read(cx).selection()).is_none()
+            && !cx.update(|cx| pane.read(cx).citing_for_test()),
         format!("{offered} {cited} {quoted:?}"),
     );
     pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx));
@@ -1002,7 +1270,11 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         drag(r, from, to, 1, cx).await;
     }
     let selected = cx.update(|cx| pane.read(cx).selection()).map(|(_, t)| t).unwrap_or_default();
-    r.d.ok("a selection over a table and a formula copies their Markdown", selected.starts_with("| Plant") && selected.contains("[!tip]") && selected.contains("\\frac") && selected.ends_with("$ "), format!("{selected:?}"));
+    r.d.ok(
+        "a selection over a table and a formula copies their Markdown",
+        selected.starts_with("| Plant") && selected.contains("[!tip]") && selected.contains("\\frac") && selected.ends_with("$ "),
+        format!("{selected:?}"),
+    );
 
     // A press outside the messages clears it.
     if let Some(bounds) = r.bounds(pane, cx) {
@@ -1039,11 +1311,17 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         drag(r, at, at, 1, cx).await;
     }
     r.d.ok("the selection held before the link's click", held, "nothing selected");
-    let garden = |cx: &mut AsyncApp| r.d.read(cx, |ws, _| ws.active_pane().filter(|id| ws.pane(id).and_then(|p| p.resource.as_deref()) == Some("Ideas/Garden.md")));
+    let garden = |cx: &mut AsyncApp| {
+        r.d.read(cx, |ws, _| ws.active_pane().filter(|id| ws.pane(id).and_then(|p| p.resource.as_deref()) == Some("Ideas/Garden.md")))
+    };
     r.d.until(3000, cx, |cx| garden(cx).is_some()).await;
     let opened = garden(cx);
     let selected = cx.update(|cx| pane.read(cx).selection());
-    r.d.ok("a click on a link opens its note and selects nothing", opened.is_some() && selected.is_none(), format!("{opened:?} {selected:?}"));
+    r.d.ok(
+        "a click on a link opens its note and selects nothing",
+        opened.is_some() && selected.is_none(),
+        format!("{opened:?} {selected:?}"),
+    );
     if let Some(note) = opened {
         r.d.act(cx, |ws, window, cx| ws.close(&note, window, cx));
     }
@@ -1054,7 +1332,9 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
 
     // Web links open new tabs: the page already open keeps its address.
     let before = pages(r, cx);
-    for (n, (label, url)) in [("[the first page]", "https://example.invalid/one"), ("[the second]", "https://example.invalid/two")].into_iter().enumerate() {
+    for (n, (label, url)) in
+        [("[the first page]", "https://example.invalid/one"), ("[the second]", "https://example.invalid/two")].into_iter().enumerate()
+    {
         if let Some(chat) = chat.clone() {
             r.d.act(cx, |ws, window, cx| ws.activate(&chat, true, window, cx));
             r.d.frames(60, cx).await;
@@ -1064,7 +1344,11 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         r.d.until(3000, cx, |cx| pages(r, cx).iter().any(|(_, u)| u == url)).await;
         let after = pages(r, cx);
         let kept = before.iter().all(|page| after.contains(page));
-        r.d.ok(&format!("web link {} opens a new tab, the open page kept", n + 1), after.len() == before.len() + n + 1 && kept && after.iter().any(|(_, u)| u == url), format!("{before:?} → {after:?}"));
+        r.d.ok(
+            &format!("web link {} opens a new tab, the open page kept", n + 1),
+            after.len() == before.len() + n + 1 && kept && after.iter().any(|(_, u)| u == url),
+            format!("{before:?} → {after:?}"),
+        );
     }
     for (id, url) in pages(r, cx) {
         if url.starts_with("https://example.invalid/") {
@@ -1079,7 +1363,12 @@ async fn replies_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
 
 /// The web pages open: (pane, address).
 fn pages(r: &Run, cx: &mut AsyncApp) -> Vec<(String, String)> {
-    r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter_map(|id| ws.pane(&id).filter(|p| p.kind == "browser").map(|p| (id.clone(), p.resource.clone().unwrap_or_default()))).collect())
+    r.d.read(cx, |ws, _| {
+        ws.ordered_panes()
+            .into_iter()
+            .filter_map(|id| ws.pane(&id).filter(|p| p.kind == "browser").map(|p| (id.clone(), p.resource.clone().unwrap_or_default())))
+            .collect()
+    })
 }
 
 /// A small PNG, as a pasted screenshot would be.
@@ -1109,26 +1398,59 @@ async fn picture_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let picture = image::RgbaImage::from_fn(800, 450, |x, y| {
         let hill = (y as f32) > 300. + 60. * ((x as f32) / 130.).sin();
         let sun = ((x as f32 - 620.).powi(2) + (y as f32 - 110.).powi(2)).sqrt() < 55.;
-        if sun { image::Rgba([250, 200, 60, 255]) } else if hill { image::Rgba([70, 140, 80, 255]) } else { image::Rgba([120, 170, (200 + y / 10).min(255) as u8, 255]) }
+        if sun {
+            image::Rgba([250, 200, 60, 255])
+        } else if hill {
+            image::Rgba([70, 140, 80, 255])
+        } else {
+            image::Rgba([120, 170, (200 + y / 10).min(255) as u8, 255])
+        }
     });
     let file = folder.join("page-picture.png");
     let _ = picture.save(&file);
     let outside = scratch_dir().join("outside.png");
     let _ = picture.save(&outside);
-    for text in ["REPLY WITH Here is the page:".to_owned(), format!("REPLY WITH ![The page](<{}>)", file.display()), format!("REPLY WITH ![Elsewhere](<{}>)", outside.display())] {
+    for text in [
+        "REPLY WITH Here is the page:".to_owned(),
+        format!("REPLY WITH ![The page](<{}>)", file.display()),
+        format!("REPLY WITH ![Elsewhere](<{}>)", outside.display()),
+    ] {
         let replies = r.record(pane, cx).map(|t| t.messages.iter().filter(|m| m.role == Role::Assistant).count()).unwrap_or(0);
-        cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Send { thread: thread.clone(), client_id: format!("{thread}-{replies}"), text, context: Vec::new(), workspace: None }, cx)));
+        cx.update(|cx| {
+            hub.update(cx, |hub, cx| {
+                hub.command(
+                    Command::Send {
+                        thread: thread.clone(),
+                        client_id: format!("{thread}-{replies}"),
+                        text,
+                        context: Vec::new(),
+                        workspace: None,
+                    },
+                    cx,
+                )
+            })
+        });
         r.idle_with(pane, replies + 2, 8000, cx).await;
     }
     r.d.frames(300, cx).await;
     let record = r.record(pane, cx);
-    let reply = |needle: &str| record.as_ref().and_then(|t| t.messages.iter().find(|m| m.role == Role::Assistant && m.text.starts_with(needle))).map(|m| m.id.clone()).unwrap_or_default();
+    let reply = |needle: &str| {
+        record
+            .as_ref()
+            .and_then(|t| t.messages.iter().find(|m| m.role == Role::Assistant && m.text.starts_with(needle)))
+            .map(|m| m.id.clone())
+            .unwrap_or_default()
+    };
     let (shown, kept) = (reply("![The page]"), reply("![Elsewhere]"));
     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
     r.d.frames(300, cx).await;
     let drawn = cx.update(|cx| pane.read(cx).reply_pictures_for_test(&shown, cx));
     let refused = cx.update(|cx| pane.read(cx).reply_pictures_for_test(&kept, cx));
-    r.d.ok("a reply's picture from the chat's image folder draws; one from elsewhere stays text", drawn == [file.clone()] && refused.is_empty(), format!("{drawn:?} {refused:?} ({shown} {kept})"));
+    r.d.ok(
+        "a reply's picture from the chat's image folder draws; one from elsewhere stays text",
+        drawn == [file.clone()] && refused.is_empty(),
+        format!("{drawn:?} {refused:?} ({shown} {kept})"),
+    );
     r.d.shot("reply-picture", r.bounds(pane, cx), cx).await;
 }
 
@@ -1140,7 +1462,13 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     // `@` opens the menu: the vault's notes, matched as you type.
     r.focus(pane, cx);
     r.d.type_text("Compare @");
-    let listed = r.d.until(4000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.iter().any(|p| p == "Ideas/Garden.md") && rows.iter().any(|p| p == "Welcome.md"))).await.is_some();
+    let listed =
+        r.d.until(4000, cx, |cx| {
+            cx.update(|cx| pane.read(cx).menu_rows())
+                .is_some_and(|rows| rows.iter().any(|p| p == "Ideas/Garden.md") && rows.iter().any(|p| p == "Welcome.md"))
+        })
+        .await
+        .is_some();
     let rows = cx.update(|cx| pane.read(cx).menu_rows());
     r.d.ok("typing @ opens the menu of the vault's notes", listed, format!("{rows:?}"));
     r.d.shot("mention-menu", r.bounds(pane, cx), cx).await;
@@ -1152,14 +1480,24 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.frames(100, cx).await;
     let text = r.composer_text(pane, cx);
     let records = cx.update(|cx| pane.read(cx).draft_records(cx));
-    let chip = text.starts_with("Compare [Garden](brain-context://v1/note/note_") && text.ends_with(") ") && records.len() == 1 && records[0].text("path") == Some("Ideas/Garden.md");
-    r.d.ok("↵ attaches the note as a chip in the prompt", chip && cx.update(|cx| pane.read(cx).menu_rows()).is_none(), format!("{text:?} {records:?}"));
+    let chip = text.starts_with("Compare [Garden](brain-context://v1/note/note_")
+        && text.ends_with(") ")
+        && records.len() == 1
+        && records[0].text("path") == Some("Ideas/Garden.md");
+    r.d.ok(
+        "↵ attaches the note as a chip in the prompt",
+        chip && cx.update(|cx| pane.read(cx).menu_rows()).is_none(),
+        format!("{text:?} {records:?}"),
+    );
     r.d.type_text("and ");
     r.d.frames(50, cx).await;
     r.d.shot("chips", r.bounds(pane, cx), cx).await;
     // A second chip from the vault, through the menu's mouse-free path: Esc closes it.
     r.d.type_text("@wel");
-    r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Welcome.md"))).await;
+    r.d.until(2000, cx, |cx| {
+        cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Welcome.md"))
+    })
+    .await;
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(50, cx).await;
     let closed = cx.update(|cx| pane.read(cx).menu_rows()).is_none();
@@ -1178,11 +1516,16 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let text = r.composer_text(pane, cx);
     r.d.ok("backspace deletes a chip whole", text == "Compare ", format!("{text:?}"));
     r.d.type_text("@gar");
-    r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Ideas/Garden.md"))).await;
+    r.d.until(2000, cx, |cx| {
+        cx.update(|cx| pane.read(cx).menu_rows()).is_some_and(|rows| rows.first().map(String::as_str) == Some("Ideas/Garden.md"))
+    })
+    .await;
     r.d.key(36, "\r", 0);
     r.d.type_text("and ");
     // Images: pasted (the in-process clipboard) and dropped.
-    crate::app_clipboard::set_test_item(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png(40)))] });
+    crate::app_clipboard::set_test_item(ClipboardItem {
+        entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png(40)))],
+    });
     r.d.key(9, "v", crate::checks::code::check::CMD);
     r.d.frames(50, cx).await;
     let dropped = scratch_dir().join("Dropped.png");
@@ -1193,7 +1536,11 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.frames(100, cx).await;
     let images = cx.update(|cx| pane.read(cx).draft_images());
     let error = cx.update(|cx| pane.read(cx).image_error());
-    r.d.ok("pasted and dropped images wait in the composer; other files are refused", images == ["Pasted image.png", "Dropped.png"] && error.as_deref() == Some("notes.png isn’t a PNG, JPEG, GIF or WebP image."), format!("{images:?} {error:?}"));
+    r.d.ok(
+        "pasted and dropped images wait in the composer; other files are refused",
+        images == ["Pasted image.png", "Dropped.png"] && error.as_deref() == Some("notes.png isn’t a PNG, JPEG, GIF or WebP image."),
+        format!("{images:?} {error:?}"),
+    );
     r.d.shot("composer-images", r.bounds(pane, cx), cx).await;
     // Sending: the chip's note is captured then, the images go as files.
     r.d.type_text("what grows?");
@@ -1202,19 +1549,38 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let record = r.record(pane, cx);
     let sent = record.as_ref().and_then(|t| t.messages.iter().find(|m| m.role == Role::User)).cloned();
     let context = sent.as_ref().and_then(|m| m.context.clone()).unwrap_or_default();
-    let captured = context.first().and_then(|c| c.object("capture")).and_then(|c| c.get("content")).and_then(|c| c.as_str()).is_some_and(|c| c.contains("Evergreen notes are gardened"));
+    let captured = context
+        .first()
+        .and_then(|c| c.object("capture"))
+        .and_then(|c| c.get("content"))
+        .and_then(|c| c.as_str())
+        .is_some_and(|c| c.contains("Evergreen notes are gardened"));
     let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").last();
     let projected = turn.as_ref().and_then(|t| t["params"]["input"][0]["text"].as_str().map(str::to_owned)).unwrap_or_default();
     r.d.ok(
         "sending captures the note's text and projects the chip for Codex",
-        replied && captured && projected.starts_with("Compare [Note: Garden; ref=note_") && projected.contains("<context kind=\"note\"") && projected.contains("Evergreen notes are gardened"),
+        replied
+            && captured
+            && projected.starts_with("Compare [Note: Garden; ref=note_")
+            && projected.contains("<context kind=\"note\"")
+            && projected.contains("Evergreen notes are gardened"),
         format!("{projected:?}"),
     );
     let thread = record.as_ref().map(|t| t.meta.id.clone()).unwrap_or_default();
     let folder = cx.update(|cx| pane.read(cx).hub().read(cx).service.store().images_dir(&thread));
     let images = sent.as_ref().and_then(|m| m.images.clone()).unwrap_or_default();
-    let inputs: Vec<String> = turn.as_ref().and_then(|t| t["params"]["input"].as_array().cloned()).unwrap_or_default().iter().filter(|i| i["type"] == "localImage").filter_map(|i| i["path"].as_str().map(str::to_owned)).collect();
-    let stored = images.len() == 2 && images.iter().all(|i| folder.join(&i.file).is_file()) && inputs.len() == 2 && inputs.iter().all(|p| p.starts_with(&*folder.to_string_lossy()));
+    let inputs: Vec<String> = turn
+        .as_ref()
+        .and_then(|t| t["params"]["input"].as_array().cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter(|i| i["type"] == "localImage")
+        .filter_map(|i| i["path"].as_str().map(str::to_owned))
+        .collect();
+    let stored = images.len() == 2
+        && images.iter().all(|i| folder.join(&i.file).is_file())
+        && inputs.len() == 2
+        && inputs.iter().all(|p| p.starts_with(&*folder.to_string_lossy()));
     r.d.ok("its images are stored with the chat and sent to Codex as localImage", stored, format!("{images:?} {inputs:?}"));
     r.d.frames(200, cx).await;
     // A click on one shows it large; → steps to the next, Escape closes.
@@ -1228,17 +1594,26 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(150, cx).await;
     let closed = r.d.with_window(cx, |window, cx| !::ui::has_dialog(window, cx)).unwrap_or(false);
-    r.d.ok("a sent image opens in the lightbox; → shows the next, Escape closes it", shown.is_some() && stepped == Some(1) && closed, format!("{stepped:?} closed {closed}"));
+    r.d.ok(
+        "a sent image opens in the lightbox; → shows the next, Escape closes it",
+        shown.is_some() && stepped == Some(1) && closed,
+        format!("{stepped:?} closed {closed}"),
+    );
     let user = sent.as_ref().map(|m| m.id.clone()).unwrap_or_default();
     let doc = cx.update(|cx| pane.read(cx).message_doc(&user));
     let kinds = doc.as_ref().map(|d| d.borrow().rendered_kinds()).unwrap_or_default();
     let baseline = doc.as_ref().map(|d| d.borrow().chips_on_baseline()).unwrap_or_default();
-    r.d.ok("the sent message shows its chip on the text's baseline", kinds.contains(&"chip") && baseline.0 == 1 && baseline.1 == 1, format!("{kinds:?} {baseline:?}"));
+    r.d.ok(
+        "the sent message shows its chip on the text's baseline",
+        kinds.contains(&"chip") && baseline.0 == 1 && baseline.1 == 1,
+        format!("{kinds:?} {baseline:?}"),
+    );
     r.d.shot("sent-context", r.bounds(pane, cx), cx).await;
 
     // ⌘L from a note: its selection goes to the chat as a chip.
     let note = r.vault.join("Ideas/Garden.md");
-    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
+    let opened =
+        r.d.act(cx, |ws, window, cx| ws.open_note(&note, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     r.d.frames(400, cx).await;
     let editor = r.d.read(cx, |ws, cx| ws.first_note().map(|n| n.read(cx).editor()));
     if let (Some(id), Some(editor)) = (opened.clone(), editor.clone()) {
@@ -1256,10 +1631,16 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let chat = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)));
     let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
     let quoted = records.iter().find(|r| r.kind == "note-selection");
-    let focused = chat.as_ref().is_some_and(|c| r.d.with_window(cx, |window, cx| c.read(cx).composer.focus_handle(cx).is_focused(window)).unwrap_or(false));
+    let focused = chat
+        .as_ref()
+        .is_some_and(|c| r.d.with_window(cx, |window, cx| c.read(cx).composer.focus_handle(cx).is_focused(window)).unwrap_or(false));
     r.d.ok(
         "⌘L in a note adds its selection to the chat, with its lines",
-        quoted.is_some_and(|q| q.text("text") == Some("Evergreen notes") && q.text("path") == Some("Ideas/Garden.md") && chat_model::context::record_label(q) == "Garden line 3") && focused,
+        quoted.is_some_and(|q| {
+            q.text("text") == Some("Evergreen notes")
+                && q.text("path") == Some("Ideas/Garden.md")
+                && chat_model::context::record_label(q) == "Garden line 3"
+        }) && focused,
         format!("{records:?} focused {focused}"),
     );
     r.d.shot("add-to-chat", None, cx).await;
@@ -1278,8 +1659,25 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         let point = cx.update(|cx| editor.read(cx).point_for_test(at + 3)).unwrap_or_default();
         let position = point + gpui_kit::point(px(1.), px(8.));
         r.d.with_window(cx, |window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Right,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Right,
+                    position,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
         });
         r.d.frames(200, cx).await;
         r.d.shot("note-menu-add-to-chat", None, cx).await;
@@ -1291,13 +1689,18 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     }
     let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
     let quoted = records.iter().find(|r| r.kind == "note-selection" && r.text("text") == Some("gardened, not written"));
-    r.d.ok("the note's menu adds the selection to the chat (Add selection to chat)", quoted.is_some_and(|q| q.text("path") == Some("Ideas/Garden.md")), format!("{records:?}"));
+    r.d.ok(
+        "the note's menu adds the selection to the chat (Add selection to chat)",
+        quoted.is_some_and(|q| q.text("path") == Some("Ideas/Garden.md")),
+        format!("{records:?}"),
+    );
 
     // ⌘L from code: the selected lines.
     let _ = std::fs::create_dir_all(r.vault.join("scripts"));
     let _ = std::fs::write(r.vault.join("scripts/hello.py"), "def hello():\n    return 'garden'\n");
     let code = r.vault.join("scripts/hello.py");
-    let opened = r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
+    let opened =
+        r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     r.d.frames(600, cx).await;
     if let Some(id) = opened {
         r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
@@ -1311,7 +1714,11 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let code = records.iter().find(|r| r.kind == "code-selection");
     r.d.ok(
         "⌘L in code adds the selected lines",
-        code.is_some_and(|c| c.text("path") == Some("scripts/hello.py") && c.text("language") == Some("python") && chat_model::context::record_label(c) == "hello.py lines 1–2"),
+        code.is_some_and(|c| {
+            c.text("path") == Some("scripts/hello.py")
+                && c.text("language") == Some("python")
+                && chat_model::context::record_label(c) == "hello.py lines 1–2"
+        }),
         format!("{records:?}"),
     );
 }
@@ -1325,16 +1732,24 @@ async fn terminal_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         return;
     };
     // The shell prints a marker to find in the capture.
-    let ready = r.d.until(8000, cx, |cx| r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| !t.is_empty())).await.is_some();
+    let ready =
+        r.d.until(8000, cx, |cx| r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| !t.is_empty())).await.is_some();
     r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
     r.d.frames(200, cx).await;
     r.d.type_text("echo garden-terminal-marker\n");
-    r.d.until(5000, cx, |cx| r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| t.matches("garden-terminal-marker").count() >= 2)).await;
+    r.d.until(5000, cx, |cx| {
+        r.d.read(cx, |ws, cx| ws.terminal_text_for_test(&id, cx)).is_some_and(|t| t.matches("garden-terminal-marker").count() >= 2)
+    })
+    .await;
     r.d.key(37, "l", crate::checks::code::check::CMD);
     r.d.frames(200, cx).await;
     let records = cx.update(|cx| pane.read(cx).draft_records(cx));
     let terminal = records.iter().find(|r| r.kind == "terminal").cloned();
-    r.d.ok("⌘L in a terminal adds the terminal", ready && terminal.as_ref().is_some_and(|t| t.text("title") == Some("Terminal")), format!("{records:?}"));
+    r.d.ok(
+        "⌘L in a terminal adds the terminal",
+        ready && terminal.as_ref().is_some_and(|t| t.text("title") == Some("Terminal")),
+        format!("{records:?}"),
+    );
     r.d.type_text("@term");
     r.d.until(2000, cx, |cx| cx.update(|cx| pane.read(cx).menu_rows()).is_some()).await;
     let rows = cx.update(|cx| pane.read(cx).menu_rows()).unwrap_or_default();
@@ -1346,7 +1761,8 @@ async fn terminal_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.len() >= sent_before + 2)).await;
     let sent = r.record(pane, cx).and_then(|t| t.messages.iter().rev().find(|m| m.role == Role::User).cloned());
     let captured = sent.as_ref().and_then(|m| m.context.as_ref()).and_then(|c| c.iter().find(|r| r.kind == "terminal").cloned());
-    let text = captured.as_ref().and_then(|c| c.object("capture")).and_then(|c| c.get("text")).and_then(|t| t.as_str()).unwrap_or("").to_owned();
+    let text =
+        captured.as_ref().and_then(|c| c.object("capture")).and_then(|c| c.get("text")).and_then(|t| t.as_str()).unwrap_or("").to_owned();
     r.d.ok("sending captures the terminal's recent output", text.contains("garden-terminal-marker"), format!("{captured:?}"));
     // Right-click with a selection: Add selection to chat does what ⌘L does.
     cx.update(|cx| pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx)));
@@ -1357,8 +1773,25 @@ async fn terminal_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     if let Some((from, to)) = span {
         drag(r, from, to, 1, cx).await;
         r.d.with_window(cx, |window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: from, modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: from, modifiers: Default::default(), click_count: 1 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Right,
+                    position: from,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Right,
+                    position: from,
+                    modifiers: Default::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
         });
         r.d.frames(200, cx).await;
         r.d.shot("terminal-menu-add-to-chat", None, cx).await;
@@ -1383,11 +1816,15 @@ async fn terminal_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
 /// is read when attached and goes with the message.
 async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let page = scratch_dir().join("web-garden.html");
-    let _ = std::fs::write(&page, "<!doctype html><html><head><meta charset=\"utf-8\"><title>Garden Web Article</title></head><body><nav><a href=\"/\">Home</a></nav><main><article><h1>Growing evergreen notes</h1><p>The web-garden-marker paragraph says that notes grow when they are tended, linked and revisited over many seasons, which is the whole point of a garden of ideas.</p><p>A second paragraph keeps the article long enough for a reader view to choose it as the content.</p></article></main></body></html>");
+    let _ = std::fs::write(
+        &page,
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Garden Web Article</title></head><body><nav><a href=\"/\">Home</a></nav><main><article><h1>Growing evergreen notes</h1><p>The web-garden-marker paragraph says that notes grow when they are tended, linked and revisited over many seasons, which is the whole point of a garden of ideas.</p><p>A second paragraph keeps the article long enough for a reader view to choose it as the content.</p></article></main></body></html>",
+    );
     let url = format!("file://{}", page.display());
     let chat = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some())).unwrap_or_default();
     r.d.act(cx, |ws, window, cx| ws.open_url(&url, Some(&chat), window, cx));
-    let source = |cx: &mut AsyncApp| r.d.read(cx, |ws, cx| ws.chat_mention_sources(cx).pages.into_iter().find(|p| p.title == "Garden Web Article"));
+    let source =
+        |cx: &mut AsyncApp| r.d.read(cx, |ws, cx| ws.chat_mention_sources(cx).pages.into_iter().find(|p| p.title == "Garden Web Article"));
     let loaded = r.d.until(15000, cx, |cx| source(cx).is_some()).await.is_some();
     r.d.frames(300, cx).await;
     let Some(web) = source(cx) else {
@@ -1404,11 +1841,15 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let read = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).draft_records(cx)).into_iter().find(|r| r.kind == "web-page");
     let captured = r.d.until(10000, cx, |cx| read(cx).is_some_and(|w| w.object("capture").is_some())).await.is_some();
     let record = read(cx);
-    let content = record.as_ref().and_then(|w| w.object("capture")).and_then(|c| c.get("content")).and_then(|c| c.as_str()).unwrap_or("").to_owned();
+    let content =
+        record.as_ref().and_then(|w| w.object("capture")).and_then(|c| c.get("content")).and_then(|c| c.as_str()).unwrap_or("").to_owned();
     let composer = r.composer_text(pane, cx);
     r.d.ok(
         "choosing it puts a web page chip in the composer and reads the page's text",
-        captured && composer.contains("brain-context://v1/web-page/") && content.contains("web-garden-marker") && record.as_ref().and_then(|w| w.text("tab")) == Some(web.tab.as_str()),
+        captured
+            && composer.contains("brain-context://v1/web-page/")
+            && content.contains("web-garden-marker")
+            && record.as_ref().and_then(|w| w.text("tab")) == Some(web.tab.as_str()),
         format!("{composer:?} {record:?}"),
     );
     r.d.shot("web-chip", r.bounds(pane, cx), cx).await;
@@ -1420,7 +1861,10 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let projected = turn.as_ref().and_then(|t| t["params"]["input"][0]["text"].as_str().map(str::to_owned)).unwrap_or_default();
     r.d.ok(
         "sending gives the agent the page's address and text",
-        projected.contains("[Web page: Garden Web Article; ref=web-page_") && projected.contains("<context kind=\"web-page\"") && projected.contains(&format!("address: {url}")) && projected.contains("web-garden-marker"),
+        projected.contains("[Web page: Garden Web Article; ref=web-page_")
+            && projected.contains("<context kind=\"web-page\"")
+            && projected.contains(&format!("address: {url}"))
+            && projected.contains("web-garden-marker"),
         format!("{projected:?}"),
     );
     // ⌘L in the browser tab adds its page.
@@ -1429,7 +1873,11 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.d.with_window(cx, |window, cx| window.dispatch_action(Box::new(crate::host::AddToChat), cx));
     let added = r.d.until(10000, cx, |cx| read(cx).is_some_and(|w| w.object("capture").is_some())).await.is_some();
     let record = read(cx);
-    r.d.ok("⌘L in a browser tab adds its page to the chat", added && record.as_ref().and_then(|w| w.text("url")) == Some(url.as_str()), format!("{record:?}"));
+    r.d.ok(
+        "⌘L in a browser tab adds its page to the chat",
+        added && record.as_ref().and_then(|w| w.text("url")) == Some(url.as_str()),
+        format!("{record:?}"),
+    );
     // The chat pane hidden: ⌘L brings it back on a new chat holding the page; on screen, it kept its chat (above).
     let before = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
     cx.update(|cx| pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx)));
@@ -1461,7 +1909,8 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     // The page's place, read while it is live (a frozen page has none):
     // the chat pane shown again above is still moving into place, and the
     // page stays frozen under that motion until it ends.
-    let live = r.d.until(3000, cx, |cx| browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()).is_some())).await;
+    let live =
+        r.d.until(3000, cx, |cx| browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()).is_some())).await;
     log::info!("chat: the page was live again after {live:?}");
     let page = browser.as_ref().and_then(|b| cx.update(|cx| b.read(cx).page_bounds_for_test()));
     if let Some(browser) = browser.clone() {
@@ -1471,25 +1920,68 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let marking = browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).annotating()));
     if let Some(page) = page {
         let from = page.origin + point(px(40.), px(60.));
-        mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position: from + point(px(120.), px(50.)), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }), cx);
-        mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position: from + point(px(240.), px(100.)), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }), cx);
+        mouse(
+            r,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        mouse(
+            r,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: from + point(px(120.), px(50.)),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
+        mouse(
+            r,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: from + point(px(240.), px(100.)),
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
         r.d.frames(60, cx).await;
-        mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: from + point(px(240.), px(100.)), modifiers: Modifiers::default(), click_count: 1 }), cx);
+        mouse(
+            r,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: from + point(px(240.), px(100.)),
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
         r.d.frames(80, cx).await;
         r.d.shot("web-marking", None, cx).await;
     }
     let chosen = browser.as_ref().is_some_and(|b| cx.update(|cx| b.read(cx).mark_chosen()));
     r.d.ok("releasing the drag keeps the box and asks where it goes", chosen, format!("marking {marking} page {page:?}"));
     r.d.key(36, "\r", 0);
-    let marked = r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).draft_images()).iter().any(|i| i == "Marked area.png")).await.is_some();
+    let marked =
+        r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).draft_images()).iter().any(|i| i == "Marked area.png")).await.is_some();
     let record = read(cx);
-    let region = record.as_ref().and_then(|w| w.object("region")).map(|g| [g["x"].as_f64(), g["y"].as_f64(), g["width"].as_f64(), g["height"].as_f64()]);
+    let region = record
+        .as_ref()
+        .and_then(|w| w.object("region"))
+        .map(|g| [g["x"].as_f64(), g["y"].as_f64(), g["width"].as_f64(), g["height"].as_f64()]);
     let tab = record.as_ref().and_then(|w| w.text("tab")).map(str::to_owned);
     let unfrozen = browser.as_ref().is_some_and(|b| cx.update(|cx| !b.read(cx).annotating()));
     r.d.ok(
         "marking an area freezes the page; a drag sends its picture and the page, with the box, to the chat",
-        marking && marked && unfrozen && region == Some([Some(40.), Some(60.), Some(240.), Some(100.)]) && tab.as_deref() == Some(web.tab.as_str()),
+        marking
+            && marked
+            && unfrozen
+            && region == Some([Some(40.), Some(60.), Some(240.), Some(100.)])
+            && tab.as_deref() == Some(web.tab.as_str()),
         format!("marking {marking} page {page:?} images {:?} region {region:?} tab {tab:?}", cx.update(|cx| pane.read(cx).draft_images())),
     );
     r.d.shot("web-marked", r.bounds(pane, cx), cx).await;
@@ -1500,7 +1992,8 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     // bare `![[name]]` resolves only through the vault index (which hasn't seen the new file yet).
     let settings = r.vault.join(".obsidian/app.json");
     let saved_settings = std::fs::read_to_string(&settings).ok();
-    let mut app_json: serde_json::Value = saved_settings.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut app_json: serde_json::Value =
+        saved_settings.as_deref().and_then(|t| serde_json::from_str(t).ok()).unwrap_or_else(|| serde_json::json!({}));
     app_json["attachmentFolderPath"] = serde_json::json!("Clip attachments");
     let _ = std::fs::create_dir_all(r.vault.join(".obsidian"));
     let _ = std::fs::write(&settings, app_json.to_string());
@@ -1518,16 +2011,39 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         drag(r, page.origin + point(px(20.), px(20.)), page.origin + point(px(220.), px(120.)), 1, cx).await;
         r.d.key(8, "c", crate::checks::code::check::CMD);
     }
-    let copied = r.d.until(5000, cx, |_| crate::app_clipboard::test_copied().iter().any(|item| item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))))).await.is_some();
-    let png = crate::app_clipboard::test_copied().iter().rev().find_map(|item| item.entries().iter().find_map(|e| match e { ClipboardEntry::Image(image) => Some(image.bytes.clone()), _ => None }));
+    let copied =
+        r.d.until(5000, cx, |_| {
+            crate::app_clipboard::test_copied().iter().any(|item| item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(_))))
+        })
+        .await
+        .is_some();
+    let png = crate::app_clipboard::test_copied().iter().rev().find_map(|item| {
+        item.entries().iter().find_map(|e| match e {
+            ClipboardEntry::Image(image) => Some(image.bytes.clone()),
+            _ => None,
+        })
+    });
     let sourced = png.as_ref().and_then(|png| crate::browser_pane::mark_source(png));
-    r.d.ok("Copy puts the marked picture on the clipboard and remembers its page", copied && sourced.as_ref().is_some_and(|o| o.url == url && o.title == "Garden Web Article" && o.width == 200), format!("{copied} {sourced:?}"));
+    r.d.ok(
+        "Copy puts the marked picture on the clipboard and remembers its page",
+        copied && sourced.as_ref().is_some_and(|o| o.url == url && o.title == "Garden Web Article" && o.width == 200),
+        format!("{copied} {sourced:?}"),
+    );
     if let Some(note) = note.clone() {
         r.d.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
         r.d.frames(200, cx).await;
         r.d.key(9, "v", crate::checks::code::check::CMD);
     }
-    let text = |cx: &mut AsyncApp| note.as_ref().and_then(|id| r.d.read(cx, |ws, cx| match ws.tab_contents(id, cx) { crate::workspace::TabContents::Text(_, text) => Some(text), _ => None })).unwrap_or_default();
+    let text = |cx: &mut AsyncApp| {
+        note.as_ref()
+            .and_then(|id| {
+                r.d.read(cx, |ws, cx| match ws.tab_contents(id, cx) {
+                    crate::workspace::TabContents::Text(_, text) => Some(text),
+                    _ => None,
+                })
+            })
+            .unwrap_or_default()
+    };
     let pasted = r.d.until(5000, cx, |cx| text(cx).contains("![[Marked area ")).await.is_some();
     let shown = text(cx);
     let name = shown.split("![[").nth(1).and_then(|rest| rest.split("|200]]").next()).unwrap_or_default().to_owned();
@@ -1550,7 +2066,17 @@ async fn web_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     if let Some(bounds) = shown_box {
         let modifiers = Modifiers::default();
         let from = point(bounds.left() + px(8.), bounds.bottom() + px(14.));
-        mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: from, modifiers, click_count: 1, first_mouse: false }), cx);
+        mouse(
+            r,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: from,
+                modifiers,
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
         for step in 1..=6 {
             let position = point(from.x + px(4. * step as f32), from.y - (from.y - bounds.center().y) * (step as f32 / 6.));
             mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: Some(MouseButton::Left), modifiers }), cx);
@@ -1594,28 +2120,48 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let _ = std::fs::write(r.vault.join("Links.md"), "# Links\n\n[[take.mp3]] and [the page](Pages/page.html)\n");
     let index = crate::index::of(&r.vault);
     r.d.until(5000, cx, |_| index.link("", "brain-note:take.mp3").is_ok() && index.link("", "Pages/page.html").is_ok()).await;
-    let browsers = |r: &Run, cx: &mut AsyncApp| r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).count());
+    let browsers = |r: &Run, cx: &mut AsyncApp| {
+        r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).count())
+    };
     let sound = format!("open:{}", r.vault.join("Audio/take.mp3").display());
     take_for_check();
 
     // A chat link to a sound file: the system's app, no browser tab.
     let before = browsers(r, cx);
-    pane.update(cx, |_, cx| cx.emit(ChatEvent::OpenLink { target: "Audio/take.mp3".into(), options: LinkOptions { keep: true, ..Default::default() } }));
+    pane.update(cx, |_, cx| {
+        cx.emit(ChatEvent::OpenLink { target: "Audio/take.mp3".into(), options: LinkOptions { keep: true, ..Default::default() } })
+    });
     r.d.frames(300, cx).await;
     let opened = take_for_check();
-    r.d.ok("a chat link to a sound file opens it in the system's app, not the browser", opened.contains(&sound) && browsers(r, cx) == before, format!("{opened:?}, {} browser panes", browsers(r, cx)));
+    r.d.ok(
+        "a chat link to a sound file opens it in the system's app, not the browser",
+        opened.contains(&sound) && browsers(r, cx) == before,
+        format!("{opened:?}, {} browser panes", browsers(r, cx)),
+    );
     // A file chip (a vault path) does the same.
     pane.update(cx, |_, cx| cx.emit(ChatEvent::OpenNote("Audio/take.mp3".into())));
     r.d.frames(100, cx).await;
     let opened = take_for_check();
-    r.d.ok("a chat file chip for a sound file opens it in the system's app", opened.contains(&sound) && browsers(r, cx) == before, format!("{opened:?}"));
+    r.d.ok(
+        "a chat file chip for a sound file opens it in the system's app",
+        opened.contains(&sound) && browsers(r, cx) == before,
+        format!("{opened:?}"),
+    );
     // A chat link to a web page: a browser tab.
-    pane.update(cx, |_, cx| cx.emit(ChatEvent::OpenLink { target: "Pages/page.html".into(), options: LinkOptions { keep: true, ..Default::default() } }));
+    pane.update(cx, |_, cx| {
+        cx.emit(ChatEvent::OpenLink { target: "Pages/page.html".into(), options: LinkOptions { keep: true, ..Default::default() } })
+    });
     let paged = r.d.until(3000, cx, |cx| browsers(r, cx) == before + 1).await.is_some();
-    r.d.ok("a chat link to an HTML file opens it in a browser tab", paged && take_for_check().is_empty(), format!("{} browser panes", browsers(r, cx)));
+    r.d.ok(
+        "a chat link to an HTML file opens it in a browser tab",
+        paged && take_for_check().is_empty(),
+        format!("{} browser panes", browsers(r, cx)),
+    );
 
     // A note's links open the same way.
-    let note = r.d.act(cx, |ws, window, cx| ws.open_note(&r.vault.join("Links.md"), None, LinkOptions::default(), None, false, window, cx)).flatten();
+    let note =
+        r.d.act(cx, |ws, window, cx| ws.open_note(&r.vault.join("Links.md"), None, LinkOptions::default(), None, false, window, cx))
+            .flatten();
     let view = note.as_ref().and_then(|id| r.d.read(cx, |ws, _| ws.note(id)));
     if let Some(view) = &view {
         r.d.frames(200, cx).await;
@@ -1626,11 +2172,19 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
             opened.contains(&sound)
         })
         .await;
-        r.d.ok("a note's link to a sound file opens it in the system's app, as chat's does", opened.contains(&sound), format!("{opened:?}"));
+        r.d.ok(
+            "a note's link to a sound file opens it in the system's app, as chat's does",
+            opened.contains(&sound),
+            format!("{opened:?}"),
+        );
         let pages = browsers(r, cx);
         r.d.with_window(cx, |window, cx| view.update(cx, |n, cx| n.follow_for_test("Pages/page.html", window, cx)));
         let paged = r.d.until(3000, cx, |cx| browsers(r, cx) == pages + 1).await.is_some();
-        r.d.ok("a note's link to an HTML file opens it in a browser tab, as chat's does", paged, format!("{} browser panes", browsers(r, cx)));
+        r.d.ok(
+            "a note's link to an HTML file opens it in a browser tab, as chat's does",
+            paged,
+            format!("{} browser panes", browsers(r, cx)),
+        );
     } else {
         r.d.ok("the note with links opens", false, format!("{note:?}"));
     }
@@ -1639,7 +2193,11 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     pane.update(cx, |_, cx| cx.emit(ChatEvent::Reveal { path: "Audio/take.mp3".into(), place: RevealIn::Finder }));
     r.d.frames(50, cx).await;
     let revealed = take_for_check();
-    r.d.ok("a chat file's Reveal in Finder shows the file in Finder", revealed == [format!("finder:{}", r.vault.join("Audio/take.mp3").display())], format!("{revealed:?}"));
+    r.d.ok(
+        "a chat file's Reveal in Finder shows the file in Finder",
+        revealed == [format!("finder:{}", r.vault.join("Audio/take.mp3").display())],
+        format!("{revealed:?}"),
+    );
     pane.update(cx, |_, cx| cx.emit(ChatEvent::Reveal { path: "Audio/take.mp3".into(), place: RevealIn::Files }));
     r.d.frames(200, cx).await;
     let selected = r.d.read(cx, |ws, cx| ws.first_files().map(|f| f.read(cx).selection_for_test())).unwrap_or_default();
@@ -1663,8 +2221,27 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         (Some(doc), Some(at)) => {
             let position = doc.borrow().point_for(at).map(|p| p + point(px(1.), px(6.)));
             if let Some(position) = position {
-                mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-                mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }), cx);
+                mouse(
+                    r,
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Right,
+                        position,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                        first_mouse: false,
+                    }),
+                    cx,
+                );
+                mouse(
+                    r,
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Right,
+                        position,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                    }),
+                    cx,
+                );
             }
             r.d.frames(200, cx).await;
             r.d.shot("file-link-menu", r.bounds(pane, cx), cx).await;
@@ -1672,8 +2249,27 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
             // Reveal in Files, Reveal in Finder, Open with default app, Copy path, Copy link.
             let pick = async |r: &mut Run, row: usize, cx: &mut AsyncApp| {
                 if let Some(position) = position {
-                    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-                    mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }), cx);
+                    mouse(
+                        r,
+                        PlatformInput::MouseDown(MouseDownEvent {
+                            button: MouseButton::Right,
+                            position,
+                            modifiers: Modifiers::default(),
+                            click_count: 1,
+                            first_mouse: false,
+                        }),
+                        cx,
+                    );
+                    mouse(
+                        r,
+                        PlatformInput::MouseUp(MouseUpEvent {
+                            button: MouseButton::Right,
+                            position,
+                            modifiers: Modifiers::default(),
+                            click_count: 1,
+                        }),
+                        cx,
+                    );
                 }
                 r.d.frames(200, cx).await;
                 for _ in 0..row {
@@ -1688,16 +2284,26 @@ async fn file_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
             r.d.frames(100, cx).await;
             pick(r, 4, cx).await;
             let selected = r.d.read(cx, |ws, cx| ws.first_files().map(|f| f.read(cx).selection_for_test())).unwrap_or_default();
-            r.d.ok("a message link's right-click menu reveals its note in Files", selected == ["Ideas/Garden.md"], format!("{selected:?} at {position:?}"));
+            r.d.ok(
+                "a message link's right-click menu reveals its note in Files",
+                selected == ["Ideas/Garden.md"],
+                format!("{selected:?} at {position:?}"),
+            );
             let _ = crate::file_actions::take_for_check();
             pick(r, 5, cx).await;
             let finder = crate::file_actions::take_for_check();
-            r.d.ok("…reveals it in Finder", finder.iter().any(|f| f.starts_with("finder:") && f.ends_with("Ideas/Garden.md")), format!("{finder:?}"));
+            r.d.ok(
+                "…reveals it in Finder",
+                finder.iter().any(|f| f.starts_with("finder:") && f.ends_with("Ideas/Garden.md")),
+                format!("{finder:?}"),
+            );
             pick(r, 7, cx).await;
             let copied = crate::app_clipboard::test_copied().last().and_then(|item| item.text()).unwrap_or_default();
             r.d.ok("…copies its full path", copied.ends_with("/Ideas/Garden.md") && copied.starts_with('/'), &copied);
             pick(r, 1, cx).await;
-            let open = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Ideas/Garden.md"))));
+            let open = r.d.read(cx, |ws, _| {
+                ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Ideas/Garden.md")))
+            });
             r.d.ok("…and opens it", open, "not open");
         }
         _ => r.d.ok("the rich reply has its garden link", false, "no message"),
@@ -1734,7 +2340,10 @@ async fn book_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.d.shot("book-mention-menu", r.bounds(pane, cx), cx).await;
     r.d.key(36, "\r", 0);
     let read = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).draft_records(cx)).into_iter().find(|r| r.kind == "document");
-    let located = r.d.until(10000, cx, |cx| read(cx).and_then(|d| d.object("position").and_then(|p| p.get("text")).cloned()).is_some()).await.is_some();
+    let located =
+        r.d.until(10000, cx, |cx| read(cx).and_then(|d| d.object("position").and_then(|p| p.get("text")).cloned()).is_some())
+            .await
+            .is_some();
     let record = read(cx);
     let position = record.as_ref().and_then(|d| d.object("position")).cloned().unwrap_or_default();
     let n = |k: &str| position.get(k).and_then(|v| v.as_f64()).unwrap_or(0.);
@@ -1803,16 +2412,34 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let (derived, before) = perf::take();
     let buckets = perf::take_buckets();
     let bucket = |name: &str| buckets.iter().find(|(n, _)| *n == name).map(|(_, ms)| *ms).unwrap_or(0.);
-    log::info!("chat: perf open: rows derived in {:.2} ms ({:.2} ms of it the timeline's entries)", bucket("derive"), bucket("derive-entries"));
+    log::info!(
+        "chat: perf open: rows derived in {:.2} ms ({:.2} ms of it the timeline's entries)",
+        bucket("derive"),
+        bucket("derive-entries")
+    );
     let frame = Instant::now();
     r.d.draw();
     let first_frame = frame.elapsed().as_secs_f64() * 1000.;
     let (work, shaped) = perf::take();
     let work = work + derived;
     let rows = cx.update(|cx| pane.read(cx).row_count());
-    log::info!("chat: perf open: 1,000 turns loaded in {:?} (background), first frame {first_frame:.2} ms with {work:.2} ms of chat work, {shaped} lines shaped, {rows} rows ({before} shaped before)", loaded_at.unwrap_or_default());
-    let bytes = std::fs::metadata(chat_store::ThreadStore::open(&scratch_dir().join("store"), &r.vault.to_string_lossy()).unwrap().dir().join(format!("threads/{big}.json"))).map(|m| m.len()).unwrap_or(0);
-    r.d.ok("the 1,000-turn chat opens: first frame's chat work under 8 ms", loaded_at.is_some() && work < 8.3, format!("{work:.2} ms, {bytes} bytes, load {:?}, {}", loaded_at, started.elapsed().as_millis()));
+    log::info!(
+        "chat: perf open: 1,000 turns loaded in {:?} (background), first frame {first_frame:.2} ms with {work:.2} ms of chat work, {shaped} lines shaped, {rows} rows ({before} shaped before)",
+        loaded_at.unwrap_or_default()
+    );
+    let bytes = std::fs::metadata(
+        chat_store::ThreadStore::open(&scratch_dir().join("store"), &r.vault.to_string_lossy())
+            .unwrap()
+            .dir()
+            .join(format!("threads/{big}.json")),
+    )
+    .map(|m| m.len())
+    .unwrap_or(0);
+    r.d.ok(
+        "the 1,000-turn chat opens: first frame's chat work under 8 ms",
+        loaded_at.is_some() && work < 8.3,
+        format!("{work:.2} ms, {bytes} bytes, load {:?}, {}", loaded_at, started.elapsed().as_millis()),
+    );
     r.d.shot("big", r.bounds(pane, cx), cx).await;
 
     // Scrolling it from the end to the start.
@@ -1820,7 +2447,12 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let at = bounds.center();
     let (mut works, mut draws) = (Vec::new(), Vec::new());
     for _ in 0..240 {
-        let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(120.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+        let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(120.))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
         r.d.with_window(cx, |window, cx| {
             window.dispatch_event(event, cx);
         });
@@ -1845,7 +2477,11 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
     r.d.frames(150, cx).await;
     let back = cx.update(|cx| pane.read(cx).at_end() && pane.read(cx).list_state().is_following_tail());
-    r.d.ok("scrolled up, Scroll to end shows; it goes back to the newest and follows it", away && back, format!("away {away}, back {back}"));
+    r.d.ok(
+        "scrolled up, Scroll to end shows; it goes back to the newest and follows it",
+        away && back,
+        format!("away {away}, back {back}"),
+    );
     // The minimap: a strip per turn; a click goes to one.
     let minimap = cx.update(|cx| pane.read(cx).minimap.clone());
     let turns = cx.update(|cx| minimap.read(cx).item_count());
@@ -1858,7 +2494,11 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let top = cx.update(|cx| pane.read(cx).list_state().logical_scroll_top().item_ix);
     r.d.shot("minimap", r.bounds(pane, cx), cx).await;
     minimap.update(cx, |map, cx| map.hover_for_test(None, cx));
-    r.d.ok("the minimap has a strip per turn; choosing one goes to it", turns == 1000 && row == Some(top), format!("{turns} turns, row {row:?}, top {top}"));
+    r.d.ok(
+        "the minimap has a strip per turn; choosing one goes to it",
+        turns == 1000 && row == Some(top),
+        format!("{turns} turns, row {row:?}, top {top}"),
+    );
     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
 
     // A fast stream: 200 tokens a second into a long reply, following the tail.
@@ -1885,7 +2525,11 @@ async fn perf_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     log::info!("chat: perf stream buckets (ms over the run): {:?}", crate::chat::perf::take_buckets());
     let words = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.split_whitespace().count())).unwrap_or(0);
     let following = cx.update(|cx| pane.read(cx).list_state().is_following_tail());
-    log::info!("chat: perf stream (200 tokens/s, {words} words after 12 s): chat work {} ; whole draw {} ; following {following}", stats(&works), stats(&draws));
+    log::info!(
+        "chat: perf stream (200 tokens/s, {words} words after 12 s): chat work {} ; whole draw {} ; following {following}",
+        stats(&works),
+        stats(&draws)
+    );
     r.d.ok("streaming 200 tokens/s: chat work per frame p95 under 1 ms", p95(&works) < 1.0, stats(&works));
     r.d.ok("the list follows the tail while it streams", following, "not following");
     r.d.shot("stream", r.bounds(pane, cx), cx).await;
@@ -1898,12 +2542,21 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     use chat_model::models;
     let log_file = scratch_dir().join("claude.jsonl");
     let entries = |kind: &str| -> Vec<serde_json::Value> {
-        std::fs::read_to_string(&log_file).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == kind).collect()
+        std::fs::read_to_string(&log_file)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e["type"] == kind)
+            .collect()
     };
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     let ready = r.d.until(5000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready)).await.is_some();
     let ids = cx.update(|cx| hub.read(cx).service.claude.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>());
-    r.d.ok("Claude Code is found and lists its models", ready && ids == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"], format!("{ids:?}"));
+    r.d.ok(
+        "Claude Code is found and lists its models",
+        ready && ids == ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5"],
+        format!("{ids:?}"),
+    );
 
     // ---- the dropup: rail, search, favourites ----
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
@@ -1918,7 +2571,11 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let rows = |cx: &mut AsyncApp| cx.update(|cx| picker.read(cx).rows(cx).into_iter().map(|(p, m)| (p, m.id)).collect::<Vec<_>>());
     let open = cx.update(|cx| picker.read(cx).is_open());
     let shown = rows(cx);
-    r.d.ok("the model dropup opens on the chat's provider", open && shown.iter().map(|(_, id)| id.as_str()).eq(["fake-model", "fake-large"]), format!("{shown:?}"));
+    r.d.ok(
+        "the model dropup opens on the chat's provider",
+        open && shown.iter().map(|(_, id)| id.as_str()).eq(["fake-model", "fake-large"]),
+        format!("{shown:?}"),
+    );
     picker.update(cx, |picker, cx| picker.show_section(Some(ProviderId::Claude), cx));
     r.d.frames(100, cx).await;
     let shown = rows(cx);
@@ -1939,7 +2596,11 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.d.frames(150, cx).await;
     let favorites = rows(cx);
     let saved = std::fs::read_to_string(scratch_dir().join("store/chat-favorite-models.json")).unwrap_or_default();
-    r.d.ok("a starred model is kept under Favourites (in the scratch store)", favorites == [(ProviderId::Claude, "claude-sonnet-5-5".to_owned())] && saved.contains("claude:claude-sonnet-5-5"), format!("{favorites:?} {saved}"));
+    r.d.ok(
+        "a starred model is kept under Favourites (in the scratch store)",
+        favorites == [(ProviderId::Claude, "claude-sonnet-5-5".to_owned())] && saved.contains("claude:claude-sonnet-5-5"),
+        format!("{favorites:?} {saved}"),
+    );
     r.d.shot("picker-favorites", r.bounds(pane, cx), cx).await;
 
     // ---- choosing Claude starts its session; so does the composer's focus ----
@@ -1951,18 +2612,22 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         picker.close(cx);
     });
     let thread = |cx: &mut AsyncApp| cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned));
-    let started = r
-        .d
-        .until(5000, cx, |cx| {
+    let started =
+        r.d.until(5000, cx, |cx| {
             let id = thread(cx);
-            id.is_some_and(|id| cx.update(|cx| hub.read(cx).service.engine().thread(&id).is_some_and(|t| t.record.meta.provider_thread_id.is_some())))
+            id.is_some_and(|id| {
+                cx.update(|cx| hub.read(cx).service.engine().thread(&id).is_some_and(|t| t.record.meta.provider_thread_id.is_some()))
+            })
         })
         .await;
     let record = r.record(pane, cx);
     let settings = record.as_ref().map(|t| t.meta.settings.clone());
     r.d.ok(
         "choosing a Claude model starts its session before the first message",
-        started.is_some() && record.as_ref().is_some_and(|t| t.messages.is_empty()) && settings.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5")) && entries("launch").len() == launches + 1,
+        started.is_some()
+            && record.as_ref().is_some_and(|t| t.messages.is_empty())
+            && settings.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5"))
+            && entries("launch").len() == launches + 1,
         format!("{started:?} {settings:?}"),
     );
     // The composer loses focus (to the pane), a new chat opens, and the composer gains it again.
@@ -1977,9 +2642,17 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.d.frames(100, cx).await;
     r.focus(pane, cx);
     let focused = r.d.until(5000, cx, |_| entries("launch").len() == launches + 2).await;
-    r.d.ok("focusing a new Claude chat's composer starts its session", focused.is_some() && r.record(pane, cx).is_some_and(|t| t.messages.is_empty()), format!("{} launches", entries("launch").len() - launches));
+    r.d.ok(
+        "focusing a new Claude chat's composer starts its session",
+        focused.is_some() && r.record(pane, cx).is_some_and(|t| t.messages.is_empty()),
+        format!("{} launches", entries("launch").len() - launches),
+    );
     let started_on = r.record(pane, cx).map(|t| t.meta.settings);
-    r.d.ok("a new chat starts on the model last chosen", started_on.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5")), format!("{started_on:?}"));
+    r.d.ok(
+        "a new chat starts on the model last chosen",
+        started_on.as_ref().is_some_and(|s| s.provider() == ProviderId::Claude && s.model.as_deref() == Some("claude-opus-5-5")),
+        format!("{started_on:?}"),
+    );
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.provider_thread_id.is_some())).await;
     r.d.frames(300, cx).await;
 
@@ -2008,7 +2681,11 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         picked
     });
     let provider = r.record(pane, cx).map(|t| t.meta.settings.provider());
-    r.d.ok("the provider is fixed after the first message", !blocked && provider == Some(ProviderId::Claude), format!("{blocked} {provider:?}"));
+    r.d.ok(
+        "the provider is fixed after the first message",
+        !blocked && provider == Some(ProviderId::Claude),
+        format!("{blocked} {provider:?}"),
+    );
     let settings = r.record(pane, cx).map(|t| t.meta.settings.clone()).unwrap_or_default();
     let label = cx.update(|cx| {
         let catalog = hub.read(cx).service.claude.models.clone();
@@ -2016,16 +2693,28 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     });
     r.d.ok("Opus's traits read Medium · 1M", label == "Medium · 1M", &label);
     let launches = entries("launch").len();
-    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() }, cx));
-    let switched = r.d.until(5000, cx, |_| entries("control").iter().any(|c| c["subtype"] == "set_model" && c["request"]["model"] == "claude-sonnet-5-5")).await;
-    r.d.ok("the model switches live, without a restart", switched.is_some() && entries("launch").len() == launches, format!("{switched:?}"));
+    pane.update(cx, |pane, cx| {
+        pane.configure_for_test(SettingsPatch { model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() }, cx)
+    });
+    let switched = r
+        .d
+        .until(5000, cx, |_| entries("control").iter().any(|c| c["subtype"] == "set_model" && c["request"]["model"] == "claude-sonnet-5-5"))
+        .await;
+    r.d.ok(
+        "the model switches live, without a restart",
+        switched.is_some() && entries("launch").len() == launches,
+        format!("{switched:?}"),
+    );
     let session = r.record(pane, cx).and_then(|t| t.meta.provider_thread_id);
     pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { effort: Some(Some("high".into())), ..Default::default() }, cx));
     let restarted = r.d.until(5000, cx, |_| entries("launch").len() == launches + 1).await;
     let relaunch = entries("launch").pop().unwrap_or_default();
     r.d.ok(
         "effort restarts the session, resuming it",
-        restarted.is_some() && relaunch["effort"] == "high" && relaunch["resume"].as_str() == session.as_deref() && relaunch["model"] == "claude-sonnet-5-5",
+        restarted.is_some()
+            && relaunch["effort"] == "high"
+            && relaunch["resume"].as_str() == session.as_deref()
+            && relaunch["model"] == "claude-sonnet-5-5",
         format!("{relaunch}"),
     );
 
@@ -2033,11 +2722,19 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     r.send(pane, "RUN BASH please", cx).await;
     let asked = r.d.until(5000, cx, |cx| !r.approvals(pane, cx).is_empty()).await.is_some();
     let approval = r.approvals(pane, cx).first().cloned();
-    r.d.ok("Claude's approval waits above the composer", asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")), format!("{approval:?}"));
+    r.d.ok(
+        "Claude's approval waits above the composer",
+        asked && approval.as_ref().is_some_and(|a| a.kind == ApprovalKind::Command && a.command.as_deref() == Some("ls Ideas 0")),
+        format!("{approval:?}"),
+    );
     r.d.frames(30, cx).await;
     r.d.shot("claude-approval", r.bounds(pane, cx), cx).await;
     let inline = cx.update(|cx| pane.read(cx).inline_approval_for_test(cx));
-    r.d.ok("Claude's approval shows on the step that asked", inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()), format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)));
+    r.d.ok(
+        "Claude's approval shows on the step that asked",
+        inline.is_some() && inline == approval.as_ref().and_then(|a| a.item.clone()),
+        format!("{inline:?} for {:?}", approval.as_ref().map(|a| &a.item)),
+    );
     if let Some(approval) = approval {
         pane.update(cx, |pane, cx| pane.respond(approval.request_id.clone(), ApprovalDecision::Accept, cx));
     }
@@ -2047,7 +2744,10 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
 
     // ---- a command, then an Edit of a note open in a tab (October 20, 2026: the app quit here) ----
     let videos = r.vault.join("Ideas/Videos.md");
-    let _ = std::fs::write(&videos, "---\ndate: \"2026-10-20\"\ntags:\n  - unique-note\naliases: []\nrelated: \n- \"[[2026-10-20]]\"\n\n---\n# Tuesday, October 20\n---\n\n- Micrograd -> Makemore -> GPT Tokenizer -> Make GPT\n\n\nLinks\n- micrograd\n  - https://www.youtube.com/watch?v=VMj-3S1tku0\n- makemore (parts 1 through 5)\n  - https://youtu.be/PaCmpygFfXo?si=nUu9hx1SOuLreCG7\n- gpt tokenizer\n  - https://youtu.be/zduSFxRajkE?si=Y3ET_-JaLJoT9WwA\n- make gpt from scratch\n  - https://youtu.be/kCc8FmEb1nY?si=h22KCwDZYQ5zjQ9M\n- reproduce gpt2\n  - https://youtu.be/l8pRSuU81PU?si=qHAGdpW850UfOQuF\n");
+    let _ = std::fs::write(
+        &videos,
+        "---\ndate: \"2026-10-20\"\ntags:\n  - unique-note\naliases: []\nrelated: \n- \"[[2026-10-20]]\"\n\n---\n# Tuesday, October 20\n---\n\n- Micrograd -> Makemore -> GPT Tokenizer -> Make GPT\n\n\nLinks\n- micrograd\n  - https://www.youtube.com/watch?v=VMj-3S1tku0\n- makemore (parts 1 through 5)\n  - https://youtu.be/PaCmpygFfXo?si=nUu9hx1SOuLreCG7\n- gpt tokenizer\n  - https://youtu.be/zduSFxRajkE?si=Y3ET_-JaLJoT9WwA\n- make gpt from scratch\n  - https://youtu.be/kCc8FmEb1nY?si=h22KCwDZYQ5zjQ9M\n- reproduce gpt2\n  - https://youtu.be/l8pRSuU81PU?si=qHAGdpW850UfOQuF\n",
+    );
     // A kept tab behind the chat, in the chat's own tab strip.
     let chat_id = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|c| c == *pane)));
     // The chat in front first: in `=all` the web and book steps before this
@@ -2079,14 +2779,20 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         r.d.act(cx, |ws, window, cx| ws.activate(&id, false, window, cx));
     }
     r.d.frames(400, cx).await;
-    let shown = opened.as_ref().and_then(|id| r.d.read(cx, |ws, cx| ws.note_view(id).map(|n| n.read(cx).editor().read(cx).text().to_owned())));
+    let shown =
+        opened.as_ref().and_then(|id| r.d.read(cx, |ws, cx| ws.note_view(id).map(|n| n.read(cx).editor().read(cx).text().to_owned())));
     if let Some(id) = chat_id.clone() {
         r.d.act(cx, |ws, window, cx| ws.activate(&id, false, window, cx));
     }
-    let edit = r.record(pane, cx).and_then(|t| t.activities.iter().rev().find(|a| a.kind == ActivityKind::FileChange).map(|a| (a.status, a.files.clone())));
+    let edit = r
+        .record(pane, cx)
+        .and_then(|t| t.activities.iter().rev().find(|a| a.kind == ActivityKind::FileChange).map(|a| (a.status, a.files.clone())));
     r.d.ok(
         "after a command, an allowed Edit of an open note shows in its tab and the work log",
-        done && shown.as_deref().is_some_and(|t| t.contains("Part 2: MLP — https://www.youtube.com/watch?v=TCH_1BHY58I")) && edit.as_ref().is_some_and(|(status, files)| *status == ActivityStatus::Completed && files.as_ref().is_some_and(|f| f.len() == 1)),
+        done && shown.as_deref().is_some_and(|t| t.contains("Part 2: MLP — https://www.youtube.com/watch?v=TCH_1BHY58I"))
+            && edit
+                .as_ref()
+                .is_some_and(|(status, files)| *status == ActivityStatus::Completed && files.as_ref().is_some_and(|f| f.len() == 1)),
         format!("{done} {shown:?} {edit:?}"),
     );
     r.d.shot("claude-edit", r.bounds(pane, cx), cx).await;
@@ -2094,23 +2800,38 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let opened = r.d.with_window(cx, |window, cx| pane.update(cx, |pane, cx| pane.open_last_diff_for_test(window, cx))).unwrap_or(false);
     r.d.frames(120, cx).await;
     r.d.shot("claude-diff", None, cx).await;
-    r.d.ok("Open diff shows the turn's changes", opened && r.d.with_window(cx, |window, cx| ::ui::has_dialog(window, cx)).unwrap_or(false), "no dialog");
+    r.d.ok(
+        "Open diff shows the turn's changes",
+        opened && r.d.with_window(cx, |window, cx| ::ui::has_dialog(window, cx)).unwrap_or(false),
+        "no dialog",
+    );
     r.d.with_window(cx, |window, cx| ::ui::close_dialog(window, cx));
     r.d.frames(60, cx).await;
 
     // ---- Settings → Chat's model for new chats ----
-    let choices: Vec<String> = cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();
-    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice { effort: Some("high".into()), ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Codex, "fake-large") }));
+    let choices: Vec<String> =
+        cx.update(|cx| crate::chat::model_picker::new_chat_choices(cx)).into_iter().map(|(_, label)| label).collect();
+    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice {
+        effort: Some("high".into()),
+        ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Codex, "fake-large")
+    }));
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let pinned = cx.update(|cx| pane.read(cx).settings_for_test(cx));
     // The tutor follows new chats until it has its own model.
     let tutor_follows = crate::learn::agents::settings_for();
-    crate::chat::model_picker::set_tutor_setting(Some(crate::chat::model_picker::ModelChoice { effort: Some("low".into()), ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Claude, "claude-opus-5-5") }));
+    crate::chat::model_picker::set_tutor_setting(Some(crate::chat::model_picker::ModelChoice {
+        effort: Some("low".into()),
+        ..crate::chat::model_picker::ModelChoice::chosen(ProviderId::Claude, "claude-opus-5-5")
+    }));
     let tutor_own = crate::learn::agents::settings_for();
     crate::chat::model_picker::set_tutor_setting(None);
     r.d.ok(
         "the tutor starts on the model for new chats, or its own with its effort",
-        tutor_follows.provider() == ProviderId::Codex && tutor_follows.model.as_deref() == Some("fake-large") && tutor_follows.effort.as_deref() == Some("high") && tutor_own.model.as_deref() == Some("claude-opus-5-5") && tutor_own.effort.as_deref() == Some("low"),
+        tutor_follows.provider() == ProviderId::Codex
+            && tutor_follows.model.as_deref() == Some("fake-large")
+            && tutor_follows.effort.as_deref() == Some("high")
+            && tutor_own.model.as_deref() == Some("claude-opus-5-5")
+            && tutor_own.effort.as_deref() == Some("low"),
         format!("{tutor_follows:?} {tutor_own:?}"),
     );
     crate::chat::model_picker::set_new_chat_setting(None);
@@ -2118,7 +2839,13 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let automatic = cx.update(|cx| pane.read(cx).settings_for_test(cx));
     r.d.ok(
         "a model and effort chosen for new chats are where they start; Automatic is the last used",
-        choices.len() == 6 && choices[0] == "Automatic" && pinned.provider() == ProviderId::Codex && pinned.model.as_deref() == Some("fake-large") && pinned.effort.as_deref() == Some("high") && automatic.provider() == ProviderId::Claude && automatic.model.as_deref() == Some("claude-sonnet-5-5"),
+        choices.len() == 6
+            && choices[0] == "Automatic"
+            && pinned.provider() == ProviderId::Codex
+            && pinned.model.as_deref() == Some("fake-large")
+            && pinned.effort.as_deref() == Some("high")
+            && automatic.provider() == ProviderId::Claude
+            && automatic.model.as_deref() == Some("claude-sonnet-5-5"),
         format!("{choices:?} {pinned:?} {automatic:?}"),
     );
 
@@ -2128,17 +2855,31 @@ async fn claude_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let full = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
     // A draft switched to Ask first, then New chat: the setting again.
-    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { mode: Some(RuntimeMode::ApprovalRequired), ..Default::default() }, cx));
+    pane.update(cx, |pane, cx| {
+        pane.configure_for_test(SettingsPatch { mode: Some(RuntimeMode::ApprovalRequired), ..Default::default() }, cx)
+    });
     let switched = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let again = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
-    let row = crate::settings_dialog::rows(&note_model::settings::Settings::default(), None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular).into_iter().any(|row| row.id == "chatNewChatMode" && row.title == "Permissions for new chats");
+    let row = crate::settings_dialog::rows(
+        &note_model::settings::Settings::default(),
+        None,
+        crate::keymap::Mode::Regular,
+        crate::keymap::Mode::Regular,
+    )
+    .into_iter()
+    .any(|row| row.id == "chatNewChatMode" && row.title == "Permissions for new chats");
     crate::chat::model_picker::set_new_chat_mode(RuntimeMode::ApprovalRequired);
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
     let back = cx.update(|cx| pane.read(cx).settings_for_test(cx)).mode;
     r.d.ok(
         "new chats start with Settings → Chat's permissions (Ask first unless set), whatever the last draft had",
-        unset == RuntimeMode::ApprovalRequired && full == RuntimeMode::FullAccess && switched == RuntimeMode::ApprovalRequired && again == RuntimeMode::FullAccess && back == RuntimeMode::ApprovalRequired && row,
+        unset == RuntimeMode::ApprovalRequired
+            && full == RuntimeMode::FullAccess
+            && switched == RuntimeMode::ApprovalRequired
+            && again == RuntimeMode::FullAccess
+            && back == RuntimeMode::ApprovalRequired
+            && row,
         format!("unset {unset:?}, set {full:?}, draft {switched:?}, new chat {again:?}, reset {back:?}, row {row}"),
     );
     question_steps(r, pane, ProviderId::Claude, "claude-sonnet-5-5", cx).await;
@@ -2164,7 +2905,10 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     // A new Codex chat (the draft may be Claude's after earlier steps).
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        );
     });
     r.d.until(5000, cx, |cx| cx.update(|cx| !pane.read(cx).hub().read(cx).service.codex.skills.is_empty())).await;
     r.d.frames(100, cx).await;
@@ -2174,7 +2918,11 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.type_text("/");
     r.d.frames(150, cx).await;
     let shown = rows(cx).unwrap_or_default();
-    r.d.ok("/ lists the commands, then the skills, in the shared menu", shown == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "/goal", "$brain"], format!("{shown:?}"));
+    r.d.ok(
+        "/ lists the commands, then the skills, in the shared menu",
+        shown == ["/model", "/new", "/compact", "/usage", "/side", "/btw", "/goal", "$brain"],
+        format!("{shown:?}"),
+    );
     r.d.shot("slash", r.bounds(pane, cx), cx).await;
     clear(r);
     r.d.type_text("Use $br");
@@ -2188,7 +2936,11 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.key(36, "\r", 0);
     let sent = r.idle_with(pane, 1, 8000, cx).await;
     let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").last();
-    r.d.ok("Codex gets the $skill as written", sent && turn.as_ref().is_some_and(|t| t["params"]["prompt"].as_str().is_some_and(|p| p.starts_with("Use $brain the garden"))), format!("{turn:?}"));
+    r.d.ok(
+        "Codex gets the $skill as written",
+        sent && turn.as_ref().is_some_and(|t| t["params"]["prompt"].as_str().is_some_and(|p| p.starts_with("Use $brain the garden"))),
+        format!("{turn:?}"),
+    );
 
     // ---- prompt history ----
     r.focus(pane, cx);
@@ -2198,31 +2950,62 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     down(r);
     r.d.frames(80, cx).await;
     let restored = r.composer_text(pane, cx);
-    r.d.ok("↑ in an empty composer recalls the last prompt; ↓ restores the draft", recalled == "Use $brain the garden" && restored.is_empty(), format!("{recalled:?} then {restored:?}"));
+    r.d.ok(
+        "↑ in an empty composer recalls the last prompt; ↓ restores the draft",
+        recalled == "Use $brain the garden" && restored.is_empty(),
+        format!("{recalled:?} then {restored:?}"),
+    );
 
     // ---- queue and Steer ----
     r.send(pane, "SLOW", cx).await;
-    r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.messages.last().cloned()).is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . ."))).await;
+    r.d.until(5000, cx, |cx| {
+        r.record(pane, cx).and_then(|t| t.messages.last().cloned()).is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . ."))
+    })
+    .await;
     r.send(pane, "Make it short", cx).await;
     r.send(pane, "Queued later", cx).await;
     r.send(pane, "Third thought", cx).await;
-    let order = |r: &Run, cx: &mut AsyncApp| -> Vec<String> { r.record(pane, cx).map(|t| t.meta.queued.iter().map(|q| q.text.clone()).collect()).unwrap_or_default() };
+    let order = |r: &Run, cx: &mut AsyncApp| -> Vec<String> {
+        r.record(pane, cx).map(|t| t.meta.queued.iter().map(|q| q.text.clone()).collect()).unwrap_or_default()
+    };
     let queued = order(r, cx);
     let foot = cx.update(|cx| pane.read(cx).foot_shown());
-    r.d.ok("Enter while a reply runs queues the message at the timeline's end", queued == ["Make it short", "Queued later", "Third thought"] && r.composer_text(pane, cx).is_empty() && foot, format!("{queued:?} {foot}"));
+    r.d.ok(
+        "Enter while a reply runs queues the message at the timeline's end",
+        queued == ["Make it short", "Queued later", "Third thought"] && r.composer_text(pane, cx).is_empty() && foot,
+        format!("{queued:?} {foot}"),
+    );
     r.d.shot("queue", r.bounds(pane, cx), cx).await;
-    let id_of = |r: &Run, cx: &mut AsyncApp, text: &str| r.record(pane, cx).and_then(|t| t.meta.queued.iter().find(|q| q.text == text).map(|q| q.id.clone())).unwrap_or_default();
+    let id_of = |r: &Run, cx: &mut AsyncApp, text: &str| {
+        r.record(pane, cx).and_then(|t| t.meta.queued.iter().find(|q| q.text == text).map(|q| q.id.clone())).unwrap_or_default()
+    };
     let third = id_of(r, cx, "Third thought");
     pane.update(cx, |pane, cx| pane.move_queued(&third, 0, cx));
     let moved = order(r, cx);
     pane.update(cx, |pane, cx| pane.remove_queued(&third, cx));
     let removed = order(r, cx);
-    r.d.ok("a queued message moves to a new place, and × removes it", moved == ["Third thought", "Make it short", "Queued later"] && removed == ["Make it short", "Queued later"], format!("{moved:?} then {removed:?}"));
+    r.d.ok(
+        "a queued message moves to a new place, and × removes it",
+        moved == ["Third thought", "Make it short", "Queued later"] && removed == ["Make it short", "Queued later"],
+        format!("{moved:?} then {removed:?}"),
+    );
     // ⌘⇧↩ steers with the first.
     r.focus(pane, cx);
     r.d.key(36, "\r", crate::checks::code::check::CMD | crate::checks::code::check::SHIFT);
-    let steered = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.text == "Steered by “Make it short”."))).await.is_some();
-    let drained = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.meta.queued.is_empty() && t.messages.last().is_some_and(|m| m.text.starts_with("Received “Queued later”")))).await.is_some();
+    let steered =
+        r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.text == "Steered by “Make it short”.")))
+            .await
+            .is_some();
+    let drained =
+        r.d.until(8000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| {
+                !t.meta.status.busy()
+                    && t.meta.queued.is_empty()
+                    && t.messages.last().is_some_and(|m| m.text.starts_with("Received “Queued later”"))
+            })
+        })
+        .await
+        .is_some();
     r.d.ok("Steer sends it into the reply; the rest goes out when the reply ends", steered && drained, format!("{steered} {drained}"));
 
     // ---- Stop hands the queue back ----
@@ -2230,7 +3013,13 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.status == ThreadStatus::Running)).await;
     r.send(pane, "After the stop", cx).await;
     pane.update(cx, |pane, cx| pane.stop(cx));
-    let back = r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.meta.queued.is_empty()) && r.composer_text(pane, cx) == "After the stop").await.is_some();
+    let back =
+        r.d.until(5000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.meta.queued.is_empty())
+                && r.composer_text(pane, cx) == "After the stop"
+        })
+        .await
+        .is_some();
     r.d.ok("Stop puts the queue back in the composer", back, r.composer_text(pane, cx));
     r.focus(pane, cx);
     clear(r);
@@ -2245,7 +3034,11 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     // Edited in place since November 4, 2026 (T3 7561c2e63): it stays queued meanwhile.
     let editing = cx.update(|cx| pane.read(cx).queue_edit_for_test());
     let edited = r.composer_text(pane, cx) == "Edit me later" && order(r, cx) == ["Edit me later"] && editing.is_some();
-    r.d.ok("⌥↑ in the composer takes the last queued message to edit in place", edited, format!("{:?} {:?} {editing:?}", r.composer_text(pane, cx), order(r, cx)));
+    r.d.ok(
+        "⌥↑ in the composer takes the last queued message to edit in place",
+        edited,
+        format!("{:?} {:?} {editing:?}", r.composer_text(pane, cx), order(r, cx)),
+    );
     pane.update(cx, |pane, cx| pane.stop(cx));
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
     r.focus(pane, cx);
@@ -2256,13 +3049,33 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     pane.update(cx, |pane, cx| pane.toggle_meter(cx));
     r.d.shot("meter", r.bounds(pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.toggle_meter(cx));
-    r.d.ok("the meter shows the context Codex reported", usage.as_ref().is_some_and(|u| u.used > 0 && u.max == Some(200_000)), format!("{usage:?}"));
+    r.d.ok(
+        "the meter shows the context Codex reported",
+        usage.as_ref().is_some_and(|u| u.used > 0 && u.max == Some(200_000)),
+        format!("{usage:?}"),
+    );
     r.send(pane, "/compact", cx).await;
-    let compacted = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.title.ends_with("→ 3k tokens")))).await.is_some();
-    r.d.ok("/compact runs a compaction, shown as a divider with its counts", compacted && r.log().iter().any(|e| e["method"] == "thread/compact/start"), "no compaction");
+    let compacted =
+        r.d.until(8000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| {
+                !t.meta.status.busy() && t.activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.title.ends_with("→ 3k tokens"))
+            })
+        })
+        .await
+        .is_some();
+    r.d.ok(
+        "/compact runs a compaction, shown as a divider with its counts",
+        compacted && r.log().iter().any(|e| e["method"] == "thread/compact/start"),
+        "no compaction",
+    );
     r.d.shot("compacted", r.bounds(pane, cx), cx).await;
     r.send(pane, "/usage", cx).await;
-    let limits = r.d.until(8000, cx, |cx| cx.update(|cx| matches!(pane.read(cx).hub().read(cx).service.limits, Some(chat_runtime::LimitsState::Ready(..))))).await.is_some();
+    let limits =
+        r.d.until(8000, cx, |cx| {
+            cx.update(|cx| matches!(pane.read(cx).hub().read(cx).service.limits, Some(chat_runtime::LimitsState::Ready(..))))
+        })
+        .await
+        .is_some();
     r.d.ok("/usage shows the account's limits above the composer", limits, "no limits");
     r.d.shot("usage", r.bounds(pane, cx), cx).await;
     cx.update(|cx| pane.read(cx).hub().clone()).update(cx, |hub, _| hub.service.dismiss_limits());
@@ -2274,7 +3087,12 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
         r.send(pane, text, cx).await;
         r.idle_with(pane, i + 1, 8000, cx).await;
     }
-    r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.meta.note).is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 3))).await;
+    r.d.until(5000, cx, |cx| {
+        r.record(pane, cx)
+            .and_then(|t| t.meta.note)
+            .is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 3))
+    })
+    .await;
     let record = r.record(pane, cx).unwrap_or_else(|| unreachable!());
     let two = record.messages.iter().find(|m| m.text == "Two").map(|m| m.id.clone()).unwrap_or_default();
     let one = record.messages.iter().find(|m| m.text == "One").map(|m| m.id.clone()).unwrap_or_default();
@@ -2282,9 +3100,20 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.shot("rewind", r.bounds(pane, cx), cx).await;
     pane.update(cx, |pane, cx| pane.rewind_to(&two, cx));
     let cut = r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.len() == 2)).await.is_some();
-    let note = r.d.until(5000, cx, |cx| r.record(pane, cx).and_then(|t| t.meta.note).is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 1))).await.is_some();
+    let note =
+        r.d.until(5000, cx, |cx| {
+            r.record(pane, cx)
+                .and_then(|t| t.meta.note)
+                .is_some_and(|n| std::fs::read_to_string(r.vault.join(&n.path)).is_ok_and(|t| t.matches("## You · ").count() == 1))
+        })
+        .await
+        .is_some();
     let composer = r.composer_text(pane, cx);
-    r.d.ok("Edit from here cuts the chat and its note, and the message comes back to edit", cut && note && composer == "Two" && r.log().iter().any(|e| e["method"] == "thread/revert"), format!("{cut} {note} {composer:?}"));
+    r.d.ok(
+        "Edit from here cuts the chat and its note, and the message comes back to edit",
+        cut && note && composer == "Two" && r.log().iter().any(|e| e["method"] == "thread/revert"),
+        format!("{cut} {note} {composer:?}"),
+    );
     r.focus(pane, cx);
     clear(r);
     r.send(pane, "THREAD TURNS", cx).await;
@@ -2297,11 +3126,19 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.with_window(cx, |window, cx| pane_for_fork.update(cx, |pane, cx| pane.fork_from(&one_id, window, cx)));
     r.d.frames(100, cx).await;
     let fork = r.record(pane, cx);
-    r.d.ok("Fork from here opens a new chat with the conversation through that reply", fork.as_ref().is_some_and(|t| Some(&t.meta.id) != source.as_ref() && t.meta.title == "One (fork)" && t.messages.len() == 2), format!("{:?}", fork.map(|t| (t.meta.title, t.messages.len()))));
+    r.d.ok(
+        "Fork from here opens a new chat with the conversation through that reply",
+        fork.as_ref().is_some_and(|t| Some(&t.meta.id) != source.as_ref() && t.meta.title == "One (fork)" && t.messages.len() == 2),
+        format!("{:?}", fork.map(|t| (t.meta.title, t.messages.len()))),
+    );
     r.send(pane, "THREAD TURNS", cx).await;
     r.idle_with(pane, 2, 8000, cx).await;
     let remembered = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone())).unwrap_or_default();
-    r.d.ok("the fork's Codex thread is forked at that turn", remembered.ends_with("Remembered: One.") && r.log().iter().any(|e| e["method"] == "thread/fork"), &remembered);
+    r.d.ok(
+        "the fork's Codex thread is forked at that turn",
+        remembered.ends_with("Remembered: One.") && r.log().iter().any(|e| e["method"] == "thread/fork"),
+        &remembered,
+    );
     r.d.shot("fork", r.bounds(pane, cx), cx).await;
 
     // ---- Claude: compacting before the next message, and the auto-compact size ----
@@ -2317,13 +3154,24 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     let _ = std::fs::create_dir_all(r.vault.join(".second-brain"));
     let _ = std::fs::write(&settings_file, "---\nchatAutoCompact: 200000\n---\n");
     let claude_log = scratch_dir().join("claude.jsonl");
-    let launches = |kind: &str| -> Vec<serde_json::Value> { std::fs::read_to_string(&claude_log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == kind).collect() };
+    let launches = |kind: &str| -> Vec<serde_json::Value> {
+        std::fs::read_to_string(&claude_log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e["type"] == kind)
+            .collect()
+    };
     let before = launches("launch").len();
     r.send(pane, "Hello again", cx).await;
     r.idle_with(pane, 2, 8000, cx).await;
     let launch = launches("launch").into_iter().skip(before).last().unwrap_or_default();
     let settings: serde_json::Value = launch["settings"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or_default();
-    r.d.ok("Settings → Chat's size reaches Claude as its auto-compact window", settings["autoCompactWindow"] == 200_000, format!("{launch}"));
+    r.d.ok(
+        "Settings → Chat's size reaches Claude as its auto-compact window",
+        settings["autoCompactWindow"] == 200_000,
+        format!("{launch}"),
+    );
     let gone = r.d.until(3000, cx, |cx| cx.update(|cx| pane.read(cx).return_compaction(cx).is_none())).await.is_some();
     let compacted = r.record(pane, cx).is_some_and(|t| t.turns.iter().any(|turn| turn.kind == Some(TurnKind::ReturnCompaction)));
     r.d.ok("sending compacted first, then sent; the offer goes", gone && compacted, format!("{gone} {compacted}"));
@@ -2342,7 +3190,10 @@ async fn controls_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
 async fn notify_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        );
     });
     r.send(pane, "SLOW notify me", cx).await;
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.status == ThreadStatus::Running)).await;
@@ -2352,8 +3203,18 @@ async fn notify_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let before = recorder.as_ref().map(|r| r.posted.lock().unwrap().len()).unwrap_or(0);
     // Away from it while it works.
     pane.update(cx, |pane, cx| pane.open_thread(None, cx));
-    let told = r.d.until(15000, cx, |_| recorder.as_ref().is_some_and(|rec| rec.posted.lock().unwrap().iter().skip(before).any(|p| p.id == format!("chat:{chat}") && p.title == "Reply finished"))).await.is_some();
-    let posted: Vec<String> = recorder.as_ref().map(|rec| rec.posted.lock().unwrap().iter().skip(before).map(|p| format!("{} {}", p.id, p.title)).collect()).unwrap_or_default();
+    let told =
+        r.d.until(15000, cx, |_| {
+            recorder.as_ref().is_some_and(|rec| {
+                rec.posted.lock().unwrap().iter().skip(before).any(|p| p.id == format!("chat:{chat}") && p.title == "Reply finished")
+            })
+        })
+        .await
+        .is_some();
+    let posted: Vec<String> = recorder
+        .as_ref()
+        .map(|rec| rec.posted.lock().unwrap().iter().skip(before).map(|p| format!("{} {}", p.id, p.title)).collect())
+        .unwrap_or_default();
     r.d.ok("a reply finishing in a chat not on screen is told, with the chime", told, format!("{posted:?}"));
     organize.update(cx, |o, cx| o.click_for_test(&format!("chat:{chat}"), cx));
     r.d.frames(200, cx).await;
@@ -2376,11 +3237,20 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     // Pin one active chat, settle another, rename a third (loaded first if needed).
     let ids: Vec<(String, String)> = cx.update(|cx| {
         let pane = pane.read(cx);
-        pane.hub().read(cx).service.summaries().iter().filter(|s| s.lifecycle.pinned_at.is_none()).map(|s| (s.id.clone(), s.title.clone())).collect()
+        pane.hub()
+            .read(cx)
+            .service
+            .summaries()
+            .iter()
+            .filter(|s| s.lifecycle.pinned_at.is_none())
+            .map(|s| (s.id.clone(), s.title.clone()))
+            .collect()
     });
     let (_, active, _, _) = list(cx);
     let ids: Vec<(String, String)> = ids.into_iter().filter(|(_, t)| active.contains(t)).collect();
-    let (Some((pin, pin_title)), Some((settle, settle_title)), Some((rename, _))) = (ids.first().cloned(), ids.get(1).cloned(), ids.get(2).cloned()) else {
+    let (Some((pin, pin_title)), Some((settle, settle_title)), Some((rename, _))) =
+        (ids.first().cloned(), ids.get(1).cloned(), ids.get(2).cloned())
+    else {
         r.d.ok("the chat list has three active chats to organize", false, format!("{ids:?}"));
         return;
     };
@@ -2389,12 +3259,21 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         pane.organize_chat(&settle, chat_model::lifecycle::OrganizeAction::Settle, cx);
         pane.rename_chat(&rename, "Renamed from the list", cx);
     });
-    let done = r.d.until(5000, cx, |cx| {
-        let (pinned, active, settled, _) = list(cx);
-        pinned.first() == Some(&pin_title) && settled.contains(&settle_title) && active.iter().chain(&pinned).any(|t| t == "Renamed from the list")
-    }).await.is_some();
+    let done =
+        r.d.until(5000, cx, |cx| {
+            let (pinned, active, settled, _) = list(cx);
+            pinned.first() == Some(&pin_title)
+                && settled.contains(&settle_title)
+                && active.iter().chain(&pinned).any(|t| t == "Renamed from the list")
+        })
+        .await
+        .is_some();
     let (pinned, active, settled, statuses) = list(cx);
-    r.d.ok("Pin puts a chat on top, Settle shelves one, Rename renames one", done, format!("pinned {pinned:?} active {active:?} settled {settled:?}"));
+    r.d.ok(
+        "Pin puts a chat on top, Settle shelves one, Rename renames one",
+        done,
+        format!("pinned {pinned:?} active {active:?} settled {settled:?}"),
+    );
     r.d.shot("chat-list-organized", r.bounds(pane, cx), cx).await;
     pane.update(cx, |pane, cx| {
         pane.organize_chat(&pin, chat_model::lifecycle::OrganizeAction::Unpin, cx);
@@ -2402,7 +3281,11 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     });
     r.d.frames(100, cx).await;
     let (pinned, _, settled, _) = list(cx);
-    r.d.ok("Unpin and Un-settle put them back", !pinned.contains(&pin_title) && !settled.contains(&settle_title), format!("{pinned:?} {settled:?} statuses {statuses:?}"));
+    r.d.ok(
+        "Unpin and Un-settle put them back",
+        !pinned.contains(&pin_title) && !settled.contains(&settle_title),
+        format!("{pinned:?} {settled:?} statuses {statuses:?}"),
+    );
 
     // Pressing and dragging: the last active chat to the top of the chats,
     // then the first into Pinned (pinning it), with real mouse events. The
@@ -2429,7 +3312,17 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
         return;
     };
     let start = from.center();
-    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: start, modifiers, click_count: 1, first_mouse: false }), cx);
+    mouse(
+        r,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: start,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
     let lift = point(start.x, start.y - px(12.));
     glide(r, cx, start, lift);
     r.d.frames(400, cx).await;
@@ -2444,7 +3337,8 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let (_, after, _, _) = list(cx);
     r.d.ok(
         "pressing and dragging a chat lifts it, the rows make room, and dropping it puts it there",
-        lifted.as_ref().is_some_and(|(id, target)| *id == id_of(&last) && *target == Some((chat_model::lifecycle::Section::Active, 0))) && after.first() == Some(&last),
+        lifted.as_ref().is_some_and(|(id, target)| *id == id_of(&last) && *target == Some((chat_model::lifecycle::Section::Active, 0)))
+            && after.first() == Some(&last),
         format!("lifted {lifted:?}; {active:?} → {after:?}"),
     );
     // Onto a pinned chat: pinned, at that place.
@@ -2452,7 +3346,17 @@ async fn list_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let Some(pinned_first) = pinned_list.first().cloned() else { return };
     let Some(from) = row(cx, &first) else { return };
     let start = from.center();
-    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: start, modifiers, click_count: 1, first_mouse: false }), cx);
+    mouse(
+        r,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: start,
+            modifiers,
+            click_count: 1,
+            first_mouse: false,
+        }),
+        cx,
+    );
     let lift = point(start.x, start.y - px(12.));
     glide(r, cx, start, lift);
     r.d.frames(400, cx).await;
@@ -2495,10 +3399,18 @@ async fn draft_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let new_codex_chat = |cx: &mut AsyncApp| {
         pane.update(cx, |pane, cx| {
             pane.open_thread(None, cx);
-            pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+            pane.configure_for_test(
+                SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+                cx,
+            );
         })
     };
-    let saved = || -> serde_json::Value { std::fs::read(scratch_dir().join("store").join("chat-drafts.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() };
+    let saved = || -> serde_json::Value {
+        std::fs::read(scratch_dir().join("store").join("chat-drafts.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    };
     new_codex_chat(cx);
     r.send(pane, "Draft home", cx).await;
     r.idle_with(pane, 1, 8000, cx).await;
@@ -2524,7 +3436,11 @@ async fn draft_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let new_back = r.composer_text(pane, cx);
     r.d.ok(
         "each chat keeps its unsent draft, saved beside the chats",
-        elsewhere.is_empty() && back == "Half a thought" && new_back == "A new chat's words" && on_disk[&chat]["text"] == "Half a thought" && on_disk["new"]["text"] == "A new chat's words",
+        elsewhere.is_empty()
+            && back == "Half a thought"
+            && new_back == "A new chat's words"
+            && on_disk[&chat]["text"] == "Half a thought"
+            && on_disk["new"]["text"] == "A new chat's words",
         format!("elsewhere {elsewhere:?}, back {back:?}, new {new_back:?}, saved {on_disk}"),
     );
     pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx));
@@ -2536,7 +3452,11 @@ async fn draft_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let left = r.composer_text(pane, cx);
     pane.update(cx, |pane, _| pane.write_drafts());
     let on_disk = saved();
-    r.d.ok("an emptied draft is forgotten", left.is_empty() && on_disk.get(&chat).is_none() && on_disk.get("new").is_none(), format!("{left:?} {on_disk}"));
+    r.d.ok(
+        "an emptied draft is forgotten",
+        left.is_empty() && on_disk.get(&chat).is_none() && on_disk.get("new").is_none(),
+        format!("{left:?} {on_disk}"),
+    );
 }
 
 /// A question from the agent (M5, T3's pending-input panel), on `provider`:
@@ -2550,22 +3470,38 @@ async fn question_steps(r: &mut Run, pane: &Entity<ChatPane>, provider: Provider
     });
     r.d.frames(100, cx).await;
     let question = |r: &Run, cx: &mut AsyncApp| r.approvals(pane, cx).into_iter().find(|a| a.kind == ApprovalKind::Question);
-    let chose = |r: &Run, cx: &mut AsyncApp, answer: &str| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains(&format!("You chose {answer}."))));
+    let chose = |r: &Run, cx: &mut AsyncApp, answer: &str| {
+        r.record(pane, cx).is_some_and(|t| {
+            !t.meta.status.busy()
+                && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains(&format!("You chose {answer}.")))
+        })
+    };
 
     // ---- a number key ----
     r.send(pane, "ASK ME about the summary", cx).await;
     let asked = r.d.until(8000, cx, |cx| question(r, cx).is_some()).await.is_some();
     r.d.frames(150, cx).await;
-    let options = question(r, cx).and_then(|q| q.questions).map(|q| q[0].options.iter().map(|o| o.label.clone()).collect::<Vec<_>>()).unwrap_or_default();
+    let options = question(r, cx)
+        .and_then(|q| q.questions)
+        .map(|q| q[0].options.iter().map(|o| o.label.clone()).collect::<Vec<_>>())
+        .unwrap_or_default();
     let placeholder = cx.update(|cx| pane.read(cx).question_placeholder_for_test(cx));
-    r.d.ok(&format!("{agent}'s question shows its options on the composer"), asked && options == ["Formal", "Casual"] && placeholder.is_some(), format!("{options:?} {placeholder:?}"));
+    r.d.ok(
+        &format!("{agent}'s question shows its options on the composer"),
+        asked && options == ["Formal", "Casual"] && placeholder.is_some(),
+        format!("{options:?} {placeholder:?}"),
+    );
     r.d.shot(&format!("question-{}", agent.to_lowercase()), r.bounds(pane, cx), cx).await;
     let handle = cx.update(|cx| pane.read(cx).focus_handle.clone());
     r.d.with_window(cx, |window, cx| window.focus(&handle, cx));
     r.d.draw();
     r.d.type_text("2");
     let answered = r.d.until(8000, cx, |cx| chose(r, cx, "Casual")).await.is_some();
-    r.d.ok("2 chooses the second option and sends it", answered && question(r, cx).is_none(), format!("{:?}", r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()))));
+    r.d.ok(
+        "2 chooses the second option and sends it",
+        answered && question(r, cx).is_none(),
+        format!("{:?}", r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()))),
+    );
 
     // ---- a typed answer (Codex) or a choice that sets a typed one aside (Claude) ----
     r.send(pane, "ASK ME again", cx).await;
@@ -2576,7 +3512,11 @@ async fn question_steps(r: &mut Run, pane: &Entity<ChatPane>, provider: Provider
     if provider == ProviderId::Codex {
         r.d.key(36, "\r", 0);
         let typed = r.d.until(8000, cx, |cx| chose(r, cx, "Brief")).await.is_some();
-        r.d.ok("an answer typed in the composer goes instead, with Enter", typed && r.composer_text(pane, cx).is_empty(), r.composer_text(pane, cx));
+        r.d.ok(
+            "an answer typed in the composer goes instead, with Enter",
+            typed && r.composer_text(pane, cx).is_empty(),
+            r.composer_text(pane, cx),
+        );
     } else {
         pane.update(cx, |pane, cx| pane.choose_option(0, cx));
         let chosen = r.d.until(8000, cx, |cx| chose(r, cx, "Formal")).await.is_some();
@@ -2592,7 +3532,8 @@ async fn question_steps(r: &mut Run, pane: &Entity<ChatPane>, provider: Provider
     r.send(pane, "ASK ME once more", cx).await;
     r.d.until(8000, cx, |cx| question(r, cx).is_some()).await;
     pane.update(cx, |pane, cx| pane.dismiss_question(cx));
-    let skipped = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy()) && question(r, cx).is_none()).await.is_some();
+    let skipped =
+        r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy()) && question(r, cx).is_none()).await.is_some();
     let last = r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone())).unwrap_or_default();
     let expected = if provider == ProviderId::Codex { "You chose nothing." } else { "You skipped the question." };
     r.d.ok("× dismisses the question unanswered", skipped && last.contains(expected), last);
@@ -2605,22 +3546,38 @@ async fn orchestration_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Asyn
     let agents = |r: &Run, cx: &mut AsyncApp| r.record(pane, cx).map(|t| t.meta.subagents.clone()).unwrap_or_default();
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() },
+            cx,
+        );
     });
     r.d.frames(100, cx).await;
     r.send(pane, "SUBAGENT please", cx).await;
-    let working = r.d.until(8000, cx, |cx| agents(r, cx).first().is_some_and(|a| a.status == SubagentStatus::Running && a.progress.is_some())).await.is_some();
+    let working =
+        r.d.until(8000, cx, |cx| agents(r, cx).first().is_some_and(|a| a.status == SubagentStatus::Running && a.progress.is_some()))
+            .await
+            .is_some();
     if !cx.update(|cx| pane.read(cx).details_open()) {
         pane.update(cx, |pane, cx| pane.toggle_details(cx));
     }
     r.d.frames(150, cx).await;
     r.d.shot("agent-working", r.bounds(pane, cx), cx).await;
     r.d.ok("a subagent shows in the timeline and the details card while it works", working, format!("{:?}", agents(r, cx)));
-    let done = r.d.until(8000, cx, |cx| agents(r, cx).first().is_some_and(|a| a.status == SubagentStatus::Completed) && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
+    let done =
+        r.d.until(8000, cx, |cx| {
+            agents(r, cx).first().is_some_and(|a| a.status == SubagentStatus::Completed)
+                && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())
+        })
+        .await
+        .is_some();
     r.d.frames(150, cx).await;
     r.d.shot("agent-done", r.bounds(pane, cx), cx).await;
     let agent = agents(r, cx).first().cloned();
-    r.d.ok("it finishes with its result kept", done && agent.as_ref().is_some_and(|a| a.result.as_deref() == Some("Found three sources.")), format!("{agent:?}"));
+    r.d.ok(
+        "it finishes with its result kept",
+        done && agent.as_ref().is_some_and(|a| a.result.as_deref() == Some("Found three sources.")),
+        format!("{agent:?}"),
+    );
     // Its own chat: read only, its bar in the composer's place; Open parent goes back.
     let parent = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned)).unwrap_or_default();
     if let Some(child) = agent.and_then(|a| a.child) {
@@ -2628,23 +3585,47 @@ async fn orchestration_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Asyn
         r.d.frames(200, cx).await;
         r.d.shot("agent-chat", r.bounds(pane, cx), cx).await;
         let words = r.record(pane, cx).map(|t| t.messages.iter().map(|m| m.text.clone()).collect::<Vec<_>>()).unwrap_or_default();
-        r.d.ok("its chat holds its prompt and its words", words.first().map(String::as_str) == Some("Find three sources about gardening in the vault.") && words.len() == 3, format!("{words:?}"));
+        r.d.ok(
+            "its chat holds its prompt and its words",
+            words.first().map(String::as_str) == Some("Find three sources about gardening in the vault.") && words.len() == 3,
+            format!("{words:?}"),
+        );
         pane.update(cx, |pane, cx| pane.open_related(&parent, cx));
         r.d.frames(100, cx).await;
     }
     // A background command: the reply ends with it running; the chat waits on it.
     r.send(pane, "BACKGROUND tests", cx).await;
-    let waiting = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy()) && cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&parent).is_some_and(|t| t.background.len() == 1))).await.is_some();
+    let waiting =
+        r.d.until(8000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())
+                && cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&parent).is_some_and(|t| t.background.len() == 1))
+        })
+        .await
+        .is_some();
     r.d.frames(150, cx).await;
     r.d.shot("background-waiting", r.bounds(pane, cx), cx).await;
     let statuses = cx.update(|cx| pane.read(cx).chat_list_for_test(cx)).3;
-    r.d.ok("work left running shows on the composer, and the chat is Waiting in the list", waiting && statuses.iter().any(|s| s.ends_with(": Waiting")), format!("{statuses:?}"));
-    let resumed = r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.last().is_some_and(|m| m.text == "The tests passed."))).await.is_some();
-    r.d.ok("when it finishes, Claude replies by itself", resumed, format!("{:?}", r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()))));
+    r.d.ok(
+        "work left running shows on the composer, and the chat is Waiting in the list",
+        waiting && statuses.iter().any(|s| s.ends_with(": Waiting")),
+        format!("{statuses:?}"),
+    );
+    let resumed =
+        r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.messages.last().is_some_and(|m| m.text == "The tests passed.")))
+            .await
+            .is_some();
+    r.d.ok(
+        "when it finishes, Claude replies by itself",
+        resumed,
+        format!("{:?}", r.record(pane, cx).and_then(|t| t.messages.last().map(|m| m.text.clone()))),
+    );
     // A Codex agent.
     pane.update(cx, |pane, cx| {
         pane.open_thread(None, cx);
-        pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx);
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        );
     });
     r.send(pane, "SPAWN AGENT please", cx).await;
     let named = r.d.until(8000, cx, |cx| agents(r, cx).first().is_some_and(|a| a.title == "Darwin")).await.is_some();
@@ -2654,4 +3635,3 @@ async fn orchestration_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut Asyn
     r.d.ok("a Codex agent shows by its nickname and finishes", named && finished, format!("{:?}", agents(r, cx)));
     pane.update(cx, |pane, cx| pane.toggle_details(cx));
 }
-

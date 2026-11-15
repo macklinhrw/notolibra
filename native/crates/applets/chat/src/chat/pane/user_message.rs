@@ -25,11 +25,20 @@ impl ChatPane {
             return f32::from(height);
         }
         let per_line = (width / 7.5).max(1.);
-        text.lines().map(|line| (line.chars().count() as f32 / per_line).ceil().max(1.)).sum::<f32>() * f32::from(chat_metrics().line_height)
+        text.lines().map(|line| (line.chars().count() as f32 / per_line).ceil().max(1.)).sum::<f32>()
+            * f32::from(chat_metrics().line_height)
     }
 
     /// The bubble and what's above and below it.
-    pub(super) fn user_message(&mut self, message: &ChatMessage, doc: Rc<RefCell<MessageDoc>>, column: f32, steer: Option<AnyElement>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn user_message(
+        &mut self,
+        message: &ChatMessage,
+        doc: Rc<RefCell<MessageDoc>>,
+        column: f32,
+        steer: Option<AnyElement>,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // A message the app sent for someone else says whose it is
         // (`chat_model::origin`; a wake no longer reads as yours).
         let origin = super::origin_mark(message).map(|(icon, label, tip)| {
@@ -50,10 +59,12 @@ impl ChatPane {
         let has_text = !message.text.trim().is_empty();
         let long = has_text && Self::text_height(&doc, &message.text, max) > CLIP + 8.;
         let expanded = self.user_messages.expanded.contains(&message.id);
-        let text = has_text.then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
+        let text = has_text
+            .then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
         let images = self.message_images(&message, pal, cx);
         // Files with text ride in the bubble as chips; alone, they are cards.
-        let (files, cards) = if has_text { (self.message_files(&message, pal, cx), None) } else { (None, self.message_file_cards(&message, pal, cx)) };
+        let (files, cards) =
+            if has_text { (self.message_files(&message, pal, cx), None) } else { (None, self.message_file_cards(&message, pal, cx)) };
         let fill = bubble(&pal);
         let bubble = (has_text || files.is_some()).then(|| {
             let clipped = long && !expanded;
@@ -66,7 +77,13 @@ impl ChatPane {
                 .children(files)
                 .child(div().when(clipped, |d| d.max_h(px(CLIP)).overflow_hidden()).children(text))
                 // The fade over the clipped end, in the bubble's own colour.
-                .when(clipped, |d| d.child(div().absolute().left_0().right_0().bottom(px(12.)).h(px(28.)).bg(linear_gradient(180., linear_color_stop(fill.opacity(0.), 0.), linear_color_stop(fill, 1.)))))
+                .when(clipped, |d| {
+                    d.child(div().absolute().left_0().right_0().bottom(px(12.)).h(px(28.)).bg(linear_gradient(
+                        180.,
+                        linear_color_stop(fill.opacity(0.), 0.),
+                        linear_color_stop(fill, 1.),
+                    )))
+                })
         });
         let toggle = long.then(|| {
             let id = message.id.clone();

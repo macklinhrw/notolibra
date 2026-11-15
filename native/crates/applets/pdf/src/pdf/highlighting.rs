@@ -80,7 +80,8 @@ impl PdfPane {
             entries.push((location.clone(), highlights_note::entry(&path, &location, "", label.as_deref())));
         } else {
             for passage in self.passages.clone() {
-                let location = Location { page: passage.page, selection: Some(passage.selection), rect: None, color: Some(color.to_owned()) };
+                let location =
+                    Location { page: passage.page, selection: Some(passage.selection), rect: None, color: Some(color.to_owned()) };
                 let label = self.label(location.page);
                 entries.push((location.clone(), highlights_note::entry(&path, &location, &passage.text, label.as_deref())));
             }
@@ -157,7 +158,8 @@ impl PdfPane {
     fn annotations_at(&self, location: &Location) -> Vec<links::Annotation> {
         let key = links::location_key(location);
         let note = self.highlights_note();
-        let mut found: Vec<links::Annotation> = self.annotations.iter().filter(|a| links::location_key(&a.location) == key).cloned().collect();
+        let mut found: Vec<links::Annotation> =
+            self.annotations.iter().filter(|a| links::location_key(&a.location) == key).cloned().collect();
         found.sort_by_key(|a| Some(a.path.as_str()) != note);
         found
     }
@@ -206,7 +208,9 @@ impl PdfPane {
         let Some(location) = self.editor.clone() else { return };
         let text = location
             .selection
-            .and_then(|selection| self.texts.get(&(location.page as usize - 1)).map(|text| super::text::passage_text(&text.items, selection)))
+            .and_then(|selection| {
+                self.texts.get(&(location.page as usize - 1)).map(|text| super::text::passage_text(&text.items, selection))
+            })
             .unwrap_or_default();
         if text.is_empty() {
             return;

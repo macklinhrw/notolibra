@@ -114,7 +114,8 @@ impl Engine {
             return Err(error("not a .pdn file"));
         }
         let n = u32::from_le_bytes(pdn[4..8].try_into().unwrap()) as usize;
-        let header: serde_json::Value = serde_json::from_slice(pdn.get(8..8 + n).ok_or_else(|| error("short .pdn header"))?).map_err(|e| error(e.to_string()))?;
+        let header: serde_json::Value =
+            serde_json::from_slice(pdn.get(8..8 + n).ok_or_else(|| error("short .pdn header"))?).map_err(|e| error(e.to_string()))?;
         let blob = &pdn[8 + n..];
         let cfg = &header["cfg"];
         let tensors = header["tensors"].as_array().ok_or_else(|| error(".pdn without tensors"))?;
@@ -142,7 +143,10 @@ impl Engine {
         let mut icfg: Vec<i32> = cfg["icfg"].as_array().map(|a| a.iter().map(int).collect()).unwrap_or_default();
         icfg.extend([0; 8]);
         let icfg: Vec<u8> = icfg.iter().flat_map(|v| v.to_le_bytes()).collect();
-        let fcfg: Vec<u8> = cfg["fcfg"].as_array().map(|a| a.iter().flat_map(|v| (v.as_f64().unwrap_or(0.) as f32).to_le_bytes()).collect()).unwrap_or_default();
+        let fcfg: Vec<u8> = cfg["fcfg"]
+            .as_array()
+            .map(|a| a.iter().flat_map(|v| (v.as_f64().unwrap_or(0.) as f32).to_le_bytes()).collect())
+            .unwrap_or_default();
         let icfg_at = self.put(&icfg)?;
         let fcfg_at = self.put(&fcfg)?;
         self.max_ids = cfg["text"]["max_pos"].as_u64().unwrap_or(512) as usize;
@@ -177,7 +181,14 @@ impl Engine {
     /// One sentence's ids, streamed: the text side and trunk run first,
     /// then the head and DSP in chunks of `first`, then `chunk` 80-fps
     /// frames. `each` gets the pieces in order and returns false to stop.
-    pub fn stream(&mut self, ids: &[i32], speed: f32, first: usize, chunk: usize, mut each: impl FnMut(Vec<f32>) -> bool) -> Result<(), Error> {
+    pub fn stream(
+        &mut self,
+        ids: &[i32],
+        speed: f32,
+        first: usize,
+        chunk: usize,
+        mut each: impl FnMut(Vec<f32>) -> bool,
+    ) -> Result<(), Error> {
         self.write_ids(ids)?;
         let seed = self.seed;
         self.seed += 1;

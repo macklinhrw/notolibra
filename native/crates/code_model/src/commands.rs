@@ -162,10 +162,8 @@ where
     T: Text + ?Sized,
     F: Fn(usize) -> Range<usize>,
 {
-    let ranges: Vec<Range<usize>> = selections
-        .iter()
-        .map(|s| if s.is_empty() { range_of(s.head.min(text.len())) } else { s.start()..s.end() })
-        .collect();
+    let ranges: Vec<Range<usize>> =
+        selections.iter().map(|s| if s.is_empty() { range_of(s.head.min(text.len())) } else { s.start()..s.end() }).collect();
     let mut sorted: Vec<Range<usize>> = ranges.iter().filter(|r| !r.is_empty()).cloned().collect();
     sorted.sort_by_key(|r| (r.start, r.end));
     let mut merged: Vec<Range<usize>> = Vec::with_capacity(sorted.len());

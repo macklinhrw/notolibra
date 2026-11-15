@@ -58,9 +58,13 @@ pub fn host(vault: PathBuf, space: crate::chat::Space, cx: &mut App) -> Arc<dyn 
             let call = Call { name, args: super::Args::from_value(&args), vault: vault.clone(), chat: Some(context.chat) };
             // A tool this space's chats aren't offered (a name guessed or remembered) is refused.
             let task = match find(&call.name) {
-                Some(tool) if !tool.category.offered_in(space == crate::chat::Space::Learn) => Task::ready(ToolResult::failed(format!("{} isn't available to this chat.", call.name))),
+                Some(tool) if !tool.category.offered_in(space == crate::chat::Space::Learn) => {
+                    Task::ready(ToolResult::failed(format!("{} isn't available to this chat.", call.name)))
+                }
                 // A pack's tool while its data isn't installed.
-                Some(tool) if !crate::learn::packs::offered(tool.name) => Task::ready(ToolResult::failed(crate::learn::packs::unavailable(tool.name).unwrap_or_default())),
+                Some(tool) if !crate::learn::packs::offered(tool.name) => {
+                    Task::ready(ToolResult::failed(crate::learn::packs::unavailable(tool.name).unwrap_or_default()))
+                }
                 _ => cx.update(|cx| run(call, cx)),
             };
             // Each call answers on its own, so a slow one holds up no other.
@@ -68,19 +72,35 @@ pub fn host(vault: PathBuf, space: crate::chat::Space, cx: &mut App) -> Arc<dyn 
         }
     })
     .detach();
-    Arc::new(AppTools { specs: catalogue().iter().filter(|tool| tool.category.offered_in(space == crate::chat::Space::Learn) && crate::learn::packs::offered(tool.name)).map(|tool| tool.spec(&super::chats::DEFERRED)).collect(), requests })
+    Arc::new(AppTools {
+        specs: catalogue()
+            .iter()
+            .filter(|tool| tool.category.offered_in(space == crate::chat::Space::Learn) && crate::learn::packs::offered(tool.name))
+            .map(|tool| tool.spec(&super::chats::DEFERRED))
+            .collect(),
+        requests,
+    })
 }
 
 /// Runs a call: from a chat (checked against its permission) or from the
 /// developer screen. Recorded in the [`CallLog`] when it answers.
 pub fn run(call: Call, cx: &mut App) -> Task<ToolResult> {
     let started = Instant::now();
-    let record = CallRecord { at: chrono::Local::now().format("%H:%M:%S").to_string(), chat: call.chat.clone(), tool: call.name.clone(), args: call.args.value(), ms: 0., result: None };
+    let record = CallRecord {
+        at: chrono::Local::now().format("%H:%M:%S").to_string(),
+        chat: call.chat.clone(),
+        tool: call.name.clone(),
+        args: call.args.value(),
+        ms: 0.,
+        result: None,
+    };
     let task = match find(&call.name) {
         None => Task::ready(ToolResult::failed(format!("Notolibra has no tool named {}.", call.name))),
         Some(tool) => match refusal(tool, &call, cx) {
             Some(why) => Task::ready(ToolResult::failed(why)),
-            None if crate::appearance::vault(cx) != Some(call.vault.as_path()) => Task::ready(ToolResult::failed("This chat's vault isn't the one open in Notolibra.")),
+            None if crate::appearance::vault(cx) != Some(call.vault.as_path()) => {
+                Task::ready(ToolResult::failed("This chat's vault isn't the one open in Notolibra."))
+            }
             None => super::browser::guarded(tool, call, cx),
         },
     };

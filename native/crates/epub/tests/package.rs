@@ -66,7 +66,10 @@ fn epub3() -> Vec<ZipEntry> {
         ZipEntry::new("OEBPS/Text/one.xhtml", chapter("One", r#"<p id="s1">Hello</p>"#)),
         ZipEntry::new("OEBPS/Text/two words.xhtml", chapter("Two", r#"<p id="p2">World</p>"#)),
         ZipEntry::new("OEBPS/Text/notes.xhtml", chapter("Notes", "<p>n</p>")),
-        ZipEntry::new("META-INF/com.apple.ibooks.display-options.xml", r#"<display_options><platform name="*"><option name="fixed-layout">true</option></platform></display_options>"#),
+        ZipEntry::new(
+            "META-INF/com.apple.ibooks.display-options.xml",
+            r#"<display_options><platform name="*"><option name="fixed-layout">true</option></platform></display_options>"#,
+        ),
     ]
 }
 
@@ -80,7 +83,10 @@ fn reads_an_epub3_package() {
     assert_eq!(package.opf_path, "OEBPS/content.opf");
     assert_eq!(package.title, "Letters from a Stoic");
     assert_eq!(package.author, "Seneca");
-    assert_eq!(package.contributors.iter().map(|c| (c.name.as_str(), c.keys.join("+"))).collect::<Vec<_>>(), [("Seneca", "author".into()), ("Robin Campbell", "translator".into()), ("Second Author", "contributor".into())]);
+    assert_eq!(
+        package.contributors.iter().map(|c| (c.name.as_str(), c.keys.join("+"))).collect::<Vec<_>>(),
+        [("Seneca", "author".into()), ("Robin Campbell", "translator".into()), ("Second Author", "contributor".into())]
+    );
     assert_eq!(package.contributors[0].sort_as.as_deref(), Some("Seneca, Lucius Annaeus"));
     assert_eq!(package.language.as_deref(), Some("en"));
     assert_eq!(package.identifier, "urn:uuid:0123abcd-4567-89ab-cdef-0123456789ab");
@@ -90,7 +96,11 @@ fn reads_an_epub3_package() {
     // The iBooks options only apply without a rendition layout.
     assert_eq!(package.layout.as_deref(), Some("reflowable"));
     assert!(!package.fixed_layout);
-    let sections: Vec<_> = package.sections.iter().map(|s| (s.href.as_str(), s.cfi.as_str(), s.linear.as_deref(), s.page_spread.as_deref(), s.spine_index)).collect();
+    let sections: Vec<_> = package
+        .sections
+        .iter()
+        .map(|s| (s.href.as_str(), s.cfi.as_str(), s.linear.as_deref(), s.page_spread.as_deref(), s.spine_index))
+        .collect();
     assert_eq!(
         sections,
         [
@@ -102,7 +112,11 @@ fn reads_an_epub3_package() {
     assert_eq!(package.spine.len(), 4);
     assert_eq!(
         labels(&package.toc),
-        [("One".into(), Some("OEBPS/Text/one.xhtml".into()), 1), ("Two".into(), Some("OEBPS/Text/two words.xhtml#p2".into()), 0), ("Heading only".into(), None, 0)]
+        [
+            ("One".into(), Some("OEBPS/Text/one.xhtml".into()), 1),
+            ("Two".into(), Some("OEBPS/Text/two words.xhtml#p2".into()), 0),
+            ("Heading only".into(), None, 0)
+        ]
     );
     assert_eq!(package.toc[0].subitems[0].href.as_deref(), Some("OEBPS/Text/one.xhtml#s1"));
     assert_eq!(labels(&package.page_list), [("1".into(), Some("OEBPS/Text/one.xhtml#page1".into()), 0)]);
@@ -132,18 +146,40 @@ fn reads_an_epub3_package() {
 
 #[test]
 fn display_options_and_fixed_layout() {
-    let entries: Vec<ZipEntry> = epub3().into_iter().map(|e| if e.name == "OEBPS/content.opf" { ZipEntry::new(&e.name, OPF3.replace(r#"<meta property="rendition:layout">reflowable</meta>"#, "")) } else { e }).collect();
+    let entries: Vec<ZipEntry> = epub3()
+        .into_iter()
+        .map(|e| {
+            if e.name == "OEBPS/content.opf" {
+                ZipEntry::new(&e.name, OPF3.replace(r#"<meta property="rendition:layout">reflowable</meta>"#, ""))
+            } else {
+                e
+            }
+        })
+        .collect();
     let package = parse(entries.clone()).unwrap();
     assert_eq!(package.layout.as_deref(), Some("pre-paginated"));
     assert!(package.fixed_layout);
     let spread: Vec<ZipEntry> = entries
         .into_iter()
-        .map(|e| if e.name.ends_with("display-options.xml") { ZipEntry::new(&e.name, r#"<display_options><option name="open-to-spread">false</option></display_options>"#) } else { e })
-        .map(|e| if e.name == "OEBPS/content.opf" { ZipEntry::new(&e.name, OPF3.replace(r#" properties="rendition:page-spread-right""#, "")) } else { e })
+        .map(|e| {
+            if e.name.ends_with("display-options.xml") {
+                ZipEntry::new(&e.name, r#"<display_options><option name="open-to-spread">false</option></display_options>"#)
+            } else {
+                e
+            }
+        })
+        .map(|e| {
+            if e.name == "OEBPS/content.opf" {
+                ZipEntry::new(&e.name, OPF3.replace(r#" properties="rendition:page-spread-right""#, ""))
+            } else {
+                e
+            }
+        })
         .collect();
     assert_eq!(parse(spread).unwrap().sections[0].page_spread.as_deref(), Some("right"));
     let layout = OPF3.replace("rendition:layout\">reflowable", "rendition:Layout\">pre-paginated");
-    let entries: Vec<ZipEntry> = epub3().into_iter().map(|e| if e.name == "OEBPS/content.opf" { ZipEntry::new(&e.name, layout.clone()) } else { e }).collect();
+    let entries: Vec<ZipEntry> =
+        epub3().into_iter().map(|e| if e.name == "OEBPS/content.opf" { ZipEntry::new(&e.name, layout.clone()) } else { e }).collect();
     assert!(parse(entries).unwrap().fixed_layout);
 }
 
@@ -184,7 +220,10 @@ fn epub2(opf: &str, ncx: &str) -> Vec<ZipEntry> {
 #[test]
 fn reads_an_epub2_package_with_ncx_and_guide() {
     let package = parse(epub2(OPF2, NCX)).unwrap();
-    assert_eq!((package.title.as_str(), package.author.as_str(), package.publisher.as_str()), ("Meditations", "Marcus Aurelius", "Gutenberg"));
+    assert_eq!(
+        (package.title.as_str(), package.author.as_str(), package.publisher.as_str()),
+        ("Meditations", "Marcus Aurelius", "Gutenberg")
+    );
     assert_eq!(package.contributors[0].sort_as.as_deref(), Some("Aurelius, Marcus"));
     assert_eq!(package.cover, Some(("OEBPS/cover.png".into(), "image/png".into())));
     assert_eq!(labels(&package.toc), [("Book I".into(), Some("OEBPS/one.html".into()), 1)]);
@@ -197,7 +236,8 @@ fn reads_an_epub2_package_with_ncx_and_guide() {
     let broken = NCX.replace(r#"<content src="one.html#s1"/>"#, "");
     assert!(parse(epub2(OPF2, &broken)).unwrap().toc.is_empty());
     // The guide cover is the last resort.
-    let guide = OPF2.replace(r#"<meta name="cover" content="cover-img"/>"#, "").replace("text cover", "cover").replace("one.html#top", "cover.png");
+    let guide =
+        OPF2.replace(r#"<meta name="cover" content="cover-img"/>"#, "").replace("text cover", "cover").replace("one.html#top", "cover.png");
     assert_eq!(parse(epub2(&guide, NCX)).unwrap().cover.map(|c| c.0), Some("OEBPS/cover.png".into()));
 }
 
@@ -206,11 +246,17 @@ fn errors_carry_the_javascript_messages() {
     let container = || ZipEntry::new("META-INF/container.xml", CONTAINER);
     let with_opf = |opf: &str| vec![container(), ZipEntry::new("OEBPS/content.opf", opf), ZipEntry::new("OEBPS/one.html", "x")];
     assert_eq!(parse(vec![ZipEntry::new("META-INF/container.xml", "")]).err().as_deref(), Some("Failed to load container file"));
-    assert_eq!(parse(vec![ZipEntry::new("META-INF/container.xml", "<container/>")]).err().as_deref(), Some("No package document defined in container"));
+    assert_eq!(
+        parse(vec![ZipEntry::new("META-INF/container.xml", "<container/>")]).err().as_deref(),
+        Some("No package document defined in container")
+    );
     assert_eq!(parse(vec![container()]).err().as_deref(), Some("Failed to load package document"));
     assert!(parse(with_opf("<package>")).err().unwrap().starts_with("XML parsing error: OEBPS/content.opf\n"));
     let empty_spine = OPF2.replace(r#"<itemref idref="one"/>"#, "");
-    assert_eq!(parse(with_opf(&empty_spine)).err().as_deref(), Some("Cannot destructure property 'parentNode' of 'elements[0]' as it is undefined."));
+    assert_eq!(
+        parse(with_opf(&empty_spine)).err().as_deref(),
+        Some("Cannot destructure property 'parentNode' of 'elements[0]' as it is undefined.")
+    );
     let unknown = OPF2.replace(r#"idref="one""#, r#"idref="nope""#);
     assert_eq!(parse(with_opf(&unknown)).err().as_deref(), Some("This EPUB has no readable chapters."));
     let no_metadata = r#"<package xmlns="http://www.idpf.org/2007/opf"><manifest><item id="a" href="one.html" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/></spine></package>"#;
@@ -222,6 +268,9 @@ fn errors_carry_the_javascript_messages() {
     let mut bad_encryption = epub2(OPF2, NCX);
     bad_encryption.push(ZipEntry::new("META-INF/encryption.xml", "<encryption"));
     assert!(parse(bad_encryption).err().unwrap().starts_with("XML parsing error: META-INF/encryption.xml"));
-    let cycle = OPF2.replace("<dc:title>Meditations</dc:title>", r##"<dc:title id="t">M</dc:title><meta id="m" refines="#m" property="x">y</meta><meta refines="#t" id="m2" property="z">w</meta>"##);
+    let cycle = OPF2.replace(
+        "<dc:title>Meditations</dc:title>",
+        r##"<dc:title id="t">M</dc:title><meta id="m" refines="#m" property="x">y</meta><meta refines="#t" id="m2" property="z">w</meta>"##,
+    );
     assert_eq!(parse(with_opf(&cycle.replace("id=\"m2\"", "id=\"m\""))).err().as_deref(), Some("Maximum call stack size exceeded"));
 }

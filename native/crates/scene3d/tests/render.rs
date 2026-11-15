@@ -20,7 +20,12 @@ fn px(image: &Image, x: u32, y: u32) -> [u8; 4] {
 
 /// A square of side 2 in the plane z = 0, facing +z.
 fn quad() -> Geometry {
-    Geometry { positions: vec![-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0], indices: Some(vec![0, 1, 2, 0, 2, 3]), normals: None, colors: None }
+    Geometry {
+        positions: vec![-1.0, -1.0, 0.0, 1.0, -1.0, 0.0, 1.0, 1.0, 0.0, -1.0, 1.0, 0.0],
+        indices: Some(vec![0, 1, 2, 0, 2, 3]),
+        normals: None,
+        colors: None,
+    }
 }
 
 fn buffers() -> HashMap<&'static str, Geometry> {
@@ -44,7 +49,10 @@ fn draw(v: Value) -> Image {
 
 /// A camera on the +z axis looking at the origin, seeing x and y in −2..2.
 fn ortho() -> (Vec<f64>, Vec<f64>) {
-    (shapes::look_at([0.0, 0.0, 10.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).to_vec(), shapes::orthographic(-2.0, 2.0, 2.0, -2.0, 0.1, 100.0).to_vec())
+    (
+        shapes::look_at([0.0, 0.0, 10.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).to_vec(),
+        shapes::orthographic(-2.0, 2.0, 2.0, -2.0, 0.1, 100.0).to_vec(),
+    )
 }
 
 fn persp(eye: [f64; 3]) -> (Vec<f64>, Vec<f64>) {
@@ -65,7 +73,12 @@ fn a_cube_covers_its_silhouette() {
     let (view, projection) = ortho();
     for quality in [Quality::Interactive, Quality::Rest] {
         // A cube of side 1 seen along z, in a 4 × 4 view of 100 pixels: pixels 38 to 62, and nothing else.
-        let image = draw_at(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "color": RED, "lit": false }] }), 100, 100, quality);
+        let image = draw_at(
+            json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "color": RED, "lit": false }] }),
+            100,
+            100,
+            quality,
+        );
         for y in 0..100 {
             for x in 0..100 {
                 let inside = (38..=61).contains(&x) && (38..=61).contains(&y);
@@ -116,7 +129,13 @@ fn two_squares_through_each_other_show_the_right_halves() {
         let image = draw_at(json!({ "view": view, "projection": projection, "objects": objects }), 100, 100, quality);
         for y in [30, 50, 70] {
             for x in 30..70 {
-                let want = if x < 49 { [0, 0, 255, 255] } else if x > 50 { [255, 0, 0, 255] } else { continue };
+                let want = if x < 49 {
+                    [0, 0, 255, 255]
+                } else if x > 50 {
+                    [255, 0, 0, 255]
+                } else {
+                    continue;
+                };
                 assert_eq!(px(&image, x, y), want, "at {x},{y}");
             }
         }
@@ -126,7 +145,12 @@ fn two_squares_through_each_other_show_the_right_halves() {
 #[test]
 fn the_near_plane_cuts_cleanly() {
     // A floor through the camera's own position and far behind it.
-    let floor = Geometry { positions: vec![-50.0, -1.0, -50.0, 50.0, -1.0, -50.0, 50.0, -1.0, 50.0, -50.0, -1.0, 50.0], indices: Some(vec![0, 2, 1, 0, 3, 2]), normals: None, colors: None };
+    let floor = Geometry {
+        positions: vec![-50.0, -1.0, -50.0, 50.0, -1.0, -50.0, 50.0, -1.0, 50.0, -50.0, -1.0, 50.0],
+        indices: Some(vec![0, 2, 1, 0, 3, 2]),
+        normals: None,
+        colors: None,
+    };
     let view = shapes::look_at([0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]).to_vec();
     let projection = shapes::perspective(60.0, 1.0, 0.1, 1000.0).to_vec();
     let s = scene(json!({ "view": view, "projection": projection, "objects": [
@@ -138,7 +162,18 @@ fn the_near_plane_cuts_cleanly() {
     // A line from in front of the camera to behind it, and a sphere the camera is inside.
     let edge = Geometry { positions: vec![0.5, 0.5, -3.0, 0.5, 0.5, 3.0, -4.0, 0.2, 9.0], indices: None, normals: None, colors: None };
     for quality in [Quality::Interactive, Quality::Rest] {
-        let image = scene3d::render(&s, |id| match id { "floor" => Some(floor.clone()), "edge" => Some(edge.clone()), "sphere" => Some(shapes::sphere(1.0, 32, 16)), _ => None }, 120, 120, quality);
+        let image = scene3d::render(
+            &s,
+            |id| match id {
+                "floor" => Some(floor.clone()),
+                "edge" => Some(edge.clone()),
+                "sphere" => Some(shapes::sphere(1.0, 32, 16)),
+                _ => None,
+            },
+            120,
+            120,
+            quality,
+        );
         // The floor fills everything under the horizon (the picture's middle row) and nothing above it.
         for x in 0..120 {
             assert_eq!(px(&image, x, 119), [255, 0, 0, 255], "floor at {x}");
@@ -175,7 +210,12 @@ fn a_blended_mesh_covers_each_pixel_once() {
     // The two triangles of a square share its diagonal: no pixel on it is blended twice or missed.
     let (view, projection) = persp([1.0, 2.0, 5.0]);
     for quality in [Quality::Interactive, Quality::Rest] {
-        let image = draw_at(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "opacity": 0.5, "side": "double", "matrix": rot_y(20.0) }] }), 160, 160, quality);
+        let image = draw_at(
+            json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "opacity": 0.5, "side": "double", "matrix": rot_y(20.0) }] }),
+            160,
+            160,
+            quality,
+        );
         // Every pixel inside the square (all its neighbours covered) has exactly the square's alpha.
         let mut inside = 0;
         for y in 1..159 {
@@ -210,7 +250,9 @@ fn a_blended_mesh_sorts_its_own_triangles() {
         Geometry { positions, indices: Some(vec![0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]), normals: None, colors: Some(colors) }
     };
     let (view, projection) = persp([0.0, 0.0, 6.0]);
-    let s = scene(json!({ "view": view, "projection": projection, "background": "#000", "objects": [{ "geometry": "g", "lit": false, "vertexColors": true, "opacity": 0.5 }] }));
+    let s = scene(
+        json!({ "view": view, "projection": projection, "background": "#000", "objects": [{ "geometry": "g", "lit": false, "vertexColors": true, "opacity": 0.5 }] }),
+    );
     let a = scene3d::render(&s, |_| Some(both(true)), 100, 100, Quality::Interactive);
     let b = scene3d::render(&s, |_| Some(both(false)), 100, 100, Quality::Interactive);
     assert_eq!(a, b);
@@ -222,12 +264,18 @@ fn perspective_shrinks_with_distance_and_orthographic_does_not() {
     let covered = |image: &Image| image.data.chunks_exact(4).filter(|p| p[3] > 0).count();
     let object = |z: f64| json!([{ "geometry": "cube", "color": RED, "lit": false, "matrix": moved(0.0, 0.0, z) }]);
     let (view, projection) = ortho();
-    let (near, far) = (draw(json!({ "view": view, "projection": projection, "objects": object(2.0) })), draw(json!({ "view": view, "projection": projection, "objects": object(-6.0) })));
+    let (near, far) = (
+        draw(json!({ "view": view, "projection": projection, "objects": object(2.0) })),
+        draw(json!({ "view": view, "projection": projection, "objects": object(-6.0) })),
+    );
     // 25 pixels a side: the samples exactly on its left and top edges are its own (the top-left rule).
     assert_eq!(covered(&near), 25 * 25);
     assert_eq!(near, far);
     let (view, projection) = persp([0.0, 0.0, 10.0]);
-    let (near, far) = (draw(json!({ "view": view, "projection": projection, "objects": object(2.0) })), draw(json!({ "view": view, "projection": projection, "objects": object(-6.0) })));
+    let (near, far) = (
+        draw(json!({ "view": view, "projection": projection, "objects": object(2.0) })),
+        draw(json!({ "view": view, "projection": projection, "objects": object(-6.0) })),
+    );
     assert!(covered(&near) > 3 * covered(&far), "{} against {}", covered(&near), covered(&far));
     // A cube 10 away under a 45° lens: its near face (9.5 away, 1 wide) spans 100 / (2 · 9.5 · tan 22.5°) ≈ 12.7 pixels.
     let (view, projection) = persp([0.0, 0.0, 10.0]);
@@ -238,21 +286,30 @@ fn perspective_shrinks_with_distance_and_orthographic_does_not() {
 
 #[test]
 fn the_bytes_do_not_depend_on_the_threads() {
-    let b = HashMap::from([("sphere", shapes::sphere(1.0, 64, 32)), ("grid", shapes::grid(6.0, 12)), ("wave", shapes::surface(4.0, 40, |x, z| 0.5 * (2.0 * x).sin() * (2.0 * z).cos(), None))]);
-    let (view, projection) = (shapes::look_at([3.0, 2.0, 4.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).to_vec(), shapes::perspective(45.0, 1.5, 0.1, 100.0).to_vec());
-    let s = scene(json!({ "w": 300, "h": 200, "view": view, "projection": projection, "ambient": [0.3, 0.3, 0.3], "lights": [{ "direction": [-0.5, 0.8, 0.6], "color": [0.8, 0.8, 0.8] }], "objects": [
-        { "geometry": "sphere", "color": [0.4, 0.6, 1.0] },
-        { "geometry": "wave", "color": [1.0, 0.5, 0.3], "side": "double", "opacity": 0.6 },
-        { "geometry": "wave", "color": [0.6, 0.9, 0.5], "wireframe": true, "matrix": moved(0.0, 0.6, 0.0) },
-        { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.5], "dash": [0.2, 0.1], "matrix": moved(0.0, -1.0, 0.0) },
-        { "geometry": "grid", "kind": "points", "color": [1.0, 1.0, 0.4], "size": 0.1 },
-    ]}));
+    let b = HashMap::from([
+        ("sphere", shapes::sphere(1.0, 64, 32)),
+        ("grid", shapes::grid(6.0, 12)),
+        ("wave", shapes::surface(4.0, 40, |x, z| 0.5 * (2.0 * x).sin() * (2.0 * z).cos(), None)),
+    ]);
+    let (view, projection) =
+        (shapes::look_at([3.0, 2.0, 4.0], [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).to_vec(), shapes::perspective(45.0, 1.5, 0.1, 100.0).to_vec());
+    let s = scene(
+        json!({ "w": 300, "h": 200, "view": view, "projection": projection, "ambient": [0.3, 0.3, 0.3], "lights": [{ "direction": [-0.5, 0.8, 0.6], "color": [0.8, 0.8, 0.8] }], "objects": [
+            { "geometry": "sphere", "color": [0.4, 0.6, 1.0] },
+            { "geometry": "wave", "color": [1.0, 0.5, 0.3], "side": "double", "opacity": 0.6 },
+            { "geometry": "wave", "color": [0.6, 0.9, 0.5], "wireframe": true, "matrix": moved(0.0, 0.6, 0.0) },
+            { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.5], "dash": [0.2, 0.1], "matrix": moved(0.0, -1.0, 0.0) },
+            { "geometry": "grid", "kind": "points", "color": [1.0, 1.0, 0.4], "size": 0.1 },
+        ]}),
+    );
     for quality in [Quality::Interactive, Quality::Rest] {
         let mut renderer = Renderer::new();
         for id in renderer.missing(&s) {
             renderer.insert(&id, &b[id.as_str()]);
         }
-        let on = |threads: usize| rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| renderer.render(&s, 300, 200, quality));
+        let on = |threads: usize| {
+            rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap().install(|| renderer.render(&s, 300, 200, quality))
+        };
         let one = on(1);
         assert!(one.data.chunks_exact(4).filter(|p| p[3] > 0).count() > 10_000);
         assert_eq!(one, on(2));
@@ -268,11 +325,38 @@ fn nothing_malformed_panics() {
     let nan = f32::NAN;
     let odd: HashMap<&str, Geometry> = HashMap::from([
         ("empty", Geometry::default()),
-        ("flat", Geometry { positions: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], indices: None, normals: None, colors: None }),
-        ("nan", Geometry { positions: vec![nan, 0.0, 0.0, 1.0, nan, 0.0, 0.0, 1.0, f32::INFINITY, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], indices: None, normals: Some(vec![nan; 18]), colors: Some(vec![nan; 18]) }),
-        ("bad-index", Geometry { positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0], indices: Some(vec![0, 1, 7, 0, 1, u32::MAX, 0, 1]), normals: Some(vec![0.0; 4]), colors: Some(vec![1.0; 5]) }),
+        (
+            "flat",
+            Geometry {
+                positions: vec![0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 2.0, 2.0, 2.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+                indices: None,
+                normals: None,
+                colors: None,
+            },
+        ),
+        (
+            "nan",
+            Geometry {
+                positions: vec![nan, 0.0, 0.0, 1.0, nan, 0.0, 0.0, 1.0, f32::INFINITY, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                indices: None,
+                normals: Some(vec![nan; 18]),
+                colors: Some(vec![nan; 18]),
+            },
+        ),
+        (
+            "bad-index",
+            Geometry {
+                positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+                indices: Some(vec![0, 1, 7, 0, 1, u32::MAX, 0, 1]),
+                normals: Some(vec![0.0; 4]),
+                colors: Some(vec![1.0; 5]),
+            },
+        ),
         ("ragged", Geometry { positions: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], indices: None, normals: None, colors: None }),
-        ("huge", Geometry { positions: vec![-1e30, -1e30, 0.0, 1e30, -1e30, 0.0, 0.0, 1e30, -1e20], indices: None, normals: None, colors: None }),
+        (
+            "huge",
+            Geometry { positions: vec![-1e30, -1e30, 0.0, 1e30, -1e30, 0.0, 0.0, 1e30, -1e20], indices: None, normals: None, colors: None },
+        ),
         ("quad", quad()),
     ]);
     let mut objects = Vec::new();
@@ -292,11 +376,30 @@ fn nothing_malformed_panics() {
     let fetch = |id: &str| odd.get(id).cloned();
     for (w, h) in [(64, 48), (1, 1), (0, 0), (0, 10), (130, 67)] {
         for quality in [Quality::Interactive, Quality::Rest] {
-            let image = scene3d::render(&scene(json!({ "view": view, "projection": projection, "lights": lights, "ground": [0.1, 0.1, 0.1], "objects": objects })), fetch, w, h, quality);
+            let image = scene3d::render(
+                &scene(json!({ "view": view, "projection": projection, "lights": lights, "ground": [0.1, 0.1, 0.1], "objects": objects })),
+                fetch,
+                w,
+                h,
+                quality,
+            );
             assert_eq!(image.data.len(), (w * h * 4) as usize);
             // Cameras that make no sense: nothing is drawn, nothing breaks.
-            for projection in [json!([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), json!([null]), json!(null), json!([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0])] {
-                scene3d::render(&scene(json!({ "w": -3, "h": null, "view": [1e308, 1e308, 1e308, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], "projection": projection, "background": "nonsense", "objects": objects })), fetch, w, h, quality);
+            for projection in [
+                json!([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+                json!([null]),
+                json!(null),
+                json!([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0]),
+            ] {
+                scene3d::render(
+                    &scene(
+                        json!({ "w": -3, "h": null, "view": [1e308, 1e308, 1e308, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], "projection": projection, "background": "nonsense", "objects": objects }),
+                    ),
+                    fetch,
+                    w,
+                    h,
+                    quality,
+                );
             }
         }
     }
@@ -324,13 +427,23 @@ fn missing_fields_take_the_documented_defaults() {
 #[test]
 fn sides_are_culled_as_three_js_culls_them() {
     let (view, projection) = ortho();
-    let shown = |side: &str, turn: f64| px(&draw(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "side": side, "matrix": rot_y(turn) }] })), 50, 50)[3] > 0;
+    let shown = |side: &str, turn: f64| {
+        px(
+            &draw(
+                json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "side": side, "matrix": rot_y(turn) }] }),
+            ),
+            50,
+            50,
+        )[3] > 0
+    };
     assert!(shown("front", 0.0) && !shown("front", 180.0));
     assert!(!shown("back", 0.0) && shown("back", 180.0));
     assert!(shown("double", 0.0) && shown("double", 180.0));
     // A mirrored object keeps its outside out.
     let mirror = vec![-1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-    let image = draw(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "matrix": mirror }] }));
+    let image = draw(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "matrix": mirror }] }),
+    );
     assert_eq!(px(&image, 50, 50), [255, 0, 0, 255]);
 }
 
@@ -353,12 +466,18 @@ fn light_falls_where_it_should() {
     let image = lit(json!({ "lights": [], "ambient": [1, 1, 1], "ground": [0, 0, 0] }));
     assert!(px(&image, 50, 30)[0] > px(&image, 50, 50)[0] && px(&image, 50, 50)[0] > px(&image, 50, 70)[0]);
     // Unlit is the colour as written; normal colours face the camera as (128, 128, 255).
-    let flat = draw(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": [0.5, 0.25, 0.75], "lit": false }] }));
+    let flat = draw(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": [0.5, 0.25, 0.75], "lit": false }] }),
+    );
     assert_eq!(px(&flat, 50, 50), [128, 64, 191, 255]);
     let normal = draw(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "normalColors": true }] }));
     assert_eq!(px(&normal, 50, 50), [128, 128, 255, 255]);
     // Flat shading gives a face one colour; smooth shading of a sphere doesn't.
-    let cube = |flat: bool| draw(json!({ "view": view, "projection": projection, "ambient": [0.2, 0.2, 0.2], "lights": [{ "direction": [-1, 0.5, 1], "color": [0.8, 0.8, 0.8] }], "objects": [{ "geometry": "sphere", "color": [0.5, 0.5, 0.5], "flat": flat }] }));
+    let cube = |flat: bool| {
+        draw(
+            json!({ "view": view, "projection": projection, "ambient": [0.2, 0.2, 0.2], "lights": [{ "direction": [-1, 0.5, 1], "color": [0.8, 0.8, 0.8] }], "objects": [{ "geometry": "sphere", "color": [0.5, 0.5, 0.5], "flat": flat }] }),
+        )
+    };
     assert_ne!(cube(true), cube(false));
 }
 
@@ -382,11 +501,21 @@ fn lines_lie_on_a_surface_without_fighting_it_and_hide_behind_one() {
     for (view, projection) in [ortho(), persp([0.0, 0.0, 6.0]), persp([0.0, 4.0, 4.0]), persp([3.0, 1.0, 1.5])] {
         for quality in [Quality::Interactive, Quality::Rest] {
             // The line lies in the square's own plane.
-            let on = draw_at(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [
-                { "geometry": "quad", "color": RED, "lit": false, "side": "double" },
-                { "geometry": "line", "kind": "segments", "color": BLUE, "width": 3 },
-            ]}), 100, 100, quality);
-            let alone = draw_at(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "segments", "color": BLUE, "width": 3 }] }), 100, 100, quality);
+            let on = draw_at(
+                json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [
+                    { "geometry": "quad", "color": RED, "lit": false, "side": "double" },
+                    { "geometry": "line", "kind": "segments", "color": BLUE, "width": 3 },
+                ]}),
+                100,
+                100,
+                quality,
+            );
+            let alone = draw_at(
+                json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "segments", "color": BLUE, "width": 3 }] }),
+                100,
+                100,
+                quality,
+            );
             let mut whole = 0;
             for (a, b) in alone.data.chunks_exact(4).zip(on.data.chunks_exact(4)) {
                 if a[3] >= 250 {
@@ -401,10 +530,15 @@ fn lines_lie_on_a_surface_without_fighting_it_and_hide_behind_one() {
     // 0.12 units for this one at this scale; nearer behind than that, it would show through.)
     for (view, projection) in [ortho(), persp([0.0, 0.0, 6.0])] {
         for quality in [Quality::Interactive, Quality::Rest] {
-            let behind = draw_at(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [
-                { "geometry": "quad", "color": RED, "lit": false, "side": "double" },
-                { "geometry": "line", "kind": "segments", "color": BLUE, "width": 3, "matrix": [0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -0.25, 1] },
-            ]}), 100, 100, quality);
+            let behind = draw_at(
+                json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [
+                    { "geometry": "quad", "color": RED, "lit": false, "side": "double" },
+                    { "geometry": "line", "kind": "segments", "color": BLUE, "width": 3, "matrix": [0.8, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -0.25, 1] },
+                ]}),
+                100,
+                100,
+                quality,
+            );
             assert!(behind.data.chunks_exact(4).all(|p| p[2] == 0), "a line behind the square shows");
         }
     }
@@ -414,16 +548,22 @@ fn lines_lie_on_a_surface_without_fighting_it_and_hide_behind_one() {
 fn lines_have_their_width_their_dashes_and_soft_edges() {
     let (view, projection) = ortho();
     // 4 units across 100 pixels; `w` 50 makes a drawing unit two pixels, so width 3 is 6 pixels.
-    let image = draw(json!({ "w": 50, "h": 50, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 3 }] }));
+    let image = draw(
+        json!({ "w": 50, "h": 50, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 3 }] }),
+    );
     let column: Vec<u8> = (0..100).map(|y| px(&image, 50, y)[3]).collect();
     assert_eq!(column.iter().filter(|&&a| a == 255).count(), 6, "{:?}", &column[44..56]);
     assert!(column.iter().map(|&a| a as u32).sum::<u32>() == 6 * 255);
     // A thin line is faint, not gone: half a pixel wide is half covered.
-    let thin = draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 0.5, "matrix": moved(0.0, 0.02, 0.0) }] }));
+    let thin = draw(
+        json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 0.5, "matrix": moved(0.0, 0.02, 0.0) }] }),
+    );
     let sum: u32 = (0..100).map(|y| px(&thin, 50, y)[3] as u32).sum();
     assert!((120..=135).contains(&sum), "{sum}");
     // Dashes of 0.5 on, 0.5 off along 2 units (50 pixels): half of the line's length shows.
-    let dashed = draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 2, "dash": [0.5, 0.5] }] }));
+    let dashed = draw(
+        json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "line", "kind": "lines", "color": BLUE, "width": 2, "dash": [0.5, 0.5] }] }),
+    );
     let on = (0..100).filter(|&x| px(&dashed, x, 50)[3] == 255).count();
     assert!((24..=26).contains(&on), "{on}");
     assert_eq!(px(&dashed, 26, 50)[3], 255);
@@ -433,7 +573,9 @@ fn lines_have_their_width_their_dashes_and_soft_edges() {
 #[test]
 fn points_are_discs_of_their_size() {
     let (view, projection) = ortho();
-    let image = draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "point", "kind": "points", "color": BLUE, "size": 20 }] }));
+    let image = draw(
+        json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "point", "kind": "points", "color": BLUE, "size": 20 }] }),
+    );
     let area: f64 = image.data.chunks_exact(4).map(|p| p[3] as f64 / 255.0).sum();
     let want = std::f64::consts::PI * 100.0;
     assert!((area - want).abs() < want * 0.03, "{area} against {want}");
@@ -442,11 +584,17 @@ fn points_are_discs_of_their_size() {
     assert_eq!(px(&image, 61, 50)[3], 0);
     // Under a perspective camera, Three.js's attenuation: size × (h / 2) / distance.
     let (view, projection) = persp([0.0, 0.0, 5.0]);
-    let image = draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "point", "kind": "points", "color": BLUE, "size": 2 }] }));
+    let image = draw(
+        json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "point", "kind": "points", "color": BLUE, "size": 2 }] }),
+    );
     let across: f64 = (0..100).map(|x| px(&image, x, 50)[3] as f64 / 255.0).sum();
     assert!((19.5..=20.5).contains(&across), "{across}");
     // A point behind a square is hidden; in front, shown.
-    let with = |z: f64| draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false }, { "geometry": "point", "kind": "points", "color": BLUE, "size": 2, "matrix": moved(0.0, 0.0, z) }] }));
+    let with = |z: f64| {
+        draw(
+            json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false }, { "geometry": "point", "kind": "points", "color": BLUE, "size": 2, "matrix": moved(0.0, 0.0, z) }] }),
+        )
+    };
     assert_eq!(px(&with(-0.5), 50, 50), [255, 0, 0, 255]);
     assert_eq!(px(&with(0.5), 50, 50), [0, 0, 255, 255]);
 }
@@ -454,7 +602,9 @@ fn points_are_discs_of_their_size() {
 #[test]
 fn a_wireframe_is_edges_only() {
     let (view, projection) = ortho();
-    let image = draw(json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "wireframe": true, "width": 1 }] }));
+    let image = draw(
+        json!({ "w": 100, "h": 100, "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "wireframe": true, "width": 1 }] }),
+    );
     assert_eq!(px(&image, 40, 45)[3], 0, "inside a triangle");
     assert!(px(&image, 50, 25)[3] > 100 || px(&image, 50, 24)[3] > 100, "the top edge");
     assert!(px(&image, 50, 50)[3] > 100 || px(&image, 49, 50)[3] > 100, "the diagonal");
@@ -463,7 +613,9 @@ fn a_wireframe_is_edges_only() {
 #[test]
 fn the_background_and_the_sprite_format() {
     let (view, projection) = ortho();
-    let image = draw(json!({ "view": view, "projection": projection, "background": "#20406080", "objects": [{ "geometry": "cube", "color": RED, "lit": false }] }));
+    let image = draw(
+        json!({ "view": view, "projection": projection, "background": "#20406080", "objects": [{ "geometry": "cube", "color": RED, "lit": false }] }),
+    );
     assert_eq!(px(&image, 5, 5), [0x20, 0x40, 0x60, 0x80]);
     assert_eq!(px(&image, 50, 50), [255, 0, 0, 255]);
     let bgra = image.to_bgra_premultiplied();
@@ -476,11 +628,16 @@ fn the_background_and_the_sprite_format() {
 #[test]
 fn a_renderer_keeps_its_geometry_between_frames() {
     let (view, projection) = ortho();
-    let s = scene(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "g1", "color": RED, "lit": false }, { "geometry": "g2" }, { "geometry": "g1" }] }));
+    let s = scene(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "g1", "color": RED, "lit": false }, { "geometry": "g2" }, { "geometry": "g1" }] }),
+    );
     let mut renderer = Renderer::new();
     assert_eq!(renderer.missing(&s), ["g1", "g2"]);
     let mut fetched = Vec::new();
-    let mut fetch = |id: &str| { fetched.push(id.to_string()); (id == "g1").then(quad) };
+    let mut fetch = |id: &str| {
+        fetched.push(id.to_string());
+        (id == "g1").then(quad)
+    };
     let first = renderer.render_with(&s, &mut fetch, 50, 50, Quality::Rest);
     let second = renderer.render_with(&s, &mut fetch, 50, 50, Quality::Rest);
     assert_eq!(first, second);
@@ -506,9 +663,11 @@ fn ready(v: Value) -> (Renderer, Scene) {
 #[test]
 fn a_probe_is_seen_in_front_of_a_surface_and_on_it_and_hidden_behind_it() {
     let (view, projection) = ortho();
-    let (renderer, s) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false }] }));
+    let (renderer, s) =
+        ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false }] }));
     for quality in [Quality::Interactive, Quality::Rest] {
-        let probes = [[0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [1.6, 0.0, -1.0], [9.0, 0.0, -1.0], [0.0, 0.0, 50.0]].map(Probe::from);
+        let probes =
+            [[0.0, 0.0, 1.0], [0.0, 0.0, 0.0], [0.0, 0.0, -1.0], [1.6, 0.0, -1.0], [9.0, 0.0, -1.0], [0.0, 0.0, 50.0]].map(Probe::from);
         let (image, seen) = renderer.render_probed(&s, 100, 100, quality, &probes);
         // In front, on the surface, behind it, beside it, off the picture, behind the camera.
         assert_eq!(seen, [1.0, 1.0, 0.0, 1.0, 1.0, 1.0], "{quality:?}");
@@ -519,17 +678,26 @@ fn a_probe_is_seen_in_front_of_a_surface_and_on_it_and_hidden_behind_it() {
     let (_, edge) = renderer.render_probed(&s, 100, 100, Quality::Rest, &[[1.0, 0.0, -1.0].into()]);
     assert!(edge[0] > 0.0 && edge[0] < 1.0, "{edge:?}");
     // A point on a surface turned well away from the camera is still on it, not behind it.
-    let (turned, s2) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "side": "double", "matrix": rot_y(50.0) }] }));
+    let (turned, s2) = ready(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "side": "double", "matrix": rot_y(50.0) }] }),
+    );
     let (c, sn) = (50f64.to_radians().cos(), 50f64.to_radians().sin());
     let (_, on) = turned.render_probed(&s2, 200, 200, Quality::Rest, &[[0.5 * c, 0.3, -0.5 * sn].into(), [0.0, 0.0, -0.4].into()]);
     assert_eq!(on, [1.0, 0.0]);
     // What is seen through hides nothing.
-    let (glass, s3) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "opacity": 0.5 }] }));
+    let (glass, s3) = ready(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "quad", "color": RED, "lit": false, "opacity": 0.5 }] }),
+    );
     assert_eq!(glass.render_probed(&s3, 100, 100, Quality::Rest, &[[0.0, 0.0, -1.0].into()]).1, [1.0]);
     // A point inside an object is seen through that object's own surface, and hidden by another's in front of it.
-    let (cubes, s4) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "color": RED, "lit": false }, { "geometry": "cube", "color": BLUE, "lit": false, "matrix": moved(0.9, 0.0, 3.0) }] }));
+    let (cubes, s4) = ready(
+        json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "color": RED, "lit": false }, { "geometry": "cube", "color": BLUE, "lit": false, "matrix": moved(0.9, 0.0, 3.0) }] }),
+    );
     let middle = |at: [f64; 3]| Probe { point: at, inside: vec![0] };
-    assert_eq!(cubes.render_probed(&s4, 100, 100, Quality::Rest, &[middle([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0].into(), middle([0.46, 0.0, 0.0])]).1, [1.0, 0.0, 0.0]);
+    assert_eq!(
+        cubes.render_probed(&s4, 100, 100, Quality::Rest, &[middle([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0].into(), middle([0.46, 0.0, 0.0])]).1,
+        [1.0, 0.0, 0.0]
+    );
     // Nothing to probe, nothing given back; an empty picture sees every probe.
     assert!(renderer.render_probed(&s, 100, 100, Quality::Rest, &[]).1.is_empty());
     assert_eq!(renderer.render_probed(&s, 0, 0, Quality::Rest, &[[0.0, 0.0, -1.0].into()]).1, [1.0]);
@@ -543,7 +711,8 @@ fn coincident_surfaces_do_not_fight_the_later_object_is_drawn() {
     let blue = json!({ "geometry": "quad", "color": BLUE, "lit": false, "side": "double", "matrix": moved(0.5, 0.0, 0.0) });
     for eye in [[3.0, 2.0, 6.0], [-3.0, 1.0, 5.0], [0.5, 4.0, 3.0], [-0.2, -3.5, 4.0], [5.5, 0.3, 2.5]] {
         let (view, projection) = persp(eye);
-        let only = |object: &Value| draw_at(json!({ "view": view, "projection": projection, "objects": [object] }), 240, 240, Quality::Rest);
+        let only =
+            |object: &Value| draw_at(json!({ "view": view, "projection": projection, "objects": [object] }), 240, 240, Quality::Rest);
         let (r, b) = (only(&red), only(&blue));
         for (objects, last) in [(json!([red, blue]), [0u8, 0, 255, 255]), (json!([blue, red]), [255, 0, 0, 255])] {
             let both = draw_at(json!({ "view": view, "projection": projection, "objects": objects }), 240, 240, Quality::Rest);
@@ -564,7 +733,8 @@ fn coincident_surfaces_do_not_fight_the_later_object_is_drawn() {
 #[test]
 fn coverage_is_the_box_round_what_the_camera_sees() {
     let (view, projection) = ortho();
-    let (renderer, s) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(0.5, 0.0, 0.0) }] }));
+    let (renderer, s) =
+        ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(0.5, 0.0, 0.0) }] }));
     // A unit cube half a unit right of the middle of a view 4 across.
     let cover = renderer.coverage(&s).expect("something is drawn");
     for (got, want) in cover.iter().zip([0.5, 0.375, 0.75, 0.625]) {
@@ -573,8 +743,10 @@ fn coverage_is_the_box_round_what_the_camera_sees() {
     let (empty, none) = ready(json!({ "view": view, "projection": projection, "objects": [] }));
     assert_eq!(empty.coverage(&none), None);
     // Past the view's edge it is cut to the view; wholly outside, there is none.
-    let (_, wide) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(1.8, 0.0, 0.0) }] }));
+    let (_, wide) =
+        ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(1.8, 0.0, 0.0) }] }));
     assert!((renderer.coverage(&wide).unwrap()[2] - 1.0).abs() < 1e-9);
-    let (_, out) = ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(9.0, 0.0, 0.0) }] }));
+    let (_, out) =
+        ready(json!({ "view": view, "projection": projection, "objects": [{ "geometry": "cube", "matrix": moved(9.0, 0.0, 0.0) }] }));
     assert_eq!(renderer.coverage(&out), None);
 }

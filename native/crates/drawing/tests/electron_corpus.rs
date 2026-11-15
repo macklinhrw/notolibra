@@ -39,7 +39,10 @@ fn extras(case: &Value) -> SerializeExtras {
     let frames = extras.get("frames").and_then(Value::as_array).unwrap();
     SerializeExtras {
         bounds: bounds(extras.get("bounds")),
-        frames: frames.iter().map(|f| (f.as_array().unwrap()[0].as_str().unwrap().to_owned(), bounds(f.as_array().unwrap().get(1)).unwrap())).collect(),
+        frames: frames
+            .iter()
+            .map(|f| (f.as_array().unwrap()[0].as_str().unwrap().to_owned(), bounds(f.as_array().unwrap().get(1)).unwrap()))
+            .collect(),
     }
 }
 fn summary_value(summary: Option<DrawingSummary>) -> Value {
@@ -47,13 +50,19 @@ fn summary_value(summary: Option<DrawingSummary>) -> Value {
     let mut map = json::Map::new();
     map.insert("width", summary.width.into());
     map.insert("height", summary.height.into());
-    map.insert("frames", Value::Array(summary.frames.into_iter().map(|(name, w, h)| Value::Array(vec![name.into(), w.into(), h.into()])).collect()));
+    map.insert(
+        "frames",
+        Value::Array(summary.frames.into_iter().map(|(name, w, h)| Value::Array(vec![name.into(), w.into(), h.into()])).collect()),
+    );
     map.into()
 }
 fn summary_of(content: &str, case: &Value, measure: &str) -> Value {
     let measured = case.get(measure).and_then(Value::as_object);
     let lookup = |shape: &Shape, offset: usize| -> Bounds {
-        let list = measured.and_then(|m| m.get(&shape.id)).and_then(Value::as_array).unwrap_or_else(|| panic!("{}: no measure for {}", str_of(case, "name").unwrap(), shape.id));
+        let list = measured
+            .and_then(|m| m.get(&shape.id))
+            .and_then(Value::as_array)
+            .unwrap_or_else(|| panic!("{}: no measure for {}", str_of(case, "name").unwrap(), shape.id));
         [0, 1, 2, 3].map(|i| list[offset + i].as_f64().unwrap())
     };
     let visual = |shape: &Shape| lookup(shape, 0);
@@ -106,7 +115,11 @@ fn round_trips_the_electron_corpus_byte_for_byte() {
         }
         let summary = summary_of(input, case, "measureIn");
         if &summary != case.get("summaryIn").unwrap() {
-            fail(name, "drawingSummary(input)", format!("{} vs {}", json::stringify(&summary), json::stringify(case.get("summaryIn").unwrap())));
+            fail(
+                name,
+                "drawingSummary(input)",
+                format!("{} vs {}", json::stringify(&summary), json::stringify(case.get("summaryIn").unwrap())),
+            );
         }
         let parsed = parse_drawing(input);
         if let Some(error) = str_of(case, "error") {
@@ -164,7 +177,11 @@ fn round_trips_the_electron_corpus_byte_for_byte() {
         }
         let summary = summary_of(expected, case, "measureOut");
         if &summary != case.get("summaryOut").unwrap() {
-            fail(name, "drawingSummary(output)", format!("{} vs {}", json::stringify(&summary), json::stringify(case.get("summaryOut").unwrap())));
+            fail(
+                name,
+                "drawingSummary(output)",
+                format!("{} vs {}", json::stringify(&summary), json::stringify(case.get("summaryOut").unwrap())),
+            );
         }
         let knowledge_out = str_of(case, "knowledgeOut").unwrap_or(knowledge_in);
         if knowledge_text(expected) != knowledge_out {
@@ -179,13 +196,38 @@ fn round_trips_the_electron_corpus_byte_for_byte() {
 fn native_drawings() -> Vec<(String, String)> {
     let pages = vec![PageRecord::default_page(), PageRecord { id: new_shape_id("p"), index: "a1".into(), name: "Zweite Seite 😀".into() }];
     let base = |kind: ShapeKind, index: &str| Shape {
-        id: new_shape_id("s"), index: index.into(), x: 12.5, y: -3.25, rotation: 0., opacity: 1., color: DrawColor::LightViolet, size: DrawSize::L,
-        fill: DrawFill::Pattern, dash: DrawDash::Dotted, locked: false, groups: Vec::new(), frame: None, page: None, link: None, kind,
+        id: new_shape_id("s"),
+        index: index.into(),
+        x: 12.5,
+        y: -3.25,
+        rotation: 0.,
+        opacity: 1.,
+        color: DrawColor::LightViolet,
+        size: DrawSize::L,
+        fill: DrawFill::Pattern,
+        dash: DrawDash::Dotted,
+        locked: false,
+        groups: Vec::new(),
+        frame: None,
+        page: None,
+        link: None,
+        kind,
     };
     let frame = base(ShapeKind::Frame { w: 400., h: 300., name: "10".into() }, "a0");
     let mut shapes = vec![frame.clone()];
     for (i, geo) in GeoKind::ALL.iter().enumerate() {
-        let mut shape = base(ShapeKind::Geo { geo: *geo, w: 40. + i as f64, h: 30.1, label: format!("{} [[Link {i}]] #tag{i} 50% `x`", geo.as_str()), font: DrawFont::ALL[i % 4], align: TextAlign::ALL[i % 3], vertical_align: TextAlign::End }, &format!("a{i}V"));
+        let mut shape = base(
+            ShapeKind::Geo {
+                geo: *geo,
+                w: 40. + i as f64,
+                h: 30.1,
+                label: format!("{} [[Link {i}]] #tag{i} 50% `x`", geo.as_str()),
+                font: DrawFont::ALL[i % 4],
+                align: TextAlign::ALL[i % 3],
+                vertical_align: TextAlign::End,
+            },
+            &format!("a{i}V"),
+        );
         shape.rotation = round_angle(i as f64 * 0.7) % (std::f64::consts::PI * 2.);
         shape.opacity = if i % 3 == 0 { 0.5 } else { 1. };
         shape.color = DrawColor::ALL[i % 12];
@@ -197,24 +239,74 @@ fn native_drawings() -> Vec<(String, String)> {
         shape.link = (i % 4 == 0).then(|| link_from_input(&format!("Note {i}")).unwrap());
         shapes.push(shape);
     }
-    let walk: Vec<f64> = (0..400).flat_map(|i| [round(i as f64 * 1.37), round((i as f64 * 0.3).sin() * 40.), (i % 10) as f64 / 10.]).collect();
+    let walk: Vec<f64> =
+        (0..400).flat_map(|i| [round(i as f64 * 1.37), round((i as f64 * 0.3).sin() * 40.), (i % 10) as f64 / 10.]).collect();
     shapes.push(base(ShapeKind::Draw { points: walk.clone(), pen: true, closed: true }, "b0"));
     shapes.push(base(ShapeKind::Highlight { points: vec![0., 0., 0.5, 4000., 0., 0.5], pen: false }, "b1"));
     for (i, head) in Arrowhead::ALL.iter().enumerate() {
         let binding = Binding { id: frame.id.clone(), nx: 0.25, ny: 1., precise: i % 2 == 0 };
-        shapes.push(base(ShapeKind::Arrow { dx: 100., dy: -40.5, bend: i as f64 * 3., start_head: *head, end_head: Arrowhead::ALL[6 - i], label: "→ arrow".into(), font: DrawFont::Mono, start: Some(binding.clone()), end: (i % 3 == 0).then_some(binding) }, &format!("c{i}")));
+        shapes.push(base(
+            ShapeKind::Arrow {
+                dx: 100.,
+                dy: -40.5,
+                bend: i as f64 * 3.,
+                start_head: *head,
+                end_head: Arrowhead::ALL[6 - i],
+                label: "→ arrow".into(),
+                font: DrawFont::Mono,
+                start: Some(binding.clone()),
+                end: (i % 3 == 0).then_some(binding),
+            },
+            &format!("c{i}"),
+        ));
     }
     shapes.push(base(ShapeKind::Line { points: vec![0., 0., 10.5, 20.25, -30., 1e-7], spline: Spline::Cubic }, "d0"));
-    shapes.push(base(ShapeKind::Text { text: "# Title\n- [ ] task [[Plan]]\n日本語 #タグ\n```\ncode\n```".into(), w: 220., h: 140., font: DrawFont::Serif, align: TextAlign::End, auto_size: false, scale: 1.5 }, "e0"));
-    shapes.push(base(ShapeKind::Note { text: "Sticky $x^2$ %% done".into(), w: NOTE_SIZE, h: NOTE_SIZE, font: DrawFont::Draw, align: TextAlign::Start, vertical_align: TextAlign::Start, scale: 1. }, "e1"));
+    shapes.push(base(
+        ShapeKind::Text {
+            text: "# Title\n- [ ] task [[Plan]]\n日本語 #タグ\n```\ncode\n```".into(),
+            w: 220.,
+            h: 140.,
+            font: DrawFont::Serif,
+            align: TextAlign::End,
+            auto_size: false,
+            scale: 1.5,
+        },
+        "e0",
+    ));
+    shapes.push(base(
+        ShapeKind::Note {
+            text: "Sticky $x^2$ %% done".into(),
+            w: NOTE_SIZE,
+            h: NOTE_SIZE,
+            font: DrawFont::Draw,
+            align: TextAlign::Start,
+            vertical_align: TextAlign::Start,
+            scale: 1.,
+        },
+        "e1",
+    ));
     shapes.push(base(ShapeKind::Image { w: 64., h: 48., src: "Attachments/picture 1.png".into() }, "f0"));
-    let extras = SerializeExtras { bounds: Some([-20.123, -3.25, 512.456, 300.]), frames: vec![("10".into(), [12.5, -3.25, 400., 300.]), ("2".into(), [0., 0., 1., 1.])] };
+    let extras = SerializeExtras {
+        bounds: Some([-20.123, -3.25, 512.456, 300.]),
+        frames: vec![("10".into(), [12.5, -3.25, 400., 300.]), ("2".into(), [0., 0., 1., 1.])],
+    };
     let unknown = vec![json::parse(r#"{"id":"future","type":"hologram","n":1e21,"m":-0,"s":"`%"}"#).unwrap()];
     let notes = "Notes written natively.\n";
     vec![
-        ("native-all.md".into(), serialize_drawing(Kept { frontmatter: "---\ntags: [native]\n---\n", notes, unknown: &unknown }, &shapes, &pages, &extras)),
+        (
+            "native-all.md".into(),
+            serialize_drawing(Kept { frontmatter: "---\ntags: [native]\n---\n", notes, unknown: &unknown }, &shapes, &pages, &extras),
+        ),
         ("native-empty.md".into(), empty_drawing()),
-        ("native-crlf.md".into(), serialize_drawing(Kept { frontmatter: "---\r\ndrawing: v1\r\n---\r\n", notes: "", unknown: &[] }, &shapes[..3], &pages, &SerializeExtras::default())),
+        (
+            "native-crlf.md".into(),
+            serialize_drawing(
+                Kept { frontmatter: "---\r\ndrawing: v1\r\n---\r\n", notes: "", unknown: &[] },
+                &shapes[..3],
+                &pages,
+                &SerializeExtras::default(),
+            ),
+        ),
     ]
 }
 

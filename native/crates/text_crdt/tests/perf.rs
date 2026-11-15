@@ -84,7 +84,9 @@ fn measure() {
 
     // A disk change merging into those unsaved edits: an agent rewrites a
     // heading near the top, adds a line in the middle and appends at the end.
-    let disk = text.replacen("## Day 3\n", "## Day 3 (reviewed)\n", 1).replacen("## Day 400\n", "## Day 400\n\nA line from the agent.\n", 1) + "\nAppended by the agent.\n";
+    let disk =
+        text.replacen("## Day 3\n", "## Day 3 (reviewed)\n", 1).replacen("## Day 400\n", "## Day 400\n\nA line from the agent.\n", 1)
+            + "\nAppended by the agent.\n";
     let rounds = 20;
     let mut total = std::time::Duration::ZERO;
     for round in 0..rounds {

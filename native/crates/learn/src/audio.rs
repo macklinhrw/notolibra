@@ -314,7 +314,15 @@ mod tests {
 
     #[test]
     fn clips_are_read_in_every_form() {
-        for value in ["[[Audio/私.mp3]]", "\"[[Audio/私.mp3]]\"", "![[Audio/私.mp3|私]]", "[sound:Audio/私.mp3]", "![私](Audio/%E7%A7%81.mp3)", "Audio/私.mp3", "'Audio/私.mp3'"] {
+        for value in [
+            "[[Audio/私.mp3]]",
+            "\"[[Audio/私.mp3]]\"",
+            "![[Audio/私.mp3|私]]",
+            "[sound:Audio/私.mp3]",
+            "![私](Audio/%E7%A7%81.mp3)",
+            "Audio/私.mp3",
+            "'Audio/私.mp3'",
+        ] {
             assert_eq!(clip_of(value).as_deref(), Ok("Audio/私.mp3"), "{value}");
         }
         assert_eq!(clip_of("[[a.M4A]]").as_deref(), Ok("a.M4A"));
@@ -348,7 +356,10 @@ mod tests {
         let of = |title: &str| atoms.iter().find(|a| a.title == title).and_then(|a| a.card.clone()).unwrap();
         // Recognition: the clip on the back, and none on the front.
         let recognition = of("私");
-        assert_eq!(recognition.back.iter().find(|(f, _)| f == "audio").map(|(_, v)| v.as_str()), Some("[[Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3]]"));
+        assert_eq!(
+            recognition.back.iter().find(|(f, _)| f == "audio").map(|(_, v)| v.as_str()),
+            Some("[[Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3]]")
+        );
         assert!(side_clips(&recognition.front).is_empty());
         assert_eq!(side_clips(&recognition.back), ["Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3"]);
         // The joined text (the tutor's, a type review's answer) leaves the link out.
@@ -386,13 +397,20 @@ mod tests {
 
     #[test]
     fn clips_resolve_like_links_and_missing_ones_are_reported() {
-        let files = ["Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3", "Learning/Tobira/Atoms/Decks/near.mp3", "A/same.mp3", "B/same.mp3"];
+        let files =
+            ["Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3", "Learning/Tobira/Atoms/Decks/near.mp3", "A/same.mp3", "B/same.mp3"];
         let is_file = |p: &str| files.contains(&p);
         let named = |n: &str| files.iter().filter(|p| p.rsplit('/').next() == Some(n)).map(|p| p.to_string()).collect::<Vec<_>>();
         let deck = "Learning/Tobira/Atoms/Decks/Beginning 1 vocabulary.md";
-        assert_eq!(resolve(deck, "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3", is_file, named).unwrap(), "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3");
+        assert_eq!(
+            resolve(deck, "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3", is_file, named).unwrap(),
+            "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3"
+        );
         // From the lesson's folder, a folder above the deck's.
-        assert_eq!(resolve(deck, "Audio/Beginning 1 vocabulary/私.mp3", is_file, named).unwrap(), "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3");
+        assert_eq!(
+            resolve(deck, "Audio/Beginning 1 vocabulary/私.mp3", is_file, named).unwrap(),
+            "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3"
+        );
         assert_eq!(resolve(deck, "near.mp3", is_file, named).unwrap(), "Learning/Tobira/Atoms/Decks/near.mp3");
         // A bare name anywhere in the vault, when one file has it.
         assert_eq!(resolve(deck, "私.mp3", is_file, named).unwrap(), "Learning/Tobira/Audio/Beginning 1 vocabulary/私.mp3");

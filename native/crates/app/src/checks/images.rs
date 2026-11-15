@@ -10,8 +10,8 @@
 //! It exercises the vendored gpui's `paint_image_quad` (vendor/README.md):
 //! before that patch nothing but the first picture could be drawn.
 
-use crate::images::{Affine, Placement, Texture, mips, paint_level};
 use crate::capture::{mac, move_offscreen};
+use crate::images::{Affine, Placement, Texture, mips, paint_level};
 use gpui_kit::*;
 use image_cache::{Bitmap, Lookup, MipLevel, tiles};
 use std::path::{Path, PathBuf};
@@ -25,7 +25,13 @@ fn halves() -> Bitmap {
     let mut rgba = Vec::with_capacity(200 * 100 * 4);
     for y in 0..100 {
         for x in 0..200 {
-            let pixel = if x < 20 && y < 20 { [0, 255, 0, 255] } else if x < 100 { [255, 0, 0, 255] } else { [0, 0, 255, 255] };
+            let pixel = if x < 20 && y < 20 {
+                [0, 255, 0, 255]
+            } else if x < 100 {
+                [255, 0, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            };
             rgba.extend_from_slice(&pixel);
         }
     }
@@ -57,7 +63,16 @@ fn level(bitmap: Bitmap) -> Arc<MipLevel<Texture>> {
     let (width, height) = (bitmap.width, bitmap.height);
     let tiles = tiles::split(bitmap)
         .into_iter()
-        .map(|t| tiles::Tile { x: t.x, y: t.y, w: t.w, h: t.h, inset_x: t.inset_x, inset_y: t.inset_y, bytes: t.bytes, payload: Texture::from_bitmap(t.payload) })
+        .map(|t| tiles::Tile {
+            x: t.x,
+            y: t.y,
+            w: t.w,
+            h: t.h,
+            inset_x: t.inset_x,
+            inset_y: t.inset_y,
+            bytes: t.bytes,
+            payload: Texture::from_bitmap(t.payload),
+        })
         .collect();
     Arc::new(MipLevel { level: 0, width, height, tiles })
 }
@@ -82,12 +97,20 @@ struct Probe {
 
 impl Render for Probe {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let (halves, checker, red, gradient, file, owner) = (self.halves.clone(), self.checker.clone(), self.red.clone(), self.gradient.clone(), self.file.clone(), self.owner);
+        let (halves, checker, red, gradient, file, owner) =
+            (self.halves.clone(), self.checker.clone(), self.red.clone(), self.gradient.clone(), self.file.clone(), self.owner);
         canvas(
             |_, _, _| {},
             move |bounds, _, window, cx| {
                 window.paint_quad(fill(bounds, rgb(0x000000)));
-                let place = |natural: (f64, f64), crop: [f64; 4], to_window: Affine| Placement { natural, crop, to_window, opacity: 1., grayscale: false, nearest: false };
+                let place = |natural: (f64, f64), crop: [f64; 4], to_window: Affine| Placement {
+                    natural,
+                    crop,
+                    to_window,
+                    opacity: 1.,
+                    grayscale: false,
+                    nearest: false,
+                };
                 let paint = |level: &MipLevel<Texture>, placement: Placement, window: &mut Window, cx: &mut App| {
                     paint_level(level, &placement, bounds, owner, window, cx);
                 };
@@ -100,9 +123,24 @@ impl Render for Probe {
                 // The right half only.
                 paint(&halves, place((200., 100.), [100., 0., 100., 100.], affine(1., 0., 0., 1., 600., 150.)), window, cx);
                 // 4 × 4 cells at 16 points each, nearest-neighbour.
-                paint(&checker, Placement { nearest: true, ..place((4., 4.), [0., 0., 4., 4.], affine(16., 0., 0., 16., 750., 20.)) }, window, cx);
-                paint(&red, Placement { opacity: 0.5, ..place((50., 50.), [0., 0., 50., 50.], affine(1., 0., 0., 1., 20., 300.)) }, window, cx);
-                paint(&red, Placement { grayscale: true, ..place((50., 50.), [0., 0., 50., 50.], affine(1., 0., 0., 1., 100., 300.)) }, window, cx);
+                paint(
+                    &checker,
+                    Placement { nearest: true, ..place((4., 4.), [0., 0., 4., 4.], affine(16., 0., 0., 16., 750., 20.)) },
+                    window,
+                    cx,
+                );
+                paint(
+                    &red,
+                    Placement { opacity: 0.5, ..place((50., 50.), [0., 0., 50., 50.], affine(1., 0., 0., 1., 20., 300.)) },
+                    window,
+                    cx,
+                );
+                paint(
+                    &red,
+                    Placement { grayscale: true, ..place((50., 50.), [0., 0., 50., 50.], affine(1., 0., 0., 1., 100., 300.)) },
+                    window,
+                    cx,
+                );
                 // Tiles at a tenth: 300 × 240 at (200, 300).
                 paint(&gradient, place((3000., 2400.), [0., 0., 3000., 2400.], affine(0.1, 0., 0., 0.1, 200., 300.)), window, cx);
                 // Turned 30° about its top-left at (600, 320).
@@ -136,7 +174,9 @@ impl Check {
 }
 
 fn near(pixel: [u8; 4], (r, g, b): (u8, u8, u8), tolerance: i32) -> bool {
-    (pixel[0] as i32 - r as i32).abs() <= tolerance && (pixel[1] as i32 - g as i32).abs() <= tolerance && (pixel[2] as i32 - b as i32).abs() <= tolerance
+    (pixel[0] as i32 - r as i32).abs() <= tolerance
+        && (pixel[1] as i32 - g as i32).abs() <= tolerance
+        && (pixel[2] as i32 - b as i32).abs() <= tolerance
 }
 
 pub async fn run(capture: &Path, cx: &mut AsyncApp) {
@@ -144,15 +184,28 @@ pub async fn run(capture: &Path, cx: &mut AsyncApp) {
     let _ = std::fs::create_dir_all(&dir);
     let file = dir.join("photo.png");
     // 1600 × 1200 with a light centre, written as a PNG.
-    let rgba: Vec<u8> = (0..1600u32 * 1200).flat_map(|i| {
-        let (x, y) = (i % 1600, i / 1600);
-        if (600..1000).contains(&x) && (450..750).contains(&y) { [240, 200, 40, 255] } else { [30, 90, 160, 255] }
-    }).collect();
+    let rgba: Vec<u8> = (0..1600u32 * 1200)
+        .flat_map(|i| {
+            let (x, y) = (i % 1600, i / 1600);
+            if (600..1000).contains(&x) && (450..750).contains(&y) { [240, 200, 40, 255] } else { [30, 90, 160, 255] }
+        })
+        .collect();
     let _ = std::fs::write(&file, image_cache::decode::encode_png(&Bitmap::from_rgba(1600, 1200, rgba)).unwrap_or_default());
     let owner = cx.update(crate::images::GpuTextures::new_owner);
-    let probe = Probe { halves: level(halves()), checker: level(checker()), red: level(solid(255, 0, 0)), gradient: level(gradient()), file: file.clone(), owner };
+    let probe = Probe {
+        halves: level(halves()),
+        checker: level(checker()),
+        red: level(solid(255, 0, 0)),
+        gradient: level(gradient()),
+        file: file.clone(),
+        owner,
+    };
     let mut check = Check { passed: 0, failed: Vec::new() };
-    check.ok("tiles: a 3000 × 2400 level is cut into 1024² pages", probe.gradient.tiles.len() == 9 && probe.gradient.tiles.iter().all(|t| t.payload.0.size(0).width.0 <= 1024), probe.gradient.tiles.len());
+    check.ok(
+        "tiles: a 3000 × 2400 level is cut into 1024² pages",
+        probe.gradient.tiles.len() == 9 && probe.gradient.tiles.iter().all(|t| t.payload.0.size(0).width.0 <= 1024),
+        probe.gradient.tiles.len(),
+    );
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(0.), px(0.)), size(px(900.), px(600.))))),
         focus: false,
@@ -248,7 +301,10 @@ pub async fn run(capture: &Path, cx: &mut AsyncApp) {
     let centre = (600. + 25. * cos - 25. * sin, 320. + 25. * sin + 25. * cos);
     expect(&mut check, "30°: centre", centre.0, centre.1, red, 12);
     expect(&mut check, "30°: outside its top corner", 600. - 5., 322., BACKGROUND, 8);
-    let edge = (0..40).map(|i| at(600. + 50. * cos * i as f64 / 40., 320. + 50. * sin * i as f64 / 40. - 0.5 / scale)).filter(|p| p[0] > 30 && p[0] < 225).count();
+    let edge = (0..40)
+        .map(|i| at(600. + 50. * cos * i as f64 / 40., 320. + 50. * sin * i as f64 / 40. - 0.5 / scale))
+        .filter(|p| p[0] > 30 && p[0] < 225)
+        .count();
     check.ok("30°: antialiased edge", edge > 0, "no partly covered pixel along the edge");
     // The shared cache's level of the file: its light centre where it belongs.
     expect(&mut check, "cache: the file's centre", 780., 480., (240, 200, 40), 16);

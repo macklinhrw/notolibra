@@ -57,12 +57,7 @@ impl Default for Config {
 impl Config {
     /// Only the Markdown language: what most TypeScript unit tests create.
     pub fn bare() -> Config {
-        Config {
-            auto_pair: false,
-            live: false,
-            history: false,
-            ..Config::default()
-        }
+        Config { auto_pair: false, live: false, history: false, ..Config::default() }
     }
 
     pub(crate) fn indent_unit_width(&self) -> usize {
@@ -75,12 +70,7 @@ pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 /// The wall clock, as `Date.now()`.
 pub fn system_clock() -> Clock {
-    Arc::new(|| {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0)
-    })
+    Arc::new(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0))
 }
 
 /// `isolateHistory` values.
@@ -133,10 +123,7 @@ pub(crate) fn map_effects(effects: &[Effect], changes: &ChangeDesc) -> Vec<Effec
     if changes.is_empty() {
         return effects.to_vec();
     }
-    effects
-        .iter()
-        .filter_map(|effect| effect.map(changes))
-        .collect()
+    effects.iter().filter_map(|effect| effect.map(changes)).collect()
 }
 
 /// A change to the state: document changes, an optional new selection,
@@ -268,19 +255,12 @@ impl Transaction {
     /// `Transaction.isUserEvent`: the event equals `event` or is more
     /// specific (`"input.type"` matches `"input"`).
     pub fn is_user_event(&self, event: &str) -> bool {
-        self.user_event.is_some_and(|e| {
-            e == event
-                || e.len() > event.len()
-                    && e.starts_with(event)
-                    && e.as_bytes()[event.len()] == b'.'
-        })
+        self.user_event.is_some_and(|e| e == event || e.len() > event.len() && e.starts_with(event) && e.as_bytes()[event.len()] == b'.')
     }
 
     /// The selection after the transaction, given its start selection.
     pub fn new_selection(&self, start: &EditorSelection) -> EditorSelection {
-        self.selection
-            .clone()
-            .unwrap_or_else(|| start.map(&self.changes, -1))
+        self.selection.clone().unwrap_or_else(|| start.map(&self.changes, -1))
     }
 
     /// Port of `mergeTransaction`: combines `self` with `next`. When
@@ -290,11 +270,7 @@ impl Transaction {
     pub fn merge(self, next: Transaction, sequential: bool) -> Transaction {
         let (map_for_a, map_for_b, changes) = if sequential {
             let len = next.changes.len();
-            (
-                next.changes.desc().clone(),
-                ChangeSet::empty(len).desc().clone(),
-                self.changes.compose(&next.changes),
-            )
+            (next.changes.desc().clone(), ChangeSet::empty(len).desc().clone(), self.changes.compose(&next.changes))
         } else {
             let mapped = next.changes.map(&self.changes, false);
             let for_b = self.changes.map_desc(&next.changes, true);
@@ -303,9 +279,7 @@ impl Transaction {
         };
         let selection = match next.selection {
             Some(selection) => Some(selection.map(&map_for_b, -1)),
-            None => self
-                .selection
-                .map(|selection| selection.map(&map_for_a, -1)),
+            None => self.selection.map(|selection| selection.map(&map_for_a, -1)),
         };
         let mut effects = map_effects(&self.effects, &map_for_a);
         effects.extend(map_effects(&next.effects, &map_for_b));
@@ -338,11 +312,7 @@ pub struct RangeChange {
 impl RangeChange {
     /// The range stays as it is and nothing changes.
     pub fn keep(state: &EditorState, range: SelectionRange) -> RangeChange {
-        RangeChange {
-            changes: ChangeSet::empty(state.doc.len()),
-            range,
-            effects: vec![],
-        }
+        RangeChange { changes: ChangeSet::empty(state.doc.len()), range, effects: vec![] }
     }
 }
 
@@ -367,11 +337,7 @@ pub struct EditorState {
 
 impl std::fmt::Debug for EditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("EditorState")
-            .field("doc", &self.doc)
-            .field("selection", &self.selection)
-            .field("pairs", &self.pairs)
-            .finish()
+        f.debug_struct("EditorState").field("doc", &self.doc).field("selection", &self.selection).field("pairs", &self.pairs).finish()
     }
 }
 
@@ -394,10 +360,7 @@ impl EditorState {
 
     pub fn with_selection(mut self, selection: EditorSelection) -> EditorState {
         for range in selection.ranges() {
-            assert!(
-                range.to <= self.doc.len(),
-                "selection points outside of document"
-            );
+            assert!(range.to <= self.doc.len(), "selection points outside of document");
         }
         self.selection = selection;
         self
@@ -575,10 +538,7 @@ impl EditorState {
     /// Port of `EditorState.changeByRange`: runs `f` for every range and
     /// combines the per-range changes, mapping earlier ranges over later
     /// changes.
-    pub fn change_by_range(
-        &self,
-        mut f: impl FnMut(&EditorState, SelectionRange) -> RangeChange,
-    ) -> Transaction {
+    pub fn change_by_range(&self, mut f: impl FnMut(&EditorState, SelectionRange) -> RangeChange) -> Transaction {
         let sel = &self.selection;
         let first = f(self, sel.ranges()[0]);
         let mut changes = first.changes;
@@ -597,9 +557,7 @@ impl EditorState {
             mapped.extend(map_effects(&result.effects, &map_by));
             effects = mapped;
         }
-        Transaction::new(changes)
-            .with_selection(EditorSelection::create(ranges, sel.main_index()))
-            .with_effects(effects)
+        Transaction::new(changes).with_selection(EditorSelection::create(ranges, sel.main_index())).with_effects(effects)
     }
 
     /// `state.replaceSelection(text)`: replaces every range with `text`.
@@ -638,25 +596,13 @@ impl EditorState {
         if tr.time.is_none() {
             tr.time = Some(self.now());
         }
-        let new_doc = if tr.doc_changed() {
-            tr.changes.apply(&self.doc)
-        } else {
-            self.doc.clone()
-        };
+        let new_doc = if tr.doc_changed() { tr.changes.apply(&self.doc) } else { self.doc.clone() };
         let mut selection = tr.new_selection(&self.selection);
-        if selection
-            .ranges()
-            .iter()
-            .any(|range| range.to > new_doc.len())
-        {
+        if selection.ranges().iter().any(|range| range.to > new_doc.len()) {
             debug_assert!(false, "selection points outside of document");
             let len = new_doc.len();
             selection = EditorSelection::create(
-                selection
-                    .ranges()
-                    .iter()
-                    .map(|r| EditorSelection::range(r.anchor().min(len), r.head().min(len)))
-                    .collect(),
+                selection.ranges().iter().map(|r| EditorSelection::range(r.anchor().min(len), r.head().min(len))).collect(),
                 selection.main_index(),
             );
         }
@@ -747,10 +693,6 @@ impl EditorState {
     /// The effects history stores to invert a transaction
     /// (`invertedEffects`): generated pairs come back on undo.
     pub(crate) fn inverted_effects(&self, tr: &Transaction) -> Vec<Effect> {
-        if self.config.auto_pair && tr.doc_changed() {
-            vec![Effect::RestorePairs(self.pairs.clone())]
-        } else {
-            vec![]
-        }
+        if self.config.auto_pair && tr.doc_changed() { vec![Effect::RestorePairs(self.pairs.clone())] } else { vec![] }
     }
 }

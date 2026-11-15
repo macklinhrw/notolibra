@@ -73,7 +73,6 @@ pub struct ClosedRow {
     pub kind: String,
 }
 
-
 pub struct CommandsView {
     field: Entity<ui::TextInput>,
     query: String,
@@ -108,13 +107,29 @@ fn board_commands() -> Vec<Command> {
     artboard::actions::ACTIONS
         .iter()
         .filter(|a| !artboard::actions::MODE_ONLY.contains(&a.id) && a.id != "palette")
-        .map(|a| Command { id: "", run: Run::Board(a.id), title: a.label.into(), group: format!("Artboard · {}", a.category.as_str()).into(), keys: artboard::actions::shortcut(a, true) })
+        .map(|a| Command {
+            id: "",
+            run: Run::Board(a.id),
+            title: a.label.into(),
+            group: format!("Artboard · {}", a.category.as_str()).into(),
+            keys: artboard::actions::shortcut(a, true),
+        })
         .collect()
 }
 
 /// The recently closed tabs, newest first.
 fn closed_commands(closed: &[ClosedRow]) -> Vec<Command> {
-    closed.iter().enumerate().map(|(n, c)| Command { id: "", run: Run::Reopen(n), title: c.title.clone().into(), group: format!("Recently closed · {}", c.kind).into(), keys: None }).collect()
+    closed
+        .iter()
+        .enumerate()
+        .map(|(n, c)| Command {
+            id: "",
+            run: Run::Reopen(n),
+            title: c.title.clone().into(),
+            group: format!("Recently closed · {}", c.kind).into(),
+            keys: None,
+        })
+        .collect()
 }
 
 /// The commands matching `query`, best first (word starts and runs score
@@ -138,7 +153,8 @@ fn rank_in(commands: &[Command], query: &str, sorted: bool) -> Vec<(usize, Vec<u
         .enumerate()
         .filter_map(|(i, c)| {
             let text = format!("{} {} {}", c.title, c.group, c.id);
-            artboard::actions::fuzzy_score(query, &text).map(|(score, positions)| (score, i, positions.into_iter().filter(|p| *p < c.title.chars().count()).collect()))
+            artboard::actions::fuzzy_score(query, &text)
+                .map(|(score, positions)| (score, i, positions.into_iter().filter(|p| *p < c.title.chars().count()).collect()))
         })
         .collect();
     found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| commands[a.1].title.cmp(&commands[b.1].title)));
@@ -148,7 +164,13 @@ fn rank_in(commands: &[Command], query: &str, sorted: bool) -> Vec<(usize, Vec<u
 impl CommandsView {
     /// The view for what `available` can run; `origin` had the focus.
     /// `closed` are the recently closed tabs, newest first.
-    pub fn new(available: HashSet<&'static str>, origin: Option<FocusHandle>, closed: Vec<ClosedRow>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        available: HashSet<&'static str>,
+        origin: Option<FocusHandle>,
+        closed: Vec<ClosedRow>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let list = keymap::registry(cx).map(|r| commands(&r, &available)).unwrap_or_default();
         let on_board = available.contains("palette_commands::RunBoardCommand");
         let mut lists = vec![(Scope::Commands, list.clone())];
@@ -175,7 +197,19 @@ impl CommandsView {
         });
         let commands = Rc::new(list);
         let found = rank(&commands, "");
-        CommandsView { field, query: String::new(), scope: Scope::Commands, scopes, lists: Rc::new(lists), commands, found, active: 0, origin, scroll: ScrollHandle::new(), focus_handle: cx.focus_handle() }
+        CommandsView {
+            field,
+            query: String::new(),
+            scope: Scope::Commands,
+            scopes,
+            lists: Rc::new(lists),
+            commands,
+            found,
+            active: 0,
+            origin,
+            scroll: ScrollHandle::new(),
+            focus_handle: cx.focus_handle(),
+        }
     }
 
     pub fn field(&self) -> Entity<ui::TextInput> {
@@ -285,7 +319,14 @@ fn hints(id: &str, cx: &App) -> Option<AnyElement> {
     if key.is_none() && vim.is_none() {
         return None;
     }
-    Some(div().flex().gap(px(6.)).children(key.map(ui::Kbd::new)).children(vim.map(|v| div().font_family(ui::MONO).text_size(px(11.)).child(v))).into_any_element())
+    Some(
+        div()
+            .flex()
+            .gap(px(6.))
+            .children(key.map(ui::Kbd::new))
+            .children(vim.map(|v| div().font_family(ui::MONO).text_size(px(11.)).child(v)))
+            .into_any_element(),
+    )
 }
 
 impl Render for CommandsView {
@@ -379,7 +420,10 @@ mod tests {
     #[test]
     fn lists_what_the_pane_can_run_and_ranks_by_title() {
         let registry = Registry::defaults();
-        let available: HashSet<&'static str> = ["pane_workspace::SplitRight", "pane_workspace::SplitDown", "code_editor::ToggleWordWrap", "note_editor::CharLeft"].into_iter().collect();
+        let available: HashSet<&'static str> =
+            ["pane_workspace::SplitRight", "pane_workspace::SplitDown", "code_editor::ToggleWordWrap", "note_editor::CharLeft"]
+                .into_iter()
+                .collect();
         let list = commands(&registry, &available);
         let ids: Vec<&str> = list.iter().map(|c| c.id).collect();
         // Cursor motions stay out; ⌥-letter commands are in.
@@ -401,7 +445,10 @@ mod tests {
         let found = rank(&board, "duplicate");
         assert_eq!(board[found[0].0].title.as_ref(), "Duplicate");
         assert_eq!(board[found[0].0].keys.as_deref(), Some("⌘D"));
-        let closed = closed_commands(&[ClosedRow { title: "Newest".into(), kind: "note".into() }, ClosedRow { title: "Older".into(), kind: "web".into() }]);
+        let closed = closed_commands(&[
+            ClosedRow { title: "Newest".into(), kind: "note".into() },
+            ClosedRow { title: "Older".into(), kind: "web".into() },
+        ]);
         // Newest first with no query, as closed.
         let order: Vec<&str> = rank_in(&closed, "", false).iter().map(|(i, _)| closed[*i].title.as_ref()).collect();
         assert_eq!(order, vec!["Newest", "Older"]);

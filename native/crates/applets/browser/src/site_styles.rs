@@ -30,10 +30,8 @@ use std::sync::{LazyLock, Mutex};
 
 /// The data files, in order, each with whether the letterboxing setting
 /// switches it (fixes are always on).
-const FILES: &[(&str, bool)] = &[
-    (include_str!("../assets/site-styles/letterbox.css"), true),
-    (include_str!("../assets/site-styles/fixes.css"), false),
-];
+const FILES: &[(&str, bool)] =
+    &[(include_str!("../assets/site-styles/letterbox.css"), true), (include_str!("../assets/site-styles/fixes.css"), false)];
 
 /// One site's rules: its hosts and its CSS.
 struct SiteRules {
@@ -211,7 +209,10 @@ mod tests {
     fn fixes_apply_without_the_letterboxing_setting() {
         let off = css_for("https://www.twitch.tv/somechannel", false).expect("Twitch's fixes");
         assert!(off.contains("#twilight-sticky-footer-root") && !off.contains(".video-player"));
-        assert!(css_for("https://www.twitch.tv/somechannel", true).is_some_and(|css| css.contains("#twilight-sticky-footer-root") && css.contains(".video-player")));
+        assert!(
+            css_for("https://www.twitch.tv/somechannel", true)
+                .is_some_and(|css| css.contains("#twilight-sticky-footer-root") && css.contains(".video-player"))
+        );
         // YouTube has letterboxing rules only.
         assert!(css_for("https://www.youtube.com/watch?v=x", false).is_none());
     }

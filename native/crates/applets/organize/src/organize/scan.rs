@@ -68,7 +68,16 @@ fn reminders_in(path: &str, text: &str) -> Vec<ReminderEntry> {
     let note = organize::index::project_name(path);
     extract_reminders(text)
         .into_iter()
-        .map(|r| ReminderEntry { path: path.to_owned(), note: note.clone(), from: r.from, to: r.to, date: r.date, time: r.time, text: r.text, recurrence: r.recurrence })
+        .map(|r| ReminderEntry {
+            path: path.to_owned(),
+            note: note.clone(),
+            from: r.from,
+            to: r.to,
+            date: r.date,
+            time: r.time,
+            text: r.text,
+            recurrence: r.recurrence,
+        })
         .collect()
 }
 
@@ -79,10 +88,20 @@ pub fn scan_reminders(vault: &Path, previous: &ReminderFiles) -> (ReminderFiles,
     let mut files: HashMap<String, (Stamp, Vec<ReminderEntry>)> = HashMap::new();
     for (path, r) in index.reminders() {
         let note = organize::index::project_name(&path);
-        let entry = ReminderEntry { path: path.clone(), note, from: r.from, to: r.to, date: r.date, time: r.time, text: r.text, recurrence: r.recurrence };
+        let entry = ReminderEntry {
+            path: path.clone(),
+            note,
+            from: r.from,
+            to: r.to,
+            date: r.date,
+            time: r.time,
+            text: r.text,
+            recurrence: r.recurrence,
+        };
         files.entry(path).or_insert_with(|| (Stamp::default(), Vec::new())).1.push(entry);
     }
-    let changed = files.len() != previous.files.len() || files.iter().any(|(path, (_, list))| previous.files.get(path).is_none_or(|(_, old)| old != list));
+    let changed = files.len() != previous.files.len()
+        || files.iter().any(|(path, (_, list))| previous.files.get(path).is_none_or(|(_, old)| old != list));
     (ReminderFiles { files }, changed)
 }
 
@@ -98,6 +117,8 @@ pub fn reminder_list(files: &ReminderFiles, drafts: &[(String, String)]) -> Vec<
             entries.extend(reminders.iter().cloned());
         }
     }
-    entries.sort_by(|a, b| format!("{} {}", a.date, a.time).cmp(&format!("{} {}", b.date, b.time)).then_with(|| a.path.cmp(&b.path)).then(a.from.cmp(&b.from)));
+    entries.sort_by(|a, b| {
+        format!("{} {}", a.date, a.time).cmp(&format!("{} {}", b.date, b.time)).then_with(|| a.path.cmp(&b.path)).then(a.from.cmp(&b.from))
+    });
     entries
 }

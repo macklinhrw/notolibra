@@ -160,36 +160,104 @@ impl JsDate {
         *self = JsDate::local(self.zone, f.year, f.month, f.day, f.hour, f.minute, f.second, f.ms);
     }
 
-    pub fn full_year(&self) -> i64 { self.fields().year }
+    pub fn full_year(&self) -> i64 {
+        self.fields().year
+    }
     /// 0–11.
-    pub fn month(&self) -> i64 { self.fields().month }
-    pub fn date(&self) -> i64 { self.fields().day }
+    pub fn month(&self) -> i64 {
+        self.fields().month
+    }
+    pub fn date(&self) -> i64 {
+        self.fields().day
+    }
     /// 0 = Sunday.
-    pub fn day(&self) -> i64 { ((self.time + self.zone.offset_at(self.time) as i64 * 60_000).div_euclid(DAY_MS) + 4).rem_euclid(7) }
-    pub fn hours(&self) -> i64 { self.fields().hour }
-    pub fn minutes(&self) -> i64 { self.fields().minute }
-    pub fn seconds(&self) -> i64 { self.fields().second }
-    pub fn milliseconds(&self) -> i64 { self.fields().ms }
+    pub fn day(&self) -> i64 {
+        ((self.time + self.zone.offset_at(self.time) as i64 * 60_000).div_euclid(DAY_MS) + 4).rem_euclid(7)
+    }
+    pub fn hours(&self) -> i64 {
+        self.fields().hour
+    }
+    pub fn minutes(&self) -> i64 {
+        self.fields().minute
+    }
+    pub fn seconds(&self) -> i64 {
+        self.fields().second
+    }
+    pub fn milliseconds(&self) -> i64 {
+        self.fields().ms
+    }
     /// `-getTimezoneOffset()`.
-    pub fn offset(&self) -> i32 { self.zone.offset_at(self.time) }
+    pub fn offset(&self) -> i32 {
+        self.zone.offset_at(self.time)
+    }
 
-    pub fn utc_full_year(&self) -> i64 { Self::fields_of(self.time).year }
-    pub fn utc_month(&self) -> i64 { Self::fields_of(self.time).month }
-    pub fn utc_date(&self) -> i64 { Self::fields_of(self.time).day }
-    pub fn utc_hours(&self) -> i64 { Self::fields_of(self.time).hour }
-    pub fn utc_minutes(&self) -> i64 { Self::fields_of(self.time).minute }
+    pub fn utc_full_year(&self) -> i64 {
+        Self::fields_of(self.time).year
+    }
+    pub fn utc_month(&self) -> i64 {
+        Self::fields_of(self.time).month
+    }
+    pub fn utc_date(&self) -> i64 {
+        Self::fields_of(self.time).day
+    }
+    pub fn utc_hours(&self) -> i64 {
+        Self::fields_of(self.time).hour
+    }
+    pub fn utc_minutes(&self) -> i64 {
+        Self::fields_of(self.time).minute
+    }
 
-    pub fn set_full_year(&mut self, year: i64) { let mut f = self.fields(); f.year = year; self.set(f) }
+    pub fn set_full_year(&mut self, year: i64) {
+        let mut f = self.fields();
+        f.year = year;
+        self.set(f)
+    }
     /// `setFullYear(year, month, day)`.
-    pub fn set_full_date(&mut self, year: i64, month: i64, day: i64) { let mut f = self.fields(); f.year = year; f.month = month; f.day = day; self.set(f) }
-    pub fn set_month(&mut self, month: i64) { let mut f = self.fields(); f.month = month; self.set(f) }
-    pub fn set_date(&mut self, day: i64) { let mut f = self.fields(); f.day = day; self.set(f) }
-    pub fn set_hours(&mut self, hour: i64) { let mut f = self.fields(); f.hour = hour; self.set(f) }
-    pub fn set_minutes(&mut self, minute: i64) { let mut f = self.fields(); f.minute = minute; self.set(f) }
-    pub fn set_seconds(&mut self, second: i64) { let mut f = self.fields(); f.second = second; self.set(f) }
-    pub fn set_milliseconds(&mut self, ms: i64) { let mut f = self.fields(); f.ms = ms; self.set(f) }
+    pub fn set_full_date(&mut self, year: i64, month: i64, day: i64) {
+        let mut f = self.fields();
+        f.year = year;
+        f.month = month;
+        f.day = day;
+        self.set(f)
+    }
+    pub fn set_month(&mut self, month: i64) {
+        let mut f = self.fields();
+        f.month = month;
+        self.set(f)
+    }
+    pub fn set_date(&mut self, day: i64) {
+        let mut f = self.fields();
+        f.day = day;
+        self.set(f)
+    }
+    pub fn set_hours(&mut self, hour: i64) {
+        let mut f = self.fields();
+        f.hour = hour;
+        self.set(f)
+    }
+    pub fn set_minutes(&mut self, minute: i64) {
+        let mut f = self.fields();
+        f.minute = minute;
+        self.set(f)
+    }
+    pub fn set_seconds(&mut self, second: i64) {
+        let mut f = self.fields();
+        f.second = second;
+        self.set(f)
+    }
+    pub fn set_milliseconds(&mut self, ms: i64) {
+        let mut f = self.fields();
+        f.ms = ms;
+        self.set(f)
+    }
     /// `setMinutes(m, s, ms)`.
-    pub fn set_minutes_full(&mut self, minute: i64, second: i64, ms: i64) { let mut f = self.fields(); f.minute = minute; f.second = second; f.ms = ms; self.set(f) }
+    pub fn set_minutes_full(&mut self, minute: i64, second: i64, ms: i64) {
+        let mut f = self.fields();
+        f.minute = minute;
+        f.second = second;
+        f.ms = ms;
+        self.set(f)
+    }
     pub fn set_utc_full_year(&mut self, year: i64) {
         let f = Self::fields_of(self.time);
         self.time = make_local(year, f.month, f.day, f.hour, f.minute, f.second, f.ms);

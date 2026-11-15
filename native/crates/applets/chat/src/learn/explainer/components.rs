@@ -155,7 +155,10 @@ impl LearnPane {
     /// `<a download="file" href="#id">`: the `pre`'s text saved as the file,
     /// through the save dialog (in Downloads, by default).
     pub fn explainer_download(&mut self, file: &str, target: &str, cx: &mut Context<Self>) {
-        let Some(text) = self.explainer.as_ref().and_then(|e| e.loaded.as_ref()).and_then(|l| find_code(&l.doc, target).map(code_text)) else { return };
+        let Some(text) = self.explainer.as_ref().and_then(|e| e.loaded.as_ref()).and_then(|l| find_code(&l.doc, target).map(code_text))
+        else {
+            return;
+        };
         let name = if file.is_empty() { "file.txt".to_owned() } else { file.to_owned() };
         if let Some(dir) = TEST_DOWNLOADS.lock().unwrap().clone() {
             let _ = std::fs::create_dir_all(&dir);

@@ -13,9 +13,9 @@
 //!   or without an Organize pane open.
 
 use super::{LinkOptions, PaneContent, PaneWorkspace};
-use crate::task_notes::{NoteHost, set_host};
 use crate::organize::pane::PaneEvent;
 use crate::organize::{Organize, OrganizeEvent, OrganizeView, pomodoro::PomodoroPane, tasks::TasksPane, timer::TimerPane};
+use crate::task_notes::{NoteHost, set_host};
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
@@ -35,22 +35,27 @@ impl PaneWorkspace {
         let Some(descriptor) = self.layout.panels.get(id).cloned() else { return (PaneContent::Unavailable, Vec::new()) };
         let organize = Organize::get(cx);
         let pane_id = id.to_owned();
-        let handler = move |this: &mut PaneWorkspace, event: &PaneEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.organize_event(&pane_id, event, window, cx);
+        let handler = move |this: &mut PaneWorkspace, event: &PaneEvent, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+            this.organize_event(&pane_id, event, window, cx)
+        };
         let (view, subscription) = match descriptor.kind.as_str() {
             "tasks" | "schedule" => {
                 let kind = descriptor.kind.clone();
                 let view = cx.new(|cx| TasksPane::new(organize, &kind, &descriptor.state, window, cx));
-                let subscription = cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
+                let subscription =
+                    cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
                 (OrganizeView::Tasks(view), subscription)
             }
             "pomodoro" => {
                 let view = cx.new(|cx| PomodoroPane::new(organize, window, cx));
-                let subscription = cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
+                let subscription =
+                    cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
                 (OrganizeView::Pomodoro(view), subscription)
             }
             "timer" => {
                 let view = cx.new(|cx| TimerPane::new(organize, &descriptor.state, window, cx));
-                let subscription = cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
+                let subscription =
+                    cx.subscribe_in(&view, window, move |this, _, event: &PaneEvent, window, cx| handler(this, event, window, cx));
                 (OrganizeView::Timer(view), subscription)
             }
             _ => return (PaneContent::Unavailable, Vec::new()),
@@ -133,20 +138,24 @@ impl PaneWorkspace {
     pub(super) fn organize_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(organize) = Organize::current(cx) else { return };
         let me = cx.entity_id();
-        let linked = cx.try_global::<Links>().and_then(|links| links.by_workspace.get(&me)).is_some_and(|(id, _)| *id == organize.entity_id());
+        let linked =
+            cx.try_global::<Links>().and_then(|links| links.by_workspace.get(&me)).is_some_and(|(id, _)| *id == organize.entity_id());
         if !linked {
-            let subscription = cx.subscribe_in(&organize, window, |this: &mut PaneWorkspace, _, event: &OrganizeEvent, window, cx| match event {
-                OrganizeEvent::Open { path, offset } => {
-                    let path = this.vault.join(path);
-                    if let Some(id) = this.open_note(&path, None, LinkOptions { keep: true, ..Default::default() }, Some(*offset), false, window, cx) {
-                        this.focus_pane(&id, window, cx);
+            let subscription =
+                cx.subscribe_in(&organize, window, |this: &mut PaneWorkspace, _, event: &OrganizeEvent, window, cx| match event {
+                    OrganizeEvent::Open { path, offset } => {
+                        let path = this.vault.join(path);
+                        if let Some(id) =
+                            this.open_note(&path, None, LinkOptions { keep: true, ..Default::default() }, Some(*offset), false, window, cx)
+                        {
+                            this.focus_pane(&id, window, cx);
+                        }
                     }
-                }
-                OrganizeEvent::OpenApplet { kind, state } => {
-                    this.open_tool(kind, state.clone(), None, window, cx);
-                }
-                OrganizeEvent::OpenChat(thread) => this.open_chat(thread, window, cx),
-            });
+                    OrganizeEvent::OpenApplet { kind, state } => {
+                        this.open_tool(kind, state.clone(), None, window, cx);
+                    }
+                    OrganizeEvent::OpenChat(thread) => this.open_chat(thread, window, cx),
+                });
             if !cx.has_global::<Links>() {
                 cx.set_global(Links::default());
             }

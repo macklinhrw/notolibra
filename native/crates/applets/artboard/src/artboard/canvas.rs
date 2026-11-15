@@ -83,7 +83,8 @@ impl BoardCanvas {
         // per batch redraws the board.
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
         let (mip_tx, raster_tx) = (tx.clone(), tx);
-        let listeners = (mips().subscribe(move || drop(mip_tx.unbounded_send(()))), rasters().subscribe(move || drop(raster_tx.unbounded_send(()))));
+        let listeners =
+            (mips().subscribe(move || drop(mip_tx.unbounded_send(()))), rasters().subscribe(move || drop(raster_tx.unbounded_send(()))));
         let wake = cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;
             while rx.next().await.is_some() {
@@ -100,7 +101,22 @@ impl BoardCanvas {
             GpuTextures::global(cx).release_owner(this.owner);
         })
         .detach();
-        BoardCanvas { editor, space_at: None, location, focus: cx.focus_handle(), owner, seen: (0, 0, 0, 0), paths: HashMap::new(), bounds: Bounds::default(), dropping: false, listeners, frames: None, field: None, retired: Vec::new(), _wake: wake }
+        BoardCanvas {
+            editor,
+            space_at: None,
+            location,
+            focus: cx.focus_handle(),
+            owner,
+            seen: (0, 0, 0, 0),
+            paths: HashMap::new(),
+            bounds: Bounds::default(),
+            dropping: false,
+            listeners,
+            frames: None,
+            field: None,
+            retired: Vec::new(),
+            _wake: wake,
+        }
     }
 
     pub fn focus_handle(&self) -> &FocusHandle {
@@ -208,7 +224,16 @@ impl BoardCanvas {
             ScrollDelta::Pixels(delta) => (-f64::from(delta.x), -f64::from(delta.y), false),
             ScrollDelta::Lines(delta) => (-delta.x as f64, -delta.y as f64, true),
         };
-        self.editor.wheel(WheelInput { x: f64::from(at.x), y: f64::from(at.y), dx, dy, lines, ctrl: event.modifiers.control, meta: event.modifiers.platform, shift: event.modifiers.shift });
+        self.editor.wheel(WheelInput {
+            x: f64::from(at.x),
+            y: f64::from(at.y),
+            dx,
+            dy,
+            lines,
+            ctrl: event.modifiers.control,
+            meta: event.modifiers.platform,
+            shift: event.modifiers.shift,
+        });
         self.changed(cx);
     }
 
@@ -314,7 +339,10 @@ pub fn key_input(keystroke: &Keystroke, repeat: bool) -> Option<KeyInput> {
     let m = &keystroke.modifiers;
     // gpui folds Shift into shifted symbols ("!" arrives without it); the DOM
     // reports Shift with the code (`Shift+Digit1` is fit everything).
-    let shifted = matches!(keystroke.key.as_str(), "!" | "@" | "#" | "$" | "%" | "^" | "&" | "*" | "(" | ")" | "_" | "+" | "{" | "}" | "|" | ":" | "\"" | "<" | ">" | "?" | "~");
+    let shifted = matches!(
+        keystroke.key.as_str(),
+        "!" | "@" | "#" | "$" | "%" | "^" | "&" | "*" | "(" | ")" | "_" | "+" | "{" | "}" | "|" | ":" | "\"" | "<" | ">" | "?" | "~"
+    );
     Some(KeyInput { code, meta: m.platform, ctrl: m.control, shift: m.shift || shifted, alt: m.alt, repeat })
 }
 
@@ -430,14 +458,28 @@ impl Element for BoardElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
         let board = self.board.upgrade()?;
         let scale = window.scale_factor() as f64;
         board.update(cx, |board, cx| {
@@ -455,7 +497,16 @@ impl Element for BoardElement {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), hitbox: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = hitbox.take() else { return };
         let Some(board) = self.board.upgrade() else { return };
         let started = std::time::Instant::now();
@@ -517,7 +568,8 @@ impl Element for BoardElement {
             let hitbox = hitbox.clone();
             move |event: &MouseMoveEvent, phase, window, cx| {
                 let pressed = event.pressed_button.is_some();
-                if (pressed && phase == DispatchPhase::Capture) || (!pressed && phase == DispatchPhase::Bubble && hitbox.is_hovered(window)) {
+                if (pressed && phase == DispatchPhase::Capture) || (!pressed && phase == DispatchPhase::Bubble && hitbox.is_hovered(window))
+                {
                     board.update(cx, |board, cx| board.mouse_move(event, cx));
                 } else if !pressed && phase == DispatchPhase::Bubble {
                     board.update(cx, |board, cx| {
@@ -631,7 +683,13 @@ fn paint_scene(board: &mut BoardCanvas, bounds: Bounds<Pixels>, theme: &Theme, w
         Raster(Arc<Item>),
     }
     let mut draws: Vec<Draw> = Vec::new();
-    fn group_draws(group: &Arc<Item>, store: &artboard::store::BoardStore, painted: &mut HashSet<String>, draws: &mut Vec<Draw>, depth: usize) {
+    fn group_draws(
+        group: &Arc<Item>,
+        store: &artboard::store::BoardStore,
+        painted: &mut HashSet<String>,
+        draws: &mut Vec<Draw>,
+        depth: usize,
+    ) {
         if painted.contains(&group.id) || depth > 32 {
             return;
         }
@@ -667,8 +725,31 @@ fn paint_scene(board: &mut BoardCanvas, bounds: Bounds<Pixels>, theme: &Theme, w
     drop(scene);
     for draw in draws {
         match draw {
-            Draw::Group(group) => paint_group(&group, store_box(&board.editor, &group), &view, &visible, drop_target.as_deref() == Some(group.id.as_str()), theme, gray_all, window, cx),
-            Draw::Image(ImageDraw { item }) => more |= paint_image(board, &item, &view, bounds, dpr, cropping.as_deref() == Some(item.id.as_str()), gray_all, theme, window, cx),
+            Draw::Group(group) => paint_group(
+                &group,
+                store_box(&board.editor, &group),
+                &view,
+                &visible,
+                drop_target.as_deref() == Some(group.id.as_str()),
+                theme,
+                gray_all,
+                window,
+                cx,
+            ),
+            Draw::Image(ImageDraw { item }) => {
+                more |= paint_image(
+                    board,
+                    &item,
+                    &view,
+                    bounds,
+                    dpr,
+                    cropping.as_deref() == Some(item.id.as_str()),
+                    gray_all,
+                    theme,
+                    window,
+                    cx,
+                )
+            }
             Draw::Raster(item) => {
                 let edited = editing.as_deref() == Some(item.id.as_str());
                 paint_raster(board, &item, &view, dpr, edited, gray_all, theme, window, cx);
@@ -690,7 +771,17 @@ fn store_box(editor: &ArtboardEditor, item: &Item) -> BoardRect {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn paint_group(group: &Item, b: BoardRect, view: &View, visible: &BoardRect, drop: bool, theme: &Theme, gray_all: bool, window: &mut Window, cx: &mut App) {
+fn paint_group(
+    group: &Item,
+    b: BoardRect,
+    view: &View,
+    visible: &BoardRect,
+    drop: bool,
+    theme: &Theme,
+    gray_all: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if !overlaps(&b, visible) {
         return;
     }
@@ -699,29 +790,53 @@ fn paint_group(group: &Item, b: BoardRect, view: &View, visible: &BoardRect, dro
     let top_left = view.screen(BoardPoint { x: b.x, y: b.y });
     let rect = Bounds { origin: top_left, size: size(px((b.w * z) as f32), px((b.h * z) as f32)) };
     let radius = px(((8. / z).min(8.) * z) as f32);
-    let fill_color = match info.color {
-        Some(color) => css(drawing::model::DARK_PALETTE.note(drawing::model::DrawColor::parse(color.as_str()).unwrap_or(drawing::model::DrawColor::Grey))).opacity(0.55 * group.opacity as f32),
-        None => theme.card.opacity(0.6 * group.opacity as f32),
-    };
+    let fill_color =
+        match info.color {
+            Some(color) => css(drawing::model::DARK_PALETTE
+                .note(drawing::model::DrawColor::parse(color.as_str()).unwrap_or(drawing::model::DrawColor::Grey)))
+            .opacity(0.55 * group.opacity as f32),
+            None => theme.card.opacity(0.6 * group.opacity as f32),
+        };
     window.paint_quad(quad(rect, radius, gray(fill_color, gray_all), px(0.), transparent_black(), BorderStyle::Solid));
     if drop {
         window.paint_quad(quad(rect, radius, transparent_black(), px(2.), theme.accent, BorderStyle::Solid));
     }
     if let Some(name) = info.name.filter(|_| b.w * z > 60.) {
         let font = Font { family: "Inter".into(), weight: FontWeight::SEMIBOLD, ..Font::default() };
-        let run = TextRun { len: name.len(), font, color: theme.text.opacity(0.85), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun {
+            len: name.len(),
+            font,
+            color: theme.text.opacity(0.85),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         let line = window.text_system().shape_line(name.into(), px(12.), &[run], None);
         let origin = point(top_left.x + px(8.), top_left.y + px(6.));
-        window.with_content_mask(Some(ContentMask { bounds: Bounds { origin: rect.origin, size: size(rect.size.width - px(8.), rect.size.height) } }), |window| {
-            let _ = line.paint(origin, px(14.), TextAlign::Left, None, window, cx);
-        });
+        window.with_content_mask(
+            Some(ContentMask { bounds: Bounds { origin: rect.origin, size: size(rect.size.width - px(8.), rect.size.height) } }),
+            |window| {
+                let _ = line.paint(origin, px(14.), TextAlign::Left, None, window, cx);
+            },
+        );
     }
 }
 
 /// An image item: its sharp level (with a resident coarser one under it
 /// while that uploads), or a placeholder while loading or missing.
 #[allow(clippy::too_many_arguments)]
-fn paint_image(board: &mut BoardCanvas, item: &Item, view: &View, bounds: Bounds<Pixels>, dpr: f64, cropping: bool, gray_all: bool, theme: &Theme, window: &mut Window, cx: &mut App) -> bool {
+fn paint_image(
+    board: &mut BoardCanvas,
+    item: &Item,
+    view: &View,
+    bounds: Bounds<Pixels>,
+    dpr: f64,
+    cropping: bool,
+    gray_all: bool,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     let Kind::Image(image) = &item.kind else { return false };
     let path = board.image_file(&image.src);
     let z = view.camera.2;
@@ -742,7 +857,12 @@ fn paint_image(board: &mut BoardCanvas, item: &Item, view: &View, bounds: Bounds
             };
             if cropping && image.crop.is_some() {
                 // While cropping, the rest of the picture shows faintly around the frame.
-                let whole = Placement { crop: [0., 0., image.w, image.h], to_window: view.item_affine(item, (-crop[0] - crop[2] / 2., -crop[1] - crop[3] / 2.)), opacity: item.opacity as f32 * 0.28, ..placement };
+                let whole = Placement {
+                    crop: [0., 0., image.w, image.h],
+                    to_window: view.item_affine(item, (-crop[0] - crop[2] / 2., -crop[1] - crop[3] / 2.)),
+                    opacity: item.opacity as f32 * 0.28,
+                    ..placement
+                };
                 paint_level(&level, &whole, bounds, board.owner, window, cx);
             }
             if !level_resident(&level, cx) {
@@ -769,9 +889,18 @@ fn paint_image(board: &mut BoardCanvas, item: &Item, view: &View, bounds: Bounds
                 if width_on_screen > 120. {
                     let center = view.screen(BoardPoint { x: item.x, y: item.y });
                     let name = artboard::model::image_name(&image.src);
-                    for (text, size_px, weight, dy) in [("Missing image".to_owned(), 13., FontWeight::SEMIBOLD, -9.), (name, 11., FontWeight::NORMAL, 9.)] {
+                    for (text, size_px, weight, dy) in
+                        [("Missing image".to_owned(), 13., FontWeight::SEMIBOLD, -9.), (name, 11., FontWeight::NORMAL, 9.)]
+                    {
                         let font = Font { family: "Inter".into(), weight, ..Font::default() };
-                        let run = TextRun { len: text.len(), font, color: theme.muted, background_color: None, underline: None, strikethrough: None };
+                        let run = TextRun {
+                            len: text.len(),
+                            font,
+                            color: theme.muted,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
                         let line = window.text_system().shape_line(text.into(), px(size_px), &[run], None);
                         let origin = point(center.x - line.width / 2., center.y + px(dy - size_px * 0.6));
                         let _ = line.paint(origin, px(size_px * 1.2), TextAlign::Left, None, window, cx);
@@ -787,14 +916,25 @@ fn paint_image(board: &mut BoardCanvas, item: &Item, view: &View, bounds: Bounds
 
 /// A note or a stroke, from its painted bitmap.
 #[allow(clippy::too_many_arguments)]
-fn paint_raster(board: &BoardCanvas, item: &Arc<Item>, view: &View, dpr: f64, editing: bool, gray_all: bool, theme: &Theme, window: &mut Window, cx: &mut App) {
+fn paint_raster(
+    board: &BoardCanvas,
+    item: &Arc<Item>,
+    view: &View,
+    dpr: f64,
+    editing: bool,
+    gray_all: bool,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let local = local_box(item);
     let z = view.camera.2;
     if editing {
         // The card stays; the text field shows the text.
         if let Kind::Note(note) = &item.kind {
             let fill = match note.color {
-                Some(color) => css(drawing::model::DARK_PALETTE.note(drawing::model::DrawColor::parse(color.as_str()).unwrap_or(drawing::model::DrawColor::Grey))),
+                Some(color) => css(drawing::model::DARK_PALETTE
+                    .note(drawing::model::DrawColor::parse(color.as_str()).unwrap_or(drawing::model::DrawColor::Grey))),
                 None => theme.card,
             };
             let points = corners(item).map(|p| view.screen(p));
@@ -850,7 +990,11 @@ fn paint_live_stroke(live: &Item, view: &View, window: &mut Window) {
         }
     }
     if let Ok(path) = builder.build() {
-        window.paint_path(path, css(drawing::model::DARK_PALETTE.ink(drawing::model::DrawColor::parse(stroke.color.as_str()).unwrap_or(drawing::model::DrawColor::Red))));
+        window.paint_path(
+            path,
+            css(drawing::model::DARK_PALETTE
+                .ink(drawing::model::DrawColor::parse(stroke.color.as_str()).unwrap_or(drawing::model::DrawColor::Red))),
+        );
     }
 }
 
@@ -874,7 +1018,10 @@ fn paint_grid(scene: &artboard::editor::Scene, bounds: Bounds<Pixels>, theme: &T
             while y <= bottom {
                 let sx = ((x - left) * z).round() - size_px / 2.;
                 let sy = ((y - top) * z).round() - size_px / 2.;
-                window.paint_quad(fill(Bounds { origin: crate::images::pt(ox + sx, oy + sy), size: size(px(size_px as f32), px(size_px as f32)) }, color));
+                window.paint_quad(fill(
+                    Bounds { origin: crate::images::pt(ox + sx, oy + sy), size: size(px(size_px as f32), px(size_px as f32)) },
+                    color,
+                ));
                 y += fine;
             }
             x += fine;
@@ -909,7 +1056,16 @@ fn paint_grid(scene: &artboard::editor::Scene, bounds: Bounds<Pixels>, theme: &T
 /// Corners then edge midpoints: nw, ne, se, sw, n, e, s, w (`frameHandles`).
 fn frame_handles(points: &[Point<Pixels>; 4]) -> [Point<Pixels>; 8] {
     let mid = |a: Point<Pixels>, b: Point<Pixels>| point((a.x + b.x) / 2., (a.y + b.y) / 2.);
-    [points[0], points[1], points[2], points[3], mid(points[0], points[1]), mid(points[1], points[2]), mid(points[2], points[3]), mid(points[3], points[0])]
+    [
+        points[0],
+        points[1],
+        points[2],
+        points[3],
+        mid(points[0], points[1]),
+        mid(points[1], points[2]),
+        mid(points[2], points[3]),
+        mid(points[3], points[0]),
+    ]
 }
 
 /// `drawChrome`: hover and selection borders, the transform box, the crop
@@ -918,7 +1074,8 @@ fn paint_chrome(editor: &ArtboardEditor, view: &View, theme: &Theme, window: &mu
     let scene = editor.scene();
     let store = scene.store;
     let outline = |item: &Item, width: f32, color: Hsla, window: &mut Window| {
-        let points: [Point<Pixels>; 4] = if item.is_group() { box_corners(&editor.r#box(item)).map(|p| view.screen(p)) } else { corners(item).map(|p| view.screen(p)) };
+        let points: [Point<Pixels>; 4] =
+            if item.is_group() { box_corners(&editor.r#box(item)).map(|p| view.screen(p)) } else { corners(item).map(|p| view.screen(p)) };
         if let Some(path) = polygon(&points, Some(width), None) {
             window.paint_path(path, color);
         }

@@ -39,6 +39,11 @@ fn rename_links_match_the_typescript() {
         }
     }
     if !failures.is_empty() {
-        panic!("{} of {} renames differ:\n{}", failures.len(), cases.len(), failures.iter().take(6).cloned().collect::<Vec<_>>().join("\n"));
+        panic!(
+            "{} of {} renames differ:\n{}",
+            failures.len(),
+            cases.len(),
+            failures.iter().take(6).cloned().collect::<Vec<_>>().join("\n")
+        );
     }
 }

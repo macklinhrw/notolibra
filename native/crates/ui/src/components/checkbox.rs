@@ -55,7 +55,20 @@ pub struct Checkbox {
 
 impl Checkbox {
     pub fn new(id: impl Into<ElementId>) -> Checkbox {
-        Checkbox { id: id.into(), state: CheckboxState::Unchecked, label: None, description: None, accessibility_label: None, look: BoxLook::default(), disabled: false, invalid: false, force: None, on_change: None, tooltip: None, style: StyleRefinement::default() }
+        Checkbox {
+            id: id.into(),
+            state: CheckboxState::Unchecked,
+            label: None,
+            description: None,
+            accessibility_label: None,
+            look: BoxLook::default(),
+            disabled: false,
+            invalid: false,
+            force: None,
+            on_change: None,
+            tooltip: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// What checking it does, shown on hover (a box without a label).
@@ -170,8 +183,16 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
     let shape = if look.round { radius::FULL } else { radius::SM };
     // Edges are sized by measured contrast on the surface (3:1 at rest, as
     // WCAG asks of control edges), so faint themes get a stronger hairline.
-    let edge = |base: f32, min: f32| if mark.invalid { alpha_for(danger_edge(&c), c.surface, base, min) } else { alpha_for(c.foreground, c.surface, base, min) };
-    let rest_border = if tinted { fill } else if mark.hovered || mark.pressed { edge(0.7, 4.5) } else { edge(0.45, 3.) };
+    let edge = |base: f32, min: f32| {
+        if mark.invalid { alpha_for(danger_edge(&c), c.surface, base, min) } else { alpha_for(c.foreground, c.surface, base, min) }
+    };
+    let rest_border = if tinted {
+        fill
+    } else if mark.hovered || mark.pressed {
+        edge(0.7, 4.5)
+    } else {
+        edge(0.45, 3.)
+    };
     let rest_fill = if tinted {
         fill.opacity(if mark.hovered { 0.18 } else { 0.1 })
     } else if mark.pressed {
@@ -184,8 +205,20 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
     // Hover lifts the accent toward the text; pressing sinks it toward the
     // window, so the two read apart.
     let fill_pressed = crate::theme::mix(fill, c.background, 0.24);
-    let on_fill = if mark.pressed { fill_pressed } else if mark.hovered { fill_hover } else { fill };
-    let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
+    let on_fill = if mark.pressed {
+        fill_pressed
+    } else if mark.hovered {
+        fill_hover
+    } else {
+        fill
+    };
+    let drop = BoxShadow {
+        color: gpui_kit::black().opacity(0.14),
+        offset: point(px(0.), px(1.)),
+        blur_radius: px(2.),
+        spread_radius: px(0.),
+        inset: false,
+    };
     div()
         .size(look.size)
         .flex_none()
@@ -207,7 +240,14 @@ fn indicator_with(state: CheckboxState, mark: Mark, look: BoxLook, group: Option
             let hover_fill = if tinted { fill.opacity(0.18) } else { c.foreground.opacity(0.1) };
             d.group_hover(group.clone(), move |s| s.border_color(hover_border).bg(hover_fill))
                 // A faint check shows what a click will do.
-                .when(tinted, |d| d.child(div().invisible().group_hover(group, |s| s.visible()).child(svg().path("bold-icons/check.svg").size(px(check)).text_color(fill))))
+                .when(tinted, |d| {
+                    d.child(
+                        div()
+                            .invisible()
+                            .group_hover(group, |s| s.visible())
+                            .child(svg().path("bold-icons/check.svg").size(px(check)).text_color(fill)),
+                    )
+                })
         })
 }
 
@@ -217,10 +257,16 @@ impl RenderOnce for Checkbox {
         let state = self.state;
         let focus = crate::components::focus::keyed(&self.id, window, cx);
         let ringed = self.force == Some(Interaction::FocusVisible) || crate::components::focus::visible(&focus, window);
-        let mark = Mark { hovered: self.force == Some(Interaction::Hover), pressed: self.force == Some(Interaction::Pressed), invalid: self.invalid };
+        let mark = Mark {
+            hovered: self.force == Some(Interaction::Hover),
+            pressed: self.force == Some(Interaction::Pressed),
+            invalid: self.invalid,
+        };
         let group: SharedString = "ui-checkbox".into();
         let shape = if self.look.round { radius::FULL } else { radius::SM };
-        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| d.relative().child(crate::components::focus::ring(shape, if self.invalid { danger_edge(&c) } else { c.ring })));
+        let box_ = indicator_with(state, mark, self.look, (!self.disabled).then(|| group.clone()), cx).when(ringed, |d| {
+            d.relative().child(crate::components::focus::ring(shape, if self.invalid { danger_edge(&c) } else { c.ring }))
+        });
         let accessible = self.accessibility_label.clone().or_else(|| self.label.clone());
         let text = self.label.map(|label| {
             div()
@@ -228,7 +274,9 @@ impl RenderOnce for Checkbox {
                 .flex_col()
                 .min_w_0()
                 .child(div().text_style(Type::Body).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(label))
-                .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
+                .when_some(self.description, |d, description| {
+                    d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))
+                })
         });
         let has_text = text.is_some();
         let on_change = self.on_change;
@@ -247,7 +295,9 @@ impl RenderOnce for Checkbox {
             .child(if has_text { div().flex_none().h(px(20.)).flex().items_center().child(box_) } else { box_ })
             .children(text)
             .when_some(self.tooltip, |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
-            .when_some(on_change, |d, handler| d.on_change(move |next, _, window, cx| handler(&(next == CheckboxState::Checked), window, cx)));
+            .when_some(on_change, |d, handler| {
+                d.on_change(move |next, _, window, cx| handler(&(next == CheckboxState::Checked), window, cx))
+            });
         gpui_kit::base::StyledExt::refine_style(checkbox, &self.style)
     }
 }

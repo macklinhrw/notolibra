@@ -72,7 +72,10 @@ pub struct Key {
 #[derive(Clone, Debug, PartialEq)]
 pub enum GridCommand {
     /// Arrow keys: move by geometry; ⇧ extends.
-    Move { direction: Direction, extend: bool },
+    Move {
+        direction: Direction,
+        extend: bool,
+    },
     SelectAll,
     Undo,
     Redo,
@@ -128,7 +131,9 @@ pub fn grid_key(key: &Key, scope: &Scope, selected: bool, readonly: bool) -> Opt
     if key.r#mod
         && let Some(n @ 1..=6) = digit
     {
-        return Some(GridCommand::Scope([Scope::All, Scope::Uncategorized, Scope::Untagged, Scope::Recent, Scope::Random, Scope::Trash][n - 1].clone()));
+        return Some(GridCommand::Scope(
+            [Scope::All, Scope::Uncategorized, Scope::Untagged, Scope::Recent, Scope::Random, Scope::Trash][n - 1].clone(),
+        ));
     }
     if key.r#mod {
         return None;

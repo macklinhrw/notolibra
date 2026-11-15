@@ -25,9 +25,15 @@ pub const QUOTE_LIMIT: usize = 400;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChatLink {
-    Chat { thread: String },
+    Chat {
+        thread: String,
+    },
     /// `thread`: `None` for Electron's links, which name only the message.
-    Message { thread: Option<String>, message: String, quote: Option<String> },
+    Message {
+        thread: Option<String>,
+        message: String,
+        quote: Option<String>,
+    },
 }
 
 impl ChatLink {
@@ -148,7 +154,11 @@ mod tests {
         let chat = ChatLink::Chat { thread: "0b7e-4c".into() };
         assert_eq!(chat.href(), "brain-chat:0b7e-4c");
         assert_eq!(parse(&chat.href()), Some(chat));
-        let message = ChatLink::Message { thread: Some("t 1".into()), message: "assistant:msg_01/x".into(), quote: Some("A (quoted) line & more\nsecond".into()) };
+        let message = ChatLink::Message {
+            thread: Some("t 1".into()),
+            message: "assistant:msg_01/x".into(),
+            quote: Some("A (quoted) line & more\nsecond".into()),
+        };
         let href = message.href();
         assert_eq!(href, "brain-chat-message:t%201/assistant%3Amsg_01%2Fx?quote=A%20%28quoted%29%20line%20%26%20more%0Asecond");
         assert!(!href.contains([' ', '(', ')', '[', ']']));
@@ -179,10 +189,18 @@ mod tests {
 
     #[test]
     fn chat_chips_and_citations_reach_the_agent_and_the_note() {
-        let chat = record(serde_json::json!({ "kind": "chat", "id": "chat_0a1b2c3d4e5f", "thread": "t-9", "title": "Garden plans", "note": "Conversations/2026-10-28 Garden plans.md" }));
-        let quote = record(serde_json::json!({ "kind": "chat-quote", "id": "chat-quote_0a1b2c3d4e5f", "thread": "t-9", "message": "assistant:m2", "title": "Garden plans", "role": "assistant",
-            "text": "**Ferns** like shade.\nWater weekly.", "comment": "Is this right for my balcony?", "note": "Conversations/2026-10-28 Garden plans.md" }));
-        let text = format!("Compare {} with {}", crate::context::context_link("chat", &chat.id, &crate::context::record_label(&chat)), crate::context::context_link("chat-quote", &quote.id, &crate::context::record_label(&quote)));
+        let chat = record(
+            serde_json::json!({ "kind": "chat", "id": "chat_0a1b2c3d4e5f", "thread": "t-9", "title": "Garden plans", "note": "Conversations/2026-10-28 Garden plans.md" }),
+        );
+        let quote = record(
+            serde_json::json!({ "kind": "chat-quote", "id": "chat-quote_0a1b2c3d4e5f", "thread": "t-9", "message": "assistant:m2", "title": "Garden plans", "role": "assistant",
+            "text": "**Ferns** like shade.\nWater weekly.", "comment": "Is this right for my balcony?", "note": "Conversations/2026-10-28 Garden plans.md" }),
+        );
+        let text = format!(
+            "Compare {} with {}",
+            crate::context::context_link("chat", &chat.id, &crate::context::record_label(&chat)),
+            crate::context::context_link("chat-quote", &quote.id, &crate::context::record_label(&quote))
+        );
         assert_eq!(crate::context::context_references(&text).len(), 2);
         assert_eq!(crate::context::record_label(&quote), "Is this right for my balcony?");
         let sent = crate::context::project_prompt(&text, &[chat.clone(), quote.clone()], None);
@@ -192,7 +210,10 @@ mod tests {
         assert!(sent.contains("source: a reply in the chat “Garden plans”"), "{sent}");
         assert!(sent.contains("\n  **Ferns** like shade.\n  Water weekly.\n"), "{sent}");
         assert!(sent.contains("the user's comment on the quote") && sent.contains("\n  Is this right for my balcony?\n"), "{sent}");
-        let message: crate::ChatMessage = serde_json::from_value(serde_json::json!({ "id": "u1", "role": "user", "text": text, "createdAt": 1_800_000_000_000i64, "context": [chat, quote] })).unwrap();
+        let message: crate::ChatMessage = serde_json::from_value(
+            serde_json::json!({ "id": "u1", "role": "user", "text": text, "createdAt": 1_800_000_000_000i64, "context": [chat, quote] }),
+        )
+        .unwrap();
         let note = crate::note::conversation_turns(&[&message], &[], "/v", 1_800_000_000_000, "Codex");
         assert!(note.contains("Compare [[Conversations/2026-10-28 Garden plans|Garden plans]] with [Garden plans](brain-chat-message:t-9/assistant%3Am2?quote=Ferns%20like%20shade.)"), "{note}");
         assert!(note.contains("> [!quote] [Garden plans](brain-chat-message:t-9/assistant%3Am2?quote=Ferns%20like%20shade.)\n> **Ferns** like shade.\n> Water weekly.\n>\n> *Comment:* Is this right for my balcony?"), "{note}");

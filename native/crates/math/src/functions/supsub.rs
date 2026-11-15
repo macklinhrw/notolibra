@@ -69,7 +69,9 @@ pub fn html(group: &ParseNode, options: &Options) -> Result<DomNode> {
     let margin_right = make_em((0.5 / metrics.pt_per_em) / options.size_multiplier);
     let mut margin_left = None;
     if subm.is_some() {
-        let is_oiint = value_base.as_deref().is_some_and(|b| matches!(&b.kind, Kind::Op(op) if matches!(&op.base, OpBase::Symbol(n) if n == "\\oiint" || n == "\\oiiint")));
+        let is_oiint = value_base
+            .as_deref()
+            .is_some_and(|b| matches!(&b.kind, Kind::Op(op) if matches!(&op.base, OpBase::Symbol(n) if n == "\\oiint" || n == "\\oiiint")));
         if matches!(base, DomNode::Symbol(_)) || is_oiint {
             margin_left = Some(make_em(-base.italic()));
         }

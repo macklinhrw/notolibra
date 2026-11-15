@@ -231,7 +231,9 @@ fn work(document: &dyn Document, shared: &(Mutex<State>, Condvar), events: &Unbo
         let ms = started.elapsed().as_secs_f64() * 1000.;
         if ms > 40. {
             match &job {
-                Job::Tiles { page, cols, rows, .. } => log::debug!("pdf: render: page {} tiles {cols:?} × {rows:?} took {ms:.0} ms", page + 1),
+                Job::Tiles { page, cols, rows, .. } => {
+                    log::debug!("pdf: render: page {} tiles {cols:?} × {rows:?} took {ms:.0} ms", page + 1)
+                }
                 Job::Preview(key, _) => log::debug!("pdf: render: page {} preview took {ms:.0} ms", key.page + 1),
             }
         }
@@ -443,7 +445,8 @@ impl Cache {
             }
         }
         if self.preview_bytes > preview_budget {
-            let mut order: Vec<(u64, PreviewKey)> = self.previews.iter().filter(|(_, e)| e.used < clock).map(|(k, e)| (e.used, *k)).collect();
+            let mut order: Vec<(u64, PreviewKey)> =
+                self.previews.iter().filter(|(_, e)| e.used < clock).map(|(k, e)| (e.used, *k)).collect();
             order.sort_unstable_by_key(|(used, _)| *used);
             for (_, key) in order {
                 if self.preview_bytes <= preview_budget {
@@ -461,13 +464,13 @@ impl Cache {
         if let Some(entry) = self.tiles.remove(key) {
             self.tile_bytes -= entry.bytes();
             self.retire_image(entry.image);
-            let still = self.tiles.keys().any(|k| k.page == key.page && k.scale == key.scale && k.rotation == key.rotation && k.dark == key.dark);
+            let still =
+                self.tiles.keys().any(|k| k.page == key.page && k.scale == key.scale && k.rotation == key.rotation && k.dark == key.dark);
             if !still && let Some(scales) = self.scales.get_mut(&(key.page, key.rotation, key.dark)) {
                 scales.remove(&key.scale);
             }
         }
     }
-
 
     /// A page's bitmaps, when its box turns out different.
     pub fn drop_page(&mut self, page: u32) {
@@ -513,5 +516,4 @@ impl Cache {
     pub fn bytes(&self) -> (usize, usize) {
         (self.tile_bytes, self.preview_bytes)
     }
-
 }

@@ -15,10 +15,18 @@ pub(crate) enum Motion {
     /// `gk` `gj`: display lines, through the host.
     DisplayUp,
     DisplayDown,
-    WordForward { big: bool },
-    WordEnd { big: bool },
-    WordBack { big: bool },
-    WordEndBack { big: bool },
+    WordForward {
+        big: bool,
+    },
+    WordEnd {
+        big: bool,
+    },
+    WordBack {
+        big: bool,
+    },
+    WordEndBack {
+        big: bool,
+    },
     /// `0`, Home.
     LineStart,
     /// `^`.
@@ -36,12 +44,20 @@ pub(crate) enum Motion {
     /// `_`.
     CurrentLine,
     /// `gg` (first) and `G`.
-    Goto { first: bool },
+    Goto {
+        first: bool,
+    },
     /// `%`: the matching bracket, or with a count that percentage of lines.
     Percent,
-    Find { ch: char, forward: bool, till: bool },
+    Find {
+        ch: char,
+        forward: bool,
+        till: bool,
+    },
     /// `;` and `,`.
-    RepeatFind { reverse: bool },
+    RepeatFind {
+        reverse: bool,
+    },
     SentenceForward,
     SentenceBack,
     ParagraphForward,
@@ -51,13 +67,24 @@ pub(crate) enum Motion {
     ScreenMiddle,
     ScreenBottom,
     /// `n` and `N`.
-    SearchNext { reverse: bool },
+    SearchNext {
+        reverse: bool,
+    },
     /// `*` `#` (`whole`) and `g*` `g#`.
-    SearchWord { forward: bool, whole: bool },
+    SearchWord {
+        forward: bool,
+        whole: bool,
+    },
     /// `/` and `?`, once the host's prompt returns the pattern.
-    Search { forward: bool, pattern: String },
+    Search {
+        forward: bool,
+        pattern: String,
+    },
     /// `'x` (linewise) and `` `x ``.
-    Mark { name: char, linewise: bool },
+    Mark {
+        name: char,
+        linewise: bool,
+    },
 }
 
 /// How an operator takes a motion's text.
@@ -484,10 +511,17 @@ pub(crate) fn match_bracket(buf: &Buf, pos: usize) -> Option<usize> {
     const PAIRS: [(char, char); 3] = [('(', ')'), ('[', ']'), ('{', '}')];
     let line = buf.line_at(pos);
     let text = buf.text;
-    let (at, c) = text[pos..line.to].char_indices().find(|(_, c)| PAIRS.iter().any(|(o, cl)| c == o || c == cl)).map(|(i, c)| (pos + i, c))?;
-    let (open, close, forward) = PAIRS
-        .iter()
-        .find_map(|&(o, cl)| if c == o { Some((o, cl, true)) } else if c == cl { Some((o, cl, false)) } else { None })?;
+    let (at, c) =
+        text[pos..line.to].char_indices().find(|(_, c)| PAIRS.iter().any(|(o, cl)| c == o || c == cl)).map(|(i, c)| (pos + i, c))?;
+    let (open, close, forward) = PAIRS.iter().find_map(|&(o, cl)| {
+        if c == o {
+            Some((o, cl, true))
+        } else if c == cl {
+            Some((o, cl, false))
+        } else {
+            None
+        }
+    })?;
     let mut depth = 0usize;
     if forward {
         for (i, ch) in text[at..].char_indices() {

@@ -297,7 +297,9 @@ impl FigureEngine {
                 None => function.call::<_, Option<String>>((place as f64,)),
             };
             match result.catch(&ctx) {
-                Ok(json) => json.and_then(|json| serde_json::from_str::<Frame>(&json).map_err(|e| ::log::warn!("learn: a figure's frame couldn't be read: {e}")).ok()),
+                Ok(json) => json.and_then(|json| {
+                    serde_json::from_str::<Frame>(&json).map_err(|e| ::log::warn!("learn: a figure's frame couldn't be read: {e}")).ok()
+                }),
                 Err(error) => {
                     ::log::warn!("learn: the figure engine's {name}: {}", caught(error));
                     None
@@ -359,9 +361,18 @@ impl FigureEngine {
 
     pub fn timing(&self, place: usize) -> Timing {
         self.context.with(|ctx| {
-            let json = ctx.globals().get::<_, Function>("__timing").ok().and_then(|f| f.call::<_, String>((place as f64,)).ok()).unwrap_or_default();
+            let json = ctx
+                .globals()
+                .get::<_, Function>("__timing")
+                .ok()
+                .and_then(|f| f.call::<_, String>((place as f64,)).ok())
+                .unwrap_or_default();
             let Ok(Value::Array(v)) = serde_json::from_str::<Value>(&json) else { return Timing::default() };
-            Timing { pending: v.first().and_then(Value::as_bool).unwrap_or(false), animating: v.get(1).and_then(Value::as_bool).unwrap_or(false), due: v.get(2).and_then(Value::as_f64) }
+            Timing {
+                pending: v.first().and_then(Value::as_bool).unwrap_or(false),
+                animating: v.get(1).and_then(Value::as_bool).unwrap_or(false),
+                due: v.get(2).and_then(Value::as_f64),
+            }
         })
     }
 }
@@ -496,7 +507,10 @@ impl Measurer {
                 let advance = *cache.entry(key).or_insert_with(|| {
                     // The font's own glyph, else the first fallback that has one (as `paint` draws it).
                     let fallbacks = FALLBACKS.iter().map(|f| self.text.resolve_font(&Font { family: (*f).into(), ..font.clone() }));
-                    std::iter::once(id).chain(fallbacks).find_map(|f| self.text.advance(f, px(size), ch).ok()).map_or_else(|| f32::from(self.text.layout_width(id, px(size), ch)), |a| f32::from(a.width))
+                    std::iter::once(id)
+                        .chain(fallbacks)
+                        .find_map(|f| self.text.advance(f, px(size), ch).ok())
+                        .map_or_else(|| f32::from(self.text.layout_width(id, px(size), ch)), |a| f32::from(a.width))
                 });
                 width += advance;
             }
@@ -508,7 +522,13 @@ impl Measurer {
         }
         // SVG's letter-spacing: after every character.
         if let Some(spacing) = number(s.get("spacing")) {
-            width += spacing * spans.as_array().into_iter().flatten().map(|span| span.get("t").and_then(Value::as_str).map_or(0, |t| t.chars().count())).sum::<usize>() as f32;
+            width += spacing
+                * spans
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|span| span.get("t").and_then(Value::as_str).map_or(0, |t| t.chars().count()))
+                    .sum::<usize>() as f32;
         }
         (width, ascent, descent)
     }
@@ -565,9 +585,22 @@ pub struct Run {
 /// lesson's `components.js` when the page loads it; `ticks` the page's
 /// checklists, read live by `f.checked`; `reduced_motion` whether the system
 /// asks for less motion now.
-pub fn run(doc: &Doc, components: Option<&str>, ticks: Ticks, text: Arc<TextSystem>, fonts: Fonts, palette: &str, reduced_motion: bool) -> Run {
+pub fn run(
+    doc: &Doc,
+    components: Option<&str>,
+    ticks: Ticks,
+    text: Arc<TextSystem>,
+    fonts: Fonts,
+    palette: &str,
+    reduced_motion: bool,
+) -> Run {
     let started = Instant::now();
-    let failed = |problem: String, n: usize| Run { engine: None, figures: vec![Mounted::Failed(problem.clone()); n], problems: vec![problem], millis: 0. };
+    let failed = |problem: String, n: usize| Run {
+        engine: None,
+        figures: vec![Mounted::Failed(problem.clone()); n],
+        problems: vec![problem],
+        millis: 0.,
+    };
     let n = doc.figures.len();
     let Ok(runtime) = Runtime::new() else { return failed("The figure engine couldn't start.".into(), n) };
     runtime.set_memory_limit(512 << 20);
@@ -585,14 +618,22 @@ pub fn run(doc: &Doc, components: Option<&str>, ticks: Ticks, text: Arc<TextSyst
         let set = || -> rquickjs::Result<()> {
             globals.set("__measure", Function::new(ctx.clone(), move |json: String| m.measure(&json))?)?;
             let m = measurer.clone();
-            globals.set("__measureHtml", Function::new(ctx.clone(), move |html: String, width: f64, size: f64| m.measure_html(&html, width, size))?)?;
+            globals.set(
+                "__measureHtml",
+                Function::new(ctx.clone(), move |html: String, width: f64, size: f64| m.measure_html(&html, width, size))?,
+            )?;
             globals.set("__paletteJson", palette)?;
             globals.set("__reducedMotion", reduced_motion)?;
             let skipped = skipped_by.clone();
             globals.set("__now", Function::new(ctx.clone(), move || clock.elapsed().as_secs_f64() * 1000. + skipped.get())?)?;
             globals.set("__labelsJson", serde_json::to_string(&doc.labels).unwrap_or_default())?;
             let ticks = ticks.clone();
-            globals.set("__checked", Function::new(ctx.clone(), move |id: String| ticks.borrow().get(&id).map(|t| serde_json::to_string(t).unwrap_or_default()))?)?;
+            globals.set(
+                "__checked",
+                Function::new(ctx.clone(), move |id: String| {
+                    ticks.borrow().get(&id).map(|t| serde_json::to_string(t).unwrap_or_default())
+                })?,
+            )?;
             Ok(())
         };
         if let Err(error) = set() {
@@ -603,7 +644,10 @@ pub fn run(doc: &Doc, components: Option<&str>, ticks: Ticks, text: Arc<TextSyst
         // the largest (about 7 ms to evaluate, as long as the rest together): a page whose scripts
         // name nothing of 3D goes without it.
         let spatial = uses_3d(doc, components);
-        let engine = learn::explainer::ENGINE.iter().filter(|(name, _)| spatial || *name != SCENE3D).try_for_each(|(name, source)| eval(&ctx, source, name));
+        let engine = learn::explainer::ENGINE
+            .iter()
+            .filter(|(name, _)| spatial || *name != SCENE3D)
+            .try_for_each(|(name, source)| eval(&ctx, source, name));
         if let Err(error) = engine.and_then(|_| eval(&ctx, HOST, "host.js")) {
             problems.push(format!("the figure engine: {error}"));
             return;
@@ -643,5 +687,16 @@ pub fn run(doc: &Doc, components: Option<&str>, ticks: Ticks, text: Arc<TextSyst
     while figures.len() < n {
         figures.push(Mounted::Failed("the figure engine didn't run".into()));
     }
-    Run { engine: Some(FigureEngine { _runtime: runtime, context, clock, skipped, serial: ENGINES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }), figures, problems, millis: started.elapsed().as_secs_f32() * 1000. }
+    Run {
+        engine: Some(FigureEngine {
+            _runtime: runtime,
+            context,
+            clock,
+            skipped,
+            serial: ENGINES.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        }),
+        figures,
+        problems,
+        millis: started.elapsed().as_secs_f32() * 1000.,
+    }
 }

@@ -37,13 +37,24 @@ impl ChatPane {
             .gap(px(2.))
             .min_w_0()
             .child(div().font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child("Cut off when Notolibra closed"))
-            .child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child("The last reply stopped partway. Continue picks it up where it left off."));
+            .child(
+                div()
+                    .text_style(::ui::Type::Caption)
+                    .text_color(pal.muted_foreground)
+                    .child("The last reply stopped partway. Continue picks it up where it left off."),
+            );
         Some(
             ::ui::Banner::new("chat-closed")
                 .tone(::ui::Tone::Warning)
                 .icon(::ui::Icon::new("rotate-ccw").size_px(px(13.)).color(pal.warning))
                 .content(content)
-                .action(::ui::Button::new("chat-closed-continue").label("Continue").primary().xsmall().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_closed(cx)))),
+                .action(
+                    ::ui::Button::new("chat-closed-continue")
+                        .label("Continue")
+                        .primary()
+                        .xsmall()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.continue_closed(cx))),
+                ),
         )
     }
 }

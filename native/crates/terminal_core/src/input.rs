@@ -22,7 +22,10 @@ pub struct Modifiers {
 
 impl Modifiers {
     fn mods(self) -> GhosttyMods {
-        (if self.shift { MODS_SHIFT } else { 0 }) | (if self.control { MODS_CTRL } else { 0 }) | (if self.alt { MODS_ALT } else { 0 }) | (if self.command { MODS_SUPER } else { 0 })
+        (if self.shift { MODS_SHIFT } else { 0 })
+            | (if self.control { MODS_CTRL } else { 0 })
+            | (if self.alt { MODS_ALT } else { 0 })
+            | (if self.command { MODS_SUPER } else { 0 })
     }
 }
 
@@ -164,13 +167,16 @@ impl KeyEncoder {
         // control characters (Ghostty derives those itself).
         let text: Option<String> = match key.text.filter(|t| !t.is_empty() && !t.chars().any(char::is_control)) {
             Some(text) => Some(text.to_owned()),
-            None if m.control => unshifted.filter(|c| !c.is_control()).map(|c| if m.shift { c.to_ascii_uppercase() } else { c }.to_string()),
+            None if m.control => {
+                unshifted.filter(|c| !c.is_control()).map(|c| if m.shift { c.to_ascii_uppercase() } else { c }.to_string())
+            }
             None => None,
         };
         let text = text.filter(|_| !matches!(key.key, "enter" | "tab" | "backspace" | "escape" | "delete"));
         // Shift is consumed by a character it typed (T3 Code's
         // `ghosttyConsumedMods`).
-        let consumed = if m.shift && !m.control && !m.alt && text.as_deref().is_some_and(|t| t.chars().count() == 1) { MODS_SHIFT } else { 0 };
+        let consumed =
+            if m.shift && !m.control && !m.alt && text.as_deref().is_some_and(|t| t.chars().count() == 1) { MODS_SHIFT } else { 0 };
         let action = match key.action {
             KeyAction::Press => KEY_ACTION_PRESS,
             KeyAction::Repeat => KEY_ACTION_REPEAT,
@@ -219,7 +225,8 @@ pub fn paste_bytes(text: &str, bracketed: bool) -> Vec<u8> {
     let mut len = 0usize;
     // SAFETY: the input is modified in place; the output has room for the
     // input and both markers.
-    let result = unsafe { ghostty_paste_encode(data.as_mut_ptr().cast(), data.len(), bracketed, out.as_mut_ptr().cast(), out.len(), &mut len) };
+    let result =
+        unsafe { ghostty_paste_encode(data.as_mut_ptr().cast(), data.len(), bracketed, out.as_mut_ptr().cast(), out.len(), &mut len) };
     if result != SUCCESS {
         return Vec::new();
     }
@@ -354,7 +361,13 @@ pub fn find_links(line: &str) -> Vec<(usize, usize, String)> {
     let mut i = 0;
     while i < chars.len() {
         let rest: String = chars[i..chars.len().min(i + 8)].iter().collect::<String>().to_ascii_lowercase();
-        let scheme = if rest.starts_with("https://") { 8 } else if rest.starts_with("http://") { 7 } else { 0 };
+        let scheme = if rest.starts_with("https://") {
+            8
+        } else if rest.starts_with("http://") {
+            7
+        } else {
+            0
+        };
         let boundary = i == 0 || !chars[i - 1].is_alphanumeric();
         if scheme == 0 || !boundary {
             i += 1;
@@ -394,7 +407,8 @@ pub fn link_at(rows: &[crate::Row], columns: usize, row: usize, column: usize) -
     }
     // One char per cell, each row padded to the width, so an index maps
     // back to a cell.
-    let text: String = rows[first..=last].iter().map(|r| format!("{:<columns$}", r.text.chars().take(columns).collect::<String>())).collect();
+    let text: String =
+        rows[first..=last].iter().map(|r| format!("{:<columns$}", r.text.chars().take(columns).collect::<String>())).collect();
     let at = (row - first) * columns + column;
     let (start, end, url) = find_links(&text).into_iter().find(|(start, end, _)| (*start..*end).contains(&at))?;
     let cells = (start / columns..=(end - 1) / columns)
@@ -418,7 +432,10 @@ mod tests {
     #[test]
     fn finds_web_links_without_trailing_punctuation() {
         assert_eq!(find_links("see https://example.com/a?b=1."), vec![(4, 29, "https://example.com/a?b=1".to_owned())]);
-        assert_eq!(find_links("(http://x.org/y) and HTTPS://Z.io"), vec![(1, 15, "http://x.org/y".to_owned()), (21, 33, "HTTPS://Z.io".to_owned())]);
+        assert_eq!(
+            find_links("(http://x.org/y) and HTTPS://Z.io"),
+            vec![(1, 15, "http://x.org/y".to_owned()), (21, 33, "HTTPS://Z.io".to_owned())]
+        );
         assert!(find_links("nothttps://x and https:// alone").is_empty());
     }
 

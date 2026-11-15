@@ -340,7 +340,11 @@ impl RibbonBuilder {
             let bar: Vec<RibbonEntry> = matches.iter().filter(|e| e.visible).cloned().collect();
             (bar, ())
         };
-        let mut rows: Vec<(String, Bounds<Pixels>)> = bar.iter().filter(|e| e.id != drag.id).filter_map(|e| tiles.get(&e.id).filter(|(r, _)| *r == Region::Bar).map(|(_, b)| (e.id.clone(), *b))).collect();
+        let mut rows: Vec<(String, Bounds<Pixels>)> = bar
+            .iter()
+            .filter(|e| e.id != drag.id)
+            .filter_map(|e| tiles.get(&e.id).filter(|(r, _)| *r == Region::Bar).map(|(_, b)| (e.id.clone(), *b)))
+            .collect();
         rows.sort_by(|a, b| a.1.top().partial_cmp(&b.1.top()).unwrap_or(std::cmp::Ordering::Equal));
         let before = rows.iter().find(|(_, b)| at.y < b.top() + b.size.height / 2.).map(|(id, _)| id.clone()).or_else(|| {
             // After the last icon shown, ahead of whatever follows it.
@@ -395,7 +399,13 @@ impl RibbonBuilder {
                     if !bar.contains(&at) {
                         return true;
                     }
-                    let direction = if at.y < bar.top() + px(EDGE) { -1. } else if at.y > bar.bottom() - px(EDGE) { 1. } else { 0. };
+                    let direction = if at.y < bar.top() + px(EDGE) {
+                        -1.
+                    } else if at.y > bar.bottom() - px(EDGE) {
+                        1.
+                    } else {
+                        0.
+                    };
                     let max = this.bar_max_scroll(cx);
                     let next = (this.bar_scroll + direction * 16. * 0.45).clamp(0., max);
                     if next != this.bar_scroll {
@@ -601,21 +611,75 @@ impl Render for RibbonBuilder {
             let key = id.clone();
             // The flexible space's icon sits in the middle of its stretch.
             let (box_top, box_h) = if id == SPACE { (y + (h - BAR_ITEM[1]) / 2., BAR_ITEM[1]) } else { (y, *h) };
-            tray = tray.child(self.tile(id, Region::Bar, cx).absolute().left(px(left)).top(px(box_top)).w(px(BAR_ITEM[0])).h(px(box_h)).rounded(ui::radius::SM).flex().items_center().justify_center()
-                .when(slot || lit, |t| t.bg(c.tool_hover))
-                .when(!slot, |t| t.child(div().when(!native && id != SPACE, |d| d.opacity(0.45)).child(ui::Icon::new(icon).size(ui::IconSize::Lg).color(if lit { c.tool_hover_foreground } else { c.foreground }))))
-                .when(focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()), |t| t.child(ui::focus::ring(ui::radius::SM, c.ring)))
-                .tooltip({ let tip = tile_tip(id); move |w, cx| ::ui::Tip::new(tip.clone()).build(w, cx) })
-                .child(canvas(move |b, _, _| { tiles.borrow_mut().insert(key.clone(), (Region::Bar, b)); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()));
+            tray = tray.child(
+                self.tile(id, Region::Bar, cx)
+                    .absolute()
+                    .left(px(left))
+                    .top(px(box_top))
+                    .w(px(BAR_ITEM[0]))
+                    .h(px(box_h))
+                    .rounded(ui::radius::SM)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(slot || lit, |t| t.bg(c.tool_hover))
+                    .when(!slot, |t| {
+                        t.child(div().when(!native && id != SPACE, |d| d.opacity(0.45)).child(
+                            ui::Icon::new(icon).size(ui::IconSize::Lg).color(if lit { c.tool_hover_foreground } else { c.foreground }),
+                        ))
+                    })
+                    .when(focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()), |t| {
+                        t.child(ui::focus::ring(ui::radius::SM, c.ring))
+                    })
+                    .tooltip({
+                        let tip = tile_tip(id);
+                        move |w, cx| ::ui::Tip::new(tip.clone()).build(w, cx)
+                    })
+                    .child(
+                        canvas(
+                            move |b, _, _| {
+                                tiles.borrow_mut().insert(key.clone(), (Region::Bar, b));
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    ),
+            );
         }
         if bar.is_empty() {
-            tray = tray.child(div().absolute().inset_0().flex().items_center().justify_center().p(px(8.)).text_style(ui::Type::Small).text_color(c.muted_foreground).text_center().child(if self.query.trim().is_empty() { text.drop_here } else { "No matching items" }));
+            tray = tray.child(
+                div()
+                    .absolute()
+                    .inset_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p(px(8.))
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .text_center()
+                    .child(if self.query.trim().is_empty() { text.drop_here } else { "No matching items" }),
+            );
         }
 
         // The collection.
-        let mut tiles_area = div().id(SharedString::from(format!("{key}-settings-collection"))).relative().flex().flex_wrap().content_start().gap(px(12.)).p(px(16.)).min_h(px(bar_height)).rounded(ui::radius::LG).bg(collection_fill);
+        let mut tiles_area = div()
+            .id(SharedString::from(format!("{key}-settings-collection")))
+            .relative()
+            .flex()
+            .flex_wrap()
+            .content_start()
+            .gap(px(12.))
+            .p(px(16.))
+            .min_h(px(bar_height))
+            .rounded(ui::radius::LG)
+            .bg(collection_fill);
         let collection_bounds = self.collection.clone();
-        tiles_area = tiles_area.child(canvas(move |b, _, _| collection_bounds.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+        tiles_area =
+            tiles_area.child(canvas(move |b, _, _| collection_bounds.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         for entry in &collection {
             let id = entry.id.clone();
             let slot = dragging.as_deref() == Some(id.as_str());
@@ -639,19 +703,50 @@ impl Render for RibbonBuilder {
                     .when(slot, |t| t.bg(c.tool_hover))
                     .when(!native && !slot, |t| t.opacity(0.45))
                     .when(!slot, |t| {
-                        t.child(div().size(px(32.)).flex_none().rounded(ui::radius::LG).flex().items_center().justify_center().bg(if lit { c.tool_hover } else { c.selected }).child(ui::Icon::new(icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)))
-                            .child(div().text_style(ui::Type::Caption).text_center().text_color(c.foreground).child(label(&id)))
+                        t.child(
+                            div()
+                                .size(px(32.))
+                                .flex_none()
+                                .rounded(ui::radius::LG)
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .bg(if lit { c.tool_hover } else { c.selected })
+                                .child(ui::Icon::new(icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)),
+                        )
+                        .child(div().text_style(ui::Type::Caption).text_center().text_color(c.foreground).child(label(&id)))
                     })
-                    .when(focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()), |t| t.child(ui::focus::ring(ui::radius::SM, c.ring)))
+                    .when(focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()), |t| {
+                        t.child(ui::focus::ring(ui::radius::SM, c.ring))
+                    })
                     .tooltip({
                         let tip = tile_tip(&id);
                         move |w, cx| ::ui::Tip::new(tip.clone()).build(w, cx)
                     })
-                    .child(canvas(move |b, _, _| { tiles.borrow_mut().insert(key.clone(), (Region::Collection, b)); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
+                    .child(
+                        canvas(
+                            move |b, _, _| {
+                                tiles.borrow_mut().insert(key.clone(), (Region::Collection, b));
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    ),
             );
         }
         if collection.is_empty() {
-            tiles_area = tiles_area.child(div().self_center().w_full().text_style(ui::Type::Small).text_color(c.muted_foreground).text_center().child(if self.query.trim().is_empty() { text.all_in_bar } else { "No matching items" }));
+            tiles_area = tiles_area.child(
+                div()
+                    .self_center()
+                    .w_full()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .text_center()
+                    .child(if self.query.trim().is_empty() { text.all_in_bar } else { "No matching items" }),
+            );
         }
 
         let heading = |text: &'static str| div().mb(px(10.)).text_style(ui::Type::BodyStrong).child(text);
@@ -685,8 +780,21 @@ impl Render for RibbonBuilder {
                         None
                     };
                     let (visible, id) = (entry.visible, entry.id.clone());
-                    d.child(div().min_w_0().child(label(&entry.id)).when_some(note, |d, note| d.child(div().mt(px(4.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(note))))
-                        .child(recorded(ui::Button::new(SharedString::from(format!("{key}-settings-visibility"))).icon(if visible { "eye-off" } else { "eye" }).label(if visible { text.remove } else { text.add }).outline().small(), "visibility", &self.buttons).on_click(cx.listener(move |this, _, _, cx| this.set_visible(&id, !visible, cx))))
+                    d.child(div().min_w_0().child(label(&entry.id)).when_some(note, |d, note| {
+                        d.child(div().mt(px(4.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(note))
+                    }))
+                    .child(
+                        recorded(
+                            ui::Button::new(SharedString::from(format!("{key}-settings-visibility")))
+                                .icon(if visible { "eye-off" } else { "eye" })
+                                .label(if visible { text.remove } else { text.add })
+                                .outline()
+                                .small(),
+                            "visibility",
+                            &self.buttons,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_visible(&id, !visible, cx))),
+                    )
                 }
                 None => d.child(div().min_w_0().text_color(c.foreground).child(text.select)),
             });
@@ -720,26 +828,42 @@ impl Render for RibbonBuilder {
                     .text_style(ui::Type::Small)
                     .text_color(c.muted_foreground)
                     .child(text.reset_help)
-                    .child(recorded(ui::Button::new(SharedString::from(format!("{key}-settings-reset"))).icon("rotate-ccw").label(text.reset).outline().small(), "reset", &self.buttons).on_click(cx.listener(|this, _, _, cx| this.reset(cx)))),
+                    .child(
+                        recorded(
+                            ui::Button::new(SharedString::from(format!("{key}-settings-reset")))
+                                .icon("rotate-ccw")
+                                .label(text.reset)
+                                .outline()
+                                .small(),
+                            "reset",
+                            &self.buttons,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.reset(cx))),
+                    ),
             )
             .when(dragging.is_some(), |r| r.cursor(CursorStyle::ClosedHand));
         if self.gesture.is_some() || self.drag.is_some() {
             let listener = entity.clone();
             root = root.child(
-                canvas(|_, _, _| (), move |_, _, window, _| {
-                    let moved = listener.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Capture {
-                            moved.update(cx, |this, cx| this.pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), cx));
-                        }
-                    });
-                    let released = listener.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            released.update(cx, |this, cx| this.released(event.position, cx));
-                        }
-                    });
-                })
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        let moved = listener.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                moved.update(cx, |this, cx| {
+                                    this.pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), cx)
+                                });
+                            }
+                        });
+                        let released = listener.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                                released.update(cx, |this, cx| this.released(event.position, cx));
+                            }
+                        });
+                    },
+                )
                 .absolute()
                 .size_0(),
             );
@@ -749,7 +873,24 @@ impl Render for RibbonBuilder {
             && let Some(item) = (catalog.item)(&drag.id)
         {
             let at = drag.pointer - point(px(BAR_ITEM[0] / 2.), px(16.));
-            root = root.child(deferred(anchored().position(at).child(div().relative().w(px(34.)).h(px(32.)).rounded(ui::radius::SM).bg(c.tool_hover).flex().items_center().justify_center().child(ui::declared_floating()).child(ui::Icon::new(item.icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)))).with_priority(5));
+            root = root.child(
+                deferred(
+                    anchored().position(at).child(
+                        div()
+                            .relative()
+                            .w(px(34.))
+                            .h(px(32.))
+                            .rounded(ui::radius::SM)
+                            .bg(c.tool_hover)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(ui::declared_floating())
+                            .child(ui::Icon::new(item.icon).size(ui::IconSize::Lg).color(c.tool_hover_foreground)),
+                    ),
+                )
+                .with_priority(5),
+            );
         }
         root
     }
@@ -773,13 +914,16 @@ impl RibbonBuilder {
                     cx.notify_visual();
                 }
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener({
-                let key = key.clone();
-                move |this, event: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.pressed(&key, event, window, cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener({
+                    let key = key.clone();
+                    move |this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.pressed(&key, event, window, cx);
+                    }
+                }),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if std::mem::take(&mut this.suppress_click) {
                     return;
@@ -790,13 +934,22 @@ impl RibbonBuilder {
     }
 }
 
-
 /// A button whose bounds are kept for checks.
 fn recorded<B: ParentElement + Styled>(button: B, name: &'static str, buttons: &Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>) -> B {
     let buttons = buttons.clone();
-    button.relative().child(canvas(move |b, _, _| { buttons.borrow_mut().insert(name, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+    button.relative().child(
+        canvas(
+            move |b, _, _| {
+                buttons.borrow_mut().insert(name, b);
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full(),
+    )
 }
-
 
 #[cfg(test)]
 mod tests {

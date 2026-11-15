@@ -1,15 +1,15 @@
 //! note_editor: modules split out of the app crate (native/README.md → Crates).
 
-pub mod editor;
 pub mod block_picker;
-pub mod mentions;
-pub mod properties;
-pub mod note_suggest;
-pub mod message_markdown;
-pub mod markdown_blocks;
 pub mod chips;
+pub mod editor;
+pub mod markdown_blocks;
+pub mod mentions;
+pub mod message_markdown;
 pub mod message_perf;
 pub mod note_pane;
+pub mod note_suggest;
+pub mod properties;
 
 #[allow(unused_imports)]
 use app_core::app_clipboard;

@@ -34,7 +34,11 @@ fn note_focused(d: &Driver, id: &str, cx: &mut AsyncApp) -> bool {
 }
 
 fn codex_log_has(text: &str) -> bool {
-    std::fs::read_to_string(scratch_dir().join("codex.jsonl")).unwrap_or_default().lines().filter(|l| l.contains("\"tool-result\"")).any(|l| l.contains(text))
+    std::fs::read_to_string(scratch_dir().join("codex.jsonl"))
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| l.contains("\"tool-result\""))
+        .any(|l| l.contains(text))
 }
 
 fn view_of(d: &Driver, tab: &str, cx: &mut AsyncApp) -> Option<EntityId> {
@@ -44,10 +48,15 @@ fn view_of(d: &Driver, tab: &str, cx: &mut AsyncApp) -> Option<EntityId> {
 pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     // Visible terminals only at the user's request, in the guide and the descriptions.
     let guide = super::super::guide(crate::chat::Space::Chat);
-    let described = ["open_terminal", "run_in_terminal", "send_terminal_keys", "close_terminal"].iter().all(|name| super::super::find(name).is_some_and(|t| t.description.contains("Only when the user asks")));
+    let described = ["open_terminal", "run_in_terminal", "send_terminal_keys", "close_terminal"]
+        .iter()
+        .all(|name| super::super::find(name).is_some_and(|t| t.description.contains("Only when the user asks")));
     d.ok(
         "the guide and the acting terminal tools keep visible terminals to the user's requests (own shell otherwise)",
-        guide.contains("Run commands in your own shell") && guide.contains("only when the user asks") && guide.contains("never open a visible terminal on your own initiative") && described,
+        guide.contains("Run commands in your own shell")
+            && guide.contains("only when the user asks")
+            && guide.contains("never open a visible terminal on your own initiative")
+            && described,
         "missing the rule",
     );
     let Some(hub) = cx.update(|cx| crate::chat::hub(vault, cx)) else {
@@ -55,13 +64,21 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
         return;
     };
     for (id, mode) in [(T, RuntimeMode::AutoAcceptEdits), (ASK, RuntimeMode::ApprovalRequired)] {
-        cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Create { id: id.into(), settings: SettingsPatch { mode: Some(mode), ..Default::default() } }, cx)));
+        cx.update(|cx| {
+            hub.update(cx, |hub, cx| {
+                hub.command(Command::Create { id: id.into(), settings: SettingsPatch { mode: Some(mode), ..Default::default() } }, cx)
+            })
+        });
     }
     d.act(cx, |ws, window, cx| ws.open_chat(T, window, cx));
     d.frames(300, cx).await;
 
     // open_terminal with a command, the keyboard left in the note being typed in.
-    let note = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Ideas/Seeds.md"), None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
+    let note = d
+        .act(cx, |ws, window, cx| {
+            ws.open_note(&vault.join("Ideas/Seeds.md"), None, crate::host::LinkOptions::default(), None, false, window, cx)
+        })
+        .flatten();
     d.frames(300, cx).await;
     if let Some(note) = note.clone() {
         d.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
@@ -69,39 +86,85 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     d.frames(150, cx).await;
     let typing_before = note.as_deref().is_some_and(|id| note_focused(d, id, cx));
     let unasked = call(vault, "open_terminal", json!({}), Some(T), cx).await;
-    let opened = call_drawn(d, vault, "open_terminal", json!({ "because": "start it in a terminal I can see", "command": "echo hello-$((40+2))", "title": "Agent shell" }), Some(T), cx).await;
+    let opened = call_drawn(
+        d,
+        vault,
+        "open_terminal",
+        json!({ "because": "start it in a terminal I can see", "command": "echo hello-$((40+2))", "title": "Agent shell" }),
+        Some(T),
+        cx,
+    )
+    .await;
     d.frames(300, cx).await;
     let typing_after = note.as_deref().is_some_and(|id| note_focused(d, id, cx));
     let own = opened.text.split("terminal [").nth(1).and_then(|rest| rest.split(']').next()).map(str::to_owned);
     d.ok(
         "open_terminal needs `because`; with it, opens the chat's terminal and runs its command without taking the keyboard from the note",
-        !unasked.success && unasked.text.contains("because") && opened.success && opened.text.contains("hello-42") && opened.text.contains("Finished") && typing_before && typing_after,
+        !unasked.success
+            && unasked.text.contains("because")
+            && opened.success
+            && opened.text.contains("hello-42")
+            && opened.text.contains("Finished")
+            && typing_before
+            && typing_after,
         format!("{} ||| {} ||| typing {typing_before} → {typing_after}", unasked.text, opened.text),
     );
     let Some(own) = own else { return };
-    let state = d.read(cx, |ws, _| ws.pane(&own).map(|p| (p.state.get(OWNER_KEY).and_then(|v| v.as_str()).map(str::to_owned), p.state.get(crate::app_tools::terminal::BECAUSE_KEY).and_then(|v| v.as_str()).map(str::to_owned))));
+    let state = d.read(cx, |ws, _| {
+        ws.pane(&own).map(|p| {
+            (
+                p.state.get(OWNER_KEY).and_then(|v| v.as_str()).map(str::to_owned),
+                p.state.get(crate::app_tools::terminal::BECAUSE_KEY).and_then(|v| v.as_str()).map(str::to_owned),
+            )
+        })
+    });
     let listing = call(vault, "list_tabs", json!({}), Some(T), cx).await.text;
     d.ok(
         "the terminal is the chat's (kept in its state with `because`), and list_tabs says so",
-        state.as_ref().is_some_and(|(owner, because)| owner.as_deref() == Some(T) && because.as_deref() == Some("start it in a terminal I can see")) && line_of(&listing, &own).contains("this chat's tab") && line_of(&listing, &own).contains("at its prompt"),
+        state
+            .as_ref()
+            .is_some_and(|(owner, because)| owner.as_deref() == Some(T) && because.as_deref() == Some("start it in a terminal I can see"))
+            && line_of(&listing, &own).contains("this chat's tab")
+            && line_of(&listing, &own).contains("at its prompt"),
         format!("{state:?} / {}", line_of(&listing, &own)),
     );
     d.shot("terminal-owned", None, cx).await;
 
     // A command's output, finished.
     let ran = call_drawn(d, vault, "run_in_terminal", json!({ "command": "echo one-$((1+1))" }), Some(T), cx).await;
-    d.ok("run_in_terminal returns an echo's output and that it finished", ran.success && ran.text.contains("one-2") && ran.text.contains("Finished") && ran.text.contains("untrusted"), &ran.text);
+    d.ok(
+        "run_in_terminal returns an echo's output and that it finished",
+        ran.success && ran.text.contains("one-2") && ran.text.contains("Finished") && ran.text.contains("untrusted"),
+        &ran.text,
+    );
 
     // A command that outlasts the wait, then waiting for it.
-    let long = call_drawn(d, vault, "run_in_terminal", json!({ "command": "sleep 3; echo done-sleeping", "timeout_s": 1 }), Some(T), cx).await;
+    let long =
+        call_drawn(d, vault, "run_in_terminal", json!({ "command": "sleep 3; echo done-sleeping", "timeout_s": 1 }), Some(T), cx).await;
     let waited = call_drawn(d, vault, "wait_for_terminal", json!({ "tab": own }), Some(T), cx).await;
     d.ok(
         "a command that outlasts the wait is reported running, and wait_for_terminal sees it finish",
-        long.success && long.text.contains("`sleep` is still running") && waited.success && waited.text.contains("Finished") && waited.text.contains("done-sleeping"),
+        long.success
+            && long.text.contains("`sleep` is still running")
+            && waited.success
+            && waited.text.contains("Finished")
+            && waited.text.contains("done-sleeping"),
         format!("{} ||| {}", long.text, waited.text),
     );
-    let text = call_drawn(d, vault, "run_in_terminal", json!({ "command": "sleep 1; echo server-ready; sleep 20", "wait_for": "SERVER-READY" }), Some(T), cx).await;
-    d.ok("run_in_terminal's wait_for returns once the text appears, the command left running", text.success && text.text.contains("The text appeared") && text.text.contains("still running"), &text.text);
+    let text = call_drawn(
+        d,
+        vault,
+        "run_in_terminal",
+        json!({ "command": "sleep 1; echo server-ready; sleep 20", "wait_for": "SERVER-READY" }),
+        Some(T),
+        cx,
+    )
+    .await;
+    d.ok(
+        "run_in_terminal's wait_for returns once the text appears, the command left running",
+        text.success && text.text.contains("The text appeared") && text.text.contains("still running"),
+        &text.text,
+    );
 
     // ctrl-c.
     let busy = call_drawn(d, vault, "run_in_terminal", json!({ "command": "echo again" }), Some(T), cx).await;
@@ -110,7 +173,12 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let interrupted = call_drawn(d, vault, "send_terminal_keys", json!({ "tab": own, "keys": ["ctrl-c"] }), Some(T), cx).await;
     d.ok(
         "a command typed while one runs is refused; send_terminal_keys ctrl-c interrupts sleep 100 (back at its prompt)",
-        !busy.success && busy.text.contains("send_terminal_keys") && stopped.success && sleeper.text.contains("still running") && interrupted.success && interrupted.text.contains("at its prompt"),
+        !busy.success
+            && busy.text.contains("send_terminal_keys")
+            && stopped.success
+            && sleeper.text.contains("still running")
+            && interrupted.success
+            && interrupted.text.contains("at its prompt"),
         format!("{} ||| {} ||| {} ||| {}", busy.text, stopped.text, sleeper.text, interrupted.text),
     );
 
@@ -121,7 +189,13 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let next = call(vault, "read_terminal", json!({ "tab": own, "from": from.unwrap_or(1) }), Some(T), cx).await;
     d.ok(
         "read_terminal says what runs and gives line numbers; `from` reads only the new lines",
-        first.success && first.text.contains("at its prompt") && first.text.contains("hello-42") && from.is_some() && next.success && next.text.contains("after-the-marker") && !next.text.contains("hello-42"),
+        first.success
+            && first.text.contains("at its prompt")
+            && first.text.contains("hello-42")
+            && from.is_some()
+            && next.success
+            && next.text.contains("after-the-marker")
+            && !next.text.contains("hello-42"),
         format!("{} ||| {}", first.text, next.text),
     );
 
@@ -129,7 +203,10 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let user = d.act(cx, |ws, window, cx| ws.new_terminal(Some(&own), window, cx));
     d.frames(500, cx).await;
     let Some(user) = user else { return };
-    d.until(8_000, cx, |cx| d.read(cx, |ws, cx| ws.terminal(&user).and_then(|t| t.read(cx).terminal().map(|t| t.received() > 0)).unwrap_or(false))).await;
+    d.until(8_000, cx, |cx| {
+        d.read(cx, |ws, cx| ws.terminal(&user).and_then(|t| t.read(cx).terminal().map(|t| t.received() > 0)).unwrap_or(false))
+    })
+    .await;
     if let Some(note) = note.clone() {
         d.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
     }
@@ -138,18 +215,32 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let listing = call(vault, "list_tabs", json!({}), Some(T), cx).await.text;
     d.ok(
         "run_in_terminal in the user's terminal is refused with the request_tab hint; reading works; list_tabs names it the user's",
-        !refused.success && refused.text.contains("request_tab") && refused.text.contains("open_terminal") && read.success && line_of(&listing, &user).contains("the user's (request_tab"),
+        !refused.success
+            && refused.text.contains("request_tab")
+            && refused.text.contains("open_terminal")
+            && read.success
+            && line_of(&listing, &user).contains("the user's (request_tab"),
         format!("{} / {} / {}", refused.text, read.success, line_of(&listing, &user)),
     );
     let text = format!("TOOL request_tab {}", json!({ "tab": user, "reason": "Run the tests here" }));
-    cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Send { thread: T.into(), client_id: format!("{T}-t1"), text, context: Vec::new(), workspace: None }, cx)));
+    cx.update(|cx| {
+        hub.update(cx, |hub, cx| {
+            hub.command(Command::Send { thread: T.into(), client_id: format!("{T}-t1"), text, context: Vec::new(), workspace: None }, cx)
+        })
+    });
     d.until(15_000, cx, |cx| cx.update(|cx| !TabControl::requests_of(T, cx).is_empty())).await;
     let request = cx.update(|cx| TabControl::requests_of(T, cx)).first().cloned();
     d.act(cx, |ws, window, cx| ws.show_tab_quietly(&user, window, cx));
     d.frames(300, cx).await;
     let pane = view_of(d, &user, cx);
-    let strip = pane.is_some_and(|pane| cx.update(|cx| TabControl::request_on(pane, cx)).is_some_and(|r| r.terminal && r.reason == "Run the tests here"));
-    d.ok("request_tab for the user's terminal waits with the chat's card and the terminal's strip", request.as_ref().is_some_and(|r| r.terminal) && strip, format!("{request:?} strip {strip}"));
+    let strip = pane.is_some_and(|pane| {
+        cx.update(|cx| TabControl::request_on(pane, cx)).is_some_and(|r| r.terminal && r.reason == "Run the tests here")
+    });
+    d.ok(
+        "request_tab for the user's terminal waits with the chat's card and the terminal's strip",
+        request.as_ref().is_some_and(|r| r.terminal) && strip,
+        format!("{request:?} strip {strip}"),
+    );
     d.shot("terminal-request", None, cx).await;
     if let Some(request) = request {
         cx.update(|cx| TabControl::entity(cx).update(cx, |control, cx| control.answer(request.id, true, cx)));
@@ -174,7 +265,11 @@ pub(super) async fn steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     // Ask first.
     let ask_run = call(vault, "run_in_terminal", json!({ "tab": own, "command": "echo hi" }), Some(ASK), cx).await;
     let ask_open = call(vault, "open_terminal", json!({ "because": "the user asked", "command": "echo hi" }), Some(ASK), cx).await;
-    d.ok("a chat in Ask first is refused run_in_terminal and open_terminal's command", !ask_run.success && ask_run.text.contains("Ask first") && !ask_open.success && ask_open.text.contains("Ask first"), format!("{} / {}", ask_run.text, ask_open.text));
+    d.ok(
+        "a chat in Ask first is refused run_in_terminal and open_terminal's command",
+        !ask_run.success && ask_run.text.contains("Ask first") && !ask_open.success && ask_open.text.contains("Ask first"),
+        format!("{} / {}", ask_run.text, ask_open.text),
+    );
 
     // Closing the chat's own terminal; the user's stays.
     let closed = call_drawn(d, vault, "close_terminal", json!({ "tab": own }), Some(T), cx).await;

@@ -11,7 +11,9 @@ use super::motion::{end_word, find_sentence, fwd_word};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Object {
-    Word { big: bool },
+    Word {
+        big: bool,
+    },
     Sentence,
     Paragraph,
     /// `"` `'` `` ` ``.
@@ -489,7 +491,8 @@ fn current_tag(buf: &Buf, pos: usize, count: usize, include: bool) -> Option<Obj
         let inner = &text[at + 1..end - 1];
         i = at + 1;
         let closing = inner.starts_with('/');
-        let name: String = inner.trim_start_matches('/').chars().take_while(|c| c.is_alphanumeric() || matches!(c, '-' | ':' | '_')).collect();
+        let name: String =
+            inner.trim_start_matches('/').chars().take_while(|c| c.is_alphanumeric() || matches!(c, '-' | ':' | '_')).collect();
         if name.is_empty() || !bytes[at + 1 + usize::from(closing)].is_ascii_alphabetic() {
             continue;
         }
@@ -556,7 +559,12 @@ fn line_links(buf: &Buf, line: crate::doc::Line) -> Vec<LinkSpan> {
             Some(bar) => (open + 2 + bar + 1, close),
             None => (open + 2, close),
         };
-        out.push(LinkSpan { from: line.from + from, to: line.from + close + 2, inner: (line.from + inner.0, line.from + inner.1), kind: LinkKind::Wiki });
+        out.push(LinkSpan {
+            from: line.from + from,
+            to: line.from + close + 2,
+            inner: (line.from + inner.0, line.from + inner.1),
+            kind: LinkKind::Wiki,
+        });
         i = close + 2;
     }
     let mut i = 0;
@@ -581,7 +589,12 @@ fn line_links(buf: &Buf, line: crate::doc::Line) -> Vec<LinkSpan> {
             }
         }
         if end > start {
-            out.push(LinkSpan { from: line.from + start, to: line.from + end, inner: (line.from + start, line.from + end), kind: LinkKind::Bare });
+            out.push(LinkSpan {
+                from: line.from + start,
+                to: line.from + end,
+                inner: (line.from + start, line.from + end),
+                kind: LinkKind::Bare,
+            });
         }
         i = end.max(start + 1);
     }
@@ -618,7 +631,11 @@ fn current_link(buf: &Buf, pos: usize, count: usize, include: bool) -> Option<Ob
     let blocks = tree.top_level().iter().map(|&i| tree.node(i)).filter(on_line);
     let nodes: Vec<Node> = blocks.flat_map(|b| std::iter::once(b).chain(b.descendants()).collect::<Vec<_>>()).filter(on_line).collect();
     for n in nodes {
-        if matches!(n.kind(), NodeKind::Link | NodeKind::Image | NodeKind::Autolink) || n.kind() == NodeKind::URL && n.parent().is_some_and(|p| !matches!(p.kind(), NodeKind::Link | NodeKind::Image | NodeKind::LinkReference | NodeKind::Autolink)) {
+        if matches!(n.kind(), NodeKind::Link | NodeKind::Image | NodeKind::Autolink)
+            || n.kind() == NodeKind::URL
+                && n.parent()
+                    .is_some_and(|p| !matches!(p.kind(), NodeKind::Link | NodeKind::Image | NodeKind::LinkReference | NodeKind::Autolink))
+        {
             links.push(node_link(n, buf.text));
         }
     }
@@ -699,22 +716,24 @@ fn current_heading(buf: &Buf, pos: usize, count: usize, include: bool) -> Option
 fn is_md_block(node: Node) -> bool {
     match node.kind() {
         NodeKind::Paragraph => !node.parent().is_some_and(|p| p.is(NodeKind::ListItem)),
-        k => heading_level(k).is_some()
-            || matches!(
-                k,
-                NodeKind::FencedCode
-                    | NodeKind::CodeBlock
-                    | NodeKind::MathBlock
-                    | NodeKind::HTMLBlock
-                    | NodeKind::Table
-                    | NodeKind::HorizontalRule
-                    | NodeKind::LinkReference
-                    | NodeKind::ListItem
-                    | NodeKind::BulletList
-                    | NodeKind::OrderedList
-                    | NodeKind::Blockquote
-                    | NodeKind::CommentBlock
-            ),
+        k => {
+            heading_level(k).is_some()
+                || matches!(
+                    k,
+                    NodeKind::FencedCode
+                        | NodeKind::CodeBlock
+                        | NodeKind::MathBlock
+                        | NodeKind::HTMLBlock
+                        | NodeKind::Table
+                        | NodeKind::HorizontalRule
+                        | NodeKind::LinkReference
+                        | NodeKind::ListItem
+                        | NodeKind::BulletList
+                        | NodeKind::OrderedList
+                        | NodeKind::Blockquote
+                        | NodeKind::CommentBlock
+                )
+        }
     }
 }
 

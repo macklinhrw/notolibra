@@ -61,7 +61,9 @@ fn check(provider: ProviderId, name: &str) {
     }
     let (due, _) = service.limit_sweep(now());
     assert_eq!(due, [id.clone()]);
-    wait(&mut service, "the resumed reply", |s| s.engine().thread(&id).is_some_and(|t| t.record.messages.iter().any(|m| m.text == RESUME_TEXT)) && idle_with(s, &id, 2));
+    wait(&mut service, "the resumed reply", |s| {
+        s.engine().thread(&id).is_some_and(|t| t.record.messages.iter().any(|m| m.text == RESUME_TEXT)) && idle_with(s, &id, 2)
+    });
     assert_eq!(service.engine().limit_stop(&id), None);
     let reply = replies(&service, &id).last().cloned().unwrap();
     assert!(reply.contains("Continue where you left off"), "{reply}");

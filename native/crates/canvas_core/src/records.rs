@@ -186,15 +186,29 @@ mod tests {
         assert_eq!(json::stringify(&super::value(&record)), text);
         // Different nested keys and set members changed on each side all merge.
         let base = records(&[value.clone()], "id", &["/tags"]);
-        let ours = records(&[json::parse(r#"{"id":"a","x":1,"start":{"id":"b","x":0.9},"points":[1,2,3],"tags":["p","q","r"],"empty":{},"none":[]}"#).unwrap()], "id", &["/tags"]);
-        let theirs = records(&[json::parse(r#"{"id":"a","x":1,"start":{"id":"c","x":0.5},"points":[1,2,3],"tags":["q","s"],"empty":{},"none":[]}"#).unwrap()], "id", &["/tags"]);
+        let ours = records(
+            &[json::parse(r#"{"id":"a","x":1,"start":{"id":"b","x":0.9},"points":[1,2,3],"tags":["p","q","r"],"empty":{},"none":[]}"#)
+                .unwrap()],
+            "id",
+            &["/tags"],
+        );
+        let theirs = records(
+            &[json::parse(r#"{"id":"a","x":1,"start":{"id":"c","x":0.5},"points":[1,2,3],"tags":["q","s"],"empty":{},"none":[]}"#)
+                .unwrap()],
+            "id",
+            &["/tags"],
+        );
         let merged = text_crdt::merge_records(&base, &ours, &theirs);
-        assert_eq!(json::stringify(&super::value(&merged[0])), r#"{"id":"a","x":1,"start":{"id":"c","x":0.9},"points":[1,2,3],"tags":["q","r","s"],"empty":{},"none":[]}"#);
+        assert_eq!(
+            json::stringify(&super::value(&merged[0])),
+            r#"{"id":"a","x":1,"start":{"id":"c","x":0.9},"points":[1,2,3],"tags":["q","r","s"],"empty":{},"none":[]}"#
+        );
     }
 
     #[test]
     fn records_without_a_unique_id_are_keyed_by_content() {
-        let values: Vec<Value> = ["{\"id\":\"a\"}", "{\"id\":\"a\",\"x\":1}", "[1]", "[1]"].iter().map(|t| json::parse(t).unwrap()).collect();
+        let values: Vec<Value> =
+            ["{\"id\":\"a\"}", "{\"id\":\"a\",\"x\":1}", "[1]", "[1]"].iter().map(|t| json::parse(t).unwrap()).collect();
         let ids: Vec<String> = records(&values, "id", &[]).into_iter().map(|r| r.id).collect();
         assert_eq!(ids, ["id:a", "json:{\"id\":\"a\",\"x\":1}", "json:[1]", "json:[1]#2"]);
         assert_eq!(json::stringify(&value(&records(&values, "id", &[])[2])), "[1]");

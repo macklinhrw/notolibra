@@ -23,7 +23,14 @@ fn installed_clis_write_a_title() {
             ProviderId::OpenCode => unreachable!(),
         }
         .expect("the CLI is installed");
-        let request = TitleRequest { provider, model: None, effort: None, prompt: instructions::title_prompt(message, 0, None), images: Vec::new(), timeout_ms: FIRST_TITLE_TIMEOUT_MS };
+        let request = TitleRequest {
+            provider,
+            model: None,
+            effort: None,
+            prompt: instructions::title_prompt(message, 0, None),
+            images: Vec::new(),
+            timeout_ms: FIRST_TITLE_TIMEOUT_MS,
+        };
         let started = Instant::now();
         let result = chat_runtime::titles::generate(&launch, &request);
         let ms = started.elapsed().as_millis();
@@ -48,7 +55,14 @@ fn opencode_writes_a_title() {
     let model = std::env::var("NOTOLIBRA_LIVE_OPENCODE_MODEL").unwrap_or_else(|_| "opencode/deepseek-v4.1-flash-free".into());
     let launch = chat_runtime::process::resolve_opencode().expect("opencode is installed");
     let message = "How do I keep a sourdough starter alive while I'm away for two weeks?";
-    let request = TitleRequest { provider: ProviderId::OpenCode, model: Some(model), effort: None, prompt: instructions::title_prompt(message, 0, None), images: Vec::new(), timeout_ms: 60_000 };
+    let request = TitleRequest {
+        provider: ProviderId::OpenCode,
+        model: Some(model),
+        effort: None,
+        prompt: instructions::title_prompt(message, 0, None),
+        images: Vec::new(),
+        timeout_ms: 60_000,
+    };
     let started = Instant::now();
     let result = chat_runtime::titles::generate(&launch, &request);
     println!("OpenCode: {} ms → {result:?}", started.elapsed().as_millis());

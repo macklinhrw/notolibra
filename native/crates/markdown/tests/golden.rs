@@ -48,26 +48,13 @@ fn flat_tree(tree: &Tree) -> Vec<Flat> {
             if i > 0 {
                 depth[i] = depth[n.parent as usize] + 1;
             }
-            Flat {
-                name: n.kind.name().to_string(),
-                from: n.from,
-                to: n.to,
-                depth: depth[i],
-            }
+            Flat { name: n.kind.name().to_string(), from: n.from, to: n.to, depth: depth[i] }
         })
         .collect()
 }
 
 fn flat_golden(kinds: &[String], nodes: &[u32]) -> Vec<Flat> {
-    nodes
-        .chunks_exact(4)
-        .map(|c| Flat {
-            name: kinds[c[0] as usize].clone(),
-            from: c[1],
-            to: c[2],
-            depth: c[3],
-        })
-        .collect()
+    nodes.chunks_exact(4).map(|c| Flat { name: kinds[c[0] as usize].clone(), from: c[1], to: c[2], depth: c[3] }).collect()
 }
 
 /// The ancestor path of node `index`, like `Document > Paragraph > Emphasis(3..7)`.
@@ -85,21 +72,11 @@ fn path(nodes: &[Flat], index: usize) -> String {
 }
 
 fn describe(case: &Case, expected: &[Flat], actual: &[Flat]) -> String {
-    let i = expected
-        .iter()
-        .zip(actual)
-        .position(|(e, a)| e != a)
-        .unwrap_or(expected.len().min(actual.len()));
-    let mut out = format!(
-        "{} ({} golden nodes, {} parsed)\n  text: {:?}\n",
-        case.name,
-        expected.len(),
-        actual.len(),
-        {
-            let t: String = case.text.chars().take(300).collect();
-            t
-        }
-    );
+    let i = expected.iter().zip(actual).position(|(e, a)| e != a).unwrap_or(expected.len().min(actual.len()));
+    let mut out = format!("{} ({} golden nodes, {} parsed)\n  text: {:?}\n", case.name, expected.len(), actual.len(), {
+        let t: String = case.text.chars().take(300).collect();
+        t
+    });
     match expected.get(i) {
         Some(_) => out += &format!("  golden: {}\n", path(expected, i)),
         None => out += "  golden: <end>\n",
@@ -120,27 +97,16 @@ fn check_resolve(tree: &Tree, text: &str, expected: &[u32]) -> Option<String> {
             let got = tree.resolve_inner(pos as u32, side);
             if got.index() != expected[k] {
                 let want = tree.node(expected[k]);
-                return Some(format!(
-                    "resolve_inner({pos}, {side}) = {got:?}, Lezer gives {want:?}"
-                ));
+                return Some(format!("resolve_inner({pos}, {side}) = {got:?}, Lezer gives {want:?}"));
             }
             k += 1;
         }
     }
-    (k != expected.len()).then(|| {
-        format!(
-            "{} resolve positions, golden has {}",
-            k / 3,
-            expected.len() / 3
-        )
-    })
+    (k != expected.len()).then(|| format!("{} resolve positions, golden has {}", k / 3, expected.len() / 3))
 }
 
 fn check_corpus(file: &str) {
-    check_file(&format!(
-        "{}/tests/golden/{file}.json",
-        env!("CARGO_MANIFEST_DIR")
-    ));
+    check_file(&format!("{}/tests/golden/{file}.json", env!("CARGO_MANIFEST_DIR")));
 }
 
 fn check_file(path: &str) {
@@ -165,11 +131,7 @@ fn check_file(path: &str) {
         }
     }
     let passed = golden.cases.len() - failures.len();
-    eprintln!(
-        "{}: {passed}/{} documents match",
-        golden.corpus,
-        golden.cases.len()
-    );
+    eprintln!("{}: {passed}/{} documents match", golden.corpus, golden.cases.len());
     if !failures.is_empty() {
         let shown: Vec<_> = failures.iter().take(15).cloned().collect();
         panic!(

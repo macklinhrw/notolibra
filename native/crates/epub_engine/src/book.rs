@@ -26,7 +26,10 @@ pub fn system_fonts() -> FontContext {
     FONTS
         .get_or_init(|| {
             use parley::fontique::{Collection, CollectionOptions, SourceCache};
-            FontContext { source_cache: SourceCache::new_shared(), collection: Collection::new(CollectionOptions { shared: false, system_fonts: true }) }
+            FontContext {
+                source_cache: SourceCache::new_shared(),
+                collection: Collection::new(CollectionOptions { shared: false, system_fonts: true }),
+            }
         })
         .clone()
 }
@@ -171,7 +174,8 @@ pub struct PageOutput {
 impl Book {
     pub fn new(package: Package, files: Arc<dyn BookFiles>, sizes: Vec<u64>, layout: Layout, columns: usize) -> Book {
         let net = Arc::new(BookNet::new(files.clone()));
-        let linear: Vec<(u64, bool)> = package.sections.iter().zip(&sizes).map(|(section, &size)| (size, section.linear.as_deref() != Some("no"))).collect();
+        let linear: Vec<(u64, bool)> =
+            package.sections.iter().zip(&sizes).map(|(section, &size)| (size, section.linear.as_deref() != Some("no"))).collect();
         let progress = SectionProgress::new(&linear, SIZE_PER_LOC, SIZE_PER_TIME_UNIT);
         let hrefs: Vec<String> = package.sections.iter().map(|section| section.href.clone()).collect();
         let toc_progress = TocProgress::new(&package.toc, &hrefs);
@@ -186,7 +190,23 @@ impl Book {
         }
         collect(&package.toc, &mut toc_chapters);
         let fixed_spreads = if package.fixed_layout { fixed_spreads(&package) } else { Vec::new() };
-        Book { package, files, net, fonts: system_fonts(), sizes, progress, toc_progress, chapters: HashMap::new(), recent: VecDeque::new(), layout, columns: columns.max(1), toc_chapters, faces: Default::default(), text: true, fixed_spreads }
+        Book {
+            package,
+            files,
+            net,
+            fonts: system_fonts(),
+            sizes,
+            progress,
+            toc_progress,
+            chapters: HashMap::new(),
+            recent: VecDeque::new(),
+            layout,
+            columns: columns.max(1),
+            toc_chapters,
+            faces: Default::default(),
+            text: true,
+            fixed_spreads,
+        }
     }
 
     /// What the loaded sections hold that the reader shows differently
@@ -268,7 +288,16 @@ impl Book {
                 Ok(None) => format!("<html><body><p>{}</p></body></html>", "This chapter is missing from the book.").into_bytes(),
                 Err(error) => format!("<html><body><p>{}</p></body></html>", html_escape(&error)).into_bytes(),
             };
-            let chapter = Chapter::load(index, &section.href, &source, self.net.clone(), &self.fonts, self.package.language.as_deref(), self.package.dir.as_deref(), self.layout.clone());
+            let chapter = Chapter::load(
+                index,
+                &section.href,
+                &source,
+                self.net.clone(),
+                &self.fonts,
+                self.package.language.as_deref(),
+                self.package.dir.as_deref(),
+                self.layout.clone(),
+            );
             self.chapters.insert(index, chapter);
         }
         self.recent.retain(|&i| i != index);
@@ -297,7 +326,10 @@ impl Book {
 
     /// The fixed-layout spread holding a section, and its side.
     fn fixed_spread_of(&self, section: usize) -> Option<(usize, FixedSpread)> {
-        self.fixed_spreads.iter().position(|s| s.left == Some(section) || s.right == Some(section) || s.center == Some(section)).map(|i| (i, self.fixed_spreads[i]))
+        self.fixed_spreads
+            .iter()
+            .position(|s| s.left == Some(section) || s.right == Some(section) || s.center == Some(section))
+            .map(|i| (i, self.fixed_spreads[i]))
     }
 
     /// A fixed-layout section's page size (`getViewport`).
@@ -353,7 +385,13 @@ impl Book {
         let columns = self.fixed_columns(place);
         let spread = self.fixed_spread_of(place.section).map(|(_, s)| s).unwrap_or_default();
         let sizes: Vec<(f32, f32)> = columns.iter().map(|&s| self.fixed_size(s)).collect();
-        let place_one = |size: (f32, f32), x: f32| FixedPage { x, y: (height - size.1 * fit) / 2., width: size.0 * fit, height: size.1 * fit, scale: fit };
+        let place_one = |size: (f32, f32), x: f32| FixedPage {
+            x,
+            y: (height - size.1 * fit) / 2.,
+            width: size.0 * fit,
+            height: size.1 * fit,
+            scale: fit,
+        };
         if columns.len() == 1 && (spread.center.is_some() || self.portrait()) {
             return vec![place_one(sizes[0], (width - sizes[0].0 * fit) / 2.)];
         }
@@ -424,7 +462,8 @@ impl Book {
             let limit = (slice.bottom - slice.top) * chapter.layout.scale;
             let mut scene = anyrender::Scene::new();
             chapter.paint(page, &mut scene);
-            let (runs, drawing) = if text { crate::text::split(&mut scene, &mut self.faces, &mut self.fonts, limit) } else { (Vec::new(), true) };
+            let (runs, drawing) =
+                if text { crate::text::split(&mut scene, &mut self.faces, &mut self.fonts, limit) } else { (Vec::new(), true) };
             if drawing {
                 scenes.push((scene, width, height));
             }
@@ -506,7 +545,10 @@ impl Book {
         }
         let rtl = self.package.dir.as_deref() == Some("rtl");
         match self.fixed_spread_of(place.section) {
-            Some((_, s)) => Place { section: s.center.or(if rtl { s.right.or(s.left) } else { s.left.or(s.right) }).unwrap_or(place.section), spread: 0 },
+            Some((_, s)) => Place {
+                section: s.center.or(if rtl { s.right.or(s.left) } else { s.left.or(s.right) }).unwrap_or(place.section),
+                spread: 0,
+            },
             None => place,
         }
     }
@@ -631,7 +673,8 @@ impl Book {
     /// the current one, else the linear sections after (or before).
     pub fn chapter_targets(&self, current_href: Option<&str>, section: usize, forward: bool) -> Vec<Target> {
         if let Some(index) = current_href.and_then(|href| self.toc_chapters.iter().position(|item| item.href.as_deref() == Some(href))) {
-            let items: Vec<&TocItem> = if forward { self.toc_chapters[index + 1..].iter().collect() } else { self.toc_chapters[..index].iter().rev().collect() };
+            let items: Vec<&TocItem> =
+                if forward { self.toc_chapters[index + 1..].iter().collect() } else { self.toc_chapters[..index].iter().rev().collect() };
             return items.into_iter().filter_map(|item| item.href.clone()).map(Target::Href).collect();
         }
         let mut targets = Vec::new();
@@ -654,7 +697,10 @@ impl Book {
         let pages = self.spread_pages(place);
         let mut out = Vec::new();
         for value in cfis {
-            let Some((section, local)) = self.package.resolve_cfi(value).and_then(|(spine, local)| Some((self.section_of(spine)?, local))) else { continue };
+            let Some((section, local)) = self.package.resolve_cfi(value).and_then(|(spine, local)| Some((self.section_of(spine)?, local)))
+            else {
+                continue;
+            };
             if section != place.section {
                 continue;
             }
@@ -674,7 +720,11 @@ impl Book {
     pub fn range_cfi(&mut self, section: usize, start: (NodeId, usize), end: (NodeId, usize)) -> Option<String> {
         let base = self.package.sections.get(section)?.cfi.clone();
         let chapter = self.chapter(section)?;
-        let local = cfi::from_range(&ChapterDom(&chapter.doc), Boundary { node: start.0, offset: start.1 }, Boundary { node: end.0, offset: end.1 });
+        let local = cfi::from_range(
+            &ChapterDom(&chapter.doc),
+            Boundary { node: start.0, offset: start.1 },
+            Boundary { node: end.0, offset: end.1 },
+        );
         Some(cfi::join_indir(&[&base, &local]))
     }
 }
@@ -684,7 +734,15 @@ impl Book {
 pub fn fixed_layout(layout: &Layout, (width, height): (f32, f32), fit: f32) -> Layout {
     // The book's own styles only: the reader's typography and the
     // paginator's rules are for reflowable text (fixed-layout.js sets none).
-    Layout { column_width: width, column_height: height, scale: layout.scale * fit, before_css: String::new(), after_css: String::new(), bionic: None, ..layout.clone() }
+    Layout {
+        column_width: width,
+        column_height: height,
+        scale: layout.scale * fit,
+        before_css: String::new(),
+        after_css: String::new(),
+        bionic: None,
+        ..layout.clone()
+    }
 }
 
 /// Section rectangles placed on a spread's columns.

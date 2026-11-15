@@ -61,14 +61,33 @@ impl ChatPane {
             .gap(px(8.))
             .px(px(20.))
             .pb(px(24.))
-            .child(div().text_center().text_size(::ui::Type::Display.size()).line_height(::ui::Type::Display.line_height()).font_weight(FontWeight::NORMAL).text_color(pal.document_foreground).child(format!("Think it through with {agent}")))
-            .child(div().max_w(px(440.)).text_center().text_style(::ui::Type::Large).text_color(pal.document_muted).child(format!("Ask about your notes. {agent} can read your vault and the files you mention.")))
+            .child(
+                div()
+                    .text_center()
+                    .text_size(::ui::Type::Display.size())
+                    .line_height(::ui::Type::Display.line_height())
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(pal.document_foreground)
+                    .child(format!("Think it through with {agent}")),
+            )
+            .child(
+                div()
+                    .max_w(px(440.))
+                    .text_center()
+                    .text_style(::ui::Type::Large)
+                    .text_color(pal.document_muted)
+                    .child(format!("Ask about your notes. {agent} can read your vault and the files you mention.")),
+            )
     }
 
     /// The space under the hero's composer (the pane's lower half); files
     /// dropped there attach too.
     pub(super) fn hero_spacer(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Div {
-        div().relative().flex_1().min_h_0().child(::ui::measure(self.hero.spacer.clone())).child(self.drop_target("chat-drop-target-below", pal, cx))
+        div().relative().flex_1().min_h_0().child(::ui::measure(self.hero.spacer.clone())).child(self.drop_target(
+            "chat-drop-target-below",
+            pal,
+            cx,
+        ))
     }
 
     /// The closing space under the composer after the first message.
@@ -77,7 +96,11 @@ impl ChatPane {
         Some(
             div()
                 .flex_none()
-                .with_animation(("chat-hero-closing", count), Animation::new(::ui::motion::SLOW).with_easing(ease_out_quint()), move |d, t| d.h(px(from * (1. - t))))
+                .with_animation(
+                    ("chat-hero-closing", count),
+                    Animation::new(::ui::motion::SLOW).with_easing(ease_out_quint()),
+                    move |d, t| d.h(px(from * (1. - t))),
+                )
                 .into_any_element(),
         )
     }

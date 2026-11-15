@@ -23,7 +23,9 @@ impl ReviewKind for Reading {
         learn_japanese::ID
     }
     fn unavailable(&self, input: &KindInput) -> Option<String> {
-        super::readings(input.field("reading")).is_empty().then(|| "This card has no `reading` to check a typed answer against, so it shows as a flip card.".to_owned())
+        super::readings(input.field("reading"))
+            .is_empty()
+            .then(|| "This card has no `reading` to check a typed answer against, so it shows as a flip card.".to_owned())
     }
     fn start(&self, input: KindInput, answered: Answered, window: &mut Window, cx: &mut App) -> KindView {
         let view = cx.new(|cx| ReadingView::new(input, answered, window, cx));
@@ -54,16 +56,17 @@ impl ReadingView {
         let this: Rc<RefCell<Option<WeakEntity<ui::TextInput>>>> = Rc::default();
         let cell = this.clone();
         let answer = cx.new(|cx| {
-            let mut field = ui::TextInput::sized("Type the reading (romaji turns into kana)", "", 20., window, cx, move |text, window, cx| {
-                // Romaji to kana as typed; the letters of a syllable not yet complete stay.
-                let (kana, pending) = pack_japanese::romaji_to_kana_typing(&text);
-                let converted = format!("{kana}{pending}");
-                if converted != text
-                    && let Some(input) = cell.borrow().as_ref().and_then(WeakEntity::upgrade)
-                {
-                    window.defer(cx, move |window, cx| input.update(cx, |i, cx| i.set_text(&converted, window, cx)));
-                }
-            });
+            let mut field =
+                ui::TextInput::sized("Type the reading (romaji turns into kana)", "", 20., window, cx, move |text, window, cx| {
+                    // Romaji to kana as typed; the letters of a syllable not yet complete stay.
+                    let (kana, pending) = pack_japanese::romaji_to_kana_typing(&text);
+                    let converted = format!("{kana}{pending}");
+                    if converted != text
+                        && let Some(input) = cell.borrow().as_ref().and_then(WeakEntity::upgrade)
+                    {
+                        window.defer(cx, move |window, cx| input.update(cx, |i, cx| i.set_text(&converted, window, cx)));
+                    }
+                });
             let me = me.clone();
             field.on_key(move |key, window, cx| match key {
                 ui::InputKey::Enter { .. } => {
@@ -95,7 +98,11 @@ impl ReadingView {
         if self.result.is_some() {
             return;
         }
-        let graded = Graded { verdict: Verdict::Wrong, rating: learn::schedule::Rating::Again, summary: format!("The reading is {}.", self.readings.first().cloned().unwrap_or_default()) };
+        let graded = Graded {
+            verdict: Verdict::Wrong,
+            rating: learn::schedule::Rating::Again,
+            summary: format!("The reading is {}.", self.readings.first().cloned().unwrap_or_default()),
+        };
         (self.answered)(Outcome { rating: graded.rating, verdict: graded.verdict, summary: graded.summary.clone() }, window, cx);
         self.result = Some((String::new(), graded));
         cx.notify();
@@ -106,7 +113,11 @@ impl Render for ReadingView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
         let word = self.input.field("word").unwrap_or("").trim().to_owned();
-        let mut column = div().flex().flex_col().gap_4().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Type its reading"));
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Type its reading"));
         match &self.result {
             None => {
                 column = column.child(plain_word(&word, WORD)).child(
@@ -115,8 +126,19 @@ impl Render for ReadingView {
                         .items_center()
                         .gap_2()
                         .child(div().flex_1().child(ui::TextField::input(&self.answer)))
-                        .child(ui::Button::new("ja-reading-check").label("Check").primary().shortcut("Return").on_click(cx.listener(|this, _, window, cx| this.check(window, cx))))
-                        .child(ui::Button::new("ja-reading-give-up").label("I don't know").ghost().on_click(cx.listener(|this, _, window, cx| this.give_up(window, cx)))),
+                        .child(
+                            ui::Button::new("ja-reading-check")
+                                .label("Check")
+                                .primary()
+                                .shortcut("Return")
+                                .on_click(cx.listener(|this, _, window, cx| this.check(window, cx))),
+                        )
+                        .child(
+                            ui::Button::new("ja-reading-give-up")
+                                .label("I don't know")
+                                .ghost()
+                                .on_click(cx.listener(|this, _, window, cx| this.give_up(window, cx))),
+                        ),
                 );
             }
             Some((typed, graded)) => {
@@ -126,19 +148,21 @@ impl Render for ReadingView {
                     Verdict::Near => ui::Tone::Warning,
                     Verdict::Wrong => ui::Tone::Danger,
                 };
-                column = column
-                    .child(ruby_word(&learn_japanese::furigana::furigana(&word, &reading), WORD, c))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(ui::Badge::new(graded.verdict.label()).tone(tone))
-                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("You typed"))
-                            .child(div().text_style(ui::Type::Large).child(if typed.trim().is_empty() { "(nothing)".to_owned() } else { typed.clone() }))
-                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(graded.summary.clone())),
-                    );
+                column = column.child(ruby_word(&learn_japanese::furigana::furigana(&word, &reading), WORD, c)).child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .items_center()
+                        .gap_2()
+                        .child(ui::Badge::new(graded.verdict.label()).tone(tone))
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("You typed"))
+                        .child(div().text_style(ui::Type::Large).child(if typed.trim().is_empty() {
+                            "(nothing)".to_owned()
+                        } else {
+                            typed.clone()
+                        }))
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(graded.summary.clone())),
+                );
             }
         }
         column

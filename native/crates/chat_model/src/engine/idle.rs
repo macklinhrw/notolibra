@@ -74,7 +74,12 @@ impl ChatEngine {
             return None;
         }
         let busy = self.pending.values().any(|p| match p {
-            Pending::Start { thread: t, .. } | Pending::Send { thread: t, .. } | Pending::Respond { thread: t } | Pending::Compact { thread: t } | Pending::Steer { thread: t, .. } | Pending::Rewind { thread: t, .. } => t == thread,
+            Pending::Start { thread: t, .. }
+            | Pending::Send { thread: t, .. }
+            | Pending::Respond { thread: t }
+            | Pending::Compact { thread: t }
+            | Pending::Steer { thread: t, .. }
+            | Pending::Rewind { thread: t, .. } => t == thread,
             _ => false,
         });
         (!busy).then_some(usage.used)

@@ -77,7 +77,9 @@ pub fn import(source: &Path, store: &ThreadStore) -> io::Result<ImportReport> {
     let ledger_path = store.dir().join("import.json");
     let mut ledger: Ledger = fs::read(&ledger_path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     let mut names: Vec<String> = match fs::read_dir(source) {
-        Ok(entries) => entries.flatten().filter_map(|e| e.file_name().to_str().map(str::to_owned)).filter(|n| n.ends_with(".json")).collect(),
+        Ok(entries) => {
+            entries.flatten().filter_map(|e| e.file_name().to_str().map(str::to_owned)).filter(|n| n.ends_with(".json")).collect()
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(report),
         Err(e) => return Err(e),
     };
@@ -107,7 +109,8 @@ pub fn import(source: &Path, store: &ThreadStore) -> io::Result<ImportReport> {
             continue;
         }
         report.doubled += {
-            let before = serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|v| v["messages"].as_array().map(Vec::len)).unwrap_or(0);
+            let before =
+                serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|v| v["messages"].as_array().map(Vec::len)).unwrap_or(0);
             before.saturating_sub(record.messages.len())
         };
         // Images first, so a stored chat never points at missing files.

@@ -54,7 +54,11 @@ fn targets(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp) -> Vec<Bound
 fn moved(before: &[Bounds<Pixels>], after: &[Bounds<Pixels>]) -> Option<f32> {
     let mut counts: std::collections::HashMap<i32, usize> = std::collections::HashMap::new();
     for b in before {
-        let near = after.iter().filter(|a| a.size == b.size && a.origin.x == b.origin.x).map(|a| f32::from(b.origin.y - a.origin.y)).min_by(|x, y| x.abs().total_cmp(&y.abs()));
+        let near = after
+            .iter()
+            .filter(|a| a.size == b.size && a.origin.x == b.origin.x)
+            .map(|a| f32::from(b.origin.y - a.origin.y))
+            .min_by(|x, y| x.abs().total_cmp(&y.abs()));
         if let Some(dy) = near {
             *counts.entry(dy.round() as i32).or_default() += 1;
         }
@@ -87,7 +91,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let origin = look(view, cx, |p, _| p.bounds.get().origin);
     let docked = look(view, cx, |p, _| p.chrome_for_test().0);
     if !docked {
-        let button = shown.iter().min_by(|a, b| (a.1.origin.y + a.1.origin.x).partial_cmp(&(b.1.origin.y + b.1.origin.x)).unwrap()).map(|h| h.0.clone()).unwrap_or_default();
+        let button = shown
+            .iter()
+            .min_by(|a, b| (a.1.origin.y + a.1.origin.x).partial_cmp(&(b.1.origin.y + b.1.origin.x)).unwrap())
+            .map(|h| h.0.clone())
+            .unwrap_or_default();
         keys(d, &button, cx).await;
         let open = look(view, cx, |p, _| p.chrome_for_test().0);
         d.ok("learn vim: the lesson list's button by its hint opens the list's drawer", open, "the drawer stays shut");
@@ -95,12 +103,20 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     }
     let shown = hints(view, cx);
     d.shot("vim-drawer-hints", None, cx).await;
-    let lesson_row = shown.iter().filter(|(_, b)| b.origin.x - origin.x < px(40.) && b.size.width < px(260.)).max_by(|a, b| a.1.origin.y.partial_cmp(&b.1.origin.y).unwrap()).cloned();
+    let lesson_row = shown
+        .iter()
+        .filter(|(_, b)| b.origin.x - origin.x < px(40.) && b.size.width < px(260.))
+        .max_by(|a, b| a.1.origin.y.partial_cmp(&b.1.origin.y).unwrap())
+        .cloned();
     match lesson_row {
         Some((label, _)) => {
             keys(d, &label, cx).await;
             let opened = d.until(1500, cx, |cx| look(view, cx, |p, _| p.page == Page::Course(lesson_path.clone()))).await.is_some();
-            d.ok("learn vim: typing the lesson row's label opens its course page, as a click does", opened && hints(view, cx).is_empty(), format!("{:?}", look(view, cx, |p, _| p.page.clone())));
+            d.ok(
+                "learn vim: typing the lesson row's label opens its course page, as a click does",
+                opened && hints(view, cx).is_empty(),
+                format!("{:?}", look(view, cx, |p, _| p.page.clone())),
+            );
         }
         None => {
             d.ok("learn vim: the lesson list's rows are hinted", false, format!("{shown:?}"));
@@ -117,7 +133,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     d.key(ESCAPE, "\u{1b}", 0);
     d.frames(100, cx).await;
     let page = look(view, cx, |p, _| p.page.clone());
-    d.ok("learn vim: Escape takes the hints away and leaves the page", before > 0 && hints(view, cx).is_empty() && page == Page::Course(lesson_path.clone()), format!("{before} then {:?}", hints(view, cx).len()));
+    d.ok(
+        "learn vim: Escape takes the hints away and leaves the page",
+        before > 0 && hints(view, cx).is_empty() && page == Page::Course(lesson_path.clone()),
+        format!("{before} then {:?}", hints(view, cx).len()),
+    );
     keys(d, "fz", cx).await;
     d.ok("learn vim: a letter no label has cancels the hints", hints(view, cx).is_empty(), format!("{:?}", hints(view, cx).len()));
 
@@ -129,7 +149,10 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let row = shown
         .iter()
         .map(|(_, b)| {
-            let mut band: Vec<&(String, Bounds<Pixels>)> = shown.iter().filter(|(_, o)| o.size.height < px(48.) && b.size.height < px(48.) && o.origin.y < b.bottom() && b.origin.y < o.bottom()).collect();
+            let mut band: Vec<&(String, Bounds<Pixels>)> = shown
+                .iter()
+                .filter(|(_, o)| o.size.height < px(48.) && b.size.height < px(48.) && o.origin.y < b.bottom() && b.origin.y < o.bottom())
+                .collect();
             band.sort_by(|a, b| a.1.origin.x.partial_cmp(&b.1.origin.x).unwrap());
             band
         })
@@ -142,7 +165,9 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
         let tab = look(view, cx, |p, _| p.chrome_for_test().2);
         d.ok("learn vim: a tab's label switches the course page's tab", tab == assignments, format!("tab {tab}"));
         keys(d, "f", cx).await;
-        if let Some(home) = hints(view, cx).into_iter().find(|(_, b)| b.origin.y < row[0].1.bottom() && row[0].1.origin.y < b.bottom() && (b.origin.x - row[0].1.origin.x).abs() < px(3.)) {
+        if let Some(home) = hints(view, cx).into_iter().find(|(_, b)| {
+            b.origin.y < row[0].1.bottom() && row[0].1.origin.y < b.bottom() && (b.origin.x - row[0].1.origin.x).abs() < px(3.)
+        }) {
             keys(d, &home.0, cx).await;
         } else {
             d.key(ESCAPE, "\u{1b}", 0);
@@ -181,7 +206,10 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     keys(d, "f", cx).await;
     let shown = hints(view, cx);
     let nodes = look(view, cx, |p, cx| p.graph.read(cx).node_points());
-    let node_hint = shown.iter().find(|(_, b)| nodes.iter().any(|(at, _)| (b.center().x - at.x).abs() < px(1.) && (b.center().y - at.y).abs() < px(1.))).cloned();
+    let node_hint = shown
+        .iter()
+        .find(|(_, b)| nodes.iter().any(|(at, _)| (b.center().x - at.x).abs() < px(1.) && (b.center().y - at.y).abs() < px(1.)))
+        .cloned();
     d.shot("vim-map-hints", None, cx).await;
     match node_hint {
         Some((label, _)) => {
@@ -215,7 +243,10 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     let fitted = look(view, cx, |p, cx| p.graph.read(cx).node_points());
     d.ok(
         "learn vim: `+` and `zi` zoom the map in, `-` out, `0` fits it",
-        (zoomed_in / start - 1.25).abs() < 1e-3 && (zoomed_out - start).abs() < 1e-3 && (z_in / start - 1.25).abs() < 1e-3 && fitted.first().map(|p| p.0) == before.first().map(|p| p.0),
+        (zoomed_in / start - 1.25).abs() < 1e-3
+            && (zoomed_out - start).abs() < 1e-3
+            && (z_in / start - 1.25).abs() < 1e-3
+            && fitted.first().map(|p| p.0) == before.first().map(|p| p.0),
         format!("{start} → + {zoomed_in} → - {zoomed_out} → zi {z_in}; fit {:?} vs {:?}", fitted.first(), before.first()),
     );
 
@@ -228,7 +259,11 @@ pub async fn run(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mu
     keys(d, "gi", cx).await;
     keys(d, "abc", cx).await;
     let goal = look(view, cx, |p, cx| p.draft.as_ref().map(|d| d.goal.read(cx).value().to_string()));
-    d.ok("learn vim: `gi` focuses the first text box (New lesson's goal), which takes typing", goal.as_deref() == Some("abc"), format!("{goal:?}"));
+    d.ok(
+        "learn vim: `gi` focuses the first text box (New lesson's goal), which takes typing",
+        goal.as_deref() == Some("abc"),
+        format!("{goal:?}"),
+    );
 
     test_keys(d, view, vault, cx).await;
 
@@ -244,10 +279,23 @@ const RETURN: u16 = 36;
 /// ⌘↵ on to the next question's answer, `n` `N` through the questions.
 async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &mut AsyncApp) {
     use crate::checks::code::check::{CMD, SHIFT};
-    let question = |n: usize| format!("## Question {n}\n\n- type: free-response\n- objective: [[Read shapes]]\n- difficulty: 2\n\nSay {n}.\n\n### Answer\n\n{n}.\n\n### Rubric\n\n- Says {n} (1).\n\n### Explanation\n\nIt is {n}.\n\n");
+    let question = |n: usize| {
+        format!(
+            "## Question {n}\n\n- type: free-response\n- objective: [[Read shapes]]\n- difficulty: 2\n\nSay {n}.\n\n### Answer\n\n{n}.\n\n### Rubric\n\n- Says {n} (1).\n\n### Explanation\n\nIt is {n}.\n\n"
+        )
+    };
     let questions: String = (1..=3).map(question).collect();
     let quiz = format!("{}/Atoms/Quizzes/Quiz Keys.md", folder());
-    let _ = std::fs::write(vault.join(&quiz), learn::test_atom::new_note(learn::test_atom::TestKind::Quiz, "Quiz Keys", LESSON, &[("Read shapes".into(), None)], Some(&questions)));
+    let _ = std::fs::write(
+        vault.join(&quiz),
+        learn::test_atom::new_note(
+            learn::test_atom::TestKind::Quiz,
+            "Quiz Keys",
+            LESSON,
+            &[("Read shapes".into(), None)],
+            Some(&questions),
+        ),
+    );
     rescan(d, view, vault, vec![quiz.clone()], cx).await;
     with(d, view, cx, |p, window, cx| {
         p.start_test(&quiz, window, cx);
@@ -261,7 +309,11 @@ async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     keys(d, "i", cx).await;
     let into = focused(d, cx);
     keys(d, "one", cx).await;
-    d.ok("learn vim: `i` on a test goes into the answer box in insert mode, which takes typing", into == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "one"), format!("{into:?} {:?}", boxes(cx)));
+    d.ok(
+        "learn vim: `i` on a test goes into the answer box in insert mode, which takes typing",
+        into == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "one"),
+        format!("{into:?} {:?}", boxes(cx)),
+    );
 
     d.key(ESCAPE, "\u{1b}", 0);
     d.frames(60, cx).await;
@@ -269,7 +321,11 @@ async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     d.frames(60, cx).await;
     let next = focused(d, cx);
     keys(d, "why", cx).await;
-    d.ok("learn vim: Tab in the answer's normal mode goes to the thinking box, in insert mode", next == Some(("thoughts", true)) && boxes(cx).is_some_and(|b| b.0 == "why" && b.1 == "one"), format!("{next:?} {:?}", boxes(cx)));
+    d.ok(
+        "learn vim: Tab in the answer's normal mode goes to the thinking box, in insert mode",
+        next == Some(("thoughts", true)) && boxes(cx).is_some_and(|b| b.0 == "why" && b.1 == "one"),
+        format!("{next:?} {:?}", boxes(cx)),
+    );
 
     d.key(ESCAPE, "\u{1b}", 0);
     d.frames(60, cx).await;
@@ -282,7 +338,11 @@ async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     d.frames(150, cx).await;
     let (index, there) = (at(cx), focused(d, cx));
     keys(d, "two", cx).await;
-    d.ok("learn vim: ⌘↵ in a box goes to the next question, into its answer box", index == Some(1) && there == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "two"), format!("{index:?} {there:?} {:?}", boxes(cx)));
+    d.ok(
+        "learn vim: ⌘↵ in a box goes to the next question, into its answer box",
+        index == Some(1) && there == Some(("answer", true)) && boxes(cx).is_some_and(|b| b.1 == "two"),
+        format!("{index:?} {there:?} {:?}", boxes(cx)),
+    );
 
     // New lines in the growing answer box: the text never scrolls up while
     // the box still has room to grow (it used to jump up a frame, then back).
@@ -298,10 +358,18 @@ async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     d.frames(60, cx).await;
     let max = 420.;
     let jumped: Vec<_> = samples.iter().filter(|(scroll, height, _)| *scroll > 0.5 && *height < max - 1.).collect();
-    d.ok("learn: a new line in the answer box never scrolls its text up while the box can still grow", jumped.is_empty() && samples.iter().all(|s| s.0 >= 0.), format!("{jumped:?} of {samples:?}"));
+    d.ok(
+        "learn: a new line in the answer box never scrolls its text up while the box can still grow",
+        jumped.is_empty() && samples.iter().all(|s| s.0 >= 0.),
+        format!("{jumped:?} of {samples:?}"),
+    );
     // Once it settles the box is as tall as its text: nothing to scroll.
     let settled = look(view, cx, |p, cx| p.answer_scroll_for_test(cx));
-    d.ok("learn: the grown answer box fits its text (no scrollbar)", settled.is_some_and(|(s, h, c)| s == 0. && c <= h), format!("{settled:?}"));
+    d.ok(
+        "learn: the grown answer box fits its text (no scrollbar)",
+        settled.is_some_and(|(s, h, c)| s == 0. && c <= h),
+        format!("{settled:?}"),
+    );
     d.shot("vim-test-answer-lines", None, cx).await;
 
     // Out to the page: Escape (normal), Escape (the page).
@@ -314,7 +382,11 @@ async fn test_keys(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     let previous = at(cx);
     keys(d, "n", cx).await;
     let again = at(cx);
-    d.ok("learn vim: `N` and `n` on the page step back and on through the questions", on_page && previous == Some(0) && again == Some(1), format!("on the page {on_page}, N {previous:?}, n {again:?}"));
+    d.ok(
+        "learn vim: `N` and `n` on the page step back and on through the questions",
+        on_page && previous == Some(0) && again == Some(1),
+        format!("on the page {on_page}, N {previous:?}, n {again:?}"),
+    );
 
     d.key(TAB, "\t", 0);
     d.frames(60, cx).await;

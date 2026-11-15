@@ -73,7 +73,11 @@ fn worker() -> Result<&'static Mutex<Sender<Job>>, String> {
 /// Draws `request` on Verovio's thread, waiting for it.
 pub fn draw(request: Request) -> Result<Drawn, String> {
     let (reply, answer) = channel();
-    worker()?.lock().map_err(|_| "Verovio's thread stopped.".to_string())?.send((request, reply)).map_err(|_| "Verovio's thread stopped.".to_string())?;
+    worker()?
+        .lock()
+        .map_err(|_| "Verovio's thread stopped.".to_string())?
+        .send((request, reply))
+        .map_err(|_| "Verovio's thread stopped.".to_string())?;
     answer.recv().map_err(|_| "Verovio's thread stopped.".to_string())?
 }
 
@@ -180,7 +184,9 @@ impl Toolkit {
             if count == 0 {
                 return Err("The score has no pages.".into());
             }
-            let pages = (1..=count.min(request.max_pages.max(1))).map(|page| self.text((self.render_svg)(self.handle, page as i32, false))).collect();
+            let pages = (1..=count.min(request.max_pages.max(1)))
+                .map(|page| self.text((self.render_svg)(self.handle, page as i32, false)))
+                .collect();
             let midi = request.midi.then(|| decode_base64(&self.text((self.render_midi)(self.handle)))).flatten();
             Ok(Drawn { pages, midi })
         }

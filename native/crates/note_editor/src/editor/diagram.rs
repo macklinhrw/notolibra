@@ -9,8 +9,8 @@
 //! picture puts the caret on its first line.
 
 use super::theme::Theme;
-use gpui_kit::gpui;
 use gpui::{Hsla, RenderImage, SvgRenderer};
+use gpui_kit::gpui;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -89,7 +89,12 @@ pub fn midi_fences_in(text: &str, tree: &markdown::Tree, nodes: std::ops::Range<
         .collect()
 }
 
-fn closed_fences(text: &str, tree: &markdown::Tree, nodes: std::ops::Range<usize>, kind_of: impl Fn(&str) -> Option<FenceKind>) -> Vec<Fence> {
+fn closed_fences(
+    text: &str,
+    tree: &markdown::Tree,
+    nodes: std::ops::Range<usize>,
+    kind_of: impl Fn(&str) -> Option<FenceKind>,
+) -> Vec<Fence> {
     let mut fences = Vec::new();
     for node in nodes.map(|index| tree.node(index as u32)) {
         if !node.is(markdown::NodeKind::FencedCode)
@@ -235,10 +240,21 @@ mod tests {
         let tree = markdown::parse(text);
         let found = fences_in(text, &tree, 0..tree.len());
         let kinds: Vec<(FenceKind, &str)> = found.iter().map(|f| (f.kind, f.source.as_str())).collect();
-        assert_eq!(kinds, vec![(FenceKind::Mermaid, "flowchart LR\n  A --> B"), (FenceKind::Music, "{ c'4 d' }"), (FenceKind::Music, "{ e'1 }")]);
+        assert_eq!(
+            kinds,
+            vec![(FenceKind::Mermaid, "flowchart LR\n  A --> B"), (FenceKind::Music, "{ c'4 d' }"), (FenceKind::Music, "{ e'1 }")]
+        );
         assert_eq!(music_width(700.), 680.);
         assert_eq!(music_width(100.), 240.);
-        let palette = diagrams::Palette { dark: false, background: "#fff".into(), text: "#000".into(), fill: "#eee".into(), border: "#ccc".into(), line: "#ccc".into(), accent: "#00f".into() };
+        let palette = diagrams::Palette {
+            dark: false,
+            background: "#fff".into(),
+            text: "#000".into(),
+            fill: "#eee".into(),
+            border: "#ccc".into(),
+            line: "#ccc".into(),
+            accent: "#00f".into(),
+        };
         assert_ne!(DiagramCache::fence_key(&found[1], &palette, 680.), DiagramCache::fence_key(&found[1], &palette, 640.));
     }
 }

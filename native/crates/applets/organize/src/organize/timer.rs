@@ -102,7 +102,19 @@ impl TimerPane {
         let big = cx.new(|cx| WatchTime::new(organize.clone(), false, 64., FontWeight::LIGHT, cx));
         let lap_split = cx.new(|cx| WatchTime::new(organize.clone(), true, 13., FontWeight::NORMAL, cx));
         let lap_total = cx.new(|cx| WatchTime::new(organize.clone(), false, 13., FontWeight::NORMAL, cx));
-        TimerPane { organize, focus_handle: cx.focus_handle(), mode: Mode::read(state), input, error: None, big, lap_split, lap_total, ticking: None, width: std::rc::Rc::new(std::cell::Cell::new(600.)), _subscriptions: subscriptions }
+        TimerPane {
+            organize,
+            focus_handle: cx.focus_handle(),
+            mode: Mode::read(state),
+            input,
+            error: None,
+            big,
+            lap_split,
+            lap_total,
+            ticking: None,
+            width: std::rc::Rc::new(std::cell::Cell::new(600.)),
+            _subscriptions: subscriptions,
+        }
     }
 
     pub fn set_state(&mut self, state: &Map<String, Value>, cx: &mut Context<Self>) {
@@ -157,7 +169,9 @@ impl TimerPane {
 
     fn change(&mut self, id: &str, edit: impl Fn(&Timer, i64) -> Timer, cx: &mut Context<Self>) {
         let id = id.to_owned();
-        self.organize.update(cx, |o, cx| o.timers_change(cx, |timers, now| timers.iter().map(|t| if t.id == id { edit(t, now) } else { t.clone() }).collect()));
+        self.organize.update(cx, |o, cx| {
+            o.timers_change(cx, |timers, now| timers.iter().map(|t| if t.id == id { edit(t, now) } else { t.clone() }).collect())
+        });
     }
 
     fn watch(&mut self, change: impl FnOnce(&Stopwatch, i64) -> Stopwatch, cx: &mut Context<Self>) {
@@ -171,7 +185,12 @@ impl TimerPane {
 
     /// A redraw at the next second boundary while a timer runs or rings.
     fn tick(&mut self, timers: &[Timer], now: i64, cx: &mut Context<Self>) {
-        let anchor = timers.iter().filter(|t| t.status == TimerStatus::Running).filter_map(|t| t.ends_at).next().or_else(|| timers.iter().any(|t| t.status == TimerStatus::Done).then_some(0));
+        let anchor = timers
+            .iter()
+            .filter(|t| t.status == TimerStatus::Running)
+            .filter_map(|t| t.ends_at)
+            .next()
+            .or_else(|| timers.iter().any(|t| t.status == TimerStatus::Done).then_some(0));
         let Some(anchor) = anchor else {
             self.ticking = None;
             return;
@@ -236,7 +255,13 @@ impl TimerPane {
             .relative()
             .text_size(px(20.))
             .font_features(::ui::tabular())
-            .text_color(if alerting { pal.accent } else if muted_time { pal.muted_foreground } else { pal.foreground })
+            .text_color(if alerting {
+                pal.accent
+            } else if muted_time {
+                pal.muted_foreground
+            } else {
+                pal.foreground
+            })
             .child(tm::clock(left));
         let time: AnyElement = if alerting {
             time.with_animation(SharedString::from(format!("pulse-{id}")), Animation::new(Duration::from_secs(1)).repeat(), |d, t| {
@@ -248,7 +273,9 @@ impl TimerPane {
         } else {
             time.into_any_element()
         };
-        let button = |name: &str, icon: &'static str, tip: &'static str| ::ui::Button::new(SharedString::from(format!("timer-{name}-{id}"))).icon(icon).quiet().tooltip(tip);
+        let button = |name: &str, icon: &'static str, tip: &'static str| {
+            ::ui::Button::new(SharedString::from(format!("timer-{name}-{id}"))).icon(icon).quiet().tooltip(tip)
+        };
         let actions = div()
             .flex()
             .items_center()
@@ -293,13 +320,15 @@ impl TimerPane {
             })
             .child({
                 let id = id.clone();
-                button("restart", "rotate-ccw", if timer.status == TimerStatus::Done { "Start again" } else { "Restart" }).on_click(cx.listener(move |this, _, _, cx| this.change(&id, tm::restart, cx)))
+                button("restart", "rotate-ccw", if timer.status == TimerStatus::Done { "Start again" } else { "Restart" })
+                    .on_click(cx.listener(move |this, _, _, cx| this.change(&id, tm::restart, cx)))
             })
             .child({
                 let id = id.clone();
                 button("remove", "x", "Remove timer").on_click(cx.listener(move |this, _, _, cx| {
                     let id = id.clone();
-                    this.organize.update(cx, |o, cx| o.timers_change(cx, |timers, _| timers.iter().filter(|t| t.id != id).cloned().collect()));
+                    this.organize
+                        .update(cx, |o, cx| o.timers_change(cx, |timers, _| timers.iter().filter(|t| t.id != id).cloned().collect()));
                 }))
             });
         div()
@@ -313,8 +342,32 @@ impl TimerPane {
             .bg(if alerting { ::ui::mix(pal.surface, pal.accent, 0.1) } else { pal.surface })
             .border_1()
             .border_color(if alerting { pal.accent } else { pal.border })
-            .child(div().relative().flex_none().size(px(88.)).flex().items_center().justify_center().child(div().absolute().inset_0().child(::ui::ProgressRing::new(fraction, 88.).inset(4.).stroke(4.).track(pal.border).color(arc))).child(time))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(tm::timer_name(timer))).child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(status)))
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .size(px(88.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .child(::ui::ProgressRing::new(fraction, 88.).inset(4.).stroke(4.).track(pal.border).color(arc)),
+                    )
+                    .child(time),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(tm::timer_name(timer)))
+                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(status)),
+            )
             .child(actions)
             .into_any_element()
     }
@@ -329,16 +382,27 @@ impl TimerPane {
         let empty = text.trim().is_empty();
         let hint = match (&self.error, &parsed) {
             (Some(error), _) => error.clone(),
-            (None, Some((length, label))) => format!("{}{}", tm::length_label(*length), label.as_ref().map_or(String::new(), |l| format!(" · {l}"))),
+            (None, Some((length, label))) => {
+                format!("{}{}", tm::length_label(*length), label.as_ref().map_or(String::new(), |l| format!(" · {l}")))
+            }
             (None, None) => "A number on its own is minutes. Words after it name the timer.".into(),
         };
         let narrow = self.width.get() <= 340. + 48.;
-        let start = ::ui::Button::new("timer-start").label("Start").icon("play").primary().small().disabled(empty).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
+        let start = ::ui::Button::new("timer-start")
+            .label("Start")
+            .icon("play")
+            .primary()
+            .small()
+            .disabled(empty)
+            .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx)));
         let field = ::ui::TextField::new(&self.input).leading_icon("hourglass").xlarge().trailing(start);
         let presets = div().flex().flex_wrap().gap(px(6.)).children(tm::PRESETS.iter().map(|&minutes| {
-            ::ui::Chip::new(SharedString::from(format!("timer-preset-{minutes}")), if minutes == 60 { "1 h".to_owned() } else { format!("{minutes} min") })
-                .icon("timer")
-                .on_click(cx.listener(move |this, _, _, cx| this.start(minutes as i64 * 60_000, None, cx)))
+            ::ui::Chip::new(
+                SharedString::from(format!("timer-preset-{minutes}")),
+                if minutes == 60 { "1 h".to_owned() } else { format!("{minutes} min") },
+            )
+            .icon("timer")
+            .on_click(cx.listener(move |this, _, _, cx| this.start(minutes as i64 * 60_000, None, cx)))
         }));
         let form = div()
             .w_full()
@@ -347,13 +411,27 @@ impl TimerPane {
             .flex_col()
             .gap(px(10.))
             .child(field)
-            .child(div().mx(px(4.)).min_h(px(18.)).text_style(::ui::Type::Small).text_color(if self.error.is_some() { pal.danger } else { pal.muted_foreground }).child(hint))
+            .child(
+                div()
+                    .mx(px(4.))
+                    .min_h(px(18.))
+                    .text_style(::ui::Type::Small)
+                    .text_color(if self.error.is_some() { pal.danger } else { pal.muted_foreground })
+                    .child(hint),
+            )
             .child(presets);
         let any_done = timers.iter().any(|t| t.status == TimerStatus::Done);
         let list: AnyElement = if timers.is_empty() {
-            div().max_w(px(340.)).mt(px(12.)).text_center().text_color(pal.muted_foreground).child("No timers yet. When one finishes you get a notification and a chime until you dismiss it.").into_any_element()
+            div()
+                .max_w(px(340.))
+                .mt(px(12.))
+                .text_center()
+                .text_color(pal.muted_foreground)
+                .child("No timers yet. When one finishes you get a notification and a chime until you dismiss it.")
+                .into_any_element()
         } else {
-            let cards: Vec<AnyElement> = timers.iter().map(|t| self.render_card(t, now, alerting.contains(&t.id), narrow, pal, cx)).collect();
+            let cards: Vec<AnyElement> =
+                timers.iter().map(|t| self.render_card(t, now, alerting.contains(&t.id), narrow, pal, cx)).collect();
             div()
                 .w_full()
                 .flex()
@@ -362,9 +440,13 @@ impl TimerPane {
                 .gap(px(22.))
                 .child(div().w_full().max_w(px(460.)).flex().flex_col().gap(px(10.)).children(cards))
                 .when(any_done, |d| {
-                    d.child(::ui::Button::new("timer-clear").label("Clear finished").icon("check-check").ghost().small().on_click(cx.listener(|this, _, _, cx| {
-                        this.organize.update(cx, |o, cx| o.timers_change(cx, |timers, _| timers.iter().filter(|t| t.status != TimerStatus::Done).cloned().collect()));
-                    })))
+                    d.child(::ui::Button::new("timer-clear").label("Clear finished").icon("check-check").ghost().small().on_click(
+                        cx.listener(|this, _, _, cx| {
+                            this.organize.update(cx, |o, cx| {
+                                o.timers_change(cx, |timers, _| timers.iter().filter(|t| t.status != TimerStatus::Done).cloned().collect())
+                            });
+                        }),
+                    ))
                 })
                 .into_any_element()
         };
@@ -382,7 +464,20 @@ impl TimerPane {
         let primary_bg = if running { pal.hover } else { pal.primary };
         let primary_ink = if running { pal.foreground } else { pal.accent_foreground };
         let primary_hover = if running { pal.tool_hover } else { ::ui::mix(pal.foreground, pal.primary, 0.88) };
-        let control = |id: &'static str| div().id(id).flex().items_center().justify_center().gap(px(7.)).min_w(px(120.)).px(px(18.)).py(px(9.)).rounded(px(20.)).font_weight(FontWeight::SEMIBOLD).text_size(px(14.));
+        let control = |id: &'static str| {
+            div()
+                .id(id)
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(7.))
+                .min_w(px(120.))
+                .px(px(18.))
+                .py(px(9.))
+                .rounded(px(20.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_size(px(14.))
+        };
         let secondary = control("stopwatch-secondary")
             .bg(pal.hover)
             .text_color(pal.foreground)
@@ -390,18 +485,34 @@ impl TimerPane {
             .when(!reset_disabled, |d| d.cursor_pointer().hover(move |s| s.bg(pal.tool_hover)))
             .child(::ui::Icon::new(if running { "flag" } else { "rotate-ccw" }).size_px(px(15.)).color(pal.foreground))
             .child(if running { "Lap" } else { "Reset" })
-            .when(!reset_disabled, |d| d.on_click(cx.listener(move |this, _, _, cx| this.watch(move |w, now| if running { tm::lap(w, now) } else { tm::reset_watch() }, cx))));
+            .when(!reset_disabled, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| {
+                    this.watch(move |w, now| if running { tm::lap(w, now) } else { tm::reset_watch() }, cx)
+                }))
+            });
         let primary = control("stopwatch-primary")
             .bg(primary_bg)
             .text_color(primary_ink)
             .cursor_pointer()
             .hover(move |s| s.bg(primary_hover))
             .child(::ui::Icon::new(if running { "pause" } else { "play" }).size_px(px(15.)).color(primary_ink))
-            .child(if running { "Pause" } else if watch.status == WatchStatus::Paused { "Resume" } else { "Start" })
+            .child(if running {
+                "Pause"
+            } else if watch.status == WatchStatus::Paused {
+                "Resume"
+            } else {
+                "Start"
+            })
             .on_click(cx.listener(|this, _, _, cx| this.toggle_watch(cx)));
         let laps = (!rows.is_empty()).then(|| {
             div().w_full().border_t_1().border_color(pal.border).children(rows.iter().map(|row| {
-                let mark = if row.fastest { Some(("Fastest", pal.success)) } else if row.slowest { Some(("Slowest", pal.danger)) } else { None };
+                let mark = if row.fastest {
+                    Some(("Fastest", pal.success))
+                } else if row.slowest {
+                    Some(("Slowest", pal.danger))
+                } else {
+                    None
+                };
                 let split_color = mark.map_or(pal.foreground, |(_, c)| c);
                 let split: AnyElement = if row.current {
                     self.lap_split.update(cx, |w, _| w.color = Some(split_color));
@@ -413,7 +524,11 @@ impl TimerPane {
                     self.lap_total.update(cx, |w, _| w.color = Some(pal.muted_foreground));
                     self.lap_total.clone().into_any_element()
                 } else {
-                    div().font_features(::ui::tabular()).text_color(pal.muted_foreground).child(tm::stopwatch_clock(row.total)).into_any_element()
+                    div()
+                        .font_features(::ui::tabular())
+                        .text_color(pal.muted_foreground)
+                        .child(tm::stopwatch_clock(row.total))
+                        .into_any_element()
                 };
                 div()
                     .flex()
@@ -423,7 +538,16 @@ impl TimerPane {
                     .py(px(8.))
                     .border_b_1()
                     .border_color(pal.border)
-                    .child(div().flex_1().flex().items_baseline().gap(px(8.)).text_color(pal.muted_foreground).child(format!("Lap {}", row.number)).children(mark.map(|(text, color)| div().text_size(px(11.)).text_color(color).child(text))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(8.))
+                            .text_color(pal.muted_foreground)
+                            .child(format!("Lap {}", row.number))
+                            .children(mark.map(|(text, color)| div().text_size(px(11.)).text_color(color).child(text))),
+                    )
                     .child(split)
                     .child(total)
             }))
@@ -487,8 +611,14 @@ impl Render for TimerPane {
             .p(px(3.))
             .rounded(px(9.))
             .bg(pal.hover.opacity(0.6))
-            .child(mode_button("timer-mode-timer", Mode::Timer, "hourglass", "Timer", alerting.then_some(pal.accent)).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Timer, cx))))
-            .child(mode_button("timer-mode-stopwatch", Mode::Stopwatch, "timer", "Stopwatch", watch_running.then_some(pal.success)).on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Stopwatch, cx))));
+            .child(
+                mode_button("timer-mode-timer", Mode::Timer, "hourglass", "Timer", alerting.then_some(pal.accent))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Timer, cx))),
+            )
+            .child(
+                mode_button("timer-mode-stopwatch", Mode::Stopwatch, "timer", "Stopwatch", watch_running.then_some(pal.success))
+                    .on_click(cx.listener(|this, _, _, cx| this.set_mode(Mode::Stopwatch, cx))),
+            );
         let body = if mode == Mode::Timer { self.render_timers(pal, window, cx) } else { self.render_stopwatch(pal, cx) };
         let width = self.width.clone();
         let id = cx.entity_id();
@@ -517,11 +647,14 @@ impl Render for TimerPane {
             .text_size(px(13.))
             .line_height(relative(1.5))
             .child(measure)
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if this.mode == Mode::Stopwatch && !this.focus_handle.contains_focused(window, cx) {
-                    window.focus(&this.focus_handle, cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if this.mode == Mode::Stopwatch && !this.focus_handle.contains_focused(window, cx) {
+                        window.focus(&this.focus_handle, cx);
+                    }
+                }),
+            )
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 // Space starts and pauses, L records a lap (not while typing).
                 if this.mode != Mode::Stopwatch || !this.focus_handle.is_focused(window) || event.keystroke.modifiers.modified() {

@@ -102,19 +102,34 @@ impl Render for Lightbox {
         let several = self.items.len() > 1;
         let caption = if several { format!("{} ({}/{})", item.name, self.index + 1, self.items.len()) } else { item.name.to_string() };
         let nav = |id: &'static str, icon: &'static str, by: isize, cx: &mut Context<Self>| {
-            Button::new(id).icon(icon).secondary().rounded_full().tooltip(if by < 0 { "Previous (←)" } else { "Next (→)" }).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.step(by, cx)))
+            Button::new(id)
+                .icon(icon)
+                .secondary()
+                .rounded_full()
+                .tooltip(if by < 0 { "Previous (←)" } else { "Next (→)" })
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.step(by, cx)))
         };
         // The dialog host keeps 16 px of the window clear around a dialog.
         let viewport = window.viewport_size();
         let viewport = size(viewport.width - px(32.), viewport.height - px(32.));
         let zoom = ZOOMS[self.zoom];
-        let picture_box = if zoom > 1. {
-            // Zoomed: the stage's size times the zoom, scrolled within the stage.
-            div().id("lightbox-picture").max_w(stage.width).max_h(stage.height).overflow_scroll().child(img(item.source.clone()).w(stage.width * zoom).h(stage.height * zoom).object_fit(ObjectFit::Contain).rounded(px(8.)))
-        } else {
-            // Its own size up to the stage's; shape kept (Contain).
-            div().id("lightbox-picture").max_w(stage.width).max_h(stage.height).flex().items_center().justify_center().child(img(item.source.clone()).max_w(stage.width).max_h(stage.height).object_fit(ObjectFit::Contain).rounded(px(8.)))
-        };
+        let picture_box =
+            if zoom > 1. {
+                // Zoomed: the stage's size times the zoom, scrolled within the stage.
+                div().id("lightbox-picture").max_w(stage.width).max_h(stage.height).overflow_scroll().child(
+                    img(item.source.clone()).w(stage.width * zoom).h(stage.height * zoom).object_fit(ObjectFit::Contain).rounded(px(8.)),
+                )
+            } else {
+                // Its own size up to the stage's; shape kept (Contain).
+                div()
+                    .id("lightbox-picture")
+                    .max_w(stage.width)
+                    .max_h(stage.height)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(img(item.source.clone()).max_w(stage.width).max_h(stage.height).object_fit(ObjectFit::Contain).rounded(px(8.)))
+            };
         let picture = div()
             .relative()
             .flex()
@@ -132,7 +147,16 @@ impl Render for Lightbox {
                     // A press on the picture doesn't reach the stage, which closes.
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
-            .child(div().max_w(stage.width).text_style(Type::Small).text_color(gpui_kit::white().opacity(0.8)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(caption));
+            .child(
+                div()
+                    .max_w(stage.width)
+                    .text_style(Type::Small)
+                    .text_color(gpui_kit::white().opacity(0.8))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .child(caption),
+            );
         // The window becomes the dark stage (T3's media dialog).
         let viewer = div()
             .id("lightbox")
@@ -170,14 +194,53 @@ impl Render for Lightbox {
                     .flex()
                     .gap(px(8.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .when(self.actions.copy.is_some(), |d| d.child(Button::new("lightbox-copy").icon("copy").secondary().rounded_full().tooltip("Copy image (⌘C)").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.act(true, window, cx)))))
-                    .when(self.actions.save.is_some(), |d| d.child(Button::new("lightbox-save").icon("download").secondary().rounded_full().tooltip("Save image… (⌘S)").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.act(false, window, cx)))))
-                    .child(Button::new("lightbox-close").icon("x").secondary().rounded_full().tooltip("Close (Esc)").on_click(|_, window, cx| close_dialog(window, cx))),
+                    .when(self.actions.copy.is_some(), |d| {
+                        d.child(
+                            Button::new("lightbox-copy")
+                                .icon("copy")
+                                .secondary()
+                                .rounded_full()
+                                .tooltip("Copy image (⌘C)")
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.act(true, window, cx))),
+                        )
+                    })
+                    .when(self.actions.save.is_some(), |d| {
+                        d.child(
+                            Button::new("lightbox-save")
+                                .icon("download")
+                                .secondary()
+                                .rounded_full()
+                                .tooltip("Save image… (⌘S)")
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.act(false, window, cx))),
+                        )
+                    })
+                    .child(
+                        Button::new("lightbox-close")
+                            .icon("x")
+                            .secondary()
+                            .rounded_full()
+                            .tooltip("Close (Esc)")
+                            .on_click(|_, window, cx| close_dialog(window, cx)),
+                    ),
             )
             .when(several, |d| {
                 let middle = viewport.height / 2. - px(14.);
-                d.child(div().absolute().left(px(16.)).top(middle).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(nav("lightbox-previous", "chevron-left", -1, cx)))
-                    .child(div().absolute().right(px(16.)).top(middle).on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(nav("lightbox-next", "chevron-right", 1, cx)))
+                d.child(
+                    div()
+                        .absolute()
+                        .left(px(16.))
+                        .top(middle)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(nav("lightbox-previous", "chevron-left", -1, cx)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(16.))
+                        .top(middle)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(nav("lightbox-next", "chevron-right", 1, cx)),
+                )
             });
         crate::themed(media, viewer).into_any_element()
     }
@@ -189,7 +252,13 @@ pub fn open_lightbox(items: Vec<LightboxItem>, index: usize, window: &mut Window
 }
 
 /// [`open_lightbox`] with the host's Copy image and Save image….
-pub fn open_lightbox_with(items: Vec<LightboxItem>, index: usize, actions: LightboxActions, window: &mut Window, cx: &mut App) -> Entity<Lightbox> {
+pub fn open_lightbox_with(
+    items: Vec<LightboxItem>,
+    index: usize,
+    actions: LightboxActions,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<Lightbox> {
     let index = index.min(items.len().saturating_sub(1));
     let view = cx.new(|cx| Lightbox { items, index, focus: cx.focus_handle(), zoom: 0, actions });
     let focus = view.read(cx).focus.clone();

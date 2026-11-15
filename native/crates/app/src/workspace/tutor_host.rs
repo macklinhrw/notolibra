@@ -17,7 +17,8 @@ impl PaneWorkspace {
         let workspace = super::chat_workspace(cx.entity().downgrade());
         let view = cx.new(|cx| TutorPane::new(Some(workspace), &state, window, cx));
         let pane = id.to_owned();
-        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &TutorEvent, window, cx| this.tutor_event(&pane, event, window, cx));
+        let subscription =
+            cx.subscribe_in(&view, window, move |this, _, event: &TutorEvent, window, cx| this.tutor_event(&pane, event, window, cx));
         (PaneContent::Tutor(view), vec![subscription])
     }
 
@@ -45,7 +46,15 @@ impl PaneWorkspace {
     /// last), beside `from`: the open one, else a new one. `records` (Add to
     /// Tutor) go into its composer as chips, focused: the chat shown if a
     /// Tutor pane on the lesson was on screen, else a new chat. Returns the pane's id.
-    pub fn open_tutor(&mut self, lesson: &str, chat: Option<String>, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_tutor(
+        &mut self,
+        lesson: &str,
+        chat: Option<String>,
+        records: Vec<ContextRecord>,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let mut state = Map::new();
         state.insert("lesson".into(), Value::String(lesson.to_owned()));
         if let Some(chat) = &chat {
@@ -56,7 +65,9 @@ impl PaneWorkspace {
         // A Tutor pane on screen on this lesson keeps its chat for Add to Tutor
         // (Macklin, November 1, 2026: "only make the new chat when the tutor
         // window is not visible already, if it is then add to current chat").
-        let shown = (!records.is_empty()).then(|| self.shown_panes().into_iter().find(|id| self.tutor_view(id).is_some_and(|v| v.read(cx).lesson() == Some(lesson)))).flatten();
+        let shown = (!records.is_empty())
+            .then(|| self.shown_panes().into_iter().find(|id| self.tutor_view(id).is_some_and(|v| v.read(cx).lesson() == Some(lesson))))
+            .flatten();
         let on_screen = shown.is_some();
         let id = match shown {
             Some(id) => id,

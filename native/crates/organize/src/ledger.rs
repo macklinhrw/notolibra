@@ -81,7 +81,15 @@ pub struct Journal {
 
 impl Default for Journal {
     fn default() -> Self {
-        Journal { client_id: uuid(), sequence: 0, cursor: None, base: Base::default(), outbox: Vec::new(), last_sync: None, last_error: None }
+        Journal {
+            client_id: uuid(),
+            sequence: 0,
+            cursor: None,
+            base: Base::default(),
+            outbox: Vec::new(),
+            last_sync: None,
+            last_error: None,
+        }
     }
 }
 
@@ -131,7 +139,8 @@ impl TaskData {
         let mut data = TaskData::default();
         let Some(record) = value.as_object() else { return data };
         data.completions = rows_of(record.get("completions"), occurrence_row);
-        data.exceptions = rows_of(record.get("exceptions"), |row| occurrence_row(row) && matches!(str_field(row, "kind"), Some("skip" | "change")));
+        data.exceptions =
+            rows_of(record.get("exceptions"), |row| occurrence_row(row) && matches!(str_field(row, "kind"), Some("skip" | "change")));
         data.tasks = rows_of(record.get("tasks"), |row| row.get("title").is_some_and(Value::is_string));
         if let Some(sync) = record.get("sync").and_then(Value::as_object)
             && let Some(client) = sync.get("clientId").and_then(Value::as_str)
@@ -146,7 +155,11 @@ impl TaskData {
                     task_completion: rows_of(base.and_then(|b| b.get("task_completion")), occurrence_row),
                     task_exception: rows_of(base.and_then(|b| b.get("task_exception")), occurrence_row),
                 },
-                outbox: sync.get("outbox").and_then(Value::as_array).map(|items| items.iter().filter_map(Outgoing::from_json).collect()).unwrap_or_default(),
+                outbox: sync
+                    .get("outbox")
+                    .and_then(Value::as_array)
+                    .map(|items| items.iter().filter_map(Outgoing::from_json).collect())
+                    .unwrap_or_default(),
                 last_sync: sync.get("lastSync").and_then(Value::as_f64),
                 last_error: sync.get("lastError").and_then(Value::as_str).map(str::to_owned),
             };
@@ -184,7 +197,9 @@ impl TaskData {
     /// order. The sync journal stays this app's own.
     pub fn absorb(&mut self, other: &TaskData) -> bool {
         let mut changed = false;
-        for (mine, theirs) in [(&mut self.completions, &other.completions), (&mut self.exceptions, &other.exceptions), (&mut self.tasks, &other.tasks)] {
+        for (mine, theirs) in
+            [(&mut self.completions, &other.completions), (&mut self.exceptions, &other.exceptions), (&mut self.tasks, &other.tasks)]
+        {
             for (id, row) in theirs {
                 let Some(incoming) = row.as_object() else { continue };
                 let merged = crate::rows::merge_row(mine.get(id).and_then(Value::as_object), incoming);
@@ -369,7 +384,12 @@ pub fn with_exception(data: &TaskData, task: &str, day: &str, change: Option<Cha
     };
     let (kind, date, time, duration) = match change {
         Change::Skip => ("skip", Value::Null, Value::Null, Value::Null),
-        Change::Move { date, time, duration } => ("change", date.map_or(Value::Null, Value::String), time.map_or(Value::Null, Value::String), duration.map_or(Value::Null, |d| json!(d))),
+        Change::Move { date, time, duration } => (
+            "change",
+            date.map_or(Value::Null, Value::String),
+            time.map_or(Value::Null, Value::String),
+            duration.map_or(Value::Null, |d| json!(d)),
+        ),
     };
     let next = crate::rows::row([
         ("id", json!(id)),
@@ -413,7 +433,10 @@ mod tests {
         let data = without_completion(&data, "a", "2026-10-05", "2026-10-05T09:00:00.000Z");
         assert!(!LedgerIndex::new(&data).is_done("a", "2026-10-05"));
         let row = &data.completions["completion:a:2026-10-05"];
-        assert_eq!((row["deleted_at"].as_str(), row["field_updated_at"]["deleted_at"].as_str()), (Some("2026-10-05T09:00:00.000Z"), Some("2026-10-05T09:00:00.000Z")));
+        assert_eq!(
+            (row["deleted_at"].as_str(), row["field_updated_at"]["deleted_at"].as_str()),
+            (Some("2026-10-05T09:00:00.000Z"), Some("2026-10-05T09:00:00.000Z"))
+        );
         let data = with_completion(&data, "a", "2026-10-05", "2026-10-05T10:00:00.000Z");
         let row = &data.completions["completion:a:2026-10-05"];
         assert_eq!((row["deleted_at"].clone(), row["completed_at"].as_str()), (Value::Null, Some("2026-10-05T10:00:00.000Z")));
@@ -423,7 +446,13 @@ mod tests {
     fn resets_a_day_to_routine() {
         let at = "2026-10-05T00:00:00.000Z";
         let data = with_exception(&TaskData::default(), "a", "2026-10-05", Some(Change::Skip), at);
-        let data = with_exception(&data, "b", "2026-10-04", Some(Change::Move { date: Some("2026-10-05".into()), time: None, duration: None }), at);
+        let data = with_exception(
+            &data,
+            "b",
+            "2026-10-04",
+            Some(Change::Move { date: Some("2026-10-05".into()), time: None, duration: None }),
+            at,
+        );
         let data = with_exception(&data, "c", "2026-10-06", Some(Change::Skip), at);
         let reset = LedgerIndex::new(&without_exceptions_on(&data, "2026-10-05", "2026-10-05T01:00:00.000Z"));
         assert_eq!(reset.exception("a", "2026-10-05"), None);

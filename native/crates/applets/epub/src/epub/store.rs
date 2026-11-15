@@ -90,7 +90,10 @@ pub fn preferences(root: &Path, cx: &mut App) -> ReaderPreferences {
 pub fn set_preferences(root: &Path, value: Option<ReaderPreferences>, cx: &mut App) {
     let value = value.unwrap_or_default();
     let file = preferences_file();
-    let mut all = std::fs::read_to_string(&file).ok().and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok()).unwrap_or_else(|| serde_json::json!({}));
+    let mut all = std::fs::read_to_string(&file)
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
     if !all.is_object() {
         all = serde_json::json!({});
     }
@@ -99,7 +102,10 @@ pub fn set_preferences(root: &Path, value: Option<ReaderPreferences>, cx: &mut A
         let _ = std::fs::create_dir_all(parent);
     }
     let temporary = file.with_extension("json.tmp");
-    if std::fs::write(&temporary, serde_json::to_string_pretty(&all).unwrap_or_default()).and_then(|_| std::fs::rename(&temporary, &file)).is_err() {
+    if std::fs::write(&temporary, serde_json::to_string_pretty(&all).unwrap_or_default())
+        .and_then(|_| std::fs::rename(&temporary, &file))
+        .is_err()
+    {
         log::warn!("epub: preferences could not be saved; they apply for this session");
     }
     cx.set_global(Preferences { root: root.to_path_buf(), value });

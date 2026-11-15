@@ -88,7 +88,9 @@ pub fn section_of(summary: &ThreadSummary, now: Millis) -> Section {
 }
 
 pub fn settled_time(summary: &ThreadSummary) -> Millis {
-    if summary.lifecycle.snoozed_until.is_some() && let Some(at) = summary.lifecycle.settled_at {
+    if summary.lifecycle.snoozed_until.is_some()
+        && let Some(at) = summary.lifecycle.settled_at
+    {
         return at;
     }
     match (summary.lifecycle.settled, summary.lifecycle.settled_at) {
@@ -98,7 +100,14 @@ pub fn settled_time(summary: &ThreadSummary) -> Millis {
 }
 
 fn unsettle(from: &Lifecycle, now: Millis) -> Lifecycle {
-    Lifecycle { pinned_at: from.pinned_at, settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: from.auto_settle, snoozed_until: None }
+    Lifecycle {
+        pinned_at: from.pinned_at,
+        settled: Some(Settled::Active),
+        settled_at: None,
+        unsettled_at: Some(now),
+        auto_settle: from.auto_settle,
+        snoozed_until: None,
+    }
 }
 
 /// The snooze menu's choices at `now` (T3's default snooze options): in an
@@ -170,12 +179,20 @@ pub fn organize(lifecycle: &Lifecycle, activity: Activity, action: OrganizeActio
             if is_settled(lifecycle, activity, now) { unsettle(&pinned, now) } else { pinned }
         }
         OrganizeAction::Unpin => Lifecycle { pinned_at: None, ..lifecycle.clone() },
-        OrganizeAction::Settle => Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, ..lifecycle.clone() },
+        OrganizeAction::Settle => {
+            Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, ..lifecycle.clone() }
+        }
         OrganizeAction::Unsettle => unsettle(lifecycle, now),
         OrganizeAction::AutoSettleOff => Lifecycle { auto_settle: Some(false), ..lifecycle.clone() },
         OrganizeAction::AutoSettleOn => Lifecycle { auto_settle: None, ..lifecycle.clone() },
         // Back as active when it wakes, at the top (its re-entry time).
-        OrganizeAction::Snooze(until) => Lifecycle { settled: Some(Settled::Active), settled_at: Some(now), unsettled_at: Some(until), snoozed_until: Some(until), ..lifecycle.clone() },
+        OrganizeAction::Snooze(until) => Lifecycle {
+            settled: Some(Settled::Active),
+            settled_at: Some(now),
+            unsettled_at: Some(until),
+            snoozed_until: Some(until),
+            ..lifecycle.clone()
+        },
     }
 }
 
@@ -316,13 +333,11 @@ pub fn preview_text(markdown: &str) -> String {
     static EMPHASIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[\s(])[*_]([^*_\s][^*_]*?)[*_]([\s).,!?:;]|$)").unwrap());
     static BLOCKS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)").unwrap());
     let text = FENCE.replace_all(markdown, " ");
-    let text = WIKI.replace_all(&text, |c: &regex::Captures| {
-        match c.get(2).map(|m| m.as_str()).filter(|l| !l.is_empty()) {
-            Some(label) => label.to_owned(),
-            None => {
-                let target = &c[1];
-                target.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(target).to_owned()
-            }
+    let text = WIKI.replace_all(&text, |c: &regex::Captures| match c.get(2).map(|m| m.as_str()).filter(|l| !l.is_empty()) {
+        Some(label) => label.to_owned(),
+        None => {
+            let target = &c[1];
+            target.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(target).to_owned()
         }
     });
     let text = LINK.replace_all(&text, "$1");
@@ -445,7 +460,11 @@ mod tests {
         assert!(!is_settled(&quiet.lifecycle, Activity { status: ThreadStatus::Running, ..act(&quiet) }, now));
         assert!(!is_settled(&quiet.lifecycle, Activity { waiting: true, ..act(&quiet) }, now));
         assert!(!is_settled(&Lifecycle { settled: Some(Settled::Active), ..Default::default() }, act(&quiet), now));
-        assert!(is_settled(&Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now), ..Default::default() }, act(&chat("p")), now));
+        assert!(is_settled(
+            &Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now), ..Default::default() },
+            act(&chat("p")),
+            now
+        ));
     }
 
     #[test]
@@ -453,9 +472,29 @@ mod tests {
         let now = now();
         let pinned = Lifecycle { pinned_at: Some(now - DAY), ..Default::default() };
         let settled = organize(&pinned, act(&chat("a")), OrganizeAction::Settle, now);
-        assert_eq!(settled, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Settled), settled_at: Some(now), unsettled_at: None, auto_settle: None, snoozed_until: None });
+        assert_eq!(
+            settled,
+            Lifecycle {
+                pinned_at: Some(now - DAY),
+                settled: Some(Settled::Settled),
+                settled_at: Some(now),
+                unsettled_at: None,
+                auto_settle: None,
+                snoozed_until: None
+            }
+        );
         let back = organize(&settled, act(&chat("a")), OrganizeAction::Unsettle, now + 1);
-        assert_eq!(back, Lifecycle { pinned_at: Some(now - DAY), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now + 1), auto_settle: None, snoozed_until: None });
+        assert_eq!(
+            back,
+            Lifecycle {
+                pinned_at: Some(now - DAY),
+                settled: Some(Settled::Active),
+                settled_at: None,
+                unsettled_at: Some(now + 1),
+                auto_settle: None,
+                snoozed_until: None
+            }
+        );
         assert_eq!(section_of(&ThreadSummary { lifecycle: back, ..chat("a") }, now + 1), Section::Pinned);
     }
 
@@ -463,15 +502,38 @@ mod tests {
     fn pinning_is_a_promotion() {
         let now = now();
         let old = ThreadSummary { last_activity_at: now - 5 * DAY, ..chat("old") };
-        assert_eq!(organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), settled: Some(Settled::Active), settled_at: None, unsettled_at: Some(now), auto_settle: None, snoozed_until: None });
-        assert_eq!(organize(&Lifecycle::default(), act(&chat("fresh")), OrganizeAction::Pin, now), Lifecycle { pinned_at: Some(now), ..Default::default() });
-        assert_eq!(organize(&Lifecycle { pinned_at: Some(1), ..Default::default() }, act(&chat("p")), OrganizeAction::Unpin, now), Lifecycle::default());
+        assert_eq!(
+            organize(&old.lifecycle, act(&old), OrganizeAction::Pin, now),
+            Lifecycle {
+                pinned_at: Some(now),
+                settled: Some(Settled::Active),
+                settled_at: None,
+                unsettled_at: Some(now),
+                auto_settle: None,
+                snoozed_until: None
+            }
+        );
+        assert_eq!(
+            organize(&Lifecycle::default(), act(&chat("fresh")), OrganizeAction::Pin, now),
+            Lifecycle { pinned_at: Some(now), ..Default::default() }
+        );
+        assert_eq!(
+            organize(&Lifecycle { pinned_at: Some(1), ..Default::default() }, act(&chat("p")), OrganizeAction::Unpin, now),
+            Lifecycle::default()
+        );
     }
 
     #[test]
     fn wakes_on_real_activity() {
         let now = now();
-        let s = Lifecycle { settled: Some(Settled::Settled), settled_at: Some(now - DAY), pinned_at: Some(5), unsettled_at: None, auto_settle: None, snoozed_until: None };
+        let s = Lifecycle {
+            settled: Some(Settled::Settled),
+            settled_at: Some(now - DAY),
+            pinned_at: Some(5),
+            unsettled_at: None,
+            auto_settle: None,
+            snoozed_until: None,
+        };
         assert_eq!(wake(&s, act(&chat("s")), now), Lifecycle { pinned_at: Some(5), unsettled_at: Some(now), ..Default::default() });
         let a = Lifecycle { settled: Some(Settled::Active), unsettled_at: Some(now - DAY), ..Default::default() };
         assert_eq!(wake(&a, act(&chat("a")), now), Lifecycle { unsettled_at: Some(now - DAY), ..Default::default() });
@@ -520,7 +582,10 @@ mod tests {
         let times: Vec<String> = [30_000, 5 * 60_000, 3 * HOUR, 2 * DAY, 15 * DAY].iter().map(|ago| short_time(now - ago, now)).collect();
         assert_eq!(times, ["now", "5m", "3h", "2d", "2w"]);
         assert!(short_time(now - 120 * DAY, now).starts_with("Jun"));
-        assert_eq!(preview_text("The **Wenqu Star** is `literature`, see [[Notes/Stars|stars]] and [docs](https://x.y)."), "The Wenqu Star is literature, see stars and docs.");
+        assert_eq!(
+            preview_text("The **Wenqu Star** is `literature`, see [[Notes/Stars|stars]] and [docs](https://x.y)."),
+            "The Wenqu Star is literature, see stars and docs."
+        );
         assert_eq!(preview_text("## Plan\n- *first* step\n> quoted"), "Plan first step quoted");
     }
 
@@ -548,7 +613,10 @@ mod tests {
         let snoozed = organize(&Lifecycle::default(), quiet, OrganizeAction::Snooze(now + 3 * HOUR), now);
         assert!(is_settled_after(&snoozed, quiet, now + HOUR, Some(3 * DAY)), "hidden until then");
         assert!(!is_settled_after(&snoozed, quiet, now + 3 * HOUR, Some(3 * DAY)), "back after");
-        assert!(!is_settled_after(&snoozed, Activity { waiting: true, ..quiet }, now + HOUR, Some(3 * DAY)), "back early when it needs you");
+        assert!(
+            !is_settled_after(&snoozed, Activity { waiting: true, ..quiet }, now + HOUR, Some(3 * DAY)),
+            "back early when it needs you"
+        );
         assert_eq!(snoozed.unsettled_at, Some(now + 3 * HOUR));
         assert_eq!(wake(&snoozed, quiet, now + HOUR).snoozed_until, None, "a message wakes it");
         assert_eq!(organize(&snoozed, quiet, OrganizeAction::Unsettle, now + HOUR).snoozed_until, None, "Wake now");

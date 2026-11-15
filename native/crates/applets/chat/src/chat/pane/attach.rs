@@ -26,8 +26,8 @@
 //!   folder opens in Finder.
 
 use super::*;
-use std::path::Path;
 use chat_model::attachments::{FILE_BYTES, FILE_COUNT, mime_for};
+use std::path::Path;
 
 /// A file waiting in the composer: its staged copy, or a folder's path.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -161,7 +161,15 @@ impl ChatPane {
             }
             if meta.is_dir() {
                 room -= 1;
-                self.composing.files.push(FileDraft { id: uuid::Uuid::new_v4().to_string(), name, mime: "inode/directory".into(), size: 0, path: path.clone(), folder: true, pages: None });
+                self.composing.files.push(FileDraft {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    name,
+                    mime: "inode/directory".into(),
+                    size: 0,
+                    path: path.clone(),
+                    folder: true,
+                    pages: None,
+                });
                 continue;
             }
             if meta.len() > FILE_BYTES {
@@ -180,7 +188,11 @@ impl ChatPane {
             errors.push(format!("Attach up to {FILE_COUNT} files to a message."));
         }
         if !chips.is_empty() {
-            let links: Vec<String> = chips.iter().take(20).map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r))).collect();
+            let links: Vec<String> = chips
+                .iter()
+                .take(20)
+                .map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r)))
+                .collect();
             self.add_records(chips);
             self.composer.update(cx, |editor, cx| {
                 let at = editor.text().len();
@@ -213,9 +225,14 @@ impl ChatPane {
             let (from, to) = (staged.clone(), PathBuf::from(format!("{}.txt", staged.display())));
             cx.background_executor()
                 .spawn(async move {
-                    let done = std::process::Command::new("/usr/bin/textutil").args(["-convert", "txt", "-output"]).arg(&to).arg(&from).output();
+                    let done =
+                        std::process::Command::new("/usr/bin/textutil").args(["-convert", "txt", "-output"]).arg(&to).arg(&from).output();
                     if done.as_ref().map_or(true, |o| !o.status.success()) {
-                        log::info!("chat: no text from {}: {:?}", from.display(), done.map(|o| String::from_utf8_lossy(&o.stderr).into_owned()));
+                        log::info!(
+                            "chat: no text from {}: {:?}",
+                            from.display(),
+                            done.map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
+                        );
                     }
                 })
                 .detach();
@@ -230,7 +247,13 @@ impl ChatPane {
         let mut files = Vec::new();
         for draft in &self.composing.files {
             if draft.folder {
-                files.push(ChatFile { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.clone(), folder: Some(draft.path.to_string_lossy().into_owned()), ..Default::default() });
+                files.push(ChatFile {
+                    id: draft.id.clone(),
+                    name: draft.name.clone(),
+                    mime: draft.mime.clone(),
+                    folder: Some(draft.path.to_string_lossy().into_owned()),
+                    ..Default::default()
+                });
                 continue;
             }
             std::fs::create_dir_all(&folder).map_err(|e| format!("The files could not be saved: {e}"))?;
@@ -240,7 +263,16 @@ impl ChatPane {
                 let name = format!("{file}.txt");
                 std::fs::copy(text, folder.join(&name)).ok().map(|_| name)
             });
-            files.push(ChatFile { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.clone(), size: draft.size as i64, file, pages: draft.pages, text, ..Default::default() });
+            files.push(ChatFile {
+                id: draft.id.clone(),
+                name: draft.name.clone(),
+                mime: draft.mime.clone(),
+                size: draft.size as i64,
+                file,
+                pages: draft.pages,
+                text,
+                ..Default::default()
+            });
         }
         Ok(files)
     }
@@ -256,11 +288,20 @@ impl ChatPane {
     pub(super) fn restore_files(&mut self, files: &[ChatFile], cx: &mut Context<Self>) {
         let Some(thread) = self.thread.clone() else { return };
         let folder = self.hub.read(cx).service.store().files_dir(&thread);
-        let paths: Vec<PathBuf> = files.iter().map(|f| f.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&f.file))).collect();
+        let paths: Vec<PathBuf> =
+            files.iter().map(|f| f.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&f.file))).collect();
         // Staged under their own names again.
         for (file, path) in files.iter().zip(&paths) {
             if file.folder.is_some() {
-                self.composing.files.push(FileDraft { id: file.id.clone(), name: file.name.clone(), mime: file.mime.clone(), size: 0, path: path.clone(), folder: true, pages: None });
+                self.composing.files.push(FileDraft {
+                    id: file.id.clone(),
+                    name: file.name.clone(),
+                    mime: file.mime.clone(),
+                    size: 0,
+                    path: path.clone(),
+                    folder: true,
+                    pages: None,
+                });
             } else if let Ok(draft) = self.stage(path, &file.name, file.size.max(0) as u64, cx) {
                 self.composing.files.push(draft);
             }
@@ -314,7 +355,17 @@ impl ChatPane {
     }
 
     /// One file's chip: its icon, name and size or pages; × in the composer.
-    fn attached_chip(&self, key: String, name: &str, detail: String, path: PathBuf, folder: bool, removable: Option<String>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn attached_chip(
+        &self,
+        key: String,
+        name: &str,
+        detail: String,
+        path: PathBuf,
+        folder: bool,
+        removable: Option<String>,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let group = SharedString::from(format!("chat-file-{key}"));
         let tip = path.display().to_string();
         let placed = self.composing.placed.clone();
@@ -322,7 +373,18 @@ impl ChatPane {
         div()
             .id(SharedString::from(format!("chat-file-{key}")))
             .relative()
-            .child(canvas(move |bounds, _, _| { placed.borrow_mut().insert(place.clone(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(
+                canvas(
+                    move |bounds, _, _| {
+                        placed.borrow_mut().insert(place.clone(), bounds);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
             .group(group.clone())
             .flex()
             .items_center()
@@ -344,7 +406,16 @@ impl ChatPane {
                     .flex()
                     .flex_col()
                     .min_w_0()
-                    .child(div().text_size(px(12.)).line_height(px(15.)).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name.to_owned()))
+                    .child(
+                        div()
+                            .text_size(px(12.))
+                            .line_height(px(15.))
+                            .text_color(pal.document_foreground)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(name.to_owned()),
+                    )
                     .child(div().text_size(px(11.)).line_height(px(13.)).text_color(pal.document_muted).whitespace_nowrap().child(detail)),
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_attached(path.clone(), folder, cx)))
@@ -391,7 +462,16 @@ impl ChatPane {
         let mut strip = div().id("chat-draft-files").flex().flex_wrap().gap(px(6.)).px(px(12.)).pt(px(10.));
         for file in &self.composing.files {
             let detail = Self::detail(&file.name, file.size, file.pages, file.folder);
-            strip = strip.child(self.attached_chip(file.id.clone(), &file.name, detail, file.path.clone(), file.folder, Some(file.id.clone()), pal, cx));
+            strip = strip.child(self.attached_chip(
+                file.id.clone(),
+                &file.name,
+                detail,
+                file.path.clone(),
+                file.folder,
+                Some(file.id.clone()),
+                pal,
+                cx,
+            ));
         }
         Some(strip.into_any_element())
     }
@@ -405,7 +485,16 @@ impl ChatPane {
         for file in files {
             let path = file.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&file.file));
             let detail = Self::detail(&file.name, file.size.max(0) as u64, file.pages, file.folder.is_some());
-            strip = strip.child(self.attached_chip(format!("{}-{}", message.id, file.id), &file.name, detail, path, file.folder.is_some(), None, pal, cx));
+            strip = strip.child(self.attached_chip(
+                format!("{}-{}", message.id, file.id),
+                &file.name,
+                detail,
+                path,
+                file.folder.is_some(),
+                None,
+                pal,
+                cx,
+            ));
         }
         Some(strip.into_any_element())
     }
@@ -421,7 +510,13 @@ impl ChatPane {
             let path = file.folder.as_ref().map(PathBuf::from).unwrap_or_else(|| folder.join(&file.file));
             let is_folder = file.folder.is_some();
             let detail = Self::detail(&file.name, file.size.max(0) as u64, file.pages, is_folder);
-            let icon = if is_folder { "folder" } else if file.name.to_ascii_lowercase().ends_with(".pdf") { "file-text" } else { "file" };
+            let icon = if is_folder {
+                "folder"
+            } else if file.name.to_ascii_lowercase().ends_with(".pdf") {
+                "file-text"
+            } else {
+                "file"
+            };
             cards = cards.child(
                 ::ui::FileCard::new(SharedString::from(format!("chat-file-card-{}-{}", message.id, file.id)), file.name.clone())
                     .detail(detail)

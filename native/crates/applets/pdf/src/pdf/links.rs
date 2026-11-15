@@ -97,7 +97,10 @@ pub fn location(fragment: &str) -> Location {
     let params = search_params(fragment.strip_prefix('#').unwrap_or(fragment));
     let get = |name: &str| params.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str());
     let page = get("page").map(parse_number).unwrap_or(0.);
-    let mut result = Location { page: if page.fract() == 0. && page > 0. && page <= 9_007_199_254_740_991. { page as u32 } else { 1 }, ..Location::default() };
+    let mut result = Location {
+        page: if page.fract() == 0. && page > 0. && page <= 9_007_199_254_740_991. { page as u32 } else { 1 },
+        ..Location::default()
+    };
     result.color = pdf_color(get("color"));
     if let Some(raw) = get("rect") {
         let parts: Vec<&str> = raw.split(',').collect();
@@ -140,7 +143,14 @@ fn clean_alias(text: &str) -> String {
 
 /// `pdfSourceLink(path, page, selection, { color, rect, display })`.
 /// `display: None` is the default `Title, page N`; `Some("")` no alias.
-pub fn source_link(path: &str, page: u32, selection: Option<Selection>, color: Option<&str>, rect: Option<Rect>, display: Option<&str>) -> String {
+pub fn source_link(
+    path: &str,
+    page: u32,
+    selection: Option<Selection>,
+    color: Option<&str>,
+    rect: Option<Rect>,
+    display: Option<&str>,
+) -> String {
     let target: Vec<String> = path.split('/').map(encode_uri_component).collect();
     let display = match display {
         None => format!("{}, page {page}", clean_alias(&title(path))),
@@ -176,7 +186,8 @@ fn lines(text: &str) -> Vec<&str> {
 /// options of the clipboard workflow it replaced). An area is its link.
 pub fn quote_line(path: &str, location: &Location, text: &str, page_label: Option<&str>) -> String {
     let page_label = page_label.map(str::to_owned).unwrap_or_else(|| location.page.to_string());
-    let link = source_link(path, location.page, location.selection, location.color.as_deref(), location.rect, Some(&format!("p.{page_label}")));
+    let link =
+        source_link(path, location.page, location.selection, location.color.as_deref(), location.rect, Some(&format!("p.{page_label}")));
     if text.trim().is_empty() {
         return link;
     }
@@ -199,7 +210,10 @@ pub fn quote(path: &str, passages: &[Passage]) -> String {
 /// whatever the colour (several notes can refer to one passage).
 pub fn location_key(location: &Location) -> String {
     let selection = location.selection.map(|s| format!("[{},{},{},{}]", s[0], s[1], s[2], s[3])).unwrap_or_else(|| "null".into());
-    let rect = location.rect.map(|r| format!("[{}]", r.iter().map(|v| js_number(*v)).collect::<Vec<_>>().join(","))).unwrap_or_else(|| "null".into());
+    let rect = location
+        .rect
+        .map(|r| format!("[{}]", r.iter().map(|v| js_number(*v)).collect::<Vec<_>>().join(",")))
+        .unwrap_or_else(|| "null".into());
     format!("[{},{selection},{rect}]", location.page)
 }
 
@@ -254,7 +268,13 @@ pub enum Scope {
 }
 
 impl Scope {
-    pub const ALL: [(Scope, &'static str); 5] = [(Scope::All, "All references"), (Scope::Page, "Current page"), (Scope::Highlight, "Highlights"), (Scope::Area, "Areas"), (Scope::Link, "Page links")];
+    pub const ALL: [(Scope, &'static str); 5] = [
+        (Scope::All, "All references"),
+        (Scope::Page, "Current page"),
+        (Scope::Highlight, "Highlights"),
+        (Scope::Area, "Areas"),
+        (Scope::Link, "Page links"),
+    ];
 }
 
 /// `AnnotationGroup`.
@@ -272,7 +292,14 @@ fn compare(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// `browseAnnotations`: filter by highlight selection, scope and search
 /// terms, then sort by page or by source note.
-pub fn browse<'a>(items: &'a [Annotation], query: &str, scope: Scope, current: u32, selected: &[String], grouping: Grouping) -> Vec<&'a Annotation> {
+pub fn browse<'a>(
+    items: &'a [Annotation],
+    query: &str,
+    scope: Scope,
+    current: u32,
+    selected: &[String],
+    grouping: Grouping,
+) -> Vec<&'a Annotation> {
     let terms: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
     let mut filtered: Vec<&Annotation> = items
         .iter()
@@ -327,7 +354,6 @@ pub fn groups<'a>(items: &[&'a Annotation], grouping: Grouping) -> Vec<(String, 
     groups.into_iter().map(|(_, label, path, items)| (label, path, items)).collect()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,24 +377,39 @@ mod tests {
 
     #[test]
     fn writes_source_links() {
-        assert_eq!(source_link("Reading.pdf", 2, Some([2, 0, 2, 27]), None, None, None), "[[/Reading.pdf#page=2&selection=2,0,2,27|Reading, page 2]]");
+        assert_eq!(
+            source_link("Reading.pdf", 2, Some([2, 0, 2, 27]), None, None, None),
+            "[[/Reading.pdf#page=2&selection=2,0,2,27|Reading, page 2]]"
+        );
         assert_eq!(source_link("Papers/A b.pdf", 3, None, Some("Red"), None, Some("p.3")), "[[/Papers/A%20b.pdf#page=3&color=Red|p.3]]");
-        assert_eq!(source_link("x.PDF", 1, None, Some("teal"), Some([60.5, 350., 300.25, 490.]), Some("")), "[[/x.PDF#page=1&rect=60.5,350,300.25,490]]");
+        assert_eq!(
+            source_link("x.PDF", 1, None, Some("teal"), Some([60.5, 350., 300.25, 490.]), Some("")),
+            "[[/x.PDF#page=1&rect=60.5,350,300.25,490]]"
+        );
         assert_eq!(source_link("[odd]|name.pdf", 1, None, None, None, None), "[[/%5Bodd%5D%7Cname.pdf#page=1| odd  name, page 1]]");
     }
 
     #[test]
     fn quotes_on_one_line() {
         let location = Location { page: 2, selection: Some([2, 0, 2, 27]), rect: None, color: Some("Red".into()) };
-        assert_eq!(quote_line("Reading.pdf", &location, "A useful passage on page 2.", None), "“A useful passage on page 2.” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.2]])");
-        assert_eq!(quote_line("Reading.pdf", &location, "one\r\ntwo", Some("ii")), "“one two” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.ii]])");
+        assert_eq!(
+            quote_line("Reading.pdf", &location, "A useful passage on page 2.", None),
+            "“A useful passage on page 2.” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.2]])"
+        );
+        assert_eq!(
+            quote_line("Reading.pdf", &location, "one\r\ntwo", Some("ii")),
+            "“one two” ([[/Reading.pdf#page=2&selection=2,0,2,27&color=Red|p.ii]])"
+        );
         let area = Location { page: 2, selection: None, rect: Some([60., 350., 300., 490.]), color: None };
         assert_eq!(quote_line("Reading.pdf", &area, "", None), "[[/Reading.pdf#page=2&rect=60,350,300,490|p.2]]");
     }
 
     #[test]
     fn quotes_passages_per_page() {
-        let passages = [Passage { page: 2, selection: [2, 0, 2, 27], text: "A useful passage on page 2.".into() }, Passage { page: 3, selection: [0, 0, 0, 4], text: " Read\n".into() }];
+        let passages = [
+            Passage { page: 2, selection: [2, 0, 2, 27], text: "A useful passage on page 2.".into() },
+            Passage { page: 3, selection: [0, 0, 0, 4], text: " Read\n".into() },
+        ];
         assert_eq!(
             quote("Reading.pdf", &passages),
             "> A useful passage on page 2.\n\n[[/Reading.pdf#page=2&selection=2,0,2,27|Reading, page 2]]\n\n> Read\n\n[[/Reading.pdf#page=3&selection=0,0,0,4|Reading, page 3]]"
@@ -387,7 +428,14 @@ mod tests {
 
     #[test]
     fn browses_annotations() {
-        let item = |path: &str, title: &str, fragment: &str, position: usize, preview: &str| Annotation { location: location(fragment), path: path.into(), title: title.into(), position, preview: preview.into(), context: vec!["Notes".into()] };
+        let item = |path: &str, title: &str, fragment: &str, position: usize, preview: &str| Annotation {
+            location: location(fragment),
+            path: path.into(),
+            title: title.into(),
+            position,
+            preview: preview.into(),
+            context: vec!["Notes".into()],
+        };
         let items = vec![
             item("b.md", "Beta", "page=3&selection=1,0,1,4", 10, "quote three"),
             item("a.md", "Alpha", "page=2&rect=1,2,3,4", 5, "an area"),
@@ -405,7 +453,10 @@ mod tests {
         let by_note = browse(&items, "", Scope::All, 1, &[], Grouping::Note);
         assert_eq!(paths(by_note.clone()), ["a.md:1", "a.md:5", "c.md:7", "b.md:10"]);
         let grouped = groups(&by_note, Grouping::Note);
-        assert_eq!(grouped.iter().map(|g| (g.0.as_str(), g.1.as_deref(), g.2.len())).collect::<Vec<_>>(), [("Alpha", Some("a.md"), 2), ("Alpha", Some("c.md"), 1), ("Beta", Some("b.md"), 1)]);
+        assert_eq!(
+            grouped.iter().map(|g| (g.0.as_str(), g.1.as_deref(), g.2.len())).collect::<Vec<_>>(),
+            [("Alpha", Some("a.md"), 2), ("Alpha", Some("c.md"), 1), ("Beta", Some("b.md"), 1)]
+        );
     }
 
     #[test]

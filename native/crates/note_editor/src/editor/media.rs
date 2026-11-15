@@ -51,9 +51,7 @@
 use super::layout::{self, LineDecorations, Metrics};
 use super::theme::Theme;
 use super::view::NoteEditor;
-use gpui::{
-    App, Bounds, Context, Corners, Hsla, Pixels, Point, RenderImage, SvgRenderer, Window, point, px, size,
-};
+use gpui::{App, Bounds, Context, Corners, Hsla, Pixels, Point, RenderImage, SvgRenderer, Window, point, px, size};
 use gpui_kit::gpui;
 use live_preview::Widget;
 use note_model::embeds::{self, EmbedSpec, LoadPlan, MediaKind};
@@ -75,21 +73,37 @@ pub const LIVE_SCORE_HEIGHT: f32 = 120.;
 #[derive(Debug)]
 pub enum Content {
     Loading,
-    Image { image: Arc<RenderImage>, natural: (f32, f32) },
+    Image {
+        image: Arc<RenderImage>,
+        natural: (f32, f32),
+    },
     Drawing(DrawingPreview),
     /// Another note's block (`LiveBlock`): its note's title, and its
     /// Markdown or why it can't be shown.
-    Block { title: String, result: Result<String, String> },
+    Block {
+        title: String,
+        result: Result<String, String>,
+    },
     /// A PDF region: the drawn crop, its CSS width and the link a click
     /// follows (`brain-note:/path#fragment`).
-    Pdf { image: Arc<RenderImage>, width: f32, link: String },
+    Pdf {
+        image: Arc<RenderImage>,
+        width: f32,
+        link: String,
+    },
     /// Audio or video.
     Media(MediaInfo),
     /// An engraved score (MusicXML): its pages stacked, at its size in points.
-    Score { image: Arc<RenderImage>, natural: (f32, f32) },
+    Score {
+        image: Arc<RenderImage>,
+        natural: (f32, f32),
+    },
     /// A `.ly` score edited in place: its vault path and the height its
     /// editor last measured.
-    LiveScore { path: String, height: f32 },
+    LiveScore {
+        path: String,
+        height: f32,
+    },
     Failed(String),
 }
 
@@ -205,10 +219,13 @@ pub struct MediaCache {
 impl MediaCache {
     /// For verification runs: the messages of the loads that failed.
     pub fn failures_for_test(&self) -> Vec<String> {
-        self.entries.values().filter_map(|c| match c.as_ref() {
-            Content::Failed(message) => Some(message.clone()),
-            _ => None,
-        }).collect()
+        self.entries
+            .values()
+            .filter_map(|c| match c.as_ref() {
+                Content::Failed(message) => Some(message.clone()),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -581,12 +598,8 @@ impl MediaCache {
         // the same key.
         block.base_key.hash(&mut hasher);
         let mut lines: Vec<(&mut LineDecorations, bool)> = match &mut block.kind {
-            super::blocks::BlockKind::Table(table) => {
-                table.rows.iter_mut().flatten().map(|(_, decorations)| (decorations, true)).collect()
-            }
-            super::blocks::BlockKind::Callout(callout) => {
-                callout.body.iter_mut().map(|(_, decorations, _)| (decorations, false)).collect()
-            }
+            super::blocks::BlockKind::Table(table) => table.rows.iter_mut().flatten().map(|(_, decorations)| (decorations, true)).collect(),
+            super::blocks::BlockKind::Callout(callout) => callout.body.iter_mut().map(|(_, decorations, _)| (decorations, false)).collect(),
             _ => Vec::new(),
         };
         for (decorations, cell) in &mut lines {
@@ -605,7 +618,11 @@ impl MediaCache {
     }
 
     /// A computed content, the same `Arc` while `key` (all it depends on) is.
-    fn computed(&mut self, key: String, make: impl FnOnce() -> (Content, Vec<(String, LineDecorations)>)) -> (Arc<Content>, Vec<(String, LineDecorations)>) {
+    fn computed(
+        &mut self,
+        key: String,
+        make: impl FnOnce() -> (Content, Vec<(String, LineDecorations)>),
+    ) -> (Arc<Content>, Vec<(String, LineDecorations)>) {
         if let Some((content, lines)) = self.computed.get(&key) {
             return (content.clone(), lines.clone());
         }
@@ -657,13 +674,7 @@ impl MediaCache {
                 let (content, lines) = self.computed(format!("failed\u{0}{message}"), move || (Content::Failed(message), Vec::new()));
                 return (content, lines, String::new());
             }
-            LoadPlan::Pdf => Job::Pdf {
-                vault,
-                note: note.clone(),
-                target: spec.target.clone(),
-                width: spec.width,
-                scale,
-            },
+            LoadPlan::Pdf => Job::Pdf { vault, note: note.clone(), target: spec.target.clone(), width: spec.width, scale },
             LoadPlan::Web { url, kind: kind @ (MediaKind::Audio | MediaKind::Video) } => {
                 Job::WebMedia { url, video: kind == MediaKind::Video }
             }
@@ -725,10 +736,13 @@ impl MediaCache {
                 self.loading.insert(key.clone());
                 let task = cx.background_executor().spawn(async move {
                     let (content, bytes, read) = job.run(&svg).await;
-                    let deps: Vec<(PathBuf, Option<Stamp>)> = read.into_iter().map(|path| {
-                        let then = stamp(&path);
-                        (path, then)
-                    }).collect();
+                    let deps: Vec<(PathBuf, Option<Stamp>)> = read
+                        .into_iter()
+                        .map(|path| {
+                            let then = stamp(&path);
+                            (path, then)
+                        })
+                        .collect();
                     (content, bytes, deps)
                 });
                 cx.spawn(async move |editor, cx| {
@@ -1101,7 +1115,10 @@ fn load_score(vault: &Path, note: &str, target: &str, colour: String, width: f32
         Ok((path, _, _)) => path,
         Err(error) => {
             let folder = note.rsplit_once('/').map(|(folder, _)| folder).unwrap_or("");
-            let read = [format!("{folder}/{target}"), target.to_owned()].iter().filter_map(|p| safe_path(vault, p.trim_start_matches('/'))).collect();
+            let read = [format!("{folder}/{target}"), target.to_owned()]
+                .iter()
+                .filter_map(|p| safe_path(vault, p.trim_start_matches('/')))
+                .collect();
             return (Content::Failed(error.message.into()), 0, read);
         }
     };
@@ -1110,7 +1127,9 @@ fn load_score(vault: &Path, note: &str, target: &str, colour: String, width: f32
     };
     let read = vec![file.clone()];
     let bytes = match std::fs::read(&file) {
-        Ok(bytes) if bytes.len() as u64 > embeds::ATTACHMENT_LIMIT => return (Content::Failed(embeds::ATTACHMENT_TOO_LARGE.into()), 0, read),
+        Ok(bytes) if bytes.len() as u64 > embeds::ATTACHMENT_LIMIT => {
+            return (Content::Failed(embeds::ATTACHMENT_TOO_LARGE.into()), 0, read);
+        }
         Ok(bytes) => bytes,
         Err(error) => return (Content::Failed(error.to_string()), 0, read),
     };
@@ -1148,7 +1167,11 @@ fn load_media(url: &str, video: bool) -> Content {
 /// the vault index's catalog (a walk before its first scan).
 fn pdf_paths(vault: &Path) -> Vec<String> {
     let index = crate::index::of(vault);
-    let catalog = if index.ready() { index.catalog() } else { std::sync::Arc::new(vault_index::catalog::Catalog::new(vault_index::catalog::walk(vault, ""))) };
+    let catalog = if index.ready() {
+        index.catalog()
+    } else {
+        std::sync::Arc::new(vault_index::catalog::Catalog::new(vault_index::catalog::walk(vault, "")))
+    };
     catalog.with_extension("pdf").map(|e| e.path.clone()).collect()
 }
 
@@ -1208,9 +1231,7 @@ fn data_url_len(mime: &str, len: usize) -> usize {
 fn load_web(url: &str, svg: &SvgRenderer) -> (Content, usize) {
     // `referrerPolicy = 'no-referrer'`: no Referer header is sent.
     let response = ureq::get(url).header("User-Agent", "Notolibra").call();
-    let bytes = response.and_then(|mut response| {
-        response.body_mut().with_config().limit(embeds::ATTACHMENT_LIMIT).read_to_vec()
-    });
+    let bytes = response.and_then(|mut response| response.body_mut().with_config().limit(embeds::ATTACHMENT_LIMIT).read_to_vec());
     match bytes {
         Ok(bytes) => (decode(&bytes, None, svg), 0),
         Err(_) => (Content::Failed(embeds::MEDIA_UNREADABLE.into()), 0),
@@ -1427,10 +1448,7 @@ pub(super) fn system_theme(theme: &Theme) -> Theme {
 }
 
 pub(super) fn text_width(line: &layout::LineLayout) -> Pixels {
-    line.rows
-        .iter()
-        .map(|row| row.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.)))
-        .fold(px(0.), |a, b| a.max(b))
+    line.rows.iter().map(|row| row.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.))).fold(px(0.), |a, b| a.max(b))
 }
 
 /// Lays out an embed for a line `max_width` wide (`max-width: 100%`).
@@ -1486,7 +1504,11 @@ fn layout_content(view: &EmbedView, max_width: Pixels, theme: &Theme, metrics: M
             let scale = (f32::from(max_width) / natural.0).min(1.);
             let shown = size(px(natural.0 * scale), px(natural.1 * scale));
             let bounds = Bounds::new(point(px(0.), px(MARGIN)), shown);
-            EmbedLayout::new(shown.width, shown.height + px(MARGIN * 2.), vec![Item::Image { bounds, content: bounds, image: image.clone(), radius: px(0.) }])
+            EmbedLayout::new(
+                shown.width,
+                shown.height + px(MARGIN * 2.),
+                vec![Item::Image { bounds, content: bounds, image: image.clone(), radius: px(0.) }],
+            )
         }
     }
 }
@@ -1525,7 +1547,14 @@ fn layout_pdf(view: &EmbedView, image: &Arc<RenderImage>, loaded_width: f32, max
 /// `.media-embed video` (640px wide, `max-width: 100%`, `max-height: 65vh`,
 /// black, the picture contained) or `.media-embed audio` (360px wide;
 /// Chromium's 54px player), with the controls at rest.
-fn layout_player(view: &EmbedView, info: &MediaInfo, max_width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> EmbedLayout {
+fn layout_player(
+    view: &EmbedView,
+    info: &MediaInfo,
+    max_width: Pixels,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> EmbedLayout {
     let rest = super::embed_ui::PlayerState { time: 0., duration: info.duration, playing: false, muted: false, controls: true };
     if !info.video {
         let bounds = Bounds::new(point(px(0.), px(MARGIN)), size(px(360.).min(max_width), px(54.)));
@@ -1704,7 +1733,10 @@ fn layout_block(
     let row_center = y + px(12.);
     items.push(Item::Icon {
         // `<ArrowUpRight size={13}>`, drawn at the `svg` rule's 16px.
-        bounds: Bounds::new(point(inner_x + px(4.), row_center - px(crate::icons::DEFAULT / 2.)), size(px(crate::icons::DEFAULT), px(crate::icons::DEFAULT))),
+        bounds: Bounds::new(
+            point(inner_x + px(4.), row_center - px(crate::icons::DEFAULT / 2.)),
+            size(px(crate::icons::DEFAULT), px(crate::icons::DEFAULT)),
+        ),
         path: "icons/arrow-up-right.svg",
         color: title_color,
     });
@@ -1795,11 +1827,7 @@ pub fn paint_items(origin: Point<Pixels>, items: &[Item], theme: &Theme, window:
                 );
             }
             Item::Gradient { bounds, top, bottom } => {
-                let background = gpui::linear_gradient(
-                    180.,
-                    gpui::linear_color_stop(*top, 0.),
-                    gpui::linear_color_stop(*bottom, 1.),
-                );
+                let background = gpui::linear_gradient(180., gpui::linear_color_stop(*top, 0.), gpui::linear_color_stop(*bottom, 1.));
                 window.paint_quad(gpui::quad(
                     Bounds::new(origin + bounds.origin, bounds.size),
                     px(0.),
@@ -1828,14 +1856,7 @@ pub fn paint_items(origin: Point<Pixels>, items: &[Item], theme: &Theme, window:
                     Some((color, style)) => (px(1.), *color, *style),
                     None => (px(0.), gpui::transparent_black(), gpui::BorderStyle::Solid),
                 };
-                window.paint_quad(gpui::quad(
-                    Bounds::new(origin + bounds.origin, bounds.size),
-                    *radius,
-                    *background,
-                    width,
-                    color,
-                    style,
-                ));
+                window.paint_quad(gpui::quad(Bounds::new(origin + bounds.origin, bounds.size), *radius, *background, width, color, style));
             }
             Item::Line { origin: at, layout } => {
                 super::view::paint_line_content(origin + *at, layout, theme, window, cx);

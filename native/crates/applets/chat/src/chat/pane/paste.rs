@@ -36,7 +36,9 @@ pub fn check_length(text: &str) -> Result<(), String> {
     if count <= MAX_PROMPT_CHARS {
         return Ok(());
     }
-    Err(format!("This message is {count} characters, over the 120,000-character limit. Shorten it, or paste long text so it attaches as a file."))
+    Err(format!(
+        "This message is {count} characters, over the 120,000-character limit. Shorten it, or paste long text so it attaches as a file."
+    ))
 }
 
 impl ChatPane {

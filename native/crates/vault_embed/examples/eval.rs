@@ -9,14 +9,21 @@ use std::time::{Duration, Instant};
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let (vault, queries, which, model_path, store) = (PathBuf::from(&args[1]), &args[2], &args[3], PathBuf::from(&args[4]), PathBuf::from(&args[5]));
+    let (vault, queries, which, model_path, store) =
+        (PathBuf::from(&args[1]), &args[2], &args[3], PathBuf::from(&args[4]), PathBuf::from(&args[5]));
     let model = if which == "gemma" { embed::Model::EmbeddingGemma2 } else { embed::Model::Qwen3Embedding06B };
     let t = Instant::now();
     let index = vault_index::VaultIndex::open(&vault, vault_index::Options { support: None, watch: false, threads: 0 });
     index.wait_ready(Duration::from_secs(600));
     eprintln!("index ready in {:?}", t.elapsed());
     let t = Instant::now();
-    let e = vault_embed::VaultEmbeddings::start(&index, model, &model_path, vault_embed::Options { store: Some(store), gpu: true, rest: false }).unwrap();
+    let e = vault_embed::VaultEmbeddings::start(
+        &index,
+        model,
+        &model_path,
+        vault_embed::Options { store: Some(store), gpu: true, rest: false },
+    )
+    .unwrap();
     let mut last = Instant::now();
     while !e.wait_current(Duration::from_secs(1)) {
         if last.elapsed() > Duration::from_secs(30) {

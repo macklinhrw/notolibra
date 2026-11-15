@@ -17,10 +17,7 @@ use pack_japanese::ojad::{self, LocalPitch};
 fn fetch(term: &str) -> Result<String, String> {
     let url = ojad::search_url(term);
     std::thread::sleep(std::time::Duration::from_secs(1));
-    let out = Command::new("curl")
-        .args(["-sS", "-m", "20", "-f", &url])
-        .output()
-        .map_err(|e| e.to_string())?;
+    let out = Command::new("curl").args(["-sS", "-m", "20", "-f", &url]).output().map_err(|e| e.to_string())?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
     }
@@ -47,9 +44,7 @@ fn main() {
         args.drain(i..(i + 2).min(args.len()));
         v
     };
-    let path = take("--pack")
-        .map(PathBuf::from)
-        .unwrap_or_else(pack_japanese::default_path);
+    let path = take("--pack").map(PathBuf::from).unwrap_or_else(pack_japanese::default_path);
     let limit: usize = take("--limit").and_then(|s| s.parse().ok()).unwrap_or(25);
     let use_ojad = args.iter().any(|a| a == "--ojad");
     args.retain(|a| a != "--ojad");
@@ -59,28 +54,13 @@ fn main() {
     });
     let report = &pack.meta().pitch;
     println!("JA pitch accent import audit");
-    println!(
-        "  UniDic: {}",
-        serde_json::to_string(&report.unidic).unwrap_or_default()
-    );
-    println!(
-        "  Kanjium: {}",
-        serde_json::to_string(&report.kanjium).unwrap_or_default()
-    );
+    println!("  UniDic: {}", serde_json::to_string(&report.unidic).unwrap_or_default());
+    println!("  Kanjium: {}", serde_json::to_string(&report.kanjium).unwrap_or_default());
     let a = &report.audit;
-    println!(
-        "  total ambiguous same-reading buckets: {}",
-        a.total_ambiguous
-    );
+    println!("  total ambiguous same-reading buckets: {}", a.total_ambiguous);
     println!("  Kanjium-only buckets: {}", a.kanjium_only);
-    println!(
-        "  suspicious UniDic multi-lemma buckets: {}",
-        a.suspicious_unidic_multi_lemma
-    );
-    println!(
-        "  UniDic single-lemma multi-variant buckets: {}",
-        a.unidic_single_lemma_multi_variant
-    );
+    println!("  suspicious UniDic multi-lemma buckets: {}", a.suspicious_unidic_multi_lemma);
+    println!("  UniDic single-lemma multi-variant buckets: {}", a.unidic_single_lemma_multi_variant);
     println!("\nSample suspicious UniDic buckets");
     for s in a.samples.iter().take(limit) {
         println!("  {}", serde_json::to_string(s).unwrap_or_default());

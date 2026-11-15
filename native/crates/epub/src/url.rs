@@ -103,7 +103,9 @@ pub(crate) fn resolve_url(url: &str, relative_to: &str) -> String {
         // percent-decoded. Non-ASCII hosts (which it would punycode) and
         // credentials are not handled and also return `url`.
         let host = js::decode_uri_component(&rest[..host_end]).unwrap_or_else(|| rest[..host_end].to_owned());
-        let forbidden = |c: char| c <= ' ' || c >= '\u{7F}' || matches!(c, '#' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | '\\' | ']' | '^' | '|' | '%');
+        let forbidden = |c: char| {
+            c <= ' ' || c >= '\u{7F}' || matches!(c, '#' | '/' | ':' | '<' | '>' | '?' | '@' | '[' | '\\' | ']' | '^' | '|' | '%')
+        };
         if host.is_empty() || host.contains(forbidden) {
             return url.to_owned();
         }

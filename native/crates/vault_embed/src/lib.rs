@@ -237,7 +237,8 @@ impl VaultEmbeddings {
                 let mut best = (f32::MIN, 0usize);
                 for (i, chunk) in note.vectors.chunks_exact(dim).enumerate() {
                     half::slice::HalfFloatSliceExt::convert_to_f32_slice(chunk, &mut buffer);
-                    let s: f32 = buffer.iter().zip(vector).map(|(a, b)| a * b).sum::<f32>() - HUB_WEIGHT * note.hubs.get(i).copied().unwrap_or(0.);
+                    let s: f32 =
+                        buffer.iter().zip(vector).map(|(a, b)| a * b).sum::<f32>() - HUB_WEIGHT * note.hubs.get(i).copied().unwrap_or(0.);
                     if s > best.0 {
                         best = (s, i);
                     }
@@ -543,7 +544,8 @@ fn embed_notes(shared: &Shared, index: &VaultIndex, store: &mut Store, embedder:
     for (hash, vector) in &fresh {
         known.insert(*hash, vector.clone());
     }
-    let stored: Vec<(String, StoredNote)> = prepared.iter().map(|p| (p.path.clone(), StoredNote { revision: p.revision, passages: p.passages.clone() })).collect();
+    let stored: Vec<(String, StoredNote)> =
+        prepared.iter().map(|p| (p.path.clone(), StoredNote { revision: p.revision, passages: p.passages.clone() })).collect();
     let rows: Vec<(&str, &StoredNote)> = stored.iter().map(|(p, n)| (p.as_str(), n)).collect();
     let new: Vec<(Hash, &[f32])> = fresh.iter().map(|(h, v)| (*h, v.as_slice())).collect();
     store.apply(&rows, &new, &[]).map_err(|e| format!("writing the store: {e}"))?;
@@ -551,7 +553,11 @@ fn embed_notes(shared: &Shared, index: &VaultIndex, store: &mut Store, embedder:
     let made: Vec<(String, NoteVectors)> = prepared
         .into_iter()
         .map(|p| {
-            let hubs = if probes.is_empty() { Vec::new() } else { p.passages.iter().map(|(h, _, _)| hubness(&known[h], &probes, shared.dim)).collect() };
+            let hubs = if probes.is_empty() {
+                Vec::new()
+            } else {
+                p.passages.iter().map(|(h, _, _)| hubness(&known[h], &probes, shared.dim)).collect()
+            };
             let vectors = p.passages.iter().flat_map(|(h, _, _)| known[h].iter().map(|x| f16::from_f32(*x))).collect();
             (p.path, NoteVectors { revision: p.revision, passages: p.passages, vectors, hubs })
         })

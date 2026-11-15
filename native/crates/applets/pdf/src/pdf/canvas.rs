@@ -12,8 +12,8 @@ use super::layout::Rect;
 use super::render::{self, Job, PreviewKey, TILE, TileKey};
 use super::text::{self, Family, Measure, TextPos};
 use super::{Drag, PdfPane, Request, priority};
-use gpui_kit::*;
 use gpui_kit::gpui::{ImageBlend, ImageQuad};
+use gpui_kit::*;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -85,7 +85,11 @@ enum Draw {
     /// A highlighter: the colour blended into the page beneath (multiply on
     /// a light page, screen on a dark one), so the text keeps its colour.
     Tint(Bounds<Pixels>, Hsla, ImageBlend),
-    Image { clip: Bounds<Pixels>, bounds: Bounds<Pixels>, image: Arc<RenderImage> },
+    Image {
+        clip: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
+        image: Arc<RenderImage>,
+    },
     Outline(Bounds<Pixels>, Hsla, f32),
 }
 
@@ -110,7 +114,14 @@ impl Measure for GpuiMeasure<'_> {
             return edges.clone();
         }
         const SIZE: f32 = 100.;
-        let run = TextRun { len: text.len(), font: font(family.font_name()), color: black(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun {
+            len: text.len(),
+            font: font(family.font_name()),
+            color: black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         let line = self.window.text_system().layout_line(text, px(SIZE), &[run], None);
         let mut edges = Vec::with_capacity(text.len() + 1);
         for (byte, c) in text.char_indices() {
@@ -413,7 +424,8 @@ impl PdfPane {
             let r = v.rect;
             let page_bounds = self.content_to_window(r.x, r.y, r.w, r.h);
             draws.push(Draw::Quad(page_bounds, paper));
-            let visible_local = viewport_rect.intersection(&r).map(|i| Rect { x: i.x - r.x, y: i.y - r.y, w: i.w, h: i.h }).unwrap_or_default();
+            let visible_local =
+                viewport_rect.intersection(&r).map(|i| Rect { x: i.x - r.x, y: i.y - r.y, w: i.w, h: i.h }).unwrap_or_default();
             let clip = page_bounds;
             let drawn_before = draws.len();
             // The current zoom's tiles over earlier zooms', nearest first,
@@ -435,7 +447,9 @@ impl PdfPane {
                 let (c0, c1) = ((visible_local.x / t).floor().max(0.) as i64, ((visible_local.right() / t).ceil() as i64).min(cols));
                 let (r0, r1) = ((visible_local.y / t).floor().max(0.) as i64, ((visible_local.bottom() / t).ceil() as i64).min(rows));
                 let grid = (c0, c1, r0, r1);
-                let complete = (r0..r1).all(|row| (c0..c1).all(|col| self.cache.has_tile(&TileKey { page, scale, rotation, dark, col: col as u16, row: row as u16 })));
+                let complete = (r0..r1).all(|row| {
+                    (c0..c1).all(|col| self.cache.has_tile(&TileKey { page, scale, rotation, dark, col: col as u16, row: row as u16 }))
+                });
                 layers.push((scale, factor, grid));
                 if complete {
                     covered = true;
@@ -451,7 +465,8 @@ impl PdfPane {
                     for col in c0..c1 {
                         let key = TileKey { page, scale, rotation, dark, col: col as u16, row: row as u16 };
                         if let Some((image, (w, h))) = self.cache.tile(&key) {
-                            let bounds = self.content_to_window(r.x + col as f64 * t, r.y + row as f64 * t, w as f64 * factor, h as f64 * factor);
+                            let bounds =
+                                self.content_to_window(r.x + col as f64 * t, r.y + row as f64 * t, w as f64 * factor, h as f64 * factor);
                             draws.push(Draw::Image { clip, bounds, image });
                         }
                     }
@@ -462,7 +477,11 @@ impl PdfPane {
             }
             if self.timing.first_page.is_none() && self.page_complete(v.index, render_key, &visible_local) {
                 self.timing.first_page = Some(self.opened_at.elapsed());
-                log::info!("pdf: first page of {} drawn {:.1} ms after opening began", self.path, self.opened_at.elapsed().as_secs_f64() * 1000.);
+                log::info!(
+                    "pdf: first page of {} drawn {:.1} ms after opening began",
+                    self.path,
+                    self.opened_at.elapsed().as_secs_f64() * 1000.
+                );
                 let pane = cx.entity().downgrade();
                 cx.defer(move |cx| {
                     let _ = pane.update(cx, |pane, cx| pane.start_model(cx));
@@ -471,7 +490,10 @@ impl PdfPane {
         }
         if self.timing_enabled
             && !visible.iter().all(|v| {
-                let local = viewport_rect.intersection(&v.rect).map(|i| Rect { x: i.x - v.rect.x, y: i.y - v.rect.y, w: i.w, h: i.h }).unwrap_or_default();
+                let local = viewport_rect
+                    .intersection(&v.rect)
+                    .map(|i| Rect { x: i.x - v.rect.x, y: i.y - v.rect.y, w: i.w, h: i.h })
+                    .unwrap_or_default();
                 self.page_complete(v.index, render_key, &local)
             })
         {
@@ -480,7 +502,10 @@ impl PdfPane {
         // Zoom latency: when every visible page shows sharp tiles again.
         if let Some(started) = self.timing.zoom_started
             && visible.iter().all(|v| {
-                let local = viewport_rect.intersection(&v.rect).map(|i| Rect { x: i.x - v.rect.x, y: i.y - v.rect.y, w: i.w, h: i.h }).unwrap_or_default();
+                let local = viewport_rect
+                    .intersection(&v.rect)
+                    .map(|i| Rect { x: i.x - v.rect.x, y: i.y - v.rect.y, w: i.w, h: i.h })
+                    .unwrap_or_default();
                 self.page_complete(v.index, render_key, &local)
             })
         {
@@ -566,8 +591,20 @@ impl PdfPane {
                 let Some(geometry) = self.page_geometry(page, window) else { continue };
                 let at = |p: &TextPos| (p.page, p.item, p.offset);
                 let ranges = text.items.iter().enumerate().filter_map(|(item, data)| {
-                    let lo = if (page, item) == (start.page, start.item) { start.offset } else if (page, item, 0) > at(&start) { 0 } else { return None };
-                    let hi = if (page, item) == (end.page, end.item) { end.offset } else if (page, item, data.units) < at(&end) { data.units } else { return None };
+                    let lo = if (page, item) == (start.page, start.item) {
+                        start.offset
+                    } else if (page, item, 0) > at(&start) {
+                        0
+                    } else {
+                        return None;
+                    };
+                    let hi = if (page, item) == (end.page, end.item) {
+                        end.offset
+                    } else if (page, item, data.units) < at(&end) {
+                        data.units
+                    } else {
+                        return None;
+                    };
                     (hi > lo).then_some((item, lo, hi))
                 });
                 for r in text::paint_rects(&geometry, ranges) {
@@ -587,7 +624,12 @@ impl PdfPane {
         if let Some(Drag::Area { page, start, end }) = &self.drag
             && let Some(Some(r)) = self.layout.pages.get(*page)
         {
-            let b = self.content_to_window(r.x + start.0.min(end.0), r.y + start.1.min(end.1), (end.0 - start.0).abs(), (end.1 - start.1).abs());
+            let b = self.content_to_window(
+                r.x + start.0.min(end.0),
+                r.y + start.1.min(end.1),
+                (end.0 - start.0).abs(),
+                (end.1 - start.1).abs(),
+            );
             draws.push(Draw::Outline(b, colors.accent, 2.));
         }
         // Scrollbars (the overlay scrollbar's thumb, in `--scrollbar`).
@@ -597,14 +639,20 @@ impl PdfPane {
             let h = (viewport.1 * viewport.1 / self.layout.height).max(24.);
             let y = (viewport.1 - h) * self.scroll.1 / max_y;
             // In the 11 px gutter, as Chromium's thin scrollbar.
-            let b = Bounds::new(point(bounds.origin.x + bounds.size.width - px(9.), bounds.origin.y + px(y as f32)), size(px(7.), px(h as f32)));
+            let b = Bounds::new(
+                point(bounds.origin.x + bounds.size.width - px(9.), bounds.origin.y + px(y as f32)),
+                size(px(7.), px(h as f32)),
+            );
             draws.push(Draw::Quad(b, thumb));
             frame.thumbs.0 = Some(Bounds::new(point(b.origin.x - px(3.), b.origin.y), size(px(13.), b.size.height)));
         }
         if max_x > 0. {
             let w = (viewport.0 * viewport.0 / self.layout.width).max(24.);
             let x = (viewport.0 - w) * self.scroll.0 / max_x;
-            let b = Bounds::new(point(bounds.origin.x + px(x as f32), bounds.origin.y + bounds.size.height - px(10.)), size(px(w as f32), px(7.)));
+            let b = Bounds::new(
+                point(bounds.origin.x + px(x as f32), bounds.origin.y + bounds.size.height - px(10.)),
+                size(px(w as f32), px(7.)),
+            );
             draws.push(Draw::Quad(b, thumb));
             frame.thumbs.1 = Some(Bounds::new(point(b.origin.x, b.origin.y - px(3.)), size(b.size.width, px(13.))));
         }
@@ -637,17 +685,30 @@ impl PdfPane {
         {
             let at = |y: f64| {
                 let pages: Vec<(usize, Rect)> = self.layout.pages.iter().enumerate().filter_map(|(i, r)| r.map(|r| (i, r))).collect();
-                pages.iter().find(|(_, r)| y >= r.y && y < r.bottom()).or_else(|| pages.iter().rev().find(|(_, r)| r.y <= y)).map_or(0., |(i, r)| *i as f64 + (y - r.y) / r.h)
+                pages
+                    .iter()
+                    .find(|(_, r)| y >= r.y && y < r.bottom())
+                    .or_else(|| pages.iter().rev().find(|(_, r)| r.y <= y))
+                    .map_or(0., |(i, r)| *i as f64 + (y - r.y) / r.h)
             };
             let (top, middle) = (at(self.scroll.1), at(self.scroll.1 + self.viewport.1 / 2.));
             if self.timing_enabled {
                 self.timing.view_trace.push((self.scale, top, middle));
             }
             // The zoom trace: what this frame drew, and where.
-            let images: Vec<[f32; 4]> = frame.draws.iter().filter_map(|d| match d {
-                Draw::Image { bounds, .. } => Some([f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)]),
-                _ => None,
-            }).collect();
+            let images: Vec<[f32; 4]> = frame
+                .draws
+                .iter()
+                .filter_map(|d| match d {
+                    Draw::Image { bounds, .. } => Some([
+                        f32::from(bounds.origin.x),
+                        f32::from(bounds.origin.y),
+                        f32::from(bounds.size.width),
+                        f32::from(bounds.size.height),
+                    ]),
+                    _ => None,
+                })
+                .collect();
             let first = visible.first().map(|v| (v.index, [v.rect.x, v.rect.y, v.rect.w, v.rect.h]));
             self.trace.push(serde_json::json!({
                 "kind": "frame", "scale": self.scale, "render_scale": self.render_scale, "zoom": self.zoom,
@@ -674,7 +735,8 @@ impl PdfPane {
         if let Some(source) = &self.source {
             pinned.insert(source.page as usize - 1);
         }
-        let mut order: Vec<(u64, usize)> = self.texts.keys().filter(|p| !pinned.contains(p)).map(|p| (self.text_clock.get(p).copied().unwrap_or(0), *p)).collect();
+        let mut order: Vec<(u64, usize)> =
+            self.texts.keys().filter(|p| !pinned.contains(p)).map(|p| (self.text_clock.get(p).copied().unwrap_or(0), *p)).collect();
         order.sort_unstable();
         let excess = self.texts.len() - KEEP;
         for (_, page) in order.into_iter().take(excess) {
@@ -695,7 +757,16 @@ impl PdfPane {
         let (c0, c1) = ((local.x / t).floor() as i64, (local.right() / t).ceil() as i64);
         let (r0, r1) = ((local.y / t).floor() as i64, (local.bottom() / t).ceil() as i64);
         (r0.max(0)..r1.max(0)).all(|row| {
-            (c0.max(0)..c1.max(0)).all(|col| self.cache.has_tile(&TileKey { page: page as u32, scale, rotation: self.rotation, dark: self.prefs.dark, col: col as u16, row: row as u16 }))
+            (c0.max(0)..c1.max(0)).all(|col| {
+                self.cache.has_tile(&TileKey {
+                    page: page as u32,
+                    scale,
+                    rotation: self.rotation,
+                    dark: self.prefs.dark,
+                    col: col as u16,
+                    row: row as u16,
+                })
+            })
         })
     }
 
@@ -778,13 +849,23 @@ impl PdfPane {
         let cache = &self.cache;
         let rotation_now = self.rotation;
         let dark_now = self.prefs.dark;
-        self.thumbnail_wanted.retain(|&page| !cache.has_preview(&PreviewKey { page: page as u32, rotation: rotation_now, dark: dark_now, width: preview_width }));
+        self.thumbnail_wanted.retain(|&page| {
+            !cache.has_preview(&PreviewKey { page: page as u32, rotation: rotation_now, dark: dark_now, width: preview_width })
+        });
         let thumbnails: Vec<usize> = self.thumbnail_wanted.iter().copied().collect();
         let key = {
             use std::hash::{Hash, Hasher};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             ((self.scroll.0 / 64.).round() as i64, (self.scroll.1 / 64.).round() as i64).hash(&mut hasher);
-            (self.viewport.0.to_bits(), self.viewport.1.to_bits(), scale.to_bits(), self.rotation, self.prefs.dark, self.layout.height.to_bits()).hash(&mut hasher);
+            (
+                self.viewport.0.to_bits(),
+                self.viewport.1.to_bits(),
+                scale.to_bits(),
+                self.rotation,
+                self.prefs.dark,
+                self.layout.height.to_bits(),
+            )
+                .hash(&mut hasher);
             thumbnails.hash(&mut hasher);
             hasher.finish()
         };
@@ -797,7 +878,8 @@ impl PdfPane {
         let mut urgent = Vec::new();
         let mut later = Vec::new();
         let viewport = self.viewport_rect();
-        let margin = Rect { x: viewport.x - viewport.w / 3., y: viewport.y - viewport.h / 3., w: viewport.w * 5. / 3., h: viewport.h * 5. / 3. };
+        let margin =
+            Rect { x: viewport.x - viewport.w / 3., y: viewport.y - viewport.h / 3., w: viewport.w * 5. / 3., h: viewport.h * 5. / 3. };
         let center = (viewport.x + viewport.w / 2., viewport.y + viewport.h / 2.);
         let mut previews = Vec::new();
         let mut near_pages: Vec<usize> = Vec::new();
@@ -825,7 +907,8 @@ impl PdfPane {
             let mut missing: Option<(u32, u32, u32, u32)> = None;
             for row in r0..=r1 {
                 for col in c0..=c1 {
-                    let key = TileKey { page: index as u32, scale: render::scale_key(scale), rotation, dark, col: col as u16, row: row as u16 };
+                    let key =
+                        TileKey { page: index as u32, scale: render::scale_key(scale), rotation, dark, col: col as u16, row: row as u16 };
                     if cache.has_tile(&key) {
                         keep.push(key);
                         continue;
@@ -845,7 +928,15 @@ impl PdfPane {
                 while row <= d {
                     let mut col = a;
                     while col <= b {
-                        out.push(Job::Tiles { page: index as u32, b: *page_box, scale, rotation, dark, cols: (col as u16, (col + 3).min(b) as u16), rows: (row as u16, (row + 3).min(d) as u16) });
+                        out.push(Job::Tiles {
+                            page: index as u32,
+                            b: *page_box,
+                            scale,
+                            rotation,
+                            dark,
+                            cols: (col as u16, (col + 3).min(b) as u16),
+                            rows: (row as u16, (row + 3).min(d) as u16),
+                        });
                         col += 4;
                     }
                     row += 4;
@@ -904,7 +995,11 @@ impl PdfPane {
             }
         }
         // A visible page with nothing drawn gets its preview first.
-        let bare: Vec<Job> = previews.iter().filter(|job| matches!(job, Job::Preview(k, _) if self.cache.scales(k.page, rotation, dark).is_empty())).cloned().collect();
+        let bare: Vec<Job> = previews
+            .iter()
+            .filter(|job| matches!(job, Job::Preview(k, _) if self.cache.scales(k.page, rotation, dark).is_empty()))
+            .cloned()
+            .collect();
         let mut jobs = bare;
         if fast {
             jobs.extend(previews);
@@ -924,7 +1019,13 @@ impl PdfPane {
 
     // Input.
 
-    pub(super) fn mouse_down(&mut self, event: &MouseDownEvent, thumbs: (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>), window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn mouse_down(
+        &mut self,
+        event: &MouseDownEvent,
+        thumbs: (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.focus(window, cx);
         self.menu = None;
         self.bar = false;
@@ -958,7 +1059,8 @@ impl PdfPane {
                 if let Some(text) = self.texts.get(&at.page).cloned() {
                     let item = &text.items[at.item];
                     let units: Vec<u16> = item.text.encode_utf16().collect();
-                    let word = |u: u16| char::from_u32(u as u32).is_some_and(|c| c.is_alphanumeric() || c == '\'' || c == '’') || u >= 0xd800;
+                    let word =
+                        |u: u16| char::from_u32(u as u32).is_some_and(|c| c.is_alphanumeric() || c == '\'' || c == '’') || u >= 0xd800;
                     let mut a = at.offset as usize;
                     let mut b = at.offset as usize;
                     while a > 0 && word(units[a - 1]) {
@@ -982,7 +1084,13 @@ impl PdfPane {
                     while last + 1 < text.items.len() && !text.items[last].has_eol {
                         last += 1;
                     }
-                    self.set_selection(Some((TextPos { page: at.page, item: first, offset: 0 }, TextPos { page: at.page, item: last, offset: text.items[last].units })), cx);
+                    self.set_selection(
+                        Some((
+                            TextPos { page: at.page, item: first, offset: 0 },
+                            TextPos { page: at.page, item: last, offset: text.items[last].units },
+                        )),
+                        cx,
+                    );
                 }
                 self.drag = Some(Drag::Text { anchor: at, moved: true, start: event.position, clicks });
             }
@@ -1040,7 +1148,13 @@ impl PdfPane {
                 self.drag = Some(Drag::Text { anchor, moved: true, start, clicks });
                 // Dragging past the top or bottom scrolls.
                 let y = f64::from(f32::from(position.y - self.origin.y));
-                let edge = if y < 0. { y } else if y > self.viewport.1 { y - self.viewport.1 } else { 0. };
+                let edge = if y < 0. {
+                    y
+                } else if y > self.viewport.1 {
+                    y - self.viewport.1
+                } else {
+                    0.
+                };
                 if edge != 0. {
                     self.scroll.1 += edge.clamp(-40., 40.);
                     self.clamp_scroll();
@@ -1212,21 +1326,44 @@ impl Element for PdfElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
         let pane = self.pane.upgrade()?;
         let frame = pane.update(cx, |pane, cx| pane.frame(bounds, window, cx));
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         Some((frame, hitbox))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), state: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        state: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some((frame, hitbox)) = state.take() else { return };
         let Some(pane) = self.pane.upgrade() else { return };
         for image in frame.retired {
@@ -1250,7 +1387,16 @@ impl Element for PdfElement {
                         let (x0, y0) = (snap(b.origin.x), snap(b.origin.y));
                         let (x1, y1) = (snap(b.origin.x + b.size.width), snap(b.origin.y + b.size.height));
                         if x1 > x0 && y1 > y0 {
-                            let quad = ImageQuad { origin: point(x0, y0), u: point(x1 - x0, px(0.)), v: point(px(0.), y1 - y0), source: None, opacity: color.a, grayscale: false, nearest: true, edges: 0 };
+                            let quad = ImageQuad {
+                                origin: point(x0, y0),
+                                u: point(x1 - x0, px(0.)),
+                                v: point(px(0.), y1 - y0),
+                                source: None,
+                                opacity: color.a,
+                                grayscale: false,
+                                nearest: true,
+                                edges: 0,
+                            };
                             let _ = window.paint_image_quad_blended(quad, *blend, swatch(*color), 0);
                         }
                     }

@@ -14,7 +14,10 @@
 //! per thread, bounded.
 
 use parley::fontique::{Blob, Collection, CollectionOptions, FontInfoOverride, SourceCache};
-use parley::{FontContext, FontFamily, FontFamilyName, FontStyle, FontWeight, GenericFamily, Layout, LayoutContext, PositionedLayoutItem, StyleProperty};
+use parley::{
+    FontContext, FontFamily, FontFamilyName, FontStyle, FontWeight, GenericFamily, Layout, LayoutContext, PositionedLayoutItem,
+    StyleProperty,
+};
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -116,8 +119,18 @@ fn stack(family: Family) -> FontFamily<'static> {
     let names: &'static [FontFamilyName<'static>] = match family {
         Family::Draw => &[Named(Cow::Borrowed(SHANTELL)), Named(Cow::Borrowed("Comic Sans MS")), Generic(GenericFamily::Cursive)],
         Family::Sans => &[Named(Cow::Borrowed(INTER)), Generic(GenericFamily::SystemUi), Generic(GenericFamily::SansSerif)],
-        Family::Serif => &[Named(Cow::Borrowed("New York")), Named(Cow::Borrowed("Georgia")), Named(Cow::Borrowed("Times New Roman")), Generic(GenericFamily::Serif)],
-        Family::Mono => &[Named(Cow::Borrowed("SF Mono")), Named(Cow::Borrowed("Menlo")), Named(Cow::Borrowed("Consolas")), Generic(GenericFamily::Monospace)],
+        Family::Serif => &[
+            Named(Cow::Borrowed("New York")),
+            Named(Cow::Borrowed("Georgia")),
+            Named(Cow::Borrowed("Times New Roman")),
+            Generic(GenericFamily::Serif),
+        ],
+        Family::Mono => &[
+            Named(Cow::Borrowed("SF Mono")),
+            Named(Cow::Borrowed("Menlo")),
+            Named(Cow::Borrowed("Consolas")),
+            Generic(GenericFamily::Monospace),
+        ],
     };
     FontFamily::List(Cow::Borrowed(names))
 }
@@ -216,7 +229,11 @@ pub fn metrics(face: Face, size: f64) -> FontMetrics {
             for item in line.items() {
                 if let PositionedLayoutItem::GlyphRun(run) = item {
                     let m = run.run().font_metrics();
-                    found = Some(FontMetrics { ascent: m.ascent as f64, descent: m.descent as f64, x_height: m.x_height.map_or(size * 0.5, |x| x as f64) });
+                    found = Some(FontMetrics {
+                        ascent: m.ascent as f64,
+                        descent: m.descent as f64,
+                        x_height: m.x_height.map_or(size * 0.5, |x| x as f64),
+                    });
                     break 'lines;
                 }
             }

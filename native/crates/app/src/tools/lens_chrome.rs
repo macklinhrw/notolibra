@@ -205,7 +205,15 @@ impl<T: Clone> Crossfade<T> {
 
 /// The preview pane's two layers: the outgoing one, as it was scrolled, and
 /// the shown one, scrolling.
-pub fn preview_layers(id: &'static str, look: &Look, pane_scroll: &ScrollHandle, fading_scroll: f32, (shown_opacity, fading_opacity): (f32, f32), shown: Option<AnyElement>, fading: Option<AnyElement>) -> Div {
+pub fn preview_layers(
+    id: &'static str,
+    look: &Look,
+    pane_scroll: &ScrollHandle,
+    fading_scroll: f32,
+    (shown_opacity, fading_opacity): (f32, f32),
+    shown: Option<AnyElement>,
+    fading: Option<AnyElement>,
+) -> Div {
     let inner = || div().pt(px(14.)).px(px(18.)).pb(px(18.));
     div()
         .relative()
@@ -214,8 +222,24 @@ pub fn preview_layers(id: &'static str, look: &Look, pane_scroll: &ScrollHandle,
         .h_full()
         .overflow_hidden()
         .bg(look.preview)
-        .children(fading.filter(|_| fading_opacity > 0.).map(|content| div().absolute().inset_0().overflow_hidden().opacity(fading_opacity).child(inner().relative().top(px(-fading_scroll)).child(content))))
-        .children(shown.map(|content| div().id(id).absolute().inset_0().overflow_y_scroll().track_scroll(pane_scroll).opacity(shown_opacity).child(inner().child(content))))
+        .children(fading.filter(|_| fading_opacity > 0.).map(|content| {
+            div()
+                .absolute()
+                .inset_0()
+                .overflow_hidden()
+                .opacity(fading_opacity)
+                .child(inner().relative().top(px(-fading_scroll)).child(content))
+        }))
+        .children(shown.map(|content| {
+            div()
+                .id(id)
+                .absolute()
+                .inset_0()
+                .overflow_y_scroll()
+                .track_scroll(pane_scroll)
+                .opacity(shown_opacity)
+                .child(inner().child(content))
+        }))
 }
 
 /// A list's gliding selection: the highlight's place and size, and the
@@ -363,7 +387,9 @@ pub fn header(look: &Look, token: Option<String>, field: &Entity<ui::TextInput>,
         .border_b_1()
         .border_color(look.line)
         .child(ui::Icon::new("search").size_px(px(17.)).color(look.faint))
-        .children(token.map(|t| div().flex_none().px(px(7.)).py(px(1.)).rounded(px(5.)).bg(look.mini).text_style(ui::Type::Small).text_color(look.dim).child(t)))
+        .children(token.map(|t| {
+            div().flex_none().px(px(7.)).py(px(1.)).rounded(px(5.)).bg(look.mini).text_style(ui::Type::Small).text_color(look.dim).child(t)
+        }))
         .child(div().flex_1().min_w_0().child(field.clone()))
         .child(trailing)
 }
@@ -610,7 +636,15 @@ pub fn row(look: &Look, id: impl Into<ElementId>, spec: RowSpec, selected: bool,
         .justify_center()
         .gap(px(1.))
         .child(headline)
-        .children(place.map(|p| div().text_size(px(12.)).line_height(px(16.)).whitespace_nowrap().overflow_hidden().map(|d| if web { d.text_ellipsis() } else { d.text_ellipsis_start() }).child(p)))
+        .children(place.map(|p| {
+            div()
+                .text_size(px(12.))
+                .line_height(px(16.))
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .map(|d| if web { d.text_ellipsis() } else { d.text_ellipsis_start() })
+                .child(p)
+        }))
         .when(!spec.chips.is_empty(), |d| d.child(div().flex().gap(px(6.)).mt(px(5.)).children(spec.chips)));
     let mark = look.ink(Ink::Mark);
     let trailing = div()
@@ -620,15 +654,28 @@ pub fn row(look: &Look, id: impl Into<ElementId>, spec: RowSpec, selected: bool,
         .gap(px(8.))
         .children(spec.badges.into_iter().map(|(label, tone)| ui::Badge::new(label).tone(tone)))
         .children(spec.quiet.into_iter().map(|word| div().text_size(px(11.)).text_color(mark).child(word)))
-        .child(
+        .child(div().w(px(HINT_WIDTH + 4.)).flex_none().flex().justify_end().children(shortcut.map(|s| {
             div()
-                .w(px(HINT_WIDTH + 4.))
-                .flex_none()
-                .flex()
-                .justify_end()
-                .children(shortcut.map(|s| div().px(px(4.)).rounded(px(4.)).when(selected, |d| d.bg(look.mini)).font_family(ui::MONO).text_size(px(10.5)).text_color(if selected { look.dim } else { mark }).child(s))),
-        );
-    div().id(id).h(px(height)).flex().items_center().gap(px(11.)).px(px(8.)).rounded(px(6.)).cursor_pointer().child(tile).child(mid).child(trailing)
+                .px(px(4.))
+                .rounded(px(4.))
+                .when(selected, |d| d.bg(look.mini))
+                .font_family(ui::MONO)
+                .text_size(px(10.5))
+                .text_color(if selected { look.dim } else { mark })
+                .child(s)
+        })));
+    div()
+        .id(id)
+        .h(px(height))
+        .flex()
+        .items_center()
+        .gap(px(11.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .child(tile)
+        .child(mid)
+        .child(trailing)
 }
 
 /// `place` as one line of runs, `ranges` (in its joined text) in `mark`,
@@ -651,7 +698,14 @@ fn place_runs(look: &Look, place: &Place, ranges: &[(usize, usize)], mark: Hsla)
             let (from, to) = (pair[0], pair[1]);
             let hit = ranges.iter().any(|&(f, t)| f <= from && to <= t);
             let font = if hit { Font { weight: FontWeight::SEMIBOLD, ..font.clone() } } else { font.clone() };
-            runs.push(TextRun { len: to - from, font, color: if hit { mark } else { look.ink(*ink) }, background_color: None, underline: None, strikethrough: None });
+            runs.push(TextRun {
+                len: to - from,
+                font,
+                color: if hit { mark } else { look.ink(*ink) },
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
         }
         at = end;
     }
@@ -682,14 +736,7 @@ pub const HINT_WIDTH: f32 = 22.;
 pub fn glide(look: &Look, glide: &Glide) -> Div {
     // One quiet grey, whatever is selected (the Minimal direction).
     let ink = look.c.floating_selected();
-    div()
-        .absolute()
-        .left_0()
-        .right_0()
-        .top(px(glide.top.value()))
-        .h(px(glide.height.value()))
-        .rounded(px(6.))
-        .bg(ink)
+    div().absolute().left_0().right_0().top(px(glide.top.value())).h(px(glide.height.value())).rounded(px(6.)).bg(ink)
 }
 
 /// The preview toggled with ⌥ (Macklin, October 22, 2026: "you can see the
@@ -747,7 +794,9 @@ pub fn peek_key(scroll: &ScrollHandle, key: &str, page: f32) {
 
 /// The footer: the keys, quietly (no action button).
 pub fn footer(look: &Look, hints: &[(&str, &str)]) -> Div {
-    let hint = |(keys, what): &(&str, &str)| div().flex().items_center().gap(px(5.)).child(div().text_color(look.dim).child(keys.to_string())).child(what.to_string());
+    let hint = |(keys, what): &(&str, &str)| {
+        div().flex().items_center().gap(px(5.)).child(div().text_color(look.dim).child(keys.to_string())).child(what.to_string())
+    };
     div()
         .relative()
         .flex()
@@ -766,22 +815,45 @@ pub fn footer(look: &Look, hints: &[(&str, &str)]) -> Div {
 /// A crumb trail: parents faint, the last dim, `›` between.
 pub fn crumb(look: &Look, parts: &[String]) -> Div {
     let last = parts.len().saturating_sub(1);
-    div().flex().items_center().gap(px(7.)).mb(px(8.)).text_size(px(11.5)).text_color(look.faint).whitespace_nowrap().overflow_hidden().children(parts.iter().enumerate().flat_map(|(i, part)| {
-        let label = div().when(i == last, |d| d.text_color(look.dim)).child(part.clone()).into_any_element();
-        if i == last { vec![label] } else { vec![label, div().opacity(0.6).child("›").into_any_element()] }
-    }))
+    div()
+        .flex()
+        .items_center()
+        .gap(px(7.))
+        .mb(px(8.))
+        .text_size(px(11.5))
+        .text_color(look.faint)
+        .whitespace_nowrap()
+        .overflow_hidden()
+        .children(parts.iter().enumerate().flat_map(|(i, part)| {
+            let label = div().when(i == last, |d| d.text_color(look.dim)).child(part.clone()).into_any_element();
+            if i == last { vec![label] } else { vec![label, div().opacity(0.6).child("›").into_any_element()] }
+        }))
 }
 
 /// The preview's title, in the serif face.
 pub fn title(look: &Look, text: impl Into<SharedString>) -> Div {
-    div().font_family(SERIF).text_size(px(21.)).line_height(px(26.)).font_weight(FontWeight::SEMIBOLD).text_color(look.fg).mb(px(5.)).child(text.into())
+    div()
+        .font_family(SERIF)
+        .text_size(px(21.))
+        .line_height(px(26.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(look.fg)
+        .mb(px(5.))
+        .child(text.into())
 }
 
 /// Meta chips under a title: `#tags` in green.
 pub fn meta_chips(look: &Look, chips: &[String]) -> Div {
     let tag = look.c.success;
     div().flex().flex_wrap().gap(px(6.)).children(chips.iter().map(|chip| {
-        div().px(px(9.)).py(px(2.)).rounded(ui::radius::FULL).bg(look.mini).text_size(px(11.)).text_color(if chip.starts_with('#') { tag } else { look.dim }).child(chip.clone())
+        div()
+            .px(px(9.))
+            .py(px(2.))
+            .rounded(ui::radius::FULL)
+            .bg(look.mini)
+            .text_size(px(11.))
+            .text_color(if chip.starts_with('#') { tag } else { look.dim })
+            .child(chip.clone())
     }))
 }
 

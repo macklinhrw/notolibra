@@ -84,7 +84,10 @@ impl SearchFilters {
 
     /// The Refine badge's count of active filters.
     pub fn count(self) -> usize {
-        usize::from(self.kind != ResultKind::All) + usize::from(self.case_sensitive) + usize::from(self.whole_word) + usize::from(self.exact_phrase)
+        usize::from(self.kind != ResultKind::All)
+            + usize::from(self.case_sensitive)
+            + usize::from(self.whole_word)
+            + usize::from(self.exact_phrase)
     }
 }
 
@@ -316,7 +319,16 @@ impl LooseTerm {
 /// `pageScore`: 0 an exact name, 1 a name prefix, 2 a name match, 3 a path
 /// match, 4 every term a word of a name give or take a typo, 5 a close
 /// fuzzy subsequence of every term in a name; `None` otherwise.
-fn page_score(names: &[String], loose: &[Loose], path: &str, query: &str, terms: &[String], loose_terms: &[LooseTerm], matcher: &Matcher, filters: SearchFilters) -> Option<u8> {
+fn page_score(
+    names: &[String],
+    loose: &[Loose],
+    path: &str,
+    query: &str,
+    terms: &[String],
+    loose_terms: &[LooseTerm],
+    matcher: &Matcher,
+    filters: SearchFilters,
+) -> Option<u8> {
     let valid: Vec<&String> = names.iter().filter(|name| matcher.first(name).is_some()).collect();
     let normalize = |value: &str| if filters.case_sensitive { value.to_owned() } else { value.to_lowercase() };
     let query = normalize(query);
@@ -338,7 +350,9 @@ fn page_score(names: &[String], loose: &[Loose], path: &str, query: &str, terms:
     if loose.iter().any(|name| typo_match(name, loose_terms)) {
         return Some(4);
     }
-    if terms.iter().all(|t| t.encode_utf16().count() >= 2) && loose.iter().any(|name| loose_terms.iter().all(|t| subsequence(&name.lower, &t.lower))) {
+    if terms.iter().all(|t| t.encode_utf16().count() >= 2)
+        && loose.iter().any(|name| loose_terms.iter().all(|t| subsequence(&name.lower, &t.lower)))
+    {
         return Some(5);
     }
     None
@@ -417,7 +431,11 @@ pub fn search_blocks(content: &str) -> Vec<SearchBlock> {
         let node = raw[index];
         let code = matches!(
             node.kind,
-            NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::CommentBlock | NodeKind::ProcessingInstructionBlock
+            NodeKind::FencedCode
+                | NodeKind::CodeBlock
+                | NodeKind::HTMLBlock
+                | NodeKind::CommentBlock
+                | NodeKind::ProcessingInstructionBlock
         );
         if is_paragraph(node.kind) || is_heading(node.kind) || code {
             let (from, to) = block_range(&tree, index as u32, body);
@@ -699,7 +717,8 @@ impl SearchIndex {
         let rank = |path: &String| ranks.get(path).copied().unwrap_or(u64::MAX);
         let matcher = Matcher::new(query, filters);
         // One term that is the whole query: every match is a phrase match.
-        let phrase = (terms.len() > 1 || filters.whole_word || filters.exact_phrase).then(|| Matcher::new(query, SearchFilters { exact_phrase: true, ..filters }));
+        let phrase = (terms.len() > 1 || filters.whole_word || filters.exact_phrase)
+            .then(|| Matcher::new(query, SearchFilters { exact_phrase: true, ..filters }));
         let omitted: HashSet<&str> = options.exclude.iter().map(String::as_str).collect();
         let scope = if options.scope.is_empty() { String::new() } else { format!("{}/", options.scope) };
         let allowed = |path: &str| !omitted.contains(path) && (scope.is_empty() || path.starts_with(&scope));
@@ -726,7 +745,14 @@ impl SearchIndex {
         pages.sort_by_key(page_key);
         let pages: Vec<SearchHit> = pages
             .into_iter()
-            .map(|(score, _, path, page)| SearchHit { kind: HitKind::Page, path: path.clone(), title: page.title.clone(), text: String::new(), position: 0, score })
+            .map(|(score, _, path, page)| SearchHit {
+                kind: HitKind::Page,
+                path: path.clone(),
+                title: page.title.clone(),
+                text: String::new(),
+                position: 0,
+                score,
+            })
             .collect();
         if filters.kind == ResultKind::Pages {
             return SearchResults { pages, blocks: Vec::new(), page_count, block_count: 0 };
@@ -740,7 +766,8 @@ impl SearchIndex {
                 *word |= bits;
             }
         }
-        let candidates: Vec<(&String, &Page, u64)> = self.pages.iter().filter(|(path, _)| allowed(path)).map(|(path, page)| (path, page, rank(path))).collect();
+        let candidates: Vec<(&String, &Page, u64)> =
+            self.pages.iter().filter(|(path, _)| allowed(path)).map(|(path, page)| (path, page, rank(path))).collect();
         /// (score, page rank, position, candidate, block, match).
         type Found = (u8, u64, usize, u32, u32, usize);
         let scan = |offset: usize, part: &[(&String, &Page, u64)]| -> Vec<Found> {
@@ -767,7 +794,8 @@ impl SearchIndex {
             let chunk = candidates.len().div_ceil(threads);
             let scan = &scan;
             std::thread::scope(|s| {
-                let handles: Vec<_> = candidates.chunks(chunk).enumerate().map(|(n, part)| s.spawn(move || scan(n * chunk, part))).collect();
+                let handles: Vec<_> =
+                    candidates.chunks(chunk).enumerate().map(|(n, part)| s.spawn(move || scan(n * chunk, part))).collect();
                 handles.into_iter().flat_map(|h| h.join().unwrap_or_default()).collect()
             })
         };
@@ -805,7 +833,8 @@ impl PreparedPage {
 
     /// A page read back from [`PreparedPage::parts`].
     pub fn from_parts(revision: u64, title: String, names: Vec<String>, blocks: Vec<(String, String, usize)>) -> PreparedPage {
-        let blocks = blocks.into_iter().map(|(text, folded, position)| Block { grams: gram_set(&folded), text, folded, position }).collect();
+        let blocks =
+            blocks.into_iter().map(|(text, folded, position)| Block { grams: gram_set(&folded), text, folded, position }).collect();
         PreparedPage(Page { revision, title, loose: loose_names(&names), names, blocks })
     }
 }
@@ -910,7 +939,8 @@ mod tests {
     fn limits_result_types_and_keeps_full_counts_before_pagination() {
         let mut index = SearchIndex::new();
         note(&mut index, "Cat.md", "cat one\n\ncat two", &[]);
-        let blocks = index.search("cat", &SearchOptions { limit: 1, filters: filters(|f| f.kind = ResultKind::Blocks), ..Default::default() });
+        let blocks =
+            index.search("cat", &SearchOptions { limit: 1, filters: filters(|f| f.kind = ResultKind::Blocks), ..Default::default() });
         assert_eq!((blocks.pages.len(), blocks.page_count, blocks.block_count), (0, 0, 2));
         assert_eq!(blocks.blocks[0].text, "cat one");
         let pages = index.search("cat", &with(filters(|f| f.kind = ResultKind::Pages)));

@@ -273,7 +273,8 @@ pub fn harmonic_source(f0: &[f32]) -> Vec<f32> {
         })
         .collect();
     let next: Vec<f32> = (0..frames).map(|f| if f + 1 < frames { vo[f + 1] as f32 } else { 0. }).collect();
-    let harmonics: Vec<f32> = f0.iter().map(|&f| if f > 10. { (1..=64).filter(|&k| f * (k as f32) < 11000.).count() as f32 } else { 0. }).collect();
+    let harmonics: Vec<f32> =
+        f0.iter().map(|&f| if f > 10. { (1..=64).filter(|&k| f * (k as f32) < 11000.).count() as f32 } else { 0. }).collect();
     let mut out = vec![0f32; n];
     let mut theta = [0f32; 150];
     for (frame, block) in out.chunks_exact_mut(300).enumerate() {
@@ -308,7 +309,20 @@ pub fn harmonic_source(f0: &[f32]) -> Vec<f32> {
 /// `H = mag·(re + i·im)/|re + i·im|·e^{iωτ}`; `tau` per lane, tables per bin.
 #[allow(clippy::too_many_arguments)]
 #[inline]
-pub fn filter4(xr: &mut [L4; BINS], xi: &mut [L4; BINS], re: &[L4; BINS], im: &[L4; BINS], log_mag: &[L4; BINS], log_gain: &[L4; BINS], omega: &[f32; BINS], tau: L4, noise_re: &[L4; BINS], noise_im: &[L4; BINS], scale_re: &[f32; BINS], scale_im: &[f32; BINS]) {
+pub fn filter4(
+    xr: &mut [L4; BINS],
+    xi: &mut [L4; BINS],
+    re: &[L4; BINS],
+    im: &[L4; BINS],
+    log_mag: &[L4; BINS],
+    log_gain: &[L4; BINS],
+    omega: &[f32; BINS],
+    tau: L4,
+    noise_re: &[L4; BINS],
+    noise_im: &[L4; BINS],
+    scale_re: &[f32; BINS],
+    scale_im: &[f32; BINS],
+) {
     for k in 0..BINS {
         for l in 0..4 {
             let (s, c) = sin_cos(omega[k] * tau[l]);
@@ -344,7 +358,12 @@ mod tests {
                     wr += v[l] as f64 * a.cos();
                     wi += v[l] as f64 * a.sin();
                 }
-                assert!((re[k][l] as f64 - wr).abs() < 2e-3 && (im[k][l] as f64 - wi).abs() < 2e-3, "{k}: {} {} vs {wr} {wi}", re[k][l], im[k][l]);
+                assert!(
+                    (re[k][l] as f64 - wr).abs() < 2e-3 && (im[k][l] as f64 - wi).abs() < 2e-3,
+                    "{k}: {} {} vs {wr} {wi}",
+                    re[k][l],
+                    im[k][l]
+                );
             }
         }
         let mut back = [[0f32; 4]; 300];

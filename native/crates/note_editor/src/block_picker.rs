@@ -12,12 +12,12 @@
 
 use crate::block_index::{self, Hit, LIMIT, Page, Snapshot};
 use gpui_kit::component::input::{Enter, Escape, IndentInline, InputEvent, InputState, MoveDown, MoveUp, OutdentInline};
-use ui::StyledExt as _;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::blocks::ReferenceKind;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
+use ui::StyledExt as _;
 
 /// The key the panel reports its place under (`ui::modal_frame`).
 pub const FRAME: &str = "block-picker";
@@ -348,10 +348,13 @@ impl BlockPicker {
                     cx.notify();
                 }
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                this.focus_control(Control::Result(index), false, window, cx);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_control(Control::Result(index), false, window, cx);
+                }),
+            )
             .on_click(cx.listener(move |this, _, _, cx| this.choose(index, cx)))
             .child(small(location))
             .child(div().line_clamp(2).text_ellipsis().child(text))
@@ -462,24 +465,29 @@ impl Render for BlockPicker {
             .pb(px(10.))
             .child(div().text_style(::ui::Type::Title).font_weight(FontWeight::SEMIBOLD).child(title(self.kind)))
             .child(
-                div().relative().child(
-                    ::ui::Button::new("block-picker-close")
-                        .icon("x")
-                        .quiet()
-                        .tab_stop(false)
-                        .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
-                        .on_click(cx.listener(|this, _, _, cx| this.finish(None, cx))),
-                )
-                .children(self.ring(Control::Close, 6., window)),
+                div()
+                    .relative()
+                    .child(
+                        ::ui::Button::new("block-picker-close")
+                            .icon("x")
+                            .quiet()
+                            .tab_stop(false)
+                            .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                            .on_click(cx.listener(|this, _, _, cx| this.finish(None, cx))),
+                    )
+                    .children(self.ring(Control::Close, 6., window)),
             );
 
         let search = div()
             .id("block-picker-search")
             .mx(px(18.))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                cx.stop_propagation();
-                this.focus_input(window, cx);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.focus_input(window, cx);
+                }),
+            )
             .child(::ui::TextField::new(&self.input).leading_icon("search").xlarge());
 
         let scopes = div().flex().gap(px(4.)).px(px(18.)).py(px(12.)).children(SCOPES.iter().enumerate().map(|(index, (scope, label))| {
@@ -546,7 +554,8 @@ impl Render for BlockPicker {
         } else {
             format!("{count}{} {}", if count == LIMIT { "+" } else { "" }, if count == 1 { "block" } else { "blocks" })
         };
-        let footer = ::ui::key_hints(&[("↑↓", "Choose"), ("↵", "Insert"), ("Esc", "Cancel")], cx).px(px(18.)).child(div().ml_auto().child(status));
+        let footer =
+            ::ui::key_hints(&[("↑↓", "Choose"), ("↵", "Insert"), ("Esc", "Cancel")], cx).px(px(18.)).child(div().ml_auto().child(status));
 
         let panel = div()
             .id("block-picker")

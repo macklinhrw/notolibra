@@ -99,7 +99,8 @@ fn unit_name(unit: Unit) -> &'static str {
 /// `ruleRow`: weekdays are always a list.
 pub fn rule_row(rule: &Recurrence) -> Value {
     let weekdays: Vec<u8> = if rule.unit == Unit::Week { rule.weekdays.clone().unwrap_or_default() } else { Vec::new() };
-    let month_day = if rule.unit == Unit::Month { rule.month_day.filter(|d| *d != 0).map_or(Value::Null, |d| json!(d)) } else { Value::Null };
+    let month_day =
+        if rule.unit == Unit::Month { rule.month_day.filter(|d| *d != 0).map_or(Value::Null, |d| json!(d)) } else { Value::Null };
     json!({ "interval": rule.interval, "unit": unit_name(rule.unit), "weekdays": weekdays, "month_day": month_day, "from_completion": rule.from_completion })
 }
 
@@ -112,7 +113,11 @@ pub fn rule_text(row: &Value, ends_on: Option<&str>) -> Option<String> {
         "year" => Unit::Year,
         _ => return None,
     };
-    let weekdays: Vec<u8> = row.get("weekdays").and_then(Value::as_array).map(|w| w.iter().filter_map(Value::as_u64).map(|d| d as u8).collect()).unwrap_or_default();
+    let weekdays: Vec<u8> = row
+        .get("weekdays")
+        .and_then(Value::as_array)
+        .map(|w| w.iter().filter_map(Value::as_u64).map(|d| d as u8).collect())
+        .unwrap_or_default();
     Some(format_recurrence(&Recurrence {
         interval: row.get("interval").and_then(Value::as_f64).unwrap_or(1.).max(1.) as u32,
         unit,
@@ -165,7 +170,10 @@ pub fn task_fields(task: &TaskEntry, index: &TaskIndex, previous: Option<&Row>, 
             json!(earlier.map(str::to_owned).or_else(|| recorded_at.map(str::to_owned)).unwrap_or_else(|| noon_of(done, zone)))
         }
     };
-    let previous_labels: Option<Vec<String>> = previous.and_then(|p| p.get("labels")).and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    let previous_labels: Option<Vec<String>> = previous
+        .and_then(|p| p.get("labels"))
+        .and_then(Value::as_array)
+        .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect());
     let labels = match previous_labels {
         Some(previous) if same_labels(&previous, &labels) => previous,
         _ => labels,
@@ -277,7 +285,11 @@ pub fn plan_sync(data: &TaskData, pulled: &[Change], cursor: &str, now: &str) ->
         if !payload.get("field_updated_at").is_some_and(Value::is_object) {
             payload.insert("field_updated_at".into(), json!({}));
         }
-        let stored = theirs.table(&change.entity_type).get(&change.entity_id).cloned().or_else(|| data.sync.base.table(&change.entity_type).get(&change.entity_id).cloned());
+        let stored = theirs
+            .table(&change.entity_type)
+            .get(&change.entity_id)
+            .cloned()
+            .or_else(|| data.sync.base.table(&change.entity_type).get(&change.entity_id).cloned());
         let merged = merge_row(stored.as_ref().and_then(Value::as_object), &payload);
         theirs.table_mut(&change.entity_type).insert(change.entity_id.clone(), Value::Object(merged));
     }
@@ -308,7 +320,14 @@ pub fn plan_sync(data: &TaskData, pulled: &[Change], cursor: &str, now: &str) ->
             if remote.as_ref().is_none_or(|remote| !changed_fields(Some(remote), &merged).is_empty() || !same_stamps(remote, &merged)) {
                 sequence += 1;
                 let operation = if merged.get("deleted_at").is_some_and(|v| !v.is_null()) { "delete" } else { "upsert" };
-                outbox.push(Outgoing { sequence, entity_type: (*kind).to_owned(), entity_id: id.clone(), operation: operation.into(), payload: Value::Object(merged.clone()), created_at: now.to_owned() });
+                outbox.push(Outgoing {
+                    sequence,
+                    entity_type: (*kind).to_owned(),
+                    entity_id: id.clone(),
+                    operation: operation.into(),
+                    payload: Value::Object(merged.clone()),
+                    created_at: now.to_owned(),
+                });
             }
             base.table_mut(kind).insert(id.clone(), Value::Object(merged.clone()));
             if *kind == "task" && local.as_ref().is_none_or(|local| !changed_fields(Some(local), &merged).is_empty()) {
@@ -329,7 +348,11 @@ pub fn plan_sync(data: &TaskData, pulled: &[Change], cursor: &str, now: &str) ->
 pub fn line_patch(task: &TaskEntry, row: &Row, zone: Zone) -> (TaskPatch, Option<String>) {
     let mut patch = TaskPatch::default();
     let (title, labels) = split_title(&task.title);
-    let row_labels: Vec<String> = row.get("labels").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let row_labels: Vec<String> = row
+        .get("labels")
+        .and_then(Value::as_array)
+        .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
     let row_title = str_field(row, "title").unwrap_or_default();
     if title != row_title || !same_labels(&labels, &row_labels) {
         patch.title = Some(join_title(row_title, &row_labels));
@@ -368,7 +391,11 @@ pub fn line_patch(task: &TaskEntry, row: &Row, zone: Zone) -> (TaskPatch, Option
 
 /// `newTaskOf`: a synced row as a new task line.
 pub fn new_task_of(row: &Row, zone: Zone) -> NewTask {
-    let labels: Vec<String> = row.get("labels").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let labels: Vec<String> = row
+        .get("labels")
+        .and_then(Value::as_array)
+        .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
     NewTask {
         title: str_field(row, "title").unwrap_or_default().to_owned(),
         labels,
@@ -444,14 +471,38 @@ mod tests {
         let shower = row(&data, "shower");
         assert_eq!(shower["title"], "Shower");
         assert_eq!(shower["labels"], json!(["care"]));
-        assert_eq!((shower["project"].as_str(), shower["section"].as_str(), shower["time"].as_str(), shower["duration"].as_u64(), shower["date"].as_str()), (Some("Weekdays"), Some("Morning"), Some("07:30"), Some(20), Some("2026-10-05")));
-        assert_eq!(shower["recurrence"], json!({ "interval": 1, "unit": "week", "weekdays": [1, 2, 3, 4, 5], "month_day": null, "from_completion": false }));
-        assert_eq!((shower["ends_on"].clone(), shower["completed_at"].clone(), shower["deleted_at"].clone()), (Value::Null, Value::Null, Value::Null));
+        assert_eq!(
+            (
+                shower["project"].as_str(),
+                shower["section"].as_str(),
+                shower["time"].as_str(),
+                shower["duration"].as_u64(),
+                shower["date"].as_str()
+            ),
+            (Some("Weekdays"), Some("Morning"), Some("07:30"), Some(20), Some("2026-10-05"))
+        );
+        assert_eq!(
+            shower["recurrence"],
+            json!({ "interval": 1, "unit": "week", "weekdays": [1, 2, 3, 4, 5], "month_day": null, "from_completion": false })
+        );
+        assert_eq!(
+            (shower["ends_on"].clone(), shower["completed_at"].clone(), shower["deleted_at"].clone()),
+            (Value::Null, Value::Null, Value::Null)
+        );
         let bank = row(&data, "bank");
-        assert_eq!((bank["project"].clone(), bank["title"].as_str(), bank["labels"].clone()), (Value::Null, Some("Call bank"), json!(["errands"])));
+        assert_eq!(
+            (bank["project"].clone(), bank["title"].as_str(), bank["labels"].clone()),
+            (Value::Null, Some("Call bank"), json!(["errands"]))
+        );
         assert_eq!(shower["field_updated_at"]["title"].as_str(), Some(at(0).as_str()));
         assert!(observe_local(&data, &notes(), &at(1), ZONE).is_none());
-        let edited = observe_local(&data, &index_of(&[("Tasks/Inbox.md", INBOX), ("Tasks/Weekdays.md", &WEEKDAYS.replace("07:30", "07:45"))]), &at(2), ZONE).unwrap();
+        let edited = observe_local(
+            &data,
+            &index_of(&[("Tasks/Inbox.md", INBOX), ("Tasks/Weekdays.md", &WEEKDAYS.replace("07:30", "07:45"))]),
+            &at(2),
+            ZONE,
+        )
+        .unwrap();
         assert_eq!(row(&edited, "shower")["field_updated_at"]["time"].as_str(), Some(at(2).as_str()));
         assert_eq!(row(&edited, "shower")["field_updated_at"]["title"].as_str(), Some(at(0).as_str()));
         let removed = observe_local(&data, &index_of(&[("Tasks/Weekdays.md", WEEKDAYS)]), &at(3), ZONE).unwrap();
@@ -462,7 +513,10 @@ mod tests {
     fn merges_hub_changes_and_queues_what_the_hub_lacks() {
         let data = observe_local(&TaskData::default(), &notes(), &at(0), ZONE).unwrap();
         let first = plan_sync(&data, &[], "5", &at(1));
-        assert_eq!(first.data.sync.outbox.iter().map(|c| (c.entity_id.as_str(), c.operation.as_str())).collect::<Vec<_>>(), [("bank", "upsert"), ("shower", "upsert")]);
+        assert_eq!(
+            first.data.sync.outbox.iter().map(|c| (c.entity_id.as_str(), c.operation.as_str())).collect::<Vec<_>>(),
+            [("bank", "upsert"), ("shower", "upsert")]
+        );
         assert!(first.write.is_empty());
         let mut data = first.data.clone();
         data.sync.outbox.clear();
@@ -475,11 +529,28 @@ mod tests {
         phone_fields.shift_remove("field_updated_at");
         let phone = stamp_row(Some(&base), phone_fields, &at(2));
         let pulled = [
-            Change { sequence: 6, entity_type: "task".into(), entity_id: "shower".into(), operation: "upsert".into(), payload: phone, created_at: at(2) },
-            Change { sequence: 7, entity_type: "workout_set".into(), entity_id: "w".into(), operation: "upsert".into(), payload: Map::new(), created_at: at(2) },
+            Change {
+                sequence: 6,
+                entity_type: "task".into(),
+                entity_id: "shower".into(),
+                operation: "upsert".into(),
+                payload: phone,
+                created_at: at(2),
+            },
+            Change {
+                sequence: 7,
+                entity_type: "workout_set".into(),
+                entity_id: "w".into(),
+                operation: "upsert".into(),
+                payload: Map::new(),
+                created_at: at(2),
+            },
         ];
         let second = plan_sync(&data, &pulled, "7", &at(4));
-        assert_eq!((row(&second.data, "shower")["title"].as_str(), row(&second.data, "shower")["time"].as_str()), (Some("Cold shower"), Some("08:00")));
+        assert_eq!(
+            (row(&second.data, "shower")["title"].as_str(), row(&second.data, "shower")["time"].as_str()),
+            (Some("Cold shower"), Some("08:00"))
+        );
         assert_eq!(second.write.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["shower"]);
         assert_eq!(second.data.sync.outbox.iter().map(|c| c.entity_id.as_str()).collect::<Vec<_>>(), ["shower"]);
         assert_eq!(second.data.sync.cursor.as_deref(), Some("7"));
@@ -492,18 +563,51 @@ mod tests {
     fn syncs_ledger_rows_and_takes_new_tasks() {
         let data = with_completion(&TaskData::default(), "shower", "2026-10-05", &at(0));
         let fields = crate::rows::row([
-            ("id", json!("walk")), ("title", json!("Walk")), ("notes", json!("Outside")), ("project", json!("Weekdays")), ("section", Value::Null), ("parent_id", Value::Null),
-            ("labels", json!(["movement"])), ("priority", json!(4)), ("date", json!("2026-10-05")), ("time", json!("09:00")), ("duration", json!(30)),
-            ("recurrence", json!({ "interval": 1, "unit": "day", "weekdays": [], "month_day": null, "from_completion": false })), ("starts_on", json!("2026-01-01")), ("ends_on", Value::Null),
-            ("completed_at", Value::Null), ("position", json!(2)), ("created_at", json!(at(0))), ("deleted_at", Value::Null),
+            ("id", json!("walk")),
+            ("title", json!("Walk")),
+            ("notes", json!("Outside")),
+            ("project", json!("Weekdays")),
+            ("section", Value::Null),
+            ("parent_id", Value::Null),
+            ("labels", json!(["movement"])),
+            ("priority", json!(4)),
+            ("date", json!("2026-10-05")),
+            ("time", json!("09:00")),
+            ("duration", json!(30)),
+            ("recurrence", json!({ "interval": 1, "unit": "day", "weekdays": [], "month_day": null, "from_completion": false })),
+            ("starts_on", json!("2026-01-01")),
+            ("ends_on", Value::Null),
+            ("completed_at", Value::Null),
+            ("position", json!(2)),
+            ("created_at", json!(at(0))),
+            ("deleted_at", Value::Null),
         ]);
         let remote = stamp_row(None, fields, &at(0));
-        let plan = plan_sync(&data, &[Change { sequence: 1, entity_type: "task".into(), entity_id: "walk".into(), operation: "upsert".into(), payload: remote.clone(), created_at: at(0) }], "1", &at(1));
+        let plan = plan_sync(
+            &data,
+            &[Change {
+                sequence: 1,
+                entity_type: "task".into(),
+                entity_id: "walk".into(),
+                operation: "upsert".into(),
+                payload: remote.clone(),
+                created_at: at(0),
+            }],
+            "1",
+            &at(1),
+        );
         assert_eq!(plan.write.iter().map(|r| r["id"].as_str().unwrap()).collect::<Vec<_>>(), ["walk"]);
-        assert_eq!(plan.data.sync.outbox.iter().map(|c| (c.entity_type.as_str(), c.entity_id.as_str())).collect::<Vec<_>>(), [("task_completion", "completion:shower:2026-10-05")]);
+        assert_eq!(
+            plan.data.sync.outbox.iter().map(|c| (c.entity_type.as_str(), c.entity_id.as_str())).collect::<Vec<_>>(),
+            [("task_completion", "completion:shower:2026-10-05")]
+        );
         let task = new_task_of(&remote, ZONE);
-        assert_eq!((task.title.as_str(), task.labels.clone(), task.recurrence.as_deref(), task.time.as_deref(), task.duration, task.id.as_deref()), ("Walk", vec!["movement".to_owned()], Some("every day"), Some("09:00"), Some(30), Some("walk")));
-        let written = index_of(&[("Tasks/Weekdays.md", "- [ ] Walk #movement ⏰ 09:00 ⏱ 30m 🔁 every day 📅 2026-10-05 🆔 walk\n  Outside\n")]);
+        assert_eq!(
+            (task.title.as_str(), task.labels.clone(), task.recurrence.as_deref(), task.time.as_deref(), task.duration, task.id.as_deref()),
+            ("Walk", vec!["movement".to_owned()], Some("every day"), Some("09:00"), Some(30), Some("walk"))
+        );
+        let written =
+            index_of(&[("Tasks/Weekdays.md", "- [ ] Walk #movement ⏰ 09:00 ⏱ 30m 🔁 every day 📅 2026-10-05 🆔 walk\n  Outside\n")]);
         assert!(observe_local(&plan.data, &written, &at(2), ZONE).is_none());
     }
 
@@ -525,7 +629,14 @@ mod tests {
             .outbox
             .iter()
             .enumerate()
-            .map(|(i, c)| Change { sequence: 6 + i as i64, entity_type: c.entity_type.clone(), entity_id: c.entity_id.clone(), operation: c.operation.clone(), payload: reorder(&c.payload).as_object().unwrap().clone(), created_at: c.created_at.clone() })
+            .map(|(i, c)| Change {
+                sequence: 6 + i as i64,
+                entity_type: c.entity_type.clone(),
+                entity_id: c.entity_id.clone(),
+                operation: c.operation.clone(),
+                payload: reorder(&c.payload).as_object().unwrap().clone(),
+                created_at: c.created_at.clone(),
+            })
             .collect();
         let plan = plan_sync(&data, &echoed, "7", &at(2));
         assert!(plan.data.sync.outbox.is_empty());
@@ -538,12 +649,22 @@ mod tests {
     fn placements_stay_local() {
         let placed = "- [ ] Call bank #errands ⏱ 15m 🧱 shower 2026-10-05 📅 2026-10-06 🆔 bank\n";
         let plain = observe_local(&TaskData::default(), &notes(), &at(0), ZONE).unwrap();
-        let with = observe_local(&TaskData::default(), &index_of(&[("Tasks/Inbox.md", placed), ("Tasks/Weekdays.md", WEEKDAYS)]), &at(0), ZONE).unwrap();
+        let with =
+            observe_local(&TaskData::default(), &index_of(&[("Tasks/Inbox.md", placed), ("Tasks/Weekdays.md", WEEKDAYS)]), &at(0), ZONE)
+                .unwrap();
         assert!(!row(&with, "bank").keys().any(|k| k.contains("block")), "no placement field is sent");
         // Placing a task changes no synced field (its date and time do, through their own fields).
         let mut synced = plain.clone();
         synced.sync.outbox.clear();
-        assert!(observe_local(&synced, &index_of(&[("Tasks/Inbox.md", &placed.replace(" ⏱ 15m", "")), ("Tasks/Weekdays.md", WEEKDAYS)]), &at(1), ZONE).is_none());
+        assert!(
+            observe_local(
+                &synced,
+                &index_of(&[("Tasks/Inbox.md", &placed.replace(" ⏱ 15m", "")), ("Tasks/Weekdays.md", WEEKDAYS)]),
+                &at(1),
+                ZONE
+            )
+            .is_none()
+        );
         // A hub row written back into the line keeps the placement.
         let index = index_of(&[("Tasks/Inbox.md", placed)]);
         let bank = index.by_id["bank"].clone();
@@ -564,7 +685,14 @@ mod tests {
 
     #[test]
     fn wire_changes_carry_weekday_lists() {
-        let change = Outgoing { sequence: 1, entity_type: "task".into(), entity_id: "a".into(), operation: "upsert".into(), payload: json!({ "recurrence": { "unit": "day", "weekdays": null } }), created_at: at(0) };
+        let change = Outgoing {
+            sequence: 1,
+            entity_type: "task".into(),
+            entity_id: "a".into(),
+            operation: "upsert".into(),
+            payload: json!({ "recurrence": { "unit": "day", "weekdays": null } }),
+            created_at: at(0),
+        };
         assert_eq!(wire_change(&change)["payload"]["recurrence"]["weekdays"], json!([]));
     }
 }

@@ -100,21 +100,40 @@ impl MessageDoc {
             }
             // A Mermaid fence drawn as its diagram has no code header.
             let line = chunk[..node.from() as usize].matches('\n').count();
-            if split.get(line).and_then(|d| d.block.as_ref()).is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. } | BlockKind::Live { .. })) {
+            if split
+                .get(line)
+                .and_then(|d| d.block.as_ref())
+                .is_some_and(|b| matches!(b.kind, BlockKind::Diagram { .. } | BlockKind::Live { .. }))
+            {
                 continue;
             }
             let (from, to) = (node.from() as usize, node.to() as usize);
             let closed = node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1;
             let body_start = chunk[from..to].find('\n').map(|i| from + i + 1).unwrap_or(to);
             let body_end = if closed { chunk[..to].rfind('\n').unwrap_or(from).max(body_start) } else { to };
-            let language = node.child(markdown::NodeKind::CodeInfo).map(|info| chunk[info.from() as usize..info.to() as usize].split_whitespace().next().unwrap_or("").to_owned()).filter(|l| !l.is_empty());
-            blocks.push(ActionBlock { from: from as u32 + start, to: to as u32 + start, kind: ActionKind::Code, body: body_start as u32 + start..body_end as u32 + start, language });
+            let language = node
+                .child(markdown::NodeKind::CodeInfo)
+                .map(|info| chunk[info.from() as usize..info.to() as usize].split_whitespace().next().unwrap_or("").to_owned())
+                .filter(|l| !l.is_empty());
+            blocks.push(ActionBlock {
+                from: from as u32 + start,
+                to: to as u32 + start,
+                kind: ActionKind::Code,
+                body: body_start as u32 + start..body_end as u32 + start,
+                language,
+            });
         }
         for decorations in split {
             if let Some(block) = &decorations.block
                 && matches!(block.kind, BlockKind::Table(_))
             {
-                blocks.push(ActionBlock { from: block.from, to: block.to, kind: ActionKind::Table, body: block.from..block.to, language: None });
+                blocks.push(ActionBlock {
+                    from: block.from,
+                    to: block.to,
+                    kind: ActionKind::Table,
+                    body: block.from..block.to,
+                    language: None,
+                });
             }
         }
         blocks.sort_by_key(|b| b.from);
@@ -150,7 +169,11 @@ impl MessageDoc {
     pub fn table_csv(&self, from: u32) -> Option<String> {
         let spec = self.lines.iter().find_map(|line| line.decorations.block.as_ref().filter(|b| b.from == from))?;
         let BlockKind::Table(table) = &spec.kind else { return None };
-        let rows: Vec<String> = table.rows.iter().map(|row| row.iter().map(|(text, decorations)| csv_cell(&visible_text(text, decorations))).collect::<Vec<_>>().join(",")).collect();
+        let rows: Vec<String> = table
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|(text, decorations)| csv_cell(&visible_text(text, decorations))).collect::<Vec<_>>().join(","))
+            .collect();
         Some(rows.join("\n"))
     }
 
@@ -212,10 +235,16 @@ impl MessageDoc {
 
     /// The unwrapped code block a line belongs to (a code line inside it).
     pub(super) fn unwrapped_block_of(&self, line: &Line) -> Option<u32> {
-        if (self.actions.unwrapped.is_empty() && !self.actions.no_wrap_default) || line.decorations.style.code != Some(live_preview::CodeLine::Code) {
+        if (self.actions.unwrapped.is_empty() && !self.actions.no_wrap_default)
+            || line.decorations.style.code != Some(live_preview::CodeLine::Code)
+        {
             return None;
         }
-        self.actions.blocks.iter().find(|b| b.kind == ActionKind::Code && !self.is_wrapped(b.from) && line.range.start >= b.from && line.range.end <= b.to).map(|b| b.from)
+        self.actions
+            .blocks
+            .iter()
+            .find(|b| b.kind == ActionKind::Code && !self.is_wrapped(b.from) && line.range.start >= b.from && line.range.end <= b.to)
+            .map(|b| b.from)
     }
 
     /// The width a line is laid out at: unwrapped code runs on.
@@ -230,10 +259,17 @@ impl MessageDoc {
 
     /// Where a line's content is painted from `at`, and the box it is
     /// clipped to: an unwrapped code line shifted by its block's scroll.
-    pub(super) fn line_paint_origin(&self, line: &Line, at: gpui::Point<Pixels>, height: Pixels) -> (gpui::Point<Pixels>, Option<gpui::ContentMask<Pixels>>) {
+    pub(super) fn line_paint_origin(
+        &self,
+        line: &Line,
+        at: gpui::Point<Pixels>,
+        height: Pixels,
+    ) -> (gpui::Point<Pixels>, Option<gpui::ContentMask<Pixels>>) {
         match self.unwrapped_block_of(line) {
             None => (at, None),
-            Some(from) => (point(at.x - self.code_scroll(from), at.y), Some(gpui::ContentMask { bounds: Bounds::new(at, size(self.width, height)) })),
+            Some(from) => {
+                (point(at.x - self.code_scroll(from), at.y), Some(gpui::ContentMask { bounds: Bounds::new(at, size(self.width, height)) }))
+            }
         }
     }
 
@@ -303,9 +339,14 @@ impl MessageDoc {
             let bottom = tops[b + 1 - lines.start];
             // A table is as wide as its columns; its button sits at its own right edge.
             let width = match block.kind {
-                ActionKind::Table => {
-                    self.lines.get(first).and_then(|l| l.layout.as_ref()).and_then(|l| l.block.as_ref()).map(|laid| table_width(laid)).filter(|w| *w > px(0.)).map_or(self.width, |w| w.min(self.width))
-                }
+                ActionKind::Table => self
+                    .lines
+                    .get(first)
+                    .and_then(|l| l.layout.as_ref())
+                    .and_then(|l| l.block.as_ref())
+                    .map(|laid| table_width(laid))
+                    .filter(|w| *w > px(0.))
+                    .map_or(self.width, |w| w.min(self.width)),
                 ActionKind::Code | ActionKind::Details => self.width,
             };
             if bottom > top {
@@ -397,7 +438,18 @@ impl MarkdownElement {
             let shown: Vec<(ActionBlock, Bounds<Pixels>, ToolbarState)> = rects
                 .iter()
                 .filter(|(block, _, top)| *top && (chat || block.kind == ActionKind::Details || active.contains(&Some(block.from))))
-                .map(|(block, rect, _)| (block.clone(), *rect, ToolbarState { wrapped: doc.is_wrapped(block.from), copied: doc.actions.copied == Some(block.from), width: rect.size.width, open: doc.details_open(block.from) }))
+                .map(|(block, rect, _)| {
+                    (
+                        block.clone(),
+                        *rect,
+                        ToolbarState {
+                            wrapped: doc.is_wrapped(block.from),
+                            copied: doc.actions.copied == Some(block.from),
+                            width: rect.size.width,
+                            open: doc.details_open(block.from),
+                        },
+                    )
+                })
                 .collect();
             (rects.into_iter().map(|(block, rect, _)| (block, rect)).collect::<Vec<_>>(), shown)
         };
@@ -508,7 +560,10 @@ mod tests {
         assert_eq!(kinds, [ActionKind::Code, ActionKind::Table]);
         let (code, table) = (doc.action_blocks()[0].from, doc.action_blocks()[1].from);
         assert_eq!(doc.code_text(code).as_deref(), Some("fn main() {}\n// done"));
-        assert_eq!(doc.table_markdown(table).as_deref(), Some("| Name | Note |\n| - | - |\n| **Ann** | says \"hi\", then [[Home\\|leaves]] |\n| `x` | $x^2$ |"));
+        assert_eq!(
+            doc.table_markdown(table).as_deref(),
+            Some("| Name | Note |\n| - | - |\n| **Ann** | says \"hi\", then [[Home\\|leaves]] |\n| `x` | $x^2$ |")
+        );
         assert_eq!(doc.table_csv(table).as_deref(), Some("Name,Note\nAnn,\"says \"\"hi\"\", then leaves\"\nx,x^2"));
         assert_eq!(doc.code_text(table), None);
     }
@@ -530,6 +585,11 @@ mod tests {
         assert!(!doc.is_wrapped(block.from));
         let code_line = doc.lines.iter().find(|l| l.decorations.style.code == Some(live_preview::CodeLine::Code)).unwrap();
         assert_eq!(doc.unwrapped_block_of(code_line), Some(block.from));
-        assert!(csv_cell("a\nb") == "a b" && csv_cell("say \"hi\"") == "\"say \"\"hi\"\"\"" && csv_cell("plain") == "plain" && csv_cell("1,2") == "\"1,2\"");
+        assert!(
+            csv_cell("a\nb") == "a b"
+                && csv_cell("say \"hi\"") == "\"say \"\"hi\"\"\""
+                && csv_cell("plain") == "plain"
+                && csv_cell("1,2") == "\"1,2\""
+        );
     }
 }

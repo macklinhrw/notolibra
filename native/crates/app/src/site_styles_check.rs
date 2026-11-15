@@ -192,9 +192,15 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             });
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let reports = std::mem::take(&mut state.lock().unwrap().test_reports);
-            let at: Vec<f32> = reports.iter().find_map(|r| r.strip_prefix("button ")).map(|r| r.split(' ').filter_map(|n| n.parse().ok()).collect()).unwrap_or_default();
+            let at: Vec<f32> = reports
+                .iter()
+                .find_map(|r| r.strip_prefix("button "))
+                .map(|r| r.split(' ').filter_map(|n| n.parse().ok()).collect())
+                .unwrap_or_default();
             log::info!("site-styles: fullscreen button {at:?} (attempt {attempt})");
-            if let (Some(ns), Some(bounds), &[x, y]) = (mac::ns_window_of(window, cx), cx.update(|cx| browser.read(cx).page_bounds_for_test()), at.as_slice()) {
+            if let (Some(ns), Some(bounds), &[x, y]) =
+                (mac::ns_window_of(window, cx), cx.update(|cx| browser.read(cx).page_bounds_for_test()), at.as_slice())
+            {
                 let (wx, wy) = ((f32::from(bounds.origin.x) + x) as f64, (f32::from(bounds.origin.y) + y) as f64);
                 // Hovering shows the player's controls first.
                 mac::send_mouse(ns, mac::MouseKind::Moved, wx, wy - 40.);
@@ -211,7 +217,8 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             }
             // The players' own shortcut, `f`, after a click on the page.
             if let (Some(ns), Some(bounds)) = (mac::ns_window_of(window, cx), cx.update(|cx| browser.read(cx).page_bounds_for_test())) {
-                let (wx, wy) = (f64::from(f32::from(bounds.origin.x)) + 20., f64::from(f32::from(bounds.origin.y + bounds.size.height)) - 20.);
+                let (wx, wy) =
+                    (f64::from(f32::from(bounds.origin.x)) + 20., f64::from(f32::from(bounds.origin.y + bounds.size.height)) - 20.);
                 mac::send_mouse(ns, mac::MouseKind::Down, wx, wy);
                 mac::send_mouse(ns, mac::MouseKind::Up, wx, wy);
                 cx.background_executor().timer(Duration::from_millis(200)).await;
@@ -287,7 +294,13 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     settle(window, 700, cx).await;
     let later = sample(&browser, window, &points, cx).await.unwrap_or_default();
     let list = |pixels: &[[u8; 3]]| pixels.iter().map(|p| hex(*p)).collect::<Vec<_>>().join(" ");
-    log::info!("site-styles: surface {}; bars and picture before {}; after {}; later {}", hex(surface), list(&before), list(&after), list(&later));
+    log::info!(
+        "site-styles: surface {}; bars and picture before {}; after {}; later {}",
+        hex(surface),
+        list(&before),
+        list(&after),
+        list(&later)
+    );
     expect(
         "before: the bars are the site's own (not the surface)",
         before.len() == 6 && before[..3].iter().all(|p| !close(*p, surface)),

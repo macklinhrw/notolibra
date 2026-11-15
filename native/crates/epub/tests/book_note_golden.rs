@@ -9,7 +9,9 @@ use epub::highlights::HighlightColor;
 use serde_json::{Value, json};
 
 fn entries(list: &[NoteEntry]) -> Value {
-    Value::Array(list.iter().map(|e| json!([e.cfi, e.color.id(), e.start, e.end, e.link, e.section.map_or(-1, |s| s as i64), e.comment])).collect())
+    Value::Array(
+        list.iter().map(|e| json!([e.cfi, e.color.id(), e.start, e.end, e.link, e.section.map_or(-1, |s| s as i64), e.comment])).collect(),
+    )
 }
 
 #[test]
@@ -26,8 +28,19 @@ fn edit_sequences_match_book_note_ts() {
             let color = HighlightColor::parse(args["color"].as_str().unwrap_or(""));
             let before = markdown.clone();
             markdown = match step["op"].as_str().unwrap() {
-                "addHighlight" => add_highlight(&markdown, book, &BookHighlight { cfi, color, text: text(&args["text"]), chapter: text(&args["chapter"]) }, &compare_str, &text(&args["comment"])),
-                "addBookmark" => add_bookmark(&markdown, book, &BookBookmark { cfi, text: text(&args["text"]), chapter: text(&args["chapter"]) }, &compare_str),
+                "addHighlight" => add_highlight(
+                    &markdown,
+                    book,
+                    &BookHighlight { cfi, color, text: text(&args["text"]), chapter: text(&args["chapter"]) },
+                    &compare_str,
+                    &text(&args["comment"]),
+                ),
+                "addBookmark" => add_bookmark(
+                    &markdown,
+                    book,
+                    &BookBookmark { cfi, text: text(&args["text"]), chapter: text(&args["chapter"]) },
+                    &compare_str,
+                ),
                 "setColor" => set_highlight_color(&markdown, book, &cfi, color),
                 "setComment" => set_highlight_comment(&markdown, book, &cfi, &text(&args["comment"])),
                 "removeHighlight" => remove_highlight(&markdown, book, &cfi),

@@ -35,7 +35,11 @@ pub fn skill_references(text: &str) -> Vec<SkillReference> {
         let len = rest.find(|c: char| !name_char(c)).unwrap_or(rest.len());
         let name = &rest[..len];
         let ends = rest[len..].chars().next().is_none_or(char::is_whitespace);
-        if !name.is_empty() && ends && name.starts_with(|c: char| c.is_ascii_alphanumeric()) && name.chars().any(|c| c.is_ascii_alphabetic()) {
+        if !name.is_empty()
+            && ends
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name.chars().any(|c| c.is_ascii_alphabetic())
+        {
             out.push(SkillReference { start: at, end: at + 1 + len, name: name.to_owned() });
         }
     }
@@ -66,7 +70,8 @@ pub fn search_skills<'a>(skills: &'a [ChatSkill], query: &str) -> Vec<&'a ChatSk
         .iter()
         .filter_map(|skill| {
             let name = skill.name.to_lowercase();
-            let text = format!("{name} {} {}", skill_label(skill).to_lowercase(), skill.description.as_deref().unwrap_or("").to_lowercase());
+            let text =
+                format!("{name} {} {}", skill_label(skill).to_lowercase(), skill.description.as_deref().unwrap_or("").to_lowercase());
             if !terms.iter().all(|t| text.contains(t.as_str())) {
                 return None;
             }
@@ -140,7 +145,8 @@ pub fn composer_trigger(text: &str, caret: usize) -> Option<Trigger> {
     let query = &before[dollar + 1..];
     let preceded = before[..dollar].chars().next_back().is_none_or(char::is_whitespace);
     // A price (`$5`) isn't a skill: a name starts with a letter (T3 1ee024173).
-    if !preceded || query.chars().count() > 60 || !query.chars().all(name_char) || query.chars().next().is_some_and(|c| !c.is_alphabetic()) {
+    if !preceded || query.chars().count() > 60 || !query.chars().all(name_char) || query.chars().next().is_some_and(|c| !c.is_alphabetic())
+    {
         return None;
     }
     let from = line_start + dollar;
@@ -153,7 +159,12 @@ mod tests {
     use super::*;
 
     fn skill(name: &str, display: Option<&str>, description: Option<&str>) -> ChatSkill {
-        ChatSkill { name: name.into(), display_name: display.map(str::to_owned), description: description.map(str::to_owned), ..Default::default() }
+        ChatSkill {
+            name: name.into(),
+            display_name: display.map(str::to_owned),
+            description: description.map(str::to_owned),
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -169,7 +180,11 @@ mod tests {
     fn labels_and_searches_as_t3_does() {
         assert_eq!(skill_label(&skill("code-review", None, None)), "Code Review");
         assert_eq!(skill_label(&skill("brain", Some(" Brain notes "), None)), "Brain notes");
-        let skills = [skill("vault-brain", None, Some("Vault notes")), skill("brain", None, None), skill("dataviz", None, Some("Charts for the brain"))];
+        let skills = [
+            skill("vault-brain", None, Some("Vault notes")),
+            skill("brain", None, None),
+            skill("dataviz", None, Some("Charts for the brain")),
+        ];
         let names: Vec<&str> = search_skills(&skills, "brain").iter().map(|s| s.name.as_str()).collect();
         assert_eq!(names, ["brain", "vault-brain", "dataviz"]);
         assert_eq!(search_skills(&skills, "").len(), 3);
@@ -178,7 +193,10 @@ mod tests {
     #[test]
     fn claude_gets_the_last_skill_as_a_slash_command() {
         let known = |name: &str| ["brain", "review"].contains(&name);
-        assert_eq!(dispatch_skill("Please $brain then $review the note", &known), ("Please /brain then".to_owned(), Some("/review the note".to_owned())));
+        assert_eq!(
+            dispatch_skill("Please $brain then $review the note", &known),
+            ("Please /brain then".to_owned(), Some("/review the note".to_owned()))
+        );
         assert_eq!(dispatch_skill("$review", &known), (String::new(), Some("/review".to_owned())));
         assert_eq!(dispatch_skill("Costs $20 and $other", &known), ("Costs $20 and $other".to_owned(), None));
     }

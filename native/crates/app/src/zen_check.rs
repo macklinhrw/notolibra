@@ -35,7 +35,9 @@
 use crate::browser_pane::BrowserPane;
 use crate::capture::mac;
 use crate::edges_check::window_pixels;
-use crate::window_check::{DRAGGED, LIVE_RESIZES, UP, count_live_resizes, drain_mouse_events, frame, frame_hit, over_native_view, post_mouse, set_frame};
+use crate::window_check::{
+    DRAGGED, LIVE_RESIZES, UP, count_live_resizes, drain_mouse_events, frame, frame_hit, over_native_view, post_mouse, set_frame,
+};
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use objc2::{msg_send, runtime::AnyObject};
@@ -205,7 +207,11 @@ impl Run<'_> {
     /// synthetic move over gpui content to a window that isn't key, so a
     /// hover there would never clear.
     fn hover(&self, x: f32, y: f32, cx: &mut AsyncApp) {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(x), px(y)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         let _ = self.window.update(cx, |_, window, cx| {
             window.dispatch_event(event, cx);
         });
@@ -236,7 +242,8 @@ impl Run<'_> {
             {
                 // The window server shows a frame a moment after it's drawn.
                 self.wait(30, cx).await;
-                let (l, t, w, h) = (f32::from(rect.origin.x), f32::from(rect.origin.y), f32::from(rect.size.width), f32::from(rect.size.height));
+                let (l, t, w, h) =
+                    (f32::from(rect.origin.x), f32::from(rect.origin.y), f32::from(rect.size.width), f32::from(rect.size.height));
                 let points = [(l + w / 2., t + h * 0.75), (l + 8., t + h - 8.), (l + w - 8., t + h - 8.)];
                 if let Some(colors) = pixels_at(self.ns, viewport, &points)
                     && let Some((at, color)) = points.iter().zip(&colors).find(|(_, c)| !close(**c, PAGE_BG))
@@ -294,10 +301,18 @@ impl Run<'_> {
         let viewport = self.viewport(cx);
         let bounds = self.page_caught_up(cx).await;
         let full = Bounds::new(point(px(0.), px(0.)), viewport);
-        check.expect(&format!("{round}: the page's bounds are the window's"), bounds == Some(full), format!("{bounds:?}, window {viewport:?}"));
+        check.expect(
+            &format!("{round}: the page's bounds are the window's"),
+            bounds == Some(full),
+            format!("{bounds:?}, window {viewport:?}"),
+        );
         let (zen, chrome) = cx.update(|cx| self.browser.read(cx).zen_for_test());
         let column = cx.update(|cx| self.browser.read(cx).scrollbar_column_for_test());
-        check.expect(&format!("{round}: no toolbar or scrollbar column"), zen && chrome == 0. && !column, format!("zen {zen}, toolbar {chrome}, column {column}"));
+        check.expect(
+            &format!("{round}: no toolbar or scrollbar column"),
+            zen && chrome == 0. && !column,
+            format!("zen {zen}, toolbar {chrome}, column {column}"),
+        );
         let (w, h) = (f32::from(viewport.width), f32::from(viewport.height));
         let points = [
             // The window's rounded corners are transparent: 8 pt in.
@@ -313,8 +328,17 @@ impl Run<'_> {
             ("bottom edge", w * 0.6, h - 1.),
         ];
         let colors = pixels_at(self.ns, viewport, &points.iter().map(|(_, x, y)| (*x, *y)).collect::<Vec<_>>()).unwrap_or_default();
-        let wrong: Vec<String> = points.iter().zip(&colors).filter(|(_, c)| !close(**c, PAGE_BG)).map(|((name, _, _), c)| format!("{name} {}", hex(*c))).collect();
-        check.expect(&format!("{round}: the window's edges and old chrome show the page"), colors.len() == points.len() && wrong.is_empty(), format!("{} points; wrong: {wrong:?}", colors.len()));
+        let wrong: Vec<String> = points
+            .iter()
+            .zip(&colors)
+            .filter(|(_, c)| !close(**c, PAGE_BG))
+            .map(|((name, _, _), c)| format!("{name} {}", hex(*c)))
+            .collect();
+        check.expect(
+            &format!("{round}: the window's edges and old chrome show the page"),
+            colors.len() == points.len() && wrong.is_empty(),
+            format!("{} points; wrong: {wrong:?}", colors.len()),
+        );
     }
 }
 
@@ -375,7 +399,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let (w, h) = (f32::from(viewport.width), f32::from(viewport.height));
     // The ribbon and the tab strip: every 4 pt of the ribbon's column and
     // of the top row (the page's area aside).
-    let chrome_points: Vec<(f32, f32)> = (0..(h as usize / 4)).map(|i| (20., i as f32 * 4. + 2.)).chain((0..(w as usize / 4)).map(|i| (i as f32 * 4. + 2., 12.))).collect();
+    let chrome_points: Vec<(f32, f32)> =
+        (0..(h as usize / 4)).map(|i| (20., i as f32 * 4. + 2.)).chain((0..(w as usize / 4)).map(|i| (i as f32 * 4. + 2., 12.))).collect();
     let before_chrome = pixels_at(ns, viewport, &chrome_points).unwrap_or_default();
     log::info!("zen: before: buttons {before_buttons:?}, page {before_bounds:?}, column {before_column}, {before_arrangement}");
     check.expect("before: the page has its scrollbar column", before_column, "");
@@ -385,7 +410,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     mac::post_key_with(ns, 6, "z", CONTROL | mac::CMD);
     let (frames, ms, seen) = run.settle(true, cx).await;
     log::info!("zen: ⌃⌘Z: settled in {frames} frames, {ms:.0} ms");
-    check.expect("⌃⌘Z: while it grows, the pane shows the page's background", seen.is_ok(), seen.err().unwrap_or_else(|| format!("{frames} frames")));
+    check.expect(
+        "⌃⌘Z: while it grows, the pane shows the page's background",
+        seen.is_ok(),
+        seen.err().unwrap_or_else(|| format!("{frames} frames")),
+    );
     run.check_in("⌃⌘Z", &mut check, cx).await;
     let kept = cx.update(|cx| browser.read(cx).page_state().lock().unwrap().url.clone());
     run.picture("in");
@@ -402,11 +431,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     check.expect(
         "the corner reveals the exit button",
         opacity >= 0.99 && under.first().is_some_and(|c| !close(*c, PAGE_BG)),
-        format!("opacity {opacity:.2}, pixel {:?}, over a native view {}", under.first().map(|c| hex(*c)), over_native_view(ns, button_center.0 as f64, button_center.1 as f64)),
+        format!(
+            "opacity {opacity:.2}, pixel {:?}, over a native view {}",
+            under.first().map(|c| hex(*c)),
+            over_native_view(ns, button_center.0 as f64, button_center.1 as f64)
+        ),
     );
     run.picture("corner");
     // A press in the corner beside the button, and where the titlebar was.
-    for (name, x, y) in [("beside the exit button", w - 60., 20.), ("where the titlebar was", w / 2., 8.), ("where the window's buttons were", 20f32, 12f32)] {
+    for (name, x, y) in [
+        ("beside the exit button", w - 60., 20.),
+        ("where the titlebar was", w / 2., 8.),
+        ("where the window's buttons were", 20f32, 12f32),
+    ] {
         run.script("document.title = 'idle'", cx);
         run.frames(100, cx).await;
         mac::send_mouse(ns, mac::MouseKind::Down, x as f64, y as f64);
@@ -432,7 +469,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
         ENABLED.store(false, Ordering::Relaxed);
         let renders = RENDERS.lock().unwrap().len();
-        check.expect("moving over the page in Zen mode builds no workspace", renders == 0, format!("{renders} workspace renders in 20 moves"));
+        check.expect(
+            "moving over the page in Zen mode builds no workspace",
+            renders == 0,
+            format!("{renders} workspace renders in 20 moves"),
+        );
     }
 
     // Element fullscreen inside Zen mode; Escape leaves it, not Zen mode.
@@ -487,7 +528,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         run.wait(150, cx).await;
         let resized = LIVE_RESIZES.load(Ordering::Relaxed) > resizes;
         let title = run.title(cx);
-        check.expect(&format!("the {name} resizes the window"), hit == "frame" && resized && !title.starts_with("down:"), format!("frame view hit {hit}; live resize {resized}; page title {title}"));
+        check.expect(
+            &format!("the {name} resizes the window"),
+            hit == "frame" && resized && !title.starts_with("down:"),
+            format!("frame view hit {hit}; live resize {resized}; page title {title}"),
+        );
         set_frame(ns, before);
         run.frames(80, cx).await;
     }
@@ -516,9 +561,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     });
     run.frames(400, cx).await;
     let (on, _, settled, shown, _) = run.zen(cx);
-    let kind = |id: &Option<String>, cx: &mut AsyncApp| id.as_ref().and_then(|id| cx.update(|cx| workspace.read(cx).pane(id).map(|p| p.kind.clone())));
+    let kind = |id: &Option<String>, cx: &mut AsyncApp| {
+        id.as_ref().and_then(|id| cx.update(|cx| workspace.read(cx).pane(id).map(|p| p.kind.clone())))
+    };
     let launcher = shown.clone();
-    check.expect("a new launcher tab shows in Zen mode", on && settled && kind(&shown, cx).as_deref() == Some("launcher"), format!("{:?}", kind(&shown, cx)));
+    check.expect(
+        "a new launcher tab shows in Zen mode",
+        on && settled && kind(&shown, cx).as_deref() == Some("launcher"),
+        format!("{:?}", kind(&shown, cx)),
+    );
     run.picture("new-tab");
     let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("ctrl-tab").unwrap(), cx));
     run.frames(300, cx).await;
@@ -535,7 +586,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(300, cx).await;
     let (on, _, _, shown, _) = run.zen(cx);
     let rect = cx.update(|cx| workspace.read(cx).zen_rect_for_check());
-    check.expect("F6 shows the next group's pane full-window", on && shown != page_id && rect == Some(Bounds::new(point(px(0.), px(0.)), viewport)), format!("{:?} in {rect:?}", kind(&shown, cx)));
+    check.expect(
+        "F6 shows the next group's pane full-window",
+        on && shown != page_id && rect == Some(Bounds::new(point(px(0.), px(0.)), viewport)),
+        format!("{:?} in {rect:?}", kind(&shown, cx)),
+    );
     run.picture("note");
     let _ = window.update(cx, |_, window, cx| window.dispatch_keystroke(Keystroke::parse("shift-f6").unwrap(), cx));
     run.frames(300, cx).await;
@@ -558,7 +613,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(500, cx).await;
     run.script("document.title = 'idle'", cx);
     run.frames(100, cx).await;
-    log::info!("zen: exit button: over a native view {}, opacity {:.2}", over_native_view(ns, button_center.0 as f64, button_center.1 as f64), run.zen(cx).4);
+    log::info!(
+        "zen: exit button: over a native view {}, opacity {:.2}",
+        over_native_view(ns, button_center.0 as f64, button_center.1 as f64),
+        run.zen(cx).4
+    );
     mac::send_mouse(ns, mac::MouseKind::Down, button_center.0 as f64, button_center.1 as f64);
     run.frames(30, cx).await;
     mac::send_mouse(ns, mac::MouseKind::Up, button_center.0 as f64, button_center.1 as f64);
@@ -586,8 +645,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         format!("{bounds:?}, zen {zen}, toolbar {chrome}, column {column}"),
     );
     let after_chrome = pixels_at(ns, viewport, &chrome_points).unwrap_or_default();
-    let changed: Vec<String> = chrome_points.iter().zip(before_chrome.iter().zip(&after_chrome)).filter(|(_, (a, b))| !close(**a, **b)).take(6).map(|(p, (a, b))| format!("{p:?} {} -> {}", hex(*a), hex(*b))).collect();
-    check.expect("out by the button: the ribbon and tab strip look as they did", !after_chrome.is_empty() && changed.is_empty(), format!("{} points; changed {changed:?}", chrome_points.len()));
+    let changed: Vec<String> = chrome_points
+        .iter()
+        .zip(before_chrome.iter().zip(&after_chrome))
+        .filter(|(_, (a, b))| !close(**a, **b))
+        .take(6)
+        .map(|(p, (a, b))| format!("{p:?} {} -> {}", hex(*a), hex(*b)))
+        .collect();
+    check.expect(
+        "out by the button: the ribbon and tab strip look as they did",
+        !after_chrome.is_empty() && changed.is_empty(),
+        format!("{} points; changed {changed:?}", chrome_points.len()),
+    );
     let url = state.lock().unwrap().url.clone();
     check.expect("the page stayed loaded throughout", url == kept, &url);
     run.picture("out");
@@ -633,8 +702,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.frames(60, cx).await;
     let (frames, ms, seen) = run.settle(true, cx).await;
     log::info!("zen: View menu ({item:?}): settled in {frames} frames, {ms:.0} ms");
-    check.expect("View → Zen Mode: the menu item exists, with ⌃⌘Z", item.as_deref().is_some_and(|i| i.starts_with("\"z\"")), format!("{item:?}"));
-    check.expect("View → Zen Mode from a maximized group: it grows with the page's background", seen.is_ok(), seen.err().unwrap_or_default());
+    check.expect(
+        "View → Zen Mode: the menu item exists, with ⌃⌘Z",
+        item.as_deref().is_some_and(|i| i.starts_with("\"z\"")),
+        format!("{item:?}"),
+    );
+    check.expect(
+        "View → Zen Mode from a maximized group: it grows with the page's background",
+        seen.is_ok(),
+        seen.err().unwrap_or_default(),
+    );
     run.check_in("View menu", &mut check, cx).await;
     let _ = perform_menu("View", "Zen Mode");
     run.frames(60, cx).await;
@@ -642,7 +719,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let bounds = run.page_caught_up(cx).await;
     let after = cx.update(|cx| workspace.read(cx).arrangement_for_check());
     let (on, ..) = run.zen(cx);
-    check.expect("View → Zen Mode again leaves it, the group still maximized", !on && after == maximized && bounds == maximized_bounds, format!("{after}; page {bounds:?} (was {maximized_bounds:?})"));
+    check.expect(
+        "View → Zen Mode again leaves it, the group still maximized",
+        !on && after == maximized && bounds == maximized_bounds,
+        format!("{after}; page {bounds:?} (was {maximized_bounds:?})"),
+    );
 
     crate::dark_mode::update(false, |settings| settings.enabled = true);
     log::info!("zen: {} passed, {} failed {:?}", check.passed, check.failed.len(), check.failed);

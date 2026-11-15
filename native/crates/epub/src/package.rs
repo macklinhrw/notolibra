@@ -235,13 +235,19 @@ const NO_CHILDREN: &str = "Cannot read properties of undefined (reading 'childre
 pub(crate) fn identifier(opf: &Document) -> String {
     let id = opf.root_element().attribute("unique-identifier").unwrap_or("null");
     let by_id = opf.descendants().find(|node| node.is_element() && node.attribute("id") == Some(id));
-    element_text(by_id.or_else(|| opf.descendants().find(|node| node.is_element() && node.tag_name().namespace() == Some(NS_DC) && node.tag_name().name() == "identifier")))
+    element_text(by_id.or_else(|| {
+        opf.descendants()
+            .find(|node| node.is_element() && node.tag_name().namespace() == Some(NS_DC) && node.tag_name().name() == "identifier")
+    }))
 }
 
 /// `getUUID(opf)`: the last `:`-separated segment of the first
 /// `dc:identifier` that contains a lowercase UUID; empty without one.
 pub(crate) fn uuid(opf: &Document) -> String {
-    for node in opf.descendants().filter(|node| node.is_element() && node.tag_name().namespace() == Some(NS_DC) && node.tag_name().name() == "identifier") {
+    for node in opf
+        .descendants()
+        .filter(|node| node.is_element() && node.tag_name().namespace() == Some(NS_DC) && node.tag_name().name() == "identifier")
+    {
         let text = element_text(Some(node));
         let id = text.rsplit(':').next().unwrap_or("").to_owned();
         if contains_uuid(&id) {
@@ -366,7 +372,12 @@ impl Package {
             .collect();
         self.spine = itemrefs
             .iter()
-            .map(|item| SpineItem { idref: attr(*item, "idref"), id: attr(*item, "id"), linear: attr(*item, "linear"), properties: item.attribute("properties").map(split_space).unwrap_or_default() })
+            .map(|item| SpineItem {
+                idref: attr(*item, "idref"),
+                id: attr(*item, "id"),
+                linear: attr(*item, "linear"),
+                properties: item.attribute("properties").map(split_space).unwrap_or_default(),
+            })
             .collect();
         self.dir = attr(spine, "page-progression-direction");
         self.ncx_path = self
@@ -376,7 +387,12 @@ impl Package {
         if let Some(guide) = get.child(root, "guide") {
             for reference in get.children(guide, "reference") {
                 let types = reference.attribute("type").ok_or("Cannot read properties of null (reading 'split')")?;
-                self.guide.push(TocItem { label: attr(reference, "title").unwrap_or_default(), href: Some(resolve(reference.attribute("href"))), subitems: Vec::new(), types: split_space(types) });
+                self.guide.push(TocItem {
+                    label: attr(reference, "title").unwrap_or_default(),
+                    href: Some(resolve(reference.attribute("href"))),
+                    subitems: Vec::new(),
+                    types: split_space(types),
+                });
             }
         }
         let cover = self
@@ -396,7 +412,6 @@ impl Package {
         }
         Ok(cfi::from_elements(&XmlDom(opf), &itemrefs))
     }
-
 
     /// The navigation document, else the NCX; the guide for landmarks.
     /// Their errors are only logged in foliate-js (`console.warn`).
@@ -433,7 +448,9 @@ impl Package {
         let metas: Vec<Node> = children
             .iter()
             .copied()
-            .filter(|node| node.tag_name().namespace() == Some(NS_OPF) && node.tag_name().name() == "meta" && node.attribute("name").is_none())
+            .filter(|node| {
+                node.tag_name().namespace() == Some(NS_OPF) && node.tag_name().name() == "meta" && node.attribute("name").is_none()
+            })
             .collect();
         if dc.is_empty() {
             return Err("Object.groupBy called on null or undefined".into());
@@ -442,7 +459,11 @@ impl Package {
         for meta in &metas {
             refines.entry(meta.attribute("refines").map(str::to_owned)).or_default().push(*meta);
         }
-        let context = MetaContext { refines, prefixes: prefixes(opf), base_lang: xml_lang(metadata).or_else(|| xml_lang(root)).unwrap_or("und").to_owned() };
+        let context = MetaContext {
+            refines,
+            prefixes: prefixes(opf),
+            base_lang: xml_lang(metadata).or_else(|| xml_lang(root)).unwrap_or("und").to_owned(),
+        };
         let mut groups: Vec<(String, Vec<Meta>)> = Vec::new();
         for node in &dc {
             let meta = context.parse(*node, 0)?;
@@ -471,7 +492,9 @@ impl Package {
                 self.contributors.push(contributor);
             }
         }
-        let names = |list: &mut dyn Iterator<Item = &String>| list.map(|name| js::trim(name).to_owned()).filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
+        let names = |list: &mut dyn Iterator<Item = &String>| {
+            list.map(|name| js::trim(name).to_owned()).filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")
+        };
         self.author = names(&mut self.contributors.iter().filter(|c| c.keys.iter().any(|key| key == "author")).map(|c| &c.name));
         self.publisher = names(&mut publishers.iter());
 
@@ -497,13 +520,22 @@ impl Package {
         };
         let Some(text) = text else { return Ok(()) };
         let doc = parse_xml(&text, uri)?;
-        let option = |name: &str| element_text(doc.descendants().find(|node| node.is_element() && node.tag_name().name() == "option" && node.attribute("name") == Some(name)));
+        let option = |name: &str| {
+            element_text(
+                doc.descendants()
+                    .find(|node| node.is_element() && node.tag_name().name() == "option" && node.attribute("name") == Some(name)),
+            )
+        };
         if option("fixed-layout") == "true" && self.layout.is_none() {
             self.layout = Some("pre-paginated".into());
         }
         if option("open-to-spread") == "false" {
             let right_to_left = self.dir.as_deref() == Some("rtl");
-            let section = self.sections.iter_mut().find(|section| section.linear.as_deref() != Some("no")).ok_or("Cannot read properties of undefined (reading 'pageSpread')")?;
+            let section = self
+                .sections
+                .iter_mut()
+                .find(|section| section.linear.as_deref() != Some("no"))
+                .ok_or("Cannot read properties of undefined (reading 'pageSpread')")?;
             if section.page_spread.is_none() {
                 section.page_spread = Some(if right_to_left { "left" } else { "right" }.into());
             }
@@ -696,7 +728,11 @@ impl MetaContext<'_, '_> {
             value: element_text(Some(node)),
             scheme: self.property_url(scheme).or_else(|| scheme.map(str::to_owned)),
             props: self.properties(Some(node), depth + 1)?.unwrap_or_default(),
-            attrs: node.attributes().filter(|a| a.namespace() == Some(NS_OPF)).map(|a| (a.name().to_owned(), a.value().to_owned())).collect(),
+            attrs: node
+                .attributes()
+                .filter(|a| a.namespace() == Some(NS_OPF))
+                .map(|a| (a.name().to_owned(), a.value().to_owned()))
+                .collect(),
         })
     }
 
@@ -754,13 +790,19 @@ impl MetaContext<'_, '_> {
     /// `makeContributor` and `remapContributor(defaultKey)`.
     fn contributor(&self, x: &Meta, default: &str) -> Contributor {
         let roles: Vec<Option<String>> = if x.props.iter().any(|(key, _)| key == "role") {
-            x.prop("role").iter().filter(|role| role.scheme.as_deref() == Some(MARC_RELATORS)).map(|role| Some(role.value.clone())).collect()
+            x.prop("role")
+                .iter()
+                .filter(|role| role.scheme.as_deref() == Some(MARC_RELATORS))
+                .map(|role| Some(role.value.clone()))
+                .collect()
         } else {
             vec![x.attr("role").map(str::to_owned)]
         };
         let mut keys: Vec<String> = Vec::new();
         for role in roles {
-            let key = role.and_then(|role| RELATORS.iter().find(|(code, _)| *code == role).map(|(_, key)| (*key).to_owned())).unwrap_or_else(|| default.to_owned());
+            let key = role
+                .and_then(|role| RELATORS.iter().find(|(code, _)| *code == role).map(|(_, key)| (*key).to_owned()))
+                .unwrap_or_else(|| default.to_owned());
             if !keys.contains(&key) {
                 keys.push(key);
             }
@@ -843,7 +885,8 @@ fn parse_ncx(doc: &Document, path: &str) -> Option<(Option<Vec<TocItem>>, Option
         };
         Ok(TocItem { label, href, subitems, types: Vec::new() })
     }
-    let list = |el: Node, name: &str| get.children(el, name).into_iter().map(|item| parse_item(get, item, path)).collect::<Result<Vec<_>, _>>();
+    let list =
+        |el: Node, name: &str| get.children(el, name).into_iter().map(|item| parse_item(get, item, path)).collect::<Result<Vec<_>, _>>();
     let root = doc.root_element();
     let single = |container: &str, name: &str| match get.child(root, container) {
         Some(el) => list(el, name).map(Some),

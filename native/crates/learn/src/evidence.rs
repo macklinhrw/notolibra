@@ -49,7 +49,8 @@ pub enum HelpKind {
 }
 
 impl HelpKind {
-    pub const ALL: [HelpKind; 6] = [HelpKind::Analogy, HelpKind::Subproblem, HelpKind::Hint, HelpKind::PartialModel, HelpKind::WorkedExample, HelpKind::Explanation];
+    pub const ALL: [HelpKind; 6] =
+        [HelpKind::Analogy, HelpKind::Subproblem, HelpKind::Hint, HelpKind::PartialModel, HelpKind::WorkedExample, HelpKind::Explanation];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -128,7 +129,9 @@ pub fn path(lesson_folder: &str) -> String {
 /// A time as the note writes it (local), read as UTC.
 fn time(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim();
-    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").ok().or_else(|| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(12, 0, 0)))?;
+    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M")
+        .ok()
+        .or_else(|| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(12, 0, 0)))?;
     chrono::Local.from_local_datetime(&local).earliest().map(|t| t.with_timezone(&Utc))
 }
 
@@ -211,7 +214,16 @@ pub fn parse(content: &str) -> Log {
         let chat = link_at.map(|i| rest[i].clone());
         let rest: Vec<&String> = rest.iter().enumerate().filter(|(i, _)| Some(*i) != link_at).map(|(_, p)| p).collect();
         if let Some(grade) = rest.iter().find_map(|p| p.strip_prefix("grade ").and_then(|g| g.trim().parse::<f32>().ok())) {
-            let mut entry = Entry { when, skill, grade: grade.clamp(0., 1.), kind: "written".into(), assist: Assist::Unaided, difficulty: 3, note: String::new(), link: chat };
+            let mut entry = Entry {
+                when,
+                skill,
+                grade: grade.clamp(0., 1.),
+                kind: "written".into(),
+                assist: Assist::Unaided,
+                difficulty: 3,
+                note: String::new(),
+                link: chat,
+            };
             for part in rest.iter().filter(|p| !p.starts_with("grade ")) {
                 if let Some(d) = part.strip_prefix("difficulty ").and_then(|d| d.trim().parse::<u8>().ok()) {
                     entry.difficulty = d.clamp(1, 5);
@@ -235,7 +247,14 @@ pub fn parse(content: &str) -> Log {
 /// An evidence entry's line.
 pub fn entry_line(at: NaiveDateTime, entry: &Entry) -> String {
     let grade = (entry.grade.clamp(0., 1.) * 1000.).round() / 1000.;
-    let mut out = format!("- {} · {} · grade {grade} · {} · {} · difficulty {}", at.format("%Y-%m-%d %H:%M"), link(&entry.skill), entry.kind.trim(), entry.assist.id(), entry.difficulty.clamp(1, 5));
+    let mut out = format!(
+        "- {} · {} · grade {grade} · {} · {} · difficulty {}",
+        at.format("%Y-%m-%d %H:%M"),
+        link(&entry.skill),
+        entry.kind.trim(),
+        entry.assist.id(),
+        entry.difficulty.clamp(1, 5)
+    );
     if !entry.note.trim().is_empty() {
         out.push_str(&format!(" · {}", json_string(entry.note.trim())));
     }
@@ -259,14 +278,22 @@ pub fn help_line(at: NaiveDateTime, skill: &str, label: &str, text: &str, chat: 
 fn append(log: Option<&str>, lesson: &str, section: &str, line: &str) -> String {
     let mut text = match log {
         Some(text) if !text.trim().is_empty() => text.to_owned(),
-        _ => format!("---\ntype: evidence-log\nlesson: {}\n---\n# {lesson}: evidence\n\n## Evidence\n\n## Help\n", json_string(&link(lesson))),
+        _ => format!(
+            "---\ntype: evidence-log\nlesson: {}\n---\n# {lesson}: evidence\n\n## Evidence\n\n## Help\n",
+            json_string(&link(lesson))
+        ),
     };
     let heading = format!("## {section}");
-    let Some(start) = text.lines().scan(0, |at, l| {
-        let here = *at;
-        *at += l.len() + 1;
-        Some((here, l))
-    }).find(|(_, l)| l.trim() == heading).map(|(at, _)| at) else {
+    let Some(start) = text
+        .lines()
+        .scan(0, |at, l| {
+            let here = *at;
+            *at += l.len() + 1;
+            Some((here, l))
+        })
+        .find(|(_, l)| l.trim() == heading)
+        .map(|(at, _)| at)
+    else {
         if !text.ends_with('\n') {
             text.push('\n');
         }
@@ -297,24 +324,64 @@ mod tests {
     #[test]
     fn entries_and_help_append_and_read_back() {
         let at = chrono::NaiveDate::from_ymd_opt(2026, 11, 3).unwrap().and_hms_opt(18, 40, 0).unwrap();
-        let entry = Entry { when: None, skill: "Index tensors".into(), grade: 1., kind: "written".into(), assist: Assist::Unaided, difficulty: 3, note: "explained why C[X] is (32, 3, 2) · unprompted".into(), link: Some("[[Chat 1]]".into()) };
+        let entry = Entry {
+            when: None,
+            skill: "Index tensors".into(),
+            grade: 1.,
+            kind: "written".into(),
+            assist: Assist::Unaided,
+            difficulty: 3,
+            note: "explained why C[X] is (32, 3, 2) · unprompted".into(),
+            link: Some("[[Chat 1]]".into()),
+        };
         let line = entry_line(at, &entry);
-        assert_eq!(line, "- 2026-11-03 18:40 · [[Index tensors]] · grade 1 · written · unaided · difficulty 3 · \"explained why C[X] is (32, 3, 2) · unprompted\" · [[Chat 1]]");
+        assert_eq!(
+            line,
+            "- 2026-11-03 18:40 · [[Index tensors]] · grade 1 · written · unaided · difficulty 3 · \"explained why C[X] is (32, 3, 2) · unprompted\" · [[Chat 1]]"
+        );
         let log = append_entry(None, "Makemore", &line);
-        let help = help_line(at - chrono::Duration::minutes(5), "Index tensors", "hint 2 (smaller subproblem)", "print C[X].shape first", None);
+        let help =
+            help_line(at - chrono::Duration::minutes(5), "Index tensors", "hint 2 (smaller subproblem)", "print C[X].shape first", None);
         let log = append_help(Some(&log), "Makemore", &help);
-        let second = Entry { grade: 0.5, kind: "code".into(), assist: Assist::Hinted, difficulty: 4, note: String::new(), link: None, ..entry.clone() };
+        let second = Entry {
+            grade: 0.5,
+            kind: "code".into(),
+            assist: Assist::Hinted,
+            difficulty: 4,
+            note: String::new(),
+            link: None,
+            ..entry.clone()
+        };
         let log = append_entry(Some(&log), "Makemore", &entry_line(at + chrono::Duration::hours(1), &second));
-        assert!(log.starts_with("---\ntype: evidence-log\nlesson: \"[[Makemore]]\"\n---\n# Makemore: evidence\n\n## Evidence\n\n- 2026-11-03 18:40"), "{log}");
+        assert!(
+            log.starts_with(
+                "---\ntype: evidence-log\nlesson: \"[[Makemore]]\"\n---\n# Makemore: evidence\n\n## Evidence\n\n- 2026-11-03 18:40"
+            ),
+            "{log}"
+        );
         assert!(log.contains("unprompted\" · [[Chat 1]]\n- 2026-11-03 19:40 · [[Index tensors]] · grade 0.5 · code · hinted · difficulty 4\n\n## Help\n\n- 2026-11-03 18:35"), "{log}");
         let read = parse(&log);
         assert_eq!(read.entries.len(), 2);
         let first = &read.entries[0];
-        assert_eq!((first.skill.as_str(), first.grade, first.kind.as_str(), first.assist, first.difficulty, first.note.as_str(), first.link.as_deref()), ("Index tensors", 1., "written", Assist::Unaided, 3, "explained why C[X] is (32, 3, 2) · unprompted", Some("[[Chat 1]]")));
+        assert_eq!(
+            (
+                first.skill.as_str(),
+                first.grade,
+                first.kind.as_str(),
+                first.assist,
+                first.difficulty,
+                first.note.as_str(),
+                first.link.as_deref()
+            ),
+            ("Index tensors", 1., "written", Assist::Unaided, 3, "explained why C[X] is (32, 3, 2) · unprompted", Some("[[Chat 1]]"))
+        );
         assert!(first.when.is_some());
         assert_eq!((read.entries[1].assist, read.entries[1].difficulty, read.entries[1].kind.as_str()), (Assist::Hinted, 4, "code"));
         assert_eq!(read.help.len(), 1);
-        assert_eq!((read.help[0].kind, read.help[0].text.as_str(), read.help[0].skill.as_deref()), (HelpKind::Hint, "print C[X].shape first", Some("Index tensors")));
+        assert_eq!(
+            (read.help[0].kind, read.help[0].text.as_str(), read.help[0].skill.as_deref()),
+            (HelpKind::Hint, "print C[X].shape first", Some("Index tensors"))
+        );
         assert!(read.help[0].when < first.when);
     }
 

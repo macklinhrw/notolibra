@@ -108,7 +108,6 @@ impl ListItem {
         self
     }
 
-
     /// Tree depth: 16 px per level.
     pub fn indent(mut self, depth: usize) -> ListItem {
         self.indent = depth;
@@ -166,7 +165,11 @@ impl RenderOnce for ListItem {
         // The theme's current-row colour, unless it barely differs from the
         // surface (Gruvbox's and Solarized's are their neutral "current line",
         // equal or nearly equal to the pane): then the accent mixed in.
-        let selected_fill = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 { crate::mix(c.surface, c.accent, 0.15) } else { crate::mix(c.accent_soft, c.accent, 0.08) };
+        let selected_fill = if crate::tint::contrast(c.accent_soft, c.surface) < 1.15 {
+            crate::mix(c.surface, c.accent, 0.15)
+        } else {
+            crate::mix(c.accent_soft, c.accent, 0.08)
+        };
         let mut focus_fill = crate::mix(c.list_hover, selected_fill, 0.5);
         // Never brighter than the selection (Tokyo Night's hover is lighter
         // than its current row).
@@ -182,7 +185,13 @@ impl RenderOnce for ListItem {
         } else {
             (gpui_kit::transparent_black(), c.foreground)
         };
-        let icon_color = if self.selected { c.accent } else if hovered || ringed { c.foreground.opacity(0.8) } else { c.muted_foreground.opacity(0.85) };
+        let icon_color = if self.selected {
+            c.accent
+        } else if hovered || ringed {
+            c.foreground.opacity(0.8)
+        } else {
+            c.muted_foreground.opacity(0.85)
+        };
         let two_lines = self.description.is_some();
         let actions_shown = self.selected || hovered;
         let row = self
@@ -208,15 +217,28 @@ impl RenderOnce for ListItem {
             .text_color(fg)
             .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(self.selected, |d| d.font_weight(FontWeight::MEDIUM))
-            .when(!self.disabled && !self.selected && !ringed, |d| d.cursor_pointer().hover(move |s| s.bg(c.list_hover).text_color(c.list_hover_foreground)))
+            .when(!self.disabled && !self.selected && !ringed, |d| {
+                d.cursor_pointer().hover(move |s| s.bg(c.list_hover).text_color(c.list_hover_foreground))
+            })
             .when_some(self.tree, |d, open| {
                 d.child(match open {
-                    Some(open) => Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(crate::IconSize::Sm).color(c.muted_foreground).into_any_element(),
+                    Some(open) => Icon::new(if open { "chevron-down" } else { "chevron-right" })
+                        .size(crate::IconSize::Sm)
+                        .color(c.muted_foreground)
+                        .into_any_element(),
                     None => div().size(crate::IconSize::Sm.px()).flex_none().into_any_element(),
                 })
             })
             // In a two-line row the icon centres on the first line.
-            .when_some(self.icon, |d, icon| d.child(div().flex_none().flex().items_center().when(two_lines, |d| d.h(self.size.text().line_height())).child(icon.size(self.size.icon()).color(icon_color).when(!self.selected && !self.disabled, |i| i.group_hover(group.clone(), c.foreground.opacity(0.8))))))
+            .when_some(self.icon, |d, icon| {
+                d.child(
+                    div().flex_none().flex().items_center().when(two_lines, |d| d.h(self.size.text().line_height())).child(
+                        icon.size(self.size.icon())
+                            .color(icon_color)
+                            .when(!self.selected && !self.disabled, |i| i.group_hover(group.clone(), c.foreground.opacity(0.8))),
+                    ),
+                )
+            })
             .children(self.prefix)
             .child(
                 div()
@@ -228,14 +250,59 @@ impl RenderOnce for ListItem {
                     // smaller text sits on the label's optical middle.
                     .when(!two_lines, |d| d.items_center().gap(px(6.)))
                     .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(self.label))
-                    .when_some(self.detail, |d, detail| d.child(div().min_w_0().flex_shrink_1().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).line_height(self.size.text().line_height()).text_color(c.muted_foreground).child(detail)))
-                    .when_some(self.description, |d, description| d.child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).text_color(c.muted_foreground).child(description))),
+                    .when_some(self.detail, |d, detail| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .flex_shrink_1()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_style(Type::Small)
+                                .line_height(self.size.text().line_height())
+                                .text_color(c.muted_foreground)
+                                .child(detail),
+                        )
+                    })
+                    .when_some(self.description, |d, description| {
+                        d.child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_style(Type::Small)
+                                .text_color(c.muted_foreground)
+                                .child(description),
+                        )
+                    }),
             )
             .when(!self.hover_actions.is_empty(), |d| {
-                d.child(div().flex().flex_none().items_center().gap(px(2.)).when(!actions_shown, |d| d.invisible().group_hover(group.clone(), |s| s.visible())).children(self.hover_actions))
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(2.))
+                        .when(!actions_shown, |d| d.invisible().group_hover(group.clone(), |s| s.visible()))
+                        .children(self.hover_actions),
+                )
             })
-            .when(!self.trailing.is_empty(), |d| d.child(div().flex().flex_none().items_center().gap(px(6.)).text_style(Type::Small).text_color(c.muted_foreground).children(self.trailing)))
-            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
+            .when(!self.trailing.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_style(Type::Small)
+                        .text_color(c.muted_foreground)
+                        .children(self.trailing),
+                )
+            })
+            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| {
+                d.on_click(move |event, window, cx| handler(event, window, cx))
+            });
         gpui_kit::base::StyledExt::refine_style(row, &self.style)
     }
 }

@@ -91,10 +91,7 @@ fn checks_names_languages_folders_and_links() {
     assert_eq!(code("  /  ", "python", "Code"), Err("NAME"));
     assert_eq!(code("a:b", "python", "Code"), Err("NAME"));
     assert_eq!(code(&"x".repeat(201), "python", "Code"), Err("NAME"));
-    assert_eq!(
-        create_code_file(root, "a?", Some("python"), "Code").unwrap_err().message,
-        "Use a file name without \\ : * ? \" < > or |."
-    );
+    assert_eq!(create_code_file(root, "a?", Some("python"), "Code").unwrap_err().message, "Use a file name without \\ : * ? \" < > or |.");
     assert_eq!(code("../escape", "python", "Code"), Err("PATH"));
     assert_eq!(code(".hidden", "python", "Code"), Err("PATH"));
     assert_eq!(code("a//b", "python", "Code"), Err("PATH"));

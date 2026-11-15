@@ -15,8 +15,7 @@ use pack_japanese::{Decision, ListRow, Pack, PitchSource, Reason};
 fn pack() -> &'static Pack {
     static PACK: OnceLock<Pack> = OnceLock::new();
     PACK.get_or_init(|| {
-        let dir: PathBuf =
-            std::env::temp_dir().join(format!("pack-japanese-fixture-{}", std::process::id()));
+        let dir: PathBuf = std::env::temp_dir().join(format!("pack-japanese-fixture-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         write_sources(&dir.join("resources"));
         let sources = Sources::from_resources(&dir.join("resources")).unwrap();
@@ -32,19 +31,11 @@ fn pack() -> &'static Pack {
 fn provenance_names_every_source_with_a_hash() {
     let m = pack().meta();
     assert_eq!(m.sources.len(), 8);
-    assert!(
-        m.sources
-            .iter()
-            .all(|s| s.sha256.len() == 64 && !s.license.is_empty())
-    );
+    assert!(m.sources.iter().all(|s| s.sha256.len() == 64 && !s.license.is_empty()));
     let jm = &m.sources[0];
     assert_eq!(jm.version.as_deref(), Some("jmdict-simplified 3.6.2"));
     assert_eq!(jm.date.as_deref(), Some("2026-03-23"));
-    assert!(
-        m.sources
-            .iter()
-            .any(|s| s.version.as_deref() == Some("changelog 2026-03-09"))
-    );
+    assert!(m.sources.iter().any(|s| s.version.as_deref() == Some("changelog 2026-03-09")));
 }
 
 #[test]
@@ -53,10 +44,7 @@ fn lookup_by_kanji_kana_and_romaji() {
     let e = &p.lookup("食べる")[0];
     assert_eq!(e.id, "1358280");
     assert_eq!(e.sense.len(), 2);
-    assert!(
-        e.sense.iter().all(|s| s.examples.is_empty()),
-        "lookup leaves examples out"
-    );
+    assert!(e.sense.iter().all(|s| s.examples.is_empty()), "lookup leaves examples out");
     assert_eq!(p.lookup("たべる")[0].id, "1358280");
     assert_eq!(p.lookup("taberu")[0].id, "1358280");
     assert_eq!(p.lookup("タベル")[0].id, "1358280");
@@ -79,37 +67,14 @@ fn pitch_merges_unidic_then_kanjium() {
     let p = pack();
     let taberu = &p.lookup("食べる")[0];
     assert_eq!(taberu.pitch.len(), 1);
-    assert_eq!(
-        (
-            taberu.pitch[0].drop,
-            taberu.pitch[0].mora,
-            taberu.pitch[0].source
-        ),
-        (2, 3, PitchSource::Unidic)
-    );
-    assert_eq!(
-        taberu.pitch[0].pattern,
-        Some(pack_japanese::PitchPattern::Nakadaka)
-    );
+    assert_eq!((taberu.pitch[0].drop, taberu.pitch[0].mora, taberu.pitch[0].source), (2, 3, PitchSource::Unidic));
+    assert_eq!(taberu.pitch[0].pattern, Some(pack_japanese::PitchPattern::Nakadaka));
     // 箸 has UniDic's accent, so Kanjium's is not added.
     let hashi = p.entry("1365580").unwrap();
-    assert_eq!(
-        hashi
-            .pitch
-            .iter()
-            .map(|a| (a.drop, a.source))
-            .collect::<Vec<_>>(),
-        vec![(1, PitchSource::Unidic)]
-    );
+    assert_eq!(hashi.pitch.iter().map(|a| (a.drop, a.source)).collect::<Vec<_>>(), vec![(1, PitchSource::Unidic)]);
     // 酒: UniDic's only row is a proper noun, refused; Kanjium fills in.
     let sake = p.entry("1607950").unwrap();
-    assert_eq!(
-        sake.pitch
-            .iter()
-            .map(|a| (a.drop, a.source))
-            .collect::<Vec<_>>(),
-        vec![(0, PitchSource::Kanjium)]
-    );
+    assert_eq!(sake.pitch.iter().map(|a| (a.drop, a.source)).collect::<Vec<_>>(), vec![(0, PitchSource::Kanjium)]);
     assert_eq!(sake.pitch_for("サケ").len(), 1);
     assert_eq!(p.meta().pitch.unidic.rejected_pos_mismatch_rows, 1);
 }
@@ -121,21 +86,14 @@ fn kanji_and_kana_strokes() {
     assert_eq!(k.meanings, vec!["eat"]);
     assert_eq!(k.on, vec!["ショク"]);
     assert_eq!(k.kun, vec!["た.べる"]);
-    assert_eq!(
-        (k.stroke_count, k.grade, k.jlpt, k.frequency, k.radical),
-        (Some(9), Some(2), Some(4), Some(328), Some(184))
-    );
+    assert_eq!((k.stroke_count, k.grade, k.jlpt, k.frequency, k.radical), (Some(9), Some(2), Some(4), Some(328), Some(184)));
     assert_eq!(k.components, vec!["人", "良"]);
     assert_eq!(k.strokes.len(), 2);
     assert_eq!(k.strokes[0].median, vec![[454, 53], [492, 97], [359, 308]]);
     assert!(k.strokes[1].outline[0].starts_with("M501 153"));
     let a = p.kanji('あ').unwrap();
     assert_eq!(a.stroke_count, Some(3));
-    assert_eq!(
-        a.strokes[2].outline.len(),
-        2,
-        "あ's third stroke is split in two"
-    );
+    assert_eq!(a.strokes[2].outline.len(), 2, "あ's third stroke is split in two");
     assert_eq!(a.strokes[2].median[0], [570, 440]);
     assert!(p.kanji('猫').is_none());
 }
@@ -146,11 +104,7 @@ fn examples_for_a_sense_then_by_the_word() {
     let linked = p.examples("1358280", 0);
     assert_eq!(linked.len(), 1);
     assert_eq!(
-        (
-            linked[0].japanese.as_str(),
-            linked[0].english.as_str(),
-            linked[0].source.as_str()
-        ),
+        (linked[0].japanese.as_str(), linked[0].english.as_str(), linked[0].source.as_str()),
         ("朝ご飯を食べました。", "I ate breakfast.", "jmdict")
     );
     // Sense 1 has none of its own: sentences with the word's stem, sense unknown.
@@ -162,28 +116,14 @@ fn examples_for_a_sense_then_by_the_word() {
 }
 
 fn row(word: &str, reading: Option<&str>, gloss: Option<&str>, pos: Option<&str>) -> ListRow {
-    ListRow {
-        word: word.into(),
-        reading: reading.map(Into::into),
-        gloss: gloss.map(Into::into),
-        part_of_speech: pos.map(Into::into),
-    }
+    ListRow { word: word.into(), reading: reading.map(Into::into), gloss: gloss.map(Into::into), part_of_speech: pos.map(Into::into) }
 }
 
 #[test]
 fn linker_takes_sure_matches_by_sense() {
     let p = pack();
-    match p.link(&row(
-        "食べる",
-        Some("たべる"),
-        Some("to eat"),
-        Some("ru-Vt"),
-    )) {
-        Decision::Sure {
-            id,
-            senses,
-            candidate,
-        } => {
+    match p.link(&row("食べる", Some("たべる"), Some("to eat"), Some("ru-Vt"))) {
+        Decision::Sure { id, senses, candidate } => {
             assert_eq!((id.as_str(), senses), ("1358280", vec![0]));
             assert!(candidate.confidence > 0.8);
         }
@@ -211,12 +151,7 @@ fn linker_takes_sure_matches_by_sense() {
         Decision::Sure { id, .. } => assert_eq!(id, "1270190"),
         other => panic!("{other:?}"),
     }
-    match p.link(&row(
-        "あいさつ（を）する",
-        None,
-        Some("to greet [person に]"),
-        None,
-    )) {
+    match p.link(&row("あいさつ（を）する", None, Some("to greet [person に]"), None)) {
         Decision::Sure { id, senses, .. } => {
             assert_eq!((id.as_str(), senses), ("1586910", vec![0]))
         }
@@ -230,19 +165,10 @@ fn linker_never_falls_back_to_every_sense() {
     // Its gloss covers both senses: not sure.
     assert!(matches!(
         p.link(&row("食べる", None, Some("to eat; to live on"), None)),
-        Decision::Uncertain {
-            reason: Reason::EverySense,
-            ..
-        }
+        Decision::Uncertain { reason: Reason::EverySense, .. }
     ));
     // No gloss and two senses: not sure.
-    assert!(matches!(
-        p.link(&row("食べる", Some("たべる"), None, None)),
-        Decision::Uncertain {
-            reason: Reason::NoGloss,
-            ..
-        }
-    ));
+    assert!(matches!(p.link(&row("食べる", Some("たべる"), None, None)), Decision::Uncertain { reason: Reason::NoGloss, .. }));
     // No gloss but one sense, one entry: sure, sense 0.
     match p.link(&row("テレビ", None, None, None)) {
         Decision::Sure { id, senses, .. } => {
@@ -259,10 +185,7 @@ fn linker_never_falls_back_to_every_sense() {
         }
         other => panic!("{other:?}"),
     }
-    assert_eq!(
-        p.link(&row("猫", Some("ねこ"), Some("cat"), None)),
-        Decision::NoMatch
-    );
+    assert_eq!(p.link(&row("猫", Some("ねこ"), Some("cat"), None)), Decision::NoMatch);
     // Slots and notes are left out: "私Noun [formal]".
     match p.link(&row("私Noun [formal]", Some("わたし"), Some("I; me"), None)) {
         Decision::Sure { id, senses, .. } => {

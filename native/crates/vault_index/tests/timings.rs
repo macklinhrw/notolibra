@@ -38,152 +38,150 @@ mod before {
     use note_model::frontmatter::inspect_frontmatter;
     use std::path::Path;
 
-    pub fn page_options(
-    root: &Path,
-    from: Option<&str>,
-) -> (Vec<note_model::tags::TagOption>, note_model::completion::CompletionRanking) {
-    use note_model::rename::{PageResolver, page_aliases, page_link};
-    use note_model::tags::TagOption;
-    let catalog = vault_catalog(root);
-    let notes: Vec<(String, Vec<String>)> =
-        catalog.notes.iter().map(|(path, content)| (path.clone(), page_aliases(content))).collect();
-    let resolver = PageResolver::new(&root.to_string_lossy(), &notes, &catalog.folders, &catalog.files);
-    let title = |path: &str| name_stem(path).to_owned();
-    let mut titles: std::collections::HashMap<String, usize> = Default::default();
-    for (path, _) in &notes {
-        *titles.entry(title(path).to_lowercase()).or_default() += 1;
-    }
-    let mut order: Vec<String> = Vec::new();
-    let mut options: std::collections::HashMap<String, TagOption> = Default::default();
-    for (path, aliases) in &notes {
-        let name = title(path);
-        let target = if titles[&name.to_lowercase()] == 1 { name.clone() } else { format!("/{}", path.trim_end_matches(".md")) };
-        order.push(path.clone());
-        options.insert(
-            path.clone(),
-            TagOption { name, path: Some(path.clone()), aliases: aliases.clone(), target: Some(target), count: 0, persisted: true },
-        );
-    }
-    for (path, content) in &catalog.notes {
-        let mut used = std::collections::HashSet::new();
-        for name in extract_tags(content) {
-            let key = resolver.resolve(path, &page_link(&name)).unwrap_or_else(|| format!("missing:{}", name.to_lowercase()));
-            if !used.insert(key.clone()) {
-                continue;
-            }
-            match options.get_mut(&key) {
-                Some(option) => {
-                    option.count += 1;
-                    if option.path.is_some() && !option.aliases.contains(&name) {
-                        option.aliases.push(name);
+    pub fn page_options(root: &Path, from: Option<&str>) -> (Vec<note_model::tags::TagOption>, note_model::completion::CompletionRanking) {
+        use note_model::rename::{PageResolver, page_aliases, page_link};
+        use note_model::tags::TagOption;
+        let catalog = vault_catalog(root);
+        let notes: Vec<(String, Vec<String>)> = catalog.notes.iter().map(|(path, content)| (path.clone(), page_aliases(content))).collect();
+        let resolver = PageResolver::new(&root.to_string_lossy(), &notes, &catalog.folders, &catalog.files);
+        let title = |path: &str| name_stem(path).to_owned();
+        let mut titles: std::collections::HashMap<String, usize> = Default::default();
+        for (path, _) in &notes {
+            *titles.entry(title(path).to_lowercase()).or_default() += 1;
+        }
+        let mut order: Vec<String> = Vec::new();
+        let mut options: std::collections::HashMap<String, TagOption> = Default::default();
+        for (path, aliases) in &notes {
+            let name = title(path);
+            let target = if titles[&name.to_lowercase()] == 1 { name.clone() } else { format!("/{}", path.trim_end_matches(".md")) };
+            order.push(path.clone());
+            options.insert(
+                path.clone(),
+                TagOption { name, path: Some(path.clone()), aliases: aliases.clone(), target: Some(target), count: 0, persisted: true },
+            );
+        }
+        for (path, content) in &catalog.notes {
+            let mut used = std::collections::HashSet::new();
+            for name in extract_tags(content) {
+                let key = resolver.resolve(path, &page_link(&name)).unwrap_or_else(|| format!("missing:{}", name.to_lowercase()));
+                if !used.insert(key.clone()) {
+                    continue;
+                }
+                match options.get_mut(&key) {
+                    Some(option) => {
+                        option.count += 1;
+                        if option.path.is_some() && !option.aliases.contains(&name) {
+                            option.aliases.push(name);
+                        }
+                    }
+                    None => {
+                        order.push(key.clone());
+                        options.insert(
+                            key,
+                            TagOption { name: name.clone(), target: Some(name), count: 1, persisted: true, ..Default::default() },
+                        );
                     }
                 }
-                None => {
-                    order.push(key.clone());
-                    options.insert(key, TagOption { name: name.clone(), target: Some(name), count: 1, persisted: true, ..Default::default() });
+            }
+        }
+        let mut ranking = note_model::completion::CompletionRanking::default();
+        ranking.open.extend(from.map(str::to_owned));
+        for (path, _) in &notes {
+            let created = std::fs::metadata(root.join(path))
+                .and_then(|meta| meta.created())
+                .ok()
+                .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                .map_or(0., |since| since.as_secs_f64() * 1000.);
+            std::sync::Arc::make_mut(&mut ranking.created).insert(path.clone(), created);
+        }
+        let tags = order
+            .into_iter()
+            .filter_map(|key| options.remove(&key))
+            .map(|mut option| {
+                if let (Some(from), Some(path)) = (from, option.path.clone()) {
+                    let short = resolver.resolve(from, &page_link(&option.name)).as_deref() == Some(path.as_str());
+                    option.target = Some(if short { option.name.clone() } else { format!("/{}", path.trim_end_matches(".md")) });
+                }
+                option
+            })
+            .collect();
+        (tags, ranking)
+    }
+
+    /// `extractTags(content)` (`src/notes/tags.ts`): a note's tags, from its
+    /// `tags` property and inline, each once.
+    fn extract_tags(content: &str) -> Vec<String> {
+        use note_model::frontmatter::PropertyValue;
+        if !content.contains('#') && !content.split('\n').any(|line| line.starts_with("tags:")) {
+            return Vec::new();
+        }
+        let mut result: Vec<(String, String)> = Vec::new();
+        let mut add = |value: &str| {
+            if let Some(tag) = note_model::tags::clean_tag(value)
+                && !result.iter().any(|(key, _)| *key == tag.to_lowercase())
+            {
+                result.push((tag.to_lowercase(), tag));
+            }
+        };
+        let header = inspect_frontmatter(content);
+        if let Some(tags) = header.properties().iter().find(|p| p.name == "tags") {
+            match &tags.value {
+                PropertyValue::List(values) => values.iter().for_each(|value| add(value)),
+                PropertyValue::Text(value) => add(value),
+                _ => {}
+            }
+        }
+        if content.contains('#') {
+            let tree = markdown::parse(content);
+            for tag in note_model::tags::inline_tags(content, &tree) {
+                add(&tag.name);
+            }
+        }
+        result.into_iter().map(|(_, tag)| tag).collect()
+    }
+
+    /// A file name without its extension.
+    fn name_stem(path: &str) -> &str {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+    }
+
+    /// Every visible file and folder of the vault (vault-relative, `/`), and
+    /// each note's text.
+    struct VaultCatalog {
+        files: Vec<String>,
+        folders: Vec<String>,
+        notes: std::collections::BTreeMap<String, String>,
+    }
+
+    fn vault_catalog(root: &Path) -> VaultCatalog {
+        let mut catalog = VaultCatalog { files: Vec::new(), folders: Vec::new(), notes: Default::default() };
+        let mut stack = vec![root.to_path_buf()];
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') || name == "node_modules" {
+                    continue;
+                }
+                let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                let Ok(kind) = entry.file_type() else { continue };
+                if kind.is_dir() {
+                    catalog.folders.push(relative);
+                    stack.push(path);
+                } else if kind.is_file() {
+                    if name.to_lowercase().ends_with(".md")
+                        && let Ok(text) = std::fs::read_to_string(&path)
+                    {
+                        catalog.notes.insert(relative.clone(), text);
+                    }
+                    catalog.files.push(relative);
                 }
             }
         }
+        catalog
     }
-    let mut ranking = note_model::completion::CompletionRanking::default();
-    ranking.open.extend(from.map(str::to_owned));
-    for (path, _) in &notes {
-        let created = std::fs::metadata(root.join(path))
-            .and_then(|meta| meta.created())
-            .ok()
-            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
-            .map_or(0., |since| since.as_secs_f64() * 1000.);
-        std::sync::Arc::make_mut(&mut ranking.created).insert(path.clone(), created);
-    }
-    let tags = order
-        .into_iter()
-        .filter_map(|key| options.remove(&key))
-        .map(|mut option| {
-            if let (Some(from), Some(path)) = (from, option.path.clone()) {
-                let short = resolver.resolve(from, &page_link(&option.name)).as_deref() == Some(path.as_str());
-                option.target = Some(if short { option.name.clone() } else { format!("/{}", path.trim_end_matches(".md")) });
-            }
-            option
-        })
-        .collect();
-    (tags, ranking)
-}
-
-/// `extractTags(content)` (`src/notes/tags.ts`): a note's tags, from its
-/// `tags` property and inline, each once.
-fn extract_tags(content: &str) -> Vec<String> {
-    use note_model::frontmatter::PropertyValue;
-    if !content.contains('#') && !content.split('\n').any(|line| line.starts_with("tags:")) {
-        return Vec::new();
-    }
-    let mut result: Vec<(String, String)> = Vec::new();
-    let mut add = |value: &str| {
-        if let Some(tag) = note_model::tags::clean_tag(value)
-            && !result.iter().any(|(key, _)| *key == tag.to_lowercase())
-        {
-            result.push((tag.to_lowercase(), tag));
-        }
-    };
-    let header = inspect_frontmatter(content);
-    if let Some(tags) = header.properties().iter().find(|p| p.name == "tags") {
-        match &tags.value {
-            PropertyValue::List(values) => values.iter().for_each(|value| add(value)),
-            PropertyValue::Text(value) => add(value),
-            _ => {}
-        }
-    }
-    if content.contains('#') {
-        let tree = markdown::parse(content);
-        for tag in note_model::tags::inline_tags(content, &tree) {
-            add(&tag.name);
-        }
-    }
-    result.into_iter().map(|(_, tag)| tag).collect()
-}
-
-/// A file name without its extension.
-fn name_stem(path: &str) -> &str {
-    let name = path.rsplit('/').next().unwrap_or(path);
-    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
-}
-
-/// Every visible file and folder of the vault (vault-relative, `/`), and
-/// each note's text.
-struct VaultCatalog {
-    files: Vec<String>,
-    folders: Vec<String>,
-    notes: std::collections::BTreeMap<String, String>,
-}
-
-fn vault_catalog(root: &Path) -> VaultCatalog {
-    let mut catalog = VaultCatalog { files: Vec::new(), folders: Vec::new(), notes: Default::default() };
-    let mut stack = vec![root.to_path_buf()];
-    while let Some(dir) = stack.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with('.') || name == "node_modules" {
-                continue;
-            }
-            let relative = path.strip_prefix(root).unwrap_or(&path).to_string_lossy().replace('\\', "/");
-            let Ok(kind) = entry.file_type() else { continue };
-            if kind.is_dir() {
-                catalog.folders.push(relative);
-                stack.push(path);
-            } else if kind.is_file() {
-                if name.to_lowercase().ends_with(".md")
-                    && let Ok(text) = std::fs::read_to_string(&path)
-                {
-                    catalog.notes.insert(relative.clone(), text);
-                }
-                catalog.files.push(relative);
-            }
-        }
-    }
-    catalog
-}
-
 }
 
 #[test]
@@ -199,7 +197,18 @@ fn timings() {
     let index = VaultIndex::open(&vault, options());
     assert!(index.wait_ready(Duration::from_secs(600)));
     let cold = index.stats();
-    eprintln!("cold: {} notes, {} files, {:.0} ms (cache {:.0}, walk {:.0}, read+analyse {:.0}, index {:.0}, write {:.0}); RSS +{:.0} MB", cold.notes, cold.files, cold.first_scan_ms, cold.scan_parts_ms[0], cold.scan_parts_ms[1], cold.scan_parts_ms[2], cold.scan_parts_ms[3], cold.scan_parts_ms[4], rss_mb() - before);
+    eprintln!(
+        "cold: {} notes, {} files, {:.0} ms (cache {:.0}, walk {:.0}, read+analyse {:.0}, index {:.0}, write {:.0}); RSS +{:.0} MB",
+        cold.notes,
+        cold.files,
+        cold.first_scan_ms,
+        cold.scan_parts_ms[0],
+        cold.scan_parts_ms[1],
+        cold.scan_parts_ms[2],
+        cold.scan_parts_ms[3],
+        cold.scan_parts_ms[4],
+        rss_mb() - before
+    );
     // Queries.
     let target = index.records().iter().max_by_key(|n| index.linked(&n.path).0.len()).map(|n| n.path.clone()).unwrap();
     let (ms, (groups, _)) = time(20, || index.linked(&target));
@@ -243,7 +252,18 @@ fn timings() {
     let index = VaultIndex::open(&vault, options());
     assert!(index.wait_ready(Duration::from_secs(600)));
     let warm = index.stats();
-    eprintln!("warm: {} notes ({} cached, {} read) in {:.0} ms (cache read+decode {:.0}, walk {:.0}, read {:.0}, index {:.0}, write {:.0})", warm.notes, warm.cached, warm.reads, warm.first_scan_ms, warm.scan_parts_ms[0], warm.scan_parts_ms[1], warm.scan_parts_ms[2], warm.scan_parts_ms[3], warm.scan_parts_ms[4]);
+    eprintln!(
+        "warm: {} notes ({} cached, {} read) in {:.0} ms (cache read+decode {:.0}, walk {:.0}, read {:.0}, index {:.0}, write {:.0})",
+        warm.notes,
+        warm.cached,
+        warm.reads,
+        warm.first_scan_ms,
+        warm.scan_parts_ms[0],
+        warm.scan_parts_ms[1],
+        warm.scan_parts_ms[2],
+        warm.scan_parts_ms[3],
+        warm.scan_parts_ms[4]
+    );
     let started = Instant::now();
     index.rescan();
     index.flush();
@@ -284,10 +304,18 @@ fn changes() {
     let target = vault_index::catalog::title_of(&notes[7]);
     for round in 0..2 {
         eprintln!("-- round {round}");
-        step("prose edit", vec![one.clone()], &|| std::fs::write(vault.join(&one), format!("{text}\nMore prose, round {round}.\n")).unwrap());
-        step("a new link", vec![one.clone()], &|| std::fs::write(vault.join(&one), format!("{text}\nNow linking [[{target}]].\n")).unwrap());
-        step("a new note", vec!["Added note.md".into()], &|| std::fs::write(vault.join("Added note.md"), "# Added\n\n[[Target]]\n").unwrap());
-        step("an alias added", vec!["Added note.md".into()], &|| std::fs::write(vault.join("Added note.md"), "---\naliases: [Note 00011]\n---\n# Added\n").unwrap());
+        step("prose edit", vec![one.clone()], &|| {
+            std::fs::write(vault.join(&one), format!("{text}\nMore prose, round {round}.\n")).unwrap()
+        });
+        step("a new link", vec![one.clone()], &|| {
+            std::fs::write(vault.join(&one), format!("{text}\nNow linking [[{target}]].\n")).unwrap()
+        });
+        step("a new note", vec!["Added note.md".into()], &|| {
+            std::fs::write(vault.join("Added note.md"), "# Added\n\n[[Target]]\n").unwrap()
+        });
+        step("an alias added", vec!["Added note.md".into()], &|| {
+            std::fs::write(vault.join("Added note.md"), "---\naliases: [Note 00011]\n---\n# Added\n").unwrap()
+        });
         step("a note deleted", vec!["Added note.md".into()], &|| std::fs::remove_file(vault.join("Added note.md")).unwrap());
         let renamed = format!("{}/Renamed one.md", vault_index::catalog::parent_of(&one));
         step("a note renamed", vec![one.clone(), renamed.clone()], &|| std::fs::rename(vault.join(&one), vault.join(&renamed)).unwrap());
@@ -299,8 +327,12 @@ fn changes() {
     // A folder of 1,000 notes moved, and back.
     let folder = "Area 03";
     let count = index.catalog().below(folder).filter(|e| e.is_note()).count();
-    step(&format!("a folder of {count} notes moved"), vec![folder.into(), "Moved folder".into()], &|| std::fs::rename(vault.join(folder), vault.join("Moved folder")).unwrap());
-    step("moved back", vec![folder.into(), "Moved folder".into()], &|| std::fs::rename(vault.join("Moved folder"), vault.join(folder)).unwrap());
+    step(&format!("a folder of {count} notes moved"), vec![folder.into(), "Moved folder".into()], &|| {
+        std::fs::rename(vault.join(folder), vault.join("Moved folder")).unwrap()
+    });
+    step("moved back", vec![folder.into(), "Moved folder".into()], &|| {
+        std::fs::rename(vault.join("Moved folder"), vault.join(folder)).unwrap()
+    });
     // A checkout touching 5,000 notes (a line added to each), then reverted.
     let many: Vec<String> = notes.iter().step_by((notes.len() / 5000).max(1)).take(5000).cloned().collect();
     let saved: Vec<(String, String)> = many.iter().map(|p| (p.clone(), std::fs::read_to_string(vault.join(p)).unwrap())).collect();

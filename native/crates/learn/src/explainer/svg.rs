@@ -132,7 +132,11 @@ fn program(markup: &str, notes: &mut Vec<String>) -> String {
     }
     let body = format!("{paints}{body}");
     let needs_group = dx != 0. || dy != 0. || (scale - 1.).abs() > 1e-6;
-    let body = if needs_group { format!("f.group({{ scale: {scale}, translate: [{}, {}] }}, () => {{\n{body}}});\n", dx * scale, dy * scale) } else { body };
+    let body = if needs_group {
+        format!("f.group({{ scale: {scale}, translate: [{}, {}] }}, () => {{\n{body}}});\n", dx * scale, dy * scale)
+    } else {
+        body
+    };
     format!("<script>\nfigure({{ width: {}, height: {} }}, f => {{\n{body}}});\n</script>", width.round(), height.round())
 }
 
@@ -141,7 +145,25 @@ fn program(markup: &str, notes: &mut Vec<String>) -> String {
 #[derive(Clone, Default)]
 struct Style(BTreeMap<String, String>, Vec<&'static str>);
 
-const INHERITED: &[&str] = &["fill", "stroke", "stroke-width", "stroke-dasharray", "stroke-linecap", "stroke-linejoin", "fill-opacity", "stroke-opacity", "font-size", "font-weight", "font-style", "font-family", "text-anchor", "marker-start", "marker-end", "image-rendering", "dominant-baseline"];
+const INHERITED: &[&str] = &[
+    "fill",
+    "stroke",
+    "stroke-width",
+    "stroke-dasharray",
+    "stroke-linecap",
+    "stroke-linejoin",
+    "fill-opacity",
+    "stroke-opacity",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "font-family",
+    "text-anchor",
+    "marker-start",
+    "marker-end",
+    "image-rendering",
+    "dominant-baseline",
+];
 
 impl Style {
     /// This element's attributes and `style` over what it inherits.
@@ -196,7 +218,11 @@ impl Style {
         let as_text = role == Role::Text;
         // A gradient by its `url(#id)` is the paint made for it; a colour is the palette's name for its role.
         let paint = |value: &str, role: Use| match url_id(value) {
-            Some(id) => defs.gradients.iter().position(|(name, _)| *name == id).map_or_else(|| js(if role == Use::Fill { "raised" } else { "ink" }), |i| format!("paint{i}")),
+            Some(id) => defs
+                .gradients
+                .iter()
+                .position(|(name, _)| *name == id)
+                .map_or_else(|| js(if role == Use::Fill { "raised" } else { "ink" }), |i| format!("paint{i}")),
             None => js(&colour(value, role)),
         };
         parts.push(format!("fill: {}", paint(fill, if as_text { Use::Text } else { Use::Fill })));
@@ -225,7 +251,9 @@ impl Style {
         if a.get("image-rendering").or(self.0.get("image-rendering")).is_some_and(|v| v == "pixelated" || v == "crisp-edges") {
             parts.push("'image-rendering': 'pixelated'".into());
         }
-        for key in ["stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-weight", "font-style", "text-anchor", "dominant-baseline"] {
+        for key in
+            ["stroke-dasharray", "stroke-linecap", "stroke-linejoin", "font-weight", "font-style", "text-anchor", "dominant-baseline"]
+        {
             if let Some(v) = self.0.get(key) {
                 parts.push(format!("'{key}': {}", js(v)));
             }
@@ -240,7 +268,13 @@ impl Style {
         }
         if as_text {
             let family = self.0.get("font-family").map(|f| f.to_ascii_lowercase()).unwrap_or_default();
-            let font = if family.contains("mono") || family.contains("courier") || family.contains("menlo") { "mono" } else if family.contains("serif") && !family.contains("sans") { "serif" } else { "sans" };
+            let font = if family.contains("mono") || family.contains("courier") || family.contains("menlo") {
+                "mono"
+            } else if family.contains("serif") && !family.contains("sans") {
+                "serif"
+            } else {
+                "sans"
+            };
             parts.push(format!("'font-family': '{font}'"));
         }
         format!("{{ {} }}", parts.join(", "))
@@ -348,7 +382,11 @@ impl Defs {
             }
             let stops: Vec<String> = stops.iter().map(|(at, name)| format!("[{at}, {}]", js(name))).collect();
             parts.push(format!("stops: [{}]", stops.join(", ")));
-            out.push_str(&format!("const paint{i} = f.{}Gradient({{ {} }});\n", if radial { "radial" } else { "linear" }, parts.join(", ")));
+            out.push_str(&format!(
+                "const paint{i} = f.{}Gradient({{ {} }});\n",
+                if radial { "radial" } else { "linear" },
+                parts.join(", ")
+            ));
         }
         out
     }
@@ -373,11 +411,22 @@ impl Defs {
             "circle" => format!("{{ circle: [{}, {}, {}] }}", n("cx"), n("cy"), n("r")),
             "ellipse" => {
                 let (cx, cy, rx, ry) = (n("cx"), n("cy"), n("rx"), n("ry"));
-                format!("{{ path: {} }}", js(&format!("M{},{}A{rx},{ry} 0 1 0 {},{}A{rx},{ry} 0 1 0 {},{}Z", cx - rx, cy, cx + rx, cy, cx - rx, cy)))
+                format!(
+                    "{{ path: {} }}",
+                    js(&format!("M{},{}A{rx},{ry} 0 1 0 {},{}A{rx},{ry} 0 1 0 {},{}Z", cx - rx, cy, cx + rx, cy, cx - rx, cy))
+                )
             }
             "polygon" => {
-                let values: Vec<f64> = c.get("points").map(|p| p.split([' ', ',', '\n', '\t']).filter_map(|v| v.trim().parse().ok()).collect()).unwrap_or_default();
-                let d: String = values.chunks(2).filter(|p| p.len() == 2).enumerate().map(|(i, p)| format!("{}{},{}", if i == 0 { 'M' } else { 'L' }, p[0], p[1])).collect();
+                let values: Vec<f64> = c
+                    .get("points")
+                    .map(|p| p.split([' ', ',', '\n', '\t']).filter_map(|v| v.trim().parse().ok()).collect())
+                    .unwrap_or_default();
+                let d: String = values
+                    .chunks(2)
+                    .filter(|p| p.len() == 2)
+                    .enumerate()
+                    .map(|(i, p)| format!("{}{},{}", if i == 0 { 'M' } else { 'L' }, p[0], p[1]))
+                    .collect();
                 format!("{{ path: {} }}", js(&format!("{d}Z")))
             }
             "path" => format!("{{ path: {} }}", js(c.get("d").map(String::as_str).unwrap_or(""))),
@@ -393,7 +442,14 @@ type Matrix = [f64; 6];
 
 /// `m · n` (n applied first), as SVG's `matrix(a b c d e f)`.
 fn multiply(m: Matrix, n: Matrix) -> Matrix {
-    [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]]
+    [
+        m[0] * n[0] + m[2] * n[1],
+        m[1] * n[0] + m[3] * n[1],
+        m[0] * n[2] + m[2] * n[3],
+        m[1] * n[2] + m[3] * n[3],
+        m[0] * n[4] + m[2] * n[5] + m[4],
+        m[1] * n[4] + m[3] * n[5] + m[5],
+    ]
 }
 
 /// A `transform` attribute as `f.group`'s keys: its own names when the list
@@ -467,7 +523,10 @@ fn shape(node: &Handle, inherited: &Style, defs: &Defs, out: &mut String, notes:
     let n = |k: &str| num(a.get(k)).unwrap_or(0.);
     let has_marker = |key: &str| a.get(key).or(style.0.get(key)).is_some_and(|v| v != "none");
     let arrow = has_marker("marker-end");
-    let drawn = matches!(name.as_str(), "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "path" | "text" | "image" | "use" | "g" | "a" | "svg");
+    let drawn = matches!(
+        name.as_str(),
+        "rect" | "circle" | "ellipse" | "line" | "polyline" | "polygon" | "path" | "text" | "image" | "use" | "g" | "a" | "svg"
+    );
     // A transform, a clip or (on a group) an opacity wraps what the element draws in a group.
     let group = matches!(name.as_str(), "g" | "a" | "svg" | "use");
     let mut keys = if drawn { a.get("transform").map(|t| transform(t, notes)).unwrap_or_default() } else { Vec::new() };
@@ -489,23 +548,55 @@ fn shape(node: &Handle, inherited: &Style, defs: &Defs, out: &mut String, notes:
     {
         let out = if wrapped { &mut inner } else { &mut *out };
         match name.as_str() {
-            "rect" => out.push_str(&format!("f.rect({}, {}, {}, {}, {});\n", n("x"), n("y"), n("width"), n("height"), style.object(Role::Box, &a, defs))),
-            "circle" => out.push_str(&format!("f.circle({}, {}, {}, {});\n", n("cx"), n("cy"), n("r"), style.object(Role::Shape, &a, defs))),
-            "ellipse" => out.push_str(&format!("f.ellipse({}, {}, {}, {}, {});\n", n("cx"), n("cy"), n("rx"), n("ry"), style.object(Role::Shape, &a, defs))),
+            "rect" => out.push_str(&format!(
+                "f.rect({}, {}, {}, {}, {});\n",
+                n("x"),
+                n("y"),
+                n("width"),
+                n("height"),
+                style.object(Role::Box, &a, defs)
+            )),
+            "circle" => {
+                out.push_str(&format!("f.circle({}, {}, {}, {});\n", n("cx"), n("cy"), n("r"), style.object(Role::Shape, &a, defs)))
+            }
+            "ellipse" => out.push_str(&format!(
+                "f.ellipse({}, {}, {}, {}, {});\n",
+                n("cx"),
+                n("cy"),
+                n("rx"),
+                n("ry"),
+                style.object(Role::Shape, &a, defs)
+            )),
             "line" => {
                 // An end marker is f.arrow's head (as before the format had markers).
                 let call = if arrow { "f.arrow" } else { "f.line" };
-                out.push_str(&format!("{call}({}, {}, {}, {}, {});\n", n("x1"), n("y1"), n("x2"), n("y2"), style.drawing(if arrow { &["marker-end"] } else { &[] }).object(Role::Line, &a, defs)));
+                out.push_str(&format!(
+                    "{call}({}, {}, {}, {}, {});\n",
+                    n("x1"),
+                    n("y1"),
+                    n("x2"),
+                    n("y2"),
+                    style.drawing(if arrow { &["marker-end"] } else { &[] }).object(Role::Line, &a, defs)
+                ));
             }
             "polyline" | "polygon" => {
-                let values: Vec<f64> = a.get("points").map(|p| p.split([' ', ',', '\n', '\t']).filter_map(|v| v.trim().parse().ok()).collect()).unwrap_or_default();
+                let values: Vec<f64> = a
+                    .get("points")
+                    .map(|p| p.split([' ', ',', '\n', '\t']).filter_map(|v| v.trim().parse().ok()).collect())
+                    .unwrap_or_default();
                 let points: Vec<String> = values.chunks(2).filter(|c| c.len() == 2).map(|c| format!("[{}, {}]", c[0], c[1])).collect();
                 let (call, role) = match (name.as_str(), arrow) {
                     ("polyline", true) => ("f.polyArrow", Role::Line),
                     ("polyline", false) => ("f.polyline", Role::Line),
                     _ => ("f.polygon", Role::Shape),
                 };
-                let style = style.drawing(if call == "f.polyArrow" { &["marker-end"] } else if role == Role::Shape { &["marker-end", "marker-start"] } else { &[] });
+                let style = style.drawing(if call == "f.polyArrow" {
+                    &["marker-end"]
+                } else if role == Role::Shape {
+                    &["marker-end", "marker-start"]
+                } else {
+                    &[]
+                });
                 out.push_str(&format!("{call}([{}], {});\n", points.join(", "), style.object(role, &a, defs)));
             }
             "path" => {
@@ -533,7 +624,15 @@ fn shape(node: &Handle, inherited: &Style, defs: &Defs, out: &mut String, notes:
                     if a.get("image-rendering").or(style.0.get("image-rendering")).is_some_and(|v| v == "pixelated" || v == "crisp-edges") {
                         parts.push("'image-rendering': 'pixelated'".into());
                     }
-                    out.push_str(&format!("f.image({}, {}, {}, {}, {}, {{ {} }});\n", n("x"), n("y"), n("width"), n("height"), js(src), parts.join(", ")));
+                    out.push_str(&format!(
+                        "f.image({}, {}, {}, {}, {}, {{ {} }});\n",
+                        n("x"),
+                        n("y"),
+                        n("width"),
+                        n("height"),
+                        js(src),
+                        parts.join(", ")
+                    ));
                 }
             }
             "use" => {
@@ -565,7 +664,12 @@ fn shape(node: &Handle, inherited: &Style, defs: &Defs, out: &mut String, notes:
     if a.contains_key("filter") || style.0.get("filter").is_some() {
         notes.push("filter=\"…\": not applied (the format has no blur or glow)".into());
     }
-    if ["fill", "stroke"].iter().filter_map(|k| a.get(*k)).filter_map(|v| url_id(v)).any(|id| !defs.gradients.iter().any(|(name, _)| name == id)) {
+    if ["fill", "stroke"]
+        .iter()
+        .filter_map(|k| a.get(*k))
+        .filter_map(|v| url_id(v))
+        .any(|id| !defs.gradients.iter().any(|(name, _)| name == id))
+    {
         notes.push("a fill or stroke naming a pattern or an id the svg doesn't have: drawn plain (gradients are drawn)".into());
     }
     if wrapped {
@@ -576,7 +680,33 @@ fn shape(node: &Handle, inherited: &Style, defs: &Defs, out: &mut String, notes:
 /// A colour as SVG takes it, as the palette's name for its role in the
 /// theme (a page drawn for a white background, made to fit the theme's).
 fn colour(value: &str, role: Use) -> String {
-    const PALETTE: &[&str] = &["ink", "muted", "faint", "edge", "line", "bg", "card", "raised", "blue", "green", "red", "cyan", "pink", "violet", "orange", "yellow", "blue-soft", "green-soft", "red-soft", "cyan-soft", "pink-soft", "violet-soft", "orange-soft", "yellow-soft", "none"];
+    const PALETTE: &[&str] = &[
+        "ink",
+        "muted",
+        "faint",
+        "edge",
+        "line",
+        "bg",
+        "card",
+        "raised",
+        "blue",
+        "green",
+        "red",
+        "cyan",
+        "pink",
+        "violet",
+        "orange",
+        "yellow",
+        "blue-soft",
+        "green-soft",
+        "red-soft",
+        "cyan-soft",
+        "pink-soft",
+        "violet-soft",
+        "orange-soft",
+        "yellow-soft",
+        "none",
+    ];
     let v = value.trim().to_ascii_lowercase();
     if PALETTE.contains(&v.as_str()) {
         return v;
@@ -590,18 +720,49 @@ fn colour(value: &str, role: Use) -> String {
     let sat = if max == min { 0. } else { (max - min) / (1. - (2. * light - 1.).abs()).max(1e-6) };
     if sat < 0.15 || max - min < 0.08 {
         return match role {
-            Use::Text => if light < 0.45 || light > 0.85 { "ink" } else { "muted" },
-            Use::Stroke => if light < 0.35 { "muted" } else if light < 0.7 { "faint" } else { "edge" },
-            Use::Fill => if light > 0.9 { "raised" } else if light > 0.7 { "card" } else if light < 0.3 { "ink" } else { "faint" },
+            Use::Text => {
+                if light < 0.45 || light > 0.85 {
+                    "ink"
+                } else {
+                    "muted"
+                }
+            }
+            Use::Stroke => {
+                if light < 0.35 {
+                    "muted"
+                } else if light < 0.7 {
+                    "faint"
+                } else {
+                    "edge"
+                }
+            }
+            Use::Fill => {
+                if light > 0.9 {
+                    "raised"
+                } else if light > 0.7 {
+                    "card"
+                } else if light < 0.3 {
+                    "ink"
+                } else {
+                    "faint"
+                }
+            }
         }
         .into();
     }
     let h = {
         let d = max - min;
-        let h = if max == r { ((g - b) / d).rem_euclid(6.) } else if max == g { (b - r) / d + 2. } else { (r - g) / d + 4. };
+        let h = if max == r {
+            ((g - b) / d).rem_euclid(6.)
+        } else if max == g {
+            (b - r) / d + 2.
+        } else {
+            (r - g) / d + 4.
+        };
         h * 60.
     };
-    let hues = [("red", 2.), ("orange", 30.), ("yellow", 52.), ("green", 130.), ("cyan", 185.), ("blue", 220.), ("violet", 270.), ("pink", 325.)];
+    let hues =
+        [("red", 2.), ("orange", 30.), ("yellow", 52.), ("green", 130.), ("cyan", 185.), ("blue", 220.), ("violet", 270.), ("pink", 325.)];
     let hue = hues.iter().min_by(|x, y| {
         let d = |a: f64| (h - a).abs().min(360. - (h - a).abs());
         d(x.1).total_cmp(&d(y.1))
@@ -613,18 +774,45 @@ fn colour(value: &str, role: Use) -> String {
 /// `#rgb`, `#rrggbb`, `rgb()`/`rgba()` and CSS's common names, as 0–1.
 fn rgb(v: &str) -> Option<(f64, f64, f64)> {
     let named = [
-        ("black", "#000000"), ("white", "#ffffff"), ("gray", "#808080"), ("grey", "#808080"), ("silver", "#c0c0c0"), ("lightgray", "#d3d3d3"), ("lightgrey", "#d3d3d3"), ("darkgray", "#a9a9a9"),
-        ("red", "#ff0000"), ("orange", "#ffa500"), ("yellow", "#ffff00"), ("gold", "#ffd700"), ("green", "#008000"), ("lime", "#00ff00"), ("teal", "#008080"), ("navy", "#000080"),
-        ("blue", "#0000ff"), ("purple", "#800080"), ("magenta", "#ff00ff"), ("pink", "#ffc0cb"), ("brown", "#a52a2a"), ("steelblue", "#4682b4"), ("tomato", "#ff6347"), ("currentcolor", "#000000"),
+        ("black", "#000000"),
+        ("white", "#ffffff"),
+        ("gray", "#808080"),
+        ("grey", "#808080"),
+        ("silver", "#c0c0c0"),
+        ("lightgray", "#d3d3d3"),
+        ("lightgrey", "#d3d3d3"),
+        ("darkgray", "#a9a9a9"),
+        ("red", "#ff0000"),
+        ("orange", "#ffa500"),
+        ("yellow", "#ffff00"),
+        ("gold", "#ffd700"),
+        ("green", "#008000"),
+        ("lime", "#00ff00"),
+        ("teal", "#008080"),
+        ("navy", "#000080"),
+        ("blue", "#0000ff"),
+        ("purple", "#800080"),
+        ("magenta", "#ff00ff"),
+        ("pink", "#ffc0cb"),
+        ("brown", "#a52a2a"),
+        ("steelblue", "#4682b4"),
+        ("tomato", "#ff6347"),
+        ("currentcolor", "#000000"),
     ];
     let v = named.iter().find(|(n, _)| *n == v).map_or(v, |(_, hex)| *hex);
     if let Some(hex) = v.strip_prefix('#') {
-        let full: String = if hex.len() == 3 || hex.len() == 4 { hex[..3].chars().flat_map(|c| [c, c]).collect() } else { hex.chars().take(6).collect() };
+        let full: String =
+            if hex.len() == 3 || hex.len() == 4 { hex[..3].chars().flat_map(|c| [c, c]).collect() } else { hex.chars().take(6).collect() };
         let p = |i: usize| u8::from_str_radix(full.get(i..i + 2)?, 16).ok().map(|b| b as f64 / 255.);
         return Some((p(0)?, p(2)?, p(4)?));
     }
     let inner = v.strip_prefix("rgba(").or_else(|| v.strip_prefix("rgb("))?.trim_end_matches(')');
-    let parts: Vec<f64> = inner.split([',', ' ', '/']).filter(|s| !s.is_empty()).take(3).filter_map(|s| s.trim_end_matches('%').parse::<f64>().ok().map(|n| if s.ends_with('%') { n / 100. } else { n / 255. })).collect();
+    let parts: Vec<f64> = inner
+        .split([',', ' ', '/'])
+        .filter(|s| !s.is_empty())
+        .take(3)
+        .filter_map(|s| s.trim_end_matches('%').parse::<f64>().ok().map(|n| if s.ends_with('%') { n / 100. } else { n / 255. }))
+        .collect();
     (parts.len() == 3).then(|| (parts[0], parts[1], parts[2]))
 }
 
@@ -650,8 +838,15 @@ mod tests {
 
     #[test]
     fn an_svg_inside_a_figure_keeps_its_caption() {
-        let (html, _) = translate("<figure><svg width=\"100\" height=\"50\"><circle cx=\"5\" cy=\"5\" r=\"3\" fill=\"black\"/></svg><figcaption>Dot.</figcaption></figure>");
-        assert!(html.starts_with("<figure><script>") && html.contains("f.circle(5, 5, 3, { fill: \"ink\"") && html.ends_with("<figcaption>Dot.</figcaption></figure>"), "{html}");
+        let (html, _) = translate(
+            "<figure><svg width=\"100\" height=\"50\"><circle cx=\"5\" cy=\"5\" r=\"3\" fill=\"black\"/></svg><figcaption>Dot.</figcaption></figure>",
+        );
+        assert!(
+            html.starts_with("<figure><script>")
+                && html.contains("f.circle(5, 5, 3, { fill: \"ink\"")
+                && html.ends_with("<figcaption>Dot.</figcaption></figure>"),
+            "{html}"
+        );
     }
 
     #[test]
@@ -680,7 +875,9 @@ mod tests {
         let (html, notes) = translate(svg);
         let has = |s: &str| assert!(html.contains(s), "{s}\nin\n{html}");
         has("const paint0 = f.linearGradient({ x1: 0, y1: 0, x2: 0, y2: 1, stops: [[0, \"blue\"], [1, \"violet/25\"]] });");
-        has("const paint1 = f.radialGradient({ cx: 0.5, cy: 0.5, r: 0.5, units: 'userSpaceOnUse', stops: [[0, \"yellow\"], [1, \"orange\"]] });");
+        has(
+            "const paint1 = f.radialGradient({ cx: 0.5, cy: 0.5, r: 0.5, units: 'userSpaceOnUse', stops: [[0, \"yellow\"], [1, \"orange\"]] });",
+        );
         has("f.group({ clip: { circle: [50, 50, 40] } }, () => {\nf.rect(0, 0, 100, 100, { fill: paint0,");
         has("f.circle(200, 60, 30, { fill: paint1, stroke: \"ink\"");
         has("f.group({ translate: [10, 20] }, () => {\nf.circle(0, 0, 4, { fill: \"red\"");
@@ -698,7 +895,14 @@ mod tests {
         noted("filter=\"…\": not applied");
         noted("<image> from the network");
         noted("a fill or stroke naming a pattern or an id the svg doesn't have");
-        assert!(!notes.iter().any(|n| n.contains("<defs>") || n.contains("Gradient>") || n.contains("<use>") || n.contains("<clipPath>") || n.contains("<image> in")), "{notes:?}");
+        assert!(
+            !notes.iter().any(|n| n.contains("<defs>")
+                || n.contains("Gradient>")
+                || n.contains("<use>")
+                || n.contains("<clipPath>")
+                || n.contains("<image> in")),
+            "{notes:?}"
+        );
         // The program is in the format.
         let page = super::super::visual::page(&html, "T");
         assert!(super::super::check(&page).is_empty(), "{:?}", super::super::check(&page));
@@ -707,6 +911,9 @@ mod tests {
     #[test]
     fn a_shifted_viewbox_moves_the_drawing() {
         let (html, _) = translate("<svg viewBox=\"-10 -10 100 50\" width=\"200\"><rect x=\"0\" y=\"0\" width=\"10\" height=\"10\"/></svg>");
-        assert!(html.contains("figure({ width: 200, height: 100 }") && html.contains("f.group({ scale: 2, translate: [20, 20] }"), "{html}");
+        assert!(
+            html.contains("figure({ width: 200, height: 100 }") && html.contains("f.group({ scale: 2, translate: [20, 20] }"),
+            "{html}"
+        );
     }
 }

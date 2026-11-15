@@ -1,7 +1,7 @@
 //! Object snapping (`src/drawings/snapping.ts`): align a moving box's edges and center with
 //! other shapes', drawing guides where they line up.
 
-use canvas_core::geom::{js_max, js_min, js_round, Point, Rect};
+use canvas_core::geom::{Point, Rect, js_max, js_min, js_round};
 
 /// A guide line, in page coordinates.
 #[derive(Clone, Copy, Debug, PartialEq)]

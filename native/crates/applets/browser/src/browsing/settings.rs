@@ -19,7 +19,13 @@ pub const DEFAULT_HOME: &str = "https://www.google.com/";
 
 /// The page new web pages open (`home-page`; Google unless set).
 pub fn home_page() -> String {
-    super::store().setting("home-page").ok().flatten().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).unwrap_or_else(|| DEFAULT_HOME.to_owned())
+    super::store()
+        .setting("home-page")
+        .ok()
+        .flatten()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_HOME.to_owned())
 }
 
 /// A typed home page as an address: a bare host gets `https://`.
@@ -247,12 +253,23 @@ fn passthrough_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .gap(px(8.))
         .w(px(240.))
         .child(::ui::TextField::input(&field).leading_icon("keyboard"))
-        .child(div().flex().justify_end().child(::ui::Button::new("vim-passthrough-save").label("Save").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_passthrough(cx))))
+        .child(
+            div().flex().justify_end().child(
+                ::ui::Button::new("vim-passthrough-save")
+                    .label("Save")
+                    .secondary()
+                    .small()
+                    .disabled(unchanged)
+                    .on_click(|_, _, cx| save_passthrough(cx)),
+            ),
+        )
         .into_any_element()
 }
 
 fn save_passthrough(cx: &mut App) {
-    let Some(text) = cx.try_global::<PassthroughForm>().and_then(|f| f.0.as_ref()).map(|(field, _)| field.read(cx).text(cx)) else { return };
+    let Some(text) = cx.try_global::<PassthroughForm>().and_then(|f| f.0.as_ref()).map(|(field, _)| field.read(cx).text(cx)) else {
+        return;
+    };
     set_vim_passthrough(&text);
     cx.refresh_windows();
 }
@@ -298,13 +315,22 @@ fn home_control(window: &mut Window, cx: &mut App) -> AnyElement {
                         cx.refresh_windows();
                     }))
                 })
-                .child(::ui::Button::new("home-page-save").label("Save").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_home(cx))),
+                .child(
+                    ::ui::Button::new("home-page-save")
+                        .label("Save")
+                        .secondary()
+                        .small()
+                        .disabled(unchanged)
+                        .on_click(|_, _, cx| save_home(cx)),
+                ),
         )
         .into_any_element()
 }
 
 fn save_home(cx: &mut App) {
-    let Some(value) = cx.try_global::<HomeForm>().and_then(|f| f.0.as_ref()).map(|form| form.field.read(cx).value().to_string()) else { return };
+    let Some(value) = cx.try_global::<HomeForm>().and_then(|f| f.0.as_ref()).map(|form| form.field.read(cx).value().to_string()) else {
+        return;
+    };
     if !value.trim().is_empty() {
         set_home_page(&value);
     }
@@ -343,12 +369,23 @@ fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .gap(px(8.))
         .w(px(240.))
         .child(::ui::TextField::new(&form.field).leading_icon("folder"))
-        .child(div().flex().justify_end().child(::ui::Button::new("bookmarks-folder-save").label("Save folder").secondary().small().disabled(unchanged).on_click(|_, _, cx| save_folder(cx))))
+        .child(
+            div().flex().justify_end().child(
+                ::ui::Button::new("bookmarks-folder-save")
+                    .label("Save folder")
+                    .secondary()
+                    .small()
+                    .disabled(unchanged)
+                    .on_click(|_, _, cx| save_folder(cx)),
+            ),
+        )
         .into_any_element()
 }
 
 fn save_folder(cx: &mut App) {
-    let Some(value) = cx.try_global::<Forms>().and_then(|f| f.0.as_ref()).map(|form| form.field.read(cx).value().to_string()) else { return };
+    let Some(value) = cx.try_global::<Forms>().and_then(|f| f.0.as_ref()).map(|form| form.field.read(cx).value().to_string()) else {
+        return;
+    };
     let folder = value.trim().trim_matches('/').to_owned();
     if let Err(error) = crate::appearance::save(browser_data::bookmark_notes::FOLDER_SETTING, SettingValue::Text(folder), cx) {
         log::warn!("bookmarks: cannot save the folder: {error}");

@@ -281,7 +281,10 @@ async fn ready(terminal: &Terminal, executor: &BackgroundExecutor) {
 /// characters (the last ones), with how to read the rest.
 fn output(text: &Text, from: u64, limit: usize) -> String {
     if text.full_screen {
-        return format!("A full-screen program has the terminal; its screen now (line numbers don't apply):\n{UNTRUSTED_OUTPUT}\n{}", text.lines.join("\n"));
+        return format!(
+            "A full-screen program has the terminal; its screen now (line numbers don't apply):\n{UNTRUSTED_OUTPUT}\n{}",
+            text.lines.join("\n")
+        );
     }
     let last = text.last();
     let mut first = from.max(1);
@@ -317,14 +320,22 @@ fn output(text: &Text, from: u64, limit: usize) -> String {
     if skipped > 0 {
         note.push_str(&format!("\n(Lines {first}–{} aren't shown: read_terminal with `from` {first} and `lines` reads them.)", start - 1));
     }
-    format!("Lines {start}–{last} (read_terminal with `from` {} reads only what comes next):{note}\n{UNTRUSTED_OUTPUT}\n{}", last + 1, shown.join("\n"))
+    format!(
+        "Lines {start}–{last} (read_terminal with `from` {} reads only what comes next):{note}\n{UNTRUSTED_OUTPUT}\n{}",
+        last + 1,
+        shown.join("\n")
+    )
 }
 
 fn ended_words(ended: Ended, waited: Duration, terminal: &Terminal) -> String {
     let after = format!("{:.1} s", waited.as_secs_f64());
     match ended {
-        Ended::Finished => format!("Finished after {after}: the shell is back at its prompt. Its exit status isn't reported here; end the command with `; echo \"exit $?\"` when you need it."),
-        Ended::Exited => format!("The shell exited after {after}{}.", terminal.exited().flatten().map(|c| format!(" with code {c}")).unwrap_or_default()),
+        Ended::Finished => format!(
+            "Finished after {after}: the shell is back at its prompt. Its exit status isn't reported here; end the command with `; echo \"exit $?\"` when you need it."
+        ),
+        Ended::Exited => {
+            format!("The shell exited after {after}{}.", terminal.exited().flatten().map(|c| format!(" with code {c}")).unwrap_or_default())
+        }
         Ended::Text => format!("The text appeared after {after}; {}.", still(terminal)),
         Ended::Quiet => format!("The output went quiet for a while after {after}; {}.", still(terminal)),
         Ended::Timeout => format!("Still waiting after {after}; {}.", still(terminal)),
@@ -334,7 +345,10 @@ fn ended_words(ended: Ended, waited: Duration, terminal: &Terminal) -> String {
 /// What runs now, and what to do about it.
 fn still(terminal: &Terminal) -> String {
     match terminal.foreground() {
-        Some((_, program)) => format!("{} is still running (leave it running, wait_for_terminal waits more, send_terminal_keys ctrl-c stops it)", program_name(&program)),
+        Some((_, program)) => format!(
+            "{} is still running (leave it running, wait_for_terminal waits more, send_terminal_keys ctrl-c stops it)",
+            program_name(&program)
+        ),
         None => "the shell is at its prompt".into(),
     }
 }
@@ -360,7 +374,15 @@ fn ask_first(call: &Call, cx: &App) -> bool {
 
 /// Types `command` and Enter at the shell's prompt and waits as `until`
 /// says (its `after` is set here): the answer's text.
-async fn run_command(terminal: Arc<Terminal>, view: EntityId, heading: String, command: String, wait_for: Option<String>, timeout: Duration, executor: BackgroundExecutor) -> Result<String, String> {
+async fn run_command(
+    terminal: Arc<Terminal>,
+    view: EntityId,
+    heading: String,
+    command: String,
+    wait_for: Option<String>,
+    timeout: Duration,
+    executor: BackgroundExecutor,
+) -> Result<String, String> {
     if terminal.exited().is_some() {
         terminal.restart().map_err(|e| format!("The terminal's shell had exited and couldn't start again: {e}"))?;
         ready(&terminal, &executor).await;
@@ -378,7 +400,8 @@ async fn run_command(terminal: Arc<Terminal>, view: EntityId, heading: String, c
     // The command goes on the prompt's line, the last.
     let line = before.last().max(1);
     COMMANDS.lock().unwrap().insert(view, line);
-    let mut bytes = if command.contains('\n') { terminal.paste_bytes(command.trim_end_matches('\n')) } else { command.clone().into_bytes() };
+    let mut bytes =
+        if command.contains('\n') { terminal.paste_bytes(command.trim_end_matches('\n')) } else { command.clone().into_bytes() };
     bytes.push(b'\r');
     terminal.clear_selection();
     terminal.write(bytes);
@@ -436,7 +459,9 @@ fn open_terminal(call: Call, cx: &mut App) -> Task<ToolResult> {
         Err(error) => return super::ready(Err(error)),
     };
     let chat = call.chat.clone();
-    let opened = window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_terminal_for_chat(&cwd, title.as_deref(), Some(&because), chat.as_deref(), window, cx)));
+    let opened = window.update(cx, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.open_terminal_for_chat(&cwd, title.as_deref(), Some(&because), chat.as_deref(), window, cx))
+    });
     let Ok(id) = opened else { return super::ready(Err("The window is closing.".into())) };
     cx.spawn(async move |cx: &mut AsyncApp| {
         // Its view is made as it comes on screen; its shell starts with it.
@@ -456,7 +481,11 @@ fn open_terminal(call: Call, cx: &mut App) -> Task<ToolResult> {
         };
         let executor = cx.background_executor().clone();
         let view = tab.pane.entity_id();
-        let whose = if chat.is_some() { "It is this chat's: run_in_terminal, send_terminal_keys, read_terminal and close_terminal work in it." } else { "Opened from the developer screen, it is the user's." };
+        let whose = if chat.is_some() {
+            "It is this chat's: run_in_terminal, send_terminal_keys, read_terminal and close_terminal work in it."
+        } else {
+            "Opened from the developer screen, it is the user's."
+        };
         let shell = terminal.clone();
         let waiting = executor.clone();
         cx.background_spawn(async move { ready(&shell, &waiting).await }).await;
@@ -489,10 +518,11 @@ fn any_terminal(call: &Call, cx: &App) -> Result<TerminalTab, String> {
 }
 
 fn run_in_terminal(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let command = match call.args.get("command").and_then(Value::as_str).map(|c| c.trim_end_matches(['\n', '\r'])).filter(|c| !c.trim().is_empty()) {
-        Some(command) => command.to_owned(),
-        None => return super::ready(Err("Give `command`: the command line to run.".into())),
-    };
+    let command =
+        match call.args.get("command").and_then(Value::as_str).map(|c| c.trim_end_matches(['\n', '\r'])).filter(|c| !c.trim().is_empty()) {
+            Some(command) => command.to_owned(),
+            None => return super::ready(Err("Give `command`: the command line to run.".into())),
+        };
     let tab = match acting(&call, cx) {
         Ok(tab) => tab,
         Err(error) => return super::ready(Err(error)),
@@ -551,13 +581,37 @@ fn key_bytes(terminal: &Terminal, name: &str) -> Result<Vec<u8>, String> {
         "arrowright" => "right",
         other => other,
     };
-    let named = matches!(key, "enter" | "tab" | "escape" | "backspace" | "delete" | "insert" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "space")
-        || key.len() > 1 && key.starts_with('f') && key[1..].chars().all(|c| c.is_ascii_digit());
+    let named = matches!(
+        key,
+        "enter"
+            | "tab"
+            | "escape"
+            | "backspace"
+            | "delete"
+            | "insert"
+            | "up"
+            | "down"
+            | "left"
+            | "right"
+            | "home"
+            | "end"
+            | "pageup"
+            | "pagedown"
+            | "space"
+    ) || key.len() > 1 && key.starts_with('f') && key[1..].chars().all(|c| c.is_ascii_digit());
     let single = key.chars().count() == 1;
     if !named && !single {
-        return Err(format!("“{name}” isn't a key send_terminal_keys knows: enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, space, f1–f12, a character, each with ctrl-, alt- or shift- (send words with `text`)."));
+        return Err(format!(
+            "“{name}” isn't a key send_terminal_keys knows: enter, tab, escape, backspace, delete, up, down, left, right, home, end, pageup, pagedown, space, f1–f12, a character, each with ctrl-, alt- or shift- (send words with `text`)."
+        ));
     }
-    let typed = if single { Some(if modifiers.shift { key.to_uppercase() } else { key.to_owned() }) } else if key == "space" { Some(" ".into()) } else { None };
+    let typed = if single {
+        Some(if modifiers.shift { key.to_uppercase() } else { key.to_owned() })
+    } else if key == "space" {
+        Some(" ".into())
+    } else {
+        None
+    };
     if single && !modifiers.control && !modifiers.alt {
         return Ok(typed.unwrap_or_default().into_bytes());
     }
@@ -574,7 +628,9 @@ fn send_terminal_keys(call: Call, cx: &mut App) -> Task<ToolResult> {
         Some(_) => return super::ready(Err("`keys` is a list of key names, like [\"ctrl-c\"] or [\"down\", \"enter\"].".into())),
     };
     if text.is_none() && keys.is_empty() {
-        return super::ready(Err("Give `text` to type, `keys` to press (like [\"ctrl-c\"] or [\"y\", \"enter\"]), or both (the text first).".into()));
+        return super::ready(Err(
+            "Give `text` to type, `keys` to press (like [\"ctrl-c\"] or [\"y\", \"enter\"]), or both (the text first).".into(),
+        ));
     }
     let tab = match acting(&call, cx) {
         Ok(tab) => tab,
@@ -602,7 +658,11 @@ fn send_terminal_keys(call: Call, cx: &mut App) -> Task<ToolResult> {
     let view = tab.pane.entity_id();
     let pane = tab.pane.downgrade();
     let mut turn = super::browser::human::turn(&tab.id);
-    let sent_words = [text.as_ref().map(|t| format!("“{}”", clip_command(t))), (!keys.is_empty()).then(|| keys.join(" "))].into_iter().flatten().collect::<Vec<_>>().join(" then ");
+    let sent_words = [text.as_ref().map(|t| format!("“{}”", clip_command(t))), (!keys.is_empty()).then(|| keys.join(" "))]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" then ");
     cx.spawn(async move |cx: &mut AsyncApp| {
         turn.wait().await;
         let executor = cx.background_executor().clone();
@@ -615,11 +675,12 @@ fn send_terminal_keys(call: Call, cx: &mut App) -> Task<ToolResult> {
             let (shell, waiting) = (terminal.clone(), executor.clone());
             cx.background_spawn(async move { ready(&shell, &waiting).await }).await;
         }
-        let before = cx.background_spawn({
-            let terminal = terminal.clone();
-            async move { read(&terminal, view).last() }
-        })
-        .await;
+        let before = cx
+            .background_spawn({
+                let terminal = terminal.clone();
+                async move { read(&terminal, view).last() }
+            })
+            .await;
         terminal.clear_selection();
         for (i, bytes) in sends.into_iter().enumerate() {
             if i > 0 {
@@ -628,14 +689,20 @@ fn send_terminal_keys(call: Call, cx: &mut App) -> Task<ToolResult> {
             terminal.write(bytes);
         }
         let _ = pane.update(cx, |_, cx| cx.notify());
-        let until = Until { text: None, after: before, finish: false, after_output: false, quiet: Some(Duration::from_millis(300)), timeout: wait };
+        let until =
+            Until { text: None, after: before, finish: false, after_output: false, quiet: Some(Duration::from_millis(300)), timeout: wait };
         let shell = terminal.clone();
         let answer = cx
             .background_spawn(async move {
                 let (_, waited) = watch(shell.clone(), view, until, executor).await;
                 let after = read(&shell, view);
                 let restarted = if restarted { " Its shell had exited; a new one started first." } else { "" };
-                format!("Sent {sent_words} to {heading}.{restarted} After {:.1} s it is {}.\n{}", waited.as_secs_f64(), state(&shell), output(&after, before.max(1), LINES))
+                format!(
+                    "Sent {sent_words} to {heading}.{restarted} After {:.1} s it is {}.\n{}",
+                    waited.as_secs_f64(),
+                    state(&shell),
+                    output(&after, before.max(1), LINES)
+                )
             })
             .await;
         drop(turn);
@@ -710,7 +777,10 @@ fn wait_for_terminal(call: Call, cx: &mut App) -> Task<ToolResult> {
         let after = from.map(|f| f.saturating_sub(1)).or(command).unwrap_or_else(|| now.last().saturating_sub(1));
         let running = terminal.foreground().is_some();
         if text.is_none() && quiet.is_none() && !running {
-            return ToolResult::ok(format!("Nothing is running in {heading}: the shell is at its prompt.\n{}", output(&now, now.last().saturating_sub(10).max(after + 1), LINES)));
+            return ToolResult::ok(format!(
+                "Nothing is running in {heading}: the shell is at its prompt.\n{}",
+                output(&now, now.last().saturating_sub(10).max(after + 1), LINES)
+            ));
         }
         let until = Until { text: text.clone(), after, finish: true, after_output: false, quiet, timeout };
         let (ended, waited) = watch(terminal.clone(), view, until, executor).await;
@@ -731,9 +801,18 @@ fn close_terminal(call: Call, cx: &mut App) -> Task<ToolResult> {
     if let Some(chat) = call.chat.as_deref()
         && super::tab_control::TabControl::of(tab.pane.entity_id(), cx).owner.as_deref() != Some(chat)
     {
-        return super::ready(Err(format!("Terminal [{}] “{}” is the user's (granted to this chat, not opened by it): closing it would end their shell and its history. Leave it open, or ask the user to close it.", tab.id, tab.title)));
+        return super::ready(Err(format!(
+            "Terminal [{}] “{}” is the user's (granted to this chat, not opened by it): closing it would end their shell and its history. Leave it open, or ask the user to close it.",
+            tab.id, tab.title
+        )));
     }
-    let running = tab.pane.read(cx).terminal().and_then(|t| t.foreground()).map(|(_, program)| format!(", ending {} that ran in it", program_name(&program))).unwrap_or_default();
+    let running = tab
+        .pane
+        .read(cx)
+        .terminal()
+        .and_then(|t| t.foreground())
+        .map(|(_, program)| format!(", ending {} that ran in it", program_name(&program)))
+        .unwrap_or_default();
     let (workspace, window) = match workspace(&call, cx) {
         Ok(found) => found,
         Err(error) => return super::ready(Err(error)),
@@ -803,7 +882,9 @@ pub fn tools() -> Vec<Tool> {
                     &["command"],
                 )
             },
-            title: |args, running| format!("{} `{}` in a terminal", if running { "Running" } else { "Ran" }, clip_command(&args.show("command"))),
+            title: |args, running| {
+                format!("{} `{}` in a terminal", if running { "Running" } else { "Ran" }, clip_command(&args.show("command")))
+            },
             run: run_in_terminal,
         },
         Tool {
@@ -823,7 +904,11 @@ pub fn tools() -> Vec<Tool> {
                 )
             },
             title: |args, running| {
-                let keys = args.get("keys").and_then(Value::as_array).map(|k| k.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" ")).filter(|k| !k.is_empty());
+                let keys = args
+                    .get("keys")
+                    .and_then(Value::as_array)
+                    .map(|k| k.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+                    .filter(|k| !k.is_empty());
                 let what = keys.or_else(|| args.text("text").map(|t| clip_command(&t))).unwrap_or_else(|| "keys".into());
                 format!("{} {what} to a terminal", if running { "Sending" } else { "Sent" })
             },
@@ -834,7 +919,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Terminal,
             effect: Effect::Reads,
             description: "Read a terminal tab's output: the last `lines` (default 200) or everything from line `from` (every answer gives the last line's number, so `from` that plus one reads only what came after), with its folder and whether a command is running (and which) or its shell has exited. Works on every terminal, the user's included, when the user refers to one; a full-screen program's screen reads as it shows.",
-            schema: || (json!({ "tab": tab_arg("the focused terminal, else the one viewed last"), "lines": integer("How many of the last lines to read (default 200, at most 2000), or after `from`.", 1), "from": integer("The line to read from (a number an earlier answer gave).", 1) }), &[]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg("the focused terminal, else the one viewed last"), "lines": integer("How many of the last lines to read (default 200, at most 2000), or after `from`.", 1), "from": integer("The line to read from (a number an earlier answer gave).", 1) }),
+                    &[],
+                )
+            },
             title: |_, running| (if running { "Reading a terminal" } else { "Read a terminal" }).into(),
             run: read_terminal,
         },
@@ -897,7 +987,19 @@ mod tests {
     #[test]
     fn keys_name_what_a_keyboard_sends() {
         let dir = std::env::temp_dir();
-        let options = terminal_core::SpawnOptions { shell: "/bin/sh".into(), args: Vec::new(), cwd: dir, env: Vec::new(), unset: Vec::new(), columns: 80, lines: 24, cell_width: 8, cell_height: 16, scrollback: 100, replay: Vec::new() };
+        let options = terminal_core::SpawnOptions {
+            shell: "/bin/sh".into(),
+            args: Vec::new(),
+            cwd: dir,
+            env: Vec::new(),
+            unset: Vec::new(),
+            columns: 80,
+            lines: 24,
+            cell_width: 8,
+            cell_height: 16,
+            scrollback: 100,
+            replay: Vec::new(),
+        };
         let terminal = Terminal::spawn(options, Arc::new(|_| {})).unwrap();
         assert_eq!(key_bytes(&terminal, "ctrl-c").unwrap(), vec![3]);
         assert_eq!(key_bytes(&terminal, "Ctrl+D").unwrap(), vec![4]);

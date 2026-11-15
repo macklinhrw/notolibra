@@ -103,7 +103,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
         let count = if dwell > 100 { 20 } else { 400 };
         for i in 0..count {
             let (x, y) = pair[i % pair.len()];
-            let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() });
+            let event = PlatformInput::MouseMove(MouseMoveEvent {
+                position: point(px(x), px(y)),
+                pressed_button: None,
+                modifiers: Modifiers::default(),
+            });
             let _ = window.update(cx, |_, window, cx| {
                 window.dispatch_event(event, cx);
             });
@@ -160,14 +164,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
                 let t = if pass % 2 == 0 { step as f64 / steps as f64 } else { 1. - step as f64 / steps as f64 };
                 let (x, y) = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
                 let sent = Instant::now();
-                let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x as f32), px(y as f32)), pressed_button: None, modifiers: Modifiers::default() });
+                let event = PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(px(x as f32), px(y as f32)),
+                    pressed_button: None,
+                    modifiers: Modifiers::default(),
+                });
                 let _ = window.update(cx, |_, window, cx| {
                     window.dispatch_event(event, cx);
                 });
                 dispatch.push(ms(sent.elapsed()));
                 let dirty = window.update(cx, |_, window, _| window.needs_draw_for_test()).unwrap_or(false);
                 if pass == 0 && step % 15 == 0 {
-                    let (mouse, requests) = window.update(cx, |_, window, _| (window.mouse_position(), window.cursor_requests_for_test())).unwrap_or_default();
+                    let (mouse, requests) =
+                        window.update(cx, |_, window, _| (window.mouse_position(), window.cursor_requests_for_test())).unwrap_or_default();
                     log::info!("ui-hover: {name} at ({x:.0}, {y:.0}): gpui mouse {mouse:?}, dirty {dirty}, cursor requests {requests:?}");
                 }
                 gpui_kit::set_render_log(dirty);
@@ -176,12 +185,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
                 mac::draw_frame(ns);
                 let frame = ms(drawn.elapsed());
                 let phases_after = window.update(cx, |_, window, _| window.frame_phase_totals()).unwrap_or_default();
-                let phases = (ms(phases_after.0 - phases_before.0), ms(phases_after.1 - phases_before.1), ms(phases_after.2 - phases_before.2));
+                let phases =
+                    (ms(phases_after.0 - phases_before.0), ms(phases_after.1 - phases_before.1), ms(phases_after.2 - phases_before.2));
                 let rendered = gpui_kit::take_render_log();
                 let frame_reasons = gpui_kit::take_rebuild_reasons();
                 if frame > 10. {
-                    let views: Vec<String> = rendered.iter().map(|(v, _, t)| format!("{} {:.1}", v.rsplit("::").next().unwrap_or(v), ms(*t))).collect();
-                    log::info!("ui-hover: {name}: slow frame {frame:.1} ms (build {:.1}, prepaint {:.1}, paint {:.1}) at ({x:.0}, {y:.0}), dirty {dirty}: rendered {views:?}, built again: {frame_reasons:?}", phases.0, phases.1, phases.2);
+                    let views: Vec<String> =
+                        rendered.iter().map(|(v, _, t)| format!("{} {:.1}", v.rsplit("::").next().unwrap_or(v), ms(*t))).collect();
+                    log::info!(
+                        "ui-hover: {name}: slow frame {frame:.1} ms (build {:.1}, prepaint {:.1}, paint {:.1}) at ({x:.0}, {y:.0}), dirty {dirty}: rendered {views:?}, built again: {frame_reasons:?}",
+                        phases.0,
+                        phases.1,
+                        phases.2
+                    );
                 }
                 for why in frame_reasons {
                     *reasons.entry(why).or_insert(0usize) += 1;
@@ -209,15 +225,38 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
         let mut targets: std::collections::BTreeMap<String, usize> = Default::default();
         for (view, bounds, _) in gpui_kit::take_hover_log() {
             let kind = names.get(&view).copied().unwrap_or("?");
-            *targets.entry(format!("{} notified for {:.0}x{:.0} at ({:.0}, {:.0})", kind.rsplit("::").next().unwrap_or(kind), f32::from(bounds.size.width), f32::from(bounds.size.height), f32::from(bounds.origin.x), f32::from(bounds.origin.y))).or_default() += 1;
+            *targets
+                .entry(format!(
+                    "{} notified for {:.0}x{:.0} at ({:.0}, {:.0})",
+                    kind.rsplit("::").next().unwrap_or(kind),
+                    f32::from(bounds.size.width),
+                    f32::from(bounds.size.height),
+                    f32::from(bounds.origin.x),
+                    f32::from(bounds.origin.y)
+                ))
+                .or_default() += 1;
         }
         let mut notifies: std::collections::BTreeMap<String, usize> = Default::default();
         for (entity, at) in gpui_kit::take_notify_log() {
             let kind = names.get(&entity).copied().unwrap_or("?");
-            *notifies.entry(format!("{} from {}:{}", kind.rsplit("::").next().unwrap_or(kind), at.file().rsplit("/src/").next().unwrap_or(at.file()), at.line())).or_default() += 1;
+            *notifies
+                .entry(format!(
+                    "{} from {}:{}",
+                    kind.rsplit("::").next().unwrap_or(kind),
+                    at.file().rsplit("/src/").next().unwrap_or(at.file()),
+                    at.line()
+                ))
+                .or_default() += 1;
         }
         for (global, at) in gpui_kit::take_global_log() {
-            *notifies.entry(format!("global {} from {}:{}", global.rsplit("::").next().unwrap_or(global), at.file().rsplit("/src/").next().unwrap_or(at.file()), at.line())).or_default() += 1;
+            *notifies
+                .entry(format!(
+                    "global {} from {}:{}",
+                    global.rsplit("::").next().unwrap_or(global),
+                    at.file().rsplit("/src/").next().unwrap_or(at.file()),
+                    at.line()
+                ))
+                .or_default() += 1;
         }
         for (what, count) in &notifies {
             log::info!("ui-hover: {name}: notify {what} {count}x");
@@ -249,7 +288,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
         log::info!("ui-hover: ambient read: {trace}");
     }
     // Buttons show the pointing hand: a ribbon button's middle.
-    let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(22.), px(140.)), pressed_button: None, modifiers: Modifiers::default() });
+    let event = PlatformInput::MouseMove(MouseMoveEvent {
+        position: point(px(22.), px(140.)),
+        pressed_button: None,
+        modifiers: Modifiers::default(),
+    });
     let cursor = window
         .update(cx, |_, window, cx| {
             window.dispatch_event(event, cx);

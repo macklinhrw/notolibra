@@ -88,7 +88,11 @@ fn build(group: &ParseNode, sup_sub_group: Option<crate::dom::Span>, options: &O
             Position::FirstBaseline,
             vec![
                 elem(body),
-                VListChild::Elem(VListElem { wrapper_classes: vec!["svg-align"], wrapper_style, ..VListElem::new(DomNode::Span(accent_body)) }),
+                VListChild::Elem(VListElem {
+                    wrapper_classes: vec!["svg-align"],
+                    wrapper_style,
+                    ..VListElem::new(DomNode::Span(accent_body))
+                }),
             ],
             options,
         )
@@ -111,7 +115,10 @@ fn build(group: &ParseNode, sup_sub_group: Option<crate::dom::Span>, options: &O
 
 /// `NON_STRETCHY_ACCENT_REGEX`.
 fn non_stretchy(name: &str) -> bool {
-    matches!(name, "\\acute" | "\\grave" | "\\ddot" | "\\tilde" | "\\bar" | "\\breve" | "\\check" | "\\hat" | "\\vec" | "\\dot" | "\\mathring")
+    matches!(
+        name,
+        "\\acute" | "\\grave" | "\\ddot" | "\\tilde" | "\\bar" | "\\breve" | "\\check" | "\\hat" | "\\vec" | "\\dot" | "\\mathring"
+    )
 }
 
 fn math_accent(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
@@ -149,9 +156,28 @@ fn accent_under(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option
 pub fn define(r: &mut Registry) {
     r.def(
         &[
-            "\\acute", "\\grave", "\\ddot", "\\tilde", "\\bar", "\\breve", "\\check", "\\hat", "\\vec", "\\dot", "\\mathring", "\\widecheck",
-            "\\widehat", "\\widetilde", "\\overrightarrow", "\\overleftarrow", "\\Overrightarrow", "\\overleftrightarrow", "\\overgroup",
-            "\\overlinesegment", "\\overleftharpoon", "\\overrightharpoon",
+            "\\acute",
+            "\\grave",
+            "\\ddot",
+            "\\tilde",
+            "\\bar",
+            "\\breve",
+            "\\check",
+            "\\hat",
+            "\\vec",
+            "\\dot",
+            "\\mathring",
+            "\\widecheck",
+            "\\widehat",
+            "\\widetilde",
+            "\\overrightarrow",
+            "\\overleftarrow",
+            "\\Overrightarrow",
+            "\\overleftrightarrow",
+            "\\overgroup",
+            "\\overlinesegment",
+            "\\overleftharpoon",
+            "\\overrightharpoon",
         ],
         FunctionSpec::new(1, math_accent),
     );

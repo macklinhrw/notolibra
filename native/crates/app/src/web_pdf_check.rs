@@ -66,7 +66,10 @@ pub fn make_pdf(pages: &[&str]) -> Vec<u8> {
     for (i, text) in pages.iter().enumerate() {
         let escaped = text.replace('\\', "\\\\").replace('(', "\\(").replace(')', "\\)");
         let stream = format!("BT /F1 28 Tf 72 700 Td ({escaped}) Tj ET");
-        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R /Resources << /Font << /F1 3 0 R >> >> >>", 5 + 2 * i));
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {} 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
+            5 + 2 * i
+        ));
         objects.push(format!("<< /Length {} >>\nstream\n{stream}\nendstream", stream.len()));
     }
     let mut out = String::from("%PDF-1.4\n");
@@ -87,24 +90,57 @@ pub fn make_pdf(pages: &[&str]) -> Vec<u8> {
 const ZIP_BODY: &[u8] = b"PK\x05\x06\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0";
 
 fn page(path: &str) -> (&'static str, Vec<u8>, Vec<(&'static str, String)>) {
-    let html = |body: &str| format!("<!doctype html><meta charset=utf-8><style>body{{margin:0;font:18px sans-serif;background:#f4f0e6}}</style>{body}").into_bytes();
+    let html = |body: &str| {
+        format!("<!doctype html><meta charset=utf-8><style>body{{margin:0;font:18px sans-serif;background:#f4f0e6}}</style>{body}")
+            .into_bytes()
+    };
     let pdf = |name: &str| make_pdf(&[&format!("{name}, page one"), &format!("{name}, page two")]);
-    let link = |title: &str, href: &str| html(&format!("<title>{title}</title><a id=a href={href} style='position:absolute;left:40px;top:40px;width:260px;height:80px;display:block;background:#ddf'>{href}</a>"));
+    let link = |title: &str, href: &str| {
+        html(&format!(
+            "<title>{title}</title><a id=a href={href} style='position:absolute;left:40px;top:40px;width:260px;height:80px;display:block;background:#ddf'>{href}</a>"
+        ))
+    };
     match path {
         "/start" => ("200 OK", link("start", "/doc.pdf"), vec![]),
         "/doc.pdf" => ("200 OK", pdf("Notolibra web PDF"), vec![("Content-Type", "application/pdf".into())]),
-        "/inline" => ("200 OK", pdf("Inline PDF"), vec![("Content-Type", "application/pdf".into()), ("Content-Disposition", "inline; filename=\"Inline name.pdf\"".into())]),
-        "/attached" => ("200 OK", pdf("Attached PDF"), vec![("Content-Type", "application/pdf".into()), ("Content-Disposition", "attachment; filename=\"attached.pdf\"".into())]),
+        "/inline" => (
+            "200 OK",
+            pdf("Inline PDF"),
+            vec![("Content-Type", "application/pdf".into()), ("Content-Disposition", "inline; filename=\"Inline name.pdf\"".into())],
+        ),
+        "/attached" => (
+            "200 OK",
+            pdf("Attached PDF"),
+            vec![("Content-Type", "application/pdf".into()), ("Content-Disposition", "attachment; filename=\"attached.pdf\"".into())],
+        ),
         "/data.zip" => ("200 OK", ZIP_BODY.to_vec(), vec![("Content-Type", "application/zip".into())]),
-        "/links" => ("200 OK", html("<title>links</title>\
+        "/links" => (
+            "200 OK",
+            html(
+                "<title>links</title>\
             <a id=inline href=/inline style='position:absolute;left:40px;top:40px;width:200px;height:60px;display:block;background:#ddf'>inline</a>\
             <a id=attached href=/attached style='position:absolute;left:40px;top:120px;width:200px;height:60px;display:block;background:#dfd'>attached</a>\
-            <a id=zip href=/data.zip style='position:absolute;left:40px;top:200px;width:200px;height:60px;display:block;background:#fdd'>zip</a>"), vec![]),
-        "/iframe" => ("200 OK", html("<title>iframe</title><iframe id=f src=/doc.pdf style='position:absolute;left:40px;top:40px;width:420px;height:300px;border:1px solid #888'></iframe>"), vec![]),
-        "/embed" => ("200 OK", html("<title>embed</title>\
+            <a id=zip href=/data.zip style='position:absolute;left:40px;top:200px;width:200px;height:60px;display:block;background:#fdd'>zip</a>",
+            ),
+            vec![],
+        ),
+        "/iframe" => (
+            "200 OK",
+            html(
+                "<title>iframe</title><iframe id=f src=/doc.pdf style='position:absolute;left:40px;top:40px;width:420px;height:300px;border:1px solid #888'></iframe>",
+            ),
+            vec![],
+        ),
+        "/embed" => (
+            "200 OK",
+            html(
+                "<title>embed</title>\
             <embed id=e src=/doc.pdf type=application/pdf style='position:absolute;left:40px;top:40px;width:300px;height:200px'>\
             <object id=o data=/doc.pdf type=application/pdf style='position:absolute;left:380px;top:40px;width:300px;height:200px'></object>\
-            <object id=fb data=/doc.pdf type=application/pdf style='position:absolute;left:40px;top:300px;width:300px;height:100px'><a href=/doc.pdf>fallback link</a></object>"), vec![]),
+            <object id=fb data=/doc.pdf type=application/pdf style='position:absolute;left:40px;top:300px;width:300px;height:100px'><a href=/doc.pdf>fallback link</a></object>",
+            ),
+            vec![],
+        ),
         _ => ("404 Not Found", html("<title>missing</title>"), vec![]),
     }
 }
@@ -121,7 +157,8 @@ fn serve() -> Option<u16> {
                 let request = String::from_utf8_lossy(&request[..n]).into_owned();
                 let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let (status, body, headers) = page(target.split('#').next().unwrap_or("/"));
-                let mut head = format!("HTTP/1.1 {status}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
+                let mut head =
+                    format!("HTTP/1.1 {status}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n", body.len());
                 if !headers.iter().any(|(name, _)| *name == "Content-Type") {
                     head.push_str("Content-Type: text/html\r\n");
                 }
@@ -139,7 +176,9 @@ fn serve() -> Option<u16> {
 
 /// Files in `dir` (names), sorted.
 fn files_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(dir).map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
     names.sort();
     names
 }
@@ -237,8 +276,14 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let doc_url = format!("{base}/doc.pdf");
     check.expect("the toolbar shows the PDF's address", url() == doc_url, url());
     check.expect("the tab is titled with the file", title() == "doc.pdf", title());
-    let cached = pdf.as_ref().is_some_and(|pdf| pdf.path.exists() && std::fs::read(&pdf.path).ok() == Some(page("/doc.pdf").1) && !pdf.path.starts_with(&downloads_dir));
-    check.expect("the PDF is in the app's cache, not the downloads folder", cached && files_in(&downloads_dir) == downloads_before, format!("{:?}; downloads {:?}", pdf.as_ref().map(|p| p.path.clone()), files_in(&downloads_dir)));
+    let cached = pdf.as_ref().is_some_and(|pdf| {
+        pdf.path.exists() && std::fs::read(&pdf.path).ok() == Some(page("/doc.pdf").1) && !pdf.path.starts_with(&downloads_dir)
+    });
+    check.expect(
+        "the PDF is in the app's cache, not the downloads folder",
+        cached && files_in(&downloads_dir) == downloads_before,
+        format!("{:?}; downloads {:?}", pdf.as_ref().map(|p| p.path.clone()), files_in(&downloads_dir)),
+    );
     let surface_hidden = cx.update(|cx| browser.read(cx).reveal_state_for_test());
     log::info!("webpdf: reveal state under the PDF view {surface_hidden:?}");
     timer(400).await;
@@ -263,7 +308,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     check.expect("back is possible from the PDF", can_back, can_back);
     cx.update(|cx| browser.read(cx).page().map(|page| page.go_back()));
     let back = wait_for!(8000, title() == "start" && !covered(cx));
-    check.expect("back returns to the page", back && state.lock().unwrap().pdf.is_none() && url() == format!("{base}/start"), format!("{} {} covered {}", title(), url(), covered(cx)));
+    check.expect(
+        "back returns to the page",
+        back && state.lock().unwrap().pdf.is_none() && url() == format!("{base}/start"),
+        format!("{} {} covered {}", title(), url(), covered(cx)),
+    );
     let revealed = wait_for!(3000, cx.update(|cx| browser.read(cx).reveal_state_for_test().1));
     check.expect("the page's surface shows again", revealed, format!("{:?}", cx.update(|cx| browser.read(cx).reveal_state_for_test())));
     cx.update(|cx| browser.read(cx).page().map(|page| page.go_forward()));
@@ -275,7 +324,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::Download));
         let downloaded = wait_for!(3000, downloads_dir.join("doc.pdf").exists());
         let listed = crate::browser_engine::downloads().iter().any(|d| d.file_name == "doc.pdf" && d.state == DownloadState::Complete);
-        check.expect("Download copies the PDF into the downloads folder", downloaded && listed && std::fs::read(downloads_dir.join("doc.pdf")).ok() == Some(page("/doc.pdf").1), format!("{:?}", files_in(&downloads_dir)));
+        check.expect(
+            "Download copies the PDF into the downloads folder",
+            downloaded && listed && std::fs::read(downloads_dir.join("doc.pdf")).ok() == Some(page("/doc.pdf").1),
+            format!("{:?}", files_in(&downloads_dir)),
+        );
         if let Some(vault) = std::env::var_os("NOTOLIBRA_VAULT").map(std::path::PathBuf::from) {
             let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::SaveToVault));
             let folder = crate::attachments::attachment_folder(&vault, "");
@@ -327,7 +380,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let lit = cx.update(|cx| browser.read(cx).annotating());
         check.expect(
             "a box marked on the PDF goes to the chat as a picture with its page",
-            marked && sent && !lit && mark.as_ref().is_some_and(|m| m.png.starts_with(b"\x89PNG") && m.pdf.as_ref().is_some_and(|p| p.page == 1)),
+            marked
+                && sent
+                && !lit
+                && mark.as_ref().is_some_and(|m| m.png.starts_with(b"\x89PNG") && m.pdf.as_ref().is_some_and(|p| p.page == 1)),
             format!("marked {marked} sent {sent} still marking {lit} {:?}", mark.map(|m| (m.png.len(), m.pdf))),
         );
         // Again, to the clipboard: pasted into a note it links to the page.
@@ -339,10 +395,12 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let copies = crate::app_clipboard::test_copied().len();
         let _ = view.update(cx, |_, cx| cx.emit(crate::pdf::PdfPaneEvent::MarkedArea { chat: false }));
         let copied = wait_for!(3000, crate::app_clipboard::test_copied().len() > copies);
-        let png = crate::app_clipboard::test_copied().last().and_then(|item| item.entries().iter().find_map(|entry| match entry {
-            ClipboardEntry::Image(image) => Some(image.bytes().to_vec()),
-            _ => None,
-        }));
+        let png = crate::app_clipboard::test_copied().last().and_then(|item| {
+            item.entries().iter().find_map(|entry| match entry {
+                ClipboardEntry::Image(image) => Some(image.bytes().to_vec()),
+                _ => None,
+            })
+        });
         let origin = png.as_deref().and_then(crate::browser_pane::mark_source);
         check.expect(
             "Copy puts the PDF area's picture on the clipboard, linked to its page",
@@ -358,19 +416,39 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     click(100., 70.);
     let inline = wait_for!(10000, pdf_view(cx).is_some_and(|(ready, _, _)| ready));
     let name = state.lock().unwrap().pdf.as_ref().map(|pdf| pdf.file_name.clone());
-    check.expect("Content-Disposition: inline opens in the PDF view under its name", inline && name.as_deref() == Some("Inline name.pdf") && title() == "Inline name.pdf", format!("{name:?} {}", title()));
+    check.expect(
+        "Content-Disposition: inline opens in the PDF view under its name",
+        inline && name.as_deref() == Some("Inline name.pdf") && title() == "Inline name.pdf",
+        format!("{name:?} {}", title()),
+    );
     cx.update(|cx| browser.read(cx).page().map(|page| page.go_back()));
     let back = wait_for!(8000, title() == "links" && !covered(cx));
     check.expect("back from the inline PDF", back, title());
     timer(300).await;
     click(100., 150.);
-    let attached = wait_for!(8000, downloads_dir.join("attached.pdf").exists() && crate::browser_engine::downloads().iter().any(|d| d.file_name == "attached.pdf" && d.state == DownloadState::Complete));
+    let attached = wait_for!(
+        8000,
+        downloads_dir.join("attached.pdf").exists()
+            && crate::browser_engine::downloads().iter().any(|d| d.file_name == "attached.pdf" && d.state == DownloadState::Complete)
+    );
     timer(500).await;
-    check.expect("Content-Disposition: attachment downloads; the page stays", attached && title() == "links" && !covered(cx) && state.lock().unwrap().pdf.is_none(), format!("{:?}, {}", files_in(&downloads_dir), title()));
+    check.expect(
+        "Content-Disposition: attachment downloads; the page stays",
+        attached && title() == "links" && !covered(cx) && state.lock().unwrap().pdf.is_none(),
+        format!("{:?}, {}", files_in(&downloads_dir), title()),
+    );
     click(100., 230.);
-    let zip = wait_for!(8000, downloads_dir.join("data.zip").exists() && crate::browser_engine::downloads().iter().any(|d| d.file_name == "data.zip" && d.state == DownloadState::Complete));
+    let zip = wait_for!(
+        8000,
+        downloads_dir.join("data.zip").exists()
+            && crate::browser_engine::downloads().iter().any(|d| d.file_name == "data.zip" && d.state == DownloadState::Complete)
+    );
     let zip_ok = std::fs::read(downloads_dir.join("data.zip")).ok().as_deref() == Some(ZIP_BODY);
-    check.expect("another file downloads into the downloads folder, listed", zip && zip_ok && title() == "links", format!("{:?}", crate::browser_engine::downloads().iter().map(|d| (d.file_name.clone(), d.state)).collect::<Vec<_>>()));
+    check.expect(
+        "another file downloads into the downloads folder, listed",
+        zip && zip_ok && title() == "links",
+        format!("{:?}", crate::browser_engine::downloads().iter().map(|d| (d.file_name.clone(), d.state)).collect::<Vec<_>>()),
+    );
     timer(300).await;
     picture!("downloads-button");
     let _ = cx.update(|cx| browser.update(cx, |browser, cx| browser.set_downloads_open_for_test(true, cx)));
@@ -385,7 +463,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let frames = cx.update(|cx| browser.read(cx).page()).map(|page| page.frames()).unwrap_or_default();
     let frame = frames.iter().find(|frame| !frame.main && frame.url.ends_with("/doc.pdf")).cloned();
     let downloads_now = files_in(&downloads_dir);
-    check.expect("an <iframe> of a PDF shows the card, nothing saved or downloaded", loaded && frame.is_some() && state.lock().unwrap().pdf_files.len() == pdfs_before && !covered(cx), format!("{frames:?}; downloads {downloads_now:?}"));
+    check.expect(
+        "an <iframe> of a PDF shows the card, nothing saved or downloaded",
+        loaded && frame.is_some() && state.lock().unwrap().pdf_files.len() == pdfs_before && !covered(cx),
+        format!("{frames:?}; downloads {downloads_now:?}"),
+    );
     picture!("iframe-card");
     if let (Some(frame), Some(page)) = (&frame, cx.update(|cx| browser.read(cx).page())) {
         state.lock().unwrap().test_reports.clear();
@@ -415,7 +497,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let report = state.lock().unwrap().test_reports.iter().find(|r| r.starts_with("embed ")).cloned().unwrap_or_default();
     let cards = frames.iter().filter(|frame| !frame.main && frame.url.ends_with("/doc.pdf")).count();
     let swapped = report.contains("e:IFRAME:300x200") && report.contains("o:IFRAME:300x200") && report.contains("fb:OBJECT");
-    check.expect("<embed> and <object> of a PDF show the card; an <object> with fallback content keeps it", loaded && swapped && cards == 2 && files_in(&downloads_dir) == downloads_now && !covered(cx), format!("{report}; {cards} card frames; {frames:?}"));
+    check.expect(
+        "<embed> and <object> of a PDF show the card; an <object> with fallback content keeps it",
+        loaded && swapped && cards == 2 && files_in(&downloads_dir) == downloads_now && !covered(cx),
+        format!("{report}; {cards} card frames; {frames:?}"),
+    );
     picture!("embed");
 
     // 7. A killed renderer shows the crashed page; Reload brings the page back.
@@ -433,7 +519,13 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let position = bounds.center();
         for input in [
             PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
-            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
             PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1 }),
         ] {
             let _ = window.update(cx, |_, window, cx| {
@@ -445,7 +537,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         let recovered = wait_for!(10000, state.lock().unwrap().crashed.is_none() && !covered(cx) && title() == "start");
         let shown = wait_for!(3000, cx.update(|cx| browser.read(cx).reveal_state_for_test().1));
         let crashed_now = state.lock().unwrap().crashed;
-        check.expect("Reload brings the page back", recovered && shown, format!("crashed {crashed_now:?}, covered {}, {}", covered(cx), title()));
+        check.expect(
+            "Reload brings the page back",
+            recovered && shown,
+            format!("crashed {crashed_now:?}, covered {}, {}", covered(cx), title()),
+        );
         picture!("after-reload");
     } else {
         check.expect("Reload brings the page back", false, "no Reload button drawn");
@@ -457,5 +553,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let quiet = state.lock().unwrap().crashed.is_none() && !covered(cx);
     check.expect("a discarded page doesn't show the crashed page", quiet, format!("{:?}", state.lock().unwrap().crashed));
 
-    log::info!("webpdf: {} passed, {} failed{}", check.passed.len(), check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(" ({})", check.failed.join(", ")) });
+    log::info!(
+        "webpdf: {} passed, {} failed{}",
+        check.passed.len(),
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(" ({})", check.failed.join(", ")) }
+    );
 }

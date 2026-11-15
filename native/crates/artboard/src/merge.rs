@@ -34,7 +34,12 @@ impl RecordFormat for ArtboardFormat {
         // Read back through the format's own parser (its checks apply; a
         // merged item it can't read is kept among the unknown records). The
         // data goes first: the parser takes the first block.
-        let raw = format!("{}%%\n```artboard\n{}\n```\n%%\n{}", parts.text("frontmatter").unwrap_or(""), inert(&json::stringify(&Value::Object(data))), parts.text("notes").unwrap_or(""));
+        let raw = format!(
+            "{}%%\n```artboard\n{}\n```\n%%\n{}",
+            parts.text("frontmatter").unwrap_or(""),
+            inert(&json::stringify(&Value::Object(data))),
+            parts.text("notes").unwrap_or("")
+        );
         let Ok(parsed) = parse_artboard(&raw) else { return raw };
         let store = BoardStore::with(parsed.items.clone());
         let items: Vec<Arc<_>> = parsed.items.iter().cloned().map(Arc::new).collect();

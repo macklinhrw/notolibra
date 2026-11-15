@@ -27,11 +27,7 @@ pub struct ListRow {
     pub gloss: Option<String>,
     /// The list's part of speech, in any common spelling (`N`, `u-Vt`,
     /// `Adj(na)`, `い-adj`, `VN`, `ru`, `Adv`, `Phr`, …).
-    #[serde(
-        default,
-        alias = "partOfSpeech",
-        skip_serializing_if = "Option::is_none"
-    )]
+    #[serde(default, alias = "partOfSpeech", skip_serializing_if = "Option::is_none")]
     pub part_of_speech: Option<String>,
 }
 
@@ -143,16 +139,7 @@ pub fn gloss_tokens(text: &str) -> Vec<String> {
     }
     // A gloss that is all parenthetical ("(time) passes" keeps "passes"; "(polite)" alone keeps its words).
     if clean.trim().is_empty() {
-        clean = text
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    ' '
-                }
-            })
-            .collect();
+        clean = text.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect();
     }
     clean
         .split_whitespace()
@@ -179,8 +166,8 @@ pub fn note_tokens(text: &str) -> Vec<String> {
         }
     }
     const FILLERS: &[&str] = &[
-        "thing", "things", "person", "people", "place", "animal", "event", "activity", "casual",
-        "polite", "formal", "ex", "used", "with", "e", "g",
+        "thing", "things", "person", "people", "place", "animal", "event", "activity", "casual", "polite", "formal", "ex", "used", "with",
+        "e", "g",
     ];
     inner
         .split_whitespace()
@@ -263,9 +250,8 @@ fn number(w: &str) -> Option<String> {
 
 /// Words that say little alone ("put on" and "decide on" share only "on").
 const LIGHT: &[&str] = &[
-    "on", "in", "at", "for", "with", "up", "out", "off", "as", "into", "about", "by", "from",
-    "over", "down", "away", "back", "around", "through", "not", "very", "much", "some", "any",
-    "it", "is", "do", "get", "make", "have", "go",
+    "on", "in", "at", "for", "with", "up", "out", "off", "as", "into", "about", "by", "from", "over", "down", "away", "back", "around",
+    "through", "not", "very", "much", "some", "any", "it", "is", "do", "get", "make", "have", "go",
 ];
 
 fn weight(w: &str) -> f32 {
@@ -284,14 +270,9 @@ pub struct GlossPart {
 /// both "saf", "driving" and "drive" "driv").
 pub fn stem(word: &str) -> String {
     let mut w = word.to_string();
-    let ends = |w: &str, suffix: &str, min_stem: usize| {
-        w.len() >= suffix.len() + min_stem && w.ends_with(suffix)
-    };
+    let ends = |w: &str, suffix: &str, min_stem: usize| w.len() >= suffix.len() + min_stem && w.ends_with(suffix);
     // Plurals and third persons.
-    if ["sses", "shes", "ches", "xes", "zes"]
-        .iter()
-        .any(|e| ends(&w, e, 1))
-    {
+    if ["sses", "shes", "ches", "xes", "zes"].iter().any(|e| ends(&w, e, 1)) {
         w.truncate(w.len() - 2);
     } else if ends(&w, "ies", 2) {
         w.truncate(w.len() - 3);
@@ -304,15 +285,7 @@ pub fn stem(word: &str) -> String {
         w.truncate(w.len() - 3);
         w.push('y');
     } else {
-        for (suffix, min_stem) in [
-            ("ness", 3),
-            ("ment", 3),
-            ("ity", 3),
-            ("ty", 4),
-            ("ing", 3),
-            ("ed", 3),
-            ("ly", 3),
-        ] {
+        for (suffix, min_stem) in [("ness", 3), ("ment", 3), ("ity", 3), ("ty", 4), ("ing", 3), ("ed", 3), ("ly", 3)] {
             if ends(&w, suffix, min_stem) && !(suffix == "ed" && w.ends_with("eed")) {
                 w.truncate(w.len() - suffix.len());
                 break;
@@ -345,22 +318,14 @@ pub fn gloss_parts(gloss: &str) -> Vec<GlossPart> {
         }
     }
     parts.push(current);
-    parts
-        .into_iter()
-        .map(|p| GlossPart {
-            words: gloss_tokens(&p),
-            notes: note_tokens(&p),
-        })
-        .filter(|t| !t.words.is_empty())
-        .collect()
+    parts.into_iter().map(|p| GlossPart { words: gloss_tokens(&p), notes: note_tokens(&p) }).filter(|t| !t.words.is_empty()).collect()
 }
 
 /// Dice overlap, words weighted (`LIGHT` words count 0.3).
 fn dice(a: &[String], b: &[String]) -> f32 {
     let sa: HashSet<&String> = a.iter().collect();
     let sb: HashSet<&String> = b.iter().collect();
-    let total: f32 =
-        sa.iter().map(|w| weight(w)).sum::<f32>() + sb.iter().map(|w| weight(w)).sum::<f32>();
+    let total: f32 = sa.iter().map(|w| weight(w)).sum::<f32>() + sb.iter().map(|w| weight(w)).sum::<f32>();
     if total == 0.0 {
         return 0.0;
     }
@@ -385,11 +350,7 @@ fn part_score(part: &[String], sense_glosses: &[Vec<String>]) -> f32 {
     let mut best = 0f32;
     let all: Vec<String> = sense_glosses.iter().flatten().cloned().collect();
     for g in sense_glosses {
-        let s = if g == part {
-            1.0
-        } else {
-            dice(part, g).max(0.85 * containment(part, g) * containment(g, part).max(0.6))
-        };
+        let s = if g == part { 1.0 } else { dice(part, g).max(0.85 * containment(part, g) * containment(g, part).max(0.6)) };
         best = best.max(s);
     }
     best.max(0.8 * containment(part, &all) * if part.len() == 1 { 0.85 } else { 1.0 })
@@ -405,25 +366,16 @@ pub fn pos_hint(pos: &str) -> Vec<&'static str> {
     if p == "vn" || has("suru") {
         return vec!["vs", "n"];
     }
-    if has("adj(i)") || has("i-adj") || has("い-adj") || has("adj-i") || p == "i" || has("い形")
-    {
+    if has("adj(i)") || has("i-adj") || has("い-adj") || has("adj-i") || p == "i" || has("い形") {
         return vec!["adj-i"];
     }
-    if has("adj(na)") || has("na-adj") || has("な-adj") || has("adj-na") || p == "na" || has("な形")
-    {
+    if has("adj(na)") || has("na-adj") || has("な-adj") || has("adj-na") || p == "na" || has("な形") {
         return vec!["adj-na"];
     }
     if has("adj(no)") || has("adj-no") {
         return vec!["adj-no", "n"];
     }
-    if p == "u"
-        || p == "ru"
-        || p.starts_with("irr")
-        || has("-v")
-        || p.starts_with('v')
-        || has("verb")
-        || p == "動詞"
-    {
+    if p == "u" || p == "ru" || p.starts_with("irr") || has("-v") || p.starts_with('v') || has("verb") || p == "動詞" {
         return vec!["v"];
     }
     if p.starts_with("adv") || has("adverb") {
@@ -460,15 +412,7 @@ pub fn pos_hint(pos: &str) -> Vec<&'static str> {
 }
 
 fn pos_matches(hint: &[&str], sense_pos: &[String]) -> bool {
-    sense_pos.iter().any(|p| {
-        hint.iter().any(|h| {
-            if *h == "n" {
-                p == "n" || p.starts_with("n-")
-            } else {
-                p.starts_with(h)
-            }
-        })
-    })
+    sense_pos.iter().any(|p| hint.iter().any(|h| if *h == "n" { p == "n" || p.starts_with("n-") } else { p.starts_with(h) }))
 }
 
 /// Ways to read a list's word: `(お)酒` as お酒 and 酒, `確か(な)` as 確かな
@@ -502,14 +446,8 @@ pub fn word_variants(word: &str) -> Vec<(String, Option<&'static str>)> {
         }
     }
     let mut inner_variants = Vec::new();
-    for alt in word
-        .split(['/', '／', '・'])
-        .filter(|a| !a.trim().is_empty())
-    {
-        let alt = alt
-            .trim()
-            .trim_matches(|c| matches!(c, '〜' | '~' | '～' | '…' | '＊' | '*'))
-            .trim();
+    for alt in word.split(['/', '／', '・']).filter(|a| !a.trim().is_empty()) {
+        let alt = alt.trim().trim_matches(|c| matches!(c, '〜' | '~' | '～' | '…' | '＊' | '*')).trim();
         let mut without = String::new();
         let mut with = String::new();
         let mut depth = 0;
@@ -537,17 +475,10 @@ pub fn word_variants(word: &str) -> Vec<(String, Option<&'static str>)> {
         push(with.clone(), None);
         push(without.clone(), None);
         for v in [with, without] {
-            if let Some(base) = v
-                .strip_suffix("をする")
-                .or_else(|| v.strip_suffix("する"))
-                .filter(|b| !b.is_empty())
-            {
+            if let Some(base) = v.strip_suffix("をする").or_else(|| v.strip_suffix("する")).filter(|b| !b.is_empty()) {
                 push(base.to_string(), Some("vs"));
             }
-            if let Some(base) = v
-                .strip_suffix('な')
-                .filter(|b| has_kanji(b) || b.chars().count() >= 2)
-            {
+            if let Some(base) = v.strip_suffix('な').filter(|b| has_kanji(b) || b.chars().count() >= 2) {
                 push(base.to_string(), Some("adj-na"));
             }
         }
@@ -563,11 +494,7 @@ pub fn word_variants(word: &str) -> Vec<(String, Option<&'static str>)> {
 
 /// The entry's kana that go with a kanji form.
 fn readings_for(entry: &Entry, form: &str) -> Vec<String> {
-    if entry.kanji.iter().any(|k| k.text == form) {
-        entry.readings_of(form).into_iter().map(fold).collect()
-    } else {
-        vec![fold(form)]
-    }
+    if entry.kanji.iter().any(|k| k.text == form) { entry.readings_of(form).into_iter().map(fold).collect() } else { vec![fold(form)] }
 }
 
 impl Pack {
@@ -582,32 +509,15 @@ impl Pack {
             .into_iter()
             .map(|(r, _)| fold(&katakana_to_hiragana(&r)))
             .collect();
-        let row_is_kana = is_kana_only(
-            &row.word
-                .chars()
-                .filter(|c| !matches!(c, '(' | ')' | '（' | '）' | '〜' | '~'))
-                .collect::<String>(),
-        );
+        let row_is_kana =
+            is_kana_only(&row.word.chars().filter(|c| !matches!(c, '(' | ')' | '（' | '）' | '〜' | '~')).collect::<String>());
 
         // Candidates: ordinal → (form score, matched form, its reading, variant's
         // POS hint, every form of it the row named).
         type Found = BTreeMap<u32, (f32, String, String, Option<&'static str>, Vec<String>)>;
         let mut found: Found = BTreeMap::new();
-        fn consider(
-            found: &mut Found,
-            ordinal: u32,
-            score: f32,
-            form: String,
-            reading: String,
-            hint: Option<&'static str>,
-        ) {
-            let e = found.entry(ordinal).or_insert((
-                0.0,
-                String::new(),
-                String::new(),
-                None,
-                Vec::new(),
-            ));
+        fn consider(found: &mut Found, ordinal: u32, score: f32, form: String, reading: String, hint: Option<&'static str>) {
+            let e = found.entry(ordinal).or_insert((0.0, String::new(), String::new(), None, Vec::new()));
             if !e.4.contains(&form) {
                 e.4.push(form.clone());
             }
@@ -623,11 +533,7 @@ impl Pack {
                 let Some(entry) = self.entry_at(ordinal) else {
                     continue;
                 };
-                let kanji_form = entry
-                    .kanji
-                    .iter()
-                    .find(|k| fold(&k.text) == key)
-                    .map(|k| k.text.clone());
+                let kanji_form = entry.kanji.iter().find(|k| fold(&k.text) == key).map(|k| k.text.clone());
                 let score = match &kanji_form {
                     Some(form) => {
                         let rs = readings_for(&entry, form);
@@ -641,8 +547,7 @@ impl Pack {
                     }
                     None => {
                         // A kana match: sure when the entry is written in kana.
-                        let usually_kana = entry.kanji.is_empty()
-                            || entry.sense.iter().any(|s| s.misc.iter().any(|m| m == "uk"));
+                        let usually_kana = entry.kanji.is_empty() || entry.sense.iter().any(|s| s.misc.iter().any(|m| m == "uk"));
                         let reading_ok = readings.is_empty() || readings.contains(&key);
                         let base = if usually_kana {
                             0.95
@@ -654,36 +559,18 @@ impl Pack {
                         if reading_ok { base } else { base * 0.5 }
                     }
                 };
-                let form = kanji_form.clone().unwrap_or_else(|| {
-                    entry
-                        .kana
-                        .iter()
-                        .find(|k| fold(&k.text) == key)
-                        .map(|k| k.text.clone())
-                        .unwrap_or_default()
-                });
+                let form = kanji_form
+                    .clone()
+                    .unwrap_or_else(|| entry.kana.iter().find(|k| fold(&k.text) == key).map(|k| k.text.clone()).unwrap_or_default());
                 let reading = match &kanji_form {
                     Some(f) => readings
                         .iter()
                         .find(|r| readings_for(&entry, f).contains(r))
                         .cloned()
-                        .unwrap_or_else(|| {
-                            entry
-                                .readings_of(f)
-                                .first()
-                                .map(|s| s.to_string())
-                                .unwrap_or_default()
-                        }),
+                        .unwrap_or_else(|| entry.readings_of(f).first().map(|s| s.to_string()).unwrap_or_default()),
                     None => form.clone(),
                 };
-                consider(
-                    &mut found,
-                    ordinal,
-                    score * variant_penalty,
-                    form,
-                    reading,
-                    *hint,
-                );
+                consider(&mut found, ordinal, score * variant_penalty, form, reading, *hint);
             }
         }
         // The word's kanji not found (a variant spelling): try its reading.
@@ -700,38 +587,24 @@ impl Pack {
         }
 
         let parts = row.gloss.as_deref().map(gloss_parts).unwrap_or_default();
-        let row_hint = row
-            .part_of_speech
-            .as_deref()
-            .map(pos_hint)
-            .unwrap_or_default();
+        let row_hint = row.part_of_speech.as_deref().map(pos_hint).unwrap_or_default();
         // (candidate, gloss coverage, sense count, form score)
         let mut candidates: Vec<(Candidate, f32, usize, f32)> = Vec::new();
         for (ordinal, (form_score, form, reading, variant_hint, forms)) in found {
             let Some(entry) = self.entry_at(ordinal) else {
                 continue;
             };
-            let sense_tokens: Vec<Vec<Vec<String>>> = entry
-                .sense
-                .iter()
-                .map(|s| s.gloss.iter().map(|g| gloss_tokens(&g.text)).collect())
-                .collect();
+            let sense_tokens: Vec<Vec<Vec<String>>> =
+                entry.sense.iter().map(|s| s.gloss.iter().map(|g| gloss_tokens(&g.text)).collect()).collect();
             // Senses that don't apply to the matched form are left out.
             let applies: Vec<bool> = entry
                 .sense
                 .iter()
                 .map(|s| {
                     let k = s.applies_to_kanji.is_empty()
-                        || s.applies_to_kanji
-                            .iter()
-                            .any(|a| a == "*" || forms.contains(a))
-                        || !forms
-                            .iter()
-                            .any(|f| entry.kanji.iter().any(|k| k.text == *f));
-                    let r = s.applies_to_kana.is_empty()
-                        || s.applies_to_kana
-                            .iter()
-                            .any(|a| a == "*" || fold(a) == fold(&reading));
+                        || s.applies_to_kanji.iter().any(|a| a == "*" || forms.contains(a))
+                        || !forms.iter().any(|f| entry.kanji.iter().any(|k| k.text == *f));
+                    let r = s.applies_to_kana.is_empty() || s.applies_to_kana.iter().any(|a| a == "*" || fold(a) == fold(&reading));
                     k && r
                 })
                 .collect();
@@ -759,70 +632,32 @@ impl Pack {
                 }
             }
             matched.sort_unstable();
-            let coverage = if parts.is_empty() {
-                0.0
-            } else {
-                coverage / parts.len() as f32
-            };
+            let coverage = if parts.is_empty() { 0.0 } else { coverage / parts.len() as f32 };
             // Part of speech: the list's, else the form's (a する or な variant).
-            let hint: Vec<&str> = if !row_hint.is_empty() {
-                row_hint.clone()
-            } else {
-                variant_hint.map(|h| vec![h]).unwrap_or_default()
-            };
+            let hint: Vec<&str> = if !row_hint.is_empty() { row_hint.clone() } else { variant_hint.map(|h| vec![h]).unwrap_or_default() };
             let pos_factor = if hint.is_empty() {
                 1.0
             } else {
-                let senses: Vec<usize> = if matched.is_empty() {
-                    (0..entry.sense.len()).collect()
-                } else {
-                    matched.clone()
-                };
-                if senses
-                    .iter()
-                    .any(|&i| pos_matches(&hint, &entry.sense[i].part_of_speech))
-                {
-                    1.0
-                } else {
-                    0.8
-                }
+                let senses: Vec<usize> = if matched.is_empty() { (0..entry.sense.len()).collect() } else { matched.clone() };
+                if senses.iter().any(|&i| pos_matches(&hint, &entry.sense[i].part_of_speech)) { 1.0 } else { 0.8 }
             };
             let prior = if entry.is_common() { 1.0 } else { 0.95 };
-            let gloss_part = if parts.is_empty() {
-                0.6
-            } else {
-                0.35 + 0.65 * coverage
-            };
+            let gloss_part = if parts.is_empty() { 0.6 } else { 0.35 + 0.65 * coverage };
             let confidence = (form_score * gloss_part * pos_factor * prior).clamp(0.0, 1.0);
             let senses = entry
                 .sense
                 .iter()
                 .enumerate()
-                .map(|(i, s)| SenseScore {
-                    sense: i,
-                    score: (scores[i] * 100.0).round() / 100.0,
-                    gloss: s.gloss_text(),
-                })
+                .map(|(i, s)| SenseScore { sense: i, score: (scores[i] * 100.0).round() / 100.0, gloss: s.gloss_text() })
                 .collect();
             candidates.push((
-                Candidate {
-                    id: entry.id.clone(),
-                    form,
-                    reading,
-                    senses,
-                    matched,
-                    confidence: (confidence * 1000.0).round() / 1000.0,
-                },
+                Candidate { id: entry.id.clone(), form, reading, senses, matched, confidence: (confidence * 1000.0).round() / 1000.0 },
                 coverage,
                 entry.sense.len(),
                 form_score,
             ));
         }
-        candidates.sort_by(|a, b| {
-            b.0.confidence
-                .total_cmp(&a.0.confidence)
-                .then_with(|| a.0.id.len().cmp(&b.0.id.len()))
-        });
+        candidates.sort_by(|a, b| b.0.confidence.total_cmp(&a.0.confidence).then_with(|| a.0.id.len().cmp(&b.0.id.len())));
 
         let (best, coverage, sense_count, form_score) = candidates[0].clone();
         let second = candidates.get(1).map(|c| c.0.confidence).unwrap_or(0.0);
@@ -830,11 +665,7 @@ impl Pack {
         let every_sense = sense_count > 1 && best.matched.len() == sense_count;
         let reason = if parts.is_empty() {
             // No gloss to check a sense against: only a lone single-sense entry is sure.
-            if candidates.len() == 1 && sense_count == 1 && form_score >= SURE_FORM {
-                None
-            } else {
-                Some(Reason::NoGloss)
-            }
+            if candidates.len() == 1 && sense_count == 1 && form_score >= SURE_FORM { None } else { Some(Reason::NoGloss) }
         } else if form_score < SURE_FORM {
             Some(Reason::WeakForm)
         } else if coverage < SURE_COVERAGE || best.matched.is_empty() {
@@ -848,21 +679,10 @@ impl Pack {
             None
         };
         if reason.is_none() {
-            let senses = if parts.is_empty() {
-                vec![0]
-            } else {
-                best.matched.clone()
-            };
-            return Decision::Sure {
-                id: best.id.clone(),
-                senses,
-                candidate: best,
-            };
+            let senses = if parts.is_empty() { vec![0] } else { best.matched.clone() };
+            return Decision::Sure { id: best.id.clone(), senses, candidate: best };
         }
-        Decision::Uncertain {
-            reason: reason.expect("not sure"),
-            candidates: candidates.into_iter().take(8).map(|c| c.0).collect(),
-        }
+        Decision::Uncertain { reason: reason.expect("not sure"), candidates: candidates.into_iter().take(8).map(|c| c.0).collect() }
     }
 }
 
@@ -882,21 +702,12 @@ mod tests {
         assert_eq!(gloss_tokens("driving"), gloss_tokens("to drive"));
         assert_eq!(gloss_tokens("security"), gloss_tokens("secure"));
         assert_eq!(gloss_tokens("quickly"), gloss_tokens("quick"));
-        let words: Vec<Vec<String>> = gloss_parts("to eat; to live on | food")
-            .into_iter()
-            .map(|p| p.words)
-            .collect();
+        let words: Vec<Vec<String>> = gloss_parts("to eat; to live on | food").into_iter().map(|p| p.words).collect();
         assert_eq!(words, vec![vec!["eat"], vec!["liv", "on"], vec!["food"]]);
         let place = gloss_parts("a place (town; city)");
         assert_eq!(place[0].words, gloss_tokens("place"));
-        assert_eq!(
-            place[0].notes,
-            [gloss_tokens("town"), gloss_tokens("city")].concat()
-        );
-        assert_eq!(
-            note_tokens("before [earlier in time]"),
-            [gloss_tokens("earlier"), gloss_tokens("time")].concat()
-        );
+        assert_eq!(place[0].notes, [gloss_tokens("town"), gloss_tokens("city")].concat());
+        assert_eq!(note_tokens("before [earlier in time]"), [gloss_tokens("earlier"), gloss_tokens("time")].concat());
         assert_eq!(gloss_tokens("2nd day"), gloss_tokens("second day"));
         assert_eq!(gloss_tokens("two days"), gloss_tokens("2 days"));
         assert!(dice(&gloss_tokens("put on"), &gloss_tokens("decide on")) < 0.5);
@@ -904,24 +715,15 @@ mod tests {
 
     #[test]
     fn word_variants_cover_list_spellings() {
-        let v: Vec<String> = word_variants("(お)酒")
-            .into_iter()
-            .map(|(s, _)| s)
-            .collect();
+        let v: Vec<String> = word_variants("(お)酒").into_iter().map(|(s, _)| s).collect();
         assert_eq!(v, vec!["お酒", "酒"]);
         let v = word_variants("あいさつ（を）する");
         assert!(v.contains(&("あいさつ".to_string(), Some("vs"))));
-        let v: Vec<String> = word_variants("確か(な)")
-            .into_iter()
-            .map(|(s, _)| s)
-            .collect();
+        let v: Vec<String> = word_variants("確か(な)").into_iter().map(|(s, _)| s).collect();
         assert!(v.contains(&"確か".to_string()));
         let v: Vec<String> = word_variants("〜度").into_iter().map(|(s, _)| s).collect();
         assert_eq!(v, vec!["度"]);
-        let v: Vec<String> = word_variants("参加スル")
-            .into_iter()
-            .map(|(s, _)| s)
-            .collect();
+        let v: Vec<String> = word_variants("参加スル").into_iter().map(|(s, _)| s).collect();
         assert!(v.contains(&"参加".to_string()));
     }
 

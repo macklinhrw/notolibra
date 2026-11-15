@@ -21,7 +21,13 @@ impl ChatPane {
     /// Sends a `/goal` command for the chat.
     fn goal_command(&mut self, text: &str, cx: &mut Context<Self>) {
         let Some(thread) = self.thread.clone() else { return };
-        let command = Command::Send { thread, client_id: uuid::Uuid::new_v4().to_string(), text: text.to_owned(), context: Vec::new(), workspace: None };
+        let command = Command::Send {
+            thread,
+            client_id: uuid::Uuid::new_v4().to_string(),
+            text: text.to_owned(),
+            context: Vec::new(),
+            workspace: None,
+        };
         let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
         self.error = update.errors.last().cloned();
         cx.notify();
@@ -34,9 +40,33 @@ impl ChatPane {
         let mut actions = div().flex().flex_none().items_center().gap(px(2.));
         // Resume would stop unrelated work, so it waits for the chat to be idle (T3).
         if goal.can_resume() && !working {
-            actions = actions.child(div().relative().child(::ui::Button::new("chat-goal-resume").label("Resume").ghost().xsmall().tooltip("Work toward the goal again").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.goal_command("/goal resume", cx)))).child(super::probe::probe("chat-goal-resume")));
+            actions = actions.child(
+                div()
+                    .relative()
+                    .child(
+                        ::ui::Button::new("chat-goal-resume")
+                            .label("Resume")
+                            .ghost()
+                            .xsmall()
+                            .tooltip("Work toward the goal again")
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.goal_command("/goal resume", cx))),
+                    )
+                    .child(super::probe::probe("chat-goal-resume")),
+            );
         }
-        actions = actions.child(div().relative().child(::ui::Button::new("chat-goal-clear").label("Clear").ghost().xsmall().tooltip("Remove the goal").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.goal_command("/goal clear", cx)))).child(super::probe::probe("chat-goal-clear")));
+        actions = actions.child(
+            div()
+                .relative()
+                .child(
+                    ::ui::Button::new("chat-goal-clear")
+                        .label("Clear")
+                        .ghost()
+                        .xsmall()
+                        .tooltip("Remove the goal")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.goal_command("/goal clear", cx))),
+                )
+                .child(super::probe::probe("chat-goal-clear")),
+        );
         let full = format!("{title}\n{}", goal.objective);
         Some(
             div()
@@ -48,7 +78,15 @@ impl ChatPane {
                 .px(px(4.))
                 .text_style(::ui::Type::Small)
                 .text_color(muted)
-                .child(div().flex_none().size(px(14.)).flex().items_center().justify_center().child(::ui::Icon::new("target").size_px(px(13.)).color(if working { pal.info } else { muted })))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(14.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(::ui::Icon::new("target").size_px(px(13.)).color(if working { pal.info } else { muted })),
+                )
                 .child(
                     div()
                         .id("chat-goal-text")
@@ -59,7 +97,15 @@ impl ChatPane {
                         .gap(px(6.))
                         .overflow_hidden()
                         .child(div().flex_none().text_color(pal.document_foreground.opacity(0.85)).child(title))
-                        .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(muted.opacity(0.75)).child(goal.objective.clone()))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_color(muted.opacity(0.75))
+                                .child(goal.objective.clone()),
+                        )
                         .tooltip(move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)),
                 )
                 .child(actions)

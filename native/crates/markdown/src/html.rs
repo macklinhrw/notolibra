@@ -109,15 +109,8 @@ pub(crate) enum HtmlEnd {
     EmptyLine,
 }
 
-pub(crate) const HTML_BLOCK_ENDS: [HtmlEnd; 7] = [
-    HtmlEnd::RawClose,
-    HtmlEnd::Comment,
-    HtmlEnd::Processing,
-    HtmlEnd::Gt,
-    HtmlEnd::Cdata,
-    HtmlEnd::EmptyLine,
-    HtmlEnd::EmptyLine,
-];
+pub(crate) const HTML_BLOCK_ENDS: [HtmlEnd; 7] =
+    [HtmlEnd::RawClose, HtmlEnd::Comment, HtmlEnd::Processing, HtmlEnd::Gt, HtmlEnd::Cdata, HtmlEnd::EmptyLine, HtmlEnd::EmptyLine];
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
@@ -158,8 +151,7 @@ pub(crate) fn html_block_start(rest: &[u8], count: usize) -> Option<usize> {
         // /^<(?:script|pre|style)(?:\s|>|$)/i
         0 => {
             let j = alnum_run(rest, 1);
-            in_list_ci(&rest[1..j], RAW_TAGS)
-                && (j == rest.len() || rest[j] == b'>' || js_ws_len_at(rest, j) > 0)
+            in_list_ci(&rest[1..j], RAW_TAGS) && (j == rest.len() || rest[j] == b'>' || js_ws_len_at(rest, j) > 0)
         }
         1 => rest.starts_with(b"<!--"),
         2 => rest.starts_with(b"<?"),
@@ -171,18 +163,11 @@ pub(crate) fn html_block_start(rest: &[u8], count: usize) -> Option<usize> {
             let start = if at(rest, 1) == b'/' as i32 { 2 } else { 1 };
             let j = alnum_run(rest, start);
             in_list_ci(&rest[start..j], BLOCK_TAGS)
-                && (j == rest.len()
-                    || rest[j] == b'>'
-                    || (rest[j] == b'/' && at(rest, j + 1) == b'>' as i32)
-                    || js_ws_len_at(rest, j) > 0)
+                && (j == rest.len() || rest[j] == b'>' || (rest[j] == b'/' && at(rest, j + 1) == b'>' as i32) || js_ws_len_at(rest, j) > 0)
         }
         // /^\s*(?:<\/[a-z][\w-]*\s*>|<[a-z][\w-]*(\s+[a-z:_][\w-.]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*>)\s*$/i
         6 => {
-            let end = if at(rest, 1) == b'/' as i32 {
-                close_tag_body(rest, 2, false)
-            } else {
-                open_tag_body(rest, 1, false, false)
-            };
+            let end = if at(rest, 1) == b'/' as i32 { close_tag_body(rest, 2, false) } else { open_tag_body(rest, 1, false, false) };
             match end {
                 Some(e) => skip_js_ws(rest, e) == rest.len(),
                 None => false,
@@ -229,9 +214,7 @@ fn open_tag_body(s: &[u8], i: usize, inline: bool, lead_ws: bool) -> Option<usiz
             break;
         }
         let mut k = j + 1;
-        while k < s.len()
-            && (is_word(s[k]) || s[k] == b'-' || s[k] == b'.' || (inline && s[k] == b':'))
-        {
+        while k < s.len() && (is_word(s[k]) || s[k] == b'-' || s[k] == b'.' || (inline && s[k] == b':')) {
             k += 1;
         }
         i = k;
@@ -323,15 +306,9 @@ pub(crate) fn inline_html(after: &[u8]) -> Option<InlineHtml> {
     let first = *after.first()?;
     let end = if first == b'!' {
         if after.len() > 1 && after[1].is_ascii_uppercase() {
-            after[2..]
-                .iter()
-                .position(|&b| b == b'>')
-                .map(|p| 2 + p + 1)
+            after[2..].iter().position(|&b| b == b'>').map(|p| 2 + p + 1)
         } else if after.starts_with(b"![CDATA[") {
-            after[8..]
-                .windows(3)
-                .position(|w| w == b"]]>")
-                .map(|p| 8 + p + 3)
+            after[8..].windows(3).position(|w| w == b"]]>").map(|p| 8 + p + 3)
         } else {
             None
         }
@@ -392,11 +369,7 @@ fn autolink_url(s: &[u8]) -> Option<usize> {
             i += 1;
         }
         let label = &s[start..i];
-        if label.is_empty()
-            || label.len() > 63
-            || label[0] == b'-'
-            || label[label.len() - 1] == b'-'
-        {
+        if label.is_empty() || label.len() > 63 || label[0] == b'-' || label[label.len() - 1] == b'-' {
             return None;
         }
         match at(s, i) {

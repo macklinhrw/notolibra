@@ -49,11 +49,7 @@ impl Document {
     /// A document holding `text` as is. Use [`normalize_line_breaks`] first
     /// for text from outside (files, clipboard): CodeMirror keeps only `"\n"`.
     pub fn new(text: &str) -> Document {
-        let document = Document {
-            rope: Rope::from_str(text),
-            text: OnceLock::new(),
-            line_starts: OnceLock::new(),
-        };
+        let document = Document { rope: Rope::from_str(text), text: OnceLock::new(), line_starts: OnceLock::new() };
         let _ = document.text.set(Arc::from(text));
         document
     }
@@ -73,8 +69,7 @@ impl Document {
 
     /// The whole text.
     pub fn text(&self) -> &str {
-        self.text
-            .get_or_init(|| Arc::from(String::from(&self.rope)))
+        self.text.get_or_init(|| Arc::from(String::from(&self.rope)))
     }
 
     /// The whole text, shared.
@@ -92,15 +87,7 @@ impl Document {
     fn line_starts(&self) -> &[usize] {
         self.line_starts.get_or_init(|| {
             let text = self.text();
-            std::iter::once(0)
-                .chain(
-                    text.bytes()
-                        .enumerate()
-                        .filter(|&(_, b)| b == b'\n')
-                        .map(|(i, _)| i + 1),
-                )
-                .collect::<Vec<_>>()
-                .into()
+            std::iter::once(0).chain(text.bytes().enumerate().filter(|&(_, b)| b == b'\n').map(|(i, _)| i + 1)).collect::<Vec<_>>().into()
         })
     }
 
@@ -111,11 +98,7 @@ impl Document {
 
     /// The line containing `pos`, like `Text.lineAt`.
     pub fn line_at(&self, pos: usize) -> Line {
-        assert!(
-            pos <= self.len(),
-            "position {pos} outside document of length {}",
-            self.len()
-        );
+        assert!(pos <= self.len(), "position {pos} outside document of length {}", self.len());
         let starts = self.line_starts();
         let index = starts.partition_point(|&start| start <= pos) - 1;
         self.line_by_index(index)
@@ -123,10 +106,7 @@ impl Document {
 
     /// Line `number` (1-based), like `Text.line`.
     pub fn line(&self, number: usize) -> Line {
-        assert!(
-            number >= 1 && number <= self.lines(),
-            "line {number} out of range"
-        );
+        assert!(number >= 1 && number <= self.lines(), "line {number} out of range");
         self.line_by_index(number - 1)
     }
 
@@ -134,11 +114,7 @@ impl Document {
         let starts = self.line_starts();
         let from = starts[index];
         let to = starts.get(index + 1).map_or(self.len(), |next| next - 1);
-        Line {
-            number: index + 1,
-            from,
-            to,
-        }
+        Line { number: index + 1, from, to }
     }
 
     pub fn line_text(&self, line: Line) -> &str {
@@ -215,55 +191,13 @@ mod tests {
     fn lines_match_codemirror() {
         let doc = Document::new("ab\n\ncd");
         assert_eq!(doc.lines(), 3);
-        assert_eq!(
-            doc.line_at(0),
-            Line {
-                number: 1,
-                from: 0,
-                to: 2
-            }
-        );
-        assert_eq!(
-            doc.line_at(2),
-            Line {
-                number: 1,
-                from: 0,
-                to: 2
-            }
-        );
-        assert_eq!(
-            doc.line_at(3),
-            Line {
-                number: 2,
-                from: 3,
-                to: 3
-            }
-        );
-        assert_eq!(
-            doc.line_at(6),
-            Line {
-                number: 3,
-                from: 4,
-                to: 6
-            }
-        );
+        assert_eq!(doc.line_at(0), Line { number: 1, from: 0, to: 2 });
+        assert_eq!(doc.line_at(2), Line { number: 1, from: 0, to: 2 });
+        assert_eq!(doc.line_at(3), Line { number: 2, from: 3, to: 3 });
+        assert_eq!(doc.line_at(6), Line { number: 3, from: 4, to: 6 });
         assert_eq!(doc.line(3).from, 4);
-        assert_eq!(
-            Document::new("").line_at(0),
-            Line {
-                number: 1,
-                from: 0,
-                to: 0
-            }
-        );
-        assert_eq!(
-            Document::new("a\n").line_at(2),
-            Line {
-                number: 2,
-                from: 2,
-                to: 2
-            }
-        );
+        assert_eq!(Document::new("").line_at(0), Line { number: 1, from: 0, to: 0 });
+        assert_eq!(Document::new("a\n").line_at(2), Line { number: 2, from: 2, to: 2 });
     }
 
     #[test]

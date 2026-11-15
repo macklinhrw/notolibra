@@ -7,7 +7,7 @@
 //! (`tools::index`) off the main thread; typing waits 100 ms.
 
 use super::index::IndexService;
-use super::{ ToolEvent, count, date_time, patch};
+use super::{ToolEvent, count, date_time, patch};
 use crate::host::LinkOptions;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -38,7 +38,13 @@ pub struct ActivityPane {
 }
 
 impl ActivityPane {
-    pub fn new(root: PathBuf, references: bool, state: &serde_json::Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        root: PathBuf,
+        references: bool,
+        state: &serde_json::Map<String, Value>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let mode = ActivityMode::for_pane(references, state.get("mode").and_then(Value::as_str));
         let query = state.get("query").and_then(Value::as_str).unwrap_or("").to_owned();
         let filter = if references { ActivityFilter::from_value(state.get("filter").and_then(Value::as_str)) } else { ActivityFilter::All };
@@ -190,7 +196,9 @@ impl ActivityPane {
 
     fn description(&self) -> &'static str {
         match self.mode {
-            ActivityMode::Referenced => "Newest references first. Older links use the referring note’s last edit; unknown dates appear last.",
+            ActivityMode::Referenced => {
+                "Newest references first. Older links use the referring note’s last edit; unknown dates appear last."
+            }
             ActivityMode::Popular => "Links and tags count together. References from the note itself are excluded.",
             ActivityMode::Created => "Newest notes in your vault, by file creation date.",
             ActivityMode::Edited => "Latest changes across your vault, by file modification date.",
@@ -202,7 +210,11 @@ impl ActivityPane {
             format!("{} · {} {}", count(row.count), count(row.sources), if row.sources == 1 { "note" } else { "notes" }).into()
         } else {
             let date = if row.date > 0. { date_time(row.date) } else { "Date unknown".into() };
-            if self.references { format!("{date} · {} {}", count(row.count), if row.count == 1 { "reference" } else { "references" }).into() } else { date.into() }
+            if self.references {
+                format!("{date} · {} {}", count(row.count), if row.count == 1 { "reference" } else { "references" }).into()
+            } else {
+                date.into()
+            }
         };
         let open_row = row.clone();
         let subtitle = row.path.clone().unwrap_or_else(|| "Tag · no note yet".into());
@@ -217,7 +229,9 @@ impl ActivityPane {
                     .description(subtitle)
                     .trailing(value)
                     .large()
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.open(&open_row, LinkOptions::from_modifiers(event.modifiers()), cx))),
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.open(&open_row, LinkOptions::from_modifiers(event.modifiers()), cx)
+                    })),
             )
             .into_any_element()
     }
@@ -252,26 +266,56 @@ impl Render for ActivityPane {
             .gap(px(14.))
             .when(!narrow, |d| d.pt(px(28.)).px(px(28.)).pb(px(12.)))
             .when(narrow, |d| d.pt(px(20.)).px(px(16.)).pb(px(10.)))
-            .child(ui::SectionHeader::new(if self.references { "References" } else { "Recent notes" }).page().description(self.description()))
+            .child(
+                ui::SectionHeader::new(if self.references { "References" } else { "Recent notes" }).page().description(self.description()),
+            )
             .child(div().flex().items_center().flex_wrap().gap(px(8.)).justify_between().child(tabs).children(select))
             .child(ui::TextField::input(&self.field).leading_icon("search").large());
         let list: AnyElement = match &self.result {
-            None => div().size_full().flex().items_center().justify_center().p(px(32.)).child(ui::Spinner::new("activity-loading")).into_any_element(),
+            None => div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p(px(32.))
+                .child(ui::Spinner::new("activity-loading"))
+                .into_any_element(),
             Some(result) if result.rows.is_empty() => {
                 let filtered = !self.query.is_empty();
-                ui::EmptyState::new(if filtered { "No matches in this list" } else if self.references { "No references yet" } else { "No notes yet" })
-                    .icon(if filtered { "search" } else if self.references { "network" } else { "file-text" })
-                    .description(if filtered { "Try another name or folder." } else if self.references { "Link a note with [[…]] or add a #tag to see it here." } else { "Create a note to get started." })
-                    .py(px(32.))
-                    .into_any_element()
+                ui::EmptyState::new(if filtered {
+                    "No matches in this list"
+                } else if self.references {
+                    "No references yet"
+                } else {
+                    "No notes yet"
+                })
+                .icon(if filtered {
+                    "search"
+                } else if self.references {
+                    "network"
+                } else {
+                    "file-text"
+                })
+                .description(if filtered {
+                    "Try another name or folder."
+                } else if self.references {
+                    "Link a note with [[…]] or add a #tag to see it here."
+                } else {
+                    "Create a note to get started."
+                })
+                .py(px(32.))
+                .into_any_element()
             }
             Some(result) => {
-                let rows: Vec<AnyElement> = result.rows.iter().enumerate().map(|(i, row)| self.render_row(i, row, narrow, &pal, cx)).collect();
+                let rows: Vec<AnyElement> =
+                    result.rows.iter().enumerate().map(|(i, row)| self.render_row(i, row, narrow, &pal, cx)).collect();
                 div().w_full().px(px(if narrow { 4. } else { 16. })).children(rows).into_any_element()
             }
         };
         let (status, page, pages) = match &self.result {
-            Some(r) if r.total > 0 => (format!("{}–{} of {}", r.page * PAGE_SIZE + 1, ((r.page + 1) * PAGE_SIZE).min(r.total), count(r.total)), r.page, r.pages),
+            Some(r) if r.total > 0 => {
+                (format!("{}–{} of {}", r.page * PAGE_SIZE + 1, ((r.page + 1) * PAGE_SIZE).min(r.total), count(r.total)), r.page, r.pages)
+            }
             Some(r) => ("0 results".to_owned(), r.page, r.pages),
             None => (String::new(), 0, 1),
         };
@@ -306,7 +350,17 @@ impl Render for ActivityPane {
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .child(div().id("activity-list").flex_1().min_h_0().flex().flex_col().overflow_y_scroll().track_scroll(&self.scroll).child(list))
+                    .child(
+                        div()
+                            .id("activity-list")
+                            .flex_1()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(list),
+                    )
                     .vertical_scrollbar(&self.scroll),
             )
             .child(footer)

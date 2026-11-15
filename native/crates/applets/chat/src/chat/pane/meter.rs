@@ -12,10 +12,10 @@
 //!   70 minutes).
 //! - **/usage:** the provider's rate-limit windows above the composer.
 
-use super::{ChatPane};
+use super::ChatPane;
+use ::ui::StyledExt as _;
 use chat_model::*;
 use chat_runtime::LimitsState;
-use ::ui::StyledExt as _;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 /// `tokens`: 950, 12k, 1.5M.
@@ -45,7 +45,13 @@ fn tone(share: f32, pal: ::ui::Colors) -> Hsla {
 }
 
 fn bar(share: f32, pal: ::ui::Colors) -> Div {
-    div().h(px(6.)).w_full().overflow_hidden().rounded_full().bg(pal.muted_foreground.opacity(0.14)).child(div().h_full().rounded_full().w(relative(share.clamp(0., 1.))).bg(tone(share, pal)))
+    div()
+        .h(px(6.))
+        .w_full()
+        .overflow_hidden()
+        .rounded_full()
+        .bg(pal.muted_foreground.opacity(0.14))
+        .child(div().h_full().rounded_full().w(relative(share.clamp(0., 1.))).bg(tone(share, pal)))
 }
 
 /// `formatPercentage`: 0.4%, 7.5%, 12%.
@@ -108,7 +114,12 @@ impl ChatPane {
         // Square ends, and no arc under 1%: a short round-capped arc on a faint
         // ring reads as a spinner.
         let shown = if share < 0.01 { 0. } else { share };
-        let ring = ::ui::ProgressRing::new(shown, 20.).stroke(2.5).inset(1.875).square_caps().track(pal.muted_foreground.opacity(0.24)).color(tone(share, pal));
+        let ring = ::ui::ProgressRing::new(shown, 20.)
+            .stroke(2.5)
+            .inset(1.875)
+            .square_caps()
+            .track(pal.muted_foreground.opacity(0.24))
+            .color(tone(share, pal));
         Some(
             div()
                 .id("chat-context-meter-hover")
@@ -225,7 +236,9 @@ impl ChatPane {
             LimitsState::Failed(_, message) => body = body.child(div().text_color(pal.danger).child(message)),
             LimitsState::Ready(_, limits) => {
                 if limits.windows.is_empty() {
-                    body = body.child(div().text_color(pal.muted_foreground).child(format!("{agent} reported no limit windows for this account.")));
+                    body = body.child(
+                        div().text_color(pal.muted_foreground).child(format!("{agent} reported no limit windows for this account.")),
+                    );
                 }
                 for window in &limits.windows {
                     let resets = window.resets_at.map(|at| format!(" · {}", resets(at, limits.checked_at))).unwrap_or_default();
@@ -234,15 +247,30 @@ impl ChatPane {
                             .flex()
                             .flex_col()
                             .gap(px(4.))
-                            .child(div().flex().justify_between().child(div().text_color(pal.foreground).child(window_name(window))).child(div().text_color(pal.muted_foreground).tabular_nums().child(format!("{}% used{resets}", window.used_percent.round()))))
+                            .child(
+                                div().flex().justify_between().child(div().text_color(pal.foreground).child(window_name(window))).child(
+                                    div()
+                                        .text_color(pal.muted_foreground)
+                                        .tabular_nums()
+                                        .child(format!("{}% used{resets}", window.used_percent.round())),
+                                ),
+                            )
                             .child(bar((window.used_percent / 100.) as f32, pal)),
                     );
                 }
                 if limits.reached {
-                    body = body.child(div().text_color(pal.danger).child(format!("You’ve reached a limit; {agent} will refuse new messages until it resets.")));
+                    body = body.child(
+                        div()
+                            .text_color(pal.danger)
+                            .child(format!("You’ve reached a limit; {agent} will refuse new messages until it resets.")),
+                    );
                 }
                 if let Some(credits) = limits.reset_credits {
-                    body = body.child(div().text_color(pal.muted_foreground).child(format!("{credits} free limit {} available in {agent}.", if credits == 1 { "reset" } else { "resets" })));
+                    body = body.child(
+                        div()
+                            .text_color(pal.muted_foreground)
+                            .child(format!("{credits} free limit {} available in {agent}.", if credits == 1 { "reset" } else { "resets" })),
+                    );
                 }
             }
         }
@@ -251,24 +279,40 @@ impl ChatPane {
                 .icon(::ui::Icon::new("gauge").size_px(px(12.)).color(pal.muted_foreground))
                 .content(div().font_weight(FontWeight::MEDIUM).child("Usage limits"))
                 .when_some(plan, |b, plan| b.content(div().text_color(pal.muted_foreground).child(plan)))
-                .action(div().relative().child(::ui::Button::new("chat-usage-page").label("Usage page").ghost().xsmall().tooltip_with(::ui::Tip::new("Cost, tokens and limits, by model and by chat").shortcut("⌥⌘U")).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_usage(window, cx)))).child(super::probe::probe("chat-usage-page")))
-                .action(::ui::Button::new("chat-usage-refresh").icon("rotate-cw").ghost().xsmall().tooltip("Check again").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.hub.update(cx, |hub, cx| {
-                        hub.service.ask_limits(provider);
-                        cx.notify();
-                    });
-                })))
-                .on_dismiss("Close", cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.hub.update(cx, |hub, cx| {
-                        hub.service.dismiss_limits();
-                        cx.notify();
-                    });
-                }))
+                .action(
+                    div()
+                        .relative()
+                        .child(
+                            ::ui::Button::new("chat-usage-page")
+                                .label("Usage page")
+                                .ghost()
+                                .xsmall()
+                                .tooltip_with(::ui::Tip::new("Cost, tokens and limits, by model and by chat").shortcut("⌥⌘U"))
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_usage(window, cx))),
+                        )
+                        .child(super::probe::probe("chat-usage-page")),
+                )
+                .action(::ui::Button::new("chat-usage-refresh").icon("rotate-cw").ghost().xsmall().tooltip("Check again").on_click(
+                    cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.hub.update(cx, |hub, cx| {
+                            hub.service.ask_limits(provider);
+                            cx.notify();
+                        });
+                    }),
+                ))
+                .on_dismiss(
+                    "Close",
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.hub.update(cx, |hub, cx| {
+                            hub.service.dismiss_limits();
+                            cx.notify();
+                        });
+                    }),
+                )
                 .body(body),
         )
     }
 }
-
 
 /// `windowName`: 5-hour limit, Weekly limit, 3-day limit.
 fn window_name(window: &UsageWindow) -> String {

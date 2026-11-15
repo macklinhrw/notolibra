@@ -94,7 +94,10 @@ impl Flow {
         self
     }
 
-    pub fn on_hover(mut self, handler: impl Fn(Option<(usize, Bounds<Pixels>)>, Option<(usize, Bounds<Pixels>)>, &mut Window, &mut App) + 'static) -> Flow {
+    pub fn on_hover(
+        mut self,
+        handler: impl Fn(Option<(usize, Bounds<Pixels>)>, Option<(usize, Bounds<Pixels>)>, &mut Window, &mut App) + 'static,
+    ) -> Flow {
         self.on_hover = Some(Rc::new(handler));
         self
     }
@@ -213,7 +216,8 @@ impl Flow {
             let gap = if line.width > px(0.) { space.unwrap_or(px(0.)) } else { px(0.) };
             if line.width > px(0.) && line.width + gap + w > width {
                 // Wrap, taking the glued run along when it doesn't start the line.
-                let moved: Vec<Placed> = if *glue_start > 0 && space.is_none() { line.placed.drain(*glue_start..).collect() } else { Vec::new() };
+                let moved: Vec<Placed> =
+                    if *glue_start > 0 && space.is_none() { line.placed.drain(*glue_start..).collect() } else { Vec::new() };
                 if let Some(first) = moved.first() {
                     let from = first.x();
                     line.width = line.placed.last().map_or(px(0.), |p| match p {
@@ -261,7 +265,9 @@ impl Flow {
                     copied.push_str(tex);
                     copied.push('$');
                     let tex = super::palette::Palette::tex(tex);
-                    let layout = crate::editor::math::with_shared(|cache| cache.layout(&tex, false, style.font_size * style.math_scale, color.unwrap_or(style.color), window));
+                    let layout = crate::editor::math::with_shared(|cache| {
+                        cache.layout(&tex, false, style.font_size * style.math_scale, color.unwrap_or(style.color), window)
+                    });
                     let x = place(&mut lines, &mut pending_space, &mut glue_start, layout.width);
                     lines.last_mut().unwrap().placed.push(Placed::Math { layout, x, link: *link, at, end: copied.len() });
                 }
@@ -299,7 +305,14 @@ impl Flow {
                         let at = copied.len();
                         copied.push_str(word);
                         let x = place(&mut lines, &mut pending_space, &mut glue_start, pad_left + shaped.width + pad_right);
-                        lines.last_mut().unwrap().placed.push(Placed::Word { line: Rc::new(shaped), x: x + pad_left, span: span.clone(), pad_left, pad_right, at });
+                        lines.last_mut().unwrap().placed.push(Placed::Word {
+                            line: Rc::new(shaped),
+                            x: x + pad_left,
+                            span: span.clone(),
+                            pad_left,
+                            pad_right,
+                            at,
+                        });
                     }
                 }
             }
@@ -377,7 +390,13 @@ impl Element for Flow {
         None
     }
 
-    fn request_layout(&mut self, id: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, Self::RequestLayoutState) {
+    fn request_layout(
+        &mut self,
+        id: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, Self::RequestLayoutState) {
         // The layout is kept between frames while the paragraph's pieces and
         // style stay the same (a figure changing redraws the page, but only
         // its own text lays out again).
@@ -397,7 +416,14 @@ impl Element for Flow {
         let laid: Rc<RefCell<Option<(Pixels, Rc<Laid>)>>> = Rc::default();
         let slot = laid.clone();
         let store = kept.clone();
-        let this = Flow { id: self.id.clone(), pieces: self.pieces.clone(), style: self.style.clone(), on_link: None, on_hover: None, select: None };
+        let this = Flow {
+            id: self.id.clone(),
+            pieces: self.pieces.clone(),
+            style: self.style.clone(),
+            on_link: None,
+            on_hover: None,
+            select: None,
+        };
         let fit = self.style.fit;
         let mut style = Style::default();
         if !fit {
@@ -418,17 +444,37 @@ impl Element for Flow {
         (id, FlowState { laid, kept })
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, state: &mut Self::RequestLayoutState, window: &mut Window, _: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
         // Laid out at the width it was given (measured layouts can be skipped when cached).
         let mut cached = state.laid.borrow_mut();
-        let fits = |w: Pixels, laid: &Laid| w == bounds.size.width || (self.style.fit && laid.widest <= bounds.size.width + px(0.5) && w >= bounds.size.width);
+        let fits = |w: Pixels, laid: &Laid| {
+            w == bounds.size.width || (self.style.fit && laid.widest <= bounds.size.width + px(0.5) && w >= bounds.size.width)
+        };
         if !cached.as_ref().is_some_and(|(w, laid)| fits(*w, laid)) {
             *cached = Some((bounds.size.width, self.laid_at(bounds.size.width, &state.kept, window)));
         }
-        (self.on_link.is_some() || self.on_hover.is_some() || self.select.is_some()).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
+        (self.on_link.is_some() || self.on_hover.is_some() || self.select.is_some())
+            .then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, state: &mut Self::RequestLayoutState, hitbox: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        state: &mut Self::RequestLayoutState,
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let cached = state.laid.borrow();
         let Some((_, laid)) = cached.as_ref() else { return };
         let mut links: Vec<(Bounds<Pixels>, usize)> = Vec::new();
@@ -447,12 +493,33 @@ impl Element for Flow {
                 unit_lines.push((bounds.origin.y + line.top, line.height));
                 for placed in &line.placed {
                     match placed {
-                        Placed::Word { line: shaped, x, at, .. } => unit_runs.push(super::select::Run { start: *at, end: at + shaped.len(), line: n, x: bounds.origin.x + offset + *x, width: shaped.width, shaped: Some(shaped.clone()) }),
-                        Placed::Math { layout, x, at, end, .. } => unit_runs.push(super::select::Run { start: *at, end: *end, line: n, x: bounds.origin.x + offset + *x, width: layout.width, shaped: None }),
+                        Placed::Word { line: shaped, x, at, .. } => unit_runs.push(super::select::Run {
+                            start: *at,
+                            end: at + shaped.len(),
+                            line: n,
+                            x: bounds.origin.x + offset + *x,
+                            width: shaped.width,
+                            shaped: Some(shaped.clone()),
+                        }),
+                        Placed::Math { layout, x, at, end, .. } => unit_runs.push(super::select::Run {
+                            start: *at,
+                            end: *end,
+                            line: n,
+                            x: bounds.origin.x + offset + *x,
+                            width: layout.width,
+                            shaped: None,
+                        }),
                     }
                 }
             }
-            let unit = super::select::Unit { text: laid.text.clone(), joiner: slot.joiner, location: slot.location.clone(), bounds, lines: unit_lines, runs: unit_runs };
+            let unit = super::select::Unit {
+                text: laid.text.clone(),
+                joiner: slot.joiner,
+                location: slot.location.clone(),
+                bounds,
+                lines: unit_lines,
+                runs: unit_runs,
+            };
             let mut layer = slot.layer.borrow_mut();
             found = layer.found_rects(slot.index, &unit);
             if let Some((a, b)) = layer.range_in(slot.index) {
@@ -503,7 +570,9 @@ impl Element for Flow {
             let mut runs = Vec::new();
             for placed in &line.placed {
                 let mark = match placed {
-                    Placed::Word { span, x, line: shaped, .. } => self.underline_of(span).map(|color| (*x, *x + shaped.width, color, (span.link, if span.link.is_some() { 0 } else { Rc::as_ptr(span) as usize }))),
+                    Placed::Word { span, x, line: shaped, .. } => self.underline_of(span).map(|color| {
+                        (*x, *x + shaped.width, color, (span.link, if span.link.is_some() { 0 } else { Rc::as_ptr(span) as usize }))
+                    }),
                     Placed::Math { .. } => None,
                 };
                 match (run.take(), mark) {
@@ -528,7 +597,9 @@ impl Element for Flow {
                     window.paint_quad(fill(Bounds::new(point(x0, y), size(end - start, px(1.))), color));
                 }
             }
-            let on_line = |r: &Bounds<Pixels>| r.top() >= bounds.origin.y + line.top - px(0.5) && r.top() < bounds.origin.y + line.top + line.height - px(0.5);
+            let on_line = |r: &Bounds<Pixels>| {
+                r.top() >= bounds.origin.y + line.top - px(0.5) && r.top() < bounds.origin.y + line.top + line.height - px(0.5)
+            };
             for (rect, color) in found.iter().filter(|(r, _)| on_line(r)) {
                 window.paint_quad(fill(*rect, *color).corner_radii(px(2.)));
             }
@@ -572,7 +643,8 @@ impl Element for Flow {
         }
         let links = Rc::new(links);
         if let (Some(handler), Some(hitbox)) = (self.on_hover.clone(), hitbox.clone()) {
-            let under = |links: &[(Bounds<Pixels>, usize)], p: Point<Pixels>| links.iter().find(|(b, _)| b.contains(&p)).map(|(b, l)| (*l, *b));
+            let under =
+                |links: &[(Bounds<Pixels>, usize)], p: Point<Pixels>| links.iter().find(|(b, _)| b.contains(&p)).map(|(b, l)| (*l, *b));
             let shown = if hitbox.is_hovered(window) { under(&links, window.mouse_position()) } else { None };
             // The link under a still pointer, where it's drawn now (the page
             // may have scrolled under it): its card follows it.

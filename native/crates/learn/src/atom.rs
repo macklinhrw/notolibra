@@ -162,7 +162,8 @@ pub enum ContentKind {
 }
 
 impl ContentKind {
-    pub const ALL: [ContentKind; 5] = [ContentKind::Video, ContentKind::Reading, ContentKind::CodeAlong, ContentKind::Audio, ContentKind::Explainer];
+    pub const ALL: [ContentKind; 5] =
+        [ContentKind::Video, ContentKind::Reading, ContentKind::CodeAlong, ContentKind::Audio, ContentKind::Explainer];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -279,7 +280,8 @@ impl Content {
     fn from_pairs(pairs: &[(String, String)]) -> Option<Content> {
         let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim().to_owned()).filter(|v| !v.is_empty());
         let source = get("source")?;
-        let kind = get("kind").and_then(|k| ContentKind::parse(&k)).or_else(|| source.ends_with(".html]]").then_some(ContentKind::Explainer))?;
+        let kind =
+            get("kind").and_then(|k| ContentKind::parse(&k)).or_else(|| source.ends_with(".html]]").then_some(ContentKind::Explainer))?;
         Some(Content {
             kind,
             source,
@@ -389,7 +391,8 @@ pub struct Atom {
     pub skipped: Option<DateTime<Utc>>,
     /// The learner's predictions under `## Before`: each content source
     /// (the `###` heading) and what they wrote.
-    pub before: Vec<(String, String)>,    /// A deck card's review (`crate::deck`): its deck, card and review.
+    pub before: Vec<(String, String)>,
+    /// A deck card's review (`crate::deck`): its deck, card and review.
     /// `None` for an atom that is its own note.
     pub card: Option<crate::deck::CardRef>,
 }
@@ -464,9 +467,11 @@ impl Atom {
 /// [`memory_properties`] writes them.
 pub fn memory_of(props: &Props) -> Memory {
     let state = match (props.number("stability"), props.number("difficulty")) {
-        (Some(stability), Some(difficulty)) if stability > 0. => {
-            Some(MemoryState { stability: stability as f32, difficulty: difficulty as f32, stability_fast: props.number("stability_fast").unwrap_or(stability) as f32 })
-        }
+        (Some(stability), Some(difficulty)) if stability > 0. => Some(MemoryState {
+            stability: stability as f32,
+            difficulty: difficulty as f32,
+            stability_fast: props.number("stability_fast").unwrap_or(stability) as f32,
+        }),
         _ => None,
     };
     Memory {
@@ -489,7 +494,15 @@ fn content_of(props: &Props) -> Vec<Content> {
         return listed;
     }
     match props.text("explainer") {
-        Some(explainer) => vec![Content { kind: ContentKind::Explainer, source: explainer.to_owned(), range: None, minutes: None, how: None, before: None, purpose: None }],
+        Some(explainer) => vec![Content {
+            kind: ContentKind::Explainer,
+            source: explainer.to_owned(),
+            range: None,
+            minutes: None,
+            how: None,
+            before: None,
+            purpose: None,
+        }],
         None => Vec::new(),
     }
 }
@@ -741,13 +754,22 @@ mod tests {
         );
         let atom = Atom::parse("Learning/M/Trace shapes.md", &note).unwrap();
         assert_eq!(atom.content.len(), 2);
-        assert_eq!((atom.content[0].kind, atom.content[0].minutes, atom.content[0].before.as_deref()), (ContentKind::Video, Some(31), Some("Predict the shape of C[X].")));
+        assert_eq!(
+            (atom.content[0].kind, atom.content[0].minutes, atom.content[0].before.as_deref()),
+            (ContentKind::Video, Some(31), Some("Predict the shape of C[X]."))
+        );
         assert_eq!((atom.content[1].kind, atom.content[1].purpose), (ContentKind::Explainer, Some(Purpose::Bridge)));
         assert_eq!(atom.content[0].label(), "Watch https://youtu.be/TCH · 01:48–32:17");
-        assert_eq!((atom.knowledge, atom.confusable.clone(), atom.same_as.clone()), (Some(Knowledge::Procedure), vec!["Broadcasting".to_owned()], vec!["Shapes".to_owned()]));
+        assert_eq!(
+            (atom.knowledge, atom.confusable.clone(), atom.same_as.clone()),
+            (Some(Knowledge::Procedure), vec!["Broadcasting".to_owned()], vec!["Shapes".to_owned()])
+        );
         // Marked done by its key (source and range), once; the prediction
         // kept under Before, replaced when rewritten.
-        assert_eq!((atom.content[0].key().as_str(), atom.content[1].key().as_str()), ("https://youtu.be/TCH · 01:48–32:17", "[[Trace shapes.html]]"));
+        assert_eq!(
+            (atom.content[0].key().as_str(), atom.content[1].key().as_str()),
+            ("https://youtu.be/TCH · 01:48–32:17", "[[Trace shapes.html]]")
+        );
         let key = atom.content[0].key();
         let done = mark_studied(&mark_studied(&note, &key).unwrap(), &key).unwrap();
         let atom = Atom::parse("Learning/M/Trace shapes.md", &done).unwrap();
@@ -762,7 +784,12 @@ mod tests {
         let older = Atom::parse("a.md", &mark_studied(&note, "https://youtu.be/TCH").unwrap()).unwrap();
         assert!(older.content_marked(0));
         // Two passages of one book are marked separately; a mark of the book alone names neither.
-        let book = note.replace("source: \"https://youtu.be/TCH\"\n    range: \"01:48–32:17\"", "source: \"[[B&H.pdf]]\"\n    range: \"§5.5, pp. 218–222\"").replace("source: \"[[Trace shapes.html]]\"\n    purpose: bridge", "source: \"[[B&H.pdf]]\"\n    range: \"§5.6\"");
+        let book = note
+            .replace(
+                "source: \"https://youtu.be/TCH\"\n    range: \"01:48–32:17\"",
+                "source: \"[[B&H.pdf]]\"\n    range: \"§5.5, pp. 218–222\"",
+            )
+            .replace("source: \"[[Trace shapes.html]]\"\n    purpose: bridge", "source: \"[[B&H.pdf]]\"\n    range: \"§5.6\"");
         let two = Atom::parse("a.md", &book).unwrap();
         let first = Atom::parse("a.md", &mark_studied(&book, &two.content[0].key()).unwrap()).unwrap();
         assert!(first.content_marked(0) && !first.content_marked(1));

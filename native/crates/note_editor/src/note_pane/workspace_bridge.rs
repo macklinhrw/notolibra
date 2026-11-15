@@ -91,7 +91,8 @@ impl NotePane {
             self.layout(&draft.text, false, cx);
             changed = true;
         }
-        if self.saved_text != draft.saved || self.disk_text != draft.disk || self.crlf != draft.crlf || self.unreadable != draft.unreadable {
+        if self.saved_text != draft.saved || self.disk_text != draft.disk || self.crlf != draft.crlf || self.unreadable != draft.unreadable
+        {
             self.saved_text = draft.saved.clone();
             self.disk_text = draft.disk.clone();
             self.crlf = draft.crlf;
@@ -158,7 +159,16 @@ impl NotePane {
             "source" => crate::editor::ViewMode::Source,
             _ => crate::editor::ViewMode::Live,
         };
-        self.restore(NoteSnapshot { path: self.open.clone(), view, scroll: px(viewport.scroll_top), selection: viewport.selection, collapsed: viewport.collapsed.clone() }, cx);
+        self.restore(
+            NoteSnapshot {
+                path: self.open.clone(),
+                view,
+                scroll: px(viewport.scroll_top),
+                selection: viewport.selection,
+                collapsed: viewport.collapsed.clone(),
+            },
+            cx,
+        );
     }
 
     pub fn history(&self) -> (bool, bool) {
@@ -178,10 +188,16 @@ impl NotePane {
     /// `.pane-content .editor-toolbar`).
     pub(super) fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let button = |id: &'static str, icon: &'static str, enabled: bool, back: bool, cx: &mut Context<Self>| {
-            let tip = if back { crate::keymap::tip(::ui::Tip::new("Go back"), "pane::GoBack", cx) } else { crate::keymap::tip(::ui::Tip::new("Go forward"), "pane::GoForward", cx) };
-            ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).tooltip_with(tip).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
-                cx.emit(super::NotePaneEvent::Navigate(if back { -1 } else { 1 }));
-            }))
+            let tip = if back {
+                crate::keymap::tip(::ui::Tip::new("Go back"), "pane::GoBack", cx)
+            } else {
+                crate::keymap::tip(::ui::Tip::new("Go forward"), "pane::GoForward", cx)
+            };
+            ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).tooltip_with(tip).on_click(cx.listener(
+                move |_, _: &ClickEvent, _, cx| {
+                    cx.emit(super::NotePaneEvent::Navigate(if back { -1 } else { 1 }));
+                },
+            ))
         };
         let (back, forward) = self.history;
         div()
@@ -193,4 +209,3 @@ impl NotePane {
             .child(button("note-forward", "arrow-right", forward, false, cx))
     }
 }
-

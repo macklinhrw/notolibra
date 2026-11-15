@@ -185,7 +185,11 @@ impl<R: Record> Store<R> {
         let Some(diff) = diff else { return HashSet::new() };
         let entries = diff.iter().map(|(id, (before, after))| (id.clone(), if forward { after.clone() } else { before.clone() })).collect();
         let ids = diff.keys().cloned().collect();
-        if forward { self.undo.push_back(diff) } else { self.redo.push(diff) }
+        if forward {
+            self.undo.push_back(diff)
+        } else {
+            self.redo.push(diff)
+        }
         self.write(entries, Source::User, false);
         ids
     }

@@ -33,9 +33,9 @@ use super::index::IndexService;
 use super::lens_chrome::{self as chrome, Look, RowSpec};
 use super::lens_model::{self as model, Found, Item, Kind, Line, Tint, WebHit, hue};
 use super::search::Drafts;
-use crate::message_markdown::{MarkdownElement, MessageDoc, live_metrics};
-use crate::launcher::applets::{self, Applet};
 use crate::host::LinkOptions;
+use crate::launcher::applets::{self, Applet};
+use crate::message_markdown::{MarkdownElement, MessageDoc, live_metrics};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::search::{HitKind, SearchFilters, SearchHit, creatable_name, highlight_ranges};
@@ -77,7 +77,10 @@ struct Response {
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Key {
     Today,
-    Note { path: String, position: Option<usize> },
+    Note {
+        path: String,
+        position: Option<usize>,
+    },
     Drawing(String),
     Web(String),
     Applet(&'static str),
@@ -244,28 +247,32 @@ impl LensSearch {
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
             let changed = weak.clone();
-            let mut field = ui::TextInput::sized("Search notes, drawings, the web, applets…", &query, 17., window, cx, move |text, window, cx| {
-                let _ = changed.update(cx, |this, cx| this.typed(text, window, cx));
-            });
+            let mut field =
+                ui::TextInput::sized("Search notes, drawings, the web, applets…", &query, 17., window, cx, move |text, window, cx| {
+                    let _ = changed.update(cx, |this, cx| this.typed(text, window, cx));
+                });
             let keys = weak.clone();
             field.on_key(move |key, window, cx| keys.update(cx, |this, cx| this.key(key, window, cx)).unwrap_or(false));
             field
         });
-        let subscriptions = vec![cx.observe(&service, |this: &mut Self, service, cx| {
-            let generation = service.read(cx).generation;
-            if generation != this.generation {
-                this.generation = generation;
-                this.previews.retain(|key, _| matches!(key, Key::Web(_)));
+        let subscriptions = vec![
+            cx.observe(&service, |this: &mut Self, service, cx| {
+                let generation = service.read(cx).generation;
+                if generation != this.generation {
+                    this.generation = generation;
+                    this.previews.retain(|key, _| matches!(key, Key::Web(_)));
+                    this.docs = NoteDocs::default();
+                    this.load_recent(cx);
+                    this.stale = true;
+                    this.run(cx);
+                }
+            }),
+            cx.observe_global::<crate::appearance::Appearance>(|this: &mut Self, cx| {
+                // Previews take the note theme: draw them in the new one.
                 this.docs = NoteDocs::default();
-                this.load_recent(cx);
-                this.stale = true;
-                this.run(cx);
-            }
-        }), cx.observe_global::<crate::appearance::Appearance>(|this: &mut Self, cx| {
-            // Previews take the note theme: draw them in the new one.
-            this.docs = NoteDocs::default();
-            cx.notify();
-        })];
+                cx.notify();
+            }),
+        ];
         let mut this = LensSearch {
             root,
             service,
@@ -438,7 +445,12 @@ impl LensSearch {
                     let started = Instant::now();
                     let results = index.search_with_drafts(&request.query, "", LIMIT, request.filters, &drafts);
                     let has_page = index.has_page(&request.query);
-                    let mut found = Found { page_count: results.page_count, block_count: results.block_count, blocks: results.blocks, ..Default::default() };
+                    let mut found = Found {
+                        page_count: results.page_count,
+                        block_count: results.block_count,
+                        blocks: results.blocks,
+                        ..Default::default()
+                    };
                     for hit in results.pages {
                         if index.note(&hit.path).is_some_and(|record| record.drawing.is_some()) {
                             found.drawings.push(hit);
@@ -455,7 +467,11 @@ impl LensSearch {
                             .suggest(&words, WEB_LIMIT)
                             .unwrap_or_default()
                             .into_iter()
-                            .map(|s| WebHit { title: if s.title.trim().is_empty() { s.url.clone() } else { s.title }, url: s.url, bookmarked: s.bookmarked })
+                            .map(|s| WebHit {
+                                title: if s.title.trim().is_empty() { s.url.clone() } else { s.title },
+                                url: s.url,
+                                bookmarked: s.bookmarked,
+                            })
                             .collect();
                     }
                     (found, has_page, started.elapsed())
@@ -465,7 +481,15 @@ impl LensSearch {
             let _ = this.update(cx, |this, cx| {
                 this.running = false;
                 found.applets = applets::find(&request.query, applets::Category::All, &used).into_iter().map(|a| a.id).collect();
-                log::debug!("lens: {:?} in {:.1} ms ({} pages, {} drawings, {} blocks, {} web)", request.query, elapsed.as_secs_f64() * 1000., found.pages.len(), found.drawings.len(), found.block_count, found.web.len());
+                log::debug!(
+                    "lens: {:?} in {:.1} ms ({} pages, {} drawings, {} blocks, {} web)",
+                    request.query,
+                    elapsed.as_secs_f64() * 1000.,
+                    found.pages.len(),
+                    found.drawings.len(),
+                    found.block_count,
+                    found.web.len()
+                );
                 // A refresh of the same search keeps the selection.
                 let reset = this.response.as_ref().is_none_or(|r| r.request != request);
                 this.stale = false;
@@ -509,7 +533,8 @@ impl LensSearch {
 
     /// The applets used last, else Tasks, Drawing and Chat.
     fn applets_used(&self, cx: &App) -> Vec<&'static str> {
-        let mut ids: Vec<&'static str> = crate::launcher::recent::ids(cx).iter().filter_map(|id| applets::APPLETS.iter().find(|a| a.id == id).map(|a| a.id)).collect();
+        let mut ids: Vec<&'static str> =
+            crate::launcher::recent::ids(cx).iter().filter_map(|id| applets::APPLETS.iter().find(|a| a.id == id).map(|a| a.id)).collect();
         for fallback in ["tasks", "drawing", "chat", "pomodoro", "graph"] {
             if !ids.contains(&fallback) {
                 ids.push(fallback);
@@ -567,7 +592,12 @@ impl LensSearch {
                 },
                 // Until the answer comes the rows shown stay, unless the kind
                 // changed what they hold.
-                None => self.lines.iter().filter(|l| l.item().is_none_or(|i| self.kind == Kind::All || i.kind() == self.kind)).cloned().collect(),
+                None => self
+                    .lines
+                    .iter()
+                    .filter(|l| l.item().is_none_or(|i| self.kind == Kind::All || i.kind() == self.kind))
+                    .cloned()
+                    .collect(),
             }
         };
         if let (Some(typed), true) = (self.typed, self.current().is_some()) {
@@ -681,7 +711,9 @@ impl LensSearch {
     /// `canCreate`: no page has the typed name.
     fn can_create(&self) -> bool {
         let Some(response) = self.current() else { return false };
-        !response.has_page && creatable_name(&self.query) && !response.found.pages.iter().chain(response.found.drawings.iter()).any(|hit| hit.score == 0)
+        !response.has_page
+            && creatable_name(&self.query)
+            && !response.found.pages.iter().chain(response.found.drawings.iter()).any(|hit| hit.score == 0)
     }
 
     fn today_path(&self, cx: &App) -> (String, String) {
@@ -725,12 +757,16 @@ impl LensSearch {
         let previews = &self.previews;
         self.pane.step(
             |(key, _)| matches!(key, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_)) || previews.contains_key(key),
-            |(key, item)| matches!(item, Item::Block(_) | Item::Meaning(_)) && matches!(previews.get(key), Some(Preview::Note(note)) if note.hit.is_some()),
+            |(key, item)| {
+                matches!(item, Item::Block(_) | Item::Meaning(_))
+                    && matches!(previews.get(key), Some(Preview::Note(note)) if note.hit.is_some())
+            },
         );
     }
 
     fn load_preview(&mut self, key: Key, cx: &mut Context<Self>) {
-        if self.previews.contains_key(&key) || self.loading.contains(&key) || matches!(key, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_)) {
+        if self.previews.contains_key(&key) || self.loading.contains(&key) || matches!(key, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_))
+        {
             return;
         }
         if self.previews.len() > PREVIEWS_KEPT {
@@ -741,17 +777,26 @@ impl LensSearch {
         let today = self.today_path(cx).1;
         let loaded = key.clone();
         let draft = match &key {
-            Key::Note { path, .. } => self.drafts.as_ref().and_then(|drafts| drafts(cx).into_iter().find(|(p, _)| p == path).map(|(_, text)| text)),
+            Key::Note { path, .. } => {
+                self.drafts.as_ref().and_then(|drafts| drafts(cx).into_iter().find(|(p, _)| p == path).map(|(_, text)| text))
+            }
             _ => None,
         };
         let root = self.root.clone();
         let background = cx.background_executor().spawn(async move {
             match &loaded {
                 Key::Note { path, position } => Some(Preview::Note(note_preview(&index, &root, path, *position, draft))),
-                Key::Drawing(path) => Some(Preview::Drawing(DrawingPreview { size: index.note(path).and_then(|r| r.drawing.as_ref().map(|d| (d.width, d.height))), modified: index.note(path).map(|r| r.modified_ms()), image: None })),
+                Key::Drawing(path) => Some(Preview::Drawing(DrawingPreview {
+                    size: index.note(path).and_then(|r| r.drawing.as_ref().map(|d| (d.width, d.height))),
+                    modified: index.note(path).map(|r| r.modified_ms()),
+                    image: None,
+                })),
                 Key::Web(url) => {
                     let place = crate::browsing::store().place(url).ok().flatten();
-                    Some(Preview::Web(WebPreview { visits: place.as_ref().map_or(0, |p| p.visit_count), last_visit: place.and_then(|p| p.last_visit) }))
+                    Some(Preview::Web(WebPreview {
+                        visits: place.as_ref().map_or(0, |p| p.visit_count),
+                        last_visit: place.and_then(|p| p.last_visit),
+                    }))
                 }
                 Key::Today => Some(Preview::Today(today_preview(&index, &today))),
                 Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_) => None,
@@ -806,10 +851,12 @@ impl LensSearch {
     pub fn selection_for_test(&self) -> (usize, bool) {
         let rows = model::rows(&self.lines);
         let place = rows.iter().position(|&i| i == self.selected).unwrap_or(0);
-        let loaded = self.pane.shown().is_some_and(|(k, _)| self.previews.contains_key(k) || matches!(k, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_)));
+        let loaded = self
+            .pane
+            .shown()
+            .is_some_and(|(k, _)| self.previews.contains_key(k) || matches!(k, Key::Applet(_) | Key::Chat(_) | Key::ShowAll(_)));
         (place, loaded)
     }
-
 }
 
 fn applet(id: &str) -> Option<&'static Applet> {
@@ -822,7 +869,14 @@ fn applet(id: &str) -> Option<&'static Applet> {
 /// in `folder` (empty: the vault), as rows: the note's title, its nearest
 /// passage on one line, and where it starts. The Search applet shows them
 /// too.
-pub(crate) fn meaning_hits(embeddings: &vault_embed::VaultEmbeddings, index: &crate::index::Index, root: &std::path::Path, query: &str, folder: &str, limit: usize) -> Vec<SearchHit> {
+pub(crate) fn meaning_hits(
+    embeddings: &vault_embed::VaultEmbeddings,
+    index: &crate::index::Index,
+    root: &std::path::Path,
+    query: &str,
+    folder: &str,
+    limit: usize,
+) -> Vec<SearchHit> {
     let hits = match embeddings.search(query, folder, limit) {
         Ok(hits) => hits,
         Err(error) => {
@@ -832,9 +886,20 @@ pub(crate) fn meaning_hits(embeddings: &vault_embed::VaultEmbeddings, index: &cr
     };
     hits.into_iter()
         .map(|hit| {
-            let title = index.note(&hit.path).map(|record| record.title.clone()).unwrap_or_else(|| vault_index::catalog::title_of(&hit.path));
-            let passage = std::fs::read_to_string(root.join(&hit.path)).ok().and_then(|text| text.get(hit.start..hit.end).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))).unwrap_or_default();
-            SearchHit { kind: HitKind::Block, path: hit.path, title, text: passage.chars().take(200).collect(), position: hit.start, score: 0 }
+            let title =
+                index.note(&hit.path).map(|record| record.title.clone()).unwrap_or_else(|| vault_index::catalog::title_of(&hit.path));
+            let passage = std::fs::read_to_string(root.join(&hit.path))
+                .ok()
+                .and_then(|text| text.get(hit.start..hit.end).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")))
+                .unwrap_or_default();
+            SearchHit {
+                kind: HitKind::Block,
+                path: hit.path,
+                title,
+                text: passage.chars().take(200).collect(),
+                position: hit.start,
+                score: 0,
+            }
         })
         .collect()
 }
@@ -929,9 +994,17 @@ fn stretch(body: &str, near: Option<usize>, limit: usize) -> (usize, usize) {
 
 /// A note's preview, read off the UI thread: its tags and backlinks from the
 /// index, and its Markdown from `draft` (unsaved edits) or the file.
-pub(super) fn note_preview(index: &vault_index::VaultIndex, root: &std::path::Path, path: &str, position: Option<usize>, draft: Option<String>) -> NotePreview {
+pub(super) fn note_preview(
+    index: &vault_index::VaultIndex,
+    root: &std::path::Path,
+    path: &str,
+    position: Option<usize>,
+    draft: Option<String>,
+) -> NotePreview {
     let Some(record) = index.note(path) else { return NotePreview { missing: true, ..Default::default() } };
-    let Some(full) = draft.or_else(|| std::fs::read_to_string(root.join(path)).ok()) else { return NotePreview { missing: true, ..Default::default() } };
+    let Some(full) = draft.or_else(|| std::fs::read_to_string(root.join(path)).ok()) else {
+        return NotePreview { missing: true, ..Default::default() };
+    };
     // The body: after the frontmatter, and the blank lines after it.
     let header = if full.starts_with(&record.header) { record.header.len() } else { 0 };
     let after = &full[header..];
@@ -940,7 +1013,14 @@ pub(super) fn note_preview(index: &vault_index::VaultIndex, root: &std::path::Pa
     // Block offsets are into the text after the frontmatter.
     let blocks = &record.blocks.blocks;
     let offset = record.header.len();
-    let hit = position.and_then(|p| blocks.iter().find(|b| p >= b.from + offset && p < (b.to + offset).max(b.from + offset + 1)).or_else(|| blocks.iter().rev().find(|b| b.from + offset <= p))).map(|b| (b.from.saturating_sub(lead), b.to.saturating_sub(lead)));
+    let hit = position
+        .and_then(|p| {
+            blocks
+                .iter()
+                .find(|b| p >= b.from + offset && p < (b.to + offset).max(b.from + offset + 1))
+                .or_else(|| blocks.iter().rev().find(|b| b.from + offset <= p))
+        })
+        .map(|b| (b.from.saturating_sub(lead), b.to.saturating_sub(lead)));
     let (from, to) = stretch(body, hit.map(|(start, _)| start), PREVIEW_BYTES);
     let text = body[from..to].to_owned();
     // The index's offsets may be from an older version of the file: keep the
@@ -1015,9 +1095,16 @@ impl LensSearch {
             }
             Item::Page(hit) | Item::Drawing(hit) => {
                 let drawing = matches!(item, Item::Drawing(_));
-                let when = (self.query.trim().is_empty() && hit.position > 0).then(|| format!("edited {}", ago(hit.position as f64))).unwrap_or_default();
+                let when = (self.query.trim().is_empty() && hit.position > 0)
+                    .then(|| format!("edited {}", ago(hit.position as f64)))
+                    .unwrap_or_default();
                 let place = chrome::with_tail(chrome::folder_place(&hit.path), when);
-                spec(if drawing { "pen-line" } else { "file-text" }, Some(if drawing { hue::DRAWING } else { hue::PAGE }), hit.title.clone(), place)
+                spec(
+                    if drawing { "pen-line" } else { "file-text" },
+                    Some(if drawing { hue::DRAWING } else { hue::PAGE }),
+                    hit.title.clone(),
+                    place,
+                )
             }
             Item::Block(hit) => {
                 let text = hit.text.replace('\n', " ");
@@ -1051,14 +1138,24 @@ impl LensSearch {
             }
             Item::Applet(id) => {
                 let applet = applet(id);
-                spec(applet.map_or("layout-grid", |a| a.icon), Some(hue::APPLET), applet.map_or("", |a| a.name).to_owned(), quiet(applet.map_or("", |a| a.description).to_owned()))
+                spec(
+                    applet.map_or("layout-grid", |a| a.icon),
+                    Some(hue::APPLET),
+                    applet.map_or("", |a| a.name).to_owned(),
+                    quiet(applet.map_or("", |a| a.description).to_owned()),
+                )
             }
             Item::Chat(c) => {
                 let place = if c.snippet.is_empty() { quiet(format!("Chat · {}", ago(c.at as f64))) } else { quiet(c.snippet.clone()) };
                 spec("message-square", Some(hue::CHAT), c.title.clone(), place)
             }
             Item::ShowAll(kind, n) => {
-                let mut spec = spec("chevrons-down", None, format!("Show all {} {}", ui_count(*n), kind.noun()), vec![(format!("Tab to {}", kind.label()), chrome::Ink::Mark)]);
+                let mut spec = spec(
+                    "chevrons-down",
+                    None,
+                    format!("Show all {} {}", ui_count(*n), kind.noun()),
+                    vec![(format!("Tab to {}", kind.label()), chrome::Ink::Mark)],
+                );
                 spec.ranges.clear();
                 spec.place_ranges.clear();
                 spec.weight = FontWeight::NORMAL;
@@ -1078,7 +1175,9 @@ impl LensSearch {
         let shortcut = |index: usize| rows.iter().position(|&i| i == index).filter(|p| *p < 9).map(|p| format!("⌘{}", p + 1));
         for (index, line) in self.lines.iter().enumerate() {
             match line {
-                Line::Header { label, count } => children.push(chrome::divider_header(look, label, count.map(ui_count), line.height()).into_any_element()),
+                Line::Header { label, count } => {
+                    children.push(chrome::divider_header(look, label, count.map(ui_count), line.height()).into_any_element())
+                }
                 Line::Row { item, top } => {
                     let mut spec = self.item_spec(item);
                     let selected = index == self.selected;
@@ -1122,7 +1221,11 @@ impl LensSearch {
         };
         let background = LinkOptions { keep: true, background: true, side: false };
         let beside = LinkOptions { keep: false, background: false, side: true };
-        vec![chip("lens-top-open", "↵ Open", LinkOptions::default(), item.clone(), cx), chip("lens-top-bg", "⌘↵ Background", background, item.clone(), cx), chip("lens-top-side", "⇧↵ Beside", beside, item.clone(), cx)]
+        vec![
+            chip("lens-top-open", "↵ Open", LinkOptions::default(), item.clone(), cx),
+            chip("lens-top-bg", "⌘↵ Background", background, item.clone(), cx),
+            chip("lens-top-side", "⇧↵ Beside", beside, item.clone(), cx),
+        ]
     }
 
     fn render_empty(&self, look: &Look) -> Div {
@@ -1139,7 +1242,10 @@ impl LensSearch {
         } else if self.can_create() {
             format!("No matches. ↵ creates “{}” in your inbox.", self.query.trim())
         } else {
-            format!("No {} match. Try fewer words, or turn off strict matching in the scope menu.", if self.kind == Kind::All { "results".to_owned() } else { self.kind.noun().to_owned() })
+            format!(
+                "No {} match. Try fewer words, or turn off strict matching in the scope menu.",
+                if self.kind == Kind::All { "results".to_owned() } else { self.kind.noun().to_owned() }
+            )
         };
         div().px(px(14.)).py(px(30.)).text_color(look.faint).child(text)
     }
@@ -1176,16 +1282,36 @@ impl LensSearch {
                     // A block result: its first match lit as the selection, else the whole block.
                     let select = note.hit.map(|(start, end)| {
                         let block = note.text.get(start as usize..end as usize).unwrap_or("");
-                        highlight_ranges(block, &self.query, self.filters).first().map_or((start, end), |(a, b)| (start + *a as u32, start + *b as u32))
+                        highlight_ranges(block, &self.query, self.filters)
+                            .first()
+                            .map_or((start, end), |(a, b)| (start + *a as u32, start + *b as u32))
                     });
                     div().mt(px(10.)).child(self.docs.element(&doc_key(&hit.path, position), note, select, self.preview_width.get(), cx))
                 });
-                let cut = |shown: bool, place: &str| shown.then(|| div().my(px(6.)).text_style(ui::Type::Small).text_color(look.faint).child(format!("More of the note {place} · ↵ opens it")));
+                let cut = |shown: bool, place: &str| {
+                    shown.then(|| {
+                        div()
+                            .my(px(6.))
+                            .text_style(ui::Type::Small)
+                            .text_color(look.faint)
+                            .child(format!("More of the note {place} · ↵ opens it"))
+                    })
+                };
                 let (above, below) = note.map_or((false, false), |n| n.cut);
-                let missing = note.is_some_and(|n| n.missing).then(|| div().mt(px(10.)).text_color(look.faint).child("This note isn't in the index yet."));
+                let missing = note
+                    .is_some_and(|n| n.missing)
+                    .then(|| div().mt(px(10.)).text_color(look.faint).child("This note isn't in the index yet."));
                 div()
                     .child(chrome::crumb(look, &crumbs))
-                    .child(chrome::sheet(look).child(chrome::title(look, hit.title.clone())).child(chrome::meta_chips(look, &chips)).children(cut(above, "above")).children(body).children(cut(below, "below")).children(missing))
+                    .child(
+                        chrome::sheet(look)
+                            .child(chrome::title(look, hit.title.clone()))
+                            .child(chrome::meta_chips(look, &chips))
+                            .children(cut(above, "above"))
+                            .children(body)
+                            .children(cut(below, "below"))
+                            .children(missing),
+                    )
                     .into_any_element()
             }
             Item::Drawing(hit) => {
@@ -1204,14 +1330,36 @@ impl LensSearch {
                 }
                 let picture: AnyElement = match drawing.and_then(|d| d.image.clone()) {
                     Some(image) => img(image).w_full().h_full().object_fit(ObjectFit::Contain).into_any_element(),
-                    None => div().size_full().flex().items_center().justify_center().text_color(look.faint).child(if drawing.is_some() { "Preparing the preview…" } else { "" }).into_any_element(),
+                    None => div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(look.faint)
+                        .child(if drawing.is_some() { "Preparing the preview…" } else { "" })
+                        .into_any_element(),
                 };
                 div()
                     .child(chrome::crumb(look, &crumbs))
                     .child(chrome::title(look, hit.title.clone()))
                     .child(chrome::meta_chips(look, &chips))
-                    .child(div().mt(px(10.)).h(px(280.)).rounded(px(12.)).overflow_hidden().bg(look.sheet).shadow(ui::tint::sheet_shadow(&look.c)).child(picture))
-                    .child(div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child("The cached preview image; open the drawing to edit it."))
+                    .child(
+                        div()
+                            .mt(px(10.))
+                            .h(px(280.))
+                            .rounded(px(12.))
+                            .overflow_hidden()
+                            .bg(look.sheet)
+                            .shadow(ui::tint::sheet_shadow(&look.c))
+                            .child(picture),
+                    )
+                    .child(
+                        div()
+                            .mt(px(10.))
+                            .text_size(px(12.))
+                            .text_color(look.faint)
+                            .child("The cached preview image; open the drawing to edit it."),
+                    )
                     .into_any_element()
             }
             Item::Web(web) => {
@@ -1233,14 +1381,35 @@ impl LensSearch {
                 }
                 div()
                     .child(chrome::crumb(look, &["Web".to_owned(), if web.bookmarked { "Bookmarks".into() } else { "History".into() }]))
-                    .child(chrome::sheet(look).child(chrome::title(look, web.title.clone())).child(chrome::meta_chips(look, &chips)).child(div().mt(px(10.)).font_family(ui::MONO).text_size(px(12.)).text_color(look.hue(hue::WEB)).line_clamp(3).child(web.url.clone())))
+                    .child(
+                        chrome::sheet(look).child(chrome::title(look, web.title.clone())).child(chrome::meta_chips(look, &chips)).child(
+                            div()
+                                .mt(px(10.))
+                                .font_family(ui::MONO)
+                                .text_size(px(12.))
+                                .text_color(look.hue(hue::WEB))
+                                .line_clamp(3)
+                                .child(web.url.clone()),
+                        ),
+                    )
                     .child(div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child("Opens in a new tab."))
                     .into_any_element()
             }
             Item::Chat(c) => div()
-                .child(chrome::crumb(look, &["Chats".to_owned(), if c.message.is_some() { "Message".to_owned() } else { "Title".to_owned() }]))
-                .child(chrome::sheet(look).child(chrome::title(look, c.title.clone())).when(!c.snippet.is_empty(), |d| d.child(div().mt(px(6.)).text_color(look.dim).child(c.snippet.clone()))))
-                .child(div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child(if c.message.is_some() { "Opens the chat at this message, the words marked." } else { "Opens the chat." }))
+                .child(chrome::crumb(
+                    look,
+                    &["Chats".to_owned(), if c.message.is_some() { "Message".to_owned() } else { "Title".to_owned() }],
+                ))
+                .child(
+                    chrome::sheet(look)
+                        .child(chrome::title(look, c.title.clone()))
+                        .when(!c.snippet.is_empty(), |d| d.child(div().mt(px(6.)).text_color(look.dim).child(c.snippet.clone()))),
+                )
+                .child(div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child(if c.message.is_some() {
+                    "Opens the chat at this message, the words marked."
+                } else {
+                    "Opens the chat."
+                }))
                 .into_any_element(),
             Item::Applet(id) => {
                 let applet = applet(id);
@@ -1253,8 +1422,22 @@ impl LensSearch {
                             .gap(px(12.))
                             .mt(px(6.))
                             .mb(px(18.))
-                            .child(ui::IconTile::new(applet.map_or("layout-grid", |a| a.icon)).color(look.hue(hue::APPLET)).edged().box_size(px(72.)).glyph(px(34.)).rounded(px(20.)))
-                            .child(div().flex().flex_col().gap(px(4.)).child(chrome::title(look, applet.map_or("", |a| a.name).to_owned()).mb_0()).child(div().text_color(look.dim).child(applet.map_or("", |a| a.description).to_owned()))),
+                            .child(
+                                ui::IconTile::new(applet.map_or("layout-grid", |a| a.icon))
+                                    .color(look.hue(hue::APPLET))
+                                    .edged()
+                                    .box_size(px(72.))
+                                    .glyph(px(34.))
+                                    .rounded(px(20.)),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(4.))
+                                    .child(chrome::title(look, applet.map_or("", |a| a.name).to_owned()).mb_0())
+                                    .child(div().text_color(look.dim).child(applet.map_or("", |a| a.description).to_owned())),
+                            ),
                     )
                     .into_any_element()
             }
@@ -1274,22 +1457,41 @@ impl LensSearch {
         };
         let now = chrono::Local::now();
         let hour = chrono::Timelike::hour(&now);
-        let greeting = if hour < 12 { "Good morning" } else if hour < 18 { "Good afternoon" } else { "Good evening" };
+        let greeting = if hour < 12 {
+            "Good morning"
+        } else if hour < 18 {
+            "Good afternoon"
+        } else {
+            "Good evening"
+        };
         let tile = |dh: Tint| {
             let ink = look.hue(dh);
             div()
                 .rounded(px(12.))
                 .px(px(12.))
                 .py(px(10.))
-                .bg(linear_gradient(150., linear_color_stop(ink.opacity(look.a(0.13, 0.2)), 0.), linear_color_stop(ink.opacity(look.a(0.03, 0.05)), 1.)))
+                .bg(linear_gradient(
+                    150.,
+                    linear_color_stop(ink.opacity(look.a(0.13, 0.2)), 0.),
+                    linear_color_stop(ink.opacity(look.a(0.03, 0.05)), 1.),
+                ))
                 .border_1()
                 .border_color(ink.opacity(look.a(0.22, 0.28)))
         };
-        let tile_head = |title: &str, keys: &str| div().flex().items_center().justify_between().child(div().font_weight(FontWeight::SEMIBOLD).text_color(look.fg).child(title.to_owned())).child(ui::Kbd::new(keys.to_owned()));
+        let tile_head = |title: &str, keys: &str| {
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(div().font_weight(FontWeight::SEMIBOLD).text_color(look.fg).child(title.to_owned()))
+                .child(ui::Kbd::new(keys.to_owned()))
+        };
         let (_, path) = self.today_path(cx);
         let daily = {
             let sub = match today {
-                Some(t) if t.exists => format!("{} · {} word{}", path.trim_end_matches(".md"), ui_count(t.words), if t.words == 1 { "" } else { "s" }),
+                Some(t) if t.exists => {
+                    format!("{} · {} word{}", path.trim_end_matches(".md"), ui_count(t.words), if t.words == 1 { "" } else { "s" })
+                }
                 Some(_) => format!("{} · not created yet: ↵ creates it", path.trim_end_matches(".md")),
                 None => path.trim_end_matches(".md").to_owned(),
             };
@@ -1299,17 +1501,21 @@ impl LensSearch {
                 .child(tile_head("Daily note", "↵"))
                 .child(div().text_size(px(12.)).text_color(look.dim).child(sub))
                 .when(!tasks.is_empty(), |d| {
-                    d.child(div().mt(px(9.)).flex().flex_col().gap(px(5.)).children(tasks.into_iter().enumerate().map(|(i, (text, done))| {
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(9.))
-                            .when(done, |d| d.text_color(look.faint).line_through())
-                            .child(ui::Checkbox::new(("lens-today-task", i)).checked(done).color(mint).box_size(px(13.)))
-                            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(text))
-                    })))
+                    d.child(div().mt(px(9.)).flex().flex_col().gap(px(5.)).children(tasks.into_iter().enumerate().map(
+                        |(i, (text, done))| {
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(9.))
+                                .when(done, |d| d.text_color(look.faint).line_through())
+                                .child(ui::Checkbox::new(("lens-today-task", i)).checked(done).color(mint).box_size(px(13.)))
+                                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(text))
+                        },
+                    )))
                 })
-                .when(today.is_some_and(|t| t.exists && t.tasks.is_empty()), |d| d.child(div().mt(px(8.)).text_size(px(12.)).text_color(look.faint).child("No tasks in today's note.")))
+                .when(today.is_some_and(|t| t.exists && t.tasks.is_empty()), |d| {
+                    d.child(div().mt(px(8.)).text_size(px(12.)).text_color(look.faint).child("No tasks in today's note."))
+                })
         };
         let pomodoro = self.pomodoro(cx).map(|p| {
             let amber = look.hue(hue::DRAWING);
@@ -1320,13 +1526,27 @@ impl LensSearch {
                     .gap(px(12.))
                     .mt(px(8.))
                     .child(ui::ProgressRing::new(p.progress, 50.).stroke(5.).color(amber).track(amber.opacity(0.2)))
-                    .child(div().child(div().text_size(px(28.)).line_height(px(30.)).font_weight(FontWeight::LIGHT).tabular_nums().text_color(look.fg).child(p.clock)).child(div().text_size(px(12.)).text_color(look.dim).child(p.status))),
+                    .child(
+                        div()
+                            .child(
+                                div()
+                                    .text_size(px(28.))
+                                    .line_height(px(30.))
+                                    .font_weight(FontWeight::LIGHT)
+                                    .tabular_nums()
+                                    .text_color(look.fg)
+                                    .child(p.clock),
+                            )
+                            .child(div().text_size(px(12.)).text_color(look.dim).child(p.status)),
+                    ),
             )
         });
         div()
             .child(chrome::crumb(look, &[now.format("%A, %-d %B").to_string()]))
             .child(chrome::title(look, greeting))
-            .child(div().flex().flex_col().gap(px(10.)).mt(px(6.)).child(daily).children(pomodoro.map(|p| div().flex().gap(px(10.)).child(p))))
+            .child(
+                div().flex().flex_col().gap(px(10.)).mt(px(6.)).child(daily).children(pomodoro.map(|p| div().flex().gap(px(10.)).child(p))),
+            )
             .into_any_element()
     }
 
@@ -1343,7 +1563,11 @@ impl LensSearch {
             organize::pomodoro::Status::Paused => format!("{} · paused", state.phase.name()),
             organize::pomodoro::Status::Idle => "Not running".to_owned(),
         };
-        Some(Pomodoro { clock: organize::pomodoro::clock(remaining), progress: organize::pomodoro::progress_of(state, &settings, now) as f32, status })
+        Some(Pomodoro {
+            clock: organize::pomodoro::clock(remaining),
+            progress: organize::pomodoro::progress_of(state, &settings, now) as f32,
+            status,
+        })
     }
 
     /// The preview over the palette on or off (`render_peek`); while on it
@@ -1389,7 +1613,8 @@ impl LensSearch {
         let opacities = self.pane.opacities();
         let shown = self.pane.shown().cloned().map(|(key, item)| self.render_preview(look, &key, &item, cx));
         let fading = self.pane.fading().cloned().filter(|_| opacities.1 > 0.).map(|(key, item)| self.render_preview(look, &key, &item, cx));
-        chrome::preview_layers("lens-preview", look, &self.pane.scroll, self.pane.fading_scroll(), opacities, shown, fading).into_any_element()
+        chrome::preview_layers("lens-preview", look, &self.pane.scroll, self.pane.fading_scroll(), opacities, shown, fading)
+            .into_any_element()
     }
 
     /// Whether the held preview is still settling (its data loading, a
@@ -1410,15 +1635,17 @@ impl LensSearch {
         let look = Look::of(ui::colors(cx));
         let pane = self.preview_pane(&look, width - 36. - 32., cx);
         let page = height - 120.;
-        let sheet = chrome::peek_sheet(&look, &self.peek_focus, width, height, pane).on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-            cx.stop_propagation();
-            if event.keystroke.key == "escape" {
-                this.set_peek(false, window, cx);
-                return;
-            }
-            chrome::peek_key(&this.pane.scroll, &event.keystroke.key, page);
-            cx.notify();
-        }));
+        let sheet = chrome::peek_sheet(&look, &self.peek_focus, width, height, pane).on_key_down(cx.listener(
+            move |this, event: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                if event.keystroke.key == "escape" {
+                    this.set_peek(false, window, cx);
+                    return;
+                }
+                chrome::peek_key(&this.pane.scroll, &event.keystroke.key, page);
+                cx.notify();
+            },
+        ));
         Some(sheet.into_any_element())
     }
 
@@ -1429,7 +1656,11 @@ impl LensSearch {
         if self.kind != Kind::All {
             on.push(self.kind.label());
         }
-        for (label, set) in [("Match case", self.filters.case_sensitive), ("Whole words", self.filters.whole_word), ("Exact phrase", self.filters.exact_phrase)] {
+        for (label, set) in [
+            ("Match case", self.filters.case_sensitive),
+            ("Whole words", self.filters.whole_word),
+            ("Exact phrase", self.filters.exact_phrase),
+        ] {
             if set {
                 on.push(label);
             }
@@ -1469,7 +1700,16 @@ impl LensSearch {
     /// full width inside a clip that widens as it opens, so it never reflows.
     fn render_refine(&self, look: &Look, cx: &mut Context<Self>) -> AnyElement {
         let found = self.counts().filter(|_| !self.query.trim().is_empty());
-        let heading = |label: &'static str| div().px(px(10.)).pt(px(12.)).pb(px(4.)).text_style(ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(look.faint).child(label);
+        let heading = |label: &'static str| {
+            div()
+                .px(px(10.))
+                .pt(px(12.))
+                .pb(px(4.))
+                .text_style(ui::Type::Caption)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(look.faint)
+                .child(label)
+        };
         let kinds = Kind::ALL.iter().map(|&kind| {
             let on = kind == self.kind;
             div()
@@ -1486,7 +1726,9 @@ impl LensSearch {
                 .when(!on, |d| d.hover(|d| d.bg(look.mini)))
                 .child(div().w(px(14.)).flex_none().children(on.then(|| ui::Icon::new("check").size_px(px(13.)).color(look.fg))))
                 .child(div().flex_1().child(kind.label()))
-                .children(found.map(|f| div().font_family(ui::MONO).text_size(px(10.5)).text_color(look.faint).child(ui_count(f.count(kind)))))
+                .children(
+                    found.map(|f| div().font_family(ui::MONO).text_size(px(10.5)).text_color(look.faint).child(ui_count(f.count(kind)))),
+                )
                 .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.set_kind(kind, cx);
@@ -1572,22 +1814,38 @@ impl Render for LensSearch {
         let on = self.refinements();
         let clear = (!on.is_empty() && !self.refine_open).then(|| {
             let label = if on.len() == 1 { on[0].to_owned() } else { format!("{} +{}", on[0], on.len() - 1) };
-            chrome::clear_chip(&look, label, cx.listener(|this, _, window, cx| {
-                this.clear_refinements(cx);
-                this.focus_input(window, cx);
-            }))
+            chrome::clear_chip(
+                &look,
+                label,
+                cx.listener(|this, _, window, cx| {
+                    this.clear_refinements(cx);
+                    this.focus_input(window, cx);
+                }),
+            )
         });
-        let refine = chrome::refine_button(&look, self.refine_open, cx.listener(|this, _, window, cx| {
-            this.toggle_refine(cx);
-            this.focus_input(window, cx);
-        }));
+        let refine = chrome::refine_button(
+            &look,
+            self.refine_open,
+            cx.listener(|this, _, window, cx| {
+                this.toggle_refine(cx);
+                this.focus_input(window, cx);
+            }),
+        );
         let toggle = chrome::tabs_toggle(&look, false, |_, window, cx| window.dispatch_action(Box::new(super::palette::SearchTabs), cx));
         let trailing = div().flex().flex_none().items_center().gap(px(4.)).children(clear).child(refine).child(toggle);
         // The preview (off: `PREVIEW`), beside the list when on.
         let preview = PREVIEW.then(|| self.preview_pane(&look, chrome::PANEL_WIDTH * 0.55 - 36., cx));
         let refine_width = self.refine_width();
         let refine_section = (refine_width > 0.5).then(|| {
-            div().flex_none().w(px(refine_width)).h_full().overflow_hidden().border_l_1().border_color(look.line).opacity(self.refine.value().clamp(0., 1.)).child(self.render_refine(&look, cx))
+            div()
+                .flex_none()
+                .w(px(refine_width))
+                .h_full()
+                .overflow_hidden()
+                .border_l_1()
+                .border_color(look.line)
+                .opacity(self.refine.value().clamp(0., 1.))
+                .child(self.render_refine(&look, cx))
         });
         let count = if !typed {
             String::new()
@@ -1628,7 +1886,15 @@ impl Render for LensSearch {
             .font_family(ui::FONT)
             .text_style(ui::Type::Body)
             .child(chrome::header(&look, None, &self.field, trailing))
-            .child(div().flex().flex_1().min_h_0().child(div().relative().flex_1().min_w_0().h_full().child(self.render_list(&look, cx))).children(preview).children(refine_section))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().relative().flex_1().min_w_0().h_full().child(self.render_list(&look, cx)))
+                    .children(preview)
+                    .children(refine_section),
+            )
             .child(footer)
     }
 }
@@ -1651,7 +1917,10 @@ mod tests {
         for limit in [1000, 1001, 1002, 1003] {
             for near in [None, Some(0), Some(2000), Some(body.len() - 1)] {
                 let (from, to) = super::stretch(&body, near, limit);
-                assert!(from < to && to <= body.len() && body.is_char_boundary(from) && body.is_char_boundary(to), "{limit} {near:?}: {from}..{to}");
+                assert!(
+                    from < to && to <= body.len() && body.is_char_boundary(from) && body.is_char_boundary(to),
+                    "{limit} {near:?}: {from}..{to}"
+                );
             }
         }
         assert_eq!(super::stretch("short", Some(3), 100), (0, 5));

@@ -172,7 +172,11 @@ impl Banner {
     }
 
     /// An × at the end of the header row.
-    pub fn on_dismiss(mut self, tooltip: impl Into<SharedString>, handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Banner {
+    pub fn on_dismiss(
+        mut self,
+        tooltip: impl Into<SharedString>,
+        handler: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+    ) -> Banner {
         self.dismiss = Some((tooltip.into(), Rc::new(handler)));
         self
     }
@@ -209,11 +213,27 @@ impl RenderOnce for Banner {
         let mut actions = self.actions;
         if let Some((open, _)) = &self.toggle {
             let chevron = if *open { "chevron-down" } else { "chevron-up" };
-            actions.push(div().flex().items_center().justify_center().size(Size::Xs.height()).child(Icon::new(chevron).size_px(px(14.)).color(c.muted_foreground)).into_any_element());
+            actions.push(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .size(Size::Xs.height())
+                    .child(Icon::new(chevron).size_px(px(14.)).color(c.muted_foreground))
+                    .into_any_element(),
+            );
         }
         if let Some((tooltip, handler)) = self.dismiss.clone() {
             let id = ElementId::Name(format!("{}-dismiss", self.id).into());
-            actions.push(Button::new(id).icon("x").ghost().xsmall().tooltip(tooltip).on_click(move |event, window, cx| handler(event, window, cx)).into_any_element());
+            actions.push(
+                Button::new(id)
+                    .icon("x")
+                    .ghost()
+                    .xsmall()
+                    .tooltip(tooltip)
+                    .on_click(move |event, window, cx| handler(event, window, cx))
+                    .into_any_element(),
+            );
         }
         let header_id = ElementId::Name(format!("{}-header", self.id).into());
         let no_icon = self.icon.is_none();
@@ -222,7 +242,9 @@ impl RenderOnce for Banner {
             .when(self.spacious, |d| d.items_start())
             .child(banner_icon(self.icon).when(self.spacious, |d| d.h(px(18.)).items_center()).text_color(icon_color))
             .child(banner_content().when(no_icon, |d| d.pl(px(6.))).children(self.content))
-            .when(!actions.is_empty(), |d| d.child(banner_actions().self_center().when(self.spacious, |d| d.gap(px(6.))).children(actions)));
+            .when(!actions.is_empty(), |d| {
+                d.child(banner_actions().self_center().when(self.spacious, |d| d.gap(px(6.))).children(actions))
+            });
         if let Some((open, handler)) = self.toggle {
             header = header.cursor_pointer().on_click(move |_, window, cx| handler(&!open, window, cx));
         }

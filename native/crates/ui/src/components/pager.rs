@@ -31,7 +31,18 @@ pub struct Pager {
 
 impl Pager {
     pub fn new(id: impl Into<ElementId>) -> Pager {
-        Pager { id: id.into(), page: 0, pages: 1, previous: "Previous".into(), next: "Next".into(), label: None, on_previous: None, on_next: None, force: None, style: StyleRefinement::default() }
+        Pager {
+            id: id.into(),
+            page: 0,
+            pages: 1,
+            previous: "Previous".into(),
+            next: "Next".into(),
+            label: None,
+            on_previous: None,
+            on_next: None,
+            force: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// The page shown (from 0) of `pages`.
@@ -84,11 +95,20 @@ impl RenderOnce for Pager {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = crate::colors(cx);
         let label = self.label.unwrap_or_else(|| format!("Page {} of {}", self.page + 1, self.pages).into());
-        let mut previous = Button::new(crate::components::focus::child_id(&self.id, "previous")).label(self.previous).icon("chevron-left").outline().disabled(self.page == 0);
+        let mut previous = Button::new(crate::components::focus::child_id(&self.id, "previous"))
+            .label(self.previous)
+            .icon("chevron-left")
+            .outline()
+            .disabled(self.page == 0);
         if let Some(handler) = self.on_previous {
             previous = previous.on_click(move |event, window, cx| handler(event, window, cx));
         }
-        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next")).label(self.next).trailing_icon("chevron-right").outline().disabled(self.page + 1 >= self.pages).force_state(self.force);
+        let mut next = Button::new(crate::components::focus::child_id(&self.id, "next"))
+            .label(self.next)
+            .trailing_icon("chevron-right")
+            .outline()
+            .disabled(self.page + 1 >= self.pages)
+            .force_state(self.force);
         if let Some(handler) = self.on_next {
             next = next.on_click(move |event, window, cx| handler(event, window, cx));
         }
@@ -100,7 +120,9 @@ impl RenderOnce for Pager {
             .justify_center()
             .gap(px(8.))
             .child(previous)
-            .child(div().px(px(4.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label))
+            .child(
+                div().px(px(4.)).flex().justify_center().text_style(Type::Small).tabular_nums().text_color(c.muted_foreground).child(label),
+            )
             .child(next);
         gpui_kit::base::StyledExt::refine_style(pager, &self.style)
     }

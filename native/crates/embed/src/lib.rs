@@ -85,7 +85,9 @@ impl Model {
     pub fn query(self, query: &str) -> String {
         match self {
             Model::EmbeddingGemma2 => format!("task: search result | query: {query}"),
-            Model::Qwen3Embedding06B => format!("Instruct: Given a search query, retrieve relevant passages from the user's personal notes\nQuery:{query}"),
+            Model::Qwen3Embedding06B => {
+                format!("Instruct: Given a search query, retrieve relevant passages from the user's personal notes\nQuery:{query}")
+            }
         }
     }
 
@@ -133,7 +135,16 @@ impl LoadedModel {
             return Err(format!("llama.cpp couldn't make an embedding context for {}", self.model.id()));
         }
         let full = unsafe { nl_dim(raw) } as usize;
-        Ok(Embedder { raw, loaded: self.clone(), model: self.model, full, dim: self.model.dims().min(full), n_batch, n_seq, max_tokens: 1024.min(n_batch) })
+        Ok(Embedder {
+            raw,
+            loaded: self.clone(),
+            model: self.model,
+            full,
+            dim: self.model.dims().min(full),
+            n_batch,
+            n_seq,
+            max_tokens: 1024.min(n_batch),
+        })
     }
 }
 

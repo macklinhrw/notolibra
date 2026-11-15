@@ -11,9 +11,9 @@
 
 use crate::checks::chat::check::*;
 #[allow(unused_imports)]
-use gpui_kit::*;
-#[allow(unused_imports)]
 use chat_model::Role;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 async fn click(r: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     crate::checks::chat::check::keys::click(r, at, cx).await;
@@ -53,13 +53,29 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     crate::chat::pane::probe::forget_probes();
     r.d.frames(200, cx).await;
     let gauge = crate::chat::pane::probe::probed("chat-limit-indicator");
-    r.d.ok("a limit nearing (86% of the 5-hour window) shows the gauge beside the meter", gauge.is_some() && level(pane, cx) == Some(chat_model::limits::Level::Warning), format!("{gauge:?} {:?}", level(pane, cx)));
+    r.d.ok(
+        "a limit nearing (86% of the 5-hour window) shows the gauge beside the meter",
+        gauge.is_some() && level(pane, cx) == Some(chat_model::limits::Level::Warning),
+        format!("{gauge:?} {:?}", level(pane, cx)),
+    );
     if let Some(gauge) = gauge {
         let modifiers = Modifiers::default();
-        crate::checks::chat::check::mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position: gauge.center(), pressed_button: None, modifiers }), cx);
+        crate::checks::chat::check::mouse(
+            r,
+            PlatformInput::MouseMove(MouseMoveEvent { position: gauge.center(), pressed_button: None, modifiers }),
+            cx,
+        );
         r.d.frames(900, cx).await;
         r.d.shot("limits-warning", r.bounds(pane, cx), cx).await;
-        crate::checks::chat::check::mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position: point(gauge.left() - px(200.), gauge.top() - px(200.)), pressed_button: None, modifiers }), cx);
+        crate::checks::chat::check::mouse(
+            r,
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: point(gauge.left() - px(200.), gauge.top() - px(200.)),
+                pressed_button: None,
+                modifiers,
+            }),
+            cx,
+        );
     }
     pane.update(cx, |pane, cx| pane.toggle_meter(cx));
     r.d.frames(300, cx).await;
@@ -69,7 +85,8 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     // ---- a limit stops the turn ----
     let title = r.record(pane, cx).map(|t| t.meta.title).unwrap_or_default();
     r.send(pane, "LIMITHIT=14 and the paths", cx).await;
-    let stopped = r.d.until(8000, cx, |cx| stop(pane, cx).is_some() && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
+    let stopped =
+        r.d.until(8000, cx, |cx| stop(pane, cx).is_some() && r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await.is_some();
     let first = stop(pane, cx);
     let shown = cx.update(|cx| pane.read(cx).limit_banner_for_test(cx));
     r.d.ok(
@@ -95,7 +112,9 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
 
     // ---- the runtime stops; the reset passes; it starts again ----
     let Some(chat) = cx.update(|cx| pane.read(cx).thread_id().map(str::to_owned)) else { return };
-    let Some(pane_id) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|v| v == *pane))) else { return };
+    let Some(pane_id) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|v| v == *pane))) else {
+        return;
+    };
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     hub.update(cx, |hub, _| {
         hub.service.shutdown();
@@ -104,7 +123,9 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     });
     cx.update(|cx| crate::chat::forget_hub_for_test(&r.vault, cx));
     drop(hub);
-    let stored = cx.update(|_| chat_store::ThreadStore::open(&crate::chat::store_root(), r.vault.to_string_lossy().trim_end_matches('/')).ok().map(|s| s.indexed()));
+    let stored = cx.update(|_| {
+        chat_store::ThreadStore::open(&crate::chat::store_root(), r.vault.to_string_lossy().trim_end_matches('/')).ok().map(|s| s.indexed())
+    });
     let kept = stored.as_ref().and_then(|list| list.iter().find(|s| s.id == chat).and_then(|s| s.usage_limit.clone()));
     r.d.ok("the schedule is stored with the chat", kept.as_ref().is_some_and(|k| k.resume && k.snooze), format!("{kept:?}"));
     let resets = kept.and_then(|k| k.resets_at).unwrap_or(0);
@@ -119,10 +140,13 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
         return;
     };
     let pane = &pane;
-    let resumed = r
-        .d
-        .until(15_000, cx, |cx| {
-            r.record(pane, cx).is_some_and(|t| t.messages.iter().any(|m| m.role == Role::User && m.text == chat_model::limits::RESUME_TEXT) && !t.meta.status.busy() && t.messages.last().is_some_and(|m| m.role == Role::Assistant))
+    let resumed =
+        r.d.until(15_000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| {
+                t.messages.iter().any(|m| m.role == Role::User && m.text == chat_model::limits::RESUME_TEXT)
+                    && !t.meta.status.busy()
+                    && t.messages.last().is_some_and(|m| m.role == Role::Assistant)
+            })
         })
         .await
         .is_some();
@@ -131,7 +155,17 @@ pub async fn limit_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     r.d.ok(
         "started again after the reset, the chat wakes and sends Continue where you left off. by itself",
         resumed && record.as_ref().is_some_and(|t| t.meta.usage_limit().is_none()) && active.contains(&title),
-        format!("{:.0} ms after the restart; {:?}", started.elapsed().as_secs_f64() * 1000., record.as_ref().map(|t| t.messages.iter().rev().take(2).map(|m| m.text.chars().take(60).collect::<String>()).collect::<Vec<_>>())),
+        format!(
+            "{:.0} ms after the restart; {:?}",
+            started.elapsed().as_secs_f64() * 1000.,
+            record.as_ref().map(|t| t
+                .messages
+                .iter()
+                .rev()
+                .take(2)
+                .map(|m| m.text.chars().take(60).collect::<String>())
+                .collect::<Vec<_>>())
+        ),
     );
     r.d.shot("limits-resumed", r.bounds(pane, cx), cx).await;
 }

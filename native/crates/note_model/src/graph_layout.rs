@@ -592,7 +592,9 @@ impl Simulation {
         let columns = ((x1 - x0) / cell) as usize + 1;
         let rows = ((y1 - y0) / cell) as usize + 1;
         let (cell_x, cell_y) = (cell, cell);
-        let locate = |px: f64, py: f64| -> (usize, usize) { ((((px - x0) / cell_x) as usize).min(columns - 1), (((py - y0) / cell_y) as usize).min(rows - 1)) };
+        let locate = |px: f64, py: f64| -> (usize, usize) {
+            ((((px - x0) / cell_x) as usize).min(columns - 1), (((py - y0) / cell_y) as usize).min(rows - 1))
+        };
         // Counting sort of nodes into cells.
         self.starts.clear();
         self.starts.resize(columns * rows + 1, 0);
@@ -743,7 +745,8 @@ mod tests {
     #[test]
     fn a_large_graph_ticks_quickly() {
         let n = 4000;
-        let links: Vec<(u32, u32)> = (0..n as u32).flat_map(|i| [(i, (i * 7 + 1) % n as u32), (i, (i * 13 + 5) % n as u32)]).filter(|(a, b)| a != b).collect();
+        let links: Vec<(u32, u32)> =
+            (0..n as u32).flat_map(|i| [(i, (i * 7 + 1) % n as u32), (i, (i * 13 + 5) % n as u32)]).filter(|(a, b)| a != b).collect();
         let mut degrees = vec![0u32; n];
         for &(a, b) in &links {
             degrees[a as usize] += 1;
@@ -775,7 +778,10 @@ mod tests {
             let members: Vec<usize> = (0..10).step_by(2).collect();
             let (cx, cy) = (members.iter().map(|&i| sim.x[i]).sum::<f64>() / 5., members.iter().map(|&i| sim.y[i]).sum::<f64>() / 5.);
             let mean = members.iter().map(|&i| (sim.x[i] - cx).hypot(sim.y[i] - cy)).sum::<f64>() / 5.;
-            let closest = (0..10).flat_map(|a| (0..10).filter(move |&b| b > a).map(move |b| (a, b))).map(|(a, b)| (sim.x[a] - sim.x[b]).hypot(sim.y[a] - sim.y[b])).fold(f64::INFINITY, f64::min);
+            let closest = (0..10)
+                .flat_map(|a| (0..10).filter(move |&b| b > a).map(move |b| (a, b)))
+                .map(|(a, b)| (sim.x[a] - sim.x[b]).hypot(sim.y[a] - sim.y[b]))
+                .fold(f64::INFINITY, f64::min);
             (mean, closest)
         };
         let (apart, _) = spread(false);

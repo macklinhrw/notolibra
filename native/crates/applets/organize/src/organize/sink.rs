@@ -82,12 +82,16 @@ mod mac {
                 let (Some(data_class), Some(player_class)) = (AnyClass::get(c"NSData"), AnyClass::get(c"AVAudioPlayer")) else { return };
                 // SAFETY: an NSData copy of the WAV, and a player made from it, played and released later.
                 unsafe {
-                    let data: *mut AnyObject = msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
+                    let data: *mut AnyObject =
+                        msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
                     let player: *mut AnyObject = msg_send![player_class, alloc];
                     let mut error: *mut AnyObject = std::ptr::null_mut();
                     let player: *mut AnyObject = msg_send![player, initWithData: data, error: &mut error];
                     if player.is_null() {
-                        log::warn!("organize: the chime can't play: {}", if error.is_null() { String::new() } else { rust_string(msg_send![error, localizedDescription]) });
+                        log::warn!(
+                            "organize: the chime can't play: {}",
+                            if error.is_null() { String::new() } else { rust_string(msg_send![error, localizedDescription]) }
+                        );
                         return;
                     }
                     let _: Bool = msg_send![player, play];
@@ -136,7 +140,13 @@ mod mac {
         }
     }
 
-    extern "C-unwind" fn did_receive(_this: *mut AnyObject, _sel: Sel, _center: *mut AnyObject, response: *mut AnyObject, handler: *mut block2::Block<dyn Fn()>) {
+    extern "C-unwind" fn did_receive(
+        _this: *mut AnyObject,
+        _sel: Sel,
+        _center: *mut AnyObject,
+        response: *mut AnyObject,
+        handler: *mut block2::Block<dyn Fn()>,
+    ) {
         // SAFETY: the response's notification request's identifier.
         let id = unsafe {
             let notification: *mut AnyObject = msg_send![response, notification];
@@ -153,7 +163,13 @@ mod mac {
         }
     }
 
-    extern "C-unwind" fn will_present(_this: *mut AnyObject, _sel: Sel, _center: *mut AnyObject, _notification: *mut AnyObject, handler: *mut block2::Block<dyn Fn(usize)>) {
+    extern "C-unwind" fn will_present(
+        _this: *mut AnyObject,
+        _sel: Sel,
+        _center: *mut AnyObject,
+        _notification: *mut AnyObject,
+        handler: *mut block2::Block<dyn Fn(usize)>,
+    ) {
         // Banner and list while the app is frontmost (UNNotificationPresentationOptionBanner | List).
         if !handler.is_null() {
             // SAFETY: the completion handler UserNotifications passed.
@@ -176,7 +192,8 @@ mod mac {
                 );
                 builder.add_method(
                     sel!(userNotificationCenter:willPresentNotification:withCompletionHandler:),
-                    will_present as extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut block2::Block<dyn Fn(usize)>),
+                    will_present
+                        as extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject, *mut AnyObject, *mut block2::Block<dyn Fn(usize)>),
                 );
             }
             Some(builder.register())
@@ -199,7 +216,8 @@ mod mac {
                 let (data_class, player_class) = (AnyClass::get(c"NSData").unwrap(), AnyClass::get(c"AVAudioPlayer").unwrap());
                 // SAFETY: as `player` does.
                 unsafe {
-                    let data: *mut AnyObject = msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
+                    let data: *mut AnyObject =
+                        msg_send![data_class, dataWithBytes: bytes.as_ptr() as *const std::ffi::c_void, length: bytes.len()];
                     let player: *mut AnyObject = msg_send![player_class, alloc];
                     let mut error: *mut AnyObject = std::ptr::null_mut();
                     let player: *mut AnyObject = msg_send![player, initWithData: data, error: &mut error];
@@ -235,10 +253,18 @@ mod mac {
             let _ = CLICKED.set(Box::new(clicked));
             if !bundled() {
                 log::warn!("organize: not running from an app bundle; system notifications are off");
-                return System { center: None, error: Mutex::new(Some("System notifications need the app bundle (cargo run -p bundle).".into())), chimer: super::super::chime::Chimer::new(player()) };
+                return System {
+                    center: None,
+                    error: Mutex::new(Some("System notifications need the app bundle (cargo run -p bundle).".into())),
+                    chimer: super::super::chime::Chimer::new(player()),
+                };
             }
             let Some(class) = AnyClass::get(c"UNUserNotificationCenter") else {
-                return System { center: None, error: Mutex::new(Some("This system does not support notifications.".into())), chimer: super::super::chime::Chimer::new(player()) };
+                return System {
+                    center: None,
+                    error: Mutex::new(Some("This system does not support notifications.".into())),
+                    chimer: super::super::chime::Chimer::new(player()),
+                };
             };
             // SAFETY: the current center of an app bundle, with a delegate kept for the process.
             let center: *mut AnyObject = unsafe { msg_send![class, currentNotificationCenter] };

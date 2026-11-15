@@ -84,10 +84,19 @@ fn run(case: Case) {
         assert!(Instant::now() < end, "no diagnostics from {} ({state:?})", spec.name);
         std::thread::sleep(Duration::from_millis(50));
     };
-    eprintln!("code_lsp real: {} diagnostics after {:?}: {:?}", spec.name, started.elapsed(), diagnostics.iter().map(|d| (&d.message, d.start, d.end)).collect::<Vec<_>>());
+    eprintln!(
+        "code_lsp real: {} diagnostics after {:?}: {:?}",
+        spec.name,
+        started.elapsed(),
+        diagnostics.iter().map(|d| (&d.message, d.start, d.end)).collect::<Vec<_>>()
+    );
     if let Some((offset, label)) = case.complete {
         let list = block_on(languages.completion(case.file, offset, Trigger::Invoked)).expect("completion");
-        assert!(list.value.items.iter().any(|item| item.label.starts_with(label)), "{label} not in {:?}", list.value.items.iter().take(20).map(|i| &i.label).collect::<Vec<_>>());
+        assert!(
+            list.value.items.iter().any(|item| item.label.starts_with(label)),
+            "{label} not in {:?}",
+            list.value.items.iter().take(20).map(|i| &i.label).collect::<Vec<_>>()
+        );
     }
     if let Some(offset) = case.hover {
         let hover = block_on(languages.hover(case.file, offset));

@@ -24,9 +24,10 @@ pub(crate) fn lift(doc: &mut Doc, blocks: Vec<Block>, language: &str) -> Vec<Blo
     let mut blocks = blocks;
     // The `### function \`add\`` header.
     if let Some(Block::Heading { content, .. }) = blocks.first()
-        && matches!(content.last(), Some(Inline::Code(_))) {
-            blocks.remove(0);
-        }
+        && matches!(content.last(), Some(Inline::Code(_)))
+    {
+        blocks.remove(0);
+    }
 
     let mut returns_ty = None;
     let mut details: Vec<Vec<Inline>> = Vec::new();
@@ -64,7 +65,10 @@ pub(crate) fn lift(doc: &mut Doc, blocks: Vec<Block>, language: &str) -> Vec<Blo
             } else if text.trim() == "Parameters:" {
                 // The bullet list after it (`- \`int a\``) repeats the signature.
                 skip_list = true;
-            } else if ["Type: ", "Value = ", "Offset: ", "Size: ", "Padding: ", "Alignment: ", "Align: ", "Passed ", "// In "].iter().any(|p| text.starts_with(p)) {
+            } else if ["Type: ", "Value = ", "Offset: ", "Size: ", "Padding: ", "Alignment: ", "Align: ", "Passed ", "// In "]
+                .iter()
+                .any(|p| text.starts_with(p))
+            {
                 details.push(line);
             } else {
                 kept.push(line);
@@ -76,7 +80,11 @@ pub(crate) fn lift(doc: &mut Doc, blocks: Vec<Block>, language: &str) -> Vec<Blo
         }
     }
     if !details.is_empty() {
-        doc.sections.push(Section { kind: SectionKind::Other("Details".into()), entries: Vec::new(), blocks: vec![Block::Paragraph(join_hard(&details))] });
+        doc.sections.push(Section {
+            kind: SectionKind::Other("Details".into()),
+            entries: Vec::new(),
+            blocks: vec![Block::Paragraph(join_hard(&details))],
+        });
     }
 
     let body = doxygen(doc, rest, language);
@@ -116,7 +124,38 @@ fn command(line: &[Inline]) -> Option<(String, Vec<Inline>)> {
     let name: String = body.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
     let known = matches!(
         name.as_str(),
-        "brief" | "short" | "details" | "param" | "tparam" | "return" | "returns" | "result" | "retval" | "throws" | "throw" | "exception" | "note" | "remark" | "remarks" | "attention" | "warning" | "deprecated" | "see" | "sa" | "code" | "endcode" | "since" | "version" | "author" | "authors" | "pre" | "post" | "invariant" | "todo" | "bug" | "par"
+        "brief"
+            | "short"
+            | "details"
+            | "param"
+            | "tparam"
+            | "return"
+            | "returns"
+            | "result"
+            | "retval"
+            | "throws"
+            | "throw"
+            | "exception"
+            | "note"
+            | "remark"
+            | "remarks"
+            | "attention"
+            | "warning"
+            | "deprecated"
+            | "see"
+            | "sa"
+            | "code"
+            | "endcode"
+            | "since"
+            | "version"
+            | "author"
+            | "authors"
+            | "pre"
+            | "post"
+            | "invariant"
+            | "todo"
+            | "bug"
+            | "par"
     );
     if !known {
         return None;
@@ -131,7 +170,15 @@ fn command(line: &[Inline]) -> Option<(String, Vec<Inline>)> {
 }
 
 fn doxygen(doc: &mut Doc, blocks: Vec<Block>, language: &str) -> Vec<Block> {
-    let mut d = Doxygen { doc: &mut *doc, sections: Vec::new(), body: Vec::new(), prose: Vec::new(), current: Current::Prose, code: None, language };
+    let mut d = Doxygen {
+        doc: &mut *doc,
+        sections: Vec::new(),
+        body: Vec::new(),
+        prose: Vec::new(),
+        current: Current::Prose,
+        code: None,
+        language,
+    };
     for block in blocks {
         let Block::Paragraph(inlines) = block else {
             if let Some((_, code)) = d.code.as_mut() {
@@ -146,9 +193,10 @@ fn doxygen(doc: &mut Doc, blocks: Vec<Block>, language: &str) -> Vec<Block> {
             continue;
         };
         if let Some((_, code)) = d.code.as_mut()
-            && !code.is_empty() {
-                code.push(String::new());
-            }
+            && !code.is_empty()
+        {
+            code.push(String::new());
+        }
         for line in lines(&inlines) {
             d.line(trim(line));
         }
@@ -237,15 +285,26 @@ impl Doxygen<'_> {
             }
             "return" | "returns" | "result" => {
                 let s = self.section(SectionKind::Returns);
-                self.sections[s].entries.push(Entry { name: None, ty: None, tags: Vec::new(), description: paragraph(rest).into_iter().collect() });
+                self.sections[s].entries.push(Entry {
+                    name: None,
+                    ty: None,
+                    tags: Vec::new(),
+                    description: paragraph(rest).into_iter().collect(),
+                });
                 Current::Entry(s, self.sections[s].entries.len() - 1)
             }
             "retval" | "throws" | "throw" | "exception" => {
                 let (word, rest) = first_word(rest);
                 let (kind, entry) = if name == "retval" {
-                    (SectionKind::Returns, Entry { name: word, ty: None, tags: Vec::new(), description: paragraph(rest).into_iter().collect() })
+                    (
+                        SectionKind::Returns,
+                        Entry { name: word, ty: None, tags: Vec::new(), description: paragraph(rest).into_iter().collect() },
+                    )
                 } else {
-                    (SectionKind::Raises, Entry { name: None, ty: word, tags: Vec::new(), description: paragraph(rest).into_iter().collect() })
+                    (
+                        SectionKind::Raises,
+                        Entry { name: None, ty: word, tags: Vec::new(), description: paragraph(rest).into_iter().collect() },
+                    )
                 };
                 let s = self.section(kind);
                 self.sections[s].entries.push(entry);
@@ -347,10 +406,11 @@ fn list_item(line: &[Inline]) -> Option<(bool, Vec<Inline>)> {
 fn direction(rest: Vec<Inline>) -> (Vec<String>, Vec<Inline>) {
     let lead = leading_text(&rest);
     if let Some(inner) = lead.strip_prefix('[')
-        && let Some(close) = inner.find(']') {
-            let tags = inner[..close].split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
-            return (tags, trim_start(crate::text::drop_prefix(rest, close + 2)));
-        }
+        && let Some(close) = inner.find(']')
+    {
+        let tags = inner[..close].split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+        return (tags, trim_start(crate::text::drop_prefix(rest, close + 2)));
+    }
     (Vec::new(), rest)
 }
 
@@ -399,7 +459,8 @@ fn inline_commands(line: Vec<Inline>) -> Vec<Inline> {
             });
             let Some((at, cmd)) = found else { break };
             let word_start = at + 1 + cmd.len();
-            let word_len = rest[word_start..].find(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ')')).unwrap_or(rest.len() - word_start);
+            let word_len =
+                rest[word_start..].find(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | ')')).unwrap_or(rest.len() - word_start);
             let mut word = &rest[word_start..word_start + word_len];
             // A sentence's full stop isn't part of the word.
             if word.len() > 1 && word.ends_with('.') {

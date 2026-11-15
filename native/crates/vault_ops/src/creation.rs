@@ -70,7 +70,10 @@ pub struct Created {
 /// the folder nor the file may be a link.
 pub fn settings_text(root: &Path) -> Result<String, String> {
     let dir = root.join(".second-brain");
-    for (path, message) in [(dir.clone(), "The settings directory cannot be a symbolic link."), (dir.join("settings.md"), "The settings file cannot be a symbolic link.")] {
+    for (path, message) in [
+        (dir.clone(), "The settings directory cannot be a symbolic link."),
+        (dir.join("settings.md"), "The settings file cannot be a symbolic link."),
+    ] {
         match std::fs::symlink_metadata(&path) {
             Ok(meta) if meta.file_type().is_symlink() => return Err(message.into()),
             Ok(_) => {}
@@ -129,7 +132,8 @@ pub fn inherited_settings(root: &Path) -> Settings {
     settings.unique_folder = text(&unique, "folder").or_else(|| text(&app, "newFileFolderPath")).unwrap_or_default();
     settings.unique_format = text(&unique, "format").filter(|f| !f.is_empty()).unwrap_or_else(|| "YYYYMMDDHHmm".into());
     settings.unique_template = template(text(&unique, "template"));
-    settings.templates_folder = text(&templater, "templates_folder").or_else(|| text(&templates, "folder")).unwrap_or_else(|| "Templates".into());
+    settings.templates_folder =
+        text(&templater, "templates_folder").or_else(|| text(&templates, "folder")).unwrap_or_else(|| "Templates".into());
     settings.template_date_format = text(&templates, "dateFormat").filter(|f| !f.is_empty()).unwrap_or_else(|| "YYYY-MM-DD".into());
     settings.template_time_format = text(&templates, "timeFormat").filter(|f| !f.is_empty()).unwrap_or_else(|| "HH:mm".into());
     settings.periodic_notes = rules;
@@ -170,18 +174,28 @@ fn trim_folder(folder: &str) -> &str {
 
 /// `templatePreview`: a template rendered as it would be for a note titled
 /// `title` (the creation dialog's preview).
-pub fn template_preview(root: &Path, template: &str, title: &str, values: &HashMap<String, String>, day: Option<&str>, now: NaiveDateTime) -> Result<RenderedTemplate, String> {
+pub fn template_preview(
+    root: &Path,
+    template: &str,
+    title: &str,
+    values: &HashMap<String, String>,
+    day: Option<&str>,
+    now: NaiveDateTime,
+) -> Result<RenderedTemplate, String> {
     let settings = workspace_settings(root)?;
     let source = read_note(root, template).map_err(message)?;
     let date = day.and_then(parse_day).map(|d| d.and_hms_opt(12, 0, 0).unwrap()).unwrap_or(now);
-    render_template(&source, &TemplateContext {
-        title: title.to_owned(),
-        date,
-        now,
-        date_format: settings.template_date_format.clone(),
-        time_format: settings.template_time_format.clone(),
-        values: values.clone(),
-    })
+    render_template(
+        &source,
+        &TemplateContext {
+            title: title.to_owned(),
+            date,
+            now,
+            date_format: settings.template_date_format.clone(),
+            time_format: settings.template_time_format.clone(),
+            values: values.clone(),
+        },
+    )
 }
 
 /// `createConfiguredNote(root, request, now)`.
@@ -246,15 +260,23 @@ pub fn create_with(root: &Path, settings: &Settings, request: &CreateRequest, no
     for attempt in 0..1000 {
         let name = relative.rsplit('/').next().unwrap_or(&relative).trim_end_matches(".md").to_owned();
         let output = match &raw {
-            None => RenderedTemplate { content: request.content.clone().unwrap_or_else(|| format!("# {title}\n\n")), cursor: None, fields: Vec::new(), destination: None },
-            Some(source) => render_template(source, &TemplateContext {
-                title: name,
-                date,
-                now,
-                date_format: settings.template_date_format.clone(),
-                time_format: settings.template_time_format.clone(),
-                values: request.values.clone(),
-            })?,
+            None => RenderedTemplate {
+                content: request.content.clone().unwrap_or_else(|| format!("# {title}\n\n")),
+                cursor: None,
+                fields: Vec::new(),
+                destination: None,
+            },
+            Some(source) => render_template(
+                source,
+                &TemplateContext {
+                    title: name,
+                    date,
+                    now,
+                    date_format: settings.template_date_format.clone(),
+                    time_format: settings.template_time_format.clone(),
+                    values: request.values.clone(),
+                },
+            )?,
         };
         // Every new note but a periodic one starts with the Unique Note
         // properties, linked to today's daily note; only unique notes are
@@ -266,7 +288,8 @@ pub fn create_with(root: &Path, settings: &Settings, request: &CreateRequest, no
         };
         let cursor = output.cursor.map(|cursor| cursor + shift);
         // Periodic and unique identities can't be changed by a template.
-        let destination = if kind == CreateKind::Named { output.destination.clone().unwrap_or_else(|| relative.clone()) } else { relative.clone() };
+        let destination =
+            if kind == CreateKind::Named { output.destination.clone().unwrap_or_else(|| relative.clone()) } else { relative.clone() };
         let absolute = safe_path(root, &destination, true)?;
         if !crate::paths::is_markdown(&destination) {
             return Err("Notes must use a Markdown filename.".into());

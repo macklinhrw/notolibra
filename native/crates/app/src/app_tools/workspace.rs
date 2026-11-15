@@ -15,11 +15,17 @@ const READ_LIMIT: usize = 40_000;
 pub(super) fn paged(heading: String, text: &str, offset: usize, more: &str) -> String {
     let rest: String = text.chars().skip(offset).collect();
     let more = format!("{more} {} to read on", offset + READ_LIMIT);
-    format!("{heading}{}:\n{}", if offset > 0 { format!(", from character {offset}") } else { String::new() }, clip(&rest, READ_LIMIT, &more))
+    format!(
+        "{heading}{}:\n{}",
+        if offset > 0 { format!(", from character {offset}") } else { String::new() },
+        clip(&rest, READ_LIMIT, &more)
+    )
 }
 
 fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some((workspace, _)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    let Some((workspace, _)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else {
+        return super::ready(Err("No window is open.".into()));
+    };
     let workspace = workspace.read(cx);
     let tabs = workspace.tab_infos(cx);
     let mut out = vec![format!("{} tabs in the workspace “{}” (✱ focused, ● on screen):", tabs.len(), workspace.active_workspace().name)];
@@ -29,7 +35,13 @@ fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
             group = tab.group;
             out.push(format!("Group {group}:"));
         }
-        let mark = if tab.focused { "✱" } else if tab.visible { "●" } else { "-" };
+        let mark = if tab.focused {
+            "✱"
+        } else if tab.visible {
+            "●"
+        } else {
+            "-"
+        };
         let mut line = format!("{mark} [{}] {} — {}", tab.id, tab.kind, tab.title);
         if let Some(shows) = tab.shows.filter(|s| *s != tab.title) {
             line.push_str(&format!(" ({shows})"));
@@ -41,14 +53,18 @@ fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
             line.push_str(&format!(", {detail}"));
         }
         if let Some(control) = &tab.control {
-            line.push_str(&format!(", {}", control.describe(call.chat.as_deref(), |chat| super::tab_control::chat_title(Some(&call.vault), chat, cx))));
+            line.push_str(&format!(
+                ", {}",
+                control.describe(call.chat.as_deref(), |chat| super::tab_control::chat_title(Some(&call.vault), chat, cx))
+            ));
         }
         if let Some(selection) = tab.selection {
             line.push_str(&format!("\n    selected: “{}”", selection.replace('\n', " ")));
         }
         out.push(line);
     }
-    let others: Vec<String> = workspace.workspaces().list.iter().filter(|w| w.id != workspace.active_workspace().id).map(|w| w.name.clone()).collect();
+    let others: Vec<String> =
+        workspace.workspaces().list.iter().filter(|w| w.id != workspace.active_workspace().id).map(|w| w.name.clone()).collect();
     if !others.is_empty() {
         out.push(format!("Other workspaces (not shown): {}.", others.join(", ")));
     }
@@ -56,7 +72,9 @@ fn list_tabs(call: Call, cx: &mut App) -> Task<ToolResult> {
 }
 
 fn read_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::ready(Err("No window is open.".into())) };
+    let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else {
+        return super::ready(Err("No window is open.".into()));
+    };
     // A minimized or unloaded web tab reads as a shown one does.
     if let Some(tab) = call.args.text("tab") {
         let ws = workspace.clone();
@@ -70,7 +88,10 @@ fn read_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
         let workspace = workspace.read(cx);
         let id = match call.args.text("tab") {
             Some(tab) => workspace.find_tab(&tab),
-            None => workspace.active_pane().filter(|id| workspace.chat_view(id).is_none()).or_else(|| workspace.tab_infos(cx).into_iter().find(|t| t.visible && t.kind != "chat").map(|t| t.id)),
+            None => workspace
+                .active_pane()
+                .filter(|id| workspace.chat_view(id).is_none())
+                .or_else(|| workspace.tab_infos(cx).into_iter().find(|t| t.visible && t.kind != "chat").map(|t| t.id)),
         };
         match id {
             Some(id) => workspace.tab_contents(&id, cx),
@@ -113,8 +134,19 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Workspace,
             effect: Effect::Reads,
             description: "Read an open tab's contents (default: the focused tab, else the first on screen): a note's or code file's current text with unsaved edits; a PDF's current page or a book's passage at the reader; a web page as readable Markdown (and its selection); a terminal's recent output (read_terminal reads it by line number and says what runs); the Tasks schedule. Name the tab by its id from list_tabs, or by the path or address it shows. Long contents come in parts: pass `offset`.",
-            schema: || (json!({ "tab": string("The tab's id from list_tabs, or the vault path or web address it shows."), "offset": integer("Character offset to continue from.", 0) }), &[]),
-            title: |args, running| format!("{} {}", if running { "Reading" } else { "Read" }, args.text("tab").map(|t| super::args::short_note(&t)).unwrap_or_else(|| "the open tab".into())),
+            schema: || {
+                (
+                    json!({ "tab": string("The tab's id from list_tabs, or the vault path or web address it shows."), "offset": integer("Character offset to continue from.", 0) }),
+                    &[],
+                )
+            },
+            title: |args, running| {
+                format!(
+                    "{} {}",
+                    if running { "Reading" } else { "Read" },
+                    args.text("tab").map(|t| super::args::short_note(&t)).unwrap_or_else(|| "the open tab".into())
+                )
+            },
             run: read_tab,
         },
     ]

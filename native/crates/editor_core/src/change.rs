@@ -20,27 +20,15 @@ pub struct ChangeSpec {
 
 impl ChangeSpec {
     pub fn insert(at: usize, text: impl Into<String>) -> ChangeSpec {
-        ChangeSpec {
-            from: at,
-            to: at,
-            insert: text.into(),
-        }
+        ChangeSpec { from: at, to: at, insert: text.into() }
     }
 
     pub fn delete(from: usize, to: usize) -> ChangeSpec {
-        ChangeSpec {
-            from,
-            to,
-            insert: String::new(),
-        }
+        ChangeSpec { from, to, insert: String::new() }
     }
 
     pub fn replace(from: usize, to: usize, text: impl Into<String>) -> ChangeSpec {
-        ChangeSpec {
-            from,
-            to,
-            insert: text.into(),
-        }
+        ChangeSpec { from, to, insert: text.into() }
     }
 }
 
@@ -89,10 +77,7 @@ impl ChangeDesc {
 
     /// Length of the document after the change.
     pub fn new_len(&self) -> usize {
-        self.sections
-            .chunks(2)
-            .map(|s| if s[1] < 0 { s[0] } else { s[1] })
-            .sum::<isize>() as usize
+        self.sections.chunks(2).map(|s| if s[1] < 0 { s[0] } else { s[1] }).sum::<isize>() as usize
     }
 
     /// True when nothing changes.
@@ -103,17 +88,8 @@ impl ChangeDesc {
     /// Calls `f(from_a, to_a, from_b, to_b)` for each changed range: the
     /// range in the old document and its replacement in the new one.
     /// Adjacent changes are joined unless `individual`.
-    pub fn iter_changed_ranges(
-        &self,
-        mut f: impl FnMut(usize, usize, usize, usize),
-        individual: bool,
-    ) {
-        iter_changes(
-            &self.sections,
-            None,
-            |a, b, c, d, _| f(a, b, c, d),
-            individual,
-        );
+    pub fn iter_changed_ranges(&self, mut f: impl FnMut(usize, usize, usize, usize), individual: bool) {
+        iter_changes(&self.sections, None, |a, b, c, d, _| f(a, b, c, d), individual);
     }
 
     /// Calls `f(pos_a, pos_b, len)` for each unchanged stretch.
@@ -158,18 +134,13 @@ impl ChangeDesc {
     /// Maps this description (starting in the same document as `other`)
     /// over `other`. With `before`, this change is ordered first.
     pub fn map_desc(&self, other: &ChangeDesc, before: bool) -> ChangeDesc {
-        if other.is_empty() {
-            self.clone()
-        } else {
-            map_set(&self.sections, None, &other.sections, before).0
-        }
+        if other.is_empty() { self.clone() } else { map_set(&self.sections, None, &other.sections, before).0 }
     }
 
     /// Maps a position through the change. `assoc < 0` keeps it before text
     /// inserted at that point, `assoc > 0` after.
     pub fn map_pos(&self, pos: usize, assoc: i8) -> usize {
-        self.map_pos_mode(pos, assoc, MapMode::Simple)
-            .expect("simple mapping always succeeds")
+        self.map_pos_mode(pos, assoc, MapMode::Simple).expect("simple mapping always succeeds")
     }
 
     /// `mapPos` with a tracking mode. Panics if `pos` is past the old end.
@@ -194,20 +165,13 @@ impl ChangeDesc {
                     return None;
                 }
                 if end_a > pos || end_a == pos && assoc < 0 && len == 0 {
-                    return Some(if pos == pos_a || assoc < 0 {
-                        pos_b
-                    } else {
-                        pos_b + ins
-                    } as usize);
+                    return Some(if pos == pos_a || assoc < 0 { pos_b } else { pos_b + ins } as usize);
                 }
                 pos_b += ins;
             }
             pos_a = end_a;
         }
-        assert!(
-            pos <= pos_a,
-            "position {pos} is out of range for changeset of length {pos_a}"
-        );
+        assert!(pos <= pos_a, "position {pos} is out of range for changeset of length {pos_a}");
         Some(pos_b as usize)
     }
 
@@ -233,16 +197,7 @@ impl ChangeDesc {
 impl ChangeSet {
     /// An empty change set for a document of length `len`.
     pub fn empty(len: usize) -> ChangeSet {
-        ChangeSet {
-            desc: ChangeDesc {
-                sections: if len > 0 {
-                    vec![len as isize, -1]
-                } else {
-                    vec![]
-                },
-            },
-            inserted: vec![],
-        }
+        ChangeSet { desc: ChangeDesc { sections: if len > 0 { vec![len as isize, -1] } else { vec![] } }, inserted: vec![] }
     }
 
     /// Port of `ChangeSet.of`: builds a set from replacements that all refer
@@ -254,23 +209,14 @@ impl ChangeSet {
         let mut inserted: Vec<String> = vec![];
         let mut pos = 0usize;
         let mut total: Option<ChangeSet> = None;
-        let flush = |sections: &mut Vec<isize>,
-                     inserted: &mut Vec<String>,
-                     pos: &mut usize,
-                     total: &mut Option<ChangeSet>,
-                     force: bool| {
+        let flush = |sections: &mut Vec<isize>, inserted: &mut Vec<String>, pos: &mut usize, total: &mut Option<ChangeSet>, force: bool| {
             if !force && sections.is_empty() {
                 return;
             }
             if *pos < len {
                 add_section(sections, (len - *pos) as isize, -1, false);
             }
-            let set = ChangeSet {
-                desc: ChangeDesc {
-                    sections: std::mem::take(sections),
-                },
-                inserted: std::mem::take(inserted),
-            };
+            let set = ChangeSet { desc: ChangeDesc { sections: std::mem::take(sections) }, inserted: std::mem::take(inserted) };
             *total = Some(match total.take() {
                 Some(total) => {
                     let mapped = set.map(&total, false);
@@ -282,10 +228,7 @@ impl ChangeSet {
         };
         for spec in specs {
             let ChangeSpec { from, to, insert } = spec;
-            assert!(
-                from <= to && to <= len,
-                "invalid change range {from} to {to} (in doc of length {len})"
-            );
+            assert!(from <= to && to <= len, "invalid change range {from} to {to} (in doc of length {len})");
             let insert = normalize_line_breaks(&insert).into_owned();
             if from == to && insert.is_empty() {
                 continue;
@@ -296,12 +239,7 @@ impl ChangeSet {
             if from > pos {
                 add_section(&mut sections, (from - pos) as isize, -1, false);
             }
-            add_section(
-                &mut sections,
-                (to - from) as isize,
-                insert.len() as isize,
-                false,
-            );
+            add_section(&mut sections, (to - from) as isize, insert.len() as isize, false);
             add_insert(&mut inserted, &sections, insert);
             pos = to;
         }
@@ -317,26 +255,15 @@ impl ChangeSet {
 
     /// Applies the change to `doc`, which must have the set's old length.
     pub fn apply(&self, doc: &Document) -> Document {
-        assert_eq!(
-            self.len(),
-            doc.len(),
-            "applying change set to a document with the wrong length"
-        );
+        assert_eq!(self.len(), doc.len(), "applying change set to a document with the wrong length");
         let mut doc = doc.clone();
-        self.iter_changes(
-            |_, from_a, to_a, from_b, _, text| doc.replace(from_b, from_b + (to_a - from_a), text),
-            false,
-        );
+        self.iter_changes(|_, from_a, to_a, from_b, _, text| doc.replace(from_b, from_b + (to_a - from_a), text), false);
         doc
     }
 
     /// Calls `f(index, from_a, to_a, from_b, to_b, inserted)` for each change.
     /// `index` counts calls. Adjacent changes are joined unless `individual`.
-    pub fn iter_changes(
-        &self,
-        mut f: impl FnMut(usize, usize, usize, usize, usize, &str),
-        individual: bool,
-    ) {
+    pub fn iter_changes(&self, mut f: impl FnMut(usize, usize, usize, usize, usize, &str), individual: bool) {
         let mut index = 0;
         iter_changes(
             &self.desc.sections,
@@ -364,19 +291,12 @@ impl ChangeSet {
                 while inserted.len() < index {
                     inserted.push(String::new());
                 }
-                inserted.push(if len > 0 {
-                    doc.slice(pos, pos + len as usize).to_string()
-                } else {
-                    String::new()
-                });
+                inserted.push(if len > 0 { doc.slice(pos, pos + len as usize).to_string() } else { String::new() });
             }
             pos += len as usize;
             i += 2;
         }
-        ChangeSet {
-            desc: ChangeDesc { sections },
-            inserted,
-        }
+        ChangeSet { desc: ChangeDesc { sections }, inserted }
     }
 
     /// `this` followed by `other` (which starts in this set's new document).
@@ -387,16 +307,8 @@ impl ChangeSet {
         if other.is_empty() {
             return self.clone();
         }
-        let (desc, inserted) = compose_sets(
-            &self.desc.sections,
-            Some(&self.inserted),
-            &other.desc.sections,
-            Some(&other.inserted),
-        );
-        ChangeSet {
-            desc,
-            inserted: inserted.unwrap_or_default(),
-        }
+        let (desc, inserted) = compose_sets(&self.desc.sections, Some(&self.inserted), &other.desc.sections, Some(&other.inserted));
+        ChangeSet { desc, inserted: inserted.unwrap_or_default() }
     }
 
     /// Maps this set over `other` (both starting in the same document), so it
@@ -406,16 +318,8 @@ impl ChangeSet {
         if other.is_empty() {
             return self.clone();
         }
-        let (desc, inserted) = map_set(
-            &self.desc.sections,
-            Some(&self.inserted),
-            &other.sections,
-            before,
-        );
-        ChangeSet {
-            desc,
-            inserted: inserted.unwrap_or_default(),
-        }
+        let (desc, inserted) = map_set(&self.desc.sections, Some(&self.inserted), &other.sections, before);
+        ChangeSet { desc, inserted: inserted.unwrap_or_default() }
     }
 }
 
@@ -451,12 +355,7 @@ fn add_insert(values: &mut Vec<String>, sections: &[isize], value: String) {
     }
 }
 
-fn iter_changes(
-    sections: &[isize],
-    inserted: Option<&[String]>,
-    mut f: impl FnMut(usize, usize, usize, usize, &str),
-    individual: bool,
-) {
+fn iter_changes(sections: &[isize], inserted: Option<&[String]>, mut f: impl FnMut(usize, usize, usize, usize, &str), individual: bool) {
     let (mut pos_a, mut pos_b, mut i) = (0usize, 0usize, 0usize);
     while i < sections.len() {
         let (mut len, mut ins) = (sections[i], sections[i + 1]);
@@ -503,14 +402,7 @@ struct SectionIter<'a> {
 
 impl<'a> SectionIter<'a> {
     fn new(sections: &'a [isize], inserted: Option<&'a [String]>) -> Self {
-        let mut iter = SectionIter {
-            sections,
-            inserted,
-            i: 0,
-            len: 0,
-            ins: 0,
-            off: 0,
-        };
+        let mut iter = SectionIter { sections, inserted, i: 0, len: 0, ins: 0, off: 0 };
         iter.next();
         iter
     }
@@ -537,9 +429,7 @@ impl<'a> SectionIter<'a> {
 
     fn text(&self) -> &'a str {
         let index = (self.i - 2) >> 1;
-        self.inserted
-            .and_then(|inserted| inserted.get(index))
-            .map_or("", String::as_str)
+        self.inserted.and_then(|inserted| inserted.get(index)).map_or("", String::as_str)
     }
 
     fn text_bit(&self, len: usize) -> &'a str {
@@ -572,12 +462,7 @@ impl<'a> SectionIter<'a> {
 }
 
 /// Port of `mapSet`: produces a copy of A that applies after B.
-fn map_set(
-    a_sections: &[isize],
-    a_inserted: Option<&[String]>,
-    b_sections: &[isize],
-    before: bool,
-) -> (ChangeDesc, Option<Vec<String>>) {
+fn map_set(a_sections: &[isize], a_inserted: Option<&[String]>, b_sections: &[isize], before: bool) -> (ChangeDesc, Option<Vec<String>>) {
     let mut sections = vec![];
     let mut insert = a_inserted.map(|_| Vec::new());
     let mut a = SectionIter::new(a_sections, a_inserted);
@@ -592,11 +477,7 @@ fn map_set(
             add_section(&mut sections, len, -1, false);
             a.forward(len);
             b.forward(len);
-        } else if b.ins >= 0
-            && (a.ins < 0
-                || inserted == a.i as isize
-                || a.off == 0 && (b.len < a.len || b.len == a.len && !before))
-        {
+        } else if b.ins >= 0 && (a.ins < 0 || inserted == a.i as isize || a.off == 0 && (b.len < a.len || b.len == a.len && !before)) {
             let mut len = b.len;
             add_section(&mut sections, b.ins, -1, false);
             while len != 0 {
@@ -628,12 +509,7 @@ fn map_set(
                     break;
                 }
             }
-            add_section(
-                &mut sections,
-                len,
-                if inserted < a.i as isize { a.ins } else { 0 },
-                false,
-            );
+            add_section(&mut sections, len, if inserted < a.i as isize { a.ins } else { 0 }, false);
             if let Some(insert) = insert.as_mut()
                 && inserted < a.i as isize
             {
@@ -700,20 +576,14 @@ fn compose_sets(
                     add_insert(insert, &sections, a.text_bit(len as usize).to_string());
                 }
             } else {
-                add_section(
-                    &mut sections,
-                    if a.off != 0 { 0 } else { a.len },
-                    if b.off != 0 { 0 } else { b.ins },
-                    open,
-                );
+                add_section(&mut sections, if a.off != 0 { 0 } else { a.len }, if b.off != 0 { 0 } else { b.ins }, open);
                 if let Some(insert) = insert.as_mut()
                     && b.off == 0
                 {
                     add_insert(insert, &sections, b.text().to_string());
                 }
             }
-            open = (a.ins > len || b.ins >= 0 && b.len > len)
-                && (open || sections.len() > section_len);
+            open = (a.ins > len || b.ins >= 0 && b.len > len) && (open || sections.len() > section_len);
             a.forward2(len);
             b.forward(len);
         }
@@ -735,13 +605,7 @@ mod tests {
     #[test]
     fn applies_and_maps_with_association() {
         let doc = "hello world";
-        let c = set(
-            doc,
-            vec![
-                ChangeSpec::insert(5, ","),
-                ChangeSpec::replace(6, 11, "there"),
-            ],
-        );
+        let c = set(doc, vec![ChangeSpec::insert(5, ","), ChangeSpec::replace(6, 11, "there")]);
         assert_eq!(apply(doc, &c), "hello, there");
         assert_eq!(c.map_pos(5, -1), 5);
         assert_eq!(c.map_pos(5, 1), 6);
@@ -758,29 +622,16 @@ mod tests {
         // ChangeSet.of maps later specs over earlier ones; same-position
         // insertions keep spec order.
         let doc = "abc";
-        let c = set(
-            doc,
-            vec![
-                ChangeSpec::insert(2, "X"),
-                ChangeSpec::insert(0, "Y"),
-                ChangeSpec::insert(2, "Z"),
-            ],
-        );
+        let c = set(doc, vec![ChangeSpec::insert(2, "X"), ChangeSpec::insert(0, "Y"), ChangeSpec::insert(2, "Z")]);
         assert_eq!(apply(doc, &c), "YabXZc");
     }
 
     #[test]
     fn invert_and_compose_round_trip() {
         let doc = "one two three";
-        let a = set(
-            doc,
-            vec![ChangeSpec::replace(4, 7, "2"), ChangeSpec::insert(13, "!")],
-        );
+        let a = set(doc, vec![ChangeSpec::replace(4, 7, "2"), ChangeSpec::insert(13, "!")]);
         let mid = apply(doc, &a);
-        let b = set(
-            &mid,
-            vec![ChangeSpec::delete(0, 4), ChangeSpec::insert(5, "-")],
-        );
+        let b = set(&mid, vec![ChangeSpec::delete(0, 4), ChangeSpec::insert(5, "-")]);
         let end = apply(&mid, &b);
         let both = a.compose(&b);
         assert_eq!(apply(doc, &both), end);
@@ -793,10 +644,7 @@ mod tests {
     fn map_matches_operational_transform() {
         let doc = "abcdef";
         let a = set(doc, vec![ChangeSpec::replace(1, 3, "XY")]);
-        let b = set(
-            doc,
-            vec![ChangeSpec::insert(2, "Q"), ChangeSpec::delete(4, 5)],
-        );
+        let b = set(doc, vec![ChangeSpec::insert(2, "Q"), ChangeSpec::delete(4, 5)]);
         let left = apply(&apply(doc, &a), &b.map(&a, true));
         let right = apply(&apply(doc, &b), &a.map(&b, false));
         assert_eq!(left, right);

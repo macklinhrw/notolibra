@@ -11,7 +11,9 @@ use crate::{Block, CodeBlock, Doc, Source};
 /// rule.
 pub(crate) fn take(doc: &mut Doc, blocks: &mut Vec<Block>, source: Source) {
     let index = match source {
-        Source::Clangd => blocks.iter().rposition(|b| matches!(b, Block::Code(_))).filter(|&i| blocks[i + 1..].iter().all(|b| matches!(b, Block::Rule))),
+        Source::Clangd => {
+            blocks.iter().rposition(|b| matches!(b, Block::Code(_))).filter(|&i| blocks[i + 1..].iter().all(|b| matches!(b, Block::Rule)))
+        }
         _ => blocks.iter().position(|b| !matches!(b, Block::Rule)).filter(|&i| matches!(blocks[i], Block::Code(_))),
     };
     let Some(index) = index else { return };
@@ -33,7 +35,9 @@ pub(crate) fn take(doc: &mut Doc, blocks: &mut Vec<Block>, source: Source) {
 
 fn is_module_path(text: &str) -> bool {
     let text = text.trim();
-    !text.is_empty() && !text.contains('\n') && text.split("::").all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'))
+    !text.is_empty()
+        && !text.contains('\n')
+        && text.split("::").all(|part| !part.is_empty() && part.chars().all(|c| c.is_alphanumeric() || c == '_'))
 }
 
 /// Pyright's and TypeScript's `(function) `, `(method) `, `(variable) `…
@@ -43,12 +47,13 @@ pub(crate) fn strip_kind_prefixes(text: &str) -> String {
     text.lines()
         .map(|line| {
             if let Some(rest) = line.strip_prefix('(')
-                && let Some(close) = rest.find(") ") {
-                    let kind = &rest[..close];
-                    if !kind.is_empty() && kind.len() <= 20 && kind.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
-                        return &rest[close + 2..];
-                    }
+                && let Some(close) = rest.find(") ")
+            {
+                let kind = &rest[..close];
+                if !kind.is_empty() && kind.len() <= 20 && kind.chars().all(|c| c.is_ascii_lowercase() || c == ' ') {
+                    return &rest[close + 2..];
                 }
+            }
             line
         })
         .collect::<Vec<_>>()
@@ -242,11 +247,20 @@ mod tests {
     fn languages() {
         assert_eq!(params("function add(a: number, b: number): number", "typescript"), vec![p("a", "number"), p("b", "number")]);
         assert_eq!(
-            params("Array<number>.map<number>(callbackfn: (value: number, index: number, array: number[]) => number, thisArg?: any): number[]", "typescript"),
+            params(
+                "Array<number>.map<number>(callbackfn: (value: number, index: number, array: number[]) => number, thisArg?: any): number[]",
+                "typescript"
+            ),
             vec![p("callbackfn", "(value: number, index: number, array: number[]) => number"), p("thisArg", "any")]
         );
-        assert_eq!(params("def google(\n    a: int,\n    b: str = \"x\"\n) -> list[str]", "python"), vec![p("a", "int"), p("b", "str = \"x\"")]);
-        assert_eq!(params("def join(a: LiteralString, /, *paths: LiteralString) -> LiteralString", "python"), vec![p("a", "LiteralString"), p("paths", "LiteralString")]);
+        assert_eq!(
+            params("def google(\n    a: int,\n    b: str = \"x\"\n) -> list[str]", "python"),
+            vec![p("a", "int"), p("b", "str = \"x\"")]
+        );
+        assert_eq!(
+            params("def join(a: LiteralString, /, *paths: LiteralString) -> LiteralString", "python"),
+            vec![p("a", "LiteralString"), p("paths", "LiteralString")]
+        );
         assert_eq!(params("func (s *S) Greet(a, b string, n int) string", "go"), vec![p("a", "string"), p("b", "string"), p("n", "int")]);
         assert_eq!(params("int add(int a, int b)", "cpp"), vec![p("a", "int"), p("b", "int")]);
         assert_eq!(params("unsigned long strlen(const char *__s)", "cpp"), vec![p("__s", "const char *")]);

@@ -27,7 +27,6 @@ const ICON: f32 = 16.;
 const ICON_GAP: f32 = 5.;
 const ROW_RADIUS: f32 = 4.8;
 
-
 /// `color-mix(in srgb, a p%, b)`.
 fn mix(a: Hsla, b: Hsla, p: f32) -> Hsla {
     let (a, b) = (a.to_rgb(), b.to_rgb());
@@ -91,7 +90,13 @@ impl Explorer {
         let guides = (self.tree_hovered && depth > 1).then(|| {
             let guide = c.border.opacity(0.75);
             (1..depth).map(move |level| {
-                div().absolute().top_0().bottom_0().left(px(ROW_PADDING + ICON / 2. - 0.5 + INDENT * (level - 1) as f32)).w(px(1.)).bg(guide)
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .left(px(ROW_PADDING + ICON / 2. - 0.5 + INDENT * (level - 1) as f32))
+                    .w(px(1.))
+                    .bg(guide)
             })
         });
         let label = self.row_label(entry);
@@ -198,12 +203,19 @@ impl Explorer {
             .h_auto()
             .pt(px(8.))
             .pb(px(4.))
-            .child(self.icon_button("explorer-new-note", "file-plus-corner", ::ui::Tip::new("New note in selected folder").shortcut("⌘N"), !busy, cx).on_click(
-                cx.listener(|this, _, window, cx| {
+            .child(
+                self.icon_button(
+                    "explorer-new-note",
+                    "file-plus-corner",
+                    ::ui::Tip::new("New note in selected folder").shortcut("⌘N"),
+                    !busy,
+                    cx,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
                     let folder = this.current_folder();
                     this.start_form(Form::NewNote { folder }, window, cx)
-                }),
-            ))
+                })),
+            )
             .child(self.icon_button("explorer-new-folder", "folder-plus", ::ui::Tip::new("New folder"), !busy, cx).on_click(cx.listener(
                 |this, _, window, cx| {
                     let parent = this.current_folder();
@@ -237,22 +249,26 @@ impl Explorer {
                     .dropdown_menu(move |menu, _, _| sort_menu(menu, sort_entity.clone())),
             )
             .child(
-                div()
-                    .context_menu(move |menu, _, _| reveal_menu(menu, reveal_entity.clone()))
-                    .child(
-                        self.icon_button(
-                            "explorer-reveal",
-                            "locate-fixed",
-                            ::ui::Tip::new("Reveal current file").detail("Right-click for auto-reveal"),
-                            self.active.is_some(),
-                            cx,
-                        )
-                        .on_click(cx.listener(|this, _, _, cx| this.reveal_active(cx))),
-                    ),
+                div().context_menu(move |menu, _, _| reveal_menu(menu, reveal_entity.clone())).child(
+                    self.icon_button(
+                        "explorer-reveal",
+                        "locate-fixed",
+                        ::ui::Tip::new("Reveal current file").detail("Right-click for auto-reveal"),
+                        self.active.is_some(),
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.reveal_active(cx))),
+                ),
             )
             .child(
-                self.icon_button("explorer-collapse", "chevrons-down-up", ::ui::Tip::new("Collapse all").detail("⌥-click to expand all"), true, cx)
-                    .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.collapse_all(event.modifiers().alt, cx))),
+                self.icon_button(
+                    "explorer-collapse",
+                    "chevrons-down-up",
+                    ::ui::Tip::new("Collapse all").detail("⌥-click to expand all"),
+                    true,
+                    cx,
+                )
+                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.collapse_all(event.modifiers().alt, cx))),
             )
     }
 
@@ -267,7 +283,14 @@ impl Explorer {
             Form::Move { paths } => format!("Move {}", count(paths)),
             Form::NewNote { .. } => "New note".to_owned(),
             Form::NewFolder { parent } => {
-                format!("New folder in {}", if parent.is_empty() { self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { parent.clone() })
+                format!(
+                    "New folder in {}",
+                    if parent.is_empty() {
+                        self.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                    } else {
+                        parent.clone()
+                    }
+                )
             }
         };
         let destinations = matches!(form, Form::Move { .. }).then(|| {
@@ -300,17 +323,42 @@ impl Explorer {
                 .pb(px(12.))
                 .flex_shrink_0()
                 .on_action(cx.listener(|this, _: &InputEscape, window, cx| this.cancel_form(window, cx)))
-                .child(div().mb(px(6.)).text_style(::ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(caption))
+                .child(
+                    div()
+                        .mb(px(6.))
+                        .text_style(::ui::Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c.muted_foreground)
+                        .child(caption),
+                )
                 .child({
                     let _ = window;
                     h_flex_center()
                         .gap(px(2.))
                         .child(::ui::TextField::new(&input).small().disabled(self.busy).flex_1().min_w_0())
                         .children(destinations)
-                        .child(::ui::Button::new("explorer-form-ok").icon("check").quiet().small().tooltip(confirm_label).disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))))
-                        .child(::ui::Button::new("explorer-form-cancel").icon("x").quiet().small().tooltip("Cancel").disabled(self.busy).on_click(cx.listener(|this, _, window, cx| this.cancel_form(window, cx))))
+                        .child(
+                            ::ui::Button::new("explorer-form-ok")
+                                .icon("check")
+                                .quiet()
+                                .small()
+                                .tooltip(confirm_label)
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, window, cx| this.submit_form(window, cx))),
+                        )
+                        .child(
+                            ::ui::Button::new("explorer-form-cancel")
+                                .icon("x")
+                                .quiet()
+                                .small()
+                                .tooltip("Cancel")
+                                .disabled(self.busy)
+                                .on_click(cx.listener(|this, _, window, cx| this.cancel_form(window, cx))),
+                        )
                 })
-                .when_some(self.form_error.clone(), |form, error| form.child(div().mt(px(6.)).child(::ui::Callout::new(error).tone(::ui::Tone::Warning))))
+                .when_some(self.form_error.clone(), |form, error| {
+                    form.child(div().mt(px(6.)).child(::ui::Callout::new(error).tone(::ui::Tone::Warning)))
+                })
                 .into_any_element(),
         )
     }
@@ -564,7 +612,14 @@ impl Render for Explorer {
                 canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full()
             })
             .when(self.tree.entries.is_empty(), |tree| {
-                tree.child(div().absolute().inset_0().child(::ui::EmptyState::new("This vault is empty").icon("folder-open").description("Create a note or folder with the buttons above.").size_full()))
+                tree.child(
+                    div().absolute().inset_0().child(
+                        ::ui::EmptyState::new("This vault is empty")
+                            .icon("folder-open")
+                            .description("Create a note or folder with the buttons above.")
+                            .size_full(),
+                    ),
+                )
             })
             .when_some(drop_label, |tree, label| {
                 tree.child(div().absolute().bottom(px(8.)).left(px(8.)).right(px(8.)).child(::ui::Toast::new(label).icon("move")))
@@ -602,14 +657,17 @@ impl Render for Explorer {
                 .text_style(::ui::Type::Small)
                 .text_color(c.muted_foreground)
                 .child(format!("{} selected", self.selection.len()))
-                .child(::ui::Button::new("explorer-clear-selection").label("Clear").ghost().xsmall().on_click(cx.listener(|this, _, _, cx| {
-                    this.selection.clear();
-                    cx.notify();
-                })))
+                .child(::ui::Button::new("explorer-clear-selection").label("Clear").ghost().xsmall().on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.selection.clear();
+                        cx.notify();
+                    },
+                )))
         });
-        let notice = self.notice.as_ref().map(|(text, _)| {
-            div().absolute().bottom(px(44.)).left(px(12.)).right(px(12.)).child(::ui::Toast::new(text.clone()))
-        });
+        let notice = self
+            .notice
+            .as_ref()
+            .map(|(text, _)| div().absolute().bottom(px(44.)).left(px(12.)).right(px(12.)).child(::ui::Toast::new(text.clone())));
         div()
             .relative()
             .size_full()
@@ -625,7 +683,6 @@ impl Render for Explorer {
             .children(notice)
     }
 }
-
 
 /// What the file context menu needs, read from the explorer before the
 /// menu (whose builder borrows the app) is built.
@@ -646,13 +703,16 @@ impl MenuState {
     /// for empty space (the vault root).
     fn build_menu(self, menu: PopupMenu, entity: Entity<Explorer>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
         let MenuState { path, folder, here, targets, busy, history: (undo, redo), has_clipboard, has_selection, root } = self;
-        let item = |label: String, icon: Option<&str>, enabled: bool, action: Rc<dyn Fn(&mut Explorer, &mut Window, &mut Context<Explorer>)>| {
-            let entity = entity.clone();
-            PopupMenuItem::new(label).when_some(icon, |item, icon| item.icon(::ui::menu::icon(icon))).disabled(!enabled).on_click(move |_, window, cx| {
-                let action = action.clone();
-                entity.update(cx, |this, cx| action(this, window, cx));
-            })
-        };
+        let item =
+            |label: String, icon: Option<&str>, enabled: bool, action: Rc<dyn Fn(&mut Explorer, &mut Window, &mut Context<Explorer>)>| {
+                let entity = entity.clone();
+                PopupMenuItem::new(label).when_some(icon, |item, icon| item.icon(::ui::menu::icon(icon))).disabled(!enabled).on_click(
+                    move |_, window, cx| {
+                        let action = action.clone();
+                        entity.update(cx, |this, cx| action(this, window, cx));
+                    },
+                )
+            };
         let mut menu = menu;
         if targets.len() > 1 {
             menu = menu.item(item("Open selected files".into(), None, !busy, Rc::new(|this, _, cx| this.open_selected(cx))));
@@ -661,7 +721,12 @@ impl MenuState {
         if !folder && !path.is_empty() {
             let (right, below) = (path.clone(), path.clone());
             menu = menu
-                .item(item("Open to the right".into(), Some("columns-2"), true, Rc::new(move |this, _, cx| this.open_split(&right, false, cx))))
+                .item(item(
+                    "Open to the right".into(),
+                    Some("columns-2"),
+                    true,
+                    Rc::new(move |this, _, cx| this.open_split(&right, false, cx)),
+                ))
                 .item(item("Open below".into(), Some("rows-2"), true, Rc::new(move |this, _, cx| this.open_split(&below, true, cx))))
                 .separator();
         }
@@ -677,8 +742,18 @@ impl MenuState {
                 Rc::new(move |this, window, cx| this.duplicate(&path, window, cx))
             }))
             .separator()
-            .item(item(undo.as_ref().map_or("Undo".into(), |l| format!("Undo {l}")), Some("undo-2"), !busy && undo.is_some(), Rc::new(|this, window, cx| this.undo(window, cx))))
-            .item(item(redo.as_ref().map_or("Redo".into(), |l| format!("Redo {l}")), Some("redo-2"), !busy && redo.is_some(), Rc::new(|this, window, cx| this.redo(window, cx))))
+            .item(item(
+                undo.as_ref().map_or("Undo".into(), |l| format!("Undo {l}")),
+                Some("undo-2"),
+                !busy && undo.is_some(),
+                Rc::new(|this, window, cx| this.undo(window, cx)),
+            ))
+            .item(item(
+                redo.as_ref().map_or("Redo".into(), |l| format!("Redo {l}")),
+                Some("redo-2"),
+                !busy && redo.is_some(),
+                Rc::new(|this, window, cx| this.redo(window, cx)),
+            ))
             .separator()
             .item(item("New note here".into(), Some("file-plus-corner"), !busy, {
                 let here = here.clone();

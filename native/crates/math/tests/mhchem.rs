@@ -15,10 +15,7 @@ fn mhchem_matches_katex() {
         let machine = case["machine"].as_str().unwrap();
         let input = case["input"].as_str().unwrap();
         let got = chem_parse(input, machine);
-        let ok = match (
-            case.get("tex").and_then(|v| v.as_str()),
-            case.get("error").and_then(|v| v.as_str()),
-        ) {
+        let ok = match (case.get("tex").and_then(|v| v.as_str()), case.get("error").and_then(|v| v.as_str())) {
             (Some(tex), _) => got.as_deref() == Ok(tex),
             (None, Some(error)) => got.as_ref().err().map(String::as_str) == Some(error),
             _ => panic!("golden case without tex or error: {case}"),

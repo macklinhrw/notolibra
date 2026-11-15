@@ -25,20 +25,14 @@ fn main() {
         }
     }
     let Some(resources) = positional.first() else {
-        eprintln!(
-            "usage: build_pack <resources dir> [out file] [--kana-svgs dir] [--kana-version rev] [--tatoeba file]"
-        );
+        eprintln!("usage: build_pack <resources dir> [out file] [--kana-svgs dir] [--kana-version rev] [--tatoeba file]");
         std::process::exit(2);
     };
-    let out = positional
-        .get(1)
-        .cloned()
-        .unwrap_or_else(pack_japanese::default_path);
-    let mut sources =
-        pack_japanese::builder::Sources::from_resources(resources).unwrap_or_else(|e| {
-            eprintln!("{e}");
-            std::process::exit(1);
-        });
+    let out = positional.get(1).cloned().unwrap_or_else(pack_japanese::default_path);
+    let mut sources = pack_japanese::builder::Sources::from_resources(resources).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
     if kana.is_some() {
         sources.kana_svgs = kana;
     }
@@ -48,16 +42,8 @@ fn main() {
     }
     match pack_japanese::builder::build(&sources, &out, &mut |line| eprintln!("{line}")) {
         Ok(report) => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&report.meta).unwrap_or_default()
-            );
-            println!(
-                "wrote {} ({:.1} MB) in {:.1} s",
-                out.display(),
-                report.bytes as f64 / 1e6,
-                report.seconds
-            );
+            println!("{}", serde_json::to_string_pretty(&report.meta).unwrap_or_default());
+            println!("wrote {} ({:.1} MB) in {:.1} s", out.display(), report.bytes as f64 / 1e6, report.seconds);
         }
         Err(e) => {
             eprintln!("build failed: {e}");

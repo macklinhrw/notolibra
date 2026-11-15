@@ -147,7 +147,10 @@ impl LearnPane {
         let key = format!("{}#first-look", atom.path);
         let (heading, body) = match deck.and_then(|d| Some((d, d.card(&card.id)?))) {
             Some((d, found)) => self.card_look(d, found, card.sense.as_deref(), key, width, c, cx),
-            None => (div().text_style(ui::Type::Heading).child(atom.title.clone()).into_any_element(), self.text(key, &format!("{}\n\n{}", atom.question, atom.answer), width, cx)),
+            None => (
+                div().text_style(ui::Type::Heading).child(atom.title.clone()).into_any_element(),
+                self.text(key, &format!("{}\n\n{}", atom.question, atom.answer), width, cx),
+            ),
         };
         ui::Card::new()
             .bg(card_fill(c))
@@ -168,8 +171,21 @@ impl LearnPane {
             )
             .child(heading)
             .child(body)
-            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Not a review: it comes back for its first review at the end of the session, or tomorrow."))
-            .child(div().flex().child(ui::Button::new("learn-first-look-continue").label("Continue").primary().shortcut(super::render::advance_key(cx)).on_click(cx.listener(|this, _, _, cx| this.continue_first_look(cx)))))
+            .child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("Not a review: it comes back for its first review at the end of the session, or tomorrow."),
+            )
+            .child(
+                div().flex().child(
+                    ui::Button::new("learn-first-look-continue")
+                        .label("Continue")
+                        .primary()
+                        .shortcut(super::render::advance_key(cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.continue_first_look(cx))),
+                ),
+            )
             .children(self.render_notice(c))
             .into_any_element()
     }
@@ -185,7 +201,13 @@ impl LearnPane {
                 Verdict::Near => ui::Tone::Warning,
                 Verdict::Wrong => ui::Tone::Danger,
             };
-            let mut row = div().flex().flex_wrap().items_baseline().gap_x_1().text_style(ui::Type::Body).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("You typed"));
+            let mut row = div()
+                .flex()
+                .flex_wrap()
+                .items_baseline()
+                .gap_x_1()
+                .text_style(ui::Type::Body)
+                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("You typed"));
             let mut typed = div().flex().flex_wrap().items_baseline();
             if session.typed.trim().is_empty() {
                 row = row.child(div().text_color(c.muted_foreground).child("(nothing typed)"));
@@ -204,11 +226,13 @@ impl LearnPane {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().flex().items_center().gap_2().child(ui::Badge::new(checked.verdict.label()).tone(tone)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match checked.verdict {
-                        Verdict::Right => "What you typed matches.".to_owned(),
-                        Verdict::Near => "A near miss: missing letters underlined, extra ones struck out.".to_owned(),
-                        Verdict::Wrong => format!("The answer is {}.", checked.expected),
-                    })))
+                    .child(div().flex().items_center().gap_2().child(ui::Badge::new(checked.verdict.label()).tone(tone)).child(
+                        div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match checked.verdict {
+                            Verdict::Right => "What you typed matches.".to_owned(),
+                            Verdict::Near => "A near miss: missing letters underlined, extra ones struck out.".to_owned(),
+                            Verdict::Wrong => format!("The answer is {}.", checked.expected),
+                        }),
+                    ))
                     .child(row)
                     .into_any_element(),
             );
@@ -220,7 +244,13 @@ impl LearnPane {
                 .items_center()
                 .gap_2()
                 .child(div().flex_1().child(ui::TextField::input(input)))
-                .child(ui::Button::new("learn-check-answer").label("Check").primary().shortcut("Return").on_click(cx.listener(|this, _, window, cx| this.check_answer(window, cx))))
+                .child(
+                    ui::Button::new("learn-check-answer")
+                        .label("Check")
+                        .primary()
+                        .shortcut("Return")
+                        .on_click(cx.listener(|this, _, window, cx| this.check_answer(window, cx))),
+                )
                 .into_any_element(),
         )
     }
@@ -257,7 +287,18 @@ impl LearnPane {
         };
         let card = deck.card(&cref.id)?.clone();
         let review = deck.reviews.iter().find(|r| r.name == cref.review).cloned()?;
-        Some(Ok((kind, KindInput { pack: deck.pack.clone(), deck: deck.path.clone(), card, review, front: cref.front.clone(), back: cref.back.clone(), shown: std::time::Instant::now() })))
+        Some(Ok((
+            kind,
+            KindInput {
+                pack: deck.pack.clone(),
+                deck: deck.path.clone(),
+                card,
+                review,
+                front: cref.front.clone(),
+                back: cref.back.clone(),
+                shown: std::time::Instant::now(),
+            },
+        )))
     }
 
     /// A pack's kind's view, made (and focused) when its review is reached.
@@ -336,7 +377,10 @@ impl LearnPane {
     pub fn kind_for_test(&self, cx: &App) -> Option<(String, serde_json::Value, Option<Outcome>)> {
         let kind = self.session.as_ref()?.kind.as_ref()?;
         let probe = kind.view.as_ref().and_then(|v| v.probe.as_ref()).map(|p| p(cx)).unwrap_or(serde_json::Value::Null);
-        let id = self.current().and_then(|(li, ai)| self.library.lessons[li].atoms[ai].card.as_ref().map(|c| c.kind.id().to_owned())).unwrap_or_default();
+        let id = self
+            .current()
+            .and_then(|(li, ai)| self.library.lessons[li].atoms[ai].card.as_ref().map(|c| c.kind.id().to_owned()))
+            .unwrap_or_default();
         Some((id, probe, kind.outcome.clone()))
     }
 
@@ -356,10 +400,24 @@ impl LearnPane {
             let clips = learn::audio::side_clips(parts);
             // The audio field is its player, not text.
             let shown: Vec<(String, String)> = parts.iter().filter(|(f, _)| !learn::audio::is_field(f)).cloned().collect();
-            (!parts.is_empty()).then(|| (kinds::side(deck.pack.as_deref(), card, &shown, if front { Side::Front } else { Side::Back }, c, cx), deck.path.clone(), clips))
+            (!parts.is_empty()).then(|| {
+                (
+                    kinds::side(deck.pack.as_deref(), card, &shown, if front { Side::Front } else { Side::Back }, c, cx),
+                    deck.path.clone(),
+                    clips,
+                )
+            })
         });
         let Some((pieces, deck, clips)) = found else {
-            let shown = if text.is_empty() { if front { "This memory has no question yet: write one under ## Question in its note.".to_owned() } else { "(No answer written yet.)".to_owned() } } else { text.clone() };
+            let shown = if text.is_empty() {
+                if front {
+                    "This memory has no question yet: write one under ## Question in its note.".to_owned()
+                } else {
+                    "(No answer written yet.)".to_owned()
+                }
+            } else {
+                text.clone()
+            };
             return self.text(key, &shown, width, cx);
         };
         let mut column = div().flex().flex_col().gap_4();
@@ -380,8 +438,18 @@ impl LearnPane {
 
     /// A card's first look by its deck's pack's renderers: the heading
     /// (with furigana, say), the fields they draw, then the rest as Markdown.
-    pub(super) fn card_look(&self, deck: &learn::deck::Deck, card: &learn::deck::Card, sense: Option<&str>, key: String, width: f32, c: ui::Colors, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
-        let (heading, parts, drawn) = if sense.is_none() { kinds::look(deck.pack.as_deref(), &deck.fields, card, c, cx) } else { (None, Vec::new(), Vec::new()) };
+    pub(super) fn card_look(
+        &self,
+        deck: &learn::deck::Deck,
+        card: &learn::deck::Card,
+        sense: Option<&str>,
+        key: String,
+        width: f32,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, AnyElement) {
+        let (heading, parts, drawn) =
+            if sense.is_none() { kinds::look(deck.pack.as_deref(), &deck.fields, card, c, cx) } else { (None, Vec::new(), Vec::new()) };
         let heading = heading.unwrap_or_else(|| div().text_style(ui::Type::Heading).child(card.heading.clone()).into_any_element());
         // Audio embeds play from the players after the text, as the `audio` field does.
         let (text, _) = learn::audio::split(&deck.first_look_without(card, sense, &drawn));

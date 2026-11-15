@@ -82,8 +82,9 @@ fn resolve(rules: &[Rule]) -> SpanStyle {
 fn tags(kind: NodeKind) -> (&'static [Rule], bool) {
     use NodeKind::*;
     match kind {
-        ATXHeading1 | ATXHeading2 | ATXHeading3 | ATXHeading4 | ATXHeading5 | ATXHeading6 | SetextHeading1
-        | SetextHeading2 => (&[Rule::Heading], true),
+        ATXHeading1 | ATXHeading2 | ATXHeading3 | ATXHeading4 | ATXHeading5 | ATXHeading6 | SetextHeading1 | SetextHeading2 => {
+            (&[Rule::Heading], true)
+        }
         TableHeader => (&[Rule::Heading], true),
         Comment | CommentBlock => (&[Rule::Comment], false),
         Escape => (&[Rule::Operator], false),
@@ -93,8 +94,8 @@ fn tags(kind: NodeKind) -> (&'static [Rule], bool) {
         // `tags.link` is in both the cyan rule and the link rule.
         Link | Image => (&[Rule::Operator, Rule::Link], true),
         URL | Autolink => (&[Rule::Operator], false),
-        HeaderMark | HardBreak | QuoteMark | ListMark | LinkMark | EmphasisMark | CodeMark | StrikethroughMark
-        | TableDelimiter | SuperscriptMark | SubscriptMark => (&[Rule::String], false),
+        HeaderMark | HardBreak | QuoteMark | ListMark | LinkMark | EmphasisMark | CodeMark | StrikethroughMark | TableDelimiter
+        | SuperscriptMark | SubscriptMark => (&[Rule::String], false),
         CodeInfo | LinkLabel => (&[Rule::Function], false),
         LinkTitle => (&[Rule::String], false),
         Strikethrough => (&[Rule::Strike], true),

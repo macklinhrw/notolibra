@@ -33,8 +33,10 @@ pub const ARTBOARD_VERSION: f64 = 1.;
 
 static FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^---\r?\n((?s:.)*?)\r?\n---(?:\r?\n|$)").expect("frontmatter"));
 static MARKER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?mR)^artboard:[ \t]*v1[ \t]*$").expect("marker"));
-static BLOCK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:^|\n)%%[ \t]*\n(?:## Artboard text\n(?s:.)*?)?```artboard[ \t]*\n((?s:.)*?)\n```[ \t]*\n%%[ \t]*(?:\n|$)").expect("block"));
+static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|\n)%%[ \t]*\n(?:## Artboard text\n(?s:.)*?)?```artboard[ \t]*\n((?s:.)*?)\n```[ \t]*\n%%[ \t]*(?:\n|$)")
+        .expect("block")
+});
 static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\n)```artboard[ \t]*\n((?s:.)*?)\n```[ \t]*(?:\n|$)").expect("fence"));
 static CLOSING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\r?\n---(\r?\n|$)").expect("closing"));
 
@@ -111,9 +113,12 @@ pub fn parse_artboard(content: &str) -> Result<ParsedArtboard, FormatError> {
     let Some((start, end, data)) = found else {
         return Ok(ParsedArtboard { frontmatter: frontmatter.to_owned(), notes: body.to_owned(), ..Default::default() });
     };
-    let data = json::parse(data).map_err(|_| FormatError("The artboard data is not valid JSON. Open the source view to repair it.".into()))?;
+    let data =
+        json::parse(data).map_err(|_| FormatError("The artboard data is not valid JSON. Open the source view to repair it.".into()))?;
     let Some(record) = data.as_object() else { return Err(FormatError("The artboard data has no item list.".into())) };
-    let Some(values) = record.get("items").and_then(Value::as_array) else { return Err(FormatError("The artboard data has no item list.".into())) };
+    let Some(values) = record.get("items").and_then(Value::as_array) else {
+        return Err(FormatError("The artboard data has no item list.".into()));
+    };
     if record.get("version").and_then(Value::as_f64).is_some_and(|v| v > ARTBOARD_VERSION) {
         return Err(FormatError("This artboard was saved by a newer version of Notolibra.".into()));
     }
@@ -169,7 +174,9 @@ fn searchable(item: &Item) -> Vec<String> {
     match &item.kind {
         Kind::Note(note) => note.text.split('\n').map(escape_line).filter(|l| !l.is_empty()).collect(),
         Kind::Image(image) => vec![escape_line(&format!("Image: {}", image_name(&image.src)))],
-        Kind::Group(group) => group.name.as_deref().filter(|n| !n.is_empty()).map(|n| vec![escape_line(&format!("Group: {n}"))]).unwrap_or_default(),
+        Kind::Group(group) => {
+            group.name.as_deref().filter(|n| !n.is_empty()).map(|n| vec![escape_line(&format!("Group: {n}"))]).unwrap_or_default()
+        }
         Kind::Stroke(_) => Vec::new(),
     }
 }
@@ -223,7 +230,8 @@ pub fn serialize_artboard(previous: &ParsedArtboard, items: &[Arc<Item>], bounds
         }
         header.push(']');
     }
-    let data = format!("{},\"items\":[{}]}}", inert(&header), if lines.is_empty() { String::new() } else { format!("\n{}\n", lines.join(",\n")) });
+    let data =
+        format!("{},\"items\":[{}]}}", inert(&header), if lines.is_empty() { String::new() } else { format!("\n{}\n", lines.join(",\n")) });
     let notes = if js::trim(&previous.notes).is_empty() { String::new() } else { format!("{}\n\n", previous.notes.trim_end_matches('\n')) };
     let generated = if text.is_empty() { String::new() } else { format!("## Artboard text\n{}\n\n", text.join("\n")) };
     format!("{frontmatter}{notes}%%\n{generated}```artboard\n{data}\n```\n%%\n")
@@ -299,7 +307,11 @@ mod tests {
             n.compact = true;
             n.color = Some(DrawColor::Blue);
         }
-        let mut s = Item::new("s", "a3", Kind::Stroke(Stroke::new(vec![0., 0., 0.5, 10., 4., 0.5, 20., 0., 0.5], DrawColor::Red, DrawSize::M, DrawDash::Draw)));
+        let mut s = Item::new(
+            "s",
+            "a3",
+            Kind::Stroke(Stroke::new(vec![0., 0., 0.5, 10., 4., 0.5, 20., 0., 0.5], DrawColor::Red, DrawSize::M, DrawDash::Draw)),
+        );
         s.x = 5.;
         s.y = 5.;
         s.added = 1.;
@@ -321,7 +333,14 @@ mod tests {
         assert_eq!(parsed.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["g", "a", "n", "s"]);
         let a = parsed.items.iter().find(|i| i.id == "a").unwrap();
         assert_eq!(a.image().unwrap().crop, Some([10., 10., 200., 100.]));
-        assert!(a.image().unwrap().gray && a.flip_x && a.rotation == 0.5 && a.scale == 0.5 && a.opacity == 0.7 && a.parent.as_deref() == Some("g"));
+        assert!(
+            a.image().unwrap().gray
+                && a.flip_x
+                && a.rotation == 0.5
+                && a.scale == 0.5
+                && a.opacity == 0.7
+                && a.parent.as_deref() == Some("g")
+        );
         assert_eq!(js::trim(&parsed.notes), "My notes.");
         assert_eq!(serialize_artboard(&parsed, &arcs(parsed.items.clone()), Some([0., 0., 100., 100.]), &mut RecordCache::default()), text);
         assert_eq!(artboard_summary(&text), Some((100., 100.)));
@@ -329,7 +348,12 @@ mod tests {
 
     #[test]
     fn keeps_the_fence_and_indexes_note_text_without_structure() {
-        let text = serialize_artboard(&ParsedArtboard::default(), &arcs(vec![note("n", "a0", "```\n%% sneaky\n# Heading [[Kafka]]")]), None, &mut RecordCache::default());
+        let text = serialize_artboard(
+            &ParsedArtboard::default(),
+            &arcs(vec![note("n", "a0", "```\n%% sneaky\n# Heading [[Kafka]]")]),
+            None,
+            &mut RecordCache::default(),
+        );
         assert_eq!(text.matches("```").count(), 2);
         assert_eq!(parse_artboard(&text).unwrap().items[0].note().unwrap().text, "```\n%% sneaky\n# Heading [[Kafka]]");
         let knowledge = artboard_knowledge_text(&text);

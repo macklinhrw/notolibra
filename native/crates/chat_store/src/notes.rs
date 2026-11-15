@@ -5,7 +5,7 @@
 //! The images and files a chat holds are copied into the vault's attachment
 //! folder as their messages are written, so the note embeds and links them.
 
-use crate::{read_revision, write_atomic, WriteError};
+use crate::{WriteError, read_revision, write_atomic};
 use chat_model::note::{NoteAssets, conversation_file_name, conversation_header, conversation_id, conversation_turns_with, reply_pictures};
 use chat_model::{ActivityStatus, ChatNote, ThreadRecord, TurnState};
 use std::path::{Path, PathBuf};
@@ -36,7 +36,8 @@ impl NoteSettings {
         let properties = front.properties();
         let property = |name: &str| properties.iter().find(|p| p.name == name).map(|p| p.value.display());
         let folder = property("conversationsFolder").unwrap_or_default();
-        let auto_compact = property("chatAutoCompact").and_then(|v| v.trim().parse::<i64>().ok()).filter(|t| (100_000..=1_000_000).contains(t));
+        let auto_compact =
+            property("chatAutoCompact").and_then(|v| v.trim().parse::<i64>().ok()).filter(|t| (100_000..=1_000_000).contains(t));
         let daily = note_model::settings::read_settings(&text).ok().map(|s| s.periodic_notes.daily().clone());
         let generated_titles = property("chatGeneratedTitles").and_then(|v| match v.trim() {
             "true" => Some(true),
@@ -140,7 +141,16 @@ const MAX_COPY: u64 = 100 * 1024 * 1024;
 /// characters dropped, at most 80 characters.
 fn file_stem(name: &str, fallback: &str) -> String {
     let base = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-    let cleaned: String = base.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 { ' ' } else { c }).collect();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let stem: String = collapsed.chars().take(80).collect();
     if stem.trim().is_empty() { fallback.to_owned() } else { stem.trim().to_owned() }
@@ -220,11 +230,16 @@ pub fn place_assets(vault: &Path, note: &str, messages: &[&chat_model::ChatMessa
 pub fn backfill_note(vault: &Path, record: &ThreadRecord, dirs: &ChatDirs) -> Result<bool, String> {
     use std::sync::LazyLock;
     static YOU: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^## You · .*$").unwrap());
-    static ATTACHED: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?m)^\*Attached (?:an image|\d+ images): [^\n]*\*$").unwrap());
+    static ATTACHED: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?m)^\*Attached (?:an image|\d+ images): [^\n]*\*$").unwrap());
     let Some((path, text, revision)) = find_note(vault, record) else { return Ok(false) };
     let mut messages: Vec<&chat_model::ChatMessage> = record.messages.iter().map(|m| &**m).collect();
     messages.sort_by_key(|m| m.created_at);
-    let holds = |m: &&chat_model::ChatMessage| m.images.as_ref().is_some_and(|i| !i.is_empty()) || m.files.as_ref().is_some_and(|f| !f.is_empty()) || !reply_pictures(&m.text).is_empty();
+    let holds = |m: &&chat_model::ChatMessage| {
+        m.images.as_ref().is_some_and(|i| !i.is_empty())
+            || m.files.as_ref().is_some_and(|f| !f.is_empty())
+            || !reply_pictures(&m.text).is_empty()
+    };
     if !messages.iter().any(holds) {
         return Ok(false);
     }
@@ -237,12 +252,20 @@ pub fn backfill_note(vault: &Path, record: &ThreadRecord, dirs: &ChatDirs) -> Re
         let Some(&start) = heads.get(nth) else { continue };
         let end = text[start + 1..].find("\n## ").map_or(text.len(), |i| start + 1 + i);
         let mut section = text[start..end].to_owned();
-        let embeds: Vec<String> = message.images.iter().flatten().filter_map(|i| assets.images.get(&i.id)).map(|p| format!("![[{p}]]")).collect();
-        if !embeds.is_empty() && let Some(line) = ATTACHED.find(&section).map(|m| m.range()) {
+        let embeds: Vec<String> =
+            message.images.iter().flatten().filter_map(|i| assets.images.get(&i.id)).map(|p| format!("![[{p}]]")).collect();
+        if !embeds.is_empty()
+            && let Some(line) = ATTACHED.find(&section).map(|m| m.range())
+        {
             section.replace_range(line, &embeds.join("\n"));
         }
         let files: Vec<chat_model::ChatFile> = message.files.iter().flatten().cloned().collect();
-        let links: Vec<String> = files.iter().filter_map(|f| assets.files.get(&f.id)).map(|p| format!("- [[{p}]]")).filter(|l| !section.contains(l.as_str())).collect();
+        let links: Vec<String> = files
+            .iter()
+            .filter_map(|f| assets.files.get(&f.id))
+            .map(|p| format!("- [[{p}]]"))
+            .filter(|l| !section.contains(l.as_str()))
+            .collect();
         if !links.is_empty() {
             let summary = format!("*{}*", chat_model::attachments::summary(&files));
             if let Some(at) = section.find(&summary) {
@@ -277,15 +300,21 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings, 
     let through = if existing.is_some() { record.meta.note.as_ref().map(|n| n.through).unwrap_or(0) } else { 0 };
     let running: Vec<&str> = record.turns.iter().filter(|t| t.state == TurnState::Running).map(|t| t.id.as_str()).collect();
     let done = |created: i64, turn: Option<&String>| created > through && !turn.is_some_and(|t| running.contains(&t.as_str()));
-    let messages: Vec<&chat_model::ChatMessage> = record.messages.iter().map(|m| &**m).filter(|m| done(m.created_at, m.turn_id.as_ref()) && !m.is_streaming()).collect();
-    let activities: Vec<&chat_model::ChatActivity> =
-        record.activities.iter().map(|a| &**a).filter(|a| done(a.created_at, a.turn_id.as_ref()) && a.status != ActivityStatus::Running).collect();
+    let messages: Vec<&chat_model::ChatMessage> =
+        record.messages.iter().map(|m| &**m).filter(|m| done(m.created_at, m.turn_id.as_ref()) && !m.is_streaming()).collect();
+    let activities: Vec<&chat_model::ChatActivity> = record
+        .activities
+        .iter()
+        .map(|a| &**a)
+        .filter(|a| done(a.created_at, a.turn_id.as_ref()) && a.status != ActivityStatus::Running)
+        .collect();
     // The note's place decides where its attachments go (a `./` setting is beside it).
     let folder = settings.folder();
     let name = conversation_file_name(&record.meta.title, record.meta.created_at);
     let note_path = existing.as_ref().map(|(path, ..)| path.clone()).unwrap_or_else(|| format!("{folder}/{name}.md"));
     let assets = place_assets(vault, &note_path, &messages, dirs);
-    let body = conversation_turns_with(&messages, &activities, &record.meta.vault, record.meta.created_at, record.provider().name(), &assets);
+    let body =
+        conversation_turns_with(&messages, &activities, &record.meta.vault, record.meta.created_at, record.provider().name(), &assets);
     if body.is_empty() {
         return match existing {
             Some((path, ..)) => Ok(ChatNote { path, through }),
@@ -294,7 +323,13 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings, 
     }
     let latest = messages.iter().map(|m| m.created_at).chain(activities.iter().map(|a| a.created_at)).fold(through, i64::max);
     if let Some((path, text, revision)) = existing {
-        let separator = if text.ends_with("\n\n") { "" } else if text.ends_with('\n') { "\n" } else { "\n\n" };
+        let separator = if text.ends_with("\n\n") {
+            ""
+        } else if text.ends_with('\n') {
+            "\n"
+        } else {
+            "\n\n"
+        };
         let next = format!("{text}{separator}{body}\n");
         let file = safe_join(vault, &path).ok_or("The note's path leaves the vault.")?;
         return match write_atomic(&file, next.as_bytes(), Some(&revision)) {
@@ -307,7 +342,8 @@ pub fn write_note(vault: &Path, record: &ThreadRecord, settings: &NoteSettings, 
         .map(|d| d.with_timezone(&chrono::Local).date_naive())
         .unwrap_or_default();
     let header = conversation_header(&record.meta.id, &record.meta.title, record.meta.created_at);
-    let (content, _) = note_model::creation::properties::with_note_properties(&format!("{header}\n{body}\n"), created, settings.daily.as_ref(), false);
+    let (content, _) =
+        note_model::creation::properties::with_note_properties(&format!("{header}\n{body}\n"), created, settings.daily.as_ref(), false);
     for attempt in 1..=100 {
         let path = if attempt > 1 { format!("{folder}/{name} {attempt}.md") } else { format!("{folder}/{name}.md") };
         let file = safe_join(vault, &path).ok_or("The conversations folder leaves the vault.")?;
@@ -334,7 +370,8 @@ mod instruction_tests {
         let vault = std::env::temp_dir().join(format!("chat-store-instructions-{}", std::process::id()));
         std::fs::create_dir_all(vault.join(".second-brain")).unwrap();
         let rules = "Use sentence case.\nName the place: \"Kyoto\", #travel.";
-        let text = set_property("---\nchatGeneratedTitles: true\n---\n", "chatTitleInstructions", &SettingValue::Text(rules.into())).unwrap();
+        let text =
+            set_property("---\nchatGeneratedTitles: true\n---\n", "chatTitleInstructions", &SettingValue::Text(rules.into())).unwrap();
         std::fs::write(vault.join(".second-brain/settings.md"), &text).unwrap();
         assert_eq!(NoteSettings::read(&vault).title_instructions.as_deref(), Some(rules), "{text}");
         let text = set_property(&text, "chatTitleInstructions", &SettingValue::Text(String::new())).unwrap();

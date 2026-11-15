@@ -63,7 +63,10 @@ impl ChatEngine {
         let Some(state) = self.threads.get(child) else { return };
         let Some(mut origin) = state.record.meta.delegated_from() else { return };
         let parent = origin.thread.clone();
-        let Some(agent) = self.threads.get(&parent).and_then(|p| p.record.meta.subagents.iter().find(|a| a.id == origin.task).cloned()) else { return };
+        let Some(agent) = self.threads.get(&parent).and_then(|p| p.record.meta.subagents.iter().find(|a| a.id == origin.task).cloned())
+        else {
+            return;
+        };
         let record = &state.record;
         let title = record.meta.title.clone();
         let busy = record.meta.status.busy() || record.running_turn().is_some() || state.compacting;
@@ -73,7 +76,13 @@ impl ChatEngine {
         let mut ended = None;
         if busy || needs_you {
             next.status = if needs_you { SubagentStatus::Waiting } else { SubagentStatus::Running };
-            next.progress = needs_you.then(|| if state.approvals.iter().any(|a| a.kind == ApprovalKind::Question) { "Needs your answer".to_owned() } else { "Needs your approval".to_owned() });
+            next.progress = needs_you.then(|| {
+                if state.approvals.iter().any(|a| a.kind == ApprovalKind::Question) {
+                    "Needs your answer".to_owned()
+                } else {
+                    "Needs your approval".to_owned()
+                }
+            });
             next.completed_at = None;
             if agent.status != SubagentStatus::Waiting && !agent.status.active() {
                 // A follow-up started it again.
@@ -120,7 +129,15 @@ impl ChatEngine {
         }
         let busy = state.record.meta.status.busy();
         let compacting = state.compacting || state.record.running_turn().is_some_and(|t| t.is_compaction());
-        let item = QueuedMessage { id: id.clone(), text: text.clone(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false };
+        let item = QueuedMessage {
+            id: id.clone(),
+            text: text.clone(),
+            context: Vec::new(),
+            workspace: None,
+            images: Vec::new(),
+            files: Vec::new(),
+            compact: false,
+        };
         let outcome = if !busy {
             self.command(Command::Send { thread: parent.to_owned(), client_id: id, text, context: Vec::new(), workspace: None })
         } else if state.record.provider() == ProviderId::Codex && !compacting {
@@ -135,7 +152,11 @@ impl ChatEngine {
     /// its record says so, and its end wakes nobody. `false`: `task` isn't
     /// a started chat.
     pub(super) fn stop_delegated(&mut self, parent: &str, task: &str) -> bool {
-        let Some(agent) = self.threads.get(parent).and_then(|p| p.record.meta.subagents.iter().find(|a| a.id == task && a.is_chat()).cloned()) else { return false };
+        let Some(agent) =
+            self.threads.get(parent).and_then(|p| p.record.meta.subagents.iter().find(|a| a.id == task && a.is_chat()).cloned())
+        else {
+            return false;
+        };
         if let Some(child) = agent.child.as_deref().filter(|c| self.threads.contains_key(*c)) {
             if let Some(mut origin) = self.threads[child].record.meta.delegated_from() {
                 // The turn it stops is delivered: the parent asked for this.
@@ -156,7 +177,13 @@ impl ChatEngine {
 
     /// The parent stops: the chats it waits on in its tool calls stop too.
     pub(super) fn stop_waited(&mut self, parent: &str) {
-        let waited: Vec<String> = self.threads.get(parent).map(|p| p.record.meta.subagents.iter().filter(|a| a.is_chat() && a.status.active() && !a.background).map(|a| a.id.clone()).collect()).unwrap_or_default();
+        let waited: Vec<String> = self
+            .threads
+            .get(parent)
+            .map(|p| {
+                p.record.meta.subagents.iter().filter(|a| a.is_chat() && a.status.active() && !a.background).map(|a| a.id.clone()).collect()
+            })
+            .unwrap_or_default();
         for task in waited {
             self.stop_delegated(parent, &task);
         }

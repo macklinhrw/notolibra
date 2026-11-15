@@ -67,12 +67,10 @@ impl PageStatus {
 pub fn start(support_dir: &Path) {
     let settings_path = support_dir.join(SETTINGS_FILE);
     let settings = match std::fs::read_to_string(&settings_path) {
-        Ok(text) => serde_json::from_str::<Settings>(&text)
-            .map(Settings::clamped)
-            .unwrap_or_else(|error| {
-                log::warn!("dark mode: {}: {error}; using the defaults", settings_path.display());
-                Settings::default()
-            }),
+        Ok(text) => serde_json::from_str::<Settings>(&text).map(Settings::clamped).unwrap_or_else(|error| {
+            log::warn!("dark mode: {}: {error}; using the defaults", settings_path.display());
+            Settings::default()
+        }),
         Err(_) => Settings::default(),
     };
     crate::site_styles::set_enabled(settings.video_letterbox);
@@ -294,7 +292,9 @@ fn answer(job: FetchJob) {
     let started = std::time::Instant::now();
     let result = cached_fetch(&job.url);
     match &result {
-        Ok((mime, data)) => log::debug!("dark mode: fetched {} ({mime}, {} KB) in {:?}", job.url, data.len() * 3 / 4 / 1024, started.elapsed()),
+        Ok((mime, data)) => {
+            log::debug!("dark mode: fetched {} ({mime}, {} KB) in {:?}", job.url, data.len() * 3 / 4 / 1024, started.elapsed())
+        }
         Err(error) => log::info!("dark mode: cannot fetch {}: {error:#}", job.url),
     }
     let script = dark_reader::fetched_script(&job.request, result.as_ref().ok().map(|(mime, data)| (mime.as_str(), data.as_str())));
@@ -343,8 +343,21 @@ fn allowed(url: &str) -> anyhow::Result<()> {
     for address in addresses {
         let ip = address.ip();
         let private = match ip {
-            std::net::IpAddr::V4(v4) => v4.is_loopback() || v4.is_private() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1]),
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80 || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_private()),
+            std::net::IpAddr::V4(v4) => {
+                v4.is_loopback()
+                    || v4.is_private()
+                    || v4.is_link_local()
+                    || v4.is_unspecified()
+                    || v4.is_broadcast()
+                    || v4.octets()[0] == 100 && (64..128).contains(&v4.octets()[1])
+            }
+            std::net::IpAddr::V6(v6) => {
+                v6.is_loopback()
+                    || v6.is_unspecified()
+                    || (v6.segments()[0] & 0xfe00) == 0xfc00
+                    || (v6.segments()[0] & 0xffc0) == 0xfe80
+                    || v6.to_ipv4_mapped().is_some_and(|v4| v4.is_loopback() || v4.is_private())
+            }
         };
         anyhow::ensure!(!private, "resolves to a private address");
     }
@@ -370,7 +383,11 @@ fn fetch(url: &str) -> anyhow::Result<(String, Vec<u8>)> {
         let mut response = agent.get(&url).call()?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
-            let location = response.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(|| anyhow::anyhow!("redirect without a location"))?;
+            let location = response
+                .headers()
+                .get("location")
+                .and_then(|v| v.to_str().ok())
+                .ok_or_else(|| anyhow::anyhow!("redirect without a location"))?;
             url = if let Some(rest) = location.strip_prefix("//") {
                 format!("https://{rest}")
             } else if location.starts_with('/') {
@@ -417,7 +434,15 @@ mod tests {
 
     #[test]
     fn fetches_stay_on_the_public_web() {
-        for url in ["http://example.com/a.css", "https://localhost/a.css", "https://127.0.0.1/a.css", "https://example.com:8443/a.css", "https://user@example.com/a.css", "https://printer.local/a.css", "https://[::1]/a.css"] {
+        for url in [
+            "http://example.com/a.css",
+            "https://localhost/a.css",
+            "https://127.0.0.1/a.css",
+            "https://example.com:8443/a.css",
+            "https://user@example.com/a.css",
+            "https://printer.local/a.css",
+            "https://[::1]/a.css",
+        ] {
             assert!(allowed(url).is_err(), "{url}");
         }
     }

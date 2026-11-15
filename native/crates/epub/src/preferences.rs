@@ -116,7 +116,13 @@ pub enum ParagraphSpacing {
 }
 
 /// `paragraphSpacings`: `'book', 0, .5, 1, 1.5`.
-pub const PARAGRAPH_SPACINGS: [ParagraphSpacing; 5] = [ParagraphSpacing::Book, ParagraphSpacing::Lines(0.), ParagraphSpacing::Lines(0.5), ParagraphSpacing::Lines(1.), ParagraphSpacing::Lines(1.5)];
+pub const PARAGRAPH_SPACINGS: [ParagraphSpacing; 5] = [
+    ParagraphSpacing::Book,
+    ParagraphSpacing::Lines(0.),
+    ParagraphSpacing::Lines(0.5),
+    ParagraphSpacing::Lines(1.),
+    ParagraphSpacing::Lines(1.5),
+];
 
 impl ParagraphSpacing {
     /// The JSON value: `"book"` or the number.
@@ -204,7 +210,10 @@ impl ReaderPreferences {
         let get = |key: &str| map.get(key);
         let boolean = |key: &str, fallback: bool| get(key).and_then(Value::as_bool).unwrap_or(fallback);
         ReaderPreferences {
-            size: get("size").and_then(Value::as_f64).filter(|size| size.is_finite()).map_or(d.size, |size| (size + 0.5).floor().clamp(MIN_SIZE as f64, MAX_SIZE as f64) as u32),
+            size: get("size")
+                .and_then(Value::as_f64)
+                .filter(|size| size.is_finite())
+                .map_or(d.size, |size| (size + 0.5).floor().clamp(MIN_SIZE as f64, MAX_SIZE as f64) as u32),
             theme: PageTheme::pick(get("theme"), d.theme),
             font: BookFont::pick(get("font"), d.font),
             width: ColumnWidth::pick(get("width"), d.width),
@@ -261,7 +270,11 @@ pub fn book_styles(colors: &ReaderColors, p: &ReaderPreferences) -> String {
     let scheme = js::trim(&colors.scheme);
     let scheme = if scheme.is_empty() { "dark" } else { scheme };
     let line = js::number(p.line_spacing.height());
-    let font = p.font.stack().map(|stack| format!("body, body *:not(code, pre, kbd, samp, tt, svg, svg *) {{ font-family: {stack} !important; }}")).unwrap_or_default();
+    let font = p
+        .font
+        .stack()
+        .map(|stack| format!("body, body *:not(code, pre, kbd, samp, tt, svg, svg *) {{ font-family: {stack} !important; }}"))
+        .unwrap_or_default();
     let paragraphs = match p.paragraphs {
         ParagraphSpacing::Lines(lines) => format!("p {{ margin-block: 0 {}em !important; }}", js::number(lines as f64)),
         ParagraphSpacing::Book => String::new(),
@@ -300,14 +313,20 @@ mod tests {
     #[test]
     fn sanitizes_stored_reader_preferences() {
         let stored = json!({ "size": 99, "theme": "neon", "font": "iowan", "paragraphs": 1, "justify": "yes" });
-        assert_eq!(sanitize(&stored), ReaderPreferences { size: 30, font: BookFont::Iowan, paragraphs: ParagraphSpacing::Lines(1.), ..ReaderPreferences::default() });
+        assert_eq!(
+            sanitize(&stored),
+            ReaderPreferences { size: 30, font: BookFont::Iowan, paragraphs: ParagraphSpacing::Lines(1.), ..ReaderPreferences::default() }
+        );
         assert_eq!(sanitize(&Value::Null), ReaderPreferences::default());
         let written = ReaderPreferences { theme: PageTheme::Sepia, ..ReaderPreferences::default() }.to_json();
         assert_eq!(sanitize(&written).theme, PageTheme::Sepia);
         assert_eq!(sanitize(&json!({ "size": 14.5, "paragraphs": 0.5 })).size, 15);
         assert_eq!(sanitize(&json!({ "paragraphs": 0.5 })).paragraphs, ParagraphSpacing::Lines(0.5));
         assert_eq!(sanitize(&json!({ "paragraphs": 2 })).paragraphs, ParagraphSpacing::Book);
-        assert_eq!(serde_json::to_string(&ReaderPreferences::default().to_json()).unwrap(), r#"{"size":19,"theme":"app","font":"charter","width":"medium","lineSpacing":"normal","paragraphs":"book","contrast":"normal","justify":true,"bionic":false,"bionicStrength":"medium","spread":"auto"}"#);
+        assert_eq!(
+            serde_json::to_string(&ReaderPreferences::default().to_json()).unwrap(),
+            r#"{"size":19,"theme":"app","font":"charter","width":"medium","lineSpacing":"normal","paragraphs":"book","contrast":"normal","justify":true,"bionic":false,"bionicStrength":"medium","spread":"auto"}"#
+        );
     }
 
     #[test]
@@ -321,9 +340,13 @@ mod tests {
 
     #[test]
     fn overrides_only_the_book_dimensions_the_reader_chose() {
-        let colors = ReaderColors { bg: "#111".into(), text: "#eee".into(), link: "#99f".into(), selection: "#333".into(), scheme: "dark".into() };
+        let colors =
+            ReaderColors { bg: "#111".into(), text: "#eee".into(), link: "#99f".into(), selection: "#333".into(), scheme: "dark".into() };
         let d = ReaderPreferences::default();
-        let css = book_styles(&colors, &ReaderPreferences { font: BookFont::Original, paragraphs: ParagraphSpacing::Book, contrast: Contrast::Soft, ..d });
+        let css = book_styles(
+            &colors,
+            &ReaderPreferences { font: BookFont::Original, paragraphs: ParagraphSpacing::Book, contrast: Contrast::Soft, ..d },
+        );
         assert!(css.contains("color-mix(in oklab, #eee 74%, #111)"));
         assert!(!css.contains("font-family"));
         assert!(!css.contains("margin-block"));
@@ -334,8 +357,12 @@ mod tests {
 
     #[test]
     fn book_styles_reproduce_the_template_text() {
-        let colors = ReaderColors { bg: " #111 ".into(), text: "#eee".into(), link: "#99f".into(), selection: "#333".into(), scheme: String::new() };
-        let css = book_styles(&colors, &ReaderPreferences { paragraphs: ParagraphSpacing::Lines(1.5), bionic: true, ..ReaderPreferences::default() });
+        let colors =
+            ReaderColors { bg: " #111 ".into(), text: "#eee".into(), link: "#99f".into(), selection: "#333".into(), scheme: String::new() };
+        let css = book_styles(
+            &colors,
+            &ReaderPreferences { paragraphs: ParagraphSpacing::Lines(1.5), bionic: true, ..ReaderPreferences::default() },
+        );
         let expected = "html { color: color-mix(in oklab, #eee 88%, #111); background: #111; color-scheme: dark; }
     body { font-size: 19px !important; }
     html, body, p, li, blockquote, dd { line-height: 1.65 !important; }

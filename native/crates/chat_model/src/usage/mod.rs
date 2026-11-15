@@ -145,7 +145,13 @@ pub fn usd(value: f64) -> String {
 pub fn tokens(value: f64) -> String {
     let abs = value.abs();
     let trim = |v: f64| {
-        let digits = if v.abs() >= 100. { 0 } else if v.abs() >= 10. { 1 } else { 2 };
+        let digits = if v.abs() >= 100. {
+            0
+        } else if v.abs() >= 10. {
+            1
+        } else {
+            2
+        };
         let text = format!("{v:.digits$}");
         if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
     };
@@ -201,7 +207,10 @@ mod tests {
     #[test]
     fn figures_read_as_t3_writes_them() {
         assert_eq!((usd(1234.567), usd(0.004), usd(-2.5)), ("$1,234.57".into(), "$0.00".into(), "-$2.50".into()));
-        assert_eq!((tokens(12_345.), tokens(4_500_000.), tokens(950.), tokens(123_456_789.)), ("12.3K".into(), "4.5M".into(), "950".into(), "123M".into()));
+        assert_eq!(
+            (tokens(12_345.), tokens(4_500_000.), tokens(950.), tokens(123_456_789.)),
+            ("12.3K".into(), "4.5M".into(), "950".into(), "123M".into())
+        );
         assert_eq!((tokens(1_000_000.), tokens(2_000_000_000.)), ("1M".into(), "2B".into()));
         assert_eq!((percent(0.125), percent(0.0004), percent(0.)), ("12.5%".into(), "<0.1%".into(), "0.0%".into()));
         assert_eq!((count(1_234_567.), day_short("2026-11-05")), ("1,234,567".into(), "Nov 5".into()));

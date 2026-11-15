@@ -91,10 +91,7 @@ fn date_from_weeks(year: i64, week: i64, weekday: i64, dow: i64, doy: i64) -> Op
 
 /// The system zone's offset east of UTC, in minutes, at a local time.
 fn offset_minutes(at: NaiveDateTime) -> i64 {
-    chrono::Local
-        .from_local_datetime(&at)
-        .earliest()
-        .map_or(0, |local| i64::from(local.offset().local_minus_utc()) / 60)
+    chrono::Local.from_local_datetime(&at).earliest().map_or(0, |local| i64::from(local.offset().local_minus_utc()) / 60)
 }
 
 /// The value of one formatting token, or `None` for text that isn't one
@@ -436,7 +433,8 @@ pub fn format_date(date: NaiveDate, format_text: &str) -> String {
 pub fn parse_strict(value: &str, format: &str) -> Option<NaiveDate> {
     let mut rest = value;
     let (mut year, mut month, mut day, mut day_of_year) = (None::<i64>, None::<i64>, None::<i64>, None::<i64>);
-    let (mut week_year, mut week, mut iso_year, mut iso_week, mut quarter) = (None::<i64>, None::<i64>, None::<i64>, None::<i64>, None::<i64>);
+    let (mut week_year, mut week, mut iso_year, mut iso_week, mut quarter) =
+        (None::<i64>, None::<i64>, None::<i64>, None::<i64>, None::<i64>);
     // Exactly `width` digits, or between `min` and `max`.
     fn digits(rest: &mut &str, min: usize, max: usize) -> Option<i64> {
         let count = rest.chars().take(max).take_while(char::is_ascii_digit).count();

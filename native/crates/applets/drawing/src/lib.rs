@@ -11,10 +11,10 @@ use app_core::host;
 #[allow(unused_imports)]
 use app_core::note_applet;
 #[allow(unused_imports)]
+use app_core::vaults;
+#[allow(unused_imports)]
 use app_core::vim_app;
 #[allow(unused_imports)]
 use app_core::vim_layer;
 #[allow(unused_imports)]
 use app_core::vim_mode;
-#[allow(unused_imports)]
-use app_core::vaults;

@@ -189,10 +189,22 @@ mod tests {
     fn shows_a_routine_with_completions_skips_and_moves() {
         let data = with_completion(&TaskData::default(), "shower", "2026-10-05", "2026-10-05T07:45:00.000Z");
         let data = with_exception(&data, "shower", "2026-10-06", Some(Change::Skip), AT);
-        let data = with_exception(&data, "shower", "2026-10-07", Some(Change::Move { date: Some("2026-10-10".into()), time: Some("09:00".into()), duration: None }), AT);
-        let found: Vec<_> = occurrences_in(&tasks(), &LedgerIndex::new(&data), "2026-10-05", "2026-10-11").into_iter().filter(|o| o.task.id.as_deref() == Some("shower")).collect();
-        let rows: Vec<(String, String, Option<String>, bool, bool, bool)> = found.iter().map(|o| (o.day.clone(), o.date.clone(), o.time.clone(), o.done, o.skipped, o.changed)).collect();
-        let r = |d: &str, date: &str, t: &str, done, skipped, changed| (d.to_owned(), date.to_owned(), Some(t.to_owned()), done, skipped, changed);
+        let data = with_exception(
+            &data,
+            "shower",
+            "2026-10-07",
+            Some(Change::Move { date: Some("2026-10-10".into()), time: Some("09:00".into()), duration: None }),
+            AT,
+        );
+        let found: Vec<_> = occurrences_in(&tasks(), &LedgerIndex::new(&data), "2026-10-05", "2026-10-11")
+            .into_iter()
+            .filter(|o| o.task.id.as_deref() == Some("shower"))
+            .collect();
+        let rows: Vec<(String, String, Option<String>, bool, bool, bool)> =
+            found.iter().map(|o| (o.day.clone(), o.date.clone(), o.time.clone(), o.done, o.skipped, o.changed)).collect();
+        let r = |d: &str, date: &str, t: &str, done, skipped, changed| {
+            (d.to_owned(), date.to_owned(), Some(t.to_owned()), done, skipped, changed)
+        };
         assert_eq!(
             rows,
             vec![
@@ -209,7 +221,8 @@ mod tests {
     fn shows_days_before_the_next_open_date_only_as_recorded() {
         let task = parse_task_note(PATH, "- [ ] Shower ⏰ 07:30 🔁 every day 📅 2026-10-08 🆔 shower").tasks;
         let data = with_completion(&TaskData::default(), "shower", "2026-10-01", AT);
-        let days: Vec<String> = occurrences_in(&task, &LedgerIndex::new(&data), "2026-09-28", "2026-10-09").into_iter().map(|o| o.day).collect();
+        let days: Vec<String> =
+            occurrences_in(&task, &LedgerIndex::new(&data), "2026-09-28", "2026-10-09").into_iter().map(|o| o.day).collect();
         assert_eq!(days, ["2026-10-08", "2026-10-09", "2026-10-01"]);
     }
 

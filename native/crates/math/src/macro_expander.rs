@@ -159,7 +159,6 @@ impl MacroExpander {
         }
     }
 
-
     pub fn switch_mode(&mut self, mode: Mode) {
         self.mode = mode;
     }

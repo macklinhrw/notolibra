@@ -51,7 +51,13 @@ impl Drop for Temp {
 fn sample(temp: &Temp, notes: usize) {
     temp.write("Target.md", "---\naliases: [Goal]\n---\n# Target\n\nA block ^b1\n");
     for i in 0..notes {
-        temp.write(&format!("Area {}/Note {i}.md", i % 3), &format!("# Note {i}\n\nLinks to [[Target]] and mentions the Goal. #tag{}\n\nCall @reminder 2026-11-02 09:30 the bank\n", i % 2));
+        temp.write(
+            &format!("Area {}/Note {i}.md", i % 3),
+            &format!(
+                "# Note {i}\n\nLinks to [[Target]] and mentions the Goal. #tag{}\n\nCall @reminder 2026-11-02 09:30 the bank\n",
+                i % 2
+            ),
+        );
     }
     temp.write("Assets/Guide.pdf", "%PDF-1.4");
 }
@@ -96,7 +102,10 @@ fn every_consumer_shares_one_read_of_each_note() {
     assert_eq!(index.page_options(Some("Target.md")).0.len(), 31 + 2);
     assert_eq!(index.graph_catalog().notes.len(), 31);
     assert_eq!(index.reminders().len(), 30);
-    assert_eq!(index.activity(&ActivityQuery { mode: ActivityMode::Popular, ..Default::default() }).rows[0].path.as_deref(), Some("Target.md"));
+    assert_eq!(
+        index.activity(&ActivityQuery { mode: ActivityMode::Popular, ..Default::default() }).rows[0].path.as_deref(),
+        Some("Target.md")
+    );
     assert_eq!(index.catalog().with_extension("pdf").count(), 1);
     assert!(index.note("Target.md").unwrap().header.contains("aliases"));
     assert_eq!(index.stats().reads, 31, "queries read nothing");
@@ -179,7 +188,8 @@ fn migrates_the_old_reference_history_once() {
     temp.write("Target.md", "# Target\n");
     let legacy = vault_index::cache::legacy_activity_file(&temp.support(), &temp.vault());
     std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
-    std::fs::write(&legacy, r#"{"version":1,"paths":{"Source.md":[{"target":"brain-note:Target","count":1,"added":1700000000000}]}}"#).unwrap();
+    std::fs::write(&legacy, r#"{"version":1,"paths":{"Source.md":[{"target":"brain-note:Target","count":1,"added":1700000000000}]}}"#)
+        .unwrap();
     let index = temp.open(false, true);
     let rows = index.activity(&ActivityQuery { mode: ActivityMode::Referenced, ..Default::default() }).rows;
     assert_eq!(rows[0].date, 1700000000000., "the saved date, not the scan's");
@@ -206,7 +216,8 @@ fn follows_external_edits_through_the_watcher() {
     assert!(latency >= vault_index::watch::SETTLE, "settled first ({latency:?})");
     assert_eq!(index.linked("Target.md").0.len(), 4);
     temp.write("Outside.md", "# Outside\n\nNo link any more.\n");
-    wait_for(&rx, Duration::from_secs(5), |c| c.changed.iter().any(|p| p == "Outside.md") && c.touched.contains("Target.md")).expect("an edit");
+    wait_for(&rx, Duration::from_secs(5), |c| c.changed.iter().any(|p| p == "Outside.md") && c.touched.contains("Target.md"))
+        .expect("an edit");
     assert_eq!(index.linked("Target.md").0.len(), 3);
     // A folder made with notes inside, then removed whole.
     temp.write("Made/Inside/Deep.md", "deep [[Target]]");
@@ -264,7 +275,11 @@ fn moves_keep_reference_history_and_settings_are_reported() {
     let after = index.activity(&ActivityQuery { mode: ActivityMode::Referenced, ..Default::default() }).rows[0].clone();
     assert_eq!(after.from.as_deref(), Some("Moved/Source.md"));
     assert_eq!(after.date, before.date, "the move isn't new activity");
-    assert!(wait_for(&rx, Duration::from_secs(2), |c| c.removed.contains(&"Source.md".to_owned()) && c.changed.contains(&"Moved/Source.md".to_owned())).is_some());
+    assert!(
+        wait_for(&rx, Duration::from_secs(2), |c| c.removed.contains(&"Source.md".to_owned())
+            && c.changed.contains(&"Moved/Source.md".to_owned()))
+        .is_some()
+    );
     // Rename candidates come from the indexed link targets: only the source.
     let moves = std::collections::HashMap::from([("Target.md".to_owned(), "Renamed.md".to_owned())]);
     assert_eq!(index.rename_candidates(&moves).unwrap(), ["Moved/Source.md", "Target.md"]);
@@ -314,7 +329,13 @@ fn incremental_relinking_matches_a_fresh_index() {
         let (mine, theirs) = (index.resolver().0, fresh.resolver().0);
         for note in fresh.records() {
             for reference in note.references.iter() {
-                assert_eq!(mine.resolve_state(&note.path, &reference.target), theirs.resolve_state(&note.path, &reference.target), "{step}: {} → {}", note.path, reference.target);
+                assert_eq!(
+                    mine.resolve_state(&note.path, &reference.target),
+                    theirs.resolve_state(&note.path, &reference.target),
+                    "{step}: {} → {}",
+                    note.path,
+                    reference.target
+                );
             }
         }
         let mut paths: Vec<String> = fresh.note_paths().as_ref().clone();

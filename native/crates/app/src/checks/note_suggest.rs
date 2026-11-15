@@ -31,14 +31,19 @@ use std::path::{Path, PathBuf};
 
 /// The scratch vault's feedback record, a JSON object per line.
 fn feedback(vault: &Path) -> Vec<Value> {
-    std::fs::read_to_string(vault.join(note_model::suggest::FEEDBACK_FILE)).unwrap_or_default().lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    std::fs::read_to_string(vault.join(note_model::suggest::FEEDBACK_FILE))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
 }
 
 pub fn scratch_dir() -> PathBuf {
     std::env::temp_dir().join(format!("notolibra-suggest-test-{}", std::process::id()))
 }
 
-const HEADER: &str = "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n---\n";
+const HEADER: &str =
+    "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n---\n";
 
 const UNIQUE: &str = "00-09 Meta/01 Inbox/202610301306.md";
 const RENAMED: &str = "00-09 Meta/01 Inbox/202610301306 Native explainer chrome.md";
@@ -59,8 +64,14 @@ pub fn scratch_vault() -> PathBuf {
         (SLOW.to_owned(), format!("{HEADER}A slow reply about soil. TITLEDELAY TITLE[Slow title]\n")),
         (BROKEN.to_owned(), format!("---\ntags:\n  - \"unique-note\"\n---\nNothing here yet. TITLEBROKEN\n")),
         (LONG.to_owned(), format!("{HEADER}{long}\n")),
-        (ALL.to_owned(), format!("{HEADER}Everything here is worth keeping.\n\nTITLE[Accept everything] TAGS[rust,crdt] RELATED[Text CRDT]\n")),
-        (PLAIN.to_owned(), "A plain idea about raised beds and soil.\n\nTITLE[Raised soil beds] TAGS[rust] RELATED[Gardening]\n".to_owned()),
+        (
+            ALL.to_owned(),
+            format!("{HEADER}Everything here is worth keeping.\n\nTITLE[Accept everything] TAGS[rust,crdt] RELATED[Text CRDT]\n"),
+        ),
+        (
+            PLAIN.to_owned(),
+            "A plain idea about raised beds and soil.\n\nTITLE[Raised soil beds] TAGS[rust] RELATED[Gardening]\n".to_owned(),
+        ),
         ("Notes/Text CRDT.md".into(), "---\ntags:\n  - \"editors\"\n---\nThe text CRDT merges every view's edits.\n".into()),
         ("Notes/Gardening.md".into(), "---\ntags:\n  - \"second-brain\"\n---\nRaised beds, soil and compost.\n".into()),
         ("Notes/Rust tips.md".into(), "---\ntags: [\"rust\"]\n---\nBorrowing and lifetimes.\n".into()),
@@ -80,7 +91,12 @@ fn read(vault: &Path, path: &str) -> String {
 }
 
 fn runs(log: &Path) -> Vec<Value> {
-    std::fs::read_to_string(log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|e| e["type"] == "title" || e["method"] == "exec").collect()
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e["type"] == "title" || e["method"] == "exec")
+        .collect()
 }
 
 fn arg_after<'a>(args: &'a [Value], flag: &str) -> Option<&'a str> {
@@ -102,7 +118,9 @@ async fn click(d: &Driver, at: Point<Pixels>, cx: &mut AsyncApp) {
 
 async fn open(d: &Driver, vault: &Path, path: &str, cx: &mut AsyncApp) -> Option<Entity<NotePane>> {
     let file = vault.join(path);
-    let id = d.act(cx, |ws, window, cx| ws.open_note(&file, None, LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()?;
+    let id = d
+        .act(cx, |ws, window, cx| ws.open_note(&file, None, LinkOptions { keep: true, ..Default::default() }, None, false, window, cx))
+        .flatten()?;
     d.frames(400, cx).await;
     d.read(cx, |ws, _| ws.note_view(&id))
 }
@@ -146,7 +164,10 @@ fn header_bounds(pane: &Entity<NotePane>, cx: &mut AsyncApp) -> Option<Bounds<Pi
         let title = properties.title_bounds_for_test();
         let top = title.origin.y.min(strip.origin.y) - px(16.);
         let left = strip.origin.x - px(24.);
-        Some(Bounds { origin: point(left, top), size: size(strip.size.width + px(48.), strip.origin.y + strip.size.height - top + px(70.)) })
+        Some(Bounds {
+            origin: point(left, top),
+            size: size(strip.size.width + px(48.), strip.origin.y + strip.size.height - top + px(70.)),
+        })
     })
 }
 
@@ -181,12 +202,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     };
     let before = read(&vault, UNIQUE);
-    d.ok("nothing is suggested before it is asked for", state(&pane, cx) == SuggestState::Idle && runs(&claude_log).is_empty(), format!("{:?}", state(&pane, cx)));
+    d.ok(
+        "nothing is suggested before it is asked for",
+        state(&pane, cx) == SuggestState::Idle && runs(&claude_log).is_empty(),
+        format!("{:?}", state(&pane, cx)),
+    );
     suggest(&d, &pane, cx).await;
     let arrived = d.until(15000, cx, |cx| ready(&pane, cx).is_some()).await.is_some();
     d.ok("suggestions appear for the unique note", arrived, format!("{:?}", state(&pane, cx)));
     let shown = ready(&pane, cx).unwrap_or_default();
-    d.ok("the title goes after the ID", shown.title.as_deref() == Some("202610301306 Native explainer chrome"), format!("{:?}", shown.title));
+    d.ok(
+        "the title goes after the ID",
+        shown.title.as_deref() == Some("202610301306 Native explainer chrome"),
+        format!("{:?}", shown.title),
+    );
     let tags: Vec<(String, bool)> = shown.tags.iter().map(|t| (t.name.clone(), t.existing)).collect();
     d.ok(
         "tags take the vault's spelling, new ones are marked, the unique-note tag is left out",
@@ -233,30 +262,48 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let pressed = press(&d, &pane, SuggestionKind::Tag(3), false, cx).await;
     d.frames(700, cx).await;
     let tags_left: Vec<String> = ready(&pane, cx).map(|s| s.tags.iter().map(|t| t.name.clone()).collect()).unwrap_or_default();
-    d.ok("a dismissed tag goes and nothing is written", pressed && tags_left == ["rust", "editors", "crdt"] && read(&vault, UNIQUE) == before, format!("{tags_left:?}"));
+    d.ok(
+        "a dismissed tag goes and nothing is written",
+        pressed && tags_left == ["rust", "editors", "crdt"] && read(&vault, UNIQUE) == before,
+        format!("{tags_left:?}"),
+    );
 
     // ---- accepting a tag and a related note ----
     let pressed = press(&d, &pane, SuggestionKind::Tag(0), true, cx).await;
     let tagged = d.until(3000, cx, |_| read(&vault, UNIQUE).contains("  - \"second-brain\"\n  - \"rust\"\naliases")).await.is_some();
     d.ok("an accepted tag joins the tags list in its style", pressed && tagged, read(&vault, UNIQUE));
     let pressed = press(&d, &pane, SuggestionKind::Related(0), true, cx).await;
-    let linked = d.until(3000, cx, |_| read(&vault, UNIQUE).contains("related:\n- \"[[2026-10-30]]\"\n- \"[[Text CRDT]]\"\n---")).await.is_some();
+    let linked =
+        d.until(3000, cx, |_| read(&vault, UNIQUE).contains("related:\n- \"[[2026-10-30]]\"\n- \"[[Text CRDT]]\"\n---")).await.is_some();
     d.ok("an accepted related note joins related as a link", pressed && linked, read(&vault, UNIQUE));
     let shown_tags = cx.update(|cx| pane.read(cx).properties().read(cx).value_for_test("tags")).unwrap_or_default();
     d.ok("Properties shows the accepted tag at once", shown_tags.contains("rust"), &shown_tags);
 
     // ---- accepting the title: the file is renamed and links follow ----
     let pressed = press(&d, &pane, SuggestionKind::Title, true, cx).await;
-    let renamed = d.until(5000, cx, |cx| !cx.update(|cx| pane.read(cx).renaming_for_test()) && vault.join(RENAMED).is_file()).await.is_some();
-    d.ok("accepting the title renames the file to <ID> <title>.md", pressed && renamed && !vault.join(UNIQUE).exists(), format!("{:?}", cx.update(|cx| pane.read(cx).open_path())));
+    let renamed =
+        d.until(5000, cx, |cx| !cx.update(|cx| pane.read(cx).renaming_for_test()) && vault.join(RENAMED).is_file()).await.is_some();
+    d.ok(
+        "accepting the title renames the file to <ID> <title>.md",
+        pressed && renamed && !vault.join(UNIQUE).exists(),
+        format!("{:?}", cx.update(|cx| pane.read(cx).open_path())),
+    );
     let backlink = read(&vault, "Notes/Links here.md");
     // The rename writes a vault path, as renames always have (`note_model::rename`).
-    d.ok("a link to the note is rewritten", backlink.contains("[[/00-09 Meta/01 Inbox/202610301306 Native explainer chrome]]") && !backlink.contains("[[202610301306]]"), &backlink);
+    d.ok(
+        "a link to the note is rewritten",
+        backlink.contains("[[/00-09 Meta/01 Inbox/202610301306 Native explainer chrome]]") && !backlink.contains("[[202610301306]]"),
+        &backlink,
+    );
     // The note's title field shows the new name at once (the rename wasn't typed there).
     let properties = cx.update(|cx| pane.read(cx).properties());
     d.frames(30, cx).await;
     let title = d.with_window(cx, |window, cx| properties.read(cx).title_for_test(window, cx)).map(|t| t.0);
-    d.ok("the note's title shows the accepted title at once", title.as_deref() == Some("202610301306 Native explainer chrome"), format!("{title:?}"));
+    d.ok(
+        "the note's title shows the accepted title at once",
+        title.as_deref() == Some("202610301306 Native explainer chrome"),
+        format!("{title:?}"),
+    );
     let moved = read(&vault, RENAMED);
     d.ok("the renamed note keeps what was accepted", moved.contains("  - \"rust\"") && moved.contains("- \"[[Text CRDT]]\""), &moved);
 
@@ -267,7 +314,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let properties = cx.update(|cx| pane.read(cx).properties());
     d.with_window(cx, |_, cx| properties.update(cx, |p, cx| p.dismiss_remaining_suggestions(cx)));
     d.frames(900, cx).await;
-    d.ok("Dismiss removes the rest and writes nothing", state(&pane, cx) == SuggestState::Idle && read(&vault, RENAMED) == before, format!("{:?}", state(&pane, cx)));
+    d.ok(
+        "Dismiss removes the rest and writes nothing",
+        state(&pane, cx) == SuggestState::Idle && read(&vault, RENAMED) == before,
+        format!("{:?}", state(&pane, cx)),
+    );
 
     // ---- the feedback record: what was offered and what became of each ----
     let expected = [
@@ -283,7 +334,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         ("dismissed", "tag", "crdt"),
         ("dismissed", "related", "Notes/Gardening.md"),
     ];
-    let has = |lines: &[Value], (action, kind, value): (&str, &str, &str)| lines.iter().any(|l| l["action"] == action && l["kind"] == kind && l["value"] == value && l["note"] == UNIQUE);
+    let has = |lines: &[Value], (action, kind, value): (&str, &str, &str)| {
+        lines.iter().any(|l| l["action"] == action && l["kind"] == kind && l["value"] == value && l["note"] == UNIQUE)
+    };
     let recorded = d.until(3000, cx, |_| expected.iter().all(|e| has(&feedback(&vault), *e))).await.is_some();
     let lines = feedback(&vault);
     let offered_new = lines.iter().any(|l| l["action"] == "offered" && l["value"] == "brand-new-one" && l["new"] == true && l["rank"] == 3);
@@ -300,13 +353,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let arrived = d.until(15000, cx, |cx| ready(&all, cx).is_some()).await.is_some();
         let properties = cx.update(|cx| all.read(cx).properties());
         d.with_window(cx, |_, cx| properties.update(cx, |p, cx| p.accept_all_suggestions(cx)));
-        let renamed = d.until(5000, cx, |cx| !cx.update(|cx| all.read(cx).renaming_for_test()) && vault.join(ALL_RENAMED).is_file()).await.is_some();
+        let renamed =
+            d.until(5000, cx, |cx| !cx.update(|cx| all.read(cx).renaming_for_test()) && vault.join(ALL_RENAMED).is_file()).await.is_some();
         d.frames(30, cx).await;
         let text = read(&vault, ALL_RENAMED);
         let title = d.with_window(cx, |window, cx| properties.read(cx).title_for_test(window, cx)).map(|t| t.0);
         d.ok(
             "Accept all writes every tag and related note, renames the note and shows its new title, leaving no suggestions",
-            arrived && renamed && text.contains("  - \"rust\"") && text.contains("  - \"crdt\"") && text.contains("[[Text CRDT]]") && title.as_deref() == Some("202610301700 Accept everything") && state(&all, cx) == SuggestState::Idle,
+            arrived
+                && renamed
+                && text.contains("  - \"rust\"")
+                && text.contains("  - \"crdt\"")
+                && text.contains("[[Text CRDT]]")
+                && title.as_deref() == Some("202610301700 Accept everything")
+                && state(&all, cx) == SuggestState::Idle,
             format!("{title:?} {:?}\n{text}", state(&all, cx)),
         );
     }
@@ -322,7 +382,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.with_window(cx, |_, cx| properties.update(cx, |p, cx| p.clear_suggestions(cx)));
         d.wait(3800, cx).await;
         d.frames(200, cx).await;
-        d.ok("Cancel drops the answer when it comes", state(&slow, cx) == SuggestState::Idle && read(&vault, SLOW) == before, format!("{:?}", state(&slow, cx)));
+        d.ok(
+            "Cancel drops the answer when it comes",
+            state(&slow, cx) == SuggestState::Idle && read(&vault, SLOW) == before,
+            format!("{:?}", state(&slow, cx)),
+        );
     }
 
     // ---- a failure shows ----
@@ -335,17 +399,27 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
 
     // ---- a note without frontmatter, through Codex ----
-    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice::chosen(chat_model::ProviderId::Codex, "gpt-6")));
+    crate::chat::model_picker::set_new_chat_setting(Some(crate::chat::model_picker::ModelChoice::chosen(
+        chat_model::ProviderId::Codex,
+        "gpt-6",
+    )));
     if let Some(plain) = open(&d, &vault, PLAIN, cx).await {
         suggest(&d, &plain, cx).await;
         let arrived = d.until(15000, cx, |cx| ready(&plain, cx).is_some()).await.is_some();
         let shown = ready(&plain, cx).unwrap_or_default();
-        d.ok("a note without an ID gets the title alone", arrived && shown.title.as_deref() == Some("Raised soil beds"), format!("{shown:?}"));
+        d.ok(
+            "a note without an ID gets the title alone",
+            arrived && shown.title.as_deref() == Some("Raised soil beds"),
+            format!("{shown:?}"),
+        );
         let exec = runs(&codex_log).into_iter().next().unwrap_or_default();
         let args = exec["args"].as_array().cloned().unwrap_or_default();
         d.ok(
             "Codex runs ephemeral, read-only, with the small model and the schema",
-            args.iter().any(|a| a == "--ephemeral") && arg_after(&args, "-s") == Some("read-only") && arg_after(&args, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && args.iter().any(|a| a == "--output-schema"),
+            args.iter().any(|a| a == "--ephemeral")
+                && arg_after(&args, "-s") == Some("read-only")
+                && arg_after(&args, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL)
+                && args.iter().any(|a| a == "--output-schema"),
             format!("{args:?}"),
         );
         d.frames(300, cx).await;
@@ -353,7 +427,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.shot("plain", bounds, cx).await;
         let pressed = press(&d, &plain, SuggestionKind::Tag(0), true, cx).await;
         let written = d.until(3000, cx, |_| read(&vault, PLAIN).starts_with("---\ntags:\n  - \"rust\"\n---\n")).await.is_some();
-        d.ok("a note without frontmatter gets some for an accepted tag", pressed && written && read(&vault, PLAIN).contains("A plain idea about raised beds"), read(&vault, PLAIN));
+        d.ok(
+            "a note without frontmatter gets some for an accepted tag",
+            pressed && written && read(&vault, PLAIN).contains("A plain idea about raised beds"),
+            read(&vault, PLAIN),
+        );
     }
     crate::chat::model_picker::set_new_chat_setting(None);
 
@@ -367,7 +445,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.wait(2500, cx).await;
         d.frames(200, cx).await;
         let after = runs(&claude_log).len() + runs(&codex_log).len();
-        d.ok("typing in a long unique note asks for nothing", state(&long, cx) == SuggestState::Idle && after == before && read(&vault, LONG).contains("about margins"), format!("{:?}, runs {before} → {after}", state(&long, cx)));
+        d.ok(
+            "typing in a long unique note asks for nothing",
+            state(&long, cx) == SuggestState::Idle && after == before && read(&vault, LONG).contains("about margins"),
+            format!("{:?}, runs {before} → {after}", state(&long, cx)),
+        );
     }
 
     text_generation_steps(&mut d, &vault, &claude_log, &codex_log, cx).await;
@@ -399,12 +481,26 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
     let opened = text_check::open(d, cx).await;
     // The dialog opened the chat hub: wait for its providers' models.
     let hub = || move |cx: &mut App| crate::appearance::vault(cx).map(Path::to_owned).and_then(|v| crate::chat::open_hub(&v, cx));
-    let ready = d.until(10000, cx, |cx| cx.update(|cx| hub()(cx).is_some_and(|h| h.read(cx).service.codex.state == ProviderState::Ready && h.read(cx).service.claude.state == ProviderState::Ready))).await.is_some();
+    let ready = d
+        .until(10000, cx, |cx| {
+            cx.update(|cx| {
+                hub()(cx).is_some_and(|h| {
+                    h.read(cx).service.codex.state == ProviderState::Ready && h.read(cx).service.claude.state == ProviderState::Ready
+                })
+            })
+        })
+        .await
+        .is_some();
     d.frames(300, cx).await;
     let default = cx.update(|cx| model_picker::text_model(TextFeature::Text, cx));
     d.ok(
         "Settings → Text generation opens with the default: the small model of the provider new chats start on, nothing to reset",
-        opened && ready && default == TextModel::default_for(ProviderId::Claude) && text_check::shown(d, TextFeature::Text, TextPart::Model, cx) && !text_check::shown(d, TextFeature::Text, TextPart::Reset, cx) && !text_check::shown(d, TextFeature::Suggestions, TextPart::Traits, cx),
+        opened
+            && ready
+            && default == TextModel::default_for(ProviderId::Claude)
+            && text_check::shown(d, TextFeature::Text, TextPart::Model, cx)
+            && !text_check::shown(d, TextFeature::Text, TextPart::Reset, cx)
+            && !text_check::shown(d, TextFeature::Suggestions, TextPart::Traits, cx),
         format!("opened {opened}, providers {ready}, {default:?}"),
     );
     d.shot("text-generation-default", text_check::bounds(d, cx), cx).await;
@@ -416,13 +512,19 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
     let effort = text_check::choose_effort(d, TextFeature::Text, "high", cx).await;
     let saved = model_picker::text_model_setting(TextFeature::Text);
     let wanted = TextModel { provider: ProviderId::Codex, model: "fake-model".into(), effort: Some("high".into()) };
-    d.ok("the dropup's search and Return choose the text generation model, and the effort menu its effort", chosen && effort && saved.as_ref() == Some(&wanted), format!("{chosen} {effort} {saved:?}"));
+    d.ok(
+        "the dropup's search and Return choose the text generation model, and the effort menu its effort",
+        chosen && effort && saved.as_ref() == Some(&wanted),
+        format!("{chosen} {effort} {saved:?}"),
+    );
     text_check::close(d, cx).await;
     let run = suggest_run(d, vault, codex_log, cx).await;
     let args = run.as_ref().map(|r| r.0.clone()).unwrap_or_default();
     d.ok(
         "note suggestions follow the text generation model by default (its model and effort reach Codex)",
-        arg_after(&args, "--model") == Some("fake-model") && args.iter().any(|a| a == "model_reasoning_effort=\"high\"") && args.iter().any(|a| a == "--ephemeral"),
+        arg_after(&args, "--model") == Some("fake-model")
+            && args.iter().any(|a| a == "model_reasoning_effort=\"high\"")
+            && args.iter().any(|a| a == "--ephemeral"),
         format!("{args:?}"),
     );
 
@@ -435,8 +537,19 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
         let at = point(area.left() + px(20.), area.top() + px(12.));
         d.with_window(cx, |window, cx| {
             for event in [
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
-                PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
             ] {
                 window.dispatch_event(event, cx);
             }
@@ -461,24 +574,32 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
     d.shot("text-generation-picker", text_check::bounds(d, cx), cx).await;
     d.key(ESCAPE, "\u{1b}", 0);
     d.frames(200, cx).await;
-    let escaped = open == Some((TextFeature::Suggestions, TextPart::Model)) && text_check::popup(d, cx).is_none() && text_check::dialog(d, cx).is_some();
+    let escaped = open == Some((TextFeature::Suggestions, TextPart::Model))
+        && text_check::popup(d, cx).is_none()
+        && text_check::dialog(d, cx).is_some();
     d.ok("Escape in the dropup closes it and leaves Settings open", escaped, format!("{open:?} then {:?}", text_check::popup(d, cx)));
     text_check::close(d, cx).await;
     let run = suggest_run(d, vault, claude_log, cx).await;
     let (args, prompt) = run.unwrap_or_default();
     d.ok(
         "the note suggestions model's own choice wins (Claude's Sonnet at Low), and its instructions reach the prompt",
-        chosen && effort && arg_after(&args, "--model") == Some("claude-sonnet-5-5") && arg_after(&args, "--effort") == Some("low") && prompt.contains("Prefer short tags for soil notes."),
+        chosen
+            && effort
+            && arg_after(&args, "--model") == Some("claude-sonnet-5-5")
+            && arg_after(&args, "--effort") == Some("low")
+            && prompt.contains("Prefer short tags for soil notes."),
         format!("{chosen} {effort} {args:?}"),
     );
 
     // The resets: suggestions follow text generation again, which is the default again.
     text_check::open(d, cx).await;
     let own = text_check::click_part(d, TextFeature::Suggestions, TextPart::Reset, cx).await;
-    let follows = model_picker::text_model_setting(TextFeature::Suggestions).is_none() && cx.update(|cx| model_picker::text_model(TextFeature::Suggestions, cx)) == wanted;
+    let follows = model_picker::text_model_setting(TextFeature::Suggestions).is_none()
+        && cx.update(|cx| model_picker::text_model(TextFeature::Suggestions, cx)) == wanted;
     let reset = text_check::click_part(d, TextFeature::Text, TextPart::Reset, cx).await;
     d.frames(150, cx).await;
-    let back = model_picker::text_model_setting(TextFeature::Text).is_none() && !text_check::shown(d, TextFeature::Text, TextPart::Reset, cx);
+    let back =
+        model_picker::text_model_setting(TextFeature::Text).is_none() && !text_check::shown(d, TextFeature::Text, TextPart::Reset, cx);
     text_check::close(d, cx).await;
     let run = suggest_run(d, vault, claude_log, cx).await;
     let args = run.map(|r| r.0).unwrap_or_default();
@@ -497,7 +618,9 @@ async fn text_generation_steps(d: &mut Driver, vault: &Path, claude_log: &Path, 
     let args = run.map(|r| r.0).unwrap_or_default();
     d.ok(
         "with the chosen provider signed out, suggestions use another provider's small model",
-        fallback == TextModel::default_for(ProviderId::Codex) && arg_after(&args, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && args.iter().any(|a| a == "model_reasoning_effort=\"low\""),
+        fallback == TextModel::default_for(ProviderId::Codex)
+            && arg_after(&args, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL)
+            && args.iter().any(|a| a == "model_reasoning_effort=\"low\""),
         format!("{fallback:?} {args:?}"),
     );
     text_check::open(d, cx).await;

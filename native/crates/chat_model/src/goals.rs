@@ -116,7 +116,13 @@ impl ThreadGoal {
 }
 
 fn tokens(count: i64) -> String {
-    if count < 1000 { count.to_string() } else if count < 1_000_000 { format!("{}k", (count as f64 / 1000.).round() as i64) } else { format!("{:.1}M", count as f64 / 1_000_000.).replace(".0M", "M") }
+    if count < 1000 {
+        count.to_string()
+    } else if count < 1_000_000 {
+        format!("{}k", (count as f64 / 1000.).round() as i64)
+    } else {
+        format!("{:.1}M", count as f64 / 1_000_000.).replace(".0M", "M")
+    }
 }
 
 #[cfg(test)]
@@ -138,10 +144,19 @@ mod tests {
 
     #[test]
     fn a_goal_reads_as_t3_shows_it() {
-        let goal = ThreadGoal { objective: "Tests pass".into(), status: GoalStatus::Active, tokens_used: 12_400, token_budget: None, time_used_seconds: 190 };
+        let goal = ThreadGoal {
+            objective: "Tests pass".into(),
+            status: GoalStatus::Active,
+            tokens_used: 12_400,
+            token_budget: None,
+            time_used_seconds: 190,
+        };
         assert_eq!(goal.title(true), "Pursuing goal · 12k tokens · 4m");
         assert_eq!(goal.title(false), "Goal set · 12k tokens · 4m");
         let paused = ThreadGoal { status: GoalStatus::Paused, tokens_used: 0, time_used_seconds: 5, token_budget: Some(50_000), ..goal };
-        assert_eq!((paused.title(false), paused.can_resume(), paused.describe()), ("Goal paused".into(), true, "Goal paused: Tests pass".into()));
+        assert_eq!(
+            (paused.title(false), paused.can_resume(), paused.describe()),
+            ("Goal paused".into(), true, "Goal paused: Tests pass".into())
+        );
     }
 }

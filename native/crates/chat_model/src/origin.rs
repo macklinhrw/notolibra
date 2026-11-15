@@ -67,7 +67,19 @@ mod tests {
     use super::*;
 
     fn user(id: &str, text: &str) -> ChatMessage {
-        ChatMessage { id: id.into(), role: Role::User, text: text.into(), created_at: 1, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None }
+        ChatMessage {
+            id: id.into(),
+            role: Role::User,
+            text: text.into(),
+            created_at: 1,
+            turn_id: None,
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        }
     }
 
     #[test]

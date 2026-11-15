@@ -15,7 +15,9 @@ pub fn folder(call: &Call, cx: &App) -> Result<Option<PathBuf>, String> {
         return Ok(None);
     }
     let chat = call.chat.as_deref().ok_or("`save` keeps the picture with a chat, and this call isn't from one.")?;
-    crate::chat::chat_images_dir(&call.vault, chat, cx).map(Some).ok_or_else(|| "This chat isn't open in Notolibra, so the picture can't be kept with it.".into())
+    crate::chat::chat_images_dir(&call.vault, chat, cx)
+        .map(Some)
+        .ok_or_else(|| "This chat isn't open in Notolibra, so the picture can't be kept with it.".into())
 }
 
 /// A file name for a picture of `title`: its words, then the time.
@@ -34,7 +36,11 @@ pub fn save(folder: &Path, png: &[u8], title: &str) -> Result<String, String> {
     std::fs::write(&path, png).map_err(|e| format!("The picture couldn't be saved ({e})."))?;
     let alt: String = title.chars().filter(|c| !matches!(c, '[' | ']' | '\n' | '\r')).collect();
     let alt = if alt.trim().is_empty() { "Picture".to_owned() } else { alt.trim().to_owned() };
-    Ok(format!("Saved it with this chat as {}. To show it in your reply, put this on a line of its own: ![{alt}](<{}>)", path.display(), path.display()))
+    Ok(format!(
+        "Saved it with this chat as {}. To show it in your reply, put this on a line of its own: ![{alt}](<{}>)",
+        path.display(),
+        path.display()
+    ))
 }
 
 #[cfg(test)]

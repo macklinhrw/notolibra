@@ -14,11 +14,17 @@ pub fn show(call: &Call, target: &str, cx: &mut App) -> bool {
 }
 
 fn open_in_app(call: Call, cx: &mut App) -> Task<ToolResult> {
-    let Some(target) = call.args.text("target") else { return super::ready(Err("Give `target`: a note, a [[wiki link]] (with #heading, #^block or #page=N) or a web address.".into())) };
+    let Some(target) = call.args.text("target") else {
+        return super::ready(Err("Give `target`: a note, a [[wiki link]] (with #heading, #^block or #page=N) or a web address.".into()));
+    };
     let web = target.starts_with("http://") || target.starts_with("https://");
     let raw = target.trim().trim_start_matches("[[").trim_end_matches("]]").split('|').next().unwrap_or("").to_owned();
     if web {
-        return super::ready(if show(&call, &target, cx) { Ok(format!("Opened {target} in a tab.")) } else { Err("No window is open.".into()) });
+        return super::ready(if show(&call, &target, cx) {
+            Ok(format!("Opened {target} in a tab."))
+        } else {
+            Err("No window is open.".into())
+        });
     }
     // Resolved first, off the UI thread, so a missing note is reported, not created.
     let vault = call.vault.clone();
@@ -40,8 +46,15 @@ pub fn tools() -> Vec<Tool> {
         category: Category::App,
         effect: Effect::Shows,
         description: "Show the user something in the app, in a tab beside the chat: a note (at a heading with [[Note#Heading]] or a block with [[Note#^id]]), a PDF page ([[Paper.pdf#page=12]]), a book or a web address. Use it when showing is clearer than quoting; it doesn't change the vault.",
-        schema: || (json!({ "target": string("A vault path, [[wiki link]] (with an optional #heading, #^block or #page=N) or http(s) address.") }), &["target"]),
-        title: |args: &Args, running| format!("{} {}", if running { "Opening" } else { "Opened" }, super::args::short_note(&args.show("target"))),
+        schema: || {
+            (
+                json!({ "target": string("A vault path, [[wiki link]] (with an optional #heading, #^block or #page=N) or http(s) address.") }),
+                &["target"],
+            )
+        },
+        title: |args: &Args, running| {
+            format!("{} {}", if running { "Opening" } else { "Opened" }, super::args::short_note(&args.show("target")))
+        },
         run: open_in_app,
     }]
 }

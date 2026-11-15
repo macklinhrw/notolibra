@@ -28,7 +28,7 @@ pub mod index;
 pub mod lens;
 pub mod lens_chrome;
 pub mod lens_model;
-pub use app_core::leveldb as leveldb;
+pub use app_core::leveldb;
 pub mod commands;
 pub mod open_tabs;
 pub mod outline;
@@ -37,15 +37,12 @@ pub use app_core::shared_prefs as prefs;
 pub mod saved;
 pub mod search;
 
-
 use gpui_kit::*;
 
 /// Key bindings and the palette's window layer.
 pub fn init(cx: &mut App) {
     palette::register(cx);
 }
-
-
 
 pub use crate::tool_panes::{ToolEvent, count, patch};
 
@@ -127,8 +124,6 @@ pub fn icon(kind: &str) -> Option<&'static str> {
     KINDS.iter().find(|(k, _)| *k == kind).map(|(_, icon)| *icon)
 }
 
-
-
 /// Text runs for `text` with `ranges` (byte ranges) drawn in `mark`, at
 /// `weight` (`<mark>`).
 pub fn marked_runs(text: &str, ranges: &[(usize, usize)], font: Font, color: Hsla, mark: Hsla) -> Vec<TextRun> {
@@ -161,7 +156,6 @@ pub fn date_time(ms: f64) -> String {
     let (hour, minute) = (local.hour() as i64, local.minute() as i64);
     format!("{month} {}, {}, {}", local.day(), local.year(), note_model::calendar::clock(hour, minute, None))
 }
-
 
 #[cfg(test)]
 mod tests {

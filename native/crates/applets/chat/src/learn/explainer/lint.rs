@@ -138,7 +138,15 @@ fn corners(r: Rect, t: &Affine) -> Rect {
     points.iter().fold((f32::MAX, f32::MAX, f32::MIN, f32::MIN), |acc, p| (acc.0.min(p.0), acc.1.min(p.1), acc.2.max(p.0), acc.3.max(p.1)))
 }
 
-fn collect<'v>(shapes: &'v [Value], t: Affine, opacity: f32, clip: Option<Rect>, depth: &Depth, measure: &mut dyn FnMut(&Value) -> Option<Extent>, out: &mut Vec<Piece<'v>>) {
+fn collect<'v>(
+    shapes: &'v [Value],
+    t: Affine,
+    opacity: f32,
+    clip: Option<Rect>,
+    depth: &Depth,
+    measure: &mut dyn FnMut(&Value) -> Option<Extent>,
+    out: &mut Vec<Piece<'v>>,
+) {
     static NULL: Value = Value::Null;
     for shape in shapes {
         let kind = shape.get("k").and_then(Value::as_str).unwrap_or("");
@@ -160,8 +168,15 @@ fn collect<'v>(shapes: &'v [Value], t: Affine, opacity: f32, clip: Option<Rect>,
             }
             "text" | "math" | "label" => {
                 let Some(extent) = measure(shape) else { continue };
-                let (x, y) = (shape.get("x").and_then(Value::as_f64).unwrap_or(0.) as f32, shape.get("y").and_then(Value::as_f64).unwrap_or(0.) as f32);
-                let size = if kind == "label" { style_number(shape, &["size"]).unwrap_or(14.) } else { style_number(s, &["size", "font-size", "fontSize"]).unwrap_or(if kind == "math" { 16. } else { 14. }) };
+                let (x, y) = (
+                    shape.get("x").and_then(Value::as_f64).unwrap_or(0.) as f32,
+                    shape.get("y").and_then(Value::as_f64).unwrap_or(0.) as f32,
+                );
+                let size = if kind == "label" {
+                    style_number(shape, &["size"]).unwrap_or(14.)
+                } else {
+                    style_number(s, &["size", "font-size", "fontSize"]).unwrap_or(if kind == "math" { 16. } else { 14. })
+                };
                 let (left, top) = if kind == "label" {
                     let anchor = shape.get("anchor").and_then(Value::as_array);
                     let at = |i: usize| anchor.and_then(|a| a.get(i)).and_then(Value::as_f64).unwrap_or(0.) as f32;
@@ -176,31 +191,76 @@ fn collect<'v>(shapes: &'v [Value], t: Affine, opacity: f32, clip: Option<Rect>,
                 };
                 let whole = (left, top, left + extent.width, top + extent.above + extent.below);
                 // Capitals and digits stand about 0.72 of the size above the baseline.
-                let tight = if kind == "text" { (left, y - size * 0.72, left + extent.width, y + size * 0.04) } else { (whole.0, whole.1 + 2., whole.2, whole.3 - 2.) };
+                let tight = if kind == "text" {
+                    (left, y - size * 0.72, left + extent.width, y + size * 0.04)
+                } else {
+                    (whole.0, whole.1 + 2., whole.2, whole.3 - 2.)
+                };
                 let words = words_of(shape, kind);
                 if words.trim().is_empty() {
                     continue;
                 }
-                out.push(Piece { shape, kind, b: corners(whole, &t), tight: corners(tight, &t), turned: t.rotates(), clip, opacity: own, size: size * t.length(), words, text: true, at: t.apply(x, y), painted: true, filled: false, raw: None, kit: false });
+                out.push(Piece {
+                    shape,
+                    kind,
+                    b: corners(whole, &t),
+                    tight: corners(tight, &t),
+                    turned: t.rotates(),
+                    clip,
+                    opacity: own,
+                    size: size * t.length(),
+                    words,
+                    text: true,
+                    at: t.apply(x, y),
+                    painted: true,
+                    filled: false,
+                    raw: None,
+                    kit: false,
+                });
             }
             "" => {}
             _ => {
                 let Some(b) = paint::shape_bounds(shape, &t) else { continue };
                 let raw = (kind == "rect" && !t.rotates()).then(|| {
-                    let rx = style_number(s, &["rx"]).or_else(|| shape.get("rx").and_then(Value::as_f64).map(|n| n as f32)).unwrap_or(0.) * t.length();
+                    let rx = style_number(s, &["rx"]).or_else(|| shape.get("rx").and_then(Value::as_f64).map(|n| n as f32)).unwrap_or(0.)
+                        * t.length();
                     (b, rx.min((b.2 - b.0) / 2.).min((b.3 - b.1) / 2.).max(0.))
                 });
                 // Half the stroke each way, a point at the least: a level line has no height of its own.
-                let half = if matches!(kind, "image" | "scene3d") { 0. } else { (style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) * t.length() / 2.).max(0.5) };
+                let half = if matches!(kind, "image" | "scene3d") {
+                    0.
+                } else {
+                    (style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) * t.length() / 2.).max(0.5)
+                };
                 let b = (b.0 - half, b.1 - half, b.2 + half, b.3 + half);
-                let shows = |key: &str| s.get(key).is_some_and(|v| v.is_object() || v.as_str().is_some_and(|name| name != "none" && name != "transparent"));
+                let shows = |key: &str| {
+                    s.get(key).is_some_and(|v| v.is_object() || v.as_str().is_some_and(|name| name != "none" && name != "transparent"))
+                };
                 let filled = shows("fill") && style_number(s, &["fillOpacity", "fill-opacity"]).unwrap_or(1.) > 0.02;
                 let painted = matches!(kind, "image" | "scene3d")
                     || filled
-                    || (shows("stroke") && style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) > 0. && style_number(s, &["strokeOpacity", "stroke-opacity"]).unwrap_or(1.) > 0.02);
+                    || (shows("stroke")
+                        && style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) > 0.
+                        && style_number(s, &["strokeOpacity", "stroke-opacity"]).unwrap_or(1.) > 0.02);
                 let n = |key: &str| shape.get(key).and_then(Value::as_f64).unwrap_or(0.) as f32;
                 let at = if kind == "line" { t.apply(n("x1"), n("y1")) } else { (b.0 + half, b.1 + half) };
-                out.push(Piece { shape, kind, b, tight: b, turned: t.rotates(), clip, opacity: own, size: 0., words: String::new(), text: false, at, painted, filled, raw, kit: shape.get("by").is_some_and(Value::is_string) });
+                out.push(Piece {
+                    shape,
+                    kind,
+                    b,
+                    tight: b,
+                    turned: t.rotates(),
+                    clip,
+                    opacity: own,
+                    size: 0.,
+                    words: String::new(),
+                    text: false,
+                    at,
+                    painted,
+                    filled,
+                    raw,
+                    kit: shape.get("by").is_some_and(Value::is_string),
+                });
             }
         }
     }
@@ -214,7 +274,19 @@ fn short(text: &str) -> String {
 fn name(p: &Piece) -> String {
     let (w, h) = (p.b.2 - p.b.0, p.b.3 - p.b.1);
     if p.text {
-        format!("{} “{}” at ({:.0}, {:.0})", if p.kind == "math" { "the formula" } else if p.kind == "label" { "the label" } else { "the text" }, short(&p.words), p.at.0, p.at.1)
+        format!(
+            "{} “{}” at ({:.0}, {:.0})",
+            if p.kind == "math" {
+                "the formula"
+            } else if p.kind == "label" {
+                "the label"
+            } else {
+                "the text"
+            },
+            short(&p.words),
+            p.at.0,
+            p.at.1
+        )
     } else if matches!(p.kind, "circle" | "ellipse") {
         format!("the {} centred at ({:.0}, {:.0}), {w:.0} across", p.kind, (p.b.0 + p.b.2) / 2., (p.b.1 + p.b.3) / 2.)
     } else if p.kind == "line" {
@@ -259,7 +331,11 @@ fn distance(a: Rgb, b: Rgb) -> f32 {
         let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
         let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
         let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
-        (0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s)
+        (
+            0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+            1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+            0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+        )
     }
     let (p, q) = (lab(a), lab(b));
     ((p.0 - q.0).powi(2) + (p.1 - q.1).powi(2) + (p.2 - q.2).powi(2)).sqrt()
@@ -336,7 +412,14 @@ fn behind(pieces: &[Piece], n: usize, p: (f32, f32), card: Rgb, palette: &Palett
 /// figure answers the learner or moves, so what is drawn now is all there
 /// is (a figure that moves fills its drawing over time). `depth` is what
 /// the page's 3D scenes say of the frame's labels and viewports.
-pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &Depth, measure: &mut dyn FnMut(&Value) -> Option<Extent>) -> Vec<String> {
+pub fn lints(
+    frame: &Frame,
+    scale: f32,
+    still: bool,
+    palette: &Palette,
+    depth: &Depth,
+    measure: &mut dyn FnMut(&Value) -> Option<Extent>,
+) -> Vec<String> {
     static NULL: Value = Value::Null;
     if !frame.drawing || frame.width <= 0. || frame.height <= 0. || frame.error.is_some() {
         return Vec::new();
@@ -361,7 +444,10 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
             continue;
         }
         if empty(meet(visible, (-0.5, -0.5, w + 0.5, h + 0.5))) {
-            out.push(format!("{} is wholly outside the drawing ({w:.0} × {h:.0}), so nothing of it shows: move it inside, or make the figure larger.", name(p)));
+            out.push(format!(
+                "{} is wholly outside the drawing ({w:.0} × {h:.0}), so nothing of it shows: move it inside, or make the figure larger.",
+                name(p)
+            ));
             continue;
         }
         if p.text && p.clip.is_none() {
@@ -401,12 +487,18 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
                     continue;
                 }
                 // Clipped apart, or the same words drawn twice in one place.
-                if a.clip.zip(b.clip).is_some_and(|(ca, cb)| empty(meet(meet(a.tight, ca), meet(b.tight, cb)))) || (a.words == b.words && (a.b.0 - b.b.0).abs() < 1. && (a.b.1 - b.b.1).abs() < 1.) {
+                if a.clip.zip(b.clip).is_some_and(|(ca, cb)| empty(meet(meet(a.tight, ca), meet(b.tight, cb))))
+                    || (a.words == b.words && (a.b.0 - b.b.0).abs() < 1. && (a.b.1 - b.b.1).abs() < 1.)
+                {
                     continue;
                 }
                 reported += 1;
                 if reported <= 4 {
-                    out.push(format!("{} overlaps {} by {ix:.0} × {iy:.0}: move one of them, or shorten it.", name(a), name(b).replacen("the ", "", 1)));
+                    out.push(format!(
+                        "{} overlaps {} by {ix:.0} × {iy:.0}: move one of them, or shorten it.",
+                        name(a),
+                        name(b).replacen("the ", "", 1)
+                    ));
                 } else {
                     out.push("more texts overlap the same way.".into());
                     break 'pairs;
@@ -442,7 +534,11 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
         if wide > 1.5 || tall > 2. {
             overflowing += 1;
             if overflowing <= 4 {
-                let (by, way, fix) = if wide > 1.5 { (wide, "wider", "widen the box, shorten the text or lower its font-size") } else { (tall, "taller", "make the box taller or move the text's baseline") };
+                let (by, way, fix) = if wide > 1.5 {
+                    (wide, "wider", "widen the box, shorten the text or lower its font-size")
+                } else {
+                    (tall, "taller", "make the box taller or move the text's baseline")
+                };
                 out.push(format!("{} is {by:.0} {way} than {} it sits in: {fix}.", name(p), name(holder)));
             }
         }
@@ -452,18 +548,28 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
     }
 
     // ----- text under 10 pt as shown
-    let mut small: Vec<(f32, &Piece)> = pieces.iter().filter(|p| p.text && seen(p)).map(|p| (p.size * scale, p)).filter(|(shown, _)| *shown < 9.95).collect();
+    let mut small: Vec<(f32, &Piece)> =
+        pieces.iter().filter(|p| p.text && seen(p)).map(|p| (p.size * scale, p)).filter(|(shown, _)| *shown < 9.95).collect();
     small.sort_by(|a, b| a.0.total_cmp(&b.0));
     if let Some((least, first)) = small.first() {
         let which: Vec<String> = small.iter().take(3).map(|(_, p)| format!("“{}”", short(&p.words))).collect();
         let fix = if scale < 0.97 {
-            format!("the drawing is {w:.0} wide and shown at {:.0}% of its size: make it at most {:.0} wide, or raise the font-size to {:.0} or more", scale * 100., (w * scale).floor(), (10. / scale).ceil())
+            format!(
+                "the drawing is {w:.0} wide and shown at {:.0}% of its size: make it at most {:.0} wide, or raise the font-size to {:.0} or more",
+                scale * 100.,
+                (w * scale).floor(),
+                (10. / scale).ceil()
+            )
         } else {
             "raise its font-size to 11 or more".to_owned()
         };
         out.push(format!(
             "{} is {least:.1} pt as shown{}; under 10 pt is hard to read: {fix}.",
-            if small.len() == 1 { name(first) } else { format!("{} texts ({}{})", small.len(), which.join(", "), if small.len() > 3 { ", …" } else { "" }) },
+            if small.len() == 1 {
+                name(first)
+            } else {
+                format!("{} texts ({}{})", small.len(), which.join(", "), if small.len() > 3 { ", …" } else { "" })
+            },
             if small.len() == 1 { String::new() } else { " at the smallest".to_owned() }
         ));
     }
@@ -472,7 +578,12 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
     let (card, _) = channels(palette.card);
     let dark = luminance(card) < 0.18;
     let scale_colours = {
-        let mut fills: Vec<&str> = pieces.iter().filter(|p| !p.text).filter_map(|p| p.shape.get("s").and_then(|s| s.get("fill")).and_then(Value::as_str)).filter(|f| f.starts_with('#')).collect();
+        let mut fills: Vec<&str> = pieces
+            .iter()
+            .filter(|p| !p.text)
+            .filter_map(|p| p.shape.get("s").and_then(|s| s.get("fill")).and_then(Value::as_str))
+            .filter(|f| f.starts_with('#'))
+            .collect();
         fills.sort_unstable();
         fills.dedup();
         fills.len() >= 4
@@ -487,24 +598,51 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
             let point = ((p.b.0 + p.b.2) / 2., (p.tight.1 + p.tight.3) / 2.);
             let Some((under, holder)) = behind(&pieces, n, point, card, palette) else { continue };
             // Each span's own colour, else the text's (ink).
-            let base = if p.kind == "label" { p.shape.get("fill").and_then(Value::as_str) } else { s.get("fill").and_then(Value::as_str) }.unwrap_or("ink");
-            let mut colours: Vec<&str> = p.shape.get("spans").and_then(Value::as_array).into_iter().flatten().filter(|sp| sp.get("t").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty())).map(|sp| sp.get("fill").and_then(Value::as_str).unwrap_or(base)).collect();
+            let base = if p.kind == "label" { p.shape.get("fill").and_then(Value::as_str) } else { s.get("fill").and_then(Value::as_str) }
+                .unwrap_or("ink");
+            let mut colours: Vec<&str> = p
+                .shape
+                .get("spans")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter(|sp| sp.get("t").and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty()))
+                .map(|sp| sp.get("fill").and_then(Value::as_str).unwrap_or(base))
+                .collect();
             if colours.is_empty() {
                 colours.push(base);
             }
-            let worst = colours.iter().filter_map(|name| paint::color_of(palette, name).map(|c| (name, channels(c)))).map(|(name, (rgb, a))| (name, contrast(over(rgb, a * p.opacity, under), under))).min_by(|a, b| a.1.total_cmp(&b.1));
+            let worst = colours
+                .iter()
+                .filter_map(|name| paint::color_of(palette, name).map(|c| (name, channels(c))))
+                .map(|(name, (rgb, a))| (name, contrast(over(rgb, a * p.opacity, under), under)))
+                .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((colour, ratio)) = worst.filter(|(_, ratio)| *ratio < 3.) {
                 faint += 1;
                 if faint <= 4 {
                     let on = holder.map_or("the figure's card".to_owned(), |i| name(&pieces[i]));
-                    out.push(format!("{} ({colour}{}) on {on} has a contrast of {ratio:.1}:1; under 3:1 text is hard to read: use {}.", name(p), if p.opacity < 0.97 { " at its opacity" } else { "" }, if holder.is_some() { "'ink' or 'bg', whichever is further from the fill, or put the text beside the shape" } else { "'ink' or 'muted', or a hue's plain name" }));
+                    out.push(format!(
+                        "{} ({colour}{}) on {on} has a contrast of {ratio:.1}:1; under 3:1 text is hard to read: use {}.",
+                        name(p),
+                        if p.opacity < 0.97 { " at its opacity" } else { "" },
+                        if holder.is_some() {
+                            "'ink' or 'bg', whichever is further from the fill, or put the text beside the shape"
+                        } else {
+                            "'ink' or 'muted', or a hue's plain name"
+                        }
+                    ));
                 }
             }
         } else if matches!(p.kind, "rect" | "circle" | "ellipse" | "polygon" | "path" | "line" | "polyline") {
             let fill = paint_of(s, "fill", &["fillOpacity", "fill-opacity"], palette).filter(|(_, a, _)| a * p.opacity >= 0.95);
-            let stroke = paint_of(s, "stroke", &["strokeOpacity", "stroke-opacity"], palette).filter(|(_, a, _)| a * p.opacity >= 0.95 && style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) > 0.);
+            let stroke = paint_of(s, "stroke", &["strokeOpacity", "stroke-opacity"], palette)
+                .filter(|(_, a, _)| a * p.opacity >= 0.95 && style_number(s, &["width", "stroke-width", "strokeWidth"]).unwrap_or(1.) > 0.);
             // The theme's own quiet colours are meant to sit close to the card.
-            let quiet = |key: &str| s.get(key).and_then(Value::as_str).is_some_and(|name| matches!(name, "raised" | "card" | "bg" | "line" | "edge" | "faint" | "muted") || name.ends_with("-soft"));
+            let quiet = |key: &str| {
+                s.get(key).and_then(Value::as_str).is_some_and(|name| {
+                    matches!(name, "raised" | "card" | "bg" | "line" | "edge" | "faint" | "muted") || name.ends_with("-soft")
+                })
+            };
             // A fill, or a straight line's stroke (its middle is on it; a curve's box's middle needn't be).
             let (mark, key) = match (fill, stroke) {
                 (Some(f), _) if !quiet("fill") && !matches!(p.kind, "line" | "polyline") => (f, "fill"),
@@ -540,7 +678,8 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
 
     // ----- mostly empty: a still drawing with room a smaller figure would take back. A drawing narrower than
     // its column is centred in its card, so a smaller width changes nothing unless the drawing is shown scaled down.
-    let content = pieces.iter().filter(|p| seen(p)).map(|p| meet(p.clip.map_or(p.b, |c| meet(p.b, c)), drawing)).filter(|b| !empty(*b)).reduce(join);
+    let content =
+        pieces.iter().filter(|p| seen(p)).map(|p| meet(p.clip.map_or(p.b, |c| meet(p.b, c)), drawing)).filter(|b| !empty(*b)).reduce(join);
     if let Some(content) = content.filter(|_| still) {
         let share = area(content) / (w * h);
         if share < 0.35 && w * h > 40_000. {
@@ -590,21 +729,33 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
                         ));
                     }
                 }
-                None => out.push(format!("{} shows nothing: none of its {} object{} is inside the viewport. {fix}", name(p), objects.len(), if objects.len() == 1 { "" } else { "s" })),
+                None => out.push(format!(
+                    "{} shows nothing: none of its {} object{} is inside the viewport. {fix}",
+                    name(p),
+                    objects.len(),
+                    if objects.len() == 1 { "" } else { "s" }
+                )),
             }
         }
     }
 
     // ----- rounded boxes that touch; a grid of boxes with text placed by hand
     // (Boxes the page placed itself: what a kit, a chart or a scene's label drew is its own affair.)
-    let boxes: Vec<(usize, Rect, f32)> = pieces.iter().enumerate().filter(|(_, p)| !p.kit && seen(p) && p.clip.is_none()).filter_map(|(i, p)| p.raw.map(|(b, rx)| (i, b, rx))).filter(|(_, b, _)| b.2 - b.0 >= 8. && b.3 - b.1 >= 8.).collect();
+    let boxes: Vec<(usize, Rect, f32)> = pieces
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| !p.kit && seen(p) && p.clip.is_none())
+        .filter_map(|(i, p)| p.raw.map(|(b, rx)| (i, b, rx)))
+        .filter(|(_, b, _)| b.2 - b.0 >= 8. && b.3 - b.1 >= 8.)
+        .collect();
     let mut blob = false;
     if boxes.len() >= 3 && boxes.len() <= 1500 {
         // Two boxes side by side or one over the other: their facing edges within a hair (apart, or over each other), along most of the shorter one.
         let meets = |a: Rect, b: Rect| -> bool {
             let along = |a0: f32, a1: f32, b0: f32, b1: f32| (a1.min(b1) - a0.max(b0)) >= 0.6 * (a1 - a0).min(b1 - b0);
             let hair = |edge: f32, other: f32| (edge - other).abs() <= 2.5;
-            (along(a.1, a.3, b.1, b.3) && (hair(a.2, b.0) || hair(b.2, a.0))) || (along(a.0, a.2, b.0, b.2) && (hair(a.3, b.1) || hair(b.3, a.1)))
+            (along(a.1, a.3, b.1, b.3) && (hair(a.2, b.0) || hair(b.2, a.0)))
+                || (along(a.0, a.2, b.0, b.2) && (hair(a.3, b.1) || hair(b.3, a.1)))
         };
         let mut touching: Vec<usize> = Vec::new();
         let mut first = None;
@@ -632,7 +783,14 @@ pub fn lints(frame: &Frame, scale: f32, still: bool, palette: &Palette, depth: &
     }
     if !blob && boxes.len() >= 6 && boxes.len() <= 1500 {
         // Boxes of one size, each with a text in it, standing in rows.
-        let holds_text = |b: Rect| pieces.iter().any(|t| t.text && seen(t) && { let c = ((t.b.0 + t.b.2) / 2., (t.tight.1 + t.tight.3) / 2.); c.0 >= b.0 && c.0 <= b.2 && c.1 >= b.1 && c.1 <= b.3 });
+        let holds_text = |b: Rect| {
+            pieces.iter().any(|t| {
+                t.text && seen(t) && {
+                    let c = ((t.b.0 + t.b.2) / 2., (t.tight.1 + t.tight.3) / 2.);
+                    c.0 >= b.0 && c.0 <= b.2 && c.1 >= b.1 && c.1 <= b.3
+                }
+            })
+        };
         let mut sizes: Vec<((i32, i32), Vec<Rect>)> = Vec::new();
         for (_, b, _) in &boxes {
             let size = ((b.2 - b.0).round() as i32, (b.3 - b.1).round() as i32);

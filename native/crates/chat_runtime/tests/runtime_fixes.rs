@@ -36,7 +36,9 @@ fn notices(service: &ChatService, thread: &str) -> Vec<(String, ActivityStatus)>
 
 /// Stop; then, the agent ignoring it, the chat ends the reply itself within the deadline.
 fn stop_one_that_ignores_it(service: &mut ChatService, thread: &str) {
-    wait(service, "streaming", |s| record(s, thread).meta.status == ThreadStatus::Running && replies(s, thread).last().is_some_and(|r| r.contains(". . .")));
+    wait(service, "streaming", |s| {
+        record(s, thread).meta.status == ThreadStatus::Running && replies(s, thread).last().is_some_and(|r| r.contains(". . ."))
+    });
     let generation = service.engine().session(thread);
     let stopped = Instant::now();
     command(service, Command::Interrupt { thread: thread.into() });
@@ -76,7 +78,8 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     wait(&mut service, "no cards left", |s| s.engine().thread(CODEX).unwrap().approvals.is_empty());
     send_to(&mut service, CODEX, "x2", "RUN COMMAND");
     wait(&mut service, "the approval card", |s| !s.engine().thread(CODEX).unwrap().approvals.is_empty() || idle_with(s, CODEX, 3));
-    let request = service.engine().thread(CODEX).unwrap().approvals.first().map(|a| a.request_id.clone()).expect("an approval card, not -32001");
+    let request =
+        service.engine().thread(CODEX).unwrap().approvals.first().map(|a| a.request_id.clone()).expect("an approval card, not -32001");
     command(&mut service, Command::Respond { thread: CODEX.into(), request, decision: ApprovalDecision::Accept, answers: None });
     wait(&mut service, "the command's reply", |s| replies(s, CODEX).last().is_some_and(|r| r == "The folder contains Garden.md."));
     wait(&mut service, "idle", |s| !record(s, CODEX).meta.status.busy());
@@ -85,7 +88,13 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     send_to(&mut service, CODEX, "x3", "WARN ME RETRY ONCE");
     wait(&mut service, "the noticed reply", |s| idle_with(s, CODEX, 4));
     let shown = notices(&service, CODEX);
-    for expected in ["The fake model is warming up.", "Codex: Unknown key in config.toml. Remove `fake_key`.", "Codex: The fake flag is deprecated.", "Codex answered this with fake-model instead of fake-large", "Codex couldn’t start the MCP server “linear”: it needs you to sign in again."] {
+    for expected in [
+        "The fake model is warming up.",
+        "Codex: Unknown key in config.toml. Remove `fake_key`.",
+        "Codex: The fake flag is deprecated.",
+        "Codex answered this with fake-model instead of fake-large",
+        "Codex couldn’t start the MCP server “linear”: it needs you to sign in again.",
+    ] {
         assert!(shown.iter().any(|(title, _)| title.starts_with(expected)), "{expected} in {shown:?}");
     }
     let retry = shown.iter().find(|(title, _)| title.starts_with("Retrying: stream disconnected")).expect("a retry notice");
@@ -100,14 +109,20 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     let thread = record(&service, CODEX).meta.provider_thread_id.clone().unwrap();
     std::fs::write(root.join("codex-threads").join(format!("{thread}.archived")), "").unwrap();
     send_to(&mut service, CODEX, "x5", "Again");
-    wait(&mut service, "a reply after the stop", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Again”")) && !record(s, CODEX).meta.status.busy());
+    wait(&mut service, "a reply after the stop", |s| {
+        replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Again”")) && !record(s, CODEX).meta.status.busy()
+    });
     assert_eq!(record(&service, CODEX).meta.provider_thread_id.as_deref(), Some(thread.as_str()), "the same thread, resumed");
 
     // A hook's stop says why; the task list is one row, updated; a generated image is a row with its file.
     send_to(&mut service, CODEX, "x6", "HOOK STOP");
     wait(&mut service, "the hook's stop", |s| !record(s, CODEX).meta.status.busy() && record(s, CODEX).turns.len() >= 6);
     assert_eq!(record(&service, CODEX).turns.last().unwrap().state, TurnState::Interrupted);
-    assert!(notices(&service, CODEX).iter().any(|(title, _)| title == "Stopped by the stop hook (user): Tests must pass first."), "{:?}", notices(&service, CODEX));
+    assert!(
+        notices(&service, CODEX).iter().any(|(title, _)| title == "Stopped by the stop hook (user): Tests must pass first."),
+        "{:?}",
+        notices(&service, CODEX)
+    );
     send_to(&mut service, CODEX, "x7", "PLAN IMAGE GEN");
     wait(&mut service, "the plan's reply", |s| idle_with(s, CODEX, 7));
     let activities = record(&service, CODEX).activities.clone();
@@ -126,32 +141,59 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     assert!(std::path::Path::new(&copied).is_file());
     // Auto's reviewer's decisions are work rows.
     send_to(&mut service, CODEX, "x9", "AUTO REVIEW");
-    wait(&mut service, "the reviewed reply", |s| !record(s, CODEX).meta.status.busy() && record(s, CODEX).activities.iter().any(|a| a.id == "review:r2"));
-    let reviews: Vec<(String, ActivityStatus)> = record(&service, CODEX).activities.iter().filter(|a| a.id.starts_with("review:")).map(|a| (a.title.clone(), a.status)).collect();
-    assert_eq!(reviews, [("Auto-review approved `ls Ideas`".to_owned(), ActivityStatus::Completed), ("Auto-review denied network access to example.com".to_owned(), ActivityStatus::Declined)]);
+    wait(&mut service, "the reviewed reply", |s| {
+        !record(s, CODEX).meta.status.busy() && record(s, CODEX).activities.iter().any(|a| a.id == "review:r2")
+    });
+    let reviews: Vec<(String, ActivityStatus)> =
+        record(&service, CODEX).activities.iter().filter(|a| a.id.starts_with("review:")).map(|a| (a.title.clone(), a.status)).collect();
+    assert_eq!(
+        reviews,
+        [
+            ("Auto-review approved `ls Ideas`".to_owned(), ActivityStatus::Completed),
+            ("Auto-review denied network access to example.com".to_owned(), ActivityStatus::Declined)
+        ]
+    );
     // A turn Codex ends at capacity is continued, shown as the same turn (T3 740de0e64).
     let turns = record(&service, CODEX).turns.len();
     send_to(&mut service, CODEX, "x10", "AT CAPACITY=1");
-    wait(&mut service, "the continued reply", |s| replies(s, CODEX).last().is_some_and(|r| r == "Continued after the capacity error.") && !record(s, CODEX).meta.status.busy());
+    wait(&mut service, "the continued reply", |s| {
+        replies(s, CODEX).last().is_some_and(|r| r == "Continued after the capacity error.") && !record(s, CODEX).meta.status.busy()
+    });
     let record_now = record(&service, CODEX);
     assert_eq!(record_now.turns.len(), turns + 1, "one turn");
     assert_eq!(record_now.turns.last().unwrap().state, TurnState::Completed);
-    assert!(notices(&service, CODEX).iter().any(|(title, status)| title.starts_with("Retrying: Selected model is at capacity") && title.contains("(attempt 1 of 5)") && *status == ActivityStatus::Completed), "{:?}", notices(&service, CODEX));
+    assert!(
+        notices(&service, CODEX).iter().any(|(title, status)| title.starts_with("Retrying: Selected model is at capacity")
+            && title.contains("(attempt 1 of 5)")
+            && *status == ActivityStatus::Completed),
+        "{:?}",
+        notices(&service, CODEX)
+    );
     // Goals: set (its first turn starts), paused, shown, cleared.
     send_to(&mut service, CODEX, "g1", "/goal all the links work");
-    wait(&mut service, "the goal's first turn", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Start working toward this goal: all the links work”")) && !record(s, CODEX).meta.status.busy());
+    wait(&mut service, "the goal's first turn", |s| {
+        replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Start working toward this goal: all the links work”"))
+            && !record(s, CODEX).meta.status.busy()
+    });
     let goal = service.engine().thread(CODEX).unwrap().goal.clone().expect("a goal");
     assert_eq!((goal.objective.as_str(), goal.status), ("all the links work", chat_model::goals::GoalStatus::Active));
     send_to(&mut service, CODEX, "g2", "/goal pause");
-    wait(&mut service, "the goal paused", |s| s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused));
+    wait(&mut service, "the goal paused", |s| {
+        s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused)
+    });
     send_to(&mut service, CODEX, "g3", "/goal");
     wait(&mut service, "the goal shown", |s| notices(s, CODEX).iter().any(|(title, _)| title == "Goal paused: all the links work"));
     send_to(&mut service, CODEX, "g4", "/goal clear");
     wait(&mut service, "the goal cleared", |s| s.engine().thread(CODEX).unwrap().goal.is_none());
-    assert!(!record(&service, CODEX).messages.iter().any(|m| m.id == "g2" || m.id == "g3" || m.id == "g4"), "only a goal that starts work is a message");
+    assert!(
+        !record(&service, CODEX).messages.iter().any(|m| m.id == "g2" || m.id == "g3" || m.id == "g4"),
+        "only a goal that starts work is a message"
+    );
     // Stop while a capacity continuation waits: the turn ends now, and nothing continues it.
     send_to(&mut service, CODEX, "c1", "AT CAPACITY=3");
-    wait(&mut service, "the capacity retry", |s| notices(s, CODEX).iter().any(|(t, st)| t.contains("(attempt 1 of 5)") && *st == ActivityStatus::Running));
+    wait(&mut service, "the capacity retry", |s| {
+        notices(s, CODEX).iter().any(|(t, st)| t.contains("(attempt 1 of 5)") && *st == ActivityStatus::Running)
+    });
     let stopped = Instant::now();
     command(&mut service, Command::Interrupt { thread: CODEX.into() });
     wait(&mut service, "the stop", |s| !record(s, CODEX).meta.status.busy());
@@ -162,13 +204,23 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
         service.pump();
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert!(!replies(&service, CODEX).iter().any(|r| r == "Continued after the capacity error.") || replies(&service, CODEX).iter().filter(|r| *r == "Continued after the capacity error.").count() == 1, "no continuation after the stop");
+    assert!(
+        !replies(&service, CODEX).iter().any(|r| r == "Continued after the capacity error.")
+            || replies(&service, CODEX).iter().filter(|r| *r == "Continued after the capacity error.").count() == 1,
+        "no continuation after the stop"
+    );
     assert_eq!(record(&service, CODEX).turns.last().unwrap().state, TurnState::Interrupted);
     // Stop on a goal at work pauses the goal, so Codex doesn't start its next turn (T3 cc0b86ddf).
     send_to(&mut service, CODEX, "g5", "/goal SLOW tidy the garden");
-    wait(&mut service, "the goal at work", |s| s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active) && record(s, CODEX).meta.status == ThreadStatus::Running);
+    wait(&mut service, "the goal at work", |s| {
+        s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Active)
+            && record(s, CODEX).meta.status == ThreadStatus::Running
+    });
     command(&mut service, Command::Interrupt { thread: CODEX.into() });
-    wait(&mut service, "the goal paused by Stop", |s| !record(s, CODEX).meta.status.busy() && s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused));
+    wait(&mut service, "the goal paused by Stop", |s| {
+        !record(s, CODEX).meta.status.busy()
+            && s.engine().thread(CODEX).unwrap().goal.as_ref().is_some_and(|g| g.status == chat_model::goals::GoalStatus::Paused)
+    });
     send_to(&mut service, CODEX, "g6", "/goal clear");
     wait(&mut service, "the goal cleared", |s| s.engine().thread(CODEX).unwrap().goal.is_none());
     // Restart agent session: the next message starts a new one.
@@ -176,14 +228,29 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     command(&mut service, Command::RestartSession { thread: CODEX.into() });
     assert!(service.engine().session(CODEX).is_none() && before.is_some());
     send_to(&mut service, CODEX, "x11", "After the restart");
-    wait(&mut service, "a reply after the restart", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “After the restart”")) && !record(s, CODEX).meta.status.busy());
+    wait(&mut service, "a reply after the restart", |s| {
+        replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “After the restart”")) && !record(s, CODEX).meta.status.busy()
+    });
     // A subagent that finishes after the reply wakes the chat with its result (T3 11adcb0e2).
     send_to(&mut service, CODEX, "x8", "LATE AGENT");
-    wait(&mut service, "the wake's reply", |s| replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Subagent completed: Darwin")) && !record(s, CODEX).meta.status.busy());
+    wait(&mut service, "the wake's reply", |s| {
+        replies(s, CODEX).last().is_some_and(|r| r.starts_with("Received “Subagent completed: Darwin"))
+            && !record(s, CODEX).meta.status.busy()
+    });
     assert!(record(&service, CODEX).messages.iter().any(|m| m.role == Role::User && m.text.contains("Result:\nEvery link works.")));
 
     // ---- Claude ----
-    command(&mut service, Command::Create { id: CLAUDE.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create {
+            id: CLAUDE.into(),
+            settings: SettingsPatch {
+                provider: Some(ProviderId::Claude),
+                model: Some(Some("claude-opus-5-5".into())),
+                ..Default::default()
+            },
+        },
+    );
     // A tool result with a lone surrogate isn't dropped; stderr that isn't
     // UTF-8, and more of it than the pipe holds, doesn't stall the reply.
     send_to(&mut service, CLAUDE, "y1", "SURROGATE NOISY STDERR API RETRY REFUSAL");
@@ -192,18 +259,29 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     assert_eq!(tool.output.as_deref(), Some("cut here \u{fffd}"));
     assert_eq!(tool.status, ActivityStatus::Completed);
     let shown = notices(&service, CLAUDE);
-    assert!(shown.iter().any(|(title, status)| title == "Retrying: Overloaded (attempt 1 of 10) in 2 s" && *status == ActivityStatus::Completed), "{shown:?}");
+    assert!(
+        shown
+            .iter()
+            .any(|(title, status)| title == "Retrying: Overloaded (attempt 1 of 10) in 2 s" && *status == ActivityStatus::Completed),
+        "{shown:?}"
+    );
     assert!(shown.iter().any(|(title, _)| title == "Switched to Sonnet 5.5 after Opus declined."), "{shown:?}");
     // A steer Claude hadn't read when you pressed Stop: it would answer it as a
     // turn of its own after the stop; that turn is stopped too (audit §2.1 #8).
     send_to(&mut service, CLAUDE, "y1b", "HOLD STEER");
-    wait(&mut service, "streaming", |s| record(s, CLAUDE).meta.status == ThreadStatus::Running && replies(s, CLAUDE).last().is_some_and(|r| r.contains(". . .")));
+    wait(&mut service, "streaming", |s| {
+        record(s, CLAUDE).meta.status == ThreadStatus::Running && replies(s, CLAUDE).last().is_some_and(|r| r.contains(". . ."))
+    });
     command(&mut service, Command::Steer { thread: CLAUDE.into(), item: queued("y1c", "SLOW also this") });
     wait(&mut service, "the steer sent", |s| record(s, CLAUDE).messages.iter().any(|m| m.id == "y1c"));
     let turns = record(&service, CLAUDE).turns.len();
     let stopped = Instant::now();
     command(&mut service, Command::Interrupt { thread: CLAUDE.into() });
-    wait(&mut service, "both stopped", |s| !record(s, CLAUDE).meta.status.busy() && record(s, CLAUDE).turns.len() > turns && record(s, CLAUDE).turns.iter().all(|t| t.state != TurnState::Running));
+    wait(&mut service, "both stopped", |s| {
+        !record(s, CLAUDE).meta.status.busy()
+            && record(s, CLAUDE).turns.len() > turns
+            && record(s, CLAUDE).turns.iter().all(|t| t.state != TurnState::Running)
+    });
     let pause = Instant::now();
     while pause.elapsed() < Duration::from_millis(1500) {
         service.pump();
@@ -223,12 +301,23 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     wait(&mut service, "the reply", |s| idle_with(s, UNSAVED, 1));
     service.flush();
     let threads = service.store().dir().join("threads");
-    let journal = std::fs::read_dir(&threads).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e == "journal") && p.file_name().unwrap().to_string_lossy().contains(UNSAVED)).expect("its journal");
+    let journal = std::fs::read_dir(&threads)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .find(|p| p.extension().is_some_and(|e| e == "journal") && p.file_name().unwrap().to_string_lossy().contains(UNSAVED))
+        .expect("its journal");
     std::fs::remove_file(&journal).unwrap();
     std::fs::create_dir(&journal).unwrap();
     let mut shown = Vec::new();
     for (i, text) in ["Two", "Three"].iter().enumerate() {
-        let update = service.command(Command::Send { thread: UNSAVED.into(), client_id: format!("w{}", i + 2), text: (*text).into(), context: Vec::new(), workspace: None });
+        let update = service.command(Command::Send {
+            thread: UNSAVED.into(),
+            client_id: format!("w{}", i + 2),
+            text: (*text).into(),
+            context: Vec::new(),
+            workspace: None,
+        });
         shown.extend(update.errors);
         shown.extend(errors_until(&mut service, |s| idle_with(s, UNSAVED, i + 2)));
     }
@@ -242,10 +331,21 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     wait(&mut service, "the question", |s| !s.engine().thread(ASKED).unwrap().approvals.is_empty());
 
     // ---- Quit: no agent outlives the app (T3 5ffe04593) ----
-    command(&mut service, Command::Create { id: QUIT.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create {
+            id: QUIT.into(),
+            settings: SettingsPatch {
+                provider: Some(ProviderId::Claude),
+                model: Some(Some("claude-opus-5-5".into())),
+                ..Default::default()
+            },
+        },
+    );
     send_to(&mut service, QUIT, "z1", "OUTLIVE hello");
     wait(&mut service, "the reply", |s| idle_with(s, QUIT, 1));
-    let pid = log_of(&root.join("claude.jsonl")).iter().rev().find(|e| e["type"] == "launch").and_then(|e| e["pid"].as_u64()).unwrap() as u32;
+    let pid =
+        log_of(&root.join("claude.jsonl")).iter().rev().find(|e| e["type"] == "launch").and_then(|e| e["pid"].as_u64()).unwrap() as u32;
     assert!(alive(pid));
     service.shutdown();
     assert!(!alive(pid), "the agent outlived the app's quit");
@@ -257,10 +357,24 @@ fn stop_deadline_settled_requests_notices_framing_and_quit() {
     wait(&mut service, "the chat loaded", |s| s.engine().thread(ASKED).is_some());
     let card = service.engine().thread(ASKED).unwrap().approvals.first().cloned().expect("the question came back");
     let answers = QuestionAnswers::from([("tone".into(), vec!["Formal".into()])]);
-    command(&mut service, Command::Respond { thread: ASKED.into(), request: card.request_id.clone(), decision: ApprovalDecision::Accept, answers: Some(answers) });
-    wait(&mut service, "the answer's reply", |s| replies(s, ASKED).last().is_some_and(|r| r.starts_with("Received “Which tone should the summary take?”")) && !record(s, ASKED).meta.status.busy());
+    command(
+        &mut service,
+        Command::Respond {
+            thread: ASKED.into(),
+            request: card.request_id.clone(),
+            decision: ApprovalDecision::Accept,
+            answers: Some(answers),
+        },
+    );
+    wait(&mut service, "the answer's reply", |s| {
+        replies(s, ASKED).last().is_some_and(|r| r.starts_with("Received “Which tone should the summary take?”"))
+            && !record(s, ASKED).meta.status.busy()
+    });
     let message = record(&service, ASKED).messages.iter().rev().find(|m| m.role == Role::User).cloned().unwrap();
-    assert_eq!((message.id.as_str(), message.text.as_str()), (format!("async-answer:{}", card.request_id).as_str(), "Which tone should the summary take?\nFormal"));
+    assert_eq!(
+        (message.id.as_str(), message.text.as_str()),
+        (format!("async-answer:{}", card.request_id).as_str(), "Which tone should the summary take?\nFormal")
+    );
     assert!(service.engine().thread(ASKED).unwrap().approvals.is_empty());
     service.shutdown();
 }

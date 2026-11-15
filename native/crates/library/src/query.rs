@@ -111,7 +111,8 @@ pub struct Filters {
 impl Filters {
     /// `activeFilters(filters)`: how many filters are set (the toolbar's badge).
     pub fn active(&self) -> usize {
-        let lists = [!self.colors.is_empty(), !self.folders.is_empty(), !self.kinds.is_empty(), !self.exts.is_empty(), !self.shapes.is_empty()];
+        let lists =
+            [!self.colors.is_empty(), !self.folders.is_empty(), !self.kinds.is_empty(), !self.exts.is_empty(), !self.shapes.is_empty()];
         let options = [
             self.tags.as_ref().is_some_and(|t| !t.values.is_empty()),
             self.rating.is_some(),
@@ -140,7 +141,16 @@ pub enum SortKey {
 }
 
 impl SortKey {
-    pub const ALL: [SortKey; 8] = [SortKey::Added, SortKey::Modified, SortKey::Name, SortKey::Ext, SortKey::Size, SortKey::Dimensions, SortKey::Rating, SortKey::Random];
+    pub const ALL: [SortKey; 8] = [
+        SortKey::Added,
+        SortKey::Modified,
+        SortKey::Name,
+        SortKey::Ext,
+        SortKey::Size,
+        SortKey::Dimensions,
+        SortKey::Rating,
+        SortKey::Random,
+    ];
 
     /// The sort menu's label (`sortLabels`).
     pub fn label(self) -> &'static str {
@@ -262,8 +272,17 @@ pub fn matches_search(item: &LibraryItem, terms: &[SearchTerm], folder_names: &d
             Some(Field::Tag) => values.tag.contains(&term.text),
             Some(Field::Note) => values.note.contains(&term.text),
             Some(Field::Url) => values.url.contains(&term.text),
-            Some(Field::Folder) => js::fold(&item.folders.iter().filter_map(|id| folder_names(id)).filter(|n| !n.is_empty()).collect::<Vec<_>>().join("\n")).contains(&term.text),
-            None => values.name.contains(&term.text) || values.tag.contains(&term.text) || values.note.contains(&term.text) || values.url.contains(&term.text) || values.ext == term.text,
+            Some(Field::Folder) => {
+                js::fold(&item.folders.iter().filter_map(|id| folder_names(id)).filter(|n| !n.is_empty()).collect::<Vec<_>>().join("\n"))
+                    .contains(&term.text)
+            }
+            None => {
+                values.name.contains(&term.text)
+                    || values.tag.contains(&term.text)
+                    || values.note.contains(&term.text)
+                    || values.url.contains(&term.text)
+                    || values.ext == term.text
+            }
         };
         if term.exclude { !hit } else { hit }
     })
@@ -313,7 +332,9 @@ pub fn color_distance(a: &str, b: &str) -> f64 {
 /// at least 3% is within `tolerance` (ΔE, 0–100).
 pub fn matches_color(item: &LibraryItem, hex: &str, tolerance: f64) -> bool {
     let target = hex.replacen('#', "", 1).to_lowercase();
-    item.palette.as_ref().is_some_and(|palette| palette.iter().any(|(colour, share)| *share >= 3. && color_distance(colour, &target) <= tolerance))
+    item.palette
+        .as_ref()
+        .is_some_and(|palette| palette.iter().any(|(colour, share)| *share >= 3. && color_distance(colour, &target) <= tolerance))
 }
 
 // ── Smart folder rules ───────────────────────────────────────────────────
@@ -391,7 +412,11 @@ fn matches_node(item: &LibraryItem, node: &RuleNode, now: f64, folder_names: &dy
             return match op {
                 "all" => !targets.is_empty() && targets.iter().all(|t| own.contains(t)),
                 "any" => targets.iter().any(|t| own.contains(t)),
-                "exactly" => !targets.is_empty() && targets.len() == own.iter().collect::<HashSet<_>>().len() && targets.iter().all(|t| own.contains(t)),
+                "exactly" => {
+                    !targets.is_empty()
+                        && targets.len() == own.iter().collect::<HashSet<_>>().len()
+                        && targets.iter().all(|t| own.contains(t))
+                }
                 "none" => !targets.iter().any(|t| own.contains(t)),
                 "empty" => own.is_empty(),
                 "not-empty" => !own.is_empty(),
@@ -626,7 +651,11 @@ pub fn matches_filters(item: &LibraryItem, filters: &Filters) -> bool {
         }
     }
     let in_range = |value: Option<f64>, range: Option<(f64, f64)>| range.is_none_or(|(lo, hi)| value.is_some_and(|v| v >= lo && v <= hi));
-    if !in_range(Some(item.size), filters.size) || !in_range(item.w, filters.width) || !in_range(item.h, filters.height) || !in_range(Some(item.added), filters.added) {
+    if !in_range(Some(item.size), filters.size)
+        || !in_range(item.w, filters.width)
+        || !in_range(item.h, filters.height)
+        || !in_range(Some(item.added), filters.added)
+    {
         return false;
     }
     if filters.has_url.is_some_and(|wanted| item.url.is_some() != wanted) {
@@ -653,8 +682,11 @@ fn compare_numbers(a: f64, b: f64) -> Ordering {
 
 /// `sortItems(items, sort, seed)`: stable, ties broken by id.
 pub fn sort_items(items: &mut [Arc<LibraryItem>], sort: Sort, seed: f64) {
-    let random: HashMap<*const LibraryItem, u32> =
-        if sort.key == SortKey::Random { items.iter().map(|item| (Arc::as_ptr(item), shuffle_key(&item.id, seed))).collect() } else { HashMap::new() };
+    let random: HashMap<*const LibraryItem, u32> = if sort.key == SortKey::Random {
+        items.iter().map(|item| (Arc::as_ptr(item), shuffle_key(&item.id, seed))).collect()
+    } else {
+        HashMap::new()
+    };
     let compare = |a: &LibraryItem, b: &LibraryItem| -> Ordering {
         match sort.key {
             SortKey::Added => compare_numbers(a.added, b.added),

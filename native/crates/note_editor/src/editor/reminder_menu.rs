@@ -4,10 +4,10 @@
 //! comes from `note_model::reminders`; the editor view decides when it opens.
 
 use crate::appearance::Colors;
-use gpui_kit::gpui;
-use ui::StyledExt as _;
 use gpui::{AnyElement, App, ParentElement, Styled, Window, div, prelude::*, px};
+use gpui_kit::gpui;
 use note_model::reminders::{Mention, MentionRow};
+use ui::StyledExt as _;
 
 /// The open popup.
 #[derive(Clone, Debug)]
@@ -33,7 +33,12 @@ pub fn now() -> note_model::js_date::JsDate {
 /// The popup, its top-left at `position` (window coordinates), as
 /// `.slash-menu` (300px, 5px padding, a 7px radius) styles it. An enabled
 /// option is `aria-selected` and shows the selection tint.
-pub fn render(menu: &ReminderMenu, c: &Colors, at: crate::popup_place::Anchor, on_choose: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+pub fn render(
+    menu: &ReminderMenu,
+    c: &Colors,
+    at: crate::popup_place::Anchor,
+    on_choose: impl Fn(&mut Window, &mut App) + 'static,
+) -> AnyElement {
     let u = crate::app_theme::ui_colors(c);
     let on_choose = std::rc::Rc::new(on_choose);
     let rows = menu.rows.iter().enumerate().map(|(index, row)| {
@@ -45,12 +50,9 @@ pub fn render(menu: &ReminderMenu, c: &Colors, at: crate::popup_place::Anchor, o
             .disabled(!row.enabled)
             .on_press(move |_, window, cx| choose(window, cx))
     });
-    let popup = ::ui::floating_surface(&u)
-        .id("reminder-mentions")
-        .occlude()
-        .w(px(300.))
-        .p(px(4.))
-        .children(rows)
-        .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(menu.footer));
+    let popup =
+        ::ui::floating_surface(&u).id("reminder-mentions").occlude().w(px(300.)).p(px(4.)).children(rows).child(
+            div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(menu.footer),
+        );
     crate::popup_place::place(popup, at)
 }

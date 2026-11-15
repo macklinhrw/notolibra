@@ -51,12 +51,7 @@ fn main() {
             let hand: Vec<[f32; 2]> = resample(&s.median, 40)
                 .iter()
                 .enumerate()
-                .map(|(n, p)| {
-                    [
-                        p[0] + 25. + 12. * (n as f32 * 0.35).sin(),
-                        p[1] - 20. + 12. * (n as f32 * 0.5).cos(),
-                    ]
-                })
+                .map(|(n, p)| [p[0] + 25. + 12. * (n as f32 * 0.35).sin(), p[1] - 20. + 12. * (n as f32 * 0.5).cos()])
                 .collect();
             let t = Instant::now();
             let v = judge(&glyph, i, &hand, &tol);
@@ -64,22 +59,14 @@ fn main() {
             if v == Verdict::Correct {
                 correct += 1;
             } else {
-                wrong
-                    .entry(format!("{v:?}"))
-                    .or_default()
-                    .push(format!("{ch}{}", i + 1));
+                wrong.entry(format!("{v:?}")).or_default().push(format!("{ch}{}", i + 1));
                 *short.entry((s.length / 100.) as u32).or_default() += 1;
             }
             // A hastier hand: 60 units off, wobbling 20.
             let hasty: Vec<[f32; 2]> = resample(&s.median, 40)
                 .iter()
                 .enumerate()
-                .map(|(n, p)| {
-                    [
-                        p[0] - 40. + 20. * (n as f32 * 0.35).sin(),
-                        p[1] + 45. + 20. * (n as f32 * 0.5).cos(),
-                    ]
-                })
+                .map(|(n, p)| [p[0] - 40. + 20. * (n as f32 * 0.35).sin(), p[1] + 45. + 20. * (n as f32 * 0.5).cos()])
                 .collect();
             if judge(&glyph, i, &hasty, &tol) == Verdict::Correct {
                 hasty_correct += 1;
@@ -120,50 +107,20 @@ fn main() {
     parse.sort_by(f64::total_cmp);
     let q = |v: &[f64], f: f64| v[((v.len() - 1) as f64 * f) as usize];
     println!("characters {chars}, strokes {strokes}");
-    println!(
-        "drawn along the median: {correct} correct ({:.2}%)",
-        pct(correct, strokes)
-    );
-    println!(
-        "drawn hastier (60 units off, wobbling 20): {hasty_correct} correct ({:.2}%)",
-        pct(hasty_correct, strokes)
-    );
-    println!(
-        "reversed (strokes over 150 units): {backwards} of {reversed} backwards ({:.2}%)",
-        pct(backwards, reversed)
-    );
+    println!("drawn along the median: {correct} correct ({:.2}%)", pct(correct, strokes));
+    println!("drawn hastier (60 units off, wobbling 20): {hasty_correct} correct ({:.2}%)", pct(hasty_correct, strokes));
+    println!("reversed (strokes over 150 units): {backwards} of {reversed} backwards ({:.2}%)", pct(backwards, reversed));
     for (v, list) in &wrong {
-        println!(
-            "  {v}: {} e.g. {}",
-            list.len(),
-            list.iter().take(12).cloned().collect::<Vec<_>>().join(" ")
-        );
+        println!("  {v}: {} e.g. {}", list.len(), list.iter().take(12).cloned().collect::<Vec<_>>().join(" "));
     }
     println!(
         "the next stroke drawn instead: {} of {swapped} accepted ({:.2}%), e.g. {}",
         swap_accepted.len(),
         pct(swap_accepted.len(), swapped),
-        swap_accepted
-            .iter()
-            .take(12)
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ")
+        swap_accepted.iter().take(12).cloned().collect::<Vec<_>>().join(" ")
     );
-    println!(
-        "a far character's stroke drawn instead: {foreign_accepted} of {foreign} accepted ({:.2}%)",
-        pct(foreign_accepted, foreign)
-    );
+    println!("a far character's stroke drawn instead: {foreign_accepted} of {foreign} accepted ({:.2}%)", pct(foreign_accepted, foreign));
     println!("misses by median length (100s): {short:?}");
-    println!(
-        "judge a stroke: median {:.3} ms, p99 {:.3} ms, worst {:.3} ms",
-        q(&times, 0.5),
-        q(&times, 0.99),
-        q(&times, 1.)
-    );
-    println!(
-        "read a character's outlines: median {:.3} ms, worst {:.3} ms",
-        q(&parse, 0.5),
-        q(&parse, 1.)
-    );
+    println!("judge a stroke: median {:.3} ms, p99 {:.3} ms, worst {:.3} ms", q(&times, 0.5), q(&times, 0.99), q(&times, 1.));
+    println!("read a character's outlines: median {:.3} ms, worst {:.3} ms", q(&parse, 0.5), q(&parse, 1.));
 }

@@ -72,7 +72,9 @@ impl Cache {
         db.pragma_update(None, "synchronous", "NORMAL")?;
         if version != SCHEMA {
             // An unknown layout (a newer or older app): start again.
-            db.execute_batch("DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS reference_activity; DROP TABLE IF EXISTS reference_activity_state;")?;
+            db.execute_batch(
+                "DROP TABLE IF EXISTS notes; DROP TABLE IF EXISTS reference_activity; DROP TABLE IF EXISTS reference_activity_state;",
+            )?;
         }
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS notes (path TEXT PRIMARY KEY, version INTEGER NOT NULL, stamp BLOB NOT NULL, digest BLOB NOT NULL, payload BLOB NOT NULL);
@@ -94,9 +96,13 @@ impl Cache {
         let mut rows = statement.query([])?;
         let mut out = HashMap::new();
         while let Some(row) = rows.next()? {
-            let (Ok(path), Ok(row_version), Ok(stamp), Ok(sum), Ok(payload)) =
-                (row.get::<_, String>(0), row.get::<_, i64>(1), row.get::<_, Vec<u8>>(2), row.get::<_, Vec<u8>>(3), row.get::<_, Vec<u8>>(4))
-            else {
+            let (Ok(path), Ok(row_version), Ok(stamp), Ok(sum), Ok(payload)) = (
+                row.get::<_, String>(0),
+                row.get::<_, i64>(1),
+                row.get::<_, Vec<u8>>(2),
+                row.get::<_, Vec<u8>>(3),
+                row.get::<_, Vec<u8>>(4),
+            ) else {
                 continue;
             };
             if row_version as u64 != version || digest(&payload) != sum {
@@ -127,7 +133,8 @@ impl Cache {
     /// Whether reference history has been baselined (`hasActivityBaseline`):
     /// the marker, or rows from before it existed.
     pub fn has_activity_baseline(&self) -> bool {
-        let marker = self.db.query_row("SELECT id FROM reference_activity_state LIMIT 1", [], |_| Ok(())).optional().ok().flatten().is_some();
+        let marker =
+            self.db.query_row("SELECT id FROM reference_activity_state LIMIT 1", [], |_| Ok(())).optional().ok().flatten().is_some();
         marker || self.db.query_row("SELECT path FROM reference_activity LIMIT 1", [], |_| Ok(())).optional().ok().flatten().is_some()
     }
 
@@ -169,7 +176,8 @@ impl Cache {
 
 /// `JSON.stringify(events)`.
 pub fn events_json(events: &[ReferenceEvent]) -> String {
-    serde_json::Value::Array(events.iter().map(|e| serde_json::json!({ "target": e.target, "count": e.count, "added": e.added })).collect()).to_string()
+    serde_json::Value::Array(events.iter().map(|e| serde_json::json!({ "target": e.target, "count": e.count, "added": e.added })).collect())
+        .to_string()
 }
 
 /// `readActivity`'s check: every event a target, a positive count and a
@@ -252,7 +260,8 @@ mod tests {
         let _ = std::fs::remove_file(format!("{}-shm", file.display()));
         let cache = Cache::open(&file).unwrap();
         assert!(cache.read(7).unwrap().is_empty());
-        let aside = std::fs::read_dir(file.parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
+        let aside =
+            std::fs::read_dir(file.parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().contains(".corrupt-"));
         assert!(aside, "the damaged file was kept aside");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -277,7 +286,11 @@ mod tests {
     fn reads_the_legacy_history() {
         let dir = temp("legacy");
         let file = dir.join("old.json");
-        std::fs::write(&file, r#"{"version":1,"paths":{"a.md":[{"target":"brain-note:B","count":1,"added":12.5}],"bad.md":[{"count":1}]}}"#).unwrap();
+        std::fs::write(
+            &file,
+            r#"{"version":1,"paths":{"a.md":[{"target":"brain-note:B","count":1,"added":12.5}],"bad.md":[{"count":1}]}}"#,
+        )
+        .unwrap();
         let history = read_legacy_activity(&file).unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history["a.md"][0].added, 12.5);

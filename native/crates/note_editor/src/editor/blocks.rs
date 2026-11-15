@@ -18,8 +18,8 @@
 
 use super::layout::{self, LineDecorations, LineLayout, Metrics};
 use super::theme::Theme;
-use gpui_kit::gpui;
 use gpui::{Bounds, Hsla, Pixels, Point, Rgba, Window, point, px, size};
+use gpui_kit::gpui;
 use note_model::table::TableAlignment;
 use std::rc::Rc;
 
@@ -73,16 +73,29 @@ pub enum BlockKind {
     /// A `$$` block (`MathWidget` with `block: true`): the formula, the
     /// surrounding text size, and where a click puts the caret (after the
     /// opening delimiter).
-    Math { layout: std::sync::Arc<super::math::MathLayout>, text_size: Pixels, caret: u32 },
+    Math {
+        layout: std::sync::Arc<super::math::MathLayout>,
+        text_size: Pixels,
+        caret: u32,
+    },
     /// A fenced `mermaid` block's diagram (`super::diagram`): the image, its
     /// size in points, and where a click puts the caret (the definition's
     /// first line).
-    Diagram { image: std::sync::Arc<gpui::RenderImage>, natural: (f32, f32), caret: u32 },
+    Diagram {
+        image: std::sync::Arc<gpui::RenderImage>,
+        natural: (f32, f32),
+        caret: u32,
+    },
     /// A view the note editor lays out and paints in the block's room (a
     /// recording's piano roll, `score_editor::roll`): which, its block's
     /// text, its height, and where its text starts (`</>` puts the caret
     /// there).
-    Live { key: u64, source: std::rc::Rc<str>, height: f32, caret: u32 },
+    Live {
+        key: u64,
+        source: std::rc::Rc<str>,
+        height: f32,
+        caret: u32,
+    },
 }
 
 /// The cell being edited in place: its text and selection.
@@ -133,7 +146,10 @@ pub enum Target {
     /// Reveal the source with the caret here (callouts).
     Source(u32),
     /// Edit this table cell in place.
-    Cell { row: usize, column: usize },
+    Cell {
+        row: usize,
+        column: usize,
+    },
     /// The table tools (`.table-tools`).
     AddRow,
     AddColumn,
@@ -293,7 +309,15 @@ impl BlockLayout {
         if let Some(cell) = self.cells.iter().find(|c| c.cell.contains(&point)) {
             return Some(cell);
         }
-        let distance = |lo: Pixels, hi: Pixels, v: Pixels| if v < lo { lo - v } else if v > hi { v - hi } else { px(0.) };
+        let distance = |lo: Pixels, hi: Pixels, v: Pixels| {
+            if v < lo {
+                lo - v
+            } else if v > hi {
+                v - hi
+            } else {
+                px(0.)
+            }
+        };
         self.cells.iter().min_by(|a, b| {
             let key = |c: &CellText| (distance(c.cell.top(), c.cell.bottom(), point.y), distance(c.cell.left(), c.cell.right(), point.x));
             key(a).partial_cmp(&key(b)).unwrap_or(std::cmp::Ordering::Equal)
@@ -309,10 +333,7 @@ impl BlockLayout {
     /// What a click at `point` (block-relative) does.
     pub fn target_at(&self, point: Point<Pixels>) -> Option<Target> {
         let point = self.to_grid(point);
-        self.targets
-            .iter()
-            .find(|(bounds, _)| bounds.contains(&point))
-            .map(|(_, target)| *target)
+        self.targets.iter().find(|(bounds, _)| bounds.contains(&point)).map(|(_, target)| *target)
     }
 }
 
@@ -343,12 +364,7 @@ pub fn cell_shown_offset(shown: &str, raw: &str, source: usize) -> usize {
 }
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
-    Hsla::from(Rgba {
-        r: r as f32 / 255.,
-        g: g as f32 / 255.,
-        b: b as f32 / 255.,
-        a,
-    })
+    Hsla::from(Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a })
 }
 
 /// The type's colour and icon (`callouts.css`, `Callout.tsx`).
@@ -425,13 +441,7 @@ fn typeset(decorations: &LineDecorations, text_size: Pixels, color: Hsla, theme:
 }
 
 /// Lays out a block `width` wide.
-pub fn layout_block(
-    spec: &BlockSpec,
-    width: Pixels,
-    theme: &Theme,
-    metrics: Metrics,
-    window: &mut Window,
-) -> BlockLayout {
+pub fn layout_block(spec: &BlockSpec, width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> BlockLayout {
     match &spec.kind {
         BlockKind::Table(table) => layout_table(table, spec.from, width, theme, metrics, window),
         BlockKind::Callout(callout) => layout_callout(callout, width, theme, metrics, window),
@@ -496,14 +506,7 @@ const SCROLLED_COLUMN: f32 = 260.;
 /// Room under a scrolled grid for its position bar.
 const SCROLL_BAR_GAP: f32 = 8.;
 
-fn layout_table(
-    table: &TableSpec,
-    from: u32,
-    width: Pixels,
-    theme: &Theme,
-    metrics: Metrics,
-    window: &mut Window,
-) -> BlockLayout {
+fn layout_table(table: &TableSpec, from: u32, width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> BlockLayout {
     // A chat reply's table (T3 Code's `.chat-markdown table`, upstream
     // 67eebaca2): body-sized text, rules between rows only, no header fill,
     // the outer columns flush with the text, its copy button under it.
@@ -511,21 +514,30 @@ fn layout_table(
     let cell_metrics = if rules {
         Metrics { font_size: metrics.font_size, line_height: metrics.line_height, ..metrics }
     } else {
-        Metrics {
-            font_size: metrics.font_size * 0.95,
-            line_height: metrics.font_size * 0.95 * 1.5,
-            ..metrics
-        }
+        Metrics { font_size: metrics.font_size * 0.95, line_height: metrics.font_size * 0.95 * 1.5, ..metrics }
     };
     let pad_y = if rules { CHAT_CELL_PAD_Y } else { CELL_PAD_Y };
     let rows: Vec<Vec<(String, LineDecorations)>> = table
         .rows
         .iter()
-        .map(|row| row.iter().map(|(text, decorations)| (text.clone(), typeset(decorations, cell_metrics.font_size, theme.text, theme, window))).collect())
+        .map(|row| {
+            row.iter()
+                .map(|(text, decorations)| (text.clone(), typeset(decorations, cell_metrics.font_size, theme.text, theme, window)))
+                .collect()
+        })
         .collect();
     let columns = table.align.len().max(rows.iter().map(Vec::len).max().unwrap_or(0));
     if columns == 0 {
-        return BlockLayout { height: px(0.), items: Vec::new(), targets: Vec::new(), editing: None, links: Vec::new(), cells: Vec::new(), body_lines: Vec::new(), scroll: None };
+        return BlockLayout {
+            height: px(0.),
+            items: Vec::new(),
+            targets: Vec::new(),
+            editing: None,
+            links: Vec::new(),
+            cells: Vec::new(),
+            body_lines: Vec::new(),
+            scroll: None,
+        };
     }
     // Natural column widths: the widest cell on one line, plus padding;
     // and minimum widths: the longest word, so short columns don't wrap
@@ -541,18 +553,20 @@ fn layout_table(
             let mut decorations = decorations.clone();
             decorations.strong = row_index == 0;
             let line = layout::layout_line(text, &decorations, wide, theme, cell_metrics, window);
-            let content = line.rows[0]
-                .fragments
-                .last()
-                .map(|f| f.x + f.width)
-                .unwrap_or(px(0.));
+            let content = line.rows[0].fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.));
             natural[column] = natural[column].max(content + px(24.) + px(1.));
             // The rendered text's longest word (rendered links show their
             // labels, so this reads the laid-out fragments' text).
-            let rendered: String = line.rows.iter().flat_map(|r| r.fragments.iter()).filter_map(|f| match &f.kind {
-                layout::FragmentKind::Text(shaped) => Some(shaped.text.to_string()),
-                _ => None,
-            }).collect::<Vec<_>>().join(" ");
+            let rendered: String = line
+                .rows
+                .iter()
+                .flat_map(|r| r.fragments.iter())
+                .filter_map(|f| match &f.kind {
+                    layout::FragmentKind::Text(shaped) => Some(shaped.text.to_string()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
             if let Some(word) = rendered.split_whitespace().max_by_key(|w| w.chars().count()) {
                 let plain = LineDecorations { strong: row_index == 0, ..Default::default() };
                 let word = layout::layout_line(word, &plain, wide, theme, cell_metrics, window);
@@ -618,11 +632,7 @@ fn layout_table(
         natural.iter().map(|w| (*w * (available / total)).max(px(60.))).collect()
     } else {
         let minimum = px(240.);
-        if total < minimum {
-            natural.iter().map(|w| *w * (minimum / total)).collect()
-        } else {
-            natural
-        }
+        if total < minimum { natural.iter().map(|w| *w * (minimum / total)).collect() } else { natural }
     };
     let mut items = Vec::new();
     let mut targets = Vec::new();
@@ -643,17 +653,11 @@ fn layout_table(
         // Electron table's 44px minimum and 8px, at Macklin's request).
         let mut row_height = px(0.);
         for column in 0..columns {
-            let active = table
-                .active
-                .as_ref()
-                .filter(|a| a.row == row_index && a.column == column);
+            let active = table.active.as_ref().filter(|a| a.row == row_index && a.column == column);
             let (text, decorations) = match active {
                 // The active cell shows its text as typed, like the textarea.
                 Some(active) => (active.value.as_str(), LineDecorations::default()),
-                None => row
-                    .get(column)
-                    .map(|(t, d)| (t.as_str(), d.clone()))
-                    .unwrap_or(("", LineDecorations::default())),
+                None => row.get(column).map(|(t, d)| (t.as_str(), d.clone())).unwrap_or(("", LineDecorations::default())),
             };
             let mut decorations = decorations;
             decorations.strong = row_index == 0;
@@ -672,7 +676,8 @@ fn layout_table(
             let measured = if active.is_some() {
                 let (text, decorations) = row.get(column).map(|(t, d)| (t.as_str(), d.clone())).unwrap_or(("", LineDecorations::default()));
                 let decorations = LineDecorations { strong: row_index == 0, ..decorations };
-                layout::layout_line(text, &decorations, (widths[column] - px(24.) + px(1.)).max(px(20.)), theme, cell_metrics, window).height
+                layout::layout_line(text, &decorations, (widths[column] - px(24.) + px(1.)).max(px(20.)), theme, cell_metrics, window)
+                    .height
             } else {
                 line.height
             };
@@ -685,7 +690,8 @@ fn layout_table(
             if row_index == 0 && !rules {
                 items.push(Item::Rect { bounds: cell, color: theme.code_background, radius: px(0.) });
             }
-            let content_width = line.rows.iter().map(|r| r.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.))).fold(px(0.), |a, b| a.max(b));
+            let content_width =
+                line.rows.iter().map(|r| r.fragments.last().map(|f| f.x + f.width).unwrap_or(px(0.))).fold(px(0.), |a, b| a.max(b));
             let inner = widths[column] - px(24.);
             let offset = match table.align.get(column) {
                 Some(TableAlignment::Center) => ((inner - content_width) / 2.).max(px(0.)),
@@ -694,10 +700,7 @@ fn layout_table(
             };
             let inset = if rules && column == 0 { px(0.) } else { px(12.) };
             let text_origin = point(x + inset + offset, y + px(pad_y));
-            let is_active = table
-                .active
-                .as_ref()
-                .is_some_and(|a| a.row == row_index && a.column == column);
+            let is_active = table.active.as_ref().is_some_and(|a| a.row == row_index && a.column == column);
             if is_active {
                 // A spreadsheet's editor: the typed text on one line, its box
                 // reaching right over the next cells up to the note's width,
@@ -720,10 +723,7 @@ fn layout_table(
                 link_areas(&line, &decorations, text_origin, &mut links);
             }
             cell_texts.push(CellText { row: row_index, column, cell, text_origin, layout: line.clone() });
-            items.push(Item::Line {
-                origin: text_origin,
-                layout: line,
-            });
+            items.push(Item::Line { origin: text_origin, layout: line });
             targets.push((cell, Target::Cell { row: row_index, column }));
             x += widths[column];
         }
@@ -735,12 +735,30 @@ fn layout_table(
         let rule = theme.border.opacity(0.6);
         let mut row_y = top;
         for _ in &table.rows {
-            let next = targets.iter().filter(|(b, t)| b.top() == row_y && matches!(t, Target::Cell { .. })).map(|(b, _)| b.size.height).next().unwrap_or(px(44.));
+            let next = targets
+                .iter()
+                .filter(|(b, t)| b.top() == row_y && matches!(t, Target::Cell { .. }))
+                .map(|(b, _)| b.size.height)
+                .next()
+                .unwrap_or(px(44.));
             row_y += next;
-            items.push(Item::Rect { bounds: Bounds::new(point(px(0.), row_y - px(1.)), size(table_width, px(1.))), color: rule, radius: px(0.) });
+            items.push(Item::Rect {
+                bounds: Bounds::new(point(px(0.), row_y - px(1.)), size(table_width, px(1.))),
+                color: rule,
+                radius: px(0.),
+            });
         }
         // Room under it for the copy button (the chat's block actions).
-        return BlockLayout { height: bottom + px(CHAT_TABLE_TOOLS), items, targets: Vec::new(), editing: None, links, cells: cell_texts, body_lines: Vec::new(), scroll: None };
+        return BlockLayout {
+            height: bottom + px(CHAT_TABLE_TOOLS),
+            items,
+            targets: Vec::new(),
+            editing: None,
+            links,
+            cells: cell_texts,
+            body_lines: Vec::new(),
+            scroll: None,
+        };
     }
     // The grid: 1px borders around every cell (`border-collapse`).
     let mut x = px(0.);
@@ -782,7 +800,16 @@ fn layout_table(
     });
     if table.read_only {
         // `.chat-table`'s margin below.
-        return BlockLayout { height: bottom + px(1.) + px(8.), items, targets: Vec::new(), editing, links, cells: cell_texts, body_lines: Vec::new(), scroll: None };
+        return BlockLayout {
+            height: bottom + px(1.) + px(8.),
+            items,
+            targets: Vec::new(),
+            editing,
+            links,
+            cells: cell_texts,
+            body_lines: Vec::new(),
+            scroll: None,
+        };
     }
     let scroll = scrolls.then(|| {
         let header = {
@@ -794,7 +821,14 @@ fn layout_table(
             h.finish()
         };
         let offset = TABLE_OFFSETS.with(|offsets| offsets.borrow_mut().entry((from, header)).or_default().clone());
-        let scroll = TableScroll { content: table_width + px(1.), viewport: available, top, bottom: bottom + px(1.), grid_items: items.len(), offset };
+        let scroll = TableScroll {
+            content: table_width + px(1.),
+            viewport: available,
+            top,
+            bottom: bottom + px(1.),
+            grid_items: items.len(),
+            offset,
+        };
         // Keep the offset in range, and the cell being edited in view.
         let mut at = scroll.offset.get().min(scroll.max_offset());
         if let Some(editing) = &editing {
@@ -813,11 +847,7 @@ fn layout_table(
     // with 14px icons): Add row, Add column, Edit table source.
     // (A scrolled grid's position bar sits in the gap: `paint_block`.)
     let tools_top = bottom + px(1.) + px(3.) + if scroll.is_some() { px(SCROLL_BAR_GAP) } else { px(0.) };
-    let tool_metrics = Metrics {
-        font_size: px(12.),
-        line_height: px(18.),
-        ..metrics
-    };
+    let tool_metrics = Metrics { font_size: px(12.), line_height: px(18.), ..metrics };
     let mut tool_x = px(0.);
     for (icon, label, target) in [
         ("icons/plus.svg", "Add row", Target::AddRow),
@@ -841,24 +871,12 @@ fn layout_table(
             color: theme.muted,
         });
         if !label.is_empty() {
-            items.push(Item::Line {
-                origin: point(tool_x + px(27.), tools_top + px(5.)),
-                layout: text,
-            });
+            items.push(Item::Line { origin: point(tool_x + px(27.), tools_top + px(5.)), layout: text });
         }
         targets.push((button, target));
         tool_x += width + px(4.);
     }
-    BlockLayout {
-        height: tools_top + px(28.) + px(18.),
-        items,
-        targets,
-        editing,
-        links,
-        cells: cell_texts,
-        body_lines: Vec::new(),
-        scroll,
-    }
+    BlockLayout { height: tools_top + px(28.) + px(18.), items, targets, editing, links, cells: cell_texts, body_lines: Vec::new(), scroll }
 }
 
 /// A laid-out line's rendered links, where a click follows them, at the
@@ -879,13 +897,7 @@ fn link_areas(line: &LineLayout, decorations: &LineDecorations, origin: Point<Pi
     }
 }
 
-fn layout_callout(
-    callout: &CalloutSpec,
-    width: Pixels,
-    theme: &Theme,
-    metrics: Metrics,
-    window: &mut Window,
-) -> BlockLayout {
+fn layout_callout(callout: &CalloutSpec, width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> BlockLayout {
     let (r, g, b) = callout.rgb;
     let color = rgba(r, g, b, 1.);
     let margin = metrics.font_size;
@@ -906,11 +918,7 @@ fn layout_callout(
     let title_decorations = typeset(&callout.title_decorations, metrics.font_size, color, theme, window);
     let title = Rc::new(layout::layout_line(
         &callout.title,
-        &LineDecorations {
-            strong: true,
-            color: Some(color),
-            ..title_decorations
-        },
+        &LineDecorations { strong: true, color: Some(color), ..title_decorations },
         inner_width - px(26.) - if callout.foldable { px(26.) } else { px(0.) },
         theme,
         metrics,
@@ -920,10 +928,7 @@ fn layout_callout(
     // Links in the title and body are followed, as `MarkdownView`'s are.
     let mut links = Vec::new();
     link_areas(&title, &callout.title_decorations, point(inner_x + px(26.), y), &mut links);
-    items.push(Item::Line {
-        origin: point(inner_x + px(26.), y),
-        layout: title.clone(),
-    });
+    items.push(Item::Line { origin: point(inner_x + px(26.), y), layout: title.clone() });
     if callout.foldable {
         items.push(Item::Icon {
             bounds: Bounds::new(
@@ -942,10 +947,7 @@ fn layout_callout(
         for (text, decorations, source) in &callout.body {
             let decorations = &typeset(decorations, metrics.font_size, theme.text, theme, window);
             let line = Rc::new(layout::layout_line(text, decorations, inner_width, theme, metrics, window));
-            targets.push((
-                Bounds::new(point(panel_x, y), size(panel_width, line.height)),
-                Target::Source(*source),
-            ));
+            targets.push((Bounds::new(point(panel_x, y), size(panel_width, line.height)), Target::Source(*source)));
             link_areas(&line, decorations, point(inner_x, y), &mut links);
             items.push(Item::Line { origin: point(inner_x, y), layout: line.clone() });
             body_lines.push((point(inner_x, y), line.clone()));
@@ -956,33 +958,12 @@ fn layout_callout(
     let panel = Bounds::new(point(panel_x, panel_top), size(panel_width, y - panel_top));
     items.insert(0, Item::Rect { bounds: panel, color: rgba(r, g, b, 0.1), radius: px(4.) });
     // The title row reveals at the callout's start.
-    targets.insert(
-        0,
-        (
-            Bounds::new(point(panel_x, panel_top), size(panel_width, px(12.) + title.height)),
-            Target::Source(title_start),
-        ),
-    );
-    BlockLayout {
-        height: y + margin,
-        items,
-        targets,
-        editing: None,
-        links,
-        cells: Vec::new(),
-        body_lines,
-        scroll: None,
-    }
+    targets.insert(0, (Bounds::new(point(panel_x, panel_top), size(panel_width, px(12.) + title.height)), Target::Source(title_start)));
+    BlockLayout { height: y + margin, items, targets, editing: None, links, cells: Vec::new(), body_lines, scroll: None }
 }
 
 /// Paints a block at `origin` (window coordinates).
-pub fn paint_block(
-    origin: Point<Pixels>,
-    block: &BlockLayout,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut gpui::App,
-) {
+pub fn paint_block(origin: Point<Pixels>, block: &BlockLayout, theme: &Theme, window: &mut Window, cx: &mut gpui::App) {
     // A scrolled grid: its items shifted by the offset and clipped to the
     // note's column; then its position bar under it.
     let scroll = block.scroll.as_ref();
@@ -998,8 +979,22 @@ pub fn paint_block(
         let thumb = (track * (scroll.viewport / scroll.content)).max(px(32.));
         let at = if scroll.max_offset() > px(0.) { (track - thumb) * (scroll.offset.get() / scroll.max_offset()) } else { px(0.) };
         let y = origin.y + scroll.bottom + px(3.);
-        window.paint_quad(gpui::quad(Bounds::new(point(origin.x, y), size(track, px(4.))), px(2.), theme.code_background, px(0.), gpui::transparent_black(), Default::default()));
-        window.paint_quad(gpui::quad(Bounds::new(point(origin.x + at, y), size(thumb, px(4.))), px(2.), theme.border, px(0.), gpui::transparent_black(), Default::default()));
+        window.paint_quad(gpui::quad(
+            Bounds::new(point(origin.x, y), size(track, px(4.))),
+            px(2.),
+            theme.code_background,
+            px(0.),
+            gpui::transparent_black(),
+            Default::default(),
+        ));
+        window.paint_quad(gpui::quad(
+            Bounds::new(point(origin.x + at, y), size(thumb, px(4.))),
+            px(2.),
+            theme.border,
+            px(0.),
+            gpui::transparent_black(),
+            Default::default(),
+        ));
     }
 }
 

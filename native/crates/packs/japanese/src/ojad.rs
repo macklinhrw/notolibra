@@ -87,24 +87,14 @@ pub fn search_url(term: &str) -> String {
 
 /// The term to search OJAD for: the displayed reading, else the reading, else the form.
 pub fn lookup_term(local: &LocalPitch) -> Option<String> {
-    [
-        &local.display_reading,
-        &local.canonical_reading,
-        &local.canonical_form,
-    ]
-    .into_iter()
-    .find_map(|v| normalize_text(v.as_deref()))
+    [&local.display_reading, &local.canonical_reading, &local.canonical_form].into_iter().find_map(|v| normalize_text(v.as_deref()))
 }
 
 // A small HTML tree, enough for OJAD's markup.
 
 #[derive(Debug)]
 enum Node {
-    Element {
-        name: String,
-        attrs: Vec<(String, String)>,
-        children: Vec<usize>,
-    },
+    Element { name: String, attrs: Vec<(String, String)>, children: Vec<usize> },
     Text(String),
 }
 
@@ -112,10 +102,7 @@ struct Dom {
     nodes: Vec<Node>,
 }
 
-const VOID: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track",
-    "wbr",
-];
+const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
 fn parse_attrs(tag: &str) -> Vec<(String, String)> {
     let mut attrs = Vec::new();
@@ -170,11 +157,7 @@ fn decode_entities(text: &str) -> String {
 
 impl Dom {
     fn parse(html: &str) -> Dom {
-        let mut nodes = vec![Node::Element {
-            name: "#root".into(),
-            attrs: Vec::new(),
-            children: Vec::new(),
-        }];
+        let mut nodes = vec![Node::Element { name: "#root".into(), attrs: Vec::new(), children: Vec::new() }];
         let mut stack: Vec<usize> = vec![0];
         let mut rest = html;
         let push_child = |nodes: &mut Vec<Node>, parent: usize, node: Node| {
@@ -208,29 +191,18 @@ impl Dom {
             }
             if let Some(close) = tag.strip_prefix('/') {
                 let name = close.trim().to_lowercase();
-                if let Some(pos) = stack.iter().rposition(
-                    |&i| matches!(&nodes[i], Node::Element { name: n, .. } if *n == name),
-                ) && pos > 0
+                if let Some(pos) = stack.iter().rposition(|&i| matches!(&nodes[i], Node::Element { name: n, .. } if *n == name))
+                    && pos > 0
                 {
                     stack.truncate(pos);
                 }
                 continue;
             }
-            let name_end = tag
-                .find(|c: char| c.is_whitespace() || c == '/')
-                .unwrap_or(tag.len());
+            let name_end = tag.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(tag.len());
             let name = tag[..name_end].to_lowercase();
             let attrs = parse_attrs(&tag[name_end..]);
             let parent = *stack.last().expect("root");
-            let id = push_child(
-                &mut nodes,
-                parent,
-                Node::Element {
-                    name: name.clone(),
-                    attrs,
-                    children: Vec::new(),
-                },
-            );
+            let id = push_child(&mut nodes, parent, Node::Element { name: name.clone(), attrs, children: Vec::new() });
             if name == "script" || name == "style" {
                 let end = format!("</{name}");
                 rest = rest.find(&end).map(|i| &rest[i..]).unwrap_or("");
@@ -245,18 +217,13 @@ impl Dom {
 
     fn attr(&self, id: usize, key: &str) -> Option<&str> {
         match &self.nodes[id] {
-            Node::Element { attrs, .. } => attrs
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.as_str()),
+            Node::Element { attrs, .. } => attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str()),
             Node::Text(_) => None,
         }
     }
 
     fn classes(&self, id: usize) -> Vec<&str> {
-        self.attr(id, "class")
-            .map(|c| c.split_whitespace().collect())
-            .unwrap_or_default()
+        self.attr(id, "class").map(|c| c.split_whitespace().collect()).unwrap_or_default()
     }
 
     fn has_class(&self, id: usize, class: &str) -> bool {
@@ -293,10 +260,7 @@ impl Dom {
     }
 
     fn trimmed_text(&self, id: usize) -> String {
-        self.text(id)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
+        self.text(id).split_whitespace().collect::<Vec<_>>().join(" ")
     }
 }
 
@@ -318,36 +282,23 @@ fn unique_sorted(mut v: Vec<u8>) -> Vec<u8> {
 /// remlang's `parseOjadSearchHtml`.
 pub fn parse_search_html(html: &str) -> Parsed {
     let dom = Dom::parse(html);
-    let rows = dom.descendants(0, &|i| {
-        dom.name(i) == "tr" && dom.attr(i, "id").is_some_and(|v| v.starts_with("word_"))
-    });
+    let rows = dom.descendants(0, &|i| dom.name(i) == "tr" && dom.attr(i, "id").is_some_and(|v| v.starts_with("word_")));
     let mut out = Parsed::default();
     for &row in &rows {
         let row_id = dom.attr(row, "id").unwrap_or("unknown").to_string();
-        let headword = dom
-            .descendants(row, &|i| dom.has_class(i, "midashi_word"))
-            .first()
-            .and_then(|&h| normalize_text(Some(&dom.trimmed_text(h))));
-        let jisho = dom
-            .descendants(row, &|i| dom.has_class(i, "katsuyo_jisho_js"))
-            .first()
-            .copied();
+        let headword =
+            dom.descendants(row, &|i| dom.has_class(i, "midashi_word")).first().and_then(|&h| normalize_text(Some(&dom.trimmed_text(h))));
+        let jisho = dom.descendants(row, &|i| dom.has_class(i, "katsuyo_jisho_js")).first().copied();
         let (Some(headword), Some(jisho)) = (headword, jisho) else {
-            out.warnings
-                .push(format!("row-missing-headword-or-jisho:{row_id}"));
+            out.warnings.push(format!("row-missing-headword-or-jisho:{row_id}"));
             continue;
         };
         let mut variants: Vec<AccentVariant> = Vec::new();
         for proc_node in dom.descendants(jisho, &|i| dom.has_class(i, "katsuyo_proc")) {
-            let Some(&accent) = dom
-                .descendants(proc_node, &|i| dom.has_class(i, "katsuyo_accent"))
-                .first()
-            else {
+            let Some(&accent) = dom.descendants(proc_node, &|i| dom.has_class(i, "katsuyo_accent")).first() else {
                 continue;
             };
-            let morae = dom.descendants(accent, &|i| {
-                dom.classes(i).iter().any(|c| c.starts_with("mola_"))
-            });
+            let morae = dom.descendants(accent, &|i| dom.classes(i).iter().any(|c| c.starts_with("mola_")));
             if morae.is_empty() {
                 continue;
             }
@@ -355,11 +306,7 @@ pub fn parse_search_html(html: &str) -> Parsed {
                 .iter()
                 .map(|&m| {
                     let chars = dom.descendants(m, &|i| dom.has_class(i, "char"));
-                    if chars.is_empty() {
-                        dom.trimmed_text(m)
-                    } else {
-                        chars.iter().map(|&c| dom.trimmed_text(c)).collect()
-                    }
+                    if chars.is_empty() { dom.trimmed_text(m) } else { chars.iter().map(|&c| dom.trimmed_text(c)).collect() }
                 })
                 .collect();
             let reading: String = texts.concat();
@@ -373,22 +320,15 @@ pub fn parse_search_html(html: &str) -> Parsed {
                 mora_texts: texts,
                 raw_mora_classes: morae.iter().map(|&m| dom.classes(m).join(" ")).collect(),
             };
-            if !variants
-                .iter()
-                .any(|x| x.reading == v.reading && x.accent_number == v.accent_number)
-            {
+            if !variants.iter().any(|x| x.reading == v.reading && x.accent_number == v.accent_number) {
                 variants.push(v);
             }
         }
         if variants.is_empty() {
-            out.warnings
-                .push(format!("row-without-accent-variants:{row_id}"));
+            out.warnings.push(format!("row-without-accent-variants:{row_id}"));
             continue;
         }
-        out.entries.push(WordEntry {
-            headword,
-            accent_variants: variants,
-        });
+        out.entries.push(WordEntry { headword, accent_variants: variants });
     }
     if rows.is_empty() {
         out.warnings.push("no-word-rows".into());
@@ -397,11 +337,7 @@ pub fn parse_search_html(html: &str) -> Parsed {
 }
 
 fn summary(e: &WordEntry) -> EntrySummary {
-    let mut readings: Vec<String> = e
-        .accent_variants
-        .iter()
-        .map(|v| v.reading.clone())
-        .collect();
+    let mut readings: Vec<String> = e.accent_variants.iter().map(|v| v.reading.clone()).collect();
     readings.sort();
     readings.dedup();
     EntrySummary {
@@ -431,97 +367,46 @@ pub fn compare(local: &LocalPitch, parsed: &Parsed, fetch_error: Option<&str>) -
         };
     }
     let form = normalize_text(local.canonical_form.as_deref());
-    let readings: Vec<String> = [
-        kana_for_comparison(local.canonical_reading.as_deref()),
-        kana_for_comparison(local.display_reading.as_deref()),
-    ]
-    .into_iter()
-    .flatten()
-    .collect();
-    let reading_hit = |v: &AccentVariant| {
-        readings.contains(&kana_for_comparison(Some(&v.reading)).unwrap_or_default())
-    };
+    let readings: Vec<String> =
+        [kana_for_comparison(local.canonical_reading.as_deref()), kana_for_comparison(local.display_reading.as_deref())]
+            .into_iter()
+            .flatten()
+            .collect();
+    let reading_hit = |v: &AccentVariant| readings.contains(&kana_for_comparison(Some(&v.reading)).unwrap_or_default());
     let exact_headword: Vec<&WordEntry> = match &form {
-        Some(f) => parsed
-            .entries
-            .iter()
-            .filter(|e| normalize_text(Some(&e.headword)).as_deref() == Some(f.as_str()))
-            .collect(),
+        Some(f) => parsed.entries.iter().filter(|e| normalize_text(Some(&e.headword)).as_deref() == Some(f.as_str())).collect(),
         None => Vec::new(),
     };
-    let exact: Vec<&WordEntry> = exact_headword
-        .iter()
-        .copied()
-        .filter(|e| readings.is_empty() || e.accent_variants.iter().any(reading_hit))
-        .collect();
-    let reading_matches: Vec<&WordEntry> = parsed
-        .entries
-        .iter()
-        .filter(|e| e.accent_variants.iter().any(reading_hit))
-        .collect();
+    let exact: Vec<&WordEntry> =
+        exact_headword.iter().copied().filter(|e| readings.is_empty() || e.accent_variants.iter().any(reading_hit)).collect();
+    let reading_matches: Vec<&WordEntry> = parsed.entries.iter().filter(|e| e.accent_variants.iter().any(reading_hit)).collect();
     let exact_accents = unique_sorted(
         exact
             .iter()
-            .flat_map(|e| {
-                e.accent_variants
-                    .iter()
-                    .filter(|v| readings.is_empty() || reading_hit(v))
-                    .map(|v| v.accent_number)
-            })
+            .flat_map(|e| e.accent_variants.iter().filter(|v| readings.is_empty() || reading_hit(v)).map(|v| v.accent_number))
             .collect(),
     );
     let warnings = parsed.warnings.clone();
     if !exact.is_empty() {
         let hit = exact_accents.iter().any(|a| local_accents.contains(a));
-        return make(
-            if hit {
-                Status::Matches
-            } else {
-                Status::AccentMismatch
-            },
-            exact.iter().map(|e| summary(e)).collect(),
-            warnings,
-        );
+        return make(if hit { Status::Matches } else { Status::AccentMismatch }, exact.iter().map(|e| summary(e)).collect(), warnings);
     }
     if !exact_headword.is_empty() {
-        return make(
-            Status::ReadingMismatch,
-            exact_headword.iter().map(|e| summary(e)).collect(),
-            warnings,
-        );
+        return make(Status::ReadingMismatch, exact_headword.iter().map(|e| summary(e)).collect(), warnings);
     }
     if form.is_some() && !reading_matches.is_empty() {
-        let status = if reading_matches.len() > 1 {
-            Status::OjadAmbiguous
-        } else {
-            Status::NoOjadMatch
-        };
-        return make(
-            status,
-            reading_matches.iter().map(|e| summary(e)).collect(),
-            warnings,
-        );
+        let status = if reading_matches.len() > 1 { Status::OjadAmbiguous } else { Status::NoOjadMatch };
+        return make(status, reading_matches.iter().map(|e| summary(e)).collect(), warnings);
     }
     if reading_matches.len() > 1 {
-        return make(
-            Status::OjadAmbiguous,
-            reading_matches.iter().map(|e| summary(e)).collect(),
-            warnings,
-        );
+        return make(Status::OjadAmbiguous, reading_matches.iter().map(|e| summary(e)).collect(), warnings);
     }
     if let Some(e) = reading_matches.first() {
         let s = summary(e);
-        let status = if s.accent_numbers.iter().any(|a| local_accents.contains(a)) {
-            Status::Matches
-        } else {
-            Status::OjadAmbiguous
-        };
+        let status = if s.accent_numbers.iter().any(|a| local_accents.contains(a)) { Status::Matches } else { Status::OjadAmbiguous };
         return make(status, vec![s], warnings);
     }
-    let other: Vec<String> = warnings
-        .into_iter()
-        .filter(|w| w != "no-word-rows")
-        .collect();
+    let other: Vec<String> = warnings.into_iter().filter(|w| w != "no-word-rows").collect();
     if !other.is_empty() {
         return make(Status::OjadParseUncertain, Vec::new(), other);
     }
@@ -556,14 +441,7 @@ mod tests {
             "<!DOCTYPE html><html><body><table id=\"word_table\"><tbody>{}{}{}</tbody></table></body></html>",
             row("word_11875", "碌", &[&[("ろ", false), ("く", false)]]),
             row("word_11876", "六", &[&[("ろ", false), ("く", true)]]),
-            row(
-                "word_6601",
-                "歯科",
-                &[
-                    &[("し", true), ("か", false)],
-                    &[("し", false), ("か", true)]
-                ]
-            ),
+            row("word_6601", "歯科", &[&[("し", true), ("か", false)], &[("し", false), ("か", true)]]),
         )
     }
 
@@ -573,19 +451,9 @@ mod tests {
         assert!(p.warnings.is_empty());
         assert_eq!(p.entries.len(), 3);
         let roku = p.entries.iter().find(|e| e.headword == "六").unwrap();
-        assert_eq!(
-            roku.accent_variants
-                .iter()
-                .map(|v| (v.reading.as_str(), v.accent_number))
-                .collect::<Vec<_>>(),
-            vec![("ろく", 2)]
-        );
+        assert_eq!(roku.accent_variants.iter().map(|v| (v.reading.as_str(), v.accent_number)).collect::<Vec<_>>(), vec![("ろく", 2)]);
         let shika = p.entries.iter().find(|e| e.headword == "歯科").unwrap();
-        let mut a: Vec<u8> = shika
-            .accent_variants
-            .iter()
-            .map(|v| v.accent_number)
-            .collect();
+        let mut a: Vec<u8> = shika.accent_variants.iter().map(|v| v.accent_number).collect();
         a.sort();
         assert_eq!(a, vec![1, 2]);
         let roku_plain = p.entries.iter().find(|e| e.headword == "碌").unwrap();
@@ -601,30 +469,12 @@ mod tests {
             display_reading: Some(reading.into()),
             accent_numbers: accents.to_vec(),
         };
-        assert_eq!(
-            compare(&local("六", "ろく", &[2]), &p, None).status,
-            Status::Matches
-        );
-        assert_eq!(
-            compare(&local("六", "ろく", &[1]), &p, None).status,
-            Status::AccentMismatch
-        );
-        assert_eq!(
-            compare(&local("六", "む", &[1]), &p, None).status,
-            Status::ReadingMismatch
-        );
-        assert_eq!(
-            compare(&local("猫", "ねこ", &[1]), &p, None).status,
-            Status::NoOjadMatch
-        );
-        assert_eq!(
-            compare(&local("六", "ろく", &[2]), &p, Some("HTTP 500")).status,
-            Status::OjadFetchError
-        );
-        assert_eq!(
-            lookup_term(&local("六", "ろく", &[2])).as_deref(),
-            Some("ろく")
-        );
+        assert_eq!(compare(&local("六", "ろく", &[2]), &p, None).status, Status::Matches);
+        assert_eq!(compare(&local("六", "ろく", &[1]), &p, None).status, Status::AccentMismatch);
+        assert_eq!(compare(&local("六", "む", &[1]), &p, None).status, Status::ReadingMismatch);
+        assert_eq!(compare(&local("猫", "ねこ", &[1]), &p, None).status, Status::NoOjadMatch);
+        assert_eq!(compare(&local("六", "ろく", &[2]), &p, Some("HTTP 500")).status, Status::OjadFetchError);
+        assert_eq!(lookup_term(&local("六", "ろく", &[2])).as_deref(), Some("ろく"));
         assert!(search_url("ろく").ends_with("word:%E3%82%8D%E3%81%8F"));
     }
 }

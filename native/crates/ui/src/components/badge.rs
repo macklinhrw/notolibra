@@ -76,11 +76,27 @@ impl Badge {
     /// A count on a corner (unread items, minutes left): a small solid
     /// pill, as wide as it is tall for one digit.
     pub fn count(text: impl Into<SharedString>) -> Badge {
-        Badge { text: text.into(), tone: Tone::Danger, solid: true, outline: false, dot: false, count: true, style: StyleRefinement::default() }
+        Badge {
+            text: text.into(),
+            tone: Tone::Danger,
+            solid: true,
+            outline: false,
+            dot: false,
+            count: true,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn new(text: impl Into<SharedString>) -> Badge {
-        Badge { text: text.into(), tone: Tone::Neutral, solid: false, outline: false, dot: false, count: false, style: StyleRefinement::default() }
+        Badge {
+            text: text.into(),
+            tone: Tone::Neutral,
+            solid: false,
+            outline: false,
+            dot: false,
+            count: false,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn tone(mut self, tone: Tone) -> Badge {
@@ -125,7 +141,15 @@ impl RenderOnce for Badge {
             .justify_center()
             .gap(px(5.))
             .when(!self.count, |d| d.h(px(18.)).px(px(6.)).rounded(radius::SM).text_style(Type::Caption).font_weight(FontWeight::MEDIUM))
-            .when(self.count, |d| d.h(px(16.)).min_w(px(16.)).px(px(5.)).rounded(radius::FULL).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::SEMIBOLD))
+            .when(self.count, |d| {
+                d.h(px(16.))
+                    .min_w(px(16.))
+                    .px(px(5.))
+                    .rounded(radius::FULL)
+                    .text_size(px(10.))
+                    .line_height(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
+            })
             .font_family(FONT)
             .whitespace_nowrap()
             .text_color(text)
@@ -163,7 +187,21 @@ pub struct Chip {
 
 impl Chip {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Chip {
-        Chip { id: id.into(), text: text.into(), icon: None, tone: Tone::Neutral, selected: false, on_click: None, on_remove: None, force_hover: false, force_focus: false, disabled: false, colors: None, size: Size::Sm, style: StyleRefinement::default() }
+        Chip {
+            id: id.into(),
+            text: text.into(),
+            icon: None,
+            tone: Tone::Neutral,
+            selected: false,
+            on_click: None,
+            on_remove: None,
+            force_hover: false,
+            force_focus: false,
+            disabled: false,
+            colors: None,
+            size: Size::Sm,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn icon(mut self, name: &str) -> Chip {
@@ -230,7 +268,8 @@ impl RenderOnce for Chip {
         let neutral = self.tone == Tone::Neutral && self.colors.is_none();
         // Selected (an active filter) is a stronger accent step than the
         // Accent tone's tint, with an accent edge, so "on" never reads as a colour.
-        let (fill, text) = if self.selected { (c.accent.opacity(0.26), crate::mix(c.accent, c.foreground, 0.35)) } else { self.tone.soft(&c) };
+        let (fill, text) =
+            if self.selected { (c.accent.opacity(0.26), crate::mix(c.accent, c.foreground, 0.35)) } else { self.tone.soft(&c) };
         let text = if neutral && !self.selected { c.foreground } else { text };
         let (fill, text) = self.colors.filter(|_| !self.selected).unwrap_or((fill, text));
         let (height, type_) = match self.size {
@@ -242,10 +281,22 @@ impl RenderOnce for Chip {
         };
         // Neutral chips are a control's surface: a faint fill with a hairline
         // edge (T3 Code's outline toggles), both a step stronger on hover.
-        let (fill, edge) = if self.selected { (fill, c.accent.opacity(0.55)) } else if neutral { (c.foreground.opacity(0.06), c.foreground.opacity(0.1)) } else { (fill, gpui_kit::transparent_black()) };
+        let (fill, edge) = if self.selected {
+            (fill, c.accent.opacity(0.55))
+        } else if neutral {
+            (c.foreground.opacity(0.06), c.foreground.opacity(0.1))
+        } else {
+            (fill, gpui_kit::transparent_black())
+        };
         // Hover is one clear step up from rest (fill and edge), and a selected
         // chip's hover a step above selected, its edge at full accent.
-        let (hover_fill, hover_edge) = if self.selected { (c.accent.opacity(0.4), c.accent.opacity(0.85)) } else if neutral { (c.foreground.opacity(0.13), c.foreground.opacity(0.22)) } else { (Hsla { a: (fill.a + 0.1).min(1.), ..fill }, edge) };
+        let (hover_fill, hover_edge) = if self.selected {
+            (c.accent.opacity(0.4), c.accent.opacity(0.85))
+        } else if neutral {
+            (c.foreground.opacity(0.13), c.foreground.opacity(0.22))
+        } else {
+            (Hsla { a: (fill.a + 0.1).min(1.), ..fill }, edge)
+        };
         let removable = self.on_remove.is_some();
         let (on_click, on_remove) = if self.disabled { (None, None) } else { (self.on_click, self.on_remove) };
         let clickable = on_click.is_some();
@@ -270,12 +321,24 @@ impl RenderOnce for Chip {
             .whitespace_nowrap()
             .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(clickable, |d| d.cursor_pointer().hover(move |s| s.bg(hover_fill).border_color(hover_edge)))
-            .when(ringed || self.force_focus, |d| d.relative().child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background)))
+            .when(ringed || self.force_focus, |d| {
+                d.relative().child(crate::components::focus::inset_ring(radius::FULL, c.ring, c.background))
+            })
             .when_some(self.icon, |d, icon| d.child(icon.size(IconSize::Sm).color(text.opacity(0.85))))
             // A label longer than the room the chip is given ends in an
             // ellipsis inside it rather than spilling past its edges.
             .child(div().min_w_0().truncate().child(self.text))
-            .when(removable && on_remove.is_none(), |d| d.child(div().flex().flex_none().items_center().justify_center().size(px(16.)).child(Icon::new("x").size(IconSize::Xs).color(text.opacity(0.75)))))
+            .when(removable && on_remove.is_none(), |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .size(px(16.))
+                        .child(Icon::new("x").size(IconSize::Xs).color(text.opacity(0.75))),
+                )
+            })
             .when_some(on_remove, |d, remove| {
                 d.child(
                     div()

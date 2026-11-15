@@ -48,7 +48,11 @@ pub struct Asker {
 }
 
 impl Asker {
-    pub fn new(provider: impl Into<String>, model: impl Into<String>, ask: impl Fn(&str, &str, u64) -> Result<serde_json::Value, String> + Send + Sync + 'static) -> Asker {
+    pub fn new(
+        provider: impl Into<String>,
+        model: impl Into<String>,
+        ask: impl Fn(&str, &str, u64) -> Result<serde_json::Value, String> + Send + Sync + 'static,
+    ) -> Asker {
         Asker { provider: provider.into(), model: model.into(), ask: Arc::new(ask) }
     }
 

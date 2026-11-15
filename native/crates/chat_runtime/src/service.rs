@@ -34,9 +34,20 @@ use std::time::{Duration, Instant};
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 enum Item {
-    Events { thread: ThreadId, generation: u64, events: Vec<RuntimeEvent> },
-    Completed { id: EffectId, result: EffectResult },
-    Loaded { id: ThreadId, result: Result<ThreadRecord, String>, ms: f64 },
+    Events {
+        thread: ThreadId,
+        generation: u64,
+        events: Vec<RuntimeEvent>,
+    },
+    Completed {
+        id: EffectId,
+        result: EffectResult,
+    },
+    Loaded {
+        id: ThreadId,
+        result: Result<ThreadRecord, String>,
+        ms: f64,
+    },
     Status(ProviderId, ProviderStatus),
     Limits(ProviderId, Result<UsageLimits, String>),
     /// The Usage page's reading of a provider's limits (no /usage banner).
@@ -44,7 +55,10 @@ enum Item {
     /// A Codex reset credit's outcome.
     ResetCredit(Result<String, String>),
     /// A chat's changes couldn't be saved.
-    Unsaved { thread: ThreadId, error: String },
+    Unsaved {
+        thread: ThreadId,
+        error: String,
+    },
 }
 
 /// /usage: the account's rate-limit windows, as they arrive.
@@ -95,7 +109,9 @@ impl Inbox {
                 }
             } else if let Item::Events { thread, generation, events } = item {
                 match items.last_mut() {
-                    Some(Item::Events { thread: t, generation: g, events: last }) if *t == thread && *g == generation => last.extend(events),
+                    Some(Item::Events { thread: t, generation: g, events: last }) if *t == thread && *g == generation => {
+                        last.extend(events)
+                    }
                     _ => items.push(Item::Events { thread, generation, events }),
                 }
             } else {
@@ -174,7 +190,17 @@ impl Live {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: EffectId, launch: Result<Launch, String>, inbox: Arc<Inbox>, tools: Tools, owner: u64, previous: Option<Receiver<()>>) -> SessionHandle {
+fn spawn_session(
+    thread: ThreadId,
+    generation: u64,
+    spec: SessionSpec,
+    start: EffectId,
+    launch: Result<Launch, String>,
+    inbox: Arc<Inbox>,
+    tools: Tools,
+    owner: u64,
+    previous: Option<Receiver<()>>,
+) -> SessionHandle {
     let (tx, rx) = mpsc::channel::<Message>();
     let (alive, ended) = mpsc::channel::<()>();
     let name = format!("chat-session-{generation}");
@@ -188,7 +214,8 @@ fn spawn_session(thread: ThreadId, generation: u64, spec: SessionSpec, start: Ef
         }
         let sink_inbox = inbox.clone();
         let sink_thread = thread.clone();
-        let sink: crate::codex::Sink = Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
+        let sink: crate::codex::Sink =
+            Arc::new(move |event| sink_inbox.push(Item::Events { thread: sink_thread.clone(), generation, events: vec![event] }));
         let started = launch.and_then(|launch| Live::start(spec.provider, &launch, &spec, sink, tools));
         let session = match started {
             Ok(session) => {
@@ -233,10 +260,20 @@ fn resolve(provider: ProviderId) -> Result<Launch, String> {
 // ---- persistence ----
 
 enum Job {
-    Append { thread: ThreadId, entries: Vec<JournalEntry>, sync: bool },
+    Append {
+        thread: ThreadId,
+        entries: Vec<JournalEntry>,
+        sync: bool,
+    },
     Snapshot(Box<ThreadRecord>),
-    Note { id: EffectId, record: Box<ThreadRecord> },
-    CutNote { record: Box<ThreadRecord>, keep: usize },
+    Note {
+        id: EffectId,
+        record: Box<ThreadRecord>,
+    },
+    CutNote {
+        record: Box<ThreadRecord>,
+        keep: usize,
+    },
     Index(Vec<ThreadSummary>),
     Delete(ThreadId),
     Load(ThreadId),
@@ -303,7 +340,8 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
             }
             Job::Note { id, record } => {
                 let settings = NoteSettings::read(vault);
-                let dirs = chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
+                let dirs =
+                    chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
                 let result = chat_store::notes::write_note(vault, &record, &settings, &dirs);
                 if let Err(error) = &result {
                     log::warn!("chat: conversation note: {error}");
@@ -326,7 +364,8 @@ fn persist_loop(rx: Receiver<Job>, store: &ThreadStore, vault: &Path, inbox: &In
                 let mut changed = 0;
                 for summary in store.list() {
                     let Ok(record) = store.read(&summary.id) else { continue };
-                    let dirs = chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
+                    let dirs =
+                        chat_store::notes::ChatDirs { images: store.images_dir(&record.meta.id), files: store.files_dir(&record.meta.id) };
                     match chat_store::notes::backfill_note(vault, &record, &dirs) {
                         Ok(true) => changed += 1,
                         Ok(false) => {}
@@ -633,7 +672,18 @@ impl ChatService {
     pub fn command(&mut self, command: Command) -> Update {
         // Claude's auto-compact size is a launch flag: read before a session
         // can start; the title settings before a first message or a Regenerate.
-        if matches!(command, Command::Send { .. } | Command::Prestart { .. } | Command::Compact { .. } | Command::Configure { .. } | Command::Queue { .. } | Command::Rewind { .. } | Command::RegenerateTitle { .. } | Command::LimitReset { .. } | Command::LimitRecovery { .. }) {
+        if matches!(
+            command,
+            Command::Send { .. }
+                | Command::Prestart { .. }
+                | Command::Compact { .. }
+                | Command::Configure { .. }
+                | Command::Queue { .. }
+                | Command::Rewind { .. }
+                | Command::RegenerateTitle { .. }
+                | Command::LimitReset { .. }
+                | Command::LimitRecovery { .. }
+        ) {
             let settings = NoteSettings::read(&self.vault);
             self.engine.set_auto_compact(settings.auto_compact);
             self.engine.set_titles(settings.titles(), settings.title_instructions);
@@ -644,7 +694,9 @@ impl ChatService {
         }
         // A chat leaving memory keeps its place in the list, and is stored whole.
         let unloading = match &command {
-            Command::Unload { thread } if self.engine.unloadable(thread) => self.engine.thread(thread).map(|t| (t.summary(), self.engine.snapshot(thread))),
+            Command::Unload { thread } if self.engine.unloadable(thread) => {
+                self.engine.thread(thread).map(|t| (t.summary(), self.engine.snapshot(thread)))
+            }
             _ => None,
         };
         let outcome = self.engine.command(command);
@@ -698,7 +750,9 @@ impl ChatService {
                 Item::Unsaved { thread, error } => {
                     if self.unsaved.insert(thread.clone()) {
                         let title = self.engine.thread(&thread).map(|t| t.record.meta.title.clone()).unwrap_or_else(|| "A chat".into());
-                        update.errors.push(format!("“{title}” couldn’t be saved: {error}. New messages in it may be lost if the app quits."));
+                        update
+                            .errors
+                            .push(format!("“{title}” couldn’t be saved: {error}. New messages in it may be lost if the app quits."));
                     }
                     continue;
                 }
@@ -767,7 +821,8 @@ impl ChatService {
                         spec.read_dirs.push(files.to_string_lossy().into_owned());
                     }
                     if spec.provider == ProviderId::Claude {
-                        spec.settings.mode = chat_model::models::effective_mode(spec.settings.mode, ProviderId::Claude, self.claude.version.as_deref());
+                        spec.settings.mode =
+                            chat_model::models::effective_mode(spec.settings.mode, ProviderId::Claude, self.claude.version.as_deref());
                     }
                     let launch = resolve(spec.provider);
                     let tools = Tools::new(self.tools.clone(), thread.clone());
@@ -776,7 +831,8 @@ impl ChatService {
                         self.ending.insert(thread.clone(), old.ended);
                     }
                     let previous = self.ending.remove(&thread);
-                    let handle = spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner, previous);
+                    let handle =
+                        spawn_session(thread.clone(), generation, spec, id, launch, self.inbox.clone(), tools, self.owner, previous);
                     self.sessions.insert(thread, handle);
                 }
                 Effect::RetireSession { thread, generation } => {
@@ -806,7 +862,11 @@ impl ChatService {
                         }
                         input.text = chat_model::attachments::with_references(&input.text, &input.files);
                     }
-                    let sent = self.sessions.get(&thread).filter(|h| h.generation == generation).is_some_and(|h| h.tx.send(Message::Call { id, call }).is_ok());
+                    let sent = self
+                        .sessions
+                        .get(&thread)
+                        .filter(|h| h.generation == generation)
+                        .is_some_and(|h| h.tx.send(Message::Call { id, call }).is_ok());
                     if !sent {
                         let outcome = self.engine.completed(id, EffectResult::Cancelled);
                         self.apply(outcome, update);
@@ -815,7 +875,8 @@ impl ChatService {
                 Effect::Journal { thread, entries, sync } => {
                     if self.stored.contains(&thread) {
                         let _ = self.persist.send(Job::Append { thread: thread.clone(), entries, sync });
-                        if sync && self.store.wants_snapshot(&thread)
+                        if sync
+                            && self.store.wants_snapshot(&thread)
                             && let Some(record) = self.engine.snapshot(&thread)
                         {
                             let _ = self.persist.send(Job::Snapshot(Box::new(record)));
@@ -852,7 +913,12 @@ impl ChatService {
                         let ms = started.elapsed().as_millis();
                         let model = request.text_model();
                         match &result {
-                            Ok(title) => log::info!("chat {thread}: {} ({}) wrote a title in {ms} ms: {}", request.provider.name(), model.model, title.trim()),
+                            Ok(title) => log::info!(
+                                "chat {thread}: {} ({}) wrote a title in {ms} ms: {}",
+                                request.provider.name(),
+                                model.model,
+                                title.trim()
+                            ),
                             // The provisional title stays; nothing is shown.
                             Err(error) => log::warn!("chat {thread}: no generated title after {ms} ms: {error}"),
                         }
@@ -893,7 +959,14 @@ impl ChatService {
             let Some(source) = text.rsplit_once("](<").and_then(|(_, rest)| rest.strip_suffix(">)")).map(PathBuf::from) else { continue };
             let folder = self.store.images_dir(thread);
             let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "generated.png".into());
-            let target = folder.join(format!("{}-{name}", item.id.trim_start_matches(crate::codex::GENERATED_IMAGE).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>()));
+            let target = folder.join(format!(
+                "{}-{name}",
+                item.id
+                    .trim_start_matches(crate::codex::GENERATED_IMAGE)
+                    .chars()
+                    .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+                    .collect::<String>()
+            ));
             match std::fs::create_dir_all(&folder).and_then(|_| std::fs::copy(&source, &target)) {
                 Ok(_) => *text = text.replace(&source.to_string_lossy().into_owned(), &target.to_string_lossy()),
                 Err(error) => log::warn!("chat {thread}: couldn't keep the generated image {}: {error}", source.display()),

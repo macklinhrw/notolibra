@@ -37,7 +37,10 @@ impl Usage {
 
     /// T3's schema checks.
     fn valid(&self) -> bool {
-        self.fields().iter().all(|v| *v >= 0) && self.cached_input + self.cache_write <= self.input && self.reasoning <= self.output && self.total >= self.input + self.output
+        self.fields().iter().all(|v| *v >= 0)
+            && self.cached_input + self.cache_write <= self.input
+            && self.reasoning <= self.output
+            && self.total >= self.input + self.output
     }
 
     fn zip(a: &Usage, b: &Usage, f: impl Fn(i64, i64) -> i64) -> [i64; 6] {
@@ -60,7 +63,14 @@ fn read_usage(value: Option<&Value>) -> Option<Usage> {
     };
     let input = int("input_tokens")??;
     let output = int("output_tokens")??;
-    Usage::of([input, int("cached_input_tokens")?.unwrap_or(0), int("cache_write_input_tokens")?.unwrap_or(0), output, int("reasoning_output_tokens")?.unwrap_or(0), int("total_tokens")?.unwrap_or(input + output)])
+    Usage::of([
+        input,
+        int("cached_input_tokens")?.unwrap_or(0),
+        int("cache_write_input_tokens")?.unwrap_or(0),
+        output,
+        int("reasoning_output_tokens")?.unwrap_or(0),
+        int("total_tokens")?.unwrap_or(input + output),
+    ])
 }
 
 /// A request read under the attribution of its time (`CodexUnreportedRequest`).
@@ -95,7 +105,8 @@ const FORK_COPY_MAX_GAP_MS: i64 = 1000;
 
 /// The markers a line must contain to be worth parsing; metadata lines carry
 /// model, tier and session without usage.
-pub const MARKERS: &[&[u8]] = &[b"\"token_count\"", b"\"token_usage_record\"", b"\"turn_context\"", b"\"thread_settings_applied\"", b"\"session_meta\""];
+pub const MARKERS: &[&[u8]] =
+    &[b"\"token_count\"", b"\"token_usage_record\"", b"\"turn_context\"", b"\"thread_settings_applied\"", b"\"session_meta\""];
 
 /// Only what usage needs from a line.
 #[derive(Deserialize)]
@@ -133,7 +144,12 @@ fn advance(previous: Option<&Usage>, last: &Usage) -> Option<Usage> {
 }
 
 /// `unreportedRequests`: the interrupted requests that explain the gap, the last trimmed to what `last` didn't cover.
-fn unreported_requests(previous: Option<&Usage>, cumulative: &Usage, last: &Usage, pending: Option<&Vec<Unreported>>) -> Option<Vec<Unreported>> {
+fn unreported_requests(
+    previous: Option<&Usage>,
+    cumulative: &Usage,
+    last: &Usage,
+    pending: Option<&Vec<Unreported>>,
+) -> Option<Vec<Unreported>> {
     let (previous, pending) = (previous?, pending?);
     let sums = pending.iter().fold([0i64; 6], |mut acc, r| {
         for (a, v) in acc.iter_mut().zip(r.usage.fields()) {
@@ -153,7 +169,13 @@ fn unreported_requests(previous: Option<&Usage>, cumulative: &Usage, last: &Usag
 
 fn is_forked(payload: &Payload) -> bool {
     payload.forked_from_id.as_ref().is_some_and(Value::is_string)
-        || payload.source.as_ref().and_then(|s| s.get("subagent")).and_then(|s| s.get("thread_spawn")).and_then(|s| s.get("parent_thread_id")).is_some_and(Value::is_string)
+        || payload
+            .source
+            .as_ref()
+            .and_then(|s| s.get("subagent"))
+            .and_then(|s| s.get("thread_spawn"))
+            .and_then(|s| s.get("parent_thread_id"))
+            .is_some_and(Value::is_string)
 }
 
 /// The first usage line past the copied burst ends suppression for the rest of the rollout.
@@ -355,7 +377,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const TURN_CONTEXT: &str = r#"{"type":"turn_context","timestamp":"2026-08-01T05:17:42.694Z","payload":{"type":"turn_context","model":"gpt-5.6-sol"}}"#;
+    const TURN_CONTEXT: &str =
+        r#"{"type":"turn_context","timestamp":"2026-08-01T05:17:42.694Z","payload":{"type":"turn_context","model":"gpt-5.6-sol"}}"#;
     const SESSION_META: &str = r#"{"type":"session_meta","timestamp":"2026-08-01T05:17:41.289Z","payload":{"type":"session_meta","id":"019fbbc1-b12c-7360-a685-28c181f0025f"}}"#;
 
     fn one(line: &str, state: &mut ScanState) -> Option<UsageRecord> {
@@ -384,7 +407,8 @@ mod tests {
         for (k, v) in extra.as_object().unwrap() {
             info[k] = v.clone();
         }
-        json!({ "type": "event_msg", "timestamp": "2026-08-01T05:17:49.919Z", "payload": { "type": "token_count", "info": info } }).to_string()
+        json!({ "type": "event_msg", "timestamp": "2026-08-01T05:17:49.919Z", "payload": { "type": "token_count", "info": info } })
+            .to_string()
     }
 
     fn billed(line: &str, state: &mut ScanState) -> i64 {
@@ -397,7 +421,10 @@ mod tests {
         one(SESSION_META, &mut state);
         one(TURN_CONTEXT, &mut state);
         let record = one(&token_count(19239, 11008, 299, 116), &mut state).unwrap();
-        assert_eq!((record.provider, record.model.as_str(), record.session_id.as_str()), (Provider::Codex, "gpt-5.6-sol", "019fbbc1-b12c-7360-a685-28c181f0025f"));
+        assert_eq!(
+            (record.provider, record.model.as_str(), record.session_id.as_str()),
+            (Provider::Codex, "gpt-5.6-sol", "019fbbc1-b12c-7360-a685-28c181f0025f")
+        );
         assert_eq!((record.totals.uncached_input, record.totals.cached_input, record.totals.reasoning), (19239 - 11008, 11008, 116));
     }
 
@@ -440,7 +467,10 @@ mod tests {
             one(&json!({ "type": "event_msg", "payload": { "type": "thread_settings_applied", "thread_settings": { "service_tier": tier } } }).to_string(), &mut state);
             let n = index as i64 + 3;
             let record = one(&counted(request.clone(), Some(counters(100 * n, 20 * n))), &mut state).unwrap();
-            assert_eq!((record.model.as_str(), record.speed, record.totals.uncached_input, record.totals.output), ("gpt-6-astra", if index == 0 { Speed::Fast } else { Speed::Ultrafast }, 100, 20));
+            assert_eq!(
+                (record.model.as_str(), record.speed, record.totals.uncached_input, record.totals.output),
+                ("gpt-6-astra", if index == 0 { Speed::Fast } else { Speed::Ultrafast }, 100, 20)
+            );
         }
         assert_eq!(state.malformed, 0);
     }
@@ -463,7 +493,9 @@ mod tests {
     #[test]
     fn bills_only_the_reported_request_when_records_sit_between_reconciling_snapshots() {
         let mut state = ScanState::default();
-        let usage_record = |usage: Value| json!({ "type": "token_usage_record", "timestamp": "2026-08-01T05:17:45.000Z", "payload": { "usage": usage } }).to_string();
+        let usage_record = |usage: Value| {
+            json!({ "type": "token_usage_record", "timestamp": "2026-08-01T05:17:45.000Z", "payload": { "usage": usage } }).to_string()
+        };
         one(TURN_CONTEXT, &mut state);
         one(&counted(counters(100, 20), Some(counters(100, 20))), &mut state);
         for usage in [counters(40, 5), counters(60, 15), counters(30, 3)] {
@@ -479,11 +511,17 @@ mod tests {
     #[test]
     fn bills_each_interrupted_request_with_the_model_tier_and_time_it_was_read_under() {
         let mut state = ScanState::default();
-        let line = |kind: &str, time: &str, payload: Value| json!({ "type": kind, "timestamp": format!("2026-11-0{time}Z"), "payload": payload }).to_string();
+        let line = |kind: &str, time: &str, payload: Value| {
+            json!({ "type": kind, "timestamp": format!("2026-11-0{time}Z"), "payload": payload }).to_string()
+        };
         let context = |time: &str, turn: &str, model: &str| line("turn_context", time, json!({ "turn_id": turn, "model": model }));
-        let tier = |time: &str, t: &str| line("event_msg", time, json!({ "type": "thread_settings_applied", "thread_settings": { "service_tier": t } }));
+        let tier = |time: &str, t: &str| {
+            line("event_msg", time, json!({ "type": "thread_settings_applied", "thread_settings": { "service_tier": t } }))
+        };
         let request = |time: &str, usage: Value| line("token_usage_record", time, json!({ "usage": usage }));
-        let snapshot = |time: &str, last: Value, total: Value| line("event_msg", time, json!({ "type": "token_count", "info": { "last_token_usage": last, "total_token_usage": total } }));
+        let snapshot = |time: &str, last: Value, total: Value| {
+            line("event_msg", time, json!({ "type": "token_count", "info": { "last_token_usage": last, "total_token_usage": total } }))
+        };
         let lines = [
             line("session_meta", "1T23:59:50", json!({ "id": "session-a", "model_provider": "openai" })),
             context("1T23:59:50", "turn-1", "gpt-6-sol"),
@@ -502,7 +540,8 @@ mod tests {
         ];
         let parsed: Vec<UsageRecord> = lines.iter().flat_map(|l| parse_line(l.as_bytes(), &mut state)).collect();
         let at = |time: &str| chrono::DateTime::parse_from_rfc3339(&format!("2026-11-0{time}Z")).unwrap().timestamp_millis();
-        let got: Vec<(i64, &str, Speed, i64)> = parsed.iter().map(|r| (r.totals.total(), r.model.as_str(), r.speed, r.timestamp_ms)).collect();
+        let got: Vec<(i64, &str, Speed, i64)> =
+            parsed.iter().map(|r| (r.totals.total(), r.model.as_str(), r.speed, r.timestamp_ms)).collect();
         assert_eq!(
             got,
             [
@@ -557,32 +596,59 @@ mod tests {
         let mut state = ScanState::default();
         one(TURN_CONTEXT, &mut state);
         let request = counters(100, 20);
-        let processed: Vec<i64> = [counted(request.clone(), Some(request.clone())), counted(request.clone(), Some(counters(200, 40))), counted(request.clone(), Some(request.clone())), counted(request.clone(), Some(counters(300, 60)))].iter().map(|l| billed(l, &mut state)).collect();
+        let processed: Vec<i64> = [
+            counted(request.clone(), Some(request.clone())),
+            counted(request.clone(), Some(counters(200, 40))),
+            counted(request.clone(), Some(request.clone())),
+            counted(request.clone(), Some(counters(300, 60))),
+        ]
+        .iter()
+        .map(|l| billed(l, &mut state))
+        .collect();
         assert_eq!((processed, state.malformed), (vec![120, 120, 0, 120], 0));
         // The same counters at a new time are a genuine restart.
         let mut state = ScanState::default();
         one(TURN_CONTEXT, &mut state);
-        let lines = [counted(request.clone(), Some(request.clone())), counted(request.clone(), Some(counters(200, 40))), counted(request.clone(), Some(request.clone())).replace("05:17:49.919Z", "05:18:49.919Z"), counted(counters(30, 5), Some(counters(130, 25)))];
+        let lines = [
+            counted(request.clone(), Some(request.clone())),
+            counted(request.clone(), Some(counters(200, 40))),
+            counted(request.clone(), Some(request.clone())).replace("05:17:49.919Z", "05:18:49.919Z"),
+            counted(counters(30, 5), Some(counters(130, 25))),
+        ];
         let processed: Vec<i64> = lines.iter().map(|l| billed(l, &mut state)).collect();
         assert_eq!((processed, state.malformed), (vec![120, 120, 120, 35], 0));
         // A malformed pair that zeroes the baseline forgets the old sequence start.
         let mut state = ScanState::default();
         one(TURN_CONTEXT, &mut state);
-        let lines = [counted(request.clone(), Some(request.clone())), counted(counters(30, 5), Some(counters(0, 0))), counted(request.clone(), Some(request.clone())), counted(counters(30, 5), Some(counters(130, 25)))];
+        let lines = [
+            counted(request.clone(), Some(request.clone())),
+            counted(counters(30, 5), Some(counters(0, 0))),
+            counted(request.clone(), Some(request.clone())),
+            counted(counters(30, 5), Some(counters(130, 25))),
+        ];
         let processed: Vec<i64> = lines.iter().map(|l| billed(l, &mut state)).collect();
         assert_eq!((processed, state.malformed), (vec![120, 0, 120, 35], 1));
     }
 
     #[test]
     fn a_request_equal_to_the_old_sequence_start_after_a_context_marker() {
-        for (marker_total, next_total, expected) in [(counters(0, 0), counters(130, 25), vec![120, 120, 0, 120, 35]), (counters(200, 40), counters(230, 45), vec![120, 120, 0, 0, 35])] {
+        for (marker_total, next_total, expected) in [
+            (counters(0, 0), counters(130, 25), vec![120, 120, 0, 120, 35]),
+            (counters(200, 40), counters(230, 45), vec![120, 120, 0, 0, 35]),
+        ] {
             let mut state = ScanState::default();
             one(TURN_CONTEXT, &mut state);
             let request = counters(100, 20);
             let mut last = counters(0, 0);
             last["total_tokens"] = json!(26387);
             let marker = counted_with(last, Some(marker_total), json!({ "model_context_window": 475000 }));
-            let lines = [counted(request.clone(), Some(request.clone())), counted(request.clone(), Some(counters(200, 40))), marker, counted(request.clone(), Some(request.clone())), counted(counters(30, 5), Some(next_total))];
+            let lines = [
+                counted(request.clone(), Some(request.clone())),
+                counted(request.clone(), Some(counters(200, 40))),
+                marker,
+                counted(request.clone(), Some(request.clone())),
+                counted(counters(30, 5), Some(next_total)),
+            ];
             let processed: Vec<i64> = lines.iter().map(|l| billed(l, &mut state)).collect();
             assert_eq!((processed, state.malformed), (expected, 0));
         }
@@ -633,7 +699,9 @@ mod tests {
     fn a_forks_interrupted_first_turn_is_billed() {
         let mut state = ScanState::default();
         let fork = "2026-08-01T05:00:00.000Z";
-        let request = |timestamp: &str, usage: Value| json!({ "type": "token_usage_record", "timestamp": timestamp, "payload": { "usage": usage } }).to_string();
+        let request = |timestamp: &str, usage: Value| {
+            json!({ "type": "token_usage_record", "timestamp": timestamp, "payload": { "usage": usage } }).to_string()
+        };
         let lines = [
             meta("child", fork, Some("parent"), None),
             stamped(fork, TURN_CONTEXT),

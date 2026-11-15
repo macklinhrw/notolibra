@@ -171,7 +171,11 @@ pub fn parse_quick_add(input: &str, context: &QuickAddContext, dates: bool) -> Q
         take(&mut text, &mut result, from, to, SpanKind::Project);
     }
     let owner = result.project.as_deref().or(context.inbox);
-    let sections: Vec<&str> = context.projects.iter().find(|p| Some(p.path.as_str()) == owner).map_or(Vec::new(), |p| p.sections.iter().map(String::as_str).collect());
+    let sections: Vec<&str> = context
+        .projects
+        .iter()
+        .find(|p| Some(p.path.as_str()) == owner)
+        .map_or(Vec::new(), |p| p.sections.iter().map(String::as_str).collect());
     if let Some((from, to, name)) = named(&text, '/', &sections) {
         result.section = Some(name);
         take(&mut text, &mut result, from, to, SpanKind::Section);
@@ -194,7 +198,10 @@ pub fn parse_quick_add(input: &str, context: &QuickAddContext, dates: bool) -> Q
         take(&mut text, &mut result, from, to, SpanKind::Label);
     }
 
-    let duration_re = re(&DURATION, r"(?i)(^|\s)for\s+([0-9]+(?:\.[0-9]+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)(?:\s*(?:and\s+)?([0-9]+)\s*(m|min|mins|minutes?))?(?=\s|$)");
+    let duration_re = re(
+        &DURATION,
+        r"(?i)(^|\s)for\s+([0-9]+(?:\.[0-9]+)?)\s*(h|hr|hrs|hours?|m|min|mins|minutes?)(?:\s*(?:and\s+)?([0-9]+)\s*(m|min|mins|minutes?))?(?=\s|$)",
+    );
     let length = duration_re.captures(&text).ok().flatten().and_then(|m| {
         let amount: f64 = m.get(2).unwrap().as_str().parse().unwrap_or(0.);
         let hours = m.get(3).unwrap().as_str().to_ascii_lowercase().starts_with('h');
@@ -231,7 +238,11 @@ pub fn parse_quick_add(input: &str, context: &QuickAddContext, dates: bool) -> Q
             if start.is_certain(Component::Hour) && !start.is_certain(Component::Meridiem) && (1..=7).contains(&hours) {
                 hours += 12;
                 if !dated {
-                    day = if hours * 60 + get(Component::Minute) > now.hours() * 60 + now.minutes() || now_is_today { today } else { today + 1 };
+                    day = if hours * 60 + get(Component::Minute) > now.hours() * 60 + now.minutes() || now_is_today {
+                        today
+                    } else {
+                        today + 1
+                    };
                 }
             }
             // "at 3pm" alone keeps a recurring task on its own first day.
@@ -255,7 +266,11 @@ pub fn parse_quick_add(input: &str, context: &QuickAddContext, dates: bool) -> Q
                 }
             }
             // Absorb a leading "by" or "due", and "at"/"on" when chrono left them: "Finish report by friday".
-            let lead = re(&LEAD, r"(?i)(?:^|\s)((?:by|due|at|on)\s+)$").captures(&text[..found.index]).ok().flatten().map_or(0, |m| m.get(1).unwrap().as_str().len());
+            let lead = re(&LEAD, r"(?i)(?:^|\s)((?:by|due|at|on)\s+)$")
+                .captures(&text[..found.index])
+                .ok()
+                .flatten()
+                .map_or(0, |m| m.get(1).unwrap().as_str().len());
             take(&mut text, &mut result, found.index - lead, found.index + found.text.len(), SpanKind::Date);
         }
     }
@@ -274,14 +289,28 @@ mod tests {
     use super::*;
 
     fn projects() -> Vec<QuickAddProject> {
-        let p = |path: &str, name: &str, sections: &[&str]| QuickAddProject { path: path.into(), name: name.into(), sections: sections.iter().map(|s| s.to_string()).collect() };
-        vec![p("Tasks/Inbox.md", "Inbox", &[]), p("Tasks/Home improvement.md", "Home improvement", &["Kitchen"]), p("Tasks/Home.md", "Home", &[])]
+        let p = |path: &str, name: &str, sections: &[&str]| QuickAddProject {
+            path: path.into(),
+            name: name.into(),
+            sections: sections.iter().map(|s| s.to_string()).collect(),
+        };
+        vec![
+            p("Tasks/Inbox.md", "Inbox", &[]),
+            p("Tasks/Home improvement.md", "Home improvement", &["Kitchen"]),
+            p("Tasks/Home.md", "Home", &[]),
+        ]
     }
 
     fn parse(input: &str, now: (i64, i64)) -> QuickAdd {
         let projects = projects();
         let zone = Zone::Fixed(0);
-        let context = QuickAddContext { projects: &projects, today: "2026-09-26", inbox: Some("Tasks/Inbox.md"), now: Some(JsDate::local(zone, 2026, 8, 26, now.0, now.1, 0, 0)), zone };
+        let context = QuickAddContext {
+            projects: &projects,
+            today: "2026-09-26",
+            inbox: Some("Tasks/Inbox.md"),
+            now: Some(JsDate::local(zone, 2026, 8, 26, now.0, now.1, 0, 0)),
+            zone,
+        };
         parse_quick_add(input, &context, true)
     }
     fn at10(input: &str) -> QuickAdd {
@@ -297,7 +326,10 @@ mod tests {
         let parsed = at10("Paint cabinets tomorrow at 3pm for 2h p2 #Home improvement /Kitchen @weekend");
         assert_eq!(parsed.title, "Paint cabinets");
         assert_eq!((parsed.date, parsed.time, parsed.duration, parsed.priority), (s("2026-09-27"), s("15:00"), Some(120), Some(2)));
-        assert_eq!((parsed.project, parsed.section, parsed.labels), (s("Tasks/Home improvement.md"), s("Kitchen"), vec!["weekend".to_string()]));
+        assert_eq!(
+            (parsed.project, parsed.section, parsed.labels),
+            (s("Tasks/Home improvement.md"), s("Kitchen"), vec!["weekend".to_string()])
+        );
         let kinds: Vec<SpanKind> = parsed.spans.iter().map(|span| span.kind).collect();
         assert_eq!(kinds, [SpanKind::Date, SpanKind::Duration, SpanKind::Priority, SpanKind::Project, SpanKind::Section, SpanKind::Label]);
     }
@@ -330,7 +362,8 @@ mod tests {
         assert_eq!((p.date, p.time), (s("2026-09-27"), s("15:00")));
         assert_eq!(at10("Run at 7am").time, s("07:00"));
         let projects = projects();
-        let context = QuickAddContext { projects: &projects, today: "2026-09-26", inbox: Some("Tasks/Inbox.md"), now: None, zone: Zone::Fixed(0) };
+        let context =
+            QuickAddContext { projects: &projects, today: "2026-09-26", inbox: Some("Tasks/Inbox.md"), now: None, zone: Zone::Fixed(0) };
         let p = parse_quick_add("Ask May about the dates tomorrow", &context, false);
         assert_eq!(p, QuickAdd { title: "Ask May about the dates tomorrow".into(), ..QuickAdd::default() });
     }

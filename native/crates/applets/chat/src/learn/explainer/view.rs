@@ -8,7 +8,6 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
-
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::explainer::doc::{AsideKind, Block, Code, Colour, Doc, Inline, Inlines, LinkKind, ParagraphKind, Table};
@@ -159,7 +158,15 @@ pub struct Draw<'a> {
 }
 
 impl<'a> Draw<'a> {
-    pub fn new(page: &'a ExplainerPage, loaded: &'a Loaded, details: &'a HashMap<usize, bool>, pane_width: f32, vault: Option<std::path::PathBuf>, entity: WeakEntity<LearnPane>, cx: &App) -> Draw<'a> {
+    pub fn new(
+        page: &'a ExplainerPage,
+        loaded: &'a Loaded,
+        details: &'a HashMap<usize, bool>,
+        pane_width: f32,
+        vault: Option<std::path::PathBuf>,
+        entity: WeakEntity<LearnPane>,
+        cx: &App,
+    ) -> Draw<'a> {
         let c = *ui::colors(cx);
         let theme = crate::editor::theme::Theme::current(cx);
         let settings = page.settings.get();
@@ -260,18 +267,34 @@ impl<'a> Draw<'a> {
     /// The page's prose (the house style's `18px/1.7` serif, in the note font).
     pub fn prose_text(&self) -> Text {
         let size = self.prose_size;
-        Text { family: self.prose.clone(), size, line_height: (size * self.line_ratio).round(), color: self.pal.ink, weight: FontWeight::NORMAL, bold_color: None }
+        Text {
+            family: self.prose.clone(),
+            size,
+            line_height: (size * self.line_ratio).round(),
+            color: self.pal.ink,
+            weight: FontWeight::NORMAL,
+            bold_color: None,
+        }
     }
 
     /// Cards, figures and folded sections (`15px/1.55` sans).
     pub fn ui_text(&self, size: f32, line_height: f32) -> Text {
-        Text { family: self.sans.clone(), size: size * self.scale, line_height: (line_height * self.scale).round(), color: self.pal.ink, weight: FontWeight::NORMAL, bold_color: None }
+        Text {
+            family: self.sans.clone(),
+            size: size * self.scale,
+            line_height: (line_height * self.scale).round(),
+            color: self.pal.ink,
+            weight: FontWeight::NORMAL,
+            bold_color: None,
+        }
     }
 
     pub fn text_of(&self, place: Place) -> Text {
         match place {
             Place::Page | Place::Aside => self.prose_text(),
-            Place::Checkpoint => Text { color: self.pal.class("violet").unwrap_or(self.pal.ink), weight: FontWeight::SEMIBOLD, ..self.ui_text(15., 22.5) },
+            Place::Checkpoint => {
+                Text { color: self.pal.class("violet").unwrap_or(self.pal.ink), weight: FontWeight::SEMIBOLD, ..self.ui_text(15., 22.5) }
+            }
             Place::Card | Place::Figure | Place::Details | Place::Readout => self.ui_text(15., 23.25),
             Place::Item => self.prose_text(),
         }
@@ -326,7 +349,13 @@ impl<'a> Draw<'a> {
                 Inline::Term { term, inlines } => {
                     links.push(LinkAction::Term(term.clone()));
                     let link = Some(links.len() - 1);
-                    self.pieces(inlines, Style { underline_color: Some(self.pal.muted), dotted: true, link, color: st.color.or(Some(text.color)), ..st }, text, links, out);
+                    self.pieces(
+                        inlines,
+                        Style { underline_color: Some(self.pal.muted), dotted: true, link, color: st.color.or(Some(text.color)), ..st },
+                        text,
+                        links,
+                        out,
+                    );
                 }
                 Inline::Link { href, kind, inlines } => {
                     let action = match kind {
@@ -383,10 +412,12 @@ impl<'a> Draw<'a> {
         if links.iter().any(|l| matches!(l, LinkAction::Term(_))) {
             let (entity, terms) = (self.entity.clone(), links.clone());
             element = element.on_hover(move |from, to, _, cx| {
-                let term = |h: Option<(usize, Bounds<Pixels>)>| h.and_then(|(i, b)| match terms.get(i) {
-                    Some(LinkAction::Term(t)) => Some((t.clone(), b)),
-                    _ => None,
-                });
+                let term = |h: Option<(usize, Bounds<Pixels>)>| {
+                    h.and_then(|(i, b)| match terms.get(i) {
+                        Some(LinkAction::Term(t)) => Some((t.clone(), b)),
+                        _ => None,
+                    })
+                };
                 let (from, to) = (term(from), term(to));
                 let _ = entity.update(cx, |pane, cx| pane.explainer_term_hover(from, to, cx));
             });
@@ -443,7 +474,11 @@ impl<'a> Draw<'a> {
 
     /// Prose at the page's level is held to the reading column.
     fn column(&self, place: Place, element: impl IntoElement) -> AnyElement {
-        if place == Place::Page { div().w_full().max_w(px(self.prose_width)).child(element).into_any_element() } else { element.into_any_element() }
+        if place == Place::Page {
+            div().w_full().max_w(px(self.prose_width)).child(element).into_any_element()
+        } else {
+            element.into_any_element()
+        }
     }
 
     fn prose_avail(&self, place: Place, avail: f32) -> f32 {
@@ -477,7 +512,16 @@ impl<'a> Draw<'a> {
                         .flex()
                         .items_start()
                         .gap(px(10.))
-                        .child(div().flex_none().text_size(self.sz(23.)).line_height(self.sz(29.9)).font_family(self.sans.clone()).font_weight(FontWeight::BOLD).text_color(pal.muted).child(n.to_string()))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(self.sz(23.))
+                                .line_height(self.sz(29.9))
+                                .font_family(self.sans.clone())
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(pal.muted)
+                                .child(n.to_string()),
+                        )
                         .child(div().flex_1().min_w_0().child(self.paragraph(title, &head, Align::Left)));
                     out.push(Item::new(self.marked(block, self.anchored(id.as_ref(), heading)), 52., 6.));
                 } else if !title.is_empty() {
@@ -516,7 +560,10 @@ impl<'a> Draw<'a> {
                         (base, (m, m))
                     }
                 };
-                let element = if *kind == ParagraphKind::Legend { self.legend(inlines, &text) } else { self.as_kind(
+                let element = if *kind == ParagraphKind::Legend {
+                    self.legend(inlines, &text)
+                } else {
+                    self.as_kind(
                         match place {
                             Place::Item => "item",
                             // A readout's or panel's text keeps saying so.
@@ -524,7 +571,8 @@ impl<'a> Draw<'a> {
                             _ => "paragraph",
                         },
                         || self.paragraph(inlines, &text, Align::Left),
-                    ) };
+                    )
+                };
                 out.push(Item::new(self.column(place, element), margin.0, margin.1));
             }
             Block::DisplayMath(tex) => {
@@ -589,7 +637,11 @@ impl<'a> Draw<'a> {
                     Place::Readout => 8.,
                     _ => 0.,
                 };
-                out.push(Item::new(self.column(place, self.anchored(table.id.as_ref(), element)), margin, if place == Place::Readout { 0. } else { margin }));
+                out.push(Item::new(
+                    self.column(place, self.anchored(table.id.as_ref(), element)),
+                    margin,
+                    if place == Place::Readout { 0. } else { margin },
+                ));
             }
             Block::Code(code) => {
                 let element = self.code(code, self.prose_avail(place, avail), window);
@@ -666,7 +718,9 @@ impl<'a> Draw<'a> {
 
     pub fn display_math(&self, tex: &str, size: f32, color: Hsla, avail: f32, window: &mut Window) -> AnyElement {
         let tex = Palette::tex(tex);
-        let layout = crate::editor::math::with_shared(|cache| cache.layout_in(&tex, true, px(size * super::paint::MATH_SCALE), color, Some(px(avail)), window));
+        let layout = crate::editor::math::with_shared(|cache| {
+            cache.layout_in(&tex, true, px(size * super::paint::MATH_SCALE), color, Some(px(avail)), window)
+        });
         let height = layout.ascent + layout.descent + px(4.);
         let width = layout.width;
         div()
@@ -711,8 +765,16 @@ impl<'a> Draw<'a> {
             }
             for block in item {
                 match block {
-                    Block::List { ordered, items } => content.push(Item::new(self.list(*ordered, items, place, avail - indent, depth + 1, window), 0., 0.)),
-                    other => self.block(other, if item_place == Place::Item { Place::Item } else { item_place }, avail - indent, window, &mut content),
+                    Block::List { ordered, items } => {
+                        content.push(Item::new(self.list(*ordered, items, place, avail - indent, depth + 1, window), 0., 0.))
+                    }
+                    other => self.block(
+                        other,
+                        if item_place == Place::Item { Place::Item } else { item_place },
+                        avail - indent,
+                        window,
+                        &mut content,
+                    ),
                 }
             }
             let row = div()
@@ -807,7 +869,16 @@ impl<'a> Draw<'a> {
         if kind == AsideKind::Checkpoint {
             let violet = pal.class("violet").unwrap_or(pal.ink);
             let items = self.blocks(blocks, Place::Checkpoint, avail - 30., window);
-            return div().w_full().border_1().border_dashed().border_color(violet).rounded(px(10.)).px(px(14.)).py(px(8.)).child(stack(items, false)).into_any_element();
+            return div()
+                .w_full()
+                .border_1()
+                .border_dashed()
+                .border_color(violet)
+                .rounded(px(10.))
+                .px(px(14.))
+                .py(px(8.))
+                .child(stack(items, false))
+                .into_any_element();
         }
         let (border, heading) = match kind {
             AsideKind::Remark => (pal.faint, pal.muted),
@@ -861,7 +932,14 @@ impl<'a> Draw<'a> {
     }
 
     /// `div.grid`: equal cells, `columns` to a row, or as many as fit at [`GRID_CELL`] each.
-    fn grid(&self, columns: usize, gap: learn::explainer::doc::GridGap, cells: &[Vec<Block>], avail: f32, window: &mut Window) -> AnyElement {
+    fn grid(
+        &self,
+        columns: usize,
+        gap: learn::explainer::doc::GridGap,
+        cells: &[Vec<Block>],
+        avail: f32,
+        window: &mut Window,
+    ) -> AnyElement {
         use learn::explainer::doc::GridGap;
         let gap = match gap {
             GridGap::Tight => 10.,
@@ -903,7 +981,16 @@ impl<'a> Draw<'a> {
                 other => self.block(other, Place::Card, avail - 38., window, &mut items),
             }
         }
-        div().w_full().bg(pal.card).border_1().border_color(pal.line).rounded(px(12.)).px(px(18.)).py(px(14.)).child(stack(items, false)).into_any_element()
+        div()
+            .w_full()
+            .bg(pal.card)
+            .border_1()
+            .border_color(pal.line)
+            .rounded(px(12.))
+            .px(px(18.))
+            .py(px(14.))
+            .child(stack(items, false))
+            .into_any_element()
     }
 
     fn details(&self, index: usize, open: bool, summary: &Inlines, blocks: &[Block], avail: f32, window: &mut Window) -> AnyElement {
@@ -918,12 +1005,25 @@ impl<'a> Draw<'a> {
             .items_start()
             .gap(px(6.))
             .cursor_pointer()
-            .child(div().flex_none().w(px(12.)).h(px(22.)).flex().items_center().text_size(self.sz(10.)).text_color(blue).child(if open { "▼" } else { "▶" }))
+            .child(div().flex_none().w(px(12.)).h(px(22.)).flex().items_center().text_size(self.sz(10.)).text_color(blue).child(if open {
+                "▼"
+            } else {
+                "▶"
+            }))
             .child(div().flex_1().min_w_0().child(self.unselectable(|| self.paragraph(summary, &text, Align::Left))))
             .on_click(move |_, _, cx| {
                 let _ = entity.update(cx, |pane, cx| pane.toggle_explainer_details(index, open, cx));
             });
-        let mut body = div().w_full().bg(pal.card).border_1().border_color(pal.line).rounded(px(12.)).px(px(18.)).pt(px(10.)).pb(px(if open { 14. } else { 10. })).child(head);
+        let mut body = div()
+            .w_full()
+            .bg(pal.card)
+            .border_1()
+            .border_color(pal.line)
+            .rounded(px(12.))
+            .px(px(18.))
+            .pt(px(10.))
+            .pb(px(if open { 14. } else { 10. }))
+            .child(head);
         if open {
             let items = self.blocks(blocks, Place::Details, avail - 38., window);
             body = body.child(stack(items, false));
@@ -962,7 +1062,16 @@ impl<'a> Draw<'a> {
             .py(px(14.))
             .cursor_pointer()
             .hover(move |s| s.border_color(blue))
-            .child(div().flex_1().min_w_0().child(self.paragraph(inlines, &text, Align::Left)).child(div().text_size(self.sz(13.)).line_height(self.sz(18.)).text_color(pal.muted).font_family(self.sans.clone()).child("Opens in Learn")))
+            .child(
+                div().flex_1().min_w_0().child(self.paragraph(inlines, &text, Align::Left)).child(
+                    div()
+                        .text_size(self.sz(13.))
+                        .line_height(self.sz(18.))
+                        .text_color(pal.muted)
+                        .font_family(self.sans.clone())
+                        .child("Opens in Learn"),
+                ),
+            )
             .child(div().flex_none().text_size(self.sz(16.)).text_color(blue).child("→"))
             .on_click(move |_, window, cx| {
                 let skill = skill.clone();
@@ -991,12 +1100,26 @@ impl<'a> Draw<'a> {
             .rounded(px(12.))
             .px(px(16.))
             .py(px(12.))
-            .child(div().min_w(px(26. * 5.2)).text_size(self.sz(26.)).font_family(self.mono.clone()).font_weight(FontWeight::SEMIBOLD).text_color(pal.ink).child(super::store::mmss(watch.elapsed())));
-        let actions = std::iter::once(("Start".to_owned(), super::components::Watch::Start)).chain(laps.iter().map(|l| (l.clone(), super::components::Watch::Lap(l.clone())))).chain([("Stop".to_owned(), super::components::Watch::Stop), ("Reset".to_owned(), super::components::Watch::Reset)]);
+            .child(
+                div()
+                    .min_w(px(26. * 5.2))
+                    .text_size(self.sz(26.))
+                    .font_family(self.mono.clone())
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal.ink)
+                    .child(super::store::mmss(watch.elapsed())),
+            );
+        let actions = std::iter::once(("Start".to_owned(), super::components::Watch::Start))
+            .chain(laps.iter().map(|l| (l.clone(), super::components::Watch::Lap(l.clone()))))
+            .chain([("Stop".to_owned(), super::components::Watch::Stop), ("Reset".to_owned(), super::components::Watch::Reset)]);
         for (i, (label, action)) in actions.enumerate() {
             let (entity, key) = (self.entity.clone(), key.clone());
             let button = self
-                .button_box(div().text_size(self.sz(14.)).font_weight(FontWeight::SEMIBOLD).font_family(self.sans.clone()).child(label), false, false)
+                .button_box(
+                    div().text_size(self.sz(14.)).font_weight(FontWeight::SEMIBOLD).font_family(self.sans.clone()).child(label),
+                    false,
+                    false,
+                )
                 .id(ElementId::Name(format!("explainer-{key}-{i}").into()))
                 .cursor_pointer()
                 .hover(|s| s.border_color(pal.ink))
@@ -1124,7 +1247,9 @@ impl<'a> Draw<'a> {
                     (line, word) = (0., 0.);
                 }
                 Piece::Math { tex, .. } => {
-                    let layout = crate::editor::math::with_shared(|cache| cache.layout(&Palette::tex(tex), false, px(text.size * super::paint::MATH_SCALE), text.color, window));
+                    let layout = crate::editor::math::with_shared(|cache| {
+                        cache.layout(&Palette::tex(tex), false, px(text.size * super::paint::MATH_SCALE), text.color, window)
+                    });
                     word += f32::from(layout.width);
                     line += f32::from(layout.width);
                 }
@@ -1167,13 +1292,28 @@ impl<'a> Draw<'a> {
                     self.joiner.set(Some("\n"));
                 }
                 let (text, runs) = self.code_runs(line, None);
-                let element = super::select::CodeLine::new(text.into(), runs, px(14.), px(22.4), code.output, self.slot(), self.selection_color);
+                let element =
+                    super::select::CodeLine::new(text.into(), runs, px(14.), px(22.4), code.output, self.slot(), self.selection_color);
                 lines = lines.child(element);
             }
             lines
         });
-        let pre = div().bg(pal.bg).border_1().border_color(pal.line).rounded(px(10.)).px(px(14.)).py(px(12.)).font_family(self.mono.clone()).text_size(self.sz(14.)).line_height(self.sz(22.4)).text_color(pal.ink);
-        let pre = if code.output { pre.w_full().child(lines) } else { pre.w_full().child(div().id(self.id("pre")).w_full().overflow_x_scroll().child(lines)) };
+        let pre = div()
+            .bg(pal.bg)
+            .border_1()
+            .border_color(pal.line)
+            .rounded(px(10.))
+            .px(px(14.))
+            .py(px(12.))
+            .font_family(self.mono.clone())
+            .text_size(self.sz(14.))
+            .line_height(self.sz(22.4))
+            .text_color(pal.ink);
+        let pre = if code.output {
+            pre.w_full().child(lines)
+        } else {
+            pre.w_full().child(div().id(self.id("pre")).w_full().overflow_x_scroll().child(lines))
+        };
         if code.output {
             return pre.into_any_element();
         }
@@ -1204,9 +1344,12 @@ impl<'a> Draw<'a> {
             .child(if copied { "Copied" } else { "Copy" })
             .child({
                 let (bounds, name) = (self.page.live.bounds.clone(), format!("explainer-copy-{key}"));
-                canvas(move |b, _, _| {
-                    bounds.borrow_mut().insert(name.clone(), b);
-                }, |_, _, _, _| {})
+                canvas(
+                    move |b, _, _| {
+                        bounds.borrow_mut().insert(name.clone(), b);
+                    },
+                    |_, _, _, _| {},
+                )
                 .absolute()
                 .top_0()
                 .left_0()
@@ -1219,7 +1362,6 @@ impl<'a> Draw<'a> {
         div().relative().w_full().group(group).child(pre).child(button).into_any_element()
     }
 
-
     /// One line of code as styled text (`colour` over its spans' own).
     pub fn code_line(&self, line: &Inlines, colour: Option<Hsla>) -> StyledText {
         let (text, runs) = self.code_runs(line, colour);
@@ -1230,7 +1372,16 @@ impl<'a> Draw<'a> {
     pub fn code_runs(&self, line: &Inlines, colour: Option<Hsla>) -> (String, Vec<TextRun>) {
         let mut text = String::new();
         let mut runs = Vec::new();
-        fn walk(d: &Draw, inlines: &[Inline], color: Hsla, bold: bool, italic: bool, strike: bool, text: &mut String, runs: &mut Vec<TextRun>) {
+        fn walk(
+            d: &Draw,
+            inlines: &[Inline],
+            color: Hsla,
+            bold: bool,
+            italic: bool,
+            strike: bool,
+            text: &mut String,
+            runs: &mut Vec<TextRun>,
+        ) {
             for inline in inlines {
                 match inline {
                     Inline::Text(t) => {
@@ -1238,8 +1389,20 @@ impl<'a> Draw<'a> {
                             continue;
                         }
                         text.push_str(t);
-                        let font = Font { family: d.mono.clone(), weight: if bold { FontWeight::BOLD } else { FontWeight::NORMAL }, style: if italic { FontStyle::Italic } else { FontStyle::Normal }, ..Font::default() };
-                        runs.push(TextRun { len: t.len(), font, color, background_color: None, underline: None, strikethrough: strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) }) });
+                        let font = Font {
+                            family: d.mono.clone(),
+                            weight: if bold { FontWeight::BOLD } else { FontWeight::NORMAL },
+                            style: if italic { FontStyle::Italic } else { FontStyle::Normal },
+                            ..Font::default()
+                        };
+                        runs.push(TextRun {
+                            len: t.len(),
+                            font,
+                            color,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: strike.then(|| StrikethroughStyle { thickness: px(1.), color: Some(color) }),
+                        });
                     }
                     Inline::Math(t) => walk(d, &[Inline::Text(format!("${t}$"))], color, bold, italic, strike, text, runs),
                     Inline::Break => {}
@@ -1254,7 +1417,14 @@ impl<'a> Draw<'a> {
         walk(self, line, colour.unwrap_or(self.pal.ink), false, false, false, &mut text, &mut runs);
         if text.is_empty() {
             text.push(' ');
-            runs.push(TextRun { len: 1, font: Font { family: self.mono.clone(), ..Font::default() }, color: self.pal.ink, background_color: None, underline: None, strikethrough: None });
+            runs.push(TextRun {
+                len: 1,
+                font: Font { family: self.mono.clone(), ..Font::default() },
+                color: self.pal.ink,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            });
         }
         (text, runs)
     }
@@ -1262,7 +1432,14 @@ impl<'a> Draw<'a> {
 
 /// A word's shaped width, for measuring.
 fn shape(window: &mut Window, text: &str, family: &SharedString, size: f32, weight: FontWeight) -> ShapedLine {
-    let run = TextRun { len: text.len(), font: Font { family: family.clone(), weight, ..Font::default() }, color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+    let run = TextRun {
+        len: text.len(),
+        font: Font { family: family.clone(), weight, ..Font::default() },
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
     window.text_system().shape_line(text.to_owned().into(), px(size), &[run], None)
 }
 
@@ -1273,7 +1450,8 @@ fn percent_decode(text: &str) -> String {
     while i < bytes.len() {
         if bytes[i] == b'%'
             && i + 2 < bytes.len()
-            && let Some(byte) = std::str::from_utf8(&bytes[i + 1..(i + 3).min(bytes.len())]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
+            && let Some(byte) =
+                std::str::from_utf8(&bytes[i + 1..(i + 3).min(bytes.len())]).ok().and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(byte);
             i += 3;
@@ -1290,7 +1468,11 @@ impl LearnPane {
     /// browser; the page scrolling under it.
     pub(in crate::learn) fn render_explainer(&self, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(state) = &self.explainer else { return div().into_any_element() };
-        let title = state.loaded.as_ref().map(|l| if l.doc.title.is_empty() { state.default_skill() } else { l.doc.title.clone() }).unwrap_or_else(|| state.default_skill());
+        let title = state
+            .loaded
+            .as_ref()
+            .map(|l| if l.doc.title.is_empty() { state.default_skill() } else { l.doc.title.clone() })
+            .unwrap_or_else(|| state.default_skill());
         let bar = div()
             .flex_none()
             .h(px(40.))
@@ -1309,24 +1491,41 @@ impl LearnPane {
                     .flex()
                     .items_center()
                     .gap_0p5()
-                    .child(ui::Button::new("learn-explainer-back").icon("arrow-left").ghost().tooltip("Back · Esc").on_click(cx.listener(|this, _, _, cx| this.close_explainer(cx))))
+                    .child(
+                        ui::Button::new("learn-explainer-back")
+                            .icon("arrow-left")
+                            .ghost()
+                            .tooltip("Back · Esc")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_explainer(cx))),
+                    )
                     .child(self.outline_button(cx)),
             )
-            .child(div().id("learn-explainer-title").flex_initial().min_w_0().max_w(relative(0.6)).truncate().text_center().text_style(ui::Type::Small).text_color(c.muted_foreground).child(title))
             .child(
                 div()
-                    .flex_1()
-                    .flex_basis(px(0.))
-                    .flex()
-                    .items_center()
-                    .justify_end()
-                    .gap_0p5()
-                    .child(self.settings_button(cx))
-                    .child(ui::Button::new("learn-explainer-browser").label("Open in browser").ghost().tooltip("The same page in the app's browser").on_click(cx.listener(|this, _, _, cx| this.open_explainer_in_browser(cx)))),
+                    .id("learn-explainer-title")
+                    .flex_initial()
+                    .min_w_0()
+                    .max_w(relative(0.6))
+                    .truncate()
+                    .text_center()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(title),
+            )
+            .child(
+                div().flex_1().flex_basis(px(0.)).flex().items_center().justify_end().gap_0p5().child(self.settings_button(cx)).child(
+                    ui::Button::new("learn-explainer-browser")
+                        .label("Open in browser")
+                        .ghost()
+                        .tooltip("The same page in the app's browser")
+                        .on_click(cx.listener(|this, _, _, cx| this.open_explainer_in_browser(cx))),
+                ),
             );
         let body: AnyElement = match (&state.loaded, &state.error) {
             (_, Some(error)) => div().p_6().text_style(ui::Type::Body).text_color(c.danger).child(error.clone()).into_any_element(),
-            (None, None) => div().p_6().text_style(ui::Type::Body).text_color(c.muted_foreground).child("Opening the explainer…").into_any_element(),
+            (None, None) => {
+                div().p_6().text_style(ui::Type::Body).text_color(c.muted_foreground).child("Opening the explainer…").into_any_element()
+            }
             (Some(loaded), None) => {
                 self.ensure_explainer_inputs(window, cx);
                 self.ensure_explainer_diagrams(cx);
@@ -1380,33 +1579,36 @@ impl LearnPane {
                     .relative()
                     .size_full()
                     .child(
-                        div()
-                            .id("learn-explainer")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&scroll)
-                            .child(
-                                div()
-                                    .relative()
-                                    .w_full()
-                                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.explainer_press(event, window, cx)))
-                                    // The reading place held through a settings change, in the same frame.
-                                    .child(super::reading::Hold { child: content, probes: state.probes.clone(), anchor: state.reader.anchor.clone(), scroll: state.scroll.clone() })
-                                    .child(
-                                        canvas(
-                                            move |bounds, _, _| {
-                                                top.set(bounds.origin.y);
-                                                origin.set(bounds.origin);
-                                            },
-                                            |_, _, _, _| {},
-                                        )
-                                        .absolute()
-                                        .top_0()
-                                        .left_0()
-                                        .size(px(1.)),
+                        div().id("learn-explainer").size_full().overflow_y_scroll().track_scroll(&scroll).child(
+                            div()
+                                .relative()
+                                .w_full()
+                                .on_mouse_down(
+                                    MouseButton::Left,
+                                    cx.listener(|this, event: &MouseDownEvent, window, cx| this.explainer_press(event, window, cx)),
+                                )
+                                // The reading place held through a settings change, in the same frame.
+                                .child(super::reading::Hold {
+                                    child: content,
+                                    probes: state.probes.clone(),
+                                    anchor: state.reader.anchor.clone(),
+                                    scroll: state.scroll.clone(),
+                                })
+                                .child(
+                                    canvas(
+                                        move |bounds, _, _| {
+                                            top.set(bounds.origin.y);
+                                            origin.set(bounds.origin);
+                                        },
+                                        |_, _, _, _| {},
                                     )
-                                    .children(toolbar),
-                            ),
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .size(px(1.)),
+                                )
+                                .children(toolbar),
+                        ),
                     )
                     .vertical_scrollbar(&scroll)
                     // A drag's moves and its release, heard anywhere in the window.
@@ -1524,7 +1726,17 @@ impl Draw<'_> {
             .w_full()
             .flex()
             .justify_center()
-            .child(div().w_full().max_w(px(self.page_width)).px(px(PAGE_PAD)).pt(px(36.)).pb(px(80.)).font_family(self.sans.clone()).text_color(self.pal.ink).child(stack(items, false)))
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(self.page_width))
+                    .px(px(PAGE_PAD))
+                    .pt(px(36.))
+                    .pb(px(80.))
+                    .font_family(self.sans.clone())
+                    .text_color(self.pal.ink)
+                    .child(stack(items, false)),
+            )
             .into_any_element()
     }
 
@@ -1543,7 +1755,10 @@ impl Draw<'_> {
         if !self.loaded.problems.is_empty() {
             let red = pal.class("red").unwrap_or(self.c.danger);
             let n = self.loaded.problems.len();
-            let heading = format!("This page uses {} the explainer format doesn't have", if n == 1 { "something".to_owned() } else { format!("{n} things") });
+            let heading = format!(
+                "This page uses {} the explainer format doesn't have",
+                if n == 1 { "something".to_owned() } else { format!("{n} things") }
+            );
             let mut list = div().flex().flex_col().gap(px(2.)).pl(px(20.));
             for problem in self.loaded.problems.iter().take(20) {
                 list = list.child(div().child(format!("• {}", problem.lines().next().unwrap_or(""))));
@@ -1590,7 +1805,10 @@ impl Draw<'_> {
         items
             .into_iter()
             .enumerate()
-            .map(|(index, item)| Item { element: super::reading::Probe { child: item.element, index, probes: probes.clone() }.into_any_element(), ..item })
+            .map(|(index, item)| Item {
+                element: super::reading::Probe { child: item.element, index, probes: probes.clone() }.into_any_element(),
+                ..item
+            })
             .collect()
     }
 }

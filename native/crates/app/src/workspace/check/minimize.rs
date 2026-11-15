@@ -31,7 +31,9 @@ impl PaneWorkspace {
 
 pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     open_tabs(run, cx).await;
-    let (Some(notes), Some(reference)) = (run.read(cx, |ws, _| note_group(ws, "Welcome")), run.read(cx, |ws, _| ws.pane_titled("Reference").first().cloned())) else {
+    let (Some(notes), Some(reference)) =
+        (run.read(cx, |ws, _| note_group(ws, "Welcome")), run.read(cx, |ws, _| ws.pane_titled("Reference").first().cloned()))
+    else {
         check.ok("minimize setup", false, "no notes");
         return;
     };
@@ -40,7 +42,11 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.act(cx, |ws, window, cx| ws.minimize(&reference, false, window, cx));
     run.settle(40, cx).await;
     let (views, list) = run.read(cx, |ws, _| (ws.titles_of(&notes), ws.minimized_list()));
-    check.ok("a minimized tab leaves its pane and is listed", views == ["Welcome", "Practice"] && list.len() == 1 && list[0].1 == "Reference", format!("{views:?} {list:?}"));
+    check.ok(
+        "a minimized tab leaves its pane and is listed",
+        views == ["Welcome", "Practice"] && list.len() == 1 && list[0].1 == "Reference",
+        format!("{views:?} {list:?}"),
+    );
     check.ok("a minimized tab is in no pane", run.read(cx, |ws, _| ws.layout.group_of(&reference).is_none()), "still in a pane");
 
     // The ribbon's button, clicked, lists it.
@@ -73,7 +79,11 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.settle(40, cx).await;
     }
     let views = run.read(cx, |ws, _| ws.titles_of(&notes));
-    check.ok("restored, a tab is back after its neighbour", views == ["Welcome", "Practice", "Reference"] && run.read(cx, |ws, _| ws.layout.minimized.is_empty()), format!("{views:?}"));
+    check.ok(
+        "restored, a tab is back after its neighbour",
+        views == ["Welcome", "Practice", "Reference"] && run.read(cx, |ws, _| ws.layout.minimized.is_empty()),
+        format!("{views:?}"),
+    );
 
     // A whole pane: the page's, at the right.
     let before = run.read(cx, |ws, _| ws.columns_now());
@@ -95,7 +105,13 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some(practice) = practice {
         // Macklin's look (October 31, 2026): opaque tiles, translucent
         // blurred floats; restoring one blanked the panes under it.
-        run.act(cx, |ws, _, cx| ws.set_look(crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() }, false, cx));
+        run.act(cx, |ws, _, cx| {
+            ws.set_look(
+                crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() },
+                false,
+                cx,
+            )
+        });
         run.settle(20, cx).await;
         run.act(cx, |ws, window, cx| ws.float_tab(&practice, window, cx));
         run.settle(40, cx).await;
@@ -119,7 +135,10 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // As Macklin had it (October 31, 2026): a Code tab tiled, the Files
     // sidebar floating, minimized, then restored.
     let vault = run.read(cx, |ws, _| ws.vault.clone());
-    let _ = std::fs::write(vault.join("test.py"), "def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n");
+    let _ = std::fs::write(
+        vault.join("test.py"),
+        "def two_sum(nums, target):\n    seen = {}\n    for i, n in enumerate(nums):\n        if target - n in seen:\n            return [seen[target - n], i]\n        seen[n] = i\n",
+    );
     let notes_pane = run.read(cx, |ws, _| ws.pane_titled("Welcome").first().cloned());
     run.act(cx, |ws, window, cx| {
         ws.open_code("test.py", notes_pane.as_deref(), Default::default(), false, window, cx);
@@ -161,7 +180,8 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         ws.run_drawer_action(&notes, DrawerAction::MinimizePane, window, cx);
     });
     run.settle(40, cx).await;
-    let (count, gone) = run.read(cx, |ws, _| (ws.layout.minimized.iter().map(|m| m.group.views.len()).collect::<Vec<_>>(), ws.layout.group(&notes).is_none()));
+    let (count, gone) = run
+        .read(cx, |ws, _| (ws.layout.minimized.iter().map(|m| m.group.views.len()).collect::<Vec<_>>(), ws.layout.group(&notes).is_none()));
     check.ok("the drawer's Minimize pane minimizes the whole pane", count == [3] && gone, format!("{count:?} {gone}"));
     run.act(cx, |ws, window, cx| {
         ws.restore_all_minimized(window, cx);
@@ -170,7 +190,11 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.settle(40, cx).await;
     let views = run.read(cx, |ws, _| ws.titles_of(&notes));
-    check.ok("Restore all brings every tab back", run.read(cx, |ws, _| ws.layout.minimized.is_empty()) && views.len() == 3, format!("{views:?}"));
+    check.ok(
+        "Restore all brings every tab back",
+        run.read(cx, |ws, _| ws.layout.minimized.is_empty()) && views.len() == 3,
+        format!("{views:?}"),
+    );
 
     // Minimized tabs' × closes a minimized tab where it is.
     let practice = run.read(cx, |ws, _| ws.pane_titled("Practice").first().cloned());
@@ -183,7 +207,8 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             run.settle(20, cx).await;
         }
     }
-    let (left, gone) = run.read(cx, |ws, _| (ws.layout.minimized.len(), practice.as_ref().is_some_and(|p| !ws.layout.panels.contains_key(p))));
+    let (left, gone) =
+        run.read(cx, |ws, _| (ws.layout.minimized.len(), practice.as_ref().is_some_and(|p| !ws.layout.panels.contains_key(p))));
     check.ok("Minimized tabs' × closes a minimized tab", practice.is_some() && left == 0 && gone, format!("{left} left, closed {gone}"));
 
     // The drawer's Search tabs opens the palette in tabs mode.
@@ -194,14 +219,24 @@ pub(super) async fn minimize(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         ws.close_palette(window, cx);
     });
     run.settle(20, cx).await;
-    check.ok("the drawer's Search tabs opens the palette's Open tabs", mode.get() == Some(crate::tools::palette::Mode::Tabs), format!("{:?}", mode.get()));
+    check.ok(
+        "the drawer's Search tabs opens the palette's Open tabs",
+        mode.get() == Some(crate::tools::palette::Mode::Tabs),
+        format!("{:?}", mode.get()),
+    );
 }
 
 /// A layout saved with a floating pane minimized, as the app starts with
 /// it: the pane, never drawn this session, restored over the tiled ones
 /// (Macklin, October 31, 2026: restoring the Files float blanked the panes).
 pub(super) async fn restore_saved_float(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
-    run.act(cx, |ws, _, cx| ws.set_look(crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() }, false, cx));
+    run.act(cx, |ws, _, cx| {
+        ws.set_look(
+            crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() },
+            false,
+            cx,
+        )
+    });
     run.settle(60, cx).await;
     run.shot("saved-before");
     let Some(id) = run.read(cx, |ws, _| ws.layout.minimized.first().map(|m| m.group.id.clone())) else {
@@ -255,7 +290,11 @@ async fn hover_keeps_panes(run: &Run, check: &mut Check, label: &str, points: &[
     let counts = |cx: &mut AsyncApp| run.window.update(cx, |_, window, _| window.surface_primitives_for_test()).unwrap_or_default();
     let mut differs = Vec::new();
     for (i, &(x, y)) in points.iter().enumerate() {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(x), px(y)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
         run.draw();
         let partial = counts(cx);
@@ -269,5 +308,9 @@ async fn hover_keeps_panes(run: &Run, check: &mut Check, label: &str, points: &[
         }
     }
     run.shot(&format!("{label}-hovered"));
-    check.ok(&format!("hovering draws on the surfaces a full redraw does ({label})"), differs.is_empty(), format!("moves {differs:?} of {}", points.len()));
+    check.ok(
+        &format!("hovering draws on the surfaces a full redraw does ({label})"),
+        differs.is_empty(),
+        format!("moves {differs:?} of {}", points.len()),
+    );
 }

@@ -10,8 +10,8 @@ use crate::Voice;
 use crate::native::SAMPLE_RATE;
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use std::collections::VecDeque;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 

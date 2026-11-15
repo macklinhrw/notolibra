@@ -159,7 +159,9 @@ pub fn message_segments(text: &str) -> Vec<Segment> {
     let mut cells: Vec<Range<u32>> = Vec::new();
     for node in tree.iter() {
         match node.kind() {
-            NodeKind::CodeMark | NodeKind::CodeInfo if node.parent().is_some_and(|p| p.is(NodeKind::FencedCode)) => hidden.push(node.from()..node.to()),
+            NodeKind::CodeMark | NodeKind::CodeInfo if node.parent().is_some_and(|p| p.is(NodeKind::FencedCode)) => {
+                hidden.push(node.from()..node.to())
+            }
             NodeKind::Table => tables.push(node.from()..node.to()),
             NodeKind::TableCell => cells.push(node.from()..node.to()),
             _ => {}
@@ -186,7 +188,8 @@ pub fn message_segments(text: &str) -> Vec<Segment> {
         let mut cursor = range.start;
         // Replacements and hidden marks over the range, in order.
         let first = replacements.partition_point(|r| r.to <= range.start);
-        let mut skips: Vec<(u32, u32, Option<&live_preview::Widget>)> = replacements[first..].iter().take_while(|r| r.from < range.end).map(|r| (r.from, r.to, r.widget.as_ref())).collect();
+        let mut skips: Vec<(u32, u32, Option<&live_preview::Widget>)> =
+            replacements[first..].iter().take_while(|r| r.from < range.end).map(|r| (r.from, r.to, r.widget.as_ref())).collect();
         skips.extend(hidden.iter().filter(|h| h.start < range.end && h.end > range.start).map(|h| (h.start, h.end, None)));
         skips.sort_by_key(|s| s.0);
         for (from, to, widget) in skips {
@@ -257,12 +260,14 @@ fn version(parts: &[u64]) -> u64 {
 /// `shown`: the text replies being written show so far.
 pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache: &mut IndexCache) -> FindIndex {
     let closed = timeline::timeline_entries(record, &HashSet::new());
-    let keys: HashSet<String> = closed.iter().filter_map(|e| if let Entry::Fold { turn, .. } = e { Some(turn.clone()) } else { None }).collect();
+    let keys: HashSet<String> =
+        closed.iter().filter_map(|e| if let Entry::Fold { turn, .. } = e { Some(turn.clone()) } else { None }).collect();
     let entries = if keys.is_empty() { closed } else { timeline::timeline_entries(record, &keys) };
     let messages: HashMap<&str, &Arc<ChatMessage>> = record.messages.iter().map(|m| (m.id.as_str(), m)).collect();
     let activities: HashMap<&str, &Arc<ChatActivity>> = record.activities.iter().map(|a| (a.id.as_str(), a)).collect();
     // Steps that launched agents draw the agents instead.
-    let launched: HashSet<&str> = record.meta.subagents.iter().flat_map(|a| a.tool_use.iter().chain(&a.earlier_tool_uses).map(String::as_str)).collect();
+    let launched: HashSet<&str> =
+        record.meta.subagents.iter().flat_map(|a| a.tool_use.iter().chain(&a.earlier_tool_uses).map(String::as_str)).collect();
     let mut index = FindIndex { items: Vec::new(), folds: Vec::new(), by_key: HashMap::new() };
     let mut fold: Option<String> = None;
     let mut kept = IndexCache::new();
@@ -302,7 +307,11 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                         continue;
                     }
                     let key = step_key(&id);
-                    let v = version(&[Arc::as_ptr(activity) as usize as u64, activity.updated_at as u64, activity.output.as_ref().map_or(0, |o| o.len() as u64)]);
+                    let v = version(&[
+                        Arc::as_ptr(activity) as usize as u64,
+                        activity.updated_at as u64,
+                        activity.output.as_ref().map_or(0, |o| o.len() as u64),
+                    ]);
                     let item = match cache.get(&key).filter(|i| i.version == v) {
                         Some(item) => item.clone(),
                         None => Arc::new(ItemText { key, segments: step_segments(activity), version: v }),
@@ -310,7 +319,12 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                     push(item, &fold, &mut kept);
                 }
             }
-            Entry::Changes { .. } | Entry::Compaction(_) | Entry::Working | Entry::Visual { .. } | Entry::Proposal { .. } | Entry::Divider(_) => {}
+            Entry::Changes { .. }
+            | Entry::Compaction(_)
+            | Entry::Working
+            | Entry::Visual { .. }
+            | Entry::Proposal { .. }
+            | Entry::Divider(_) => {}
         }
     }
     *cache = kept;
@@ -321,7 +335,12 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
 /// stays outside the fold.
 fn is_answer(record: &ThreadRecord, message: &ChatMessage) -> bool {
     let Some(turn) = message.turn_id.as_deref() else { return true };
-    record.messages.iter().rev().find(|m| m.role == Role::Assistant && m.turn_id.as_deref() == Some(turn) && !m.text.trim().is_empty()).is_some_and(|m| m.id == message.id)
+    record
+        .messages
+        .iter()
+        .rev()
+        .find(|m| m.role == Role::Assistant && m.turn_id.as_deref() == Some(turn) && !m.text.trim().is_empty())
+        .is_some_and(|m| m.id == message.id)
 }
 
 /// One match: the item (its place in [`FindIndex::items`]), the field, and
@@ -439,8 +458,16 @@ mod tests {
         let text = "## Title here\n\nSome **bold** text and [a link](https://example.invalid/hidden).\n\n```rust\nfn grow() {}\n```\n\n| Plant | Water |\n| --- | --- |\n| Fern | weekly |\n\nSee [[Ideas/Garden|the garden]] and [Chip](brain-context://v1/note/x).";
         let segments = message_segments(text);
         let lines: Vec<&str> = segments.iter().map(shown).collect();
-        assert_eq!(lines, ["title here", "some bold text and a link.", "fn grow() {}", "plant", "water", "fern", "weekly", "see the garden and ."], "{lines:?}");
-        let index = FindIndex { items: vec![Arc::new(ItemText { key: "m:x".into(), segments, version: 0 })], folds: vec![None], by_key: HashMap::new() };
+        assert_eq!(
+            lines,
+            ["title here", "some bold text and a link.", "fn grow() {}", "plant", "water", "fern", "weekly", "see the garden and ."],
+            "{lines:?}"
+        );
+        let index = FindIndex {
+            items: vec![Arc::new(ItemText { key: "m:x".into(), segments, version: 0 })],
+            folds: vec![None],
+            by_key: HashMap::new(),
+        };
         // Across hidden marks, as drawn.
         let (found, _) = search(&index, "BOLD TEXT");
         assert_eq!(found.len(), 1);
@@ -466,19 +493,34 @@ mod tests {
 
     #[test]
     fn steps_search_title_command_output_and_reasoning() {
-        let command = activity("c", ActivityKind::Command, "Ran a command", Some("/bin/zsh -lc 'grep Garden notes'"), Some("garden.md:1: Garden"));
+        let command =
+            activity("c", ActivityKind::Command, "Ran a command", Some("/bin/zsh -lc 'grep Garden notes'"), Some("garden.md:1: Garden"));
         let segments = step_segments(&command);
         let fields: Vec<(Field, &str)> = segments.iter().map(|s| (s.field, s.text.as_str())).collect();
-        assert_eq!(fields, [(Field::Title, "ran a command"), (Field::Command, "/bin/zsh -lc 'grep garden notes'"), (Field::Output, "garden.md:1: garden")]);
+        assert_eq!(
+            fields,
+            [(Field::Title, "ran a command"), (Field::Command, "/bin/zsh -lc 'grep garden notes'"), (Field::Output, "garden.md:1: garden")]
+        );
         let thinking = activity("r", ActivityKind::Reasoning, "Thinking", Some("Weighing the **garden** first"), None);
         assert_eq!(step_segments(&thinking).last().map(|s| s.field), Some(Field::Detail));
-        let index = FindIndex { items: vec![Arc::new(ItemText { key: "s:c".into(), segments: step_segments(&command), version: 0 })], folds: vec![None], by_key: HashMap::new() };
+        let index = FindIndex {
+            items: vec![Arc::new(ItemText { key: "s:c".into(), segments: step_segments(&command), version: 0 })],
+            folds: vec![None],
+            by_key: HashMap::new(),
+        };
         let (found, total) = search(&index, "GARDEN");
         assert_eq!(total, 3);
-        assert_eq!(found.iter().map(|m| (m.field, m.range.clone())).collect::<Vec<_>>(), [(Field::Command, 19..25), (Field::Output, 0..6), (Field::Output, 13..19)]);
+        assert_eq!(
+            found.iter().map(|m| (m.field, m.range.clone())).collect::<Vec<_>>(),
+            [(Field::Command, 19..25), (Field::Output, 0..6), (Field::Output, 13..19)]
+        );
         // Long output is searched as far as it is drawn.
         let long = activity("l", ActivityKind::Command, "Ran", None, Some(&format!("{}needle", "x".repeat(DETAIL_LIMIT))));
-        let index = FindIndex { items: vec![Arc::new(ItemText { key: "s:l".into(), segments: step_segments(&long), version: 0 })], folds: vec![None], by_key: HashMap::new() };
+        let index = FindIndex {
+            items: vec![Arc::new(ItemText { key: "s:l".into(), segments: step_segments(&long), version: 0 })],
+            folds: vec![None],
+            by_key: HashMap::new(),
+        };
         assert_eq!(search(&index, "needle").1, 0);
     }
 
@@ -497,9 +539,16 @@ mod tests {
         step.updated_at = 30;
         let record = ThreadRecord {
             meta,
-            messages: vec![message("u1", Role::User, "Where is the garden?", 10, "t1"), message("a1", Role::Assistant, "Looking at the garden first.", 15, "t1"), message("a2", Role::Assistant, "The garden is here.", 40, "t1")],
+            messages: vec![
+                message("u1", Role::User, "Where is the garden?", 10, "t1"),
+                message("a1", Role::Assistant, "Looking at the garden first.", 15, "t1"),
+                message("a2", Role::Assistant, "The garden is here.", 40, "t1"),
+            ],
             activities: vec![Arc::new(step)],
-            turns: vec![serde_json::from_value(serde_json::json!({ "id": "t1", "startedAt": 10, "completedAt": 50, "state": "completed" })).unwrap()],
+            turns: vec![
+                serde_json::from_value(serde_json::json!({ "id": "t1", "startedAt": 10, "completedAt": 50, "state": "completed" }))
+                    .unwrap(),
+            ],
         };
         let mut cache = IndexCache::new();
         let index = build_index(&record, &HashMap::new(), &mut cache);
@@ -508,7 +557,10 @@ mod tests {
         assert_eq!(index.folds, [None, Some("t1".to_owned()), Some("t1".to_owned()), None]);
         let (found, total) = search(&index, "garden");
         assert_eq!(total, 5);
-        assert_eq!(found.iter().map(|m| (m.item, m.field)).collect::<Vec<_>>(), [(0, Field::Text), (1, Field::Text), (2, Field::Command), (2, Field::Output), (3, Field::Text)]);
+        assert_eq!(
+            found.iter().map(|m| (m.item, m.field)).collect::<Vec<_>>(),
+            [(0, Field::Text), (1, Field::Text), (2, Field::Command), (2, Field::Output), (3, Field::Text)]
+        );
         let again = build_index(&record, &HashMap::new(), &mut cache);
         assert!(Arc::ptr_eq(&index.items[1], &again.items[1]));
         // A reply being written is searched as far as it shows.

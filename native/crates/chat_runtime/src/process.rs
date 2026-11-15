@@ -21,7 +21,10 @@ pub fn login_path() -> &'static str {
         let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
         let marker = "__NOTOLIBRA_PATH__";
         let mut command = Command::new(shell);
-        command.args(["-ilc", &format!("printf '%s' '{marker}'; printenv PATH; printf '%s' '{marker}'")]).stdin(Stdio::null()).stderr(Stdio::null());
+        command
+            .args(["-ilc", &format!("printf '%s' '{marker}'; printenv PATH; printf '%s' '{marker}'")])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null());
         if let Some(output) = run_with_timeout(command, Duration::from_secs(4)) {
             let text = String::from_utf8_lossy(&output);
             if let Some(found) = text.split(marker).nth(1) {
@@ -29,7 +32,13 @@ pub fn login_path() -> &'static str {
             }
         }
         entries.extend(std::env::var("PATH").unwrap_or_default().split(':').map(str::to_owned));
-        for extra in [format!("{home}/.local/bin"), "/opt/homebrew/bin".into(), "/usr/local/bin".into(), format!("{home}/.npm-global/bin"), format!("{home}/.bun/bin")] {
+        for extra in [
+            format!("{home}/.local/bin"),
+            "/opt/homebrew/bin".into(),
+            "/usr/local/bin".into(),
+            format!("{home}/.npm-global/bin"),
+            format!("{home}/.bun/bin"),
+        ] {
             entries.push(extra);
         }
         let mut seen = Vec::new();
@@ -101,7 +110,9 @@ pub fn resolve_codex() -> Result<Launch, String> {
     if let Some(path) = std::env::var_os("NOTOLIBRA_CODEX_PATH").filter(|p| !p.is_empty()) {
         return Ok(Launch { program: PathBuf::from(path), args: Vec::new(), notice: None });
     }
-    let found = find_on_path("codex").ok_or_else(|| "Codex isn’t installed. Install the Codex CLI and make sure `codex` is on your PATH, then check again.".to_owned())?;
+    let found = find_on_path("codex").ok_or_else(|| {
+        "Codex isn’t installed. Install the Codex CLI and make sure `codex` is on your PATH, then check again.".to_owned()
+    })?;
     if !is_script(&found) {
         return Ok(Launch { program: found, args: Vec::new(), notice: None });
     }
@@ -109,10 +120,9 @@ pub fn resolve_codex() -> Result<Launch, String> {
     let (package, triple) = codex_platform();
     // `<prefix>/@openai/codex/bin/codex.js` → its package's node_modules, or hoisted beside it.
     if let Some(root) = script.parent().and_then(Path::parent) {
-        for candidate in [
-            root.join("node_modules/@openai").join(package),
-            root.parent().map(|scope| scope.join(package)).unwrap_or_default(),
-        ] {
+        for candidate in
+            [root.join("node_modules/@openai").join(package), root.parent().map(|scope| scope.join(package)).unwrap_or_default()]
+        {
             let binary = candidate.join("vendor").join(triple).join("bin/codex");
             if binary.is_file() {
                 return Ok(Launch { program: binary, args: Vec::new(), notice: None });
@@ -139,7 +149,9 @@ pub fn resolve_opencode() -> Result<Launch, String> {
     // Tests and hidden checks run fake CLIs; they never start the real
     // OpenCode (its server and the user's providers) unless asked to.
     if ["NOTOLIBRA_CODEX_PATH", "NOTOLIBRA_CLAUDE_PATH"].iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty())) {
-        return Err("OpenCode isn’t used while the Codex or Claude Code path is overridden (NOTOLIBRA_OPENCODE_PATH chooses one).".to_owned());
+        return Err(
+            "OpenCode isn’t used while the Codex or Claude Code path is overridden (NOTOLIBRA_OPENCODE_PATH chooses one).".to_owned()
+        );
     }
     let found = find_on_path("opencode").ok_or_else(|| "OpenCode isn’t installed. Install it (for example `npm install -g opencode-ai`, or `brew install sst/tap/opencode`), sign it in to OpenRouter with `opencode auth login`, then check again.".to_owned())?;
     Ok(Launch { program: found, args: Vec::new(), notice: None })
@@ -190,7 +202,8 @@ pub fn clean_env(command: &mut Command) {
 /// stopped the process, quit or crashed) it stops the whole group, TERM
 /// then KILL. The CLI finishes its turn after its pipes close, so without
 /// this an agent outlives the app and writes the session it resumes next.
-const WATCH_SCRIPT: &str = "{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\nexec \"$@\" 3<&-";
+const WATCH_SCRIPT: &str =
+    "{ trap '' TERM; read -r _ <&3; kill -TERM 0; sleep 5; kill -KILL 0; } </dev/null >/dev/null 2>&1 &\nexec \"$@\" 3<&-";
 
 /// A command under the group watchdog: spawn it, then drop `read`
 /// (the child has its own copy); keep `write` while the group may run.
@@ -279,13 +292,20 @@ pub struct Spawned {
 
 /// Spawns `launch` with `args` in `cwd`. Stderr is drained on its own
 /// thread; `classify` keeps the lines worth showing.
-pub fn spawn(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], classify: fn(&str) -> Option<String>) -> Result<Spawned, String> {
+pub fn spawn(
+    launch: &Launch,
+    args: &[&str],
+    cwd: &Path,
+    env: &[(&str, &str)],
+    classify: fn(&str) -> Option<String>,
+) -> Result<Spawned, String> {
     // The shell would report a missing program only by its exit; say so as before.
     if launch.program.components().count() > 1 && !launch.program.exists() {
         return Err(format!("{} isn’t installed or can’t be found.", launch.program.display()));
     }
     let all: Vec<String> = launch.args.iter().cloned().chain(args.iter().map(|a| (*a).to_owned())).collect();
-    let Watched { mut command, read, write: watch } = watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    let Watched { mut command, read, write: watch } =
+        watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
     command.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     clean_env(&mut command);
     for (key, value) in env {
@@ -308,7 +328,11 @@ pub fn spawn(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], c
         .map_err(|e| e.to_string())?;
     let pid = child.id();
     LIVE.lock().unwrap().push((pid, OWNER.with(|o| o.get())));
-    Ok(Spawned { process: Arc::new(Process { child: Mutex::new(Some(child)), pid, recent_errors: recent, watch: Mutex::new(Some(watch)) }), stdin, stdout })
+    Ok(Spawned {
+        process: Arc::new(Process { child: Mutex::new(Some(child)), pid, recent_errors: recent, watch: Mutex::new(Some(watch)) }),
+        stdin,
+        stdout,
+    })
 }
 
 /// Reads stderr to its end, line by line and lossily: a byte that isn't

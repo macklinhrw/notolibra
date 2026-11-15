@@ -198,7 +198,8 @@ mod tests {
     #[test]
     fn batches_settle_and_coalesce() {
         let (tx, rx) = mpsc::channel();
-        let debouncer = Debouncer::start(Duration::from_millis(60), Duration::from_millis(400), move |batch| tx.send((Instant::now(), batch)).unwrap());
+        let debouncer =
+            Debouncer::start(Duration::from_millis(60), Duration::from_millis(400), move |batch| tx.send((Instant::now(), batch)).unwrap());
         let started = Instant::now();
         for i in 0..5 {
             debouncer.path(format!("a{}.md", i % 2));

@@ -264,7 +264,13 @@ impl PaneWorkspace {
 
     /// Inserts a rendered template into a note pane (the dialog's Insert
     /// template).
-    pub fn insert_template(&mut self, pane: &str, rendered: &note_model::creation::templater::RenderedTemplate, window: &mut Window, cx: &mut Context<Self>) -> Result<(), String> {
+    pub fn insert_template(
+        &mut self,
+        pane: &str,
+        rendered: &note_model::creation::templater::RenderedTemplate,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Result<(), String> {
         let Some(PaneContent::Note(note)) = self.contents.get(pane).map(|content| match content {
             PaneContent::Note(note) => PaneContent::Note(note.clone()),
             _ => PaneContent::Missing,
@@ -277,7 +283,14 @@ impl PaneWorkspace {
     /// `create(request, from)`: writes the note on a background thread, then
     /// opens it. `done` hears the outcome (the dialog closes or shows the
     /// error); without it an error shows at the workspace's foot.
-    pub fn create_note(&mut self, request: CreateRequest, from: Option<String>, done: Option<Done>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn create_note(
+        &mut self,
+        request: CreateRequest,
+        from: Option<String>,
+        done: Option<Done>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let started = Instant::now();
         launcher::set_busy(true, cx);
         let root = self.vault.clone();

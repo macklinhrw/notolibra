@@ -33,7 +33,11 @@ impl ChatHub {
         if !resume && !snooze {
             return;
         }
-        let threads: Vec<String> = update.changes.iter().filter_map(|c| if let chat_model::ThreadChange::Meta(id) = c { Some(id.clone()) } else { None }).collect();
+        let threads: Vec<String> = update
+            .changes
+            .iter()
+            .filter_map(|c| if let chat_model::ThreadChange::Meta(id) = c { Some(id.clone()) } else { None })
+            .collect();
         for thread in threads {
             let Some(stop) = self.service.engine().limit_stop(&thread) else { continue };
             if !stop.schedulable() || stop.resume || stop.snooze || !self.limit_defaults.insert((thread.clone(), stop.at)) {

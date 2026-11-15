@@ -94,7 +94,12 @@ impl Record {
             if test.status != Status::Taken || test.is_practice() {
                 continue;
             }
-            let occasion = record.add(Occasion { kind: OccasionKind::Test(ti), path: test.path.clone(), title: link(&test.title), when: test.taken.or(test.started) });
+            let occasion = record.add(Occasion {
+                kind: OccasionKind::Test(ti),
+                path: test.path.clone(),
+                title: link(&test.title),
+                when: test.taken.or(test.started),
+            });
             let pieces = test_pieces(test, occasion, record.occasions[occasion].when);
             record.extend(data, pieces);
         }
@@ -106,14 +111,25 @@ impl Record {
                     AttemptKind::First => "",
                 };
                 let title = format!("{} attempt {}{kind}", link(&a.title), attempt.number);
-                let occasion = record.add(Occasion { kind: OccasionKind::Attempt { assignment: ai, attempt: ti }, path: a.path.clone(), title, when: attempt.submitted.or(attempt.graded) });
+                let occasion = record.add(Occasion {
+                    kind: OccasionKind::Attempt { assignment: ai, attempt: ti },
+                    path: a.path.clone(),
+                    title,
+                    when: attempt.submitted.or(attempt.graded),
+                });
                 let pieces = attempt_pieces(a, ti, occasion, record.occasions[occasion].when);
                 record.extend(data, pieces);
             }
         }
         for (ei, entry) in data.evidence.entries.iter().enumerate() {
-            let title = if entry.note.is_empty() { format!("conversation ({})", entry.kind) } else { format!("conversation: \"{}\"", entry.note) };
-            let occasion = record.add(Occasion { kind: OccasionKind::Conversation(ei), path: crate::evidence::path(&data.lesson.folder), title, when: entry.when });
+            let title =
+                if entry.note.is_empty() { format!("conversation ({})", entry.kind) } else { format!("conversation: \"{}\"", entry.note) };
+            let occasion = record.add(Occasion {
+                kind: OccasionKind::Conversation(ei),
+                path: crate::evidence::path(&data.lesson.folder),
+                title,
+                when: entry.when,
+            });
             let (right, wrong) = weights(entry.difficulty);
             let weight = entry.assist.weight();
             let evidence = Evidence {
@@ -146,7 +162,15 @@ impl Record {
         for direct in pieces {
             if let Some(gap) = &direct.gap {
                 let e = &direct.evidence;
-                self.evidence.push(Evidence { skill: gap.clone(), grade: 0., guess: 0., right: e.right, wrong: e.wrong, from: format!("gap in {}", e.from), ..e.clone() });
+                self.evidence.push(Evidence {
+                    skill: gap.clone(),
+                    grade: 0.,
+                    guess: 0.,
+                    right: e.right,
+                    wrong: e.wrong,
+                    from: format!("gap in {}", e.from),
+                    ..e.clone()
+                });
             }
             self.evidence.extend(infer(data, &direct.evidence, &direct.uses));
             self.evidence.push(direct.evidence);
@@ -176,7 +200,12 @@ impl Record {
 
 /// A taken test's direct pieces.
 fn test_pieces(test: &crate::test_atom::TestAtom, occasion: usize, when: Option<DateTime<Utc>>) -> Vec<Direct> {
-    let graded: Vec<(&Question, &str)> = test.questions.iter().filter(|q| q.is_supported() && q.grade().is_some()).filter_map(|q| test.objective_of(q).map(|o| (q, o))).collect();
+    let graded: Vec<(&Question, &str)> = test
+        .questions
+        .iter()
+        .filter(|q| q.is_supported() && q.grade().is_some())
+        .filter_map(|q| test.objective_of(q).map(|o| (q, o)))
+        .collect();
     graded
         .iter()
         .map(|&(q, skill)| {
@@ -189,10 +218,12 @@ fn test_pieces(test: &crate::test_atom::TestAtom, occasion: usize, when: Option<
             let (right, wrong) = weights(q.difficulty);
             // Questions on one stimulus are a testlet, per skill.
             let scale = match &q.group {
-                Some(group) => testlet_scale(graded.iter().filter(|(o, s)| o.group.as_ref() == Some(group) && same_name(s, skill)).map(|(o, _)| {
-                    let (r, w) = weights(o.difficulty);
-                    r.max(w)
-                })),
+                Some(group) => {
+                    testlet_scale(graded.iter().filter(|(o, s)| o.group.as_ref() == Some(group) && same_name(s, skill)).map(|(o, _)| {
+                        let (r, w) = weights(o.difficulty);
+                        r.max(w)
+                    }))
+                }
                 None => 1.,
             };
             let state = response.and_then(|r| r.state);
@@ -225,7 +256,10 @@ fn attempt_pieces(a: &Assignment, index: usize, occasion: usize, when: Option<Da
         let (criterion, Some(grade)) = (&a.rubric[c - 1], attempt.grade_of(c)) else { continue };
         for skill in &criterion.skills {
             // The attempt's criteria on this skill are one testlet.
-            let on_skill = criteria.iter().filter(|&&k| attempt.grade_of(k).is_some() && a.rubric[k - 1].skills.iter().any(|s| same_name(s, skill))).count();
+            let on_skill = criteria
+                .iter()
+                .filter(|&&k| attempt.grade_of(k).is_some() && a.rubric[k - 1].skills.iter().any(|s| same_name(s, skill)))
+                .count();
             let assist = a.assist_for(attempt, skill);
             let weight = testlet_scale(std::iter::repeat_n(1., on_skill)) * assist.weight() * grade.state.map_or(1., State::weight);
             let evidence = Evidence {
@@ -273,7 +307,12 @@ pub fn credited(data: &LessonData, skill: &str, uses: &[String]) -> Vec<(String,
     let mut weight = 1.;
     for _ in 0..crate::measure::INFERRED_LEVELS {
         weight *= crate::measure::INFERRED_STEP;
-        let next: Vec<String> = level.iter().filter_map(|n| skill_atom(n)).flat_map(|i| data.atoms[i].requires.clone()).filter(|r| skill_atom(r).is_some()).collect();
+        let next: Vec<String> = level
+            .iter()
+            .filter_map(|n| skill_atom(n))
+            .flat_map(|i| data.atoms[i].requires.clone())
+            .filter(|r| skill_atom(r).is_some())
+            .collect();
         for name in &next {
             add(name, weight);
         }
@@ -290,7 +329,15 @@ pub fn infer(data: &LessonData, e: &Evidence, uses: &[String]) -> Vec<Evidence> 
     }
     credited(data, &e.skill, uses)
         .into_iter()
-        .map(|(skill, weight)| Evidence { skill, grade: 1., right: e.right * e.grade * weight, wrong: 0., direct: false, from: format!("via {}", link(&e.skill)), ..e.clone() })
+        .map(|(skill, weight)| Evidence {
+            skill,
+            grade: 1.,
+            right: e.right * e.grade * weight,
+            wrong: 0.,
+            direct: false,
+            from: format!("via {}", link(&e.skill)),
+            ..e.clone()
+        })
         .collect()
 }
 
@@ -318,7 +365,8 @@ pub struct Entry {
 /// The help given on `skill`, oldest first: `Evidence.md`'s entries on it,
 /// and assignment help on parts that list it.
 pub fn help_on(data: &LessonData, skill: &str) -> Vec<Help> {
-    let mut out: Vec<Help> = data.evidence.help.iter().filter(|h| h.skill.as_deref().is_some_and(|s| same_name(s, skill))).cloned().collect();
+    let mut out: Vec<Help> =
+        data.evidence.help.iter().filter(|h| h.skill.as_deref().is_some_and(|s| same_name(s, skill))).cloned().collect();
     for a in &data.assignments {
         for attempt in &a.attempts {
             for h in &attempt.help {
@@ -344,7 +392,11 @@ pub fn history(data: &LessonData, record: &Record, atom: usize) -> Vec<Entry> {
             let direct: Vec<&Evidence> = pieces.iter().copied().filter(|e| e.direct).collect();
             let grade = crate::measure::weighted_grade(direct.iter().copied()).map(|g| g as f32);
             let assist = direct.iter().map(|e| e.assist).max().unwrap_or_default();
-            let mut via: Vec<String> = pieces.iter().filter(|e| !e.direct).map(|e| e.from.trim_start_matches("via ").trim_start_matches("[[").trim_end_matches("]]").to_owned()).collect();
+            let mut via: Vec<String> = pieces
+                .iter()
+                .filter(|e| !e.direct)
+                .map(|e| e.from.trim_start_matches("via ").trim_start_matches("[[").trim_end_matches("]]").to_owned())
+                .collect();
             via.dedup();
             let counted = measure.occasions.iter().find(|c| c.occasion == *o);
             Entry {
@@ -367,7 +419,8 @@ pub fn history(data: &LessonData, record: &Record, atom: usize) -> Vec<Entry> {
             continue;
         }
         let until = entry.occasion.when;
-        entry.help_before = help.iter().filter(|h| h.when.is_some_and(|w| since.is_none_or(|s| w > s) && until.is_none_or(|u| w <= u))).cloned().collect();
+        entry.help_before =
+            help.iter().filter(|h| h.when.is_some_and(|w| since.is_none_or(|s| w > s) && until.is_none_or(|u| w <= u))).cloned().collect();
         since = until;
     }
     entries
@@ -390,7 +443,12 @@ mod tests {
         let mut data = LessonData::default();
         data.lesson.folder = "Learning/M".into();
         data.lesson.title = "M".into();
-        for (name, requires) in [("Graphs", vec![]), ("Topological sort", vec!["Graphs".to_owned()]), ("Backward pass", vec!["Topological sort".to_owned()]), ("MLP classes", vec![])] {
+        for (name, requires) in [
+            ("Graphs", vec![]),
+            ("Topological sort", vec!["Graphs".to_owned()]),
+            ("Backward pass", vec!["Topological sort".to_owned()]),
+            ("MLP classes", vec![]),
+        ] {
             data.atoms.push(Atom::parse(&format!("Learning/M/{name}.md"), &new_note(Kind::Skill, name, "M", &requires, None)).unwrap());
         }
         data
@@ -413,7 +471,10 @@ mod tests {
 
     fn written(n: usize, group: Option<&str>) -> String {
         let group = group.map(|g| format!("- group: {g}\n")).unwrap_or_default();
-        (1..=n).map(|i| format!("## Q{i}\n\n- type: free-response\n{group}\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n")).collect::<Vec<_>>().join("\n")
+        (1..=n)
+            .map(|i| format!("## Q{i}\n\n- type: free-response\n{group}\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n"))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     fn graded(grade: f32) -> Response {
@@ -435,7 +496,9 @@ mod tests {
         assert!(sort.placed() && graphs.placed());
         assert!(record.measure("MLP classes").items == 0., "not connected");
         let sort_atom = data.atom_named("Topological sort").unwrap();
-        assert!(data.is_placed(sort_atom) && !data.is_passed(&crate::schedule::Scheduler::default(), sort_atom, at("2026-11-03T10:00:00Z")));
+        assert!(
+            data.is_placed(sort_atom) && !data.is_passed(&crate::schedule::Scheduler::default(), sort_atom, at("2026-11-03T10:00:00Z"))
+        );
         // A half-right answer credits half its right part; a wrong one nothing.
         let half = infer(&data, &Evidence::answer("Backward pass", 0.5, 0., SLIP_WRITTEN, 1.), &[]);
         assert_eq!(half.iter().map(|e| (e.skill.as_str(), e.right)).collect::<Vec<_>>(), [("Topological sort", 0.25), ("Graphs", 0.125)]);
@@ -470,14 +533,26 @@ mod tests {
         assert!((record.measure("MLP classes").items - 3.).abs() < 1e-6);
         // Multiple choice: its guess rate; "I don't know": none; lucky: nothing.
         let choice = "## Q1\n\n- type: multiple-choice\n\nPick.\n\n- [x] A\n- [ ] B\n- [ ] C\n- [ ] D\n\n## Q2\n\n- type: multiple-choice\n\nPick.\n\n- [x] A\n- [ ] B\n- [ ] C\n\n## Q3\n\n- type: multiple-choice\n\nPick.\n\n- [x] A\n- [ ] B\n- [ ] C\n";
-        let mut test = taken("Graphs", choice, &[Response::choice(0, true, 5, String::new()), Response::dont_know(3, String::new()), Response::choice(0, true, 5, String::new())], "2026-11-05T10:00:00Z");
+        let mut test = taken(
+            "Graphs",
+            choice,
+            &[
+                Response::choice(0, true, 5, String::new()),
+                Response::dont_know(3, String::new()),
+                Response::choice(0, true, 5, String::new()),
+            ],
+            "2026-11-05T10:00:00Z",
+        );
         if let Some(r) = test.questions[2].response.as_mut() {
             r.state = Some(State::Lucky);
         }
         data.tests.push(test);
         let record = Record::of(&data);
         let pieces: Vec<&Evidence> = record.evidence.iter().filter(|e| e.skill == "Graphs" && e.direct).collect();
-        assert_eq!(pieces.iter().map(|e| (e.guess, e.grade, e.size())).collect::<Vec<_>>(), [(0.25, 1., 1.), (0., 0., 1.), (1. / 3., 1., 0.)]);
+        assert_eq!(
+            pieces.iter().map(|e| (e.guess, e.grade, e.size())).collect::<Vec<_>>(),
+            [(0.25, 1., 1.), (0., 0., 1.), (1. / 3., 1., 0.)]
+        );
         assert_eq!(pieces[0].slip, SLIP_CHOICE);
     }
 
@@ -501,9 +576,11 @@ mod tests {
             };
             Ok(new_note(Kind::Skill, name, "M", &requires, None))
         };
-        let grades: Vec<CriterionInput> = (1..=4).map(|c| CriterionInput { criterion: c, grade: 1., state: None, gap: None, note: String::new() }).collect();
+        let grades: Vec<CriterionInput> =
+            (1..=4).map(|c| CriterionInput { criterion: c, grade: 1., state: None, gap: None, note: String::new() }).collect();
         let local = at("2026-11-04T09:00:00Z").naive_utc();
-        let done = assignment::grade(&data, 0, &text, &grades, Grader::Tutor, "Good.", &s, at("2026-11-04T09:00:00Z"), local, read).unwrap();
+        let done =
+            assignment::grade(&data, 0, &text, &grades, Grader::Tutor, "Good.", &s, at("2026-11-04T09:00:00Z"), local, read).unwrap();
         assert!(done.complete && done.score == Some(1.));
         assert_eq!(done.redo.as_ref().map(|r| r.parts.clone()), Some(vec![1]), "part 1 had help");
         let data = done.data;
@@ -517,7 +594,13 @@ mod tests {
         // Help in Evidence.md on MLP classes before the attempt: it preceded the unaided success.
         let mut data = data;
         let mlp_atom = data.atom_named("MLP classes").unwrap();
-        let line = crate::evidence::help_line(at("2026-11-02T10:00:00Z").naive_local(), "MLP classes", "worked example", "a Layer of two Neurons", None);
+        let line = crate::evidence::help_line(
+            at("2026-11-02T10:00:00Z").naive_local(),
+            "MLP classes",
+            "worked example",
+            "a Layer of two Neurons",
+            None,
+        );
         data.evidence = crate::evidence::parse(&crate::evidence::append_help(None, "M", &line));
         let entries = history(&data, &record, mlp_atom);
         assert_eq!(entries.len(), 1);
@@ -534,12 +617,23 @@ mod tests {
     #[test]
     fn conversation_counts_as_a_written_answer() {
         let mut data = lesson();
-        let entry = crate::evidence::Entry { when: None, skill: "Graphs".into(), grade: 1., kind: "written".into(), assist: Assist::Hinted, difficulty: 4, note: "drew it".into(), link: None };
+        let entry = crate::evidence::Entry {
+            when: None,
+            skill: "Graphs".into(),
+            grade: 1.,
+            kind: "written".into(),
+            assist: Assist::Hinted,
+            difficulty: 4,
+            note: "drew it".into(),
+            link: None,
+        };
         let line = crate::evidence::entry_line(at("2026-11-03T10:00:00Z").naive_utc(), &entry);
         data.evidence = crate::evidence::parse(&crate::evidence::append_entry(None, "M", &line));
         let record = Record::of(&data);
         let e = record.evidence.iter().find(|e| e.skill == "Graphs").unwrap();
-        assert!((e.right - 4. / 3. * 0.5).abs() < 1e-12 && (e.wrong - 2. / 3. * 0.5).abs() < 1e-12 && e.slip == SLIP_WRITTEN && e.guess == 0.);
+        assert!(
+            (e.right - 4. / 3. * 0.5).abs() < 1e-12 && (e.wrong - 2. / 3. * 0.5).abs() < 1e-12 && e.slip == SLIP_WRITTEN && e.guess == 0.
+        );
         assert_eq!(record.occasions[e.occasion].title, "conversation: \"drew it\"");
     }
 }

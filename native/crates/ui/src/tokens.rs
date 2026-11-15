@@ -47,7 +47,8 @@ pub enum Type {
 }
 
 impl Type {
-    pub const ALL: [Type; 8] = [Type::Caption, Type::Small, Type::Body, Type::BodyStrong, Type::Large, Type::Title, Type::Heading, Type::Display];
+    pub const ALL: [Type; 8] =
+        [Type::Caption, Type::Small, Type::Body, Type::BodyStrong, Type::Large, Type::Title, Type::Heading, Type::Display];
 
     pub fn size(self) -> Pixels {
         px(match self {
@@ -325,7 +326,13 @@ impl Elevation {
     /// negative spread so they read as depth, not a halo (no glows;
     /// docs/design-system.md, Corners and shadows).
     pub fn shadows(self) -> Vec<BoxShadow> {
-        let shadow = |y: f32, blur: f32, spread: f32, alpha: f32| BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(spread), inset: false };
+        let shadow = |y: f32, blur: f32, spread: f32, alpha: f32| BoxShadow {
+            color: hsla(0., 0., 0., alpha),
+            offset: point(px(0.), px(y)),
+            blur_radius: px(blur),
+            spread_radius: px(spread),
+            inset: false,
+        };
         match self {
             // CSS 0 1px 2px / 24% + 0 4px 8px -2px / 24%: a tooltip, the
             // current segment.
@@ -358,7 +365,13 @@ impl Elevation {
     /// A dark contact line under a filled control (`shadow-xs`): `alpha`
     /// black, 1 px down. Never tinted (no glows).
     pub fn contact(alpha: f32) -> BoxShadow {
-        BoxShadow { color: hsla(0., 0., 0., alpha), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: false }
+        BoxShadow {
+            color: hsla(0., 0., 0., alpha),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(1.),
+            spread_radius: px(0.),
+            inset: false,
+        }
     }
 
     /// A pressed control's dark inner top line (`inset-shadow-control-pressed`).
@@ -396,7 +409,9 @@ pub mod motion {
     /// frame by frame at 10); 1 otherwise.
     pub fn scale() -> f32 {
         static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
-        *SCALE.get_or_init(|| std::env::var("NOTOLIBRA_MOTION_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.).unwrap_or(1.))
+        *SCALE.get_or_init(|| {
+            std::env::var("NOTOLIBRA_MOTION_SCALE").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v > 0.).unwrap_or(1.)
+        })
     }
 
     /// A timed motion's clock: seconds since it started, counting each

@@ -230,11 +230,8 @@ pub fn expand_snippet(source: &str, options: &SnippetOptions) -> Snippet {
     expander.parse_text(b"");
     let Expander { out, ranges, .. } = expander;
     let (start, end) = ranges.get(&0).copied().unwrap_or((out.len(), out.len()));
-    let mut stops: Vec<SnippetStop> = ranges
-        .into_iter()
-        .filter(|&(index, _)| index != 0)
-        .map(|(index, (start, end))| SnippetStop { index, start, end })
-        .collect();
+    let mut stops: Vec<SnippetStop> =
+        ranges.into_iter().filter(|&(index, _)| index != 0).map(|(index, (start, end))| SnippetStop { index, start, end }).collect();
     stops.push(SnippetStop { index: 0, start, end });
     Snippet { text: out, stops }
 }

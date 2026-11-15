@@ -12,13 +12,33 @@ use pane_layout::layout::Group;
 
 actions!(
     pane_workspace,
-    [SwapNext, OpenFiles, OpenWebPage, OpenCalendar, OpenTerminal, OpenCode, OpenGraph, OpenTasks, OpenFeeds, OpenLearn, OpenChat, OpenSearch, OpenOutline, OpenRecent, OpenBookmarks]
+    [
+        SwapNext,
+        OpenFiles,
+        OpenWebPage,
+        OpenCalendar,
+        OpenTerminal,
+        OpenCode,
+        OpenGraph,
+        OpenTasks,
+        OpenFeeds,
+        OpenLearn,
+        OpenChat,
+        OpenSearch,
+        OpenOutline,
+        OpenRecent,
+        OpenBookmarks
+    ]
 );
 
 /// The workspace root's listeners for the actions above and the Vim
 /// layer's own.
 pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) -> Stateful<Div> {
-    let tool = |kind: &'static str| move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| this.launch_into(None, Launch::Tool { kind, mode: None }, window, cx);
+    let tool = |kind: &'static str| {
+        move |this: &mut PaneWorkspace, window: &mut Window, cx: &mut Context<PaneWorkspace>| {
+            this.launch_into(None, Launch::Tool { kind, mode: None }, window, cx)
+        }
+    };
     root.on_action(cx.listener(|_, _: &crate::vim_layer::CommandLine, window, cx| crate::vim_layer::open_command_line(window, cx)))
         .on_action(cx.listener(|_, _: &crate::vim_layer::ResizeMode, window, cx| crate::vim_layer::start_resize(window, cx)))
         .on_action(cx.listener(|_, _: &crate::vim_layer::MediaMode, window, cx| crate::vim_layer::start_media(window, cx)))
@@ -81,7 +101,14 @@ impl PaneWorkspace {
         }
         let next = groups[(index + 1) % groups.len()].id.clone();
         if let Some(plan) = geometry::plan_swap(&self.layout, &active, &next) {
-            self.commit_plan(plan, &pane_layout::Drag { group: active.clone(), panel: None }, &pane_layout::Placement::Swap { group: active.clone() }, None, window, cx);
+            self.commit_plan(
+                plan,
+                &pane_layout::Drag { group: active.clone(), panel: None },
+                &pane_layout::Placement::Swap { group: active.clone() },
+                None,
+                window,
+                cx,
+            );
         }
     }
 }

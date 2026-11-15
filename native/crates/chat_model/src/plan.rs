@@ -52,7 +52,10 @@ mod tests {
             PlanStep { text: "Link it".into(), status: StepStatus::Pending },
         ];
         assert_eq!(title(&steps), "Tasks 1/3 · Write the summary");
-        assert_eq!(checklist(&steps, Some("Short plan.")), "Short plan.\n\n- [x] Read the notes\n- [ ] Write the summary *(in progress)*\n- [ ] Link it");
+        assert_eq!(
+            checklist(&steps, Some("Short plan.")),
+            "Short plan.\n\n- [x] Read the notes\n- [ ] Write the summary *(in progress)*\n- [ ] Link it"
+        );
         let done: Vec<PlanStep> = steps.iter().map(|s| PlanStep { status: StepStatus::Completed, ..s.clone() }).collect();
         assert_eq!(title(&done), "Tasks 3/3");
     }

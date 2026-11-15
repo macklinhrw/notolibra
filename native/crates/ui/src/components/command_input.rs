@@ -32,7 +32,14 @@ pub struct CommandInput {
 
 impl CommandInput {
     pub fn new(id: impl Into<ElementId>, input: &Entity<TextInput>) -> CommandInput {
-        CommandInput { id: id.into(), input: input.clone(), icon: "search", on_clear: None, on_close: None, style: StyleRefinement::default() }
+        CommandInput {
+            id: id.into(),
+            input: input.clone(),
+            icon: "search",
+            on_clear: None,
+            on_close: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// The icon before the text (search by default).
@@ -68,8 +75,23 @@ impl RenderOnce for CommandInput {
             (input.is_focused(window, cx), input.text(cx).is_empty())
         };
         let child = |name: &'static str| crate::components::focus::child_id(&self.id, name);
-        let clear = self.on_clear.filter(|_| !empty).map(|handler| Button::new(child("clear")).icon("x").quiet().xsmall().tooltip("Clear").on_click(move |event, window, cx| handler(event, window, cx)));
-        let close = self.on_close.map(|handler| Button::new(child("close")).ghost().xsmall().tab_stop(false).child(Kbd::new("Esc")).tooltip("Close").on_click(move |event, window, cx| handler(event, window, cx)));
+        let clear = self.on_clear.filter(|_| !empty).map(|handler| {
+            Button::new(child("clear"))
+                .icon("x")
+                .quiet()
+                .xsmall()
+                .tooltip("Clear")
+                .on_click(move |event, window, cx| handler(event, window, cx))
+        });
+        let close = self.on_close.map(|handler| {
+            Button::new(child("close"))
+                .ghost()
+                .xsmall()
+                .tab_stop(false)
+                .child(Kbd::new("Esc"))
+                .tooltip("Close")
+                .on_click(move |event, window, cx| handler(event, window, cx))
+        });
         let line = div()
             .flex()
             .flex_none()
@@ -79,7 +101,16 @@ impl RenderOnce for CommandInput {
             .py(px(8.))
             .border_b_1()
             .border_color(if focused { c.accent } else { c.border })
-            .child(TextField::input(&self.input).bare().leading(Icon::new(self.icon).size(IconSize::Lg)).input_text_size(px(15.)).flex_1().min_w_0().px_0().gap(px(10.)))
+            .child(
+                TextField::input(&self.input)
+                    .bare()
+                    .leading(Icon::new(self.icon).size(IconSize::Lg))
+                    .input_text_size(px(15.))
+                    .flex_1()
+                    .min_w_0()
+                    .px_0()
+                    .gap(px(10.)),
+            )
             .children(clear)
             .children(close);
         gpui_kit::base::StyledExt::refine_style(line, &self.style)

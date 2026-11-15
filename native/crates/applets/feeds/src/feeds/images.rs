@@ -95,7 +95,11 @@ impl Images {
 }
 
 fn load(url: &str, size: u32) -> Option<Arc<RenderImage>> {
-    let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).user_agent("Notolibra (+feed reader)").build().new_agent();
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .user_agent("Notolibra (+feed reader)")
+        .build()
+        .new_agent();
     let mut response = agent.get(url).call().ok()?;
     let bytes = response.body_mut().with_config().limit(MAX_BYTES).read_to_vec().ok()?;
     let bitmap = crate::editor::platform::decode_image(&bytes)?;
@@ -106,6 +110,10 @@ fn load(url: &str, size: u32) -> Option<Arc<RenderImage>> {
     let buffer = image::RgbaImage::from_raw(width, height, bitmap.bgra)?;
     // Cover the box at twice its size (Retina), never larger than the picture.
     let scale = (size as f32 / width.min(height) as f32).min(1.);
-    let buffer = if scale < 1. { image::imageops::thumbnail(&buffer, ((width as f32 * scale).round() as u32).max(1), ((height as f32 * scale).round() as u32).max(1)) } else { buffer };
+    let buffer = if scale < 1. {
+        image::imageops::thumbnail(&buffer, ((width as f32 * scale).round() as u32).max(1), ((height as f32 * scale).round() as u32).max(1))
+    } else {
+        buffer
+    };
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
 }

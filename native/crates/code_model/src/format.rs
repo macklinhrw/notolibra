@@ -50,8 +50,7 @@ pub fn minimal_edits(before: &str, after: &str, base: usize) -> Vec<Edit> {
     let mut table = vec![0u32; (x.len() + 1) * w];
     for i in (0..x.len()).rev() {
         for j in (0..y.len()).rev() {
-            table[i * w + j] =
-                if x[i] == y[j] { table[(i + 1) * w + j + 1] + 1 } else { table[(i + 1) * w + j].max(table[i * w + j + 1]) };
+            table[i * w + j] = if x[i] == y[j] { table[(i + 1) * w + j + 1] + 1 } else { table[(i + 1) * w + j].max(table[i * w + j + 1]) };
         }
     }
     let (mut i, mut j, mut si, mut sj) = (0, 0, 0, 0);

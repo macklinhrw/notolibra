@@ -48,7 +48,11 @@ fn newest_change(dir: &Path, depth: usize) -> Option<std::time::SystemTime> {
             continue;
         }
         let path = entry.path();
-        let time = if path.is_dir() { if depth < 4 { newest_change(&path, depth + 1) } else { None } } else { entry.metadata().ok().and_then(|m| m.modified().ok()) };
+        let time = if path.is_dir() {
+            if depth < 4 { newest_change(&path, depth + 1) } else { None }
+        } else {
+            entry.metadata().ok().and_then(|m| m.modified().ok())
+        };
         newest = newest.max(time);
     }
     newest
@@ -106,7 +110,9 @@ impl LearnPane {
             let a = data.assignments[ai].clone();
             let lesson = data.lesson.clone();
             let Ok(text) = self.read_note(&a.path) else { continue };
-            let told = learn::props::Props::read(&text).text("idle_told").and_then(|d| chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok());
+            let told = learn::props::Props::read(&text)
+                .text("idle_told")
+                .and_then(|d| chrono::NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok());
             self.told.borrow_mut().insert(format!("idle:{}:{}", a.path, last.date_naive()));
             if told.is_some_and(|d| d >= last.with_timezone(&chrono::Local).date_naive()) {
                 continue;
@@ -128,7 +134,11 @@ impl LearnPane {
         let attempts = data.assignments.iter().flat_map(|a| a.attempts.iter().flat_map(|t| [t.started, t.submitted, t.graded]));
         let evidence = data.evidence.entries.iter().map(|e| e.when).chain(data.evidence.help.iter().map(|h| h.when));
         let folder = format!("{}/", data.lesson.folder);
-        let reading = self.reading_records.iter().filter(|(page, _)| page.starts_with(&folder)).map(|(_, r)| r.last.and_then(|ms| DateTime::<Utc>::from_timestamp_millis(ms as i64)));
+        let reading = self
+            .reading_records
+            .iter()
+            .filter(|(page, _)| page.starts_with(&folder))
+            .map(|(_, r)| r.last.and_then(|ms| DateTime::<Utc>::from_timestamp_millis(ms as i64)));
         reviews.chain(tests).chain(attempts).chain(evidence).chain(reading).flatten().max()
     }
 
@@ -169,11 +179,21 @@ impl LearnPane {
             return;
         }
         let path = data.lesson.path.clone();
-        match self.read_note(&path).and_then(|text| learn::props::set(&text, &[("status", PropertyValue::Text(learn::lesson::Status::Done.id().into()))])) {
+        match self
+            .read_note(&path)
+            .and_then(|text| learn::props::set(&text, &[("status", PropertyValue::Text(learn::lesson::Status::Done.id().into()))]))
+        {
             Ok(text) => {
                 self.library.lessons[li].lesson.status = learn::lesson::Status::Done;
                 self.save(vec![(path, text)], cx);
-                self.notice = Some((format!("Lesson finished: its grade, {}, reaches {}, and its required assignments pass. Its memories and skills keep coming back to stay held.", super::render::percent(grade.total), super::render::percent(grade.threshold)), false));
+                self.notice = Some((
+                    format!(
+                        "Lesson finished: its grade, {}, reaches {}, and its required assignments pass. Its memories and skills keep coming back to stay held.",
+                        super::render::percent(grade.total),
+                        super::render::percent(grade.threshold)
+                    ),
+                    false,
+                ));
             }
             Err(error) => self.notice = Some((error, true)),
         }

@@ -111,7 +111,11 @@ pub fn scan_source(root: &Path, paths: &HashMap<String, String>) -> LinkSource {
     needles.sort();
     needles.dedup();
     let candidates = match AhoCorasick::new(&needles) {
-        Ok(matcher) => notes.iter().filter(|(path, content)| paths.contains_key(path) || matcher.is_match(&content.to_lowercase())).map(|(path, _)| path.clone()).collect(),
+        Ok(matcher) => notes
+            .iter()
+            .filter(|(path, content)| paths.contains_key(path) || matcher.is_match(&content.to_lowercase()))
+            .map(|(path, _)| path.clone())
+            .collect(),
         Err(_) => notes.iter().map(|(path, _)| path.clone()).collect(),
     };
     let resolver = Arc::new(PageResolver::new(&root.to_string_lossy(), &pages, &folders, &files));
@@ -148,7 +152,12 @@ pub fn plan_rewrites(
         if next == content {
             continue;
         }
-        rewrites.push(Rewrite { note: note.clone(), destination: mapped.cloned().unwrap_or_else(|| note.clone()), before: content, after: next });
+        rewrites.push(Rewrite {
+            note: note.clone(),
+            destination: mapped.cloned().unwrap_or_else(|| note.clone()),
+            before: content,
+            after: next,
+        });
     }
     Ok(rewrites)
 }

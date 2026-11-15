@@ -225,7 +225,11 @@ impl StrokeReview {
     }
 
     fn totals(&self) -> Totals {
-        Totals { mistakes: self.before.mistakes + self.quiz.mistakes(), hints: self.before.hints + self.quiz.hints(), strokes: self.before.strokes + self.quiz.glyph().len() }
+        Totals {
+            mistakes: self.before.mistakes + self.quiz.mistakes(),
+            hints: self.before.hints + self.quiz.hints(),
+            strokes: self.before.strokes + self.quiz.glyph().len(),
+        }
     }
 
     /// The app's grade, once done.
@@ -461,12 +465,22 @@ impl Render for StrokeReview {
             .flex_col()
             .gap_1()
             .child(div().text_style(Type::Title).child(self.front.prompt.clone()))
-            .when_some(self.front.detail.clone(), |d, detail| d.child(div().text_style(Type::Body).text_color(c.muted_foreground).child(detail)));
+            .when_some(self.front.detail.clone(), |d, detail| {
+                d.child(div().text_style(Type::Body).text_color(c.muted_foreground).child(detail))
+            });
         // A word's characters: those written, then blanks.
         let word = (self.characters.len() > 1).then(|| {
             div().flex().gap_1().text_style(Type::Heading).children(self.characters.iter().enumerate().map(|(k, (ch, _))| {
                 let written = k < self.at || done;
-                div().text_color(if written { c.foreground } else if k == self.at { c.accent } else { c.muted_foreground }).child(if written { ch.to_string() } else { "＿".to_owned() })
+                div()
+                    .text_color(if written {
+                        c.foreground
+                    } else if k == self.at {
+                        c.accent
+                    } else {
+                        c.muted_foreground
+                    })
+                    .child(if written { ch.to_string() } else { "＿".to_owned() })
             }))
         });
         let board = div()
@@ -477,7 +491,12 @@ impl Render for StrokeReview {
             .child(self.figure.clone())
             .child(div().absolute().top_0().left_0().size_full().child(self.ink.clone()));
         let actions = if done {
-            let replay = ui::Button::new("stroke-replay").label("Replay").leading(ui::Icon::new("rotate-ccw")).ghost().tooltip("Write it again, in order").on_click(cx.listener(|this, _, _, cx| this.replay(cx)));
+            let replay = ui::Button::new("stroke-replay")
+                .label("Replay")
+                .leading(ui::Icon::new("rotate-ccw"))
+                .ghost()
+                .tooltip("Write it again, in order")
+                .on_click(cx.listener(|this, _, _, cx| this.replay(cx)));
             if self.own_grades {
                 let suggested = self.suggested();
                 let mut row = div().flex().flex_wrap().items_center().gap_2();
@@ -486,8 +505,15 @@ impl Render for StrokeReview {
                         Some(waits) => format!("{} · {}", rating.label(), waits[index]),
                         None => rating.label().to_owned(),
                     };
-                    let button = ui::Button::new(("stroke-grade", index)).label(label).shortcut((index + 1).to_string()).disabled(self.graded.is_some());
-                    let button = if Some(rating) == suggested { button.primary().tooltip("The app's grade: Space or Return") } else { button.outline() };
+                    let button = ui::Button::new(("stroke-grade", index))
+                        .label(label)
+                        .shortcut((index + 1).to_string())
+                        .disabled(self.graded.is_some());
+                    let button = if Some(rating) == suggested {
+                        button.primary().tooltip("The app's grade: Space or Return")
+                    } else {
+                        button.outline()
+                    };
                     row = row.child(button.on_click(cx.listener(move |this, _, _, cx| this.grade(rating, cx))));
                 }
                 row.child(replay).into_any_element()
@@ -499,8 +525,22 @@ impl Render for StrokeReview {
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(ui::Button::new("stroke-undo").label("Undo").leading(ui::Icon::new("undo-2")).outline().shortcut("⌘Z").disabled(self.quiz.next() == 0).on_click(cx.listener(|this, _, _, cx| this.undo(cx))))
-                .child(ui::Button::new("stroke-give-up").label("Give up").ghost().tooltip("Show the character, written in order").on_click(cx.listener(|this, _, window, cx| this.give_up(window, cx))))
+                .child(
+                    ui::Button::new("stroke-undo")
+                        .label("Undo")
+                        .leading(ui::Icon::new("undo-2"))
+                        .outline()
+                        .shortcut("⌘Z")
+                        .disabled(self.quiz.next() == 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
+                )
+                .child(
+                    ui::Button::new("stroke-give-up")
+                        .label("Give up")
+                        .ghost()
+                        .tooltip("Show the character, written in order")
+                        .on_click(cx.listener(|this, _, window, cx| this.give_up(window, cx))),
+                )
                 .into_any_element()
         };
         div()

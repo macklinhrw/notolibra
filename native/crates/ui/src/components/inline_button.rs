@@ -43,7 +43,15 @@ pub struct InlineButton {
 
 impl InlineButton {
     pub fn new(id: impl Into<ElementId>) -> InlineButton {
-        InlineButton { id: id.into(), label: SharedString::default(), tone: InlineTone::Default, icon: None, trailing_icon: None, tooltip: None, on_click: None }
+        InlineButton {
+            id: id.into(),
+            label: SharedString::default(),
+            tone: InlineTone::Default,
+            icon: None,
+            trailing_icon: None,
+            tooltip: None,
+            on_click: None,
+        }
     }
 
     pub fn label(mut self, label: impl Into<SharedString>) -> InlineButton {
@@ -125,13 +133,11 @@ impl RenderOnce for InlineButton {
             button = button.tooltip(move |window, cx| tip.build(window, cx));
         }
         if let Some(handler) = self.on_click {
-            button = button
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |event, window, cx| {
-                    if event.standard_click() {
-                        handler(event, window, cx)
-                    }
-                });
+            button = button.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(move |event, window, cx| {
+                if event.standard_click() {
+                    handler(event, window, cx)
+                }
+            });
         }
         button
     }

@@ -50,7 +50,9 @@ pub fn open(workspace: WeakEntity<PaneWorkspace>, group: Option<String>, window:
     let popup = cx.new(|cx| LauncherPopup::new(workspace, group, size(px(width), px(height)), window, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(popup.downgrade()));
     let view = popup.clone();
-    ::ui::open_dialog(window, cx, move |_, _| ::ui::Dialog::new("launcher-popup").unframed(px(crate::launcher::POPUP_CORNER)).width(px(width)).top(px(top)).child(view.clone()));
+    ::ui::open_dialog(window, cx, move |_, _| {
+        ::ui::Dialog::new("launcher-popup").unframed(px(crate::launcher::POPUP_CORNER)).width(px(width)).top(px(top)).child(view.clone())
+    });
     let launcher = popup.read(cx).launcher.clone();
     launcher.update(cx, |launcher, cx| launcher.focus_search(window, cx));
 }
@@ -69,7 +71,13 @@ pub fn current(cx: &App) -> Option<Entity<LauncherPane>> {
 }
 
 impl LauncherPopup {
-    fn new(workspace: WeakEntity<PaneWorkspace>, group: Option<String>, size: Size<Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        workspace: WeakEntity<PaneWorkspace>,
+        group: Option<String>,
+        size: Size<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let launcher = cx.new(|cx| LauncherPane::popup(f32::from(size.width), window, cx));
         let subscription = cx.subscribe_in(&launcher, window, move |_, _, event: &LauncherEvent, window, cx| {
             window.close_dialog(cx);

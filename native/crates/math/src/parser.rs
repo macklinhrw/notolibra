@@ -1,5 +1,6 @@
 //! `Parser.ts` and `parseTree.ts`.
 
+use crate::Settings;
 use crate::error::{ParseError, Result};
 use crate::functions::{self, ArgType, Context, FunctionSpec};
 use crate::lexer::{Loc, Token};
@@ -8,7 +9,6 @@ use crate::parse_node::{Kind, Mode, ParseNode, StyleStr};
 use crate::symbols;
 use crate::unicode;
 use crate::units::{Measurement, valid_unit};
-use crate::Settings;
 use std::rc::Rc;
 
 /// The deepest expression nesting accepted.
@@ -32,7 +32,14 @@ pub struct Parser<'s> {
 
 impl<'s> Parser<'s> {
     pub fn new(input: &str, settings: &'s Settings) -> Self {
-        Parser { mode: Mode::Math, gullet: MacroExpander::new(input, settings.max_expand, Mode::Math), settings, leftright_depth: 0, next_token: None, depth: 0 }
+        Parser {
+            mode: Mode::Math,
+            gullet: MacroExpander::new(input, settings.max_expand, Mode::Math),
+            settings,
+            leftright_depth: 0,
+            next_token: None,
+            depth: 0,
+        }
     }
 
     /// `expect`.
@@ -151,7 +158,11 @@ impl<'s> Parser<'s> {
         let Kind::Infix { replace_with, .. } = &infix.kind else { unreachable!() };
         let replace_with = *replace_with;
         let wrap = |mut nodes: Vec<ParseNode>, mode: Mode| {
-            if nodes.len() == 1 && matches!(nodes[0].kind, Kind::OrdGroup { .. }) { nodes.pop().unwrap() } else { ParseNode::ordgroup(mode, nodes) }
+            if nodes.len() == 1 && matches!(nodes[0].kind, Kind::OrdGroup { .. }) {
+                nodes.pop().unwrap()
+            } else {
+                ParseNode::ordgroup(mode, nodes)
+            }
         };
         let numer = wrap(numer_body, self.mode);
         let denom = wrap(denom_body, self.mode);
@@ -180,7 +191,8 @@ impl<'s> Parser<'s> {
 
     /// `formatUnsupportedCmd`: the command's text in the error colour.
     pub fn format_unsupported_cmd(&self, text: &str) -> ParseNode {
-        let ords = text.encode_utf16().map(|u| ParseNode::new(Mode::Text, Kind::TextOrd { text: String::from_utf16_lossy(&[u]) })).collect();
+        let ords =
+            text.encode_utf16().map(|u| ParseNode::new(Mode::Text, Kind::TextOrd { text: String::from_utf16_lossy(&[u]) })).collect();
         let text_node = ParseNode::new(self.mode, Kind::Text { body: ords, font: None });
         ParseNode::new(self.mode, Kind::Color { color: self.settings.error_color.clone(), body: vec![text_node] })
     }
@@ -264,7 +276,10 @@ impl<'s> Parser<'s> {
             }
         }
         if superscript.is_some() || subscript.is_some() {
-            Ok(Some(ParseNode::new(self.mode, Kind::SupSub { base: base.map(Box::new), sup: superscript.map(Box::new), sub: subscript.map(Box::new) })))
+            Ok(Some(ParseNode::new(
+                self.mode,
+                Kind::SupSub { base: base.map(Box::new), sup: superscript.map(Box::new), sub: subscript.map(Box::new) },
+            )))
         } else {
             Ok(base)
         }
@@ -533,7 +548,12 @@ impl<'s> Parser<'s> {
             if arg.chars().count() < 2 || first != arg.chars().last() {
                 return Err(ParseError::new("\\verb assertion failed --\n                    please report what input caused this bug"));
             }
-            let inner: String = { let mut c = arg.chars(); c.next(); c.next_back(); c.collect() };
+            let inner: String = {
+                let mut c = arg.chars();
+                c.next();
+                c.next_back();
+                c.collect()
+            };
             return Ok(Some(ParseNode::new(Mode::Text, Kind::Verb { body: inner, star })));
         }
         // Expand an accented base symbol per `unicodeSymbols`.
@@ -580,7 +600,11 @@ impl<'s> Parser<'s> {
                 return Err(ParseError::at(format!("Unknown accent ' {accent}'"), loc));
             };
             let command = if self.mode == Mode::Math { math_cmd.unwrap_or(text_cmd) } else { text_cmd };
-            symbol = ParseNode::with_loc(self.mode, loc, Kind::Accent { label: command.into(), is_stretchy: false, is_shifty: true, base: Box::new(symbol) });
+            symbol = ParseNode::with_loc(
+                self.mode,
+                loc,
+                Kind::Accent { label: command.into(), is_stretchy: false, is_shifty: true, base: Box::new(symbol) },
+            );
         }
         Ok(Some(symbol))
     }
@@ -597,7 +621,13 @@ pub struct ArgsSpec {
 
 impl ArgsSpec {
     pub fn of(spec: &FunctionSpec) -> ArgsSpec {
-        ArgsSpec { num_args: spec.num_args, num_optional_args: spec.num_optional_args, arg_types: spec.arg_types, primitive: spec.primitive, is_sqrt: spec.is_sqrt }
+        ArgsSpec {
+            num_args: spec.num_args,
+            num_optional_args: spec.num_optional_args,
+            arg_types: spec.arg_types,
+            primitive: spec.primitive,
+            is_sqrt: spec.is_sqrt,
+        }
     }
 }
 
@@ -744,4 +774,3 @@ pub fn parse_tree(input: &str, settings: &Settings) -> Result<Vec<ParseNode>> {
 pub fn set_text_macro(parser: &mut Parser, name: &str, value: &str, global: bool) {
     parser.gullet.macros.set(name, Some(MacroDef::Text(Rc::from(value))), global);
 }
-

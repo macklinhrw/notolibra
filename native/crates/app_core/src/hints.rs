@@ -92,15 +92,24 @@ impl NativeHints {
             .chain(extra)
             .collect();
         let mut targets = prune(found, within);
-        targets.sort_by(|a, b| (a.0.origin.y, a.0.origin.x).partial_cmp(&(b.0.origin.y, b.0.origin.x)).unwrap_or(std::cmp::Ordering::Equal));
+        targets
+            .sort_by(|a, b| (a.0.origin.y, a.0.origin.x).partial_cmp(&(b.0.origin.y, b.0.origin.x)).unwrap_or(std::cmp::Ordering::Equal));
         targets.truncate(MAX_HINTS);
         if targets.is_empty() {
             return None;
         }
         let labels = hint_labels(targets.len());
         // A label goes at its target's top left, or in its middle when something covers that corner.
-        let label_at = |bounds: Bounds<Pixels>| if corners.contains(&bounds) { bounds.origin } else { bounds.center() - point(px(8.), px(8.)) };
-        Some(NativeHints { items: targets.into_iter().zip(labels).map(|((bounds, action), label)| NativeHint { label, at: label_at(bounds), bounds, action }).collect(), typed: String::new() })
+        let label_at =
+            |bounds: Bounds<Pixels>| if corners.contains(&bounds) { bounds.origin } else { bounds.center() - point(px(8.), px(8.)) };
+        Some(NativeHints {
+            items: targets
+                .into_iter()
+                .zip(labels)
+                .map(|((bounds, action), label)| NativeHint { label, at: label_at(bounds), bounds, action })
+                .collect(),
+            typed: String::new(),
+        })
     }
 
     /// A key while the hints show (`key` as gpui names it: `a`, `escape`,
@@ -168,7 +177,10 @@ fn prune(found: Vec<(Bounds<Pixels>, HintAction)>, within: Bounds<Pixels>) -> Ve
 fn kept(found: &[(Bounds<Pixels>, bool)], within: Bounds<Pixels>) -> Vec<usize> {
     let holds = |outer: &Bounds<Pixels>, inner: &Bounds<Pixels>| {
         let slack = px(1.);
-        inner.origin.x >= outer.origin.x - slack && inner.origin.y >= outer.origin.y - slack && inner.bottom_right().x <= outer.bottom_right().x + slack && inner.bottom_right().y <= outer.bottom_right().y + slack
+        inner.origin.x >= outer.origin.x - slack
+            && inner.origin.y >= outer.origin.y - slack
+            && inner.bottom_right().x <= outer.bottom_right().x + slack
+            && inner.bottom_right().y <= outer.bottom_right().y + slack
     };
     let area = |b: &Bounds<Pixels>| f32::from(b.size.width) * f32::from(b.size.height);
     (0..found.len())
@@ -189,7 +201,8 @@ fn kept(found: &[(Bounds<Pixels>, bool)], within: Bounds<Pixels>) -> Vec<usize> 
 /// Presses and releases at `at`, as a click there, without moving the
 /// pointer (gpui-fast's `dispatch_events_in_place`).
 pub fn click(at: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let down = MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+    let down =
+        MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
     let up = MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 };
     window.dispatch_events_in_place(vec![PlatformInput::MouseDown(down), PlatformInput::MouseUp(up)], cx);
 }
@@ -205,7 +218,12 @@ pub fn activate(action: HintAction, window: &mut Window, cx: &mut App) {
 /// Scrolls whatever scrolls under `at` by `delta` (positive `y` shows
 /// what is further down), as the wheel would, without moving the pointer.
 pub fn scroll(at: Point<Pixels>, delta: Point<Pixels>, window: &mut Window, cx: &mut App) {
-    let event = ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(-delta.x, -delta.y)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved };
+    let event = ScrollWheelEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(-delta.x, -delta.y)),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+    };
     window.dispatch_events_in_place(vec![PlatformInput::ScrollWheel(event)], cx);
 }
 
@@ -229,14 +247,34 @@ mod native_tests {
         let in_card = b(20., 320., 60., 24.);
         let twin = b(20., 320., 60., 24.);
         let field = b(500., 100., 200., 40.);
-        let found = vec![(pane, true), (row, false), (fills_row, false), (small, false), (editor, true), (card, true), (in_card, false), (twin, false), (field, true), (field, true)];
+        let found = vec![
+            (pane, true),
+            (row, false),
+            (fills_row, false),
+            (small, false),
+            (editor, true),
+            (card, true),
+            (in_card, false),
+            (twin, false),
+            (field, true),
+            (field, true),
+        ];
         // The pane and the card hold controls; the row is the button filling it; two of one control or field keep the last.
         assert_eq!(kept(&found, pane), vec![2, 3, 4, 7, 9]);
     }
 
     #[test]
     fn keys_narrow_choose_and_cancel() {
-        let items = hint_labels(20).into_iter().enumerate().map(|(i, label)| NativeHint { label, bounds: b(0., i as f32 * 10., 10., 10.), action: HintAction::Click(point(px(1.), px(i as f32))), at: point(px(0.), px(0.)) }).collect();
+        let items = hint_labels(20)
+            .into_iter()
+            .enumerate()
+            .map(|(i, label)| NativeHint {
+                label,
+                bounds: b(0., i as f32 * 10., 10., 10.),
+                action: HintAction::Click(point(px(1.), px(i as f32))),
+                at: point(px(0.), px(0.)),
+            })
+            .collect();
         let mut hints = NativeHints { items, typed: String::new() };
         assert_eq!(hints.key("s"), HintKey::Narrowed);
         assert_eq!(hints.key("backspace"), HintKey::Narrowed);

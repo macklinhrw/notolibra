@@ -53,15 +53,15 @@ fn vault_paths() -> (PathBuf, PathBuf) {
 pub fn scratch_vaults() -> (PathBuf, PathBuf) {
     let (a, b) = vault_paths();
     let files: [(&Path, &[(&str, &str)]); 2] = [
-        (&a, &[
-            ("Alpha.md", "# Alpha\n\nThe first vault's note.\n"),
-            ("Sub/Deep.md", "# Deep\n\nA note in a folder.\n"),
-            (".second-brain/settings.md", "---\ntheme: gruvbox\n---\n"),
-        ]),
-        (&b, &[
-            ("Beta.md", "# Beta\n\nThe second vault's note.\n"),
-            (".second-brain/settings.md", "---\ntheme: solarized\n---\n"),
-        ]),
+        (
+            &a,
+            &[
+                ("Alpha.md", "# Alpha\n\nThe first vault's note.\n"),
+                ("Sub/Deep.md", "# Deep\n\nA note in a folder.\n"),
+                (".second-brain/settings.md", "---\ntheme: gruvbox\n---\n"),
+            ],
+        ),
+        (&b, &[("Beta.md", "# Beta\n\nThe second vault's note.\n"), (".second-brain/settings.md", "---\ntheme: solarized\n---\n")]),
     ];
     for (vault, notes) in files {
         let _ = std::fs::remove_dir_all(vault);
@@ -152,9 +152,33 @@ impl Run {
     fn type_text(&self, text: &str) {
         for ch in text.chars() {
             let code: u16 = match ch {
-                'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-                'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-                'k' => 40, 'n' => 45, 'm' => 46, ' ' => 49,
+                'a' => 0,
+                's' => 1,
+                'd' => 2,
+                'f' => 3,
+                'h' => 4,
+                'g' => 5,
+                'z' => 6,
+                'x' => 7,
+                'c' => 8,
+                'v' => 9,
+                'b' => 11,
+                'q' => 12,
+                'w' => 13,
+                'e' => 14,
+                'r' => 15,
+                'y' => 16,
+                't' => 17,
+                'o' => 31,
+                'u' => 32,
+                'i' => 34,
+                'p' => 35,
+                'l' => 37,
+                'j' => 38,
+                'k' => 40,
+                'n' => 45,
+                'm' => 46,
+                ' ' => 49,
                 _ => continue,
             };
             mac::post_key(self.ns(), true, code, &ch.to_string());
@@ -275,8 +299,13 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     );
 
     // Alpha, as it opened.
-    let opened = run.read(cx, |ws, cx| (ws.vault().canonicalize().ok(), ws.group_titles(), crate::appearance::vault(cx).map(Path::to_owned)));
-    check.ok("Alpha opens with its notes", opened.0.as_deref() == Some(a.as_path()) && opened.1.iter().flatten().any(|t| t == "Alpha"), format!("{opened:?}"));
+    let opened =
+        run.read(cx, |ws, cx| (ws.vault().canonicalize().ok(), ws.group_titles(), crate::appearance::vault(cx).map(Path::to_owned)));
+    check.ok(
+        "Alpha opens with its notes",
+        opened.0.as_deref() == Some(a.as_path()) && opened.1.iter().flatten().any(|t| t == "Alpha"),
+        format!("{opened:?}"),
+    );
     check.ok("Alpha's theme applies", theme(cx) == ThemeId::Gruvbox, theme(cx).id());
     run.shot("alpha");
 
@@ -289,7 +318,11 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.act(cx, |ws, window, cx| ws.split(&first, pane_layout::geometry::Edge::Right, true, window, cx));
     run.frames(400, cx).await;
     let alpha_layout = run.read(cx, |ws, _| ws.group_titles());
-    check.ok("Alpha's layout has its split", alpha_layout.iter().flatten().filter(|t| *t == "Alpha").count() == 2, format!("{alpha_layout:?}"));
+    check.ok(
+        "Alpha's layout has its split",
+        alpha_layout.iter().flatten().filter(|t| *t == "Alpha").count() == 2,
+        format!("{alpha_layout:?}"),
+    );
 
     // The Workspace views menu, as the ribbon opens it (a picture).
     let bottom = run.window.update(cx, |_, window, _| f32::from(window.viewport_size().height)).unwrap_or(860.);
@@ -315,7 +348,10 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (vault, status, layout) = run.read(cx, |ws, _| (ws.vault().canonicalize().ok(), ws.status_text(), ws.group_titles()));
     check.ok(
         "a failed save keeps the vault open with Electron's message",
-        vault.as_deref() == Some(a.as_path()) && status == super::vault::UNSAVED && layout == alpha_layout && crate::vaults::generation() == generation,
+        vault.as_deref() == Some(a.as_path())
+            && status == super::vault::UNSAVED
+            && layout == alpha_layout
+            && crate::vaults::generation() == generation,
         format!("{vault:?} {status:?}"),
     );
     run.shot("blocked");
@@ -338,7 +374,8 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(600, cx).await;
     let saved = std::fs::read_to_string(&alpha_file).unwrap_or_default();
     check.ok("Alpha's edit was saved to Alpha before the switch", saved.contains("blocked edited"), format!("{saved:?}"));
-    let (vault, titles, files_root) = run.read(cx, |ws, cx| (ws.vault().to_owned(), ws.group_titles(), ws.files_view().map(|e| e.read(cx).root().to_owned())));
+    let (vault, titles, files_root) =
+        run.read(cx, |ws, cx| (ws.vault().to_owned(), ws.group_titles(), ws.files_view().map(|e| e.read(cx).root().to_owned())));
     check.ok("Beta opens", vault == b && crate::vaults::generation() == generation + 1, vault.display());
     check.ok(
         "Beta's notes show, none of Alpha's",
@@ -348,9 +385,17 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("Beta's default layout opens (Files, its note, a page)", titles.len() == 3, format!("{titles:?}"));
     check.ok("the Files view lists Beta", files_root.as_deref() == Some(b.as_path()), format!("{files_root:?}"));
     let appearance_vault = cx.update(|cx| crate::appearance::vault(cx).map(Path::to_owned));
-    check.ok("Beta's theme and settings apply", theme(cx) == ThemeId::Solarized && appearance_vault.as_deref() == Some(b.as_path()), theme(cx).id());
+    check.ok(
+        "Beta's theme and settings apply",
+        theme(cx) == ThemeId::Solarized && appearance_vault.as_deref() == Some(b.as_path()),
+        theme(cx).id(),
+    );
     check.ok("Settings closed", !settings_open(run, cx), "");
-    check.ok("Beta is remembered", crate::vaults::remembered_in(&support).as_deref() == Some(b.as_path()), format!("{:?}", crate::vaults::remembered_in(&support)));
+    check.ok(
+        "Beta is remembered",
+        crate::vaults::remembered_in(&support).as_deref() == Some(b.as_path()),
+        format!("{:?}", crate::vaults::remembered_in(&support)),
+    );
     let gone = released.is_some_and(|weak| weak.upgrade().is_none());
     check.ok("Alpha's views are released", gone, "");
     run.shot("beta");
@@ -365,7 +410,11 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
                 note.flush_for_explorer(cx)
             })
         });
-        check.ok("a held view of Alpha refuses to save", result.is_err() && std::fs::read_to_string(&alpha_file).unwrap_or_default() == saved, format!("{result:?}"));
+        check.ok(
+            "a held view of Alpha refuses to save",
+            result.is_err() && std::fs::read_to_string(&alpha_file).unwrap_or_default() == saved,
+            format!("{result:?}"),
+        );
     } else {
         check.ok("a held view of Alpha refuses to save", false, "no second view");
     }
@@ -373,14 +422,21 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(3200, cx).await;
     let stale_listing = explorer.as_ref().map(|e| cx.update(|cx| e.read(cx).row_center_for_test("Outside.md").is_some()));
     check.ok("Alpha's Files view stopped listing Alpha", stale_listing == Some(false), format!("{stale_listing:?}"));
-    let beta_listing = run.read(cx, |ws, cx| ws.files_view().map(|e| (e.read(cx).row_center_for_test("Outside.md").is_some(), e.read(cx).row_center_for_test("Beta.md").is_some())));
+    let beta_listing = run.read(cx, |ws, cx| {
+        ws.files_view()
+            .map(|e| (e.read(cx).row_center_for_test("Outside.md").is_some(), e.read(cx).row_center_for_test("Beta.md").is_some()))
+    });
     check.ok("Beta's Files view lists only Beta", beta_listing == Some((false, true)), format!("{beta_listing:?}"));
     let mut expected_a = before_a.clone();
     let after_a = snapshot(&a);
     expected_a.insert("Outside.md".into(), after_a.get("Outside.md").cloned().unwrap_or_default());
     check.ok("nothing wrote into Alpha after the switch", after_a == expected_a, format!("{:?}", after_a.keys().collect::<Vec<_>>()));
     let after_b = snapshot(&b);
-    let changed_b: Vec<&String> = after_b.keys().filter(|k| before_b.get(*k) != after_b.get(*k)).chain(before_b.keys().filter(|k| !after_b.contains_key(*k))).collect();
+    let changed_b: Vec<&String> = after_b
+        .keys()
+        .filter(|k| before_b.get(*k) != after_b.get(*k))
+        .chain(before_b.keys().filter(|k| !after_b.contains_key(*k)))
+        .collect();
     check.ok("nothing wrote into Beta meanwhile", changed_b.is_empty(), format!("{changed_b:?}"));
     drop(stale_note);
     drop(explorer);
@@ -398,10 +454,15 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (vault, titles) = run.read(cx, |ws, _| (ws.vault().to_owned(), ws.group_titles()));
     check.ok("Alpha opens again with its own layout", vault == a && titles == alpha_layout, format!("{titles:?} vs {alpha_layout:?}"));
     check.ok("Alpha's theme comes back", theme(cx) == ThemeId::Gruvbox, theme(cx).id());
-    let text = run.read(cx, |ws, cx| ws.panes_of("note").first().and_then(|id| ws.note_pane(id)).map(|n| n.read(cx).editor().read(cx).text().to_owned()));
+    let text = run.read(cx, |ws, cx| {
+        ws.panes_of("note").first().and_then(|id| ws.note_pane(id)).map(|n| n.read(cx).editor().read(cx).text().to_owned())
+    });
     check.ok("Alpha's note shows the saved edit", text.as_deref().is_some_and(|t| t.contains("blocked edited")), format!("{text:?}"));
     run.frames(200, cx).await;
-    let expanded = run.read(cx, |ws, cx| ws.files_view().map(|e| (e.read(cx).row_center_for_test("Sub/Deep.md").is_some(), e.read(cx).row_center_for_test("Outside.md").is_some())));
+    let expanded = run.read(cx, |ws, cx| {
+        ws.files_view()
+            .map(|e| (e.read(cx).row_center_for_test("Sub/Deep.md").is_some(), e.read(cx).row_center_for_test("Outside.md").is_some()))
+    });
     check.ok("Alpha's expansion comes back, with the file made meanwhile", expanded == Some((true, true)), format!("{expanded:?}"));
     run.shot("alpha-again");
 
@@ -409,17 +470,27 @@ async fn switching(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.choose(cx, &b);
     run.frames(600, cx).await;
     let titles = run.read(cx, |ws, _| ws.group_titles());
-    check.ok("Beta's layout comes back without its page", titles == beta_layout && run.read(cx, |ws, _| ws.panes_of("browser").is_empty()), format!("{titles:?} vs {beta_layout:?}"));
+    check.ok(
+        "Beta's layout comes back without its page",
+        titles == beta_layout && run.read(cx, |ws, _| ws.panes_of("browser").is_empty()),
+        format!("{titles:?} vs {beta_layout:?}"),
+    );
 
     // Reopening the open vault changes nothing; a missing folder is refused.
     let generation = crate::vaults::generation();
     let same = run.act(cx, |ws, window, cx| ws.open_vault(b.clone(), window, cx));
-    check.ok("reopening the open vault keeps everything", same == Some(Ok(())) && crate::vaults::generation() == generation && run.read(cx, |ws, _| ws.group_titles()) == beta_layout, format!("{same:?}"));
+    check.ok(
+        "reopening the open vault keeps everything",
+        same == Some(Ok(())) && crate::vaults::generation() == generation && run.read(cx, |ws, _| ws.group_titles()) == beta_layout,
+        format!("{same:?}"),
+    );
     let missing = run.act(cx, |ws, window, cx| ws.open_vault(scratch_dir().join("Missing"), window, cx));
     let status = run.read(cx, |ws, _| ws.status_text());
     check.ok(
         "a missing folder is refused and Beta stays open",
-        matches!(&missing, Some(Err(message)) if message.contains("no longer exists")) && status.contains("no longer exists") && run.read(cx, |ws, _| ws.vault().to_owned()) == b,
+        matches!(&missing, Some(Err(message)) if message.contains("no longer exists"))
+            && status.contains("no longer exists")
+            && run.read(cx, |ws, _| ws.vault().to_owned()) == b,
         format!("{missing:?}"),
     );
 

@@ -36,12 +36,12 @@ mod python;
 mod sections;
 mod servers;
 mod signature;
-mod text;
-mod tex;
-mod tidy;
-mod typescript;
 #[cfg(test)]
 mod tests;
+mod tex;
+mod text;
+mod tidy;
+mod typescript;
 
 /// Which server (or convention) produced the docs: each has its own shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -179,10 +179,19 @@ pub struct Entry {
 pub enum Block {
     Paragraph(Vec<Inline>),
     Code(CodeBlock),
-    Heading { level: u8, content: Vec<Inline> },
-    List { ordered: bool, items: Vec<Vec<Block>> },
+    Heading {
+        level: u8,
+        content: Vec<Inline>,
+    },
+    List {
+        ordered: bool,
+        items: Vec<Vec<Block>>,
+    },
     Quote(Vec<Block>),
-    Table { header: Vec<Vec<Inline>>, rows: Vec<Vec<Vec<Inline>>> },
+    Table {
+        header: Vec<Vec<Inline>>,
+        rows: Vec<Vec<Vec<Inline>>>,
+    },
     Rule,
     /// Plain text shown as sent (a `PlainText` doc, or text that must keep its layout).
     Preformatted(String),

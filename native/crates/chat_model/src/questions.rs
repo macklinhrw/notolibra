@@ -29,7 +29,12 @@ impl StoredQuestion {
         if approval.kind != ApprovalKind::Question || questions.iter().any(|q| q.secret == Some(true) || q.question.trim().is_empty()) {
             return None;
         }
-        Some(StoredQuestion { request_id: approval.request_id.clone(), turn_id: approval.turn_id.clone(), questions, created_at: approval.created_at })
+        Some(StoredQuestion {
+            request_id: approval.request_id.clone(),
+            turn_id: approval.turn_id.clone(),
+            questions,
+            created_at: approval.created_at,
+        })
     }
 
     /// The card it comes back as.
@@ -89,9 +94,21 @@ mod tests {
 
     #[test]
     fn answers_read_as_t3s_message() {
-        let q = |id: &str, text: &str| ChatQuestion { id: id.into(), header: String::new(), question: text.into(), options: Vec::new(), multi_select: false, other: true, secret: None };
+        let q = |id: &str, text: &str| ChatQuestion {
+            id: id.into(),
+            header: String::new(),
+            question: text.into(),
+            options: Vec::new(),
+            multi_select: false,
+            other: true,
+            secret: None,
+        };
         let questions = vec![q("a", "Which tone?"), q("b", "How long?"), q("c", "Anything else?")];
-        let answers = QuestionAnswers::from([("a".into(), vec!["Formal".into(), "Warm".into()]), ("b".into(), vec!["Short".into()]), ("c".into(), vec![" ".into()])]);
+        let answers = QuestionAnswers::from([
+            ("a".into(), vec!["Formal".into(), "Warm".into()]),
+            ("b".into(), vec!["Short".into()]),
+            ("c".into(), vec![" ".into()]),
+        ]);
         assert_eq!(answer_text(&questions, &answers).as_deref(), Some("Which tone?\nFormal, Warm\n\nHow long?\nShort"));
         assert_eq!(answer_text(&questions, &QuestionAnswers::new()), None);
     }

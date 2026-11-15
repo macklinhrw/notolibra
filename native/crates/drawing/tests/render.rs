@@ -29,7 +29,9 @@ drawing: v1
 fn renders_every_shape_kind() {
     let cache = PaintCache::new();
     let pixmap = render_preview(SAMPLE, 960, None, &cache, &|_| None).unwrap();
-    if let Ok(dir) = std::env::var("DRAWING_RENDER_OUT") { std::fs::write(format!("{dir}/sample.png"), canvas_core::raster::encode_png(&pixmap)).unwrap(); }
+    if let Ok(dir) = std::env::var("DRAWING_RENDER_OUT") {
+        std::fs::write(format!("{dir}/sample.png"), canvas_core::raster::encode_png(&pixmap)).unwrap();
+    }
     assert!((960..=961).contains(&pixmap.width()) && pixmap.height() > 400, "{}x{}", pixmap.width(), pixmap.height());
     let painted = pixmap.data().iter().filter(|p| p.a > 0).count();
     assert!(painted > 50_000, "{painted}");
@@ -39,7 +41,11 @@ fn renders_every_shape_kind() {
     assert!((192..=193).contains(&frame.height()));
     let shapes: Vec<_> = parse_drawing(SAMPLE).unwrap().shapes.into_iter().map(Arc::new).collect();
     let svg = export_svg(&shapes, true, &cache, &|_| None).unwrap();
-    assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\"") && svg.contains("<clipPath id=\"clip-a8\">") && svg.contains("pattern id=\"hatch0\""));
+    assert!(
+        svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\"")
+            && svg.contains("<clipPath id=\"clip-a8\">")
+            && svg.contains("pattern id=\"hatch0\"")
+    );
     assert!(svg.contains("Sticky note") && svg.contains("&#39;Shantell Sans&#39;"));
 }
 
@@ -51,20 +57,64 @@ fn timings_for_five_thousand_strokes() {
     use std::time::Instant;
     let keys = canvas_core::fractional::generate_n_keys_between(None, None, 5000).unwrap();
     let mut seed = 1u64;
-    let mut next = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; (seed % 1000) as f64 / 1000.0 };
-    let shapes: Vec<Arc<Shape>> = (0..5000).map(|i| {
-        let mut points = Vec::new();
-        let (mut x, mut y) = (0.0, 0.0);
-        for _ in 0..40 { points.extend([x, y, 0.5]); x += next() * 6.0 - 1.0; y += next() * 6.0 - 3.0; }
-        Arc::new(Shape { id: format!("s{i}"), index: keys[i].clone(), x: (i % 100) as f64 * 70.0, y: (i / 100) as f64 * 70.0, rotation: 0.0, opacity: 1.0, color: DrawColor::ALL[i % 12], size: DrawSize::M, fill: DrawFill::None, dash: DrawDash::Draw, locked: false, groups: vec![], frame: None, page: None, link: None, kind: ShapeKind::Draw { points, pen: false, closed: false } })
-    }).collect();
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % 1000) as f64 / 1000.0
+    };
+    let shapes: Vec<Arc<Shape>> = (0..5000)
+        .map(|i| {
+            let mut points = Vec::new();
+            let (mut x, mut y) = (0.0, 0.0);
+            for _ in 0..40 {
+                points.extend([x, y, 0.5]);
+                x += next() * 6.0 - 1.0;
+                y += next() * 6.0 - 3.0;
+            }
+            Arc::new(Shape {
+                id: format!("s{i}"),
+                index: keys[i].clone(),
+                x: (i % 100) as f64 * 70.0,
+                y: (i / 100) as f64 * 70.0,
+                rotation: 0.0,
+                opacity: 1.0,
+                color: DrawColor::ALL[i % 12],
+                size: DrawSize::M,
+                fill: DrawFill::None,
+                dash: DrawDash::Draw,
+                locked: false,
+                groups: vec![],
+                frame: None,
+                page: None,
+                link: None,
+                kind: ShapeKind::Draw { points, pen: false, closed: false },
+            })
+        })
+        .collect();
     let cache = PaintCache::new();
     let started = Instant::now();
-    for shape in &shapes { cache.get(shape, &drawing::model::DARK_PALETTE); }
+    for shape in &shapes {
+        cache.get(shape, &drawing::model::DARK_PALETTE);
+    }
     println!("paint 5,000 strokes: {:.1} ms", started.elapsed().as_secs_f64() * 1000.0);
-    for (label, scale, rect) in [("tile at fit (all shapes)", 0.073, canvas_core::geom::Rect { x: 0.0, y: 0.0, w: 7000.0, h: 3500.0 }), ("tile at 100%", 2.0, canvas_core::geom::Rect { x: 0.0, y: 0.0, w: 256.0, h: 256.0 })] {
+    for (label, scale, rect) in [
+        ("tile at fit (all shapes)", 0.073, canvas_core::geom::Rect { x: 0.0, y: 0.0, w: 7000.0, h: 3500.0 }),
+        ("tile at 100%", 2.0, canvas_core::geom::Rect { x: 0.0, y: 0.0, w: 256.0, h: 256.0 }),
+    ] {
         let started = Instant::now();
-        let pixmap = drawing::render::render_view(&shapes, rect, scale, 512, 512, None, &drawing::model::DARK_PALETTE, &cache, &|_| None, &Default::default());
+        let pixmap = drawing::render::render_view(
+            &shapes,
+            rect,
+            scale,
+            512,
+            512,
+            None,
+            &drawing::model::DARK_PALETTE,
+            &cache,
+            &|_| None,
+            &Default::default(),
+        );
         println!("{label}: {:.1} ms ({} px)", started.elapsed().as_secs_f64() * 1000.0, pixmap.width());
     }
 }

@@ -35,7 +35,8 @@ pub fn rename_title(title: &str) -> Result<String, &'static str> {
         Some(at) if name.is_char_boundary(at) && name[at..].eq_ignore_ascii_case(".md") => &name[..at],
         _ => name,
     };
-    let bad = |c: char| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '[' | ']' | '\u{00}'..='\u{1F}' | '\u{7F}');
+    let bad =
+        |c: char| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '[' | ']' | '\u{00}'..='\u{1F}' | '\u{7F}');
     if name.is_empty() || name.len() + 3 > 255 || name.chars().any(bad) || name.starts_with('.') || name.ends_with(['.', ' ']) {
         return Err(TITLE_ERROR);
     }
@@ -88,9 +89,8 @@ pub fn page_link(name: &str) -> String {
 fn file_url_path(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for byte in path.bytes() {
-        let encode = byte <= 0x20
-            || byte >= 0x7F
-            || matches!(byte, b'"' | b'#' | b'<' | b'>' | b'?' | b'^' | b'`' | b'{' | b'}' | b'%' | b'\\');
+        let encode =
+            byte <= 0x20 || byte >= 0x7F || matches!(byte, b'"' | b'#' | b'<' | b'>' | b'?' | b'^' | b'`' | b'{' | b'}' | b'%' | b'\\');
         if encode {
             out.push_str(&format!("%{byte:02X}"));
         } else {
@@ -167,10 +167,7 @@ pub fn link_path_candidates(from: &str, target: &str, wiki: bool) -> (Vec<String
     } else if target.starts_with('/') {
         vec![rooted.clone()]
     } else if !target.contains('/') {
-        (0..=directory.len())
-            .rev()
-            .map(|depth| directory[..depth].iter().copied().chain([target]).collect::<Vec<_>>().join("/"))
-            .collect()
+        (0..=directory.len()).rev().map(|depth| directory[..depth].iter().copied().chain([target]).collect::<Vec<_>>().join("/")).collect()
     } else if wiki {
         vec![rooted.clone(), relative]
     } else {
@@ -504,17 +501,18 @@ fn canvas_kind(content: &str) -> Option<&'static str> {
     while !content.is_char_boundary(end) {
         end -= 1;
     }
-    let head: String = content[..end].chars().scan(0usize, |units, c| {
-        *units += c.len_utf16();
-        (*units <= 8192).then_some(c)
-    }).collect();
+    let head: String = content[..end]
+        .chars()
+        .scan(0usize, |units, c| {
+            *units += c.len_utf16();
+            (*units <= 8192).then_some(c)
+        })
+        .collect();
     let front = FRONT.captures(&head)?.get(1)?.as_str();
     ["drawing", "artboard", "library"].into_iter().find(|kind| {
         front.split('\n').any(|line| {
             let line = line.strip_suffix('\r').unwrap_or(line);
-            line.strip_prefix(kind)
-                .and_then(|rest| rest.strip_prefix(':'))
-                .is_some_and(|rest| rest.trim_matches([' ', '\t']) == "v1")
+            line.strip_prefix(kind).and_then(|rest| rest.strip_prefix(':')).is_some_and(|rest| rest.trim_matches([' ', '\t']) == "v1")
         })
     })
 }
@@ -624,7 +622,8 @@ fn link_spans(content: &str) -> LinkSpans {
     // Drawing shapes keep `"link":"[[target]]"` and artboard images
     // `"src":"[[path]]"` in their fenced data; they rename like wiki links.
     if let Some(data) = canvas_data(content, body) {
-        let pattern = Regex::new(&format!(r#""{}":"\[\[((?:[^\]"\\|]|\\.)+)(?:\|(?:[^\]"\\]|\\.)*)?\]\]""#, data.links)).expect("link pattern");
+        let pattern =
+            Regex::new(&format!(r#""{}":"\[\[((?:[^\]"\\|]|\\.)+)(?:\|(?:[^\]"\\]|\\.)*)?\]\]""#, data.links)).expect("link pattern");
         for found in pattern.captures_iter(data.text) {
             let inner = found.get(1).unwrap();
             let Some(raw) = json_unescape(inner.as_str()) else { continue };
@@ -729,10 +728,7 @@ pub fn rename_links(
     options: RenameOptions,
 ) -> Result<String, &'static str> {
     let mapped = |file: &str| -> Option<String> {
-        options
-            .paths
-            .and_then(|paths| paths.get(file).cloned())
-            .or_else(|| (file == old_path).then(|| new_path.to_owned()))
+        options.paths.and_then(|paths| paths.get(file).cloned()).or_else(|| (file == old_path).then(|| new_path.to_owned()))
     };
     let LinkSpans { header, start, tags, spans } = link_spans(content);
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
@@ -946,7 +942,8 @@ mod tests {
     #[test]
     fn tags_frontmatter_and_drawing_data() {
         let pages = resolver(&["Topic.md", "Notes/A.md"]);
-        let content = "---\nrelated: [\"[[Topic#H]]\", \"x\"]\nsource: \"[[Topic]]\"\ntags: [Topic, other]\n---\nSee #Topic and #[[Topic]].\n";
+        let content =
+            "---\nrelated: [\"[[Topic#H]]\", \"x\"]\nsource: \"[[Topic]]\"\ntags: [Topic, other]\n---\nSee #Topic and #[[Topic]].\n";
         let updated = rename(content, "Notes/A.md", &pages, "Topic.md", "Subject.md");
         assert_eq!(
             updated,
@@ -1014,8 +1011,11 @@ mod tests {
             page("Course/sub/New.md", &["l1"]),
         ];
         let folders = |list: &[&str]| list.iter().map(|f| f.to_string()).collect::<Vec<_>>();
-        let (f0, f1) = (folders(&["Course", "Archive", "notes", "Assets"]), folders(&["Archive", "notes", "Assets", "Course", "Course/sub"]));
-        let files = |pages: &[(String, Vec<String>)], extra: &[String]| pages.iter().map(|(p, _)| p.clone()).chain(extra.iter().cloned()).collect::<Vec<_>>();
+        let (f0, f1) =
+            (folders(&["Course", "Archive", "notes", "Assets"]), folders(&["Archive", "notes", "Assets", "Course", "Course/sub"]));
+        let files = |pages: &[(String, Vec<String>)], extra: &[String]| {
+            pages.iter().map(|(p, _)| p.clone()).chain(extra.iter().cloned()).collect::<Vec<_>>()
+        };
         let mut resolver = PageResolver::new("/v", &start, &f0, &files(&start, &f0));
         for (path, aliases) in &start {
             if !end.iter().any(|(p, a)| p == path && a == aliases) {

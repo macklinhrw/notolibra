@@ -82,7 +82,14 @@ fn summary_in(line: &str) -> Option<String> {
 impl MessageDoc {
     /// Draws closed Mermaid and `lilypond` fences in a parse of `text[start..]` (`chunk`)
     /// whose diagrams are ready; asks for the others.
-    pub(super) fn apply_diagrams(&mut self, chunk: &str, tree: &markdown::Tree, ranges: &[Range<u32>], split: &mut [LineDecorations], start: u32) {
+    pub(super) fn apply_diagrams(
+        &mut self,
+        chunk: &str,
+        tree: &markdown::Tree,
+        ranges: &[Range<u32>],
+        split: &mut [LineDecorations],
+        start: u32,
+    ) {
         if !self.chat {
             return;
         }
@@ -91,7 +98,13 @@ impl MessageDoc {
             let key = DiagramCache::fence_key(&fence, &palette, CHAT_MUSIC_WIDTH);
             let Some(drawn) = DIAGRAMS.with(|d| d.borrow().get(key)) else {
                 if DIAGRAMS.with(|d| d.borrow_mut().start(key)) {
-                    self.extras.requests.push(DiagramRequest { key, kind: fence.kind, source: fence.source.clone(), palette: palette.clone(), width: CHAT_MUSIC_WIDTH });
+                    self.extras.requests.push(DiagramRequest {
+                        key,
+                        kind: fence.kind,
+                        source: fence.source.clone(),
+                        palette: palette.clone(),
+                        width: CHAT_MUSIC_WIDTH,
+                    });
                 }
                 self.extras.waiting.insert(key);
                 continue;
@@ -104,7 +117,12 @@ impl MessageDoc {
                 index += 1;
             }
             if let Some(line) = split.get_mut(first) {
-                line.block = Some(Rc::new(BlockSpec::new(fence.from + start, fence.to + start, key, BlockKind::Diagram { image: image.clone(), natural: *natural, caret: fence.body + start })));
+                line.block = Some(Rc::new(BlockSpec::new(
+                    fence.from + start,
+                    fence.to + start,
+                    key,
+                    BlockKind::Diagram { image: image.clone(), natural: *natural, caret: fence.body + start },
+                )));
             }
         }
     }
@@ -146,7 +164,8 @@ impl MessageDoc {
         if !self.chat || self.streaming || !self.text.contains("<details") {
             return;
         }
-        let text_of = |doc: &MessageDoc, i: usize| doc.text[doc.lines[i].range.start as usize..doc.lines[i].range.end as usize].trim().to_owned();
+        let text_of =
+            |doc: &MessageDoc, i: usize| doc.text[doc.lines[i].range.start as usize..doc.lines[i].range.end as usize].trim().to_owned();
         let mut i = 0;
         while i < self.lines.len() {
             let line = text_of(self, i);
@@ -191,7 +210,13 @@ impl MessageDoc {
                     change(index, &|d| d.hidden = true);
                 }
             }
-            self.actions.blocks.push(ActionBlock { from, to: close_end, kind: ActionKind::Details, body: from..close_end, language: Some(summary) });
+            self.actions.blocks.push(ActionBlock {
+                from,
+                to: close_end,
+                kind: ActionKind::Details,
+                body: from..close_end,
+                language: Some(summary),
+            });
             i = close + 1;
         }
         self.actions.blocks.sort_by_key(|b| b.from);
@@ -208,7 +233,12 @@ mod tests {
         let mut doc = MessageDoc::chat(text, false);
         let block = doc.action_blocks().iter().find(|b| b.kind == ActionKind::Details).cloned().expect("a details block");
         assert_eq!(block.language.as_deref(), Some("The long part"));
-        let hidden = |doc: &MessageDoc| doc.lines.iter().filter(|l| doc.text[l.range.start as usize..l.range.end as usize].contains("Hidden")).all(|l| l.decorations.hidden);
+        let hidden = |doc: &MessageDoc| {
+            doc.lines
+                .iter()
+                .filter(|l| doc.text[l.range.start as usize..l.range.end as usize].contains("Hidden"))
+                .all(|l| l.decorations.hidden)
+        };
         assert!(hidden(&doc) && !doc.details_open(block.from));
         doc.toggle_details(block.from);
         assert!(!hidden(&doc) && doc.details_open(block.from));

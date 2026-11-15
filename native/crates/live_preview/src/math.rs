@@ -40,7 +40,13 @@ pub fn math_regions_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>) -
         if (node.to() as usize) <= metadata
             || matches!(
                 node.kind(),
-                NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::InlineCode | NodeKind::HTMLBlock | NodeKind::Link | NodeKind::Image | NodeKind::Autolink
+                NodeKind::FencedCode
+                    | NodeKind::CodeBlock
+                    | NodeKind::InlineCode
+                    | NodeKind::HTMLBlock
+                    | NodeKind::Link
+                    | NodeKind::Image
+                    | NodeKind::Autolink
             )
         {
             skip_until = node.to().max(node.from() + 1);
@@ -65,10 +71,7 @@ pub fn math_regions_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>) -
             raw[delimiter..raw.len() - delimiter].replace('\n', " ").trim().to_owned()
         };
         let display = block
-            || delimiter == 2
-                && node
-                    .parent()
-                    .is_some_and(|p| p.is(NodeKind::Paragraph) && p.from() == node.from() && p.to() == node.to());
+            || delimiter == 2 && node.parent().is_some_and(|p| p.is(NodeKind::Paragraph) && p.from() == node.from() && p.to() == node.to());
         result.push(MathRegion { from: node.from(), to: node.to(), source, display, block, delimiter: delimiter as u32 });
     }
     result
@@ -95,7 +98,13 @@ fn floor(text: &str, mut at: usize) -> usize {
 }
 
 fn frontmatter_end(text: &str) -> Option<usize> {
-    let first = if text.starts_with("---\n") { 4 } else if text.starts_with("---\r\n") { 5 } else { return None };
+    let first = if text.starts_with("---\n") {
+        4
+    } else if text.starts_with("---\r\n") {
+        5
+    } else {
+        return None;
+    };
     let mut pos = first;
     loop {
         let end = text[pos..].find('\n').map(|i| pos + i)?;

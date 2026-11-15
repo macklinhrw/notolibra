@@ -354,11 +354,19 @@ pub fn reminder_label(date: &str, time: &str, now: JsDate) -> ReminderLabel {
     };
     let (hours, minutes, seconds) = time_parts(time);
     let exact = time.len() > 5;
-    let clock = if exact { calendar::clock(at.hours(), at.minutes(), Some(at.seconds())) } else { calendar::time_label(&format!("{hours:02}:{minutes:02}")) };
+    let clock = if exact {
+        calendar::clock(at.hours(), at.minutes(), Some(at.seconds()))
+    } else {
+        calendar::time_label(&format!("{hours:02}:{minutes:02}"))
+    };
     let day = calendar::day_of(at);
     let (year, month, d) = calendar::parts(day);
     let full_clock = calendar::clock(at.hours(), at.minutes(), exact.then_some(seconds.unwrap_or(0)));
-    let full = format!("{}, {} {d}, {year} at {full_clock}", calendar::WEEKDAY_NAMES[calendar::weekday(day) as usize], calendar::MONTH_NAMES[month as usize - 1]);
+    let full = format!(
+        "{}, {} {d}, {year} at {full_clock}",
+        calendar::WEEKDAY_NAMES[calendar::weekday(day) as usize],
+        calendar::MONTH_NAMES[month as usize - 1]
+    );
     ReminderLabel { text: format!("{} {clock}", calendar::day_label(date, &calendar::date_key_of(now))), due: at.time <= now.time, full }
 }
 
@@ -419,10 +427,11 @@ pub fn commit_edit(line: &str, line_from: usize, from: usize, now: JsDate, all_d
         return None;
     }
     let reminder = parse_reminder(&draft.text, now, all_day_time)?;
-    let end = line_from + match block_id().find(line) {
-        Ok(Some(id)) => id.start(),
-        _ => line.len(),
-    };
+    let end = line_from
+        + match block_id().find(line) {
+            Ok(Some(id)) => id.start(),
+            _ => line.len(),
+        };
     Some((from, end, format_reminder(&reminder.date, &reminder.time, &reminder.text, reminder.recurrence.as_deref())))
 }
 
@@ -452,7 +461,11 @@ pub struct MentionRow {
 pub fn mention_rows(mention: &Mention, now: JsDate, all_day_time: &str) -> (Vec<MentionRow>, &'static str) {
     match mention {
         Mention::Menu { query, .. } => (
-            MENTION_KINDS.iter().filter(|(id, _, _)| id.starts_with(query.as_str())).map(|(_, label, description)| MentionRow { title: label.to_string(), detail: description.to_string(), enabled: true }).collect(),
+            MENTION_KINDS
+                .iter()
+                .filter(|(id, _, _)| id.starts_with(query.as_str()))
+                .map(|(_, label, description)| MentionRow { title: label.to_string(), detail: description.to_string(), enabled: true })
+                .collect(),
             "↵ Select · Esc Dismiss",
         ),
         Mention::Compose { text, .. } => match parse_reminder(text, now, all_day_time) {
@@ -467,7 +480,11 @@ pub fn mention_rows(mention: &Mention, now: JsDate, all_day_time: &str) -> (Vec<
                 (vec![MentionRow { title, detail, enabled: true }], "↵ Set reminder · Esc Keep as text")
             }
             None => (
-                vec![MentionRow { title: "When should this remind you?".into(), detail: "Try “in 10 minutes”, “tomorrow 9am”, “fri at 3” or “every monday”.".into(), enabled: false }],
+                vec![MentionRow {
+                    title: "When should this remind you?".into(),
+                    detail: "Try “in 10 minutes”, “tomorrow 9am”, “fri at 3” or “every monday”.".into(),
+                    enabled: false,
+                }],
                 "Esc Keep as text",
             ),
         },
@@ -482,8 +499,22 @@ mod tests {
     #[test]
     fn line_ranges_match_the_original() {
         let pieces = [
-            "@reminder 2026-09-27 20:58 Check", "@reminder 2026-09-27 20:58:40 x 🔁 every day", "@reminder 2026-09-27 25:00 bad", "```", "~~~", "  ```js",
-            "`code @reminder 2026-01-01 10:00 no`", "``", "---", "text", "(", "-", "x@reminder 2026-01-01 10:00 no", " ^id", "\r", "",
+            "@reminder 2026-09-27 20:58 Check",
+            "@reminder 2026-09-27 20:58:40 x 🔁 every day",
+            "@reminder 2026-09-27 25:00 bad",
+            "```",
+            "~~~",
+            "  ```js",
+            "`code @reminder 2026-01-01 10:00 no`",
+            "``",
+            "---",
+            "text",
+            "(",
+            "-",
+            "x@reminder 2026-01-01 10:00 no",
+            " ^id",
+            "\r",
+            "",
         ];
         let mut seed = 99u64;
         let mut next = |n: usize| {
@@ -523,15 +554,20 @@ mod tests {
     #[test]
     fn finds_committed_reminders_outside_code_and_frontmatter() {
         let note = [
-            "---", "note: \"@reminder 2026-01-01 10:00 in yaml\"", "---",
+            "---",
+            "note: \"@reminder 2026-01-01 10:00 in yaml\"",
+            "---",
             "- @reminder 2026-09-27 20:58 Check the oven ^abc123",
             "Call @reminder 2026-09-28 09:00 the bank 🔁 every weekday",
             "`@reminder 2026-09-28 09:00 inline code`",
-            "```", "@reminder 2026-09-28 09:00 fenced", "```",
+            "```",
+            "@reminder 2026-09-28 09:00 fenced",
+            "```",
             "mail@reminder 2026-09-28 09:00 not a mention",
             "@reminder 2026-09-28 25:00 invalid time",
             "@reminder tomorrow uncommitted",
-        ].join("\n");
+        ]
+        .join("\n");
         let found = extract_reminders(&note);
         let brief: Vec<_> = found.iter().map(|f| (f.date.as_str(), f.time.as_str(), f.text.as_str(), f.recurrence.as_deref())).collect();
         assert_eq!(brief, [("2026-09-27", "20:58", "Check the oven", None), ("2026-09-28", "09:00", "the bank", Some("every weekday"))]);
@@ -541,8 +577,14 @@ mod tests {
 
     #[test]
     fn formats_and_detects_reminders_still_being_typed() {
-        assert_eq!(format_reminder("2026-09-28", "09:00", " take vitamins ", Some("every day")), "@reminder 2026-09-28 09:00 take vitamins 🔁 every day");
-        assert_eq!(draft_reminder("- @reminder in 10 minutes check the oven"), Some(Draft { from: 2, text: "in 10 minutes check the oven".into() }));
+        assert_eq!(
+            format_reminder("2026-09-28", "09:00", " take vitamins ", Some("every day")),
+            "@reminder 2026-09-28 09:00 take vitamins 🔁 every day"
+        );
+        assert_eq!(
+            draft_reminder("- @reminder in 10 minutes check the oven"),
+            Some(Draft { from: 2, text: "in 10 minutes check the oven".into() })
+        );
         assert_eq!(draft_reminder("@reminder"), Some(Draft { from: 0, text: String::new() }));
         assert_eq!(draft_reminder("@reminder 2026-09-28 09:00 done"), None);
         assert_eq!(draft_reminder("email me@reminder.com"), None);
@@ -552,9 +594,15 @@ mod tests {
     #[test]
     fn reads_todoist_style_dates_and_keeps_the_rest_as_text() {
         let now = at(2026, 9, 27, 20, 48, 0);
-        assert_eq!(parse_reminder("in 10 minutes I need to check the oven", now, "09:00"), Some(r("2026-09-27", "20:58", "I need to check the oven", None)));
+        assert_eq!(
+            parse_reminder("in 10 minutes I need to check the oven", now, "09:00"),
+            Some(r("2026-09-27", "20:58", "I need to check the oven", None))
+        );
         assert_eq!(parse_reminder("tomorrow call the bank", now, "09:00"), Some(r("2026-09-28", "09:00", "call the bank", None)));
-        assert_eq!(parse_reminder("every day at 9am take vitamins", now, "09:00"), Some(r("2026-09-27", "09:00", "take vitamins", Some("every day"))));
+        assert_eq!(
+            parse_reminder("every day at 9am take vitamins", now, "09:00"),
+            Some(r("2026-09-27", "09:00", "take vitamins", Some("every day")))
+        );
         assert_eq!(parse_reminder("p1 ping @sam fri 3pm", now, "09:00"), Some(r("2026-10-02", "15:00", "p1 ping @sam", None)));
         assert_eq!(parse_reminder("check the oven", now, "09:00"), None);
     }
@@ -562,7 +610,10 @@ mod tests {
     #[test]
     fn never_stores_a_time_earlier_than_asked() {
         let later = at(2026, 9, 27, 21, 15, 40);
-        assert_eq!(parse_reminder("in 10 seconds make a reminder", later, "09:00"), Some(r("2026-09-27", "21:15:50", "make a reminder", None)));
+        assert_eq!(
+            parse_reminder("in 10 seconds make a reminder", later, "09:00"),
+            Some(r("2026-09-27", "21:15:50", "make a reminder", None))
+        );
         assert_eq!(parse_reminder("in 1 minute stir", later, "09:00").unwrap().time, "21:16:40");
         assert_eq!(parse_reminder("in 10 minutes check the oven", later, "09:00").unwrap().time, "21:25:40");
         assert_eq!(parse_reminder("in 2 hours rest", later, "09:00").unwrap().time, "23:15:40");
@@ -584,7 +635,10 @@ mod tests {
     #[test]
     fn labels_chips() {
         let now = at(2026, 9, 27, 20, 48, 0);
-        assert_eq!(reminder_label("2026-09-27", "20:58", now), ReminderLabel { text: "Today 8:58 PM".into(), due: false, full: "Sunday, September 27, 2026 at 8:58 PM".into() });
+        assert_eq!(
+            reminder_label("2026-09-27", "20:58", now),
+            ReminderLabel { text: "Today 8:58 PM".into(), due: false, full: "Sunday, September 27, 2026 at 8:58 PM".into() }
+        );
         assert!(reminder_label("2026-09-27", "20:48", now).due);
         assert_eq!(reminder_label("2026-09-28", "09:05:07", now).text, "Tomorrow 9:05:07 AM");
     }
@@ -599,6 +653,9 @@ mod tests {
         let line = "- @reminder in 10 minutes check the oven ^abc";
         assert_eq!(commit_edit(line, 5, 7, now, "09:00"), Some((7, 5 + 40, "@reminder 2026-09-27 21:25:40 check the oven".into())));
         let (rows, footer) = mention_rows(&Mention::Compose { from: 0, to: 0, text: "in 10 minutes check the oven".into() }, now, "09:00");
-        assert_eq!((rows[0].title.as_str(), rows[0].detail.as_str(), footer), ("Remind me Today at 9:25:40 PM", "check the oven", "↵ Set reminder · Esc Keep as text"));
+        assert_eq!(
+            (rows[0].title.as_str(), rows[0].detail.as_str(), footer),
+            ("Remind me Today at 9:25:40 PM", "check the oven", "↵ Set reminder · Esc Keep as text")
+        );
     }
 }

@@ -46,7 +46,8 @@ pub fn apply(doc: &mut BaseDocument, strength: Strength) -> bool {
             if start > at {
                 parts.push(mutator.create_text_node(&text[at..start]));
             }
-            let mark = mutator.create_element(QualName::new(None, ns!(html), blitz_dom::LocalName::from(epub::cfi::INJECTED_TAG)), Vec::new());
+            let mark =
+                mutator.create_element(QualName::new(None, ns!(html), blitz_dom::LocalName::from(epub::cfi::INJECTED_TAG)), Vec::new());
             let inner = mutator.create_text_node(&text[start..end]);
             mutator.append_children(mark, &[inner]);
             parts.push(mark);

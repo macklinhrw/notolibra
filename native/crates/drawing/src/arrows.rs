@@ -2,8 +2,8 @@
 //! aiming at an anchor (precise) or the shape's center and stopping at its outline (loose).
 
 use crate::geometry::{arrow_curve, exit_point, local_bounds, to_local, to_page};
-use crate::model::{round, stroke_width, Binding, Shape, ShapeKind};
-use canvas_core::geom::{js_hypot, js_max, js_min, Point};
+use crate::model::{Binding, Shape, ShapeKind, round, stroke_width};
+use canvas_core::geom::{Point, js_hypot, js_max, js_min};
 
 /// Port of `bindable`: shapes an arrow end can attach to (not connectors or ink).
 pub fn bindable(shape: &Shape) -> bool {
@@ -13,7 +13,11 @@ pub fn bindable(shape: &Shape) -> bool {
 /// `aim`: the page point a binding aims at: its anchor, or the target's center for loose bindings.
 fn aim(target: &Shape, binding: &Binding) -> Point {
     let b = local_bounds(target);
-    if binding.precise { to_page(target, b.x + b.w * binding.nx, b.y + b.h * binding.ny) } else { to_page(target, b.x + b.w / 2.0, b.y + b.h / 2.0) }
+    if binding.precise {
+        to_page(target, b.x + b.w * binding.nx, b.y + b.h * binding.ny)
+    } else {
+        to_page(target, b.x + b.w / 2.0, b.y + b.h / 2.0)
+    }
 }
 
 /// Port of `bindingAt`: a binding for a pointer over `target`; `precise` keeps the exact anchor.
@@ -98,15 +102,47 @@ mod tests {
 
     fn geo(id: &str, x: f64, y: f64, w: f64, h: f64) -> Shape {
         Shape {
-            id: id.into(), index: "a0".into(), x, y, rotation: 0.0, opacity: 1.0, color: DrawColor::Black, size: DrawSize::M, fill: DrawFill::None,
-            dash: DrawDash::Draw, locked: false, groups: vec![], frame: None, page: None, link: None,
-            kind: ShapeKind::Geo { geo: GeoKind::Rectangle, w, h, label: String::new(), font: DrawFont::Draw, align: TextAlign::Middle, vertical_align: TextAlign::Middle },
+            id: id.into(),
+            index: "a0".into(),
+            x,
+            y,
+            rotation: 0.0,
+            opacity: 1.0,
+            color: DrawColor::Black,
+            size: DrawSize::M,
+            fill: DrawFill::None,
+            dash: DrawDash::Draw,
+            locked: false,
+            groups: vec![],
+            frame: None,
+            page: None,
+            link: None,
+            kind: ShapeKind::Geo {
+                geo: GeoKind::Rectangle,
+                w,
+                h,
+                label: String::new(),
+                font: DrawFont::Draw,
+                align: TextAlign::Middle,
+                vertical_align: TextAlign::Middle,
+            },
         }
     }
     fn arrow(start: Option<Binding>, end: Option<Binding>) -> Shape {
         Shape {
-            id: "arrow".into(), index: "a9".into(),
-            kind: ShapeKind::Arrow { dx: 100.0, dy: 0.0, bend: 0.0, start_head: Arrowhead::None, end_head: Arrowhead::Arrow, label: String::new(), font: DrawFont::Draw, start, end },
+            id: "arrow".into(),
+            index: "a9".into(),
+            kind: ShapeKind::Arrow {
+                dx: 100.0,
+                dy: 0.0,
+                bend: 0.0,
+                start_head: Arrowhead::None,
+                end_head: Arrowhead::Arrow,
+                label: String::new(),
+                font: DrawFont::Draw,
+                start,
+                end,
+            },
             ..geo("arrow", 0.0, 0.0, 0.0, 0.0)
         }
     }
@@ -121,7 +157,8 @@ mod tests {
     // tests/drawings.test.ts "attaches ends to targets, clipped to their outline, and drops missing targets".
     #[test]
     fn attaches_ends_to_targets_clipped_to_their_outline_and_drops_missing_targets() {
-        let shapes: HashMap<String, Shape> = [geo("left", 0.0, 0.0, 100.0, 100.0), geo("right", 300.0, 0.0, 100.0, 100.0)].into_iter().map(|s| (s.id.clone(), s)).collect();
+        let shapes: HashMap<String, Shape> =
+            [geo("left", 0.0, 0.0, 100.0, 100.0), geo("right", 300.0, 0.0, 100.0, 100.0)].into_iter().map(|s| (s.id.clone(), s)).collect();
         let get = |id: &str| shapes.get(id);
         let bound = resolve_arrow(&arrow(loose("left"), loose("right")), get).unwrap();
         let (x, y, end_x, _, _, _) = ends(&bound);

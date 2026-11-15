@@ -151,8 +151,14 @@ mod tests {
 
     #[test]
     fn sentences_split_after_ends_but_not_after_titles_or_initials() {
-        assert_eq!(split_sentences("Hello there. How are you?  \"Fine,\" she said."), ["Hello there.", "How are you?", "\"Fine,\" she said."]);
-        assert_eq!(split_sentences("Dr. Smith met J. R. R. Tolkien. Then they left."), ["Dr. Smith met J. R. R. Tolkien.", "Then they left."]);
+        assert_eq!(
+            split_sentences("Hello there. How are you?  \"Fine,\" she said."),
+            ["Hello there.", "How are you?", "\"Fine,\" she said."]
+        );
+        assert_eq!(
+            split_sentences("Dr. Smith met J. R. R. Tolkien. Then they left."),
+            ["Dr. Smith met J. R. R. Tolkien.", "Then they left."]
+        );
         assert_eq!(split_sentences("It was 5 p.m. there. ok"), ["It was 5 p.m. there. ok"]);
         assert_eq!(split_sentences("He said \"Stop!\" Then 3 more."), ["He said \"Stop!\"", "Then 3 more."]);
     }

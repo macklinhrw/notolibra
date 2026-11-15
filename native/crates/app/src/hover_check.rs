@@ -91,13 +91,7 @@ fn summary(name: &str, mut values: Vec<f64>) {
     }
     values.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
-    log::info!(
-        "hover: {name}: n {} p50 {:.2} p95 {:.2} max {:.2} ms",
-        values.len(),
-        at(0.5),
-        at(0.95),
-        values[values.len() - 1]
-    );
+    log::info!("hover: {name}: n {} p50 {:.2} p95 {:.2} max {:.2} ms", values.len(), at(0.5), at(0.95), values[values.len() - 1]);
 }
 
 fn ms(d: Duration) -> f64 {
@@ -270,7 +264,16 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &mut
             // A sweep's first box is the one the pointer already rests in.
             let entered = previous.is_some_and(|previous| previous != index) || (previous.is_none() && pass == 0);
             if inside && entered {
-                sent.push(Sent { x, y: STRIP_Y, at, ticks, dispatch, probe: 2 + index, direction: if forward { 1 } else { -1 }, cursor: None });
+                sent.push(Sent {
+                    x,
+                    y: STRIP_Y,
+                    at,
+                    ticks,
+                    dispatch,
+                    probe: 2 + index,
+                    direction: if forward { 1 } else { -1 },
+                    cursor: None,
+                });
             } else {
                 sent.push(Sent { x, y: STRIP_Y, at, ticks, dispatch, probe: usize::MAX, direction: 0, cursor: None });
             }
@@ -320,7 +323,14 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &mut
         let lit_list = |colors: &Vec<[u8; 3]>| (0..colors.len()).filter(|&i| lit(colors[i])).collect::<Vec<_>>();
         for move_ in &sent {
             let event = events.iter().find(|e| (e.x - move_.x).abs() < 0.5 && (e.y - move_.y).abs() < 0.5);
-            log::info!("hover: debug send {:.1} ms at ({}, {}) probe {} page {:?}", ms(move_.at - start), move_.x, move_.y, move_.probe, event.map(|e| e.h - e.t));
+            log::info!(
+                "hover: debug send {:.1} ms at ({}, {}) probe {} page {:?}",
+                ms(move_.at - start),
+                move_.x,
+                move_.y,
+                move_.probe,
+                event.map(|e| e.h - e.t)
+            );
         }
         for (at, _, colors) in &frames {
             log::info!("hover: debug frame {:.1} ms lit {:?} first {:?}", ms(*at - start), lit_list(colors), colors.first());

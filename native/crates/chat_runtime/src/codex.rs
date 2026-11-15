@@ -66,7 +66,13 @@ fn clip(value: Option<String>, limit: usize) -> Option<String> {
 
 fn item_status(value: Option<&Value>, phase: Phase) -> ActivityStatus {
     match value.and_then(Value::as_str) {
-        None if value.is_none() => if phase == Phase::Completed { ActivityStatus::Completed } else { ActivityStatus::Running },
+        None if value.is_none() => {
+            if phase == Phase::Completed {
+                ActivityStatus::Completed
+            } else {
+                ActivityStatus::Running
+            }
+        }
         Some("completed") => ActivityStatus::Completed,
         Some("failed") => ActivityStatus::Failed,
         Some("declined") => ActivityStatus::Declined,
@@ -99,7 +105,8 @@ fn file_changes(value: &[Value]) -> Vec<FileChange> {
 pub fn command_paths(actions: &[Value]) -> Vec<String> {
     let mut paths: Vec<String> = Vec::new();
     for action in actions {
-        let path = text(action, "path").or_else(|| (action.get("type").and_then(Value::as_str) == Some("read")).then(|| text(action, "name")).flatten());
+        let path = text(action, "path")
+            .or_else(|| (action.get("type").and_then(Value::as_str) == Some("read")).then(|| text(action, "name")).flatten());
         if let Some(path) = path.filter(|p| !p.is_empty() && p != ".")
             && !paths.contains(&path)
         {
@@ -114,8 +121,10 @@ fn command_title(actions: &[Value], status: ActivityStatus) -> String {
     let running = status == ActivityStatus::Running;
     let kind = |a: &Value| a.get("type").and_then(Value::as_str).map(str::to_owned);
     if !actions.is_empty() && actions.iter().all(|a| kind(a).as_deref() == Some("read")) {
-        let names: Vec<String> = actions.iter().map(|a| text(a, "name").unwrap_or_else(|| basename(&text(a, "path").unwrap_or_default()))).collect();
-        let mut title = format!("{} {}", if running { "Reading" } else { "Read" }, names.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
+        let names: Vec<String> =
+            actions.iter().map(|a| text(a, "name").unwrap_or_else(|| basename(&text(a, "path").unwrap_or_default()))).collect();
+        let mut title =
+            format!("{} {}", if running { "Reading" } else { "Read" }, names.iter().take(3).cloned().collect::<Vec<_>>().join(", "));
         if names.len() > 3 {
             title.push_str(&format!(" and {} more", names.len() - 3));
         }
@@ -143,8 +152,14 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             out
         }
         "reasoning" => {
-            let summary: Vec<String> = list(item, "summary").iter().filter_map(|s| s.as_str().map(str::to_owned)).filter(|s| !s.is_empty()).collect();
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Reasoning), status, if status == ActivityStatus::Running { "Thinking" } else { "Thought" });
+            let summary: Vec<String> =
+                list(item, "summary").iter().filter_map(|s| s.as_str().map(str::to_owned)).filter(|s| !s.is_empty()).collect();
+            let mut out = RuntimeItem::new(
+                id,
+                Some(ActivityKind::Reasoning),
+                status,
+                if status == ActivityStatus::Running { "Thinking" } else { "Thought" },
+            );
             out.detail = Some(summary.join("\n\n")).filter(|s| !s.is_empty());
             out
         }
@@ -165,13 +180,23 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
                 ActivityStatus::Declined => "Proposed edit to",
                 _ => "Edited",
             };
-            let title = if files.len() == 1 { format!("{verb} {}", basename(&files[0].path)) } else { format!("{verb} {} files", files.len()) };
+            let title =
+                if files.len() == 1 { format!("{verb} {}", basename(&files[0].path)) } else { format!("{verb} {} files", files.len()) };
             let mut out = RuntimeItem::new(id, Some(ActivityKind::FileChange), status, title);
             out.files = Some(files);
             out
         }
         "mcpToolCall" => {
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, format!("{} · {}", text(item, "server").unwrap_or_else(|| "Tool".into()), text(item, "tool").unwrap_or_else(|| "call".into())));
+            let mut out = RuntimeItem::new(
+                id,
+                Some(ActivityKind::Tool),
+                status,
+                format!(
+                    "{} · {}",
+                    text(item, "server").unwrap_or_else(|| "Tool".into()),
+                    text(item, "tool").unwrap_or_else(|| "call".into())
+                ),
+            );
             out.detail = item.get("error").and_then(|e| text(e, "message"));
             out
         }
@@ -187,7 +212,12 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             out
         }
         "webSearch" => {
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::WebSearch), status, if status == ActivityStatus::Running { "Searching the web" } else { "Searched the web" });
+            let mut out = RuntimeItem::new(
+                id,
+                Some(ActivityKind::WebSearch),
+                status,
+                if status == ActivityStatus::Running { "Searching the web" } else { "Searched the web" },
+            );
             out.detail = text(item, "query");
             out
         }
@@ -198,14 +228,25 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
         }
         "imageView" => {
             let path = text(item, "path");
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), ActivityStatus::Completed, format!("Viewed {}", basename(path.as_deref().unwrap_or("image"))));
+            let mut out = RuntimeItem::new(
+                id,
+                Some(ActivityKind::Tool),
+                ActivityStatus::Completed,
+                format!("Viewed {}", basename(path.as_deref().unwrap_or("image"))),
+            );
             out.paths = path.map(|p| vec![p]);
             out
         }
         // A picture Codex made (0.166): its saved file as a chip, the prompt it used.
         "imageGeneration" => {
             let failed = item.get("failure").is_some_and(|f| !f.is_null());
-            let status = if failed { ActivityStatus::Failed } else if phase == Phase::Completed { ActivityStatus::Completed } else { ActivityStatus::Running };
+            let status = if failed {
+                ActivityStatus::Failed
+            } else if phase == Phase::Completed {
+                ActivityStatus::Completed
+            } else {
+                ActivityStatus::Running
+            };
             let title = match status {
                 ActivityStatus::Running => "Generating an image".to_owned(),
                 ActivityStatus::Failed => "Couldn’t generate an image".to_owned(),
@@ -225,8 +266,16 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
             let some = |one: &str, many: &str| if agents == 1 { one.to_owned() } else { format!("{agents} {many}") };
             let title = match text(item, "tool").as_deref() {
                 Some("spawnAgent") => format!("{} {}", if running { "Starting" } else { "Started" }, some("a subagent", "subagents")),
-                Some("wait") => if running { "Waiting for subagents".into() } else { "Waited for subagents".into() },
-                Some("sendInput" | "sendMessage" | "followupTask") => format!("Sent {}", some("a subagent a message", "subagents a message")),
+                Some("wait") => {
+                    if running {
+                        "Waiting for subagents".into()
+                    } else {
+                        "Waited for subagents".into()
+                    }
+                }
+                Some("sendInput" | "sendMessage" | "followupTask") => {
+                    format!("Sent {}", some("a subagent a message", "subagents a message"))
+                }
                 Some("closeAgent") => format!("Closed {}", some("a subagent", "subagents")),
                 Some("interruptAgent") => format!("Stopped {}", some("a subagent", "subagents")),
                 Some("resumeAgent") => format!("Resumed {}", some("a subagent", "subagents")),
@@ -240,7 +289,12 @@ pub fn normalize_item(item: &Value, phase: Phase) -> Option<RuntimeItem> {
         }
         "contextCompaction" => {
             let done = phase == Phase::Completed;
-            RuntimeItem::new(id, Some(ActivityKind::Compaction), if done { ActivityStatus::Completed } else { ActivityStatus::Running }, if done { "Context compacted" } else { "Compacting context" })
+            RuntimeItem::new(
+                id,
+                Some(ActivityKind::Compaction),
+                if done { ActivityStatus::Completed } else { ActivityStatus::Running },
+                if done { "Context compacted" } else { "Compacting context" },
+            )
         }
         _ => return None,
     };
@@ -282,11 +336,21 @@ fn form(params: &Value) -> Option<(Vec<(String, Field)>, Vec<String>)> {
     for (key, raw) in properties {
         let options: Vec<String> = match raw.get("oneOf").and_then(Value::as_array) {
             Some(one_of) => one_of.iter().filter_map(|o| nonempty(o, "const")).collect(),
-            None => raw.get("enum").and_then(Value::as_array).map(|e| e.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            None => raw
+                .get("enum")
+                .and_then(Value::as_array)
+                .map(|e| e.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
         };
         fields.push((
             key.clone(),
-            Field { kind: raw.get("type").cloned().unwrap_or(Value::Null), title: nonempty(raw, "title"), description: nonempty(raw, "description"), default: raw.get("default").cloned(), options },
+            Field {
+                kind: raw.get("type").cloned().unwrap_or(Value::Null),
+                title: nonempty(raw, "title"),
+                description: nonempty(raw, "description"),
+                default: raw.get("default").cloned(),
+                options,
+            },
         ));
     }
     let required = list(schema, "required").iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
@@ -294,7 +358,10 @@ fn form(params: &Value) -> Option<(Vec<(String, Field)>, Vec<String>)> {
 }
 
 fn persistence_field(key: &str, field: &Field) -> bool {
-    persistence(key).is_some() || key.eq_ignore_ascii_case("persist") || field.title.as_deref().and_then(persistence).is_some() || field.description.as_deref().and_then(persistence).is_some()
+    persistence(key).is_some()
+        || key.eq_ignore_ascii_case("persist")
+        || field.title.as_deref().and_then(persistence).is_some()
+        || field.description.as_deref().and_then(persistence).is_some()
 }
 
 /// `elicitationResponse`: the answer Codex expects for a decision.
@@ -353,7 +420,11 @@ pub fn describe_elicitation(params: &Value) -> Option<(String, String, Vec<Appro
     let target = meta.get("target").cloned().unwrap_or(Value::Null);
     let tool = meta.get("tool_params").cloned().unwrap_or(Value::Null);
     let message = nonempty(params, "message").unwrap_or_default();
-    let from_message = message.strip_prefix("Allow ").and_then(|rest| rest.strip_prefix("Codex to use ").or_else(|| rest.strip_prefix("ChatGPT to use "))).and_then(|rest| rest.strip_suffix('?')).map(str::to_owned);
+    let from_message = message
+        .strip_prefix("Allow ")
+        .and_then(|rest| rest.strip_prefix("Codex to use ").or_else(|| rest.strip_prefix("ChatGPT to use ")))
+        .and_then(|rest| rest.strip_suffix('?'))
+        .map(str::to_owned);
     let app = nonempty(&meta, "app_name")
         .or_else(|| nonempty(&meta, "appName"))
         .or_else(|| nonempty(&meta, "app"))
@@ -486,7 +557,10 @@ fn continue_at_capacity(state: &Arc<Mutex<State>>, sink: &Sink, connection: &Con
         (attempt, params)
     };
     let delay = (2_000u64 << (attempt - 1)).min(30_000);
-    sink(RuntimeEvent::Error { message: format!("{message} (attempt {attempt} of {CAPACITY_RETRIES}) in {} s", delay / 1000), will_retry: true });
+    sink(RuntimeEvent::Error {
+        message: format!("{message} (attempt {attempt} of {CAPACITY_RETRIES}) in {} s", delay / 1000),
+        will_retry: true,
+    });
     let (state, connection, sink, turn) = (state.clone(), connection.clone(), sink.clone(), turn.to_owned());
     let _ = std::thread::Builder::new().name("codex-capacity-retry".into()).spawn(move || {
         std::thread::sleep(Duration::from_millis(delay));
@@ -511,7 +585,9 @@ fn auto_review(params: &Value, done: bool) -> Option<RuntimeItem> {
     let action = params.get("action").cloned().unwrap_or(Value::Null);
     let review = params.get("review").cloned().unwrap_or(Value::Null);
     let what = match text(&action, "type").as_deref() {
-        Some("command") => text(&action, "command").map(|c| format!("`{}`", c.chars().take(120).collect::<String>())).unwrap_or_else(|| "a command".into()),
+        Some("command") => {
+            text(&action, "command").map(|c| format!("`{}`", c.chars().take(120).collect::<String>())).unwrap_or_else(|| "a command".into())
+        }
         Some("execve") => text(&action, "program").map(|p| format!("`{p}`")).unwrap_or_else(|| "a command".into()),
         Some("writeStdin") => "input to a running command".into(),
         Some("applyPatch") => match list(&action, "files").len() {
@@ -519,7 +595,11 @@ fn auto_review(params: &Value, done: bool) -> Option<RuntimeItem> {
             n => format!("edits to {n} files"),
         },
         Some("networkAccess") => text(&action, "host").map(|h| format!("network access to {h}")).unwrap_or_else(|| "network access".into()),
-        Some("mcpToolCall") => format!("{} · {}", text(&action, "connectorName").or_else(|| text(&action, "server")).unwrap_or_else(|| "MCP".into()), text(&action, "toolTitle").or_else(|| text(&action, "toolName")).unwrap_or_else(|| "tool".into())),
+        Some("mcpToolCall") => format!(
+            "{} · {}",
+            text(&action, "connectorName").or_else(|| text(&action, "server")).unwrap_or_else(|| "MCP".into()),
+            text(&action, "toolTitle").or_else(|| text(&action, "toolName")).unwrap_or_else(|| "tool".into())
+        ),
         Some("requestPermissions") => "more permissions".into(),
         _ => "a request".into(),
     };
@@ -568,7 +648,11 @@ fn collab_tasks(item: &Value, phase: Phase, sink: &Sink, state: &Mutex<State>) {
     let spawned = |receiver: &String| state.lock().unwrap().children.contains_key(receiver);
     if text(item, "tool").as_deref() == Some("spawnAgent") && (phase == Phase::Started || receivers.iter().any(|r| !spawned(r))) {
         let prompt = text(item, "prompt");
-        let title = prompt.as_deref().map(|p| p.lines().next().unwrap_or("").chars().take(80).collect::<String>()).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Subagent".into());
+        let title = prompt
+            .as_deref()
+            .map(|p| p.lines().next().unwrap_or("").chars().take(80).collect::<String>())
+            .filter(|t| !t.trim().is_empty())
+            .unwrap_or_else(|| "Subagent".into());
         for receiver in receivers.iter().filter(|r| phase == Phase::Started || !spawned(r)) {
             state.lock().unwrap().children.entry(receiver.clone()).or_insert(None);
             sink(RuntimeEvent::Task(TaskEvent::Started {
@@ -591,10 +675,22 @@ fn collab_tasks(item: &Value, phase: Phase, sink: &Sink, state: &Mutex<State>) {
             if status.active() {
                 sink(RuntimeEvent::Task(TaskEvent::Updated { task: agent.clone(), status: Some(status), background: None, title: None }));
                 if message.is_some() {
-                    sink(RuntimeEvent::Task(TaskEvent::Progress { task: agent.clone(), summary: message, last_tool: None, tool_uses: None, tokens: None }));
+                    sink(RuntimeEvent::Task(TaskEvent::Progress {
+                        task: agent.clone(),
+                        summary: message,
+                        last_tool: None,
+                        tool_uses: None,
+                        tokens: None,
+                    }));
                 }
             } else {
-                sink(RuntimeEvent::Task(TaskEvent::Finished { task: agent.clone(), status, summary: message, tool_uses: None, tokens: None }));
+                sink(RuntimeEvent::Task(TaskEvent::Finished {
+                    task: agent.clone(),
+                    status,
+                    summary: message,
+                    tool_uses: None,
+                    tokens: None,
+                }));
             }
         }
     }
@@ -608,7 +704,12 @@ fn child_notification(method: &str, params: &Value, child: &str, state: &Mutex<S
         "turn/started" => {
             let turn = params.get("turn").and_then(|t| text(t, "id"));
             state.lock().unwrap().children.insert(child.to_owned(), turn);
-            sink(RuntimeEvent::Task(TaskEvent::Updated { task: child.to_owned(), status: Some(SubagentStatus::Running), background: None, title: None }));
+            sink(RuntimeEvent::Task(TaskEvent::Updated {
+                task: child.to_owned(),
+                status: Some(SubagentStatus::Running),
+                background: None,
+                title: None,
+            }));
         }
         "turn/completed" => {
             state.lock().unwrap().children.insert(child.to_owned(), None);
@@ -685,7 +786,9 @@ fn archived(error: &RpcError) -> bool {
 fn thread_missing(error: &RpcError) -> bool {
     let message = error.message.to_lowercase();
     message.contains("thread")
-        && ["not found", "missing thread", "no such thread", "unknown thread", "does not exist", "no rollout found"].iter().any(|m| message.contains(m))
+        && ["not found", "missing thread", "no such thread", "unknown thread", "does not exist", "no rollout found"]
+            .iter()
+            .any(|m| message.contains(m))
 }
 
 fn exit_reason(process: &Process) -> String {
@@ -703,7 +806,21 @@ impl CodexSession {
     pub fn start(launch: &Launch, spec: &SessionSpec, sink: Sink, tools: Tools) -> Result<CodexSession, String> {
         let cwd = Path::new(&spec.cwd);
         let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
-        let state = Arc::new(Mutex::new(State { thread: None, active_turn: None, items: HashMap::new(), waiting: HashMap::new(), children: HashMap::new(), app_tools: tools.clone(), rate_limits: None, hook_stops: HashMap::new(), retry: None, aliases: HashMap::new(), last_params: None, overloaded: None, goal_active: false }));
+        let state = Arc::new(Mutex::new(State {
+            thread: None,
+            active_turn: None,
+            items: HashMap::new(),
+            waiting: HashMap::new(),
+            children: HashMap::new(),
+            app_tools: tools.clone(),
+            rate_limits: None,
+            hook_stops: HashMap::new(),
+            retry: None,
+            aliases: HashMap::new(),
+            last_params: None,
+            overloaded: None,
+            goal_active: false,
+        }));
         let process = spawned.process.clone();
         let reason_process = spawned.process.clone();
         let ended_sink = sink.clone();
@@ -747,7 +864,10 @@ impl CodexSession {
         }
         let opened = |result: Result<Value, RpcError>, resumed: bool| -> Result<(SessionInfo, bool), RpcError> {
             let value = result?;
-            let id = value.get("thread").and_then(|t| text(t, "id")).ok_or(RpcError { code: -32700, message: "Codex answered without a thread.".into() })?;
+            let id = value
+                .get("thread")
+                .and_then(|t| text(t, "id"))
+                .ok_or(RpcError { code: -32700, message: "Codex answered without a thread.".into() })?;
             Ok((SessionInfo { provider_thread_id: id, resumed, model: text(&value, "model") }, resumed))
         };
         let fresh = || opened(connection.request("thread/start", fresh_start.clone(), REQUEST_LIMIT), false);
@@ -758,7 +878,9 @@ impl CodexSession {
             params["excludeTurns"] = json!(true);
             let unarchive = || connection.request("thread/unarchive", json!({ "threadId": fork.provider_thread_id }), REQUEST_LIMIT);
             match opened(connection.request("thread/fork", params.clone(), REQUEST_LIMIT), true) {
-                Err(error) if archived(&error) && unarchive().is_ok() => opened(connection.request("thread/fork", params, REQUEST_LIMIT), true),
+                Err(error) if archived(&error) && unarchive().is_ok() => {
+                    opened(connection.request("thread/fork", params, REQUEST_LIMIT), true)
+                }
                 other => other,
             }
         } else if let Some(resume) = &spec.resume {
@@ -768,7 +890,9 @@ impl CodexSession {
             let unarchive = || connection.request("thread/unarchive", json!({ "threadId": resume }), REQUEST_LIMIT);
             match opened(connection.request("thread/resume", params.clone(), REQUEST_LIMIT), true) {
                 Err(error) if thread_missing(&error) => fresh(),
-                Err(error) if archived(&error) && unarchive().is_ok() => opened(connection.request("thread/resume", params, REQUEST_LIMIT), true),
+                Err(error) if archived(&error) && unarchive().is_ok() => {
+                    opened(connection.request("thread/resume", params, REQUEST_LIMIT), true)
+                }
                 other => other,
             }
         } else {
@@ -781,7 +905,8 @@ impl CodexSession {
         }
         // A resumed thread's goal, if it has one (a Codex without goals just says no).
         if info.resumed
-            && let Ok(answer) = connection.request("thread/goal/get", json!({ "threadId": info.provider_thread_id }), Duration::from_secs(5))
+            && let Ok(answer) =
+                connection.request("thread/goal/get", json!({ "threadId": info.provider_thread_id }), Duration::from_secs(5))
             && let Some(goal) = answer.get("goal").and_then(goal_of)
         {
             sink(RuntimeEvent::Goal(Some(goal)));
@@ -806,16 +931,23 @@ impl CodexSession {
                 let Some(turn) = self.state.lock().unwrap().active_turn.clone() else { return EffectResult::Steered(Ok(false)) };
                 let mut items = vec![json!({ "type": "text", "text": input.text, "text_elements": [] })];
                 items.extend(input.images.iter().map(|path| json!({ "type": "localImage", "path": path })));
-                match self.connection.request("turn/steer", json!({ "threadId": self.thread_id(), "expectedTurnId": turn, "input": items }), REQUEST_LIMIT) {
+                match self.connection.request(
+                    "turn/steer",
+                    json!({ "threadId": self.thread_id(), "expectedTurnId": turn, "input": items }),
+                    REQUEST_LIMIT,
+                ) {
                     Ok(_) => EffectResult::Steered(Ok(true)),
                     // The turn ended before the message reached it: it goes out as the next one.
                     Err(error) if error.message.to_lowercase().contains("turn") => EffectResult::Steered(Ok(false)),
                     Err(error) => EffectResult::Steered(Err(error.message)),
                 }
             }
-            ProviderCall::Revert { before_turn } => {
-                EffectResult::Done(self.connection.request("thread/revert", json!({ "threadId": self.thread_id(), "beforeTurnId": before_turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message))
-            }
+            ProviderCall::Revert { before_turn } => EffectResult::Done(
+                self.connection
+                    .request("thread/revert", json!({ "threadId": self.thread_id(), "beforeTurnId": before_turn }), REQUEST_LIMIT)
+                    .map(|_| ())
+                    .map_err(|e| e.message),
+            ),
             ProviderCall::Interrupt => {
                 // Parked approvals are settled first so a pending card can't hold up the stop.
                 self.settle_all(ApprovalDecision::Cancel);
@@ -841,19 +973,34 @@ impl CodexSession {
                 }
                 let active = self.state.lock().unwrap().active_turn.clone();
                 match active {
-                    Some(turn) => EffectResult::Done(self.connection.request("turn/interrupt", json!({ "threadId": self.thread_id(), "turnId": turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+                    Some(turn) => EffectResult::Done(
+                        self.connection
+                            .request("turn/interrupt", json!({ "threadId": self.thread_id(), "turnId": turn }), REQUEST_LIMIT)
+                            .map(|_| ())
+                            .map_err(|e| e.message),
+                    ),
                     None => EffectResult::Done(Ok(())),
                 }
             }
             ProviderCall::Respond { request, decision, answers } => EffectResult::Responded(self.respond(&request, decision, answers)),
-            ProviderCall::Compact => EffectResult::Done(self.connection.request("thread/compact/start", json!({ "threadId": self.thread_id() }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+            ProviderCall::Compact => EffectResult::Done(
+                self.connection
+                    .request("thread/compact/start", json!({ "threadId": self.thread_id() }), REQUEST_LIMIT)
+                    .map(|_| ())
+                    .map_err(|e| e.message),
+            ),
             // Codex reads permissions and the model with each turn.
             ProviderCall::SetMode(_) | ProviderCall::SetModel(_) => EffectResult::Done(Ok(())),
             // A subagent is a thread of its own: its running turn is interrupted.
             ProviderCall::StopTask { task } => {
                 let turn = self.state.lock().unwrap().children.get(&task).cloned().flatten();
                 match turn {
-                    Some(turn) => EffectResult::Done(self.connection.request("turn/interrupt", json!({ "threadId": task, "turnId": turn }), REQUEST_LIMIT).map(|_| ()).map_err(|e| e.message)),
+                    Some(turn) => EffectResult::Done(
+                        self.connection
+                            .request("turn/interrupt", json!({ "threadId": task, "turnId": turn }), REQUEST_LIMIT)
+                            .map(|_| ())
+                            .map_err(|e| e.message),
+                    ),
                     None => EffectResult::Done(Ok(())),
                 }
             }
@@ -955,7 +1102,8 @@ impl CodexSession {
                     return EffectResult::Turn(Err(error));
                 }
                 // A bare objective reads like a statement, so the model would echo it back.
-                let items = vec![json!({ "type": "text", "text": format!("Start working toward this goal: {objective}"), "text_elements": [] })];
+                let items =
+                    vec![json!({ "type": "text", "text": format!("Start working toward this goal: {objective}"), "text_elements": [] })];
                 let started = self.start_turn(&input, items);
                 if matches!(started, EffectResult::Turn(Ok(_))) {
                     let _ = self.set_goal(json!({ "status": "active" }));
@@ -979,16 +1127,21 @@ impl CodexSession {
     fn respond(&self, request: &str, decision: ApprovalDecision, answers: Option<QuestionAnswers>) -> bool {
         let Some(waiting) = self.state.lock().unwrap().waiting.remove(request) else { return false };
         let result = match &waiting.answer {
-            Answer::Legacy => json!({ "decision": if decision == ApprovalDecision::AcceptAlways { "acceptForSession" } else { decision_name(decision) } }),
+            Answer::Legacy => {
+                json!({ "decision": if decision == ApprovalDecision::AcceptAlways { "acceptForSession" } else { decision_name(decision) } })
+            }
             Answer::Elicitation(params) => elicitation_response(params, decision),
             Answer::Permissions(permissions) => match decision {
                 ApprovalDecision::Accept => json!({ "permissions": permissions }),
-                ApprovalDecision::AcceptForSession | ApprovalDecision::AcceptAlways => json!({ "permissions": permissions, "scope": "session" }),
+                ApprovalDecision::AcceptForSession | ApprovalDecision::AcceptAlways => {
+                    json!({ "permissions": permissions, "scope": "session" })
+                }
                 _ => json!({ "permissions": {} }),
             },
             Answer::Question => {
                 let answers = if decision == ApprovalDecision::Accept { answers.unwrap_or_default() } else { Default::default() };
-                let map: serde_json::Map<String, Value> = answers.into_iter().map(|(id, values)| (id, json!({ "answers": values }))).collect();
+                let map: serde_json::Map<String, Value> =
+                    answers.into_iter().map(|(id, values)| (id, json!({ "answers": values }))).collect();
                 json!({ "answers": map })
             }
         };
@@ -1115,7 +1268,8 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                             state.active_turn = None;
                         }
                         state.items.clear();
-                        let ids: Vec<String> = state.waiting.iter().filter(|(_, w)| w.turn == id).map(|(request, _)| request.clone()).collect();
+                        let ids: Vec<String> =
+                            state.waiting.iter().filter(|(_, w)| w.turn == id).map(|(request, _)| request.clone()).collect();
                         ids.into_iter().filter_map(|request| state.waiting.remove(&request).map(|w| (request, w.rpc))).collect()
                     };
                     for (request, rpc) in settled {
@@ -1133,7 +1287,9 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                     // Codex ended it at capacity: continue it, with empty input, a few times (T3 `740de0e64`).
                     let code = turn.get("error").and_then(|e| e.get("codexErrorInfo")).and_then(error_code);
                     let overloaded = state.lock().unwrap().overloaded.take();
-                    if outcome == TurnState::Failed && (code.as_deref() == Some("serverOverloaded") || (code.is_none() && overloaded.is_some())) {
+                    if outcome == TurnState::Failed
+                        && (code.as_deref() == Some("serverOverloaded") || (code.is_none() && overloaded.is_some()))
+                    {
                         let message = error.clone().or(overloaded).unwrap_or_else(|| "Selected model is at capacity.".into());
                         if let Some(connection) = connection
                             && continue_at_capacity(state, sink, connection, &id, &message)
@@ -1182,8 +1338,14 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                         && raw.get("failure").is_none_or(Value::is_null)
                         && let (Some(id), Some(path)) = (text(&raw, "id"), text(&raw, "savedPath"))
                     {
-                        let alt: String = text(&raw, "revisedPrompt").unwrap_or_else(|| "Generated image".into()).chars().filter(|c| !matches!(c, '[' | ']' | '\n' | '\r')).take(120).collect();
-                        let mut picture = RuntimeItem::new(format!("{GENERATED_IMAGE}{id}"), None, ActivityStatus::Completed, "Assistant message");
+                        let alt: String = text(&raw, "revisedPrompt")
+                            .unwrap_or_else(|| "Generated image".into())
+                            .chars()
+                            .filter(|c| !matches!(c, '[' | ']' | '\n' | '\r'))
+                            .take(120)
+                            .collect();
+                        let mut picture =
+                            RuntimeItem::new(format!("{GENERATED_IMAGE}{id}"), None, ActivityStatus::Completed, "Assistant message");
                         picture.text = Some(format!("![{}](<{path}>)", alt.trim()));
                         sink(RuntimeEvent::Item { phase, turn: turn.clone(), item: picture });
                     }
@@ -1265,7 +1427,13 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                 "hook/completed" => {
                     let run = params.get("run").cloned().unwrap_or(Value::Null);
                     let Some(turn) = text(&params, "turnId").filter(|_| text(&run, "status").as_deref() == Some("stopped")) else { return };
-                    let reason: Vec<String> = list(&run, "entries").iter().filter(|e| text(e, "kind").as_deref() == Some("stop")).filter_map(|e| text(e, "text")).map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect();
+                    let reason: Vec<String> = list(&run, "entries")
+                        .iter()
+                        .filter(|e| text(e, "kind").as_deref() == Some("stop"))
+                        .filter_map(|e| text(e, "text"))
+                        .map(|t| t.trim().to_owned())
+                        .filter(|t| !t.is_empty())
+                        .collect();
                     if reason.is_empty() {
                         return;
                     }
@@ -1288,7 +1456,12 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                             },
                         })
                         .collect();
-                    let mut item = RuntimeItem::new(format!("turn-plan:{turn}"), Some(ActivityKind::Plan), ActivityStatus::Completed, chat_model::plan::title(&steps));
+                    let mut item = RuntimeItem::new(
+                        format!("turn-plan:{turn}"),
+                        Some(ActivityKind::Plan),
+                        ActivityStatus::Completed,
+                        chat_model::plan::title(&steps),
+                    );
                     item.detail = Some(chat_model::plan::checklist(&steps, text(&params, "explanation").as_deref()));
                     sink(RuntimeEvent::Item { phase: Phase::Completed, turn, item });
                 }
@@ -1335,7 +1508,11 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
             let turn = text(&params, "turnId").unwrap_or_default();
             let reason = text(&params, "reason");
             let wait = |request: PendingRequest, answer: Answer| {
-                state.lock().unwrap().waiting.insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer, turn: request.turn_id.clone() });
+                state
+                    .lock()
+                    .unwrap()
+                    .waiting
+                    .insert(request.request_id.clone(), Waiting { rpc: id.clone(), answer, turn: request.turn_id.clone() });
                 sink(RuntimeEvent::RequestOpened(request));
             };
             match method.as_str() {
@@ -1349,7 +1526,8 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                 }
                 "item/fileChange/requestApproval" => {
                     // Paths arrive on the file-change item, not on the approval request.
-                    let files = text(&params, "itemId").and_then(|item| state.lock().unwrap().items.get(&item).and_then(|i| i.files.clone()));
+                    let files =
+                        text(&params, "itemId").and_then(|item| state.lock().unwrap().items.get(&item).and_then(|i| i.files.clone()));
                     let mut request = PendingRequest::new(new_id(), turn, ApprovalKind::FileChange);
                     request.item = text(&params, "itemId");
                     request.files = files;
@@ -1380,7 +1558,10 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                         .iter()
                         .filter_map(|q| {
                             let (id, asked) = (text(q, "id")?, text(q, "question")?);
-                            let options: Vec<QuestionOption> = list(q, "options").iter().filter_map(|o| Some(QuestionOption { label: text(o, "label")?, description: text(o, "description") })).collect();
+                            let options: Vec<QuestionOption> = list(q, "options")
+                                .iter()
+                                .filter_map(|o| Some(QuestionOption { label: text(o, "label")?, description: text(o, "description") }))
+                                .collect();
                             Some(ChatQuestion {
                                 id,
                                 header: text(q, "header").unwrap_or_default(),
@@ -1406,7 +1587,13 @@ fn handle(incoming: Incoming, state: &Arc<Mutex<State>>, sink: &Sink, connection
                     let tool = text(&params, "tool").unwrap_or_default();
                     let namespace = text(&params, "namespace");
                     if !(namespace.as_deref().is_none_or(|n| n == chat_model::instructions::TOOL_NAMESPACE) && tools.offers(&tool)) {
-                        return connection.respond(&id, Err(RpcError { code: -32601, message: format!("Method not found: {}", namespace.map_or(tool.clone(), |n| format!("{n}.{tool}"))) }));
+                        return connection.respond(
+                            &id,
+                            Err(RpcError {
+                                code: -32601,
+                                message: format!("Method not found: {}", namespace.map_or(tool.clone(), |n| format!("{n}.{tool}"))),
+                            }),
+                        );
                     }
                     let connection = connection.clone();
                     let args = params.get("arguments").cloned().filter(Value::is_object).unwrap_or(json!({}));
@@ -1433,7 +1620,9 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
         let mut models = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..10 {
-            let page = connection.request("model/list", cursor.as_ref().map(|c| json!({ "cursor": c })).unwrap_or(json!({})), REQUEST_LIMIT).map_err(|e| e.message)?;
+            let page = connection
+                .request("model/list", cursor.as_ref().map(|c| json!({ "cursor": c })).unwrap_or(json!({})), REQUEST_LIMIT)
+                .map_err(|e| e.message)?;
             for model in list(&page, "data") {
                 if model.get("hidden") == Some(&Value::Bool(true)) {
                     continue;
@@ -1455,10 +1644,17 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
             }
         }
         // Skills are a convenience: a Codex without `skills/list` still chats.
-        let skills = connection.request("skills/list", json!({ "cwds": [cwd] }), REQUEST_LIMIT).map(|r| skills_of(&r, &cwd.to_string_lossy())).unwrap_or_default();
+        let skills = connection
+            .request("skills/list", json!({ "cwds": [cwd] }), REQUEST_LIMIT)
+            .map(|r| skills_of(&r, &cwd.to_string_lossy()))
+            .unwrap_or_default();
         let signed_in = account.get("account").filter(|a| a.is_object());
         let requires_auth = signed_in.is_none() && account.get("requiresOpenaiAuth") == Some(&Value::Bool(true));
-        let account_name = signed_in.and_then(|a| text(a, "email").or_else(|| (text(a, "type").as_deref() == Some("apiKey")).then(|| "API key".to_owned())).or_else(|| text(a, "type")));
+        let account_name = signed_in.and_then(|a| {
+            text(a, "email")
+                .or_else(|| (text(a, "type").as_deref() == Some("apiKey")).then(|| "API key".to_owned()))
+                .or_else(|| text(a, "type"))
+        });
         Ok(ProviderStatus {
             state: if requires_auth { ProviderState::Unauthenticated } else { ProviderState::Ready },
             version: version_of(&initialized),
@@ -1508,7 +1704,8 @@ pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, S
     let spawned = process::spawn(launch, &["app-server"], cwd, &[], process::codex_stderr)?;
     let process = spawned.process.clone();
     let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
-    let result = initialize(&connection).and_then(|_| connection.request("account/rateLimits/read", Value::Null, REQUEST_LIMIT).map_err(|e| e.message));
+    let result = initialize(&connection)
+        .and_then(|_| connection.request("account/rateLimits/read", Value::Null, REQUEST_LIMIT).map_err(|e| e.message));
     connection.close();
     process.stop(Duration::from_millis(500));
     Ok(limits_of(&result?, now))
@@ -1522,7 +1719,11 @@ pub fn consume_reset_credit(launch: &Launch, cwd: &Path) -> Result<String, Strin
     let process = spawned.process.clone();
     let connection = Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, || String::from("Codex stopped."));
     let key = uuid::Uuid::new_v4().to_string();
-    let result = initialize(&connection).and_then(|_| connection.request("account/rateLimitResetCredit/consume", json!({ "idempotencyKey": key }), Duration::from_secs(20)).map_err(|e| e.message));
+    let result = initialize(&connection).and_then(|_| {
+        connection
+            .request("account/rateLimitResetCredit/consume", json!({ "idempotencyKey": key }), Duration::from_secs(20))
+            .map_err(|e| e.message)
+    });
     connection.close();
     process.stop(Duration::from_millis(500));
     result?.get("outcome").and_then(Value::as_str).map(str::to_owned).ok_or_else(|| "Codex could not redeem the reset credit.".to_owned())
@@ -1544,8 +1745,13 @@ pub fn limits_of(response: &Value, now: Millis) -> UsageLimits {
     UsageLimits {
         plan: text(&limits, "planType"),
         windows,
-        reached: limits.get("rateLimitReachedType").is_some_and(|v| !v.is_null()) || limits.get("spendControlReached") == Some(&Value::Bool(true)),
-        reset_credits: response.get("rateLimitResetCredits").and_then(|c| c.get("availableCount")).and_then(Value::as_i64).filter(|c| *c > 0),
+        reached: limits.get("rateLimitReachedType").is_some_and(|v| !v.is_null())
+            || limits.get("spendControlReached") == Some(&Value::Bool(true)),
+        reset_credits: response
+            .get("rateLimitResetCredits")
+            .and_then(|c| c.get("availableCount"))
+            .and_then(Value::as_i64)
+            .filter(|c| *c > 0),
         checked_at: now,
     }
 }
@@ -1556,14 +1762,23 @@ mod tests {
 
     #[test]
     fn reads_skills_and_limits() {
-        let skills = skills_of(&json!({ "data": [{ "cwd": "/v", "skills": [
+        let skills = skills_of(
+            &json!({ "data": [{ "cwd": "/v", "skills": [
             { "name": "brain", "path": "/s/brain/SKILL.md", "scope": "user", "enabled": true, "interface": { "displayName": "Brain", "shortDescription": "Vault notes" } },
             { "name": "Brain", "path": "/other/SKILL.md" },
-            { "name": "off", "path": "/s/off/SKILL.md", "enabled": false }] }] }), "/v");
+            { "name": "off", "path": "/s/off/SKILL.md", "enabled": false }] }] }),
+            "/v",
+        );
         assert_eq!(skills.len(), 1);
         assert_eq!((skills[0].display_name.as_deref(), skills[0].description.as_deref()), (Some("Brain"), Some("Vault notes")));
-        let limits = limits_of(&json!({ "rateLimits": { "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": 1000 }, "secondary": { "usedPercent": 42 }, "planType": "plus" } }), 5);
-        assert_eq!((limits.windows.len(), limits.windows[0].resets_at, limits.plan.as_deref(), limits.reached), (2, Some(1_000_000), Some("plus"), false));
+        let limits = limits_of(
+            &json!({ "rateLimits": { "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": 1000 }, "secondary": { "usedPercent": 42 }, "planType": "plus" } }),
+            5,
+        );
+        assert_eq!(
+            (limits.windows.len(), limits.windows[0].resets_at, limits.plan.as_deref(), limits.reached),
+            (2, Some(1_000_000), Some("plus"), false)
+        );
     }
 
     #[test]
@@ -1574,17 +1789,24 @@ mod tests {
         assert_eq!(thread_config(RuntimeMode::FullAccess).1, "danger-full-access");
         // Auto: Edit vault's sandbox, Codex's reviewer instead of the user.
         assert_eq!(thread_config(RuntimeMode::Auto), thread_config(RuntimeMode::AutoAcceptEdits));
-        assert_eq!((reviewer(RuntimeMode::Auto), reviewer(RuntimeMode::AutoAcceptEdits), reviewer(RuntimeMode::FullAccess)), ("auto_review", "user", "user"));
+        assert_eq!(
+            (reviewer(RuntimeMode::Auto), reviewer(RuntimeMode::AutoAcceptEdits), reviewer(RuntimeMode::FullAccess)),
+            ("auto_review", "user", "user")
+        );
     }
 
     #[test]
     fn summarizes_commands_file_changes_and_tool_calls() {
         let command = normalize_item(&json!({ "type": "commandExecution", "id": "c", "command": "/bin/zsh -lc 'cat a.md'", "status": "completed", "commandActions": [{ "type": "read", "name": "a.md", "path": "a.md", "command": "cat a.md" }], "aggregatedOutput": "x", "exitCode": 0 }), Phase::Completed).unwrap();
-        assert_eq!((command.kind, command.title.as_str(), command.output.as_deref(), command.exit_code), (Some(ActivityKind::Command), "Read a.md", Some("x"), Some(0)));
+        assert_eq!(
+            (command.kind, command.title.as_str(), command.output.as_deref(), command.exit_code),
+            (Some(ActivityKind::Command), "Read a.md", Some("x"), Some(0))
+        );
         let change = normalize_item(&json!({ "type": "fileChange", "id": "f", "status": "inProgress", "changes": [{ "path": "/v/n.md", "kind": { "type": "update", "move_path": null }, "diff": "+a" }] }), Phase::Started).unwrap();
         assert_eq!(change.title, "Editing n.md");
         assert_eq!(change.files.unwrap()[0].diff.as_deref(), Some("+a"));
-        let reasoning = normalize_item(&json!({ "type": "reasoning", "id": "r", "summary": ["Weighing it"], "content": [] }), Phase::Started).unwrap();
+        let reasoning =
+            normalize_item(&json!({ "type": "reasoning", "id": "r", "summary": ["Weighing it"], "content": [] }), Phase::Started).unwrap();
         assert_eq!((reasoning.status, reasoning.title.as_str()), (ActivityStatus::Running, "Thinking"));
         assert!(normalize_item(&json!({ "type": "userMessage", "id": "u", "content": [] }), Phase::Completed).is_none());
         let listing = normalize_item(&json!({ "type": "commandExecution", "id": "l", "status": "inProgress", "commandActions": [{ "type": "listFiles", "path": "Ideas" }] }), Phase::Started).unwrap();
@@ -1596,8 +1818,14 @@ mod tests {
         let params = json!({ "serverName": "computer-use", "mode": "form", "message": "Allow Codex to use Zen?", "_meta": { "app_name": "Zen", "persist": ["session", "always"] }, "requestedSchema": { "type": "object", "properties": {}, "required": [] } });
         let (app, message, choices) = describe_elicitation(&params).unwrap();
         assert_eq!((app.as_str(), message.as_str()), ("Zen", "Allow Codex to use Zen?"));
-        assert_eq!(choices, [ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::AcceptAlways, ApprovalDecision::Accept]);
-        assert_eq!(elicitation_response(&params, ApprovalDecision::AcceptForSession), json!({ "action": "accept", "_meta": { "persist": "session" }, "content": {} }));
+        assert_eq!(
+            choices,
+            [ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::AcceptAlways, ApprovalDecision::Accept]
+        );
+        assert_eq!(
+            elicitation_response(&params, ApprovalDecision::AcceptForSession),
+            json!({ "action": "accept", "_meta": { "persist": "session" }, "content": {} })
+        );
         assert_eq!(elicitation_response(&params, ApprovalDecision::Decline), json!({ "action": "decline" }));
         assert!(describe_elicitation(&json!({ "mode": "url", "url": "https://x" })).is_none());
     }

@@ -9,11 +9,11 @@
 //! work while typing and the time from a key to results are measured.
 
 use crate::checks::chat::check::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
+use crate::checks::code::check::CMD;
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::checks::code::check::CMD;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 pub const NEEDLE_CHAT: &str = "5ea0c000-0000-4000-8000-000000000001";
 const TITLED_CHAT: &str = "5ea0c000-0000-4000-8000-000000000002";
@@ -26,7 +26,12 @@ fn thread(id: &str, vault: &str, title: &str, base: i64, turns: usize, special: 
         let at = base + n as i64 * 60_000;
         let turn = format!("{id}-t{n}");
         messages.push(json!({ "id": format!("{id}-u{n}"), "role": "user", "text": format!("Question {n} about the allotment rows and the shed."), "createdAt": at, "turnId": turn }));
-        let reply = special(n).unwrap_or_else(|| format!("Answer {n}: beans, onions and leeks in rows, watered every second evening. {}", "A sentence to give the reply some length. ".repeat(6)));
+        let reply = special(n).unwrap_or_else(|| {
+            format!(
+                "Answer {n}: beans, onions and leeks in rows, watered every second evening. {}",
+                "A sentence to give the reply some length. ".repeat(6)
+            )
+        });
         messages.push(json!({ "id": format!("assistant:{}", if special(n).is_some() { format!("needle-{n}") } else { format!("{id}-a{n}") }), "role": "assistant", "text": reply, "createdAt": at + 4000, "turnId": turn }));
         list.push(json!({ "id": turn, "startedAt": at, "completedAt": at + 5000, "state": "completed" }));
     }
@@ -43,7 +48,9 @@ pub fn seed(store: &chat_store::ThreadStore, vault: &str) {
         let id = format!("5ea0c000-0000-4000-8000-1{n:011}");
         let _ = store.snapshot(&thread(&id, vault, &format!("Allotment week {n}"), base + n as i64 * 3_600_000, 20, |_| None));
     }
-    let _ = store.snapshot(&thread(NEEDLE_CHAT, vault, "Old allotment plans", base - 86_400_000, 30, |n| (n == 5).then(|| "Plant the **Zucchini** along the south fence, two feet apart, and mulch them well.".to_owned())));
+    let _ = store.snapshot(&thread(NEEDLE_CHAT, vault, "Old allotment plans", base - 86_400_000, 30, |n| {
+        (n == 5).then(|| "Plant the **Zucchini** along the south fence, two feet apart, and mulch them well.".to_owned())
+    }));
     let _ = store.snapshot(&thread(TITLED_CHAT, vault, "Zucchini harvest", base + 1_000, 2, |_| None));
     let _ = store.snapshot(&big_thread(vault));
 }
@@ -74,7 +81,14 @@ pub async fn search_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     r.d.ok(
         "the index reads every stored chat off the UI thread",
         ready && built.chats >= 243 && built.messages > 11_000,
-        format!("{} chats, {} messages, {:.1} MB in {:.0} ms on its thread ({:.0} ms to ready from the check's start)", built.chats, built.messages, built.bytes as f64 / 1e6, built.build_ms, started.elapsed().as_secs_f64() * 1000.),
+        format!(
+            "{} chats, {} messages, {:.1} MB in {:.0} ms on its thread ({:.0} ms to ready from the check's start)",
+            built.chats,
+            built.messages,
+            built.bytes as f64 / 1e6,
+            built.build_ms,
+            started.elapsed().as_secs_f64() * 1000.
+        ),
     );
     if !cx.update(|cx| pane.read(cx).chat_list_shown()) {
         pane.update(cx, |pane, cx| pane.toggle_chat_list(cx));
@@ -117,14 +131,28 @@ pub async fn search_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
         p95(&works) < 4.,
         format!("chat work per frame {}; key to results {}; search on the index thread {}", stats(&works), stats(&waits), stats(&index_ms)),
     );
-    log::info!("chat: search measured: index {} chats, {} messages, {:.1} MB built in {:.0} ms; chat work per frame {}; key to results {}; index search {}", built.chats, built.messages, built.bytes as f64 / 1e6, built.build_ms, stats(&works), stats(&waits), stats(&index_ms));
+    log::info!(
+        "chat: search measured: index {} chats, {} messages, {:.1} MB built in {:.0} ms; chat work per frame {}; key to results {}; index search {}",
+        built.chats,
+        built.messages,
+        built.bytes as f64 / 1e6,
+        built.build_ms,
+        stats(&works),
+        stats(&waits),
+        stats(&index_ms)
+    );
     let (_, active, settled, _) = cx.update(|cx| pane.read(cx).chat_list_for_test(cx));
     let hits = cx.update(|cx| pane.read(cx).message_hits_for_test());
-    r.d.ok("the chat titled for the word is listed as before", active.iter().chain(&settled).any(|t| t == "Zucchini harvest"), format!("{active:?} {settled:?}"));
+    r.d.ok(
+        "the chat titled for the word is listed as before",
+        active.iter().chain(&settled).any(|t| t == "Zucchini harvest"),
+        format!("{active:?} {settled:?}"),
+    );
     let needle = hits.iter().find(|(id, ..)| id == NEEDLE_CHAT).cloned();
     r.d.ok(
         "Messages lists the chat whose old reply says it, with a snippet, though it isn't in memory",
-        needle.as_ref().is_some_and(|(_, m, s)| m.as_deref() == Some(NEEDLE_MESSAGE) && s.contains("Zucchini along the south fence")) && cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(NEEDLE_CHAT).is_none()),
+        needle.as_ref().is_some_and(|(_, m, s)| m.as_deref() == Some(NEEDLE_MESSAGE) && s.contains("Zucchini along the south fence"))
+            && cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(NEEDLE_CHAT).is_none()),
         format!("{hits:?}"),
     );
     r.d.shot("search-list", r.bounds(pane, cx), cx).await;
@@ -134,12 +162,17 @@ pub async fn search_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
         return;
     };
     click(r, row.center(), cx).await;
-    let opened = r
-        .d
-        .until(8000, cx, |cx| cx.update(|cx| pane.read(cx).thread_id() == Some(NEEDLE_CHAT) && pane.read(cx).revealed_for_test().is_some_and(|(m, _)| m == NEEDLE_MESSAGE)))
+    let opened =
+        r.d.until(8000, cx, |cx| {
+            cx.update(|cx| {
+                pane.read(cx).thread_id() == Some(NEEDLE_CHAT)
+                    && pane.read(cx).revealed_for_test().is_some_and(|(m, _)| m == NEEDLE_MESSAGE)
+            })
+        })
         .await
         .is_some();
-    r.d.until(4000, cx, |cx| cx.update(|cx| !pane.read(cx).find_state_for_test().3 && pane.read(cx).find_current_for_test().is_some())).await;
+    r.d.until(4000, cx, |cx| cx.update(|cx| !pane.read(cx).find_state_for_test().3 && pane.read(cx).find_current_for_test().is_some()))
+        .await;
     r.d.frames(400, cx).await;
     let current = cx.update(|cx| pane.read(cx).find_current_for_test());
     let timeline = cx.update(|cx| pane.read(cx).timeline_bounds_for_test());
@@ -159,24 +192,37 @@ pub async fn search_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     r.send(pane, "Where should the kohlrabi go?", cx).await;
     r.idle_with(pane, 1, 8000, cx).await;
     let sent = Instant::now();
-    let found = r.d.until(5000, cx, |_| index.search_blocking("kohlrabi", 10, Duration::from_secs(2)).is_some_and(|f| !f.hits.is_empty())).await.is_some();
+    let found =
+        r.d.until(5000, cx, |_| index.search_blocking("kohlrabi", 10, Duration::from_secs(2)).is_some_and(|f| !f.hits.is_empty()))
+            .await
+            .is_some();
     log::info!("chat: search measured: new message findable {:.0} ms after its reply", sent.elapsed().as_secs_f64() * 1000.);
-    r.d.ok("a new chat's message is found as soon as it's sent", found, format!("{:.0} ms after the reply", sent.elapsed().as_secs_f64() * 1000.));
+    r.d.ok(
+        "a new chat's message is found as soon as it's sent",
+        found,
+        format!("{:.0} ms after the reply", sent.elapsed().as_secs_f64() * 1000.),
+    );
     // ---- ⌘K lists chats ----
     r.focus(pane, cx);
     r.d.key(40, "k", CMD);
     r.d.frames(200, cx).await;
     r.d.type_text("zucchini");
-    let lens = |r: &Run, cx: &mut AsyncApp| r.d.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten();
+    let lens = |r: &Run, cx: &mut AsyncApp| {
+        r.d.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).map(|p| p.read(cx).search.clone())).flatten()
+    };
     let view = lens(r, cx);
     if let Some(view) = &view {
-        r.d.until(5000, cx, |cx| cx.update(|cx| view.read(cx).ready_for_test() && view.read(cx).rows_for_test().iter().any(|r| r.0 == "chat"))).await;
+        r.d.until(5000, cx, |cx| {
+            cx.update(|cx| view.read(cx).ready_for_test() && view.read(cx).rows_for_test().iter().any(|r| r.0 == "chat"))
+        })
+        .await;
     }
     let rows = view.as_ref().map(|v| cx.update(|cx| v.read(cx).rows_for_test())).unwrap_or_default();
     let chats: Vec<&(&str, String, String)> = rows.iter().filter(|r| r.0 == "chat").collect();
     r.d.ok(
         "⌘K lists chats by title and by message",
-        chats.iter().any(|c| c.2 == "Zucchini harvest") && chats.iter().any(|c| c.2 == "Old allotment plans" && c.1.contains("brain-chat-message:")),
+        chats.iter().any(|c| c.2 == "Zucchini harvest")
+            && chats.iter().any(|c| c.2 == "Old allotment plans" && c.1.contains("brain-chat-message:")),
         format!("{chats:?}"),
     );
     r.d.shot("search-palette", None, cx).await;

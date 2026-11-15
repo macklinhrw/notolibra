@@ -64,7 +64,17 @@ pub struct Session {
 
 impl Default for Session {
     fn default() -> Self {
-        Session { access: Access::Idle, devices: Vec::new(), held: BTreeMap::new(), sustained: BTreeSet::new(), pedal: false, recording: None, recorder: None, strokes: Vec::new(), version: 0 }
+        Session {
+            access: Access::Idle,
+            devices: Vec::new(),
+            held: BTreeMap::new(),
+            sustained: BTreeSet::new(),
+            pedal: false,
+            recording: None,
+            recorder: None,
+            strokes: Vec::new(),
+            version: 0,
+        }
     }
 }
 
@@ -184,7 +194,13 @@ mod tests {
         session.handle(MidiEvent::Off { note: 60 }, 3000.);
         assert_eq!(session.recording.map(|r| (r.started_at, r.notes)), Some((Some(2000.), 2)));
         let take = session.stop_recording(4000.).unwrap();
-        assert_eq!(take.played, [Played::Note { start: 0., length: 1., note: 60, velocity: 70 }, Played::Note { start: 0.5, length: 1.5, note: 67, velocity: 70 }]);
+        assert_eq!(
+            take.played,
+            [
+                Played::Note { start: 0., length: 1., note: 60, velocity: 70 },
+                Played::Note { start: 0.5, length: 1.5, note: 67, velocity: 70 }
+            ]
+        );
         assert!(session.strokes.iter().any(|s| s.note == 67 && s.end.is_none()));
         session.handle(MidiEvent::Off { note: 67 }, 4100.);
         session.start_recording(5000.);

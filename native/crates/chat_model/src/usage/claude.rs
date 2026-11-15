@@ -53,7 +53,8 @@ pub fn parse_line(line: &[u8]) -> Vec<UsageRecord> {
     }
     let message_id = message.id.as_ref().and_then(Value::as_str);
     let request_id = line.request_id.as_ref().and_then(Value::as_str);
-    let dedupe_key = (message_id.is_some() || request_id.is_some()).then(|| format!("{}:{}", message_id.unwrap_or(""), request_id.unwrap_or("")));
+    let dedupe_key =
+        (message_id.is_some() || request_id.is_some()).then(|| format!("{}:{}", message_id.unwrap_or(""), request_id.unwrap_or("")));
     let session_id = line.session_id.as_ref().and_then(Value::as_str).unwrap_or("").to_owned();
     let speed = if usage.get("speed").and_then(Value::as_str) == Some("fast") { Speed::Fast } else { Speed::Standard };
     let totals = |u: &Value| Totals {
@@ -105,7 +106,8 @@ mod tests {
 
     // T3's `claudeUsage.test.ts`.
     fn claude_line(message_id: &str, content: &str, model: &str, speed: Option<&str>) -> Vec<u8> {
-        let mut usage = json!({ "input_tokens": 2, "cache_creation_input_tokens": 66818, "cache_read_input_tokens": 1000, "output_tokens": 286 });
+        let mut usage =
+            json!({ "input_tokens": 2, "cache_creation_input_tokens": 66818, "cache_read_input_tokens": 1000, "output_tokens": 286 });
         if let Some(speed) = speed {
             usage["speed"] = json!(speed);
         }
@@ -153,7 +155,13 @@ mod tests {
                     { "type": "message", "input_tokens": 2, "cache_read_input_tokens": 59968, "cache_creation_input_tokens": 1060, "output_tokens": 4365 }] } } });
         let records = parse_line(turn.to_string().as_bytes());
         assert_eq!(records.len(), 2);
-        assert_eq!((records[0].model.as_str(), records[0].totals.output, records[0].dedupe_key.as_deref()), ("claude-opus-5-5", 4506, Some("msg_1:req_1")));
-        assert_eq!((records[1].model.as_str(), records[1].totals.uncached_input, records[1].totals.output, records[1].dedupe_key.as_deref()), ("claude-fable-5-1", 54204, 4229, Some("msg_1:req_1:advisor:1")));
+        assert_eq!(
+            (records[0].model.as_str(), records[0].totals.output, records[0].dedupe_key.as_deref()),
+            ("claude-opus-5-5", 4506, Some("msg_1:req_1"))
+        );
+        assert_eq!(
+            (records[1].model.as_str(), records[1].totals.uncached_input, records[1].totals.output, records[1].dedupe_key.as_deref()),
+            ("claude-fable-5-1", 54204, 4229, Some("msg_1:req_1:advisor:1"))
+        );
     }
 }

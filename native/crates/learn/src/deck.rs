@@ -81,8 +81,8 @@
 
 use crate::atom::{Atom, Kind};
 use crate::props::{Props, body, link, link_name, link_target};
-use crate::settings::{After, ReviewLimit, STAGE_STABILITY, SENSE_STAGE, StageRule};
 use crate::schedule::Memory;
+use crate::settings::{After, ReviewLimit, SENSE_STAGE, STAGE_STABILITY, StageRule};
 use chrono::{DateTime, SecondsFormat, Utc};
 use fsrs::MemoryState;
 use note_model::frontmatter::json_string;
@@ -231,7 +231,12 @@ impl Card {
             (Some(i), Some(v)) => {
                 self.properties[i].1 = v;
                 let mut n = 0;
-                self.properties.retain(|(k, _)| k != key || { n += 1; n == 1 });
+                self.properties.retain(|(k, _)| {
+                    k != key || {
+                        n += 1;
+                        n == 1
+                    }
+                });
             }
             (None, Some(v)) => self.properties.push((key.to_owned(), v)),
             (_, None) => self.properties.retain(|(k, _)| k != key),
@@ -329,7 +334,12 @@ impl Deck {
             .filter_map(|pairs| {
                 let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
                 let name = get("name")?.trim().to_owned();
-                (!name.is_empty()).then(|| Review { kind: ReviewKind::parse(get("kind").unwrap_or("")), front: list_value(get("front").unwrap_or("")), back: list_value(get("back").unwrap_or("")), name })
+                (!name.is_empty()).then(|| Review {
+                    kind: ReviewKind::parse(get("kind").unwrap_or("")),
+                    front: list_value(get("front").unwrap_or("")),
+                    back: list_value(get("back").unwrap_or("")),
+                    name,
+                })
             })
             .collect();
         if reviews.is_empty() {
@@ -372,10 +382,30 @@ impl Deck {
             places.extend(card.extra_places.iter().cloned());
             // Senses taught with the card, and those taught later, each with its own review.
             let senses = card.senses();
-            let (base, later): (Vec<&Sense>, Vec<&Sense>) = senses.iter().partition(|s| s.lesson.is_none() && (s.taught_in.is_none() || s.taught_in == place));
-            let joined: Vec<&Sense> = later.iter().copied().filter(|s| schedule.get(&card.id, &sense_review(s)).and_then(|e| e.memory.state).is_some_and(|st| st.stability >= sense_stability - 1e-4)).collect();
+            let (base, later): (Vec<&Sense>, Vec<&Sense>) =
+                senses.iter().partition(|s| s.lesson.is_none() && (s.taught_in.is_none() || s.taught_in == place));
+            let joined: Vec<&Sense> = later
+                .iter()
+                .copied()
+                .filter(|s| {
+                    schedule
+                        .get(&card.id, &sense_review(s))
+                        .and_then(|e| e.memory.state)
+                        .is_some_and(|st| st.stability >= sense_stability - 1e-4)
+                })
+                .collect();
             let shown = senses_text(card, &base, &joined);
-            let push = |out: &mut Vec<Atom>, name: String, title: String, kind: ReviewKind, (front, back): Sides, after: After, stability: f32, sense: Option<String>, is_joined: bool, places: Vec<(String, Option<String>)>, first: bool| {
+            let push = |out: &mut Vec<Atom>,
+                        name: String,
+                        title: String,
+                        kind: ReviewKind,
+                        (front, back): Sides,
+                        after: After,
+                        stability: f32,
+                        sense: Option<String>,
+                        is_joined: bool,
+                        places: Vec<(String, Option<String>)>,
+                        first: bool| {
                 let (question, answer) = (join_parts(&front), join_parts(&back));
                 let entry = schedule.get(&card.id, &name);
                 out.push(Atom {
@@ -425,7 +455,12 @@ impl Deck {
                 // A later review with nothing for a side named on the card (a
                 // word with no `pitch`, no meaning yet) isn't made for it, as
                 // Anki makes no card from a template side that comes out empty.
-                if r > 0 && review.kind != ReviewKind::Cloze && [&review.front, &review.back].iter().any(|names| !names.is_empty() && !names.iter().any(|n| has_field(card, n, shown.as_deref(), heading_field))) {
+                if r > 0
+                    && review.kind != ReviewKind::Cloze
+                    && [&review.front, &review.back]
+                        .iter()
+                        .any(|names| !names.is_empty() && !names.iter().any(|n| has_field(card, n, shown.as_deref(), heading_field)))
+                {
                     continue;
                 }
                 let title = if r == 0 { card.heading.clone() } else { format!("{} · {}", card.heading, review.name) };
@@ -437,7 +472,19 @@ impl Deck {
                 if r > 0 && review.kind != ReviewKind::Cloze && join_parts(&sides.0).trim() == join_parts(&sides.1).trim() {
                     continue;
                 }
-                push(&mut out, review.name.clone(), title, review.kind.clone(), sides, after, stability, None, false, places.clone(), r == 0);
+                push(
+                    &mut out,
+                    review.name.clone(),
+                    title,
+                    review.kind.clone(),
+                    sides,
+                    after,
+                    stability,
+                    None,
+                    false,
+                    places.clone(),
+                    r == 0,
+                );
             }
             for sense in &later {
                 let name = sense_review(sense);
@@ -446,14 +493,27 @@ impl Deck {
                     Some(example) => marked(example, &card.heading),
                     None => format!("**{}**: a new sense", card.heading.trim()),
                 };
-                let mut sense_places: Vec<(String, Option<String>)> = sense.taught_in.iter().map(|p| (p.clone(), sense.lesson.clone())).collect();
+                let mut sense_places: Vec<(String, Option<String>)> =
+                    sense.taught_in.iter().map(|p| (p.clone(), sense.lesson.clone())).collect();
                 if sense_places.is_empty() {
                     sense_places = places.clone();
                 }
                 let is_joined = joined.iter().any(|j| j.key == sense.key);
                 // A new sense waits for the word itself to have been reviewed.
                 let after = After::Review(self.reviews[0].name.clone());
-                push(&mut out, name, title, ReviewKind::Flip, (vec![(String::new(), front)], vec![("meaning".to_owned(), sense.label())]), after, 0., Some(sense.key.clone()), is_joined, sense_places, true);
+                push(
+                    &mut out,
+                    name,
+                    title,
+                    ReviewKind::Flip,
+                    (vec![(String::new(), front)], vec![("meaning".to_owned(), sense.label())]),
+                    after,
+                    0.,
+                    Some(sense.key.clone()),
+                    is_joined,
+                    sense_places,
+                    true,
+                );
             }
         }
         out
@@ -462,7 +522,8 @@ impl Deck {
     /// The rule `stages:` gives review `name`: the deck's, else the lesson's.
     fn stage_rule<'a>(&'a self, name: &str, lesson: &'a [StageRule]) -> Option<&'a StageRule> {
         let kind = self.reviews.iter().find(|r| r.name == name).map(|r| r.kind.id().to_owned());
-        let matches = |r: &&StageRule| r.review.eq_ignore_ascii_case(name) || kind.as_deref().is_some_and(|k| r.review.eq_ignore_ascii_case(k));
+        let matches =
+            |r: &&StageRule| r.review.eq_ignore_ascii_case(name) || kind.as_deref().is_some_and(|k| r.review.eq_ignore_ascii_case(k));
         self.stages.iter().find(matches).or_else(|| lesson.iter().find(matches))
     }
 
@@ -522,7 +583,13 @@ impl Deck {
             let key = name.trim().to_lowercase();
             // The heading shows above it: a field that only repeats it is left out;
             // the audio field is a player, drawn by the view (`crate::audio`).
-            if HIDDEN.contains(&key.as_str()) || key == crate::audio::FIELD || drawn.contains(&key) || shown.contains(&key) || value.trim().is_empty() || value.trim() == heading {
+            if HIDDEN.contains(&key.as_str())
+                || key == crate::audio::FIELD
+                || drawn.contains(&key)
+                || shown.contains(&key)
+                || value.trim().is_empty()
+                || value.trim() == heading
+            {
                 return;
             }
             shown.push(key);
@@ -532,7 +599,10 @@ impl Deck {
                 parts.push(format!("**{}:** {}", label(name.trim()), value.trim()));
             }
         };
-        let is_block = |name: &str| card.fields.iter().any(|(h, _)| h.trim().eq_ignore_ascii_case(name.trim())) && !card.properties.iter().any(|(k, _)| k.eq_ignore_ascii_case(name.trim()));
+        let is_block = |name: &str| {
+            card.fields.iter().any(|(h, _)| h.trim().eq_ignore_ascii_case(name.trim()))
+                && !card.properties.iter().any(|(k, _)| k.eq_ignore_ascii_case(name.trim()))
+        };
         for name in &self.fields {
             if let Some(value) = card.field(name) {
                 show(name, value, is_block(name), &mut parts);
@@ -547,7 +617,17 @@ impl Deck {
         for (heading, text) in &card.fields {
             show(heading, text, true, &mut parts);
         }
-        if let Some(text) = senses_text(card, &senses.iter().filter(|s| s.lesson.is_none() && (s.taught_in.is_none() || s.taught_in.as_deref() == card.taught_in().or(self.taught_in.as_deref()))).collect::<Vec<_>>(), &[]) {
+        if let Some(text) = senses_text(
+            card,
+            &senses
+                .iter()
+                .filter(|s| {
+                    s.lesson.is_none()
+                        && (s.taught_in.is_none() || s.taught_in.as_deref() == card.taught_in().or(self.taught_in.as_deref()))
+                })
+                .collect::<Vec<_>>(),
+            &[],
+        ) {
             parts.push(format!("**Senses**\n\n{text}"));
         }
         parts.join("\n\n")
@@ -562,7 +642,11 @@ pub fn sense_review(sense: &Sense) -> String {
 /// `text` with `word` in bold where it appears.
 fn marked(text: &str, word: &str) -> String {
     let word = word.trim();
-    if word.is_empty() || !text.contains(word) || text.contains(&format!("**{word}")) { text.trim().to_owned() } else { text.trim().replacen(word, &format!("**{word}**"), 1) }
+    if word.is_empty() || !text.contains(word) || text.contains(&format!("**{word}")) {
+        text.trim().to_owned()
+    } else {
+        text.trim().replacen(word, &format!("**{word}**"), 1)
+    }
 }
 
 /// The senses a card's first review shows: those taught with it, then
@@ -577,7 +661,13 @@ fn senses_text(card: &Card, base: &[&Sense], joined: &[&Sense]) -> Option<String
         return Some(all[0].label());
     }
     let newest = joined.last().map(|s| s.key.clone());
-    Some(all.iter().enumerate().map(|(i, s)| format!("{}. {}{}", i + 1, s.label(), if Some(&s.key) == newest.as_ref() { " *(new)*" } else { "" })).collect::<Vec<_>>().join("\n"))
+    Some(
+        all.iter()
+            .enumerate()
+            .map(|(i, s)| format!("{}. {}{}", i + 1, s.label(), if Some(&s.key) == newest.as_ref() { " *(new)*" } else { "" }))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
 }
 
 /// Whether a card's place has been reached ([`CardRef::taught`]).
@@ -672,7 +762,8 @@ fn has_field(card: &Card, name: &str, senses: Option<&str>, heading_field: Optio
 }
 
 fn sides(card: &Card, review: &Review, senses: Option<&str>, list_senses: bool, heading_field: Option<&str>) -> Sides {
-    let is_heading = |n: &str| n.trim().eq_ignore_ascii_case("word") || heading_field.is_some_and(|f| f.trim().eq_ignore_ascii_case(n.trim()));
+    let is_heading =
+        |n: &str| n.trim().eq_ignore_ascii_case("word") || heading_field.is_some_and(|f| f.trim().eq_ignore_ascii_case(n.trim()));
     let parts = |names: &[String]| -> Vec<(String, String)> {
         names
             .iter()
@@ -681,7 +772,10 @@ fn sides(card: &Card, review: &Review, senses: Option<&str>, list_senses: bool, 
                     senses.map(|s| (n.trim().to_lowercase(), s.to_owned()))
                 } else {
                     // `word` (or the heading's field) is the heading when the card has no such field.
-                    card.field(n).map(str::to_owned).or_else(|| is_heading(n).then(|| card.heading.clone()).filter(|h| !h.trim().is_empty())).map(|v| (n.trim().to_lowercase(), v.trim().to_owned()))
+                    card.field(n)
+                        .map(str::to_owned)
+                        .or_else(|| is_heading(n).then(|| card.heading.clone()).filter(|h| !h.trim().is_empty()))
+                        .map(|v| (n.trim().to_lowercase(), v.trim().to_owned()))
                 }
             })
             .collect()
@@ -751,14 +845,22 @@ pub fn cloze(text: &str, shown: bool) -> String {
 /// split it; `[[link]]` alone is one value.
 fn list_value(raw: &str) -> Vec<String> {
     let raw = raw.trim();
-    let inner = if raw.starts_with('[') && !raw.starts_with("[[") { raw.strip_prefix('[').and_then(|r| r.strip_suffix(']')).unwrap_or(raw) } else { raw };
+    let inner = if raw.starts_with('[') && !raw.starts_with("[[") {
+        raw.strip_prefix('[').and_then(|r| r.strip_suffix(']')).unwrap_or(raw)
+    } else {
+        raw
+    };
     let mut items = Vec::new();
     let mut current = String::new();
     let (mut quote, mut depth) = (None::<char>, 0usize);
     let mut chars = inner.chars().peekable();
     while let Some(c) = chars.next() {
         if let Some(q) = quote {
-            if c == q { quote = None } else { current.push(c) }
+            if c == q {
+                quote = None
+            } else {
+                current.push(c)
+            }
             continue;
         }
         match c {
@@ -849,7 +951,9 @@ pub fn reviews_yaml(reviews: &[Review]) -> String {
 fn property_line(line: &str) -> Option<(String, String)> {
     let (key, value) = line.split_once(':')?;
     let key = key.trim_end();
-    let ok = !key.is_empty() && key.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+    let ok = !key.is_empty()
+        && key.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+        && key.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
     (ok && (value.is_empty() || value.starts_with(' '))).then(|| (key.to_owned(), value.trim().to_owned()))
 }
 
@@ -890,7 +994,8 @@ fn sections_of(body: &str) -> Vec<(bool, Card)> {
                 continue;
             }
             // An indented line under a property with no value of its own on its line.
-            if (line.starts_with(' ') || line.starts_with('\t')) && !line.trim().is_empty()
+            if (line.starts_with(' ') || line.starts_with('\t'))
+                && !line.trim().is_empty()
                 && let Some((_, value)) = card.properties.last_mut()
                 && (value.is_empty() || value.starts_with('\n'))
             {
@@ -899,7 +1004,11 @@ fn sections_of(body: &str) -> Vec<(bool, Card)> {
                 continue;
             }
             if let Some((key, value)) = property_line(line) {
-                if key == "id" && !*reference { card.id = unquote(&value).to_owned() } else if key != "id" { card.properties.push((key, value)) }
+                if key == "id" && !*reference {
+                    card.id = unquote(&value).to_owned()
+                } else if key != "id" {
+                    card.properties.push((key, value))
+                }
                 continue;
             }
             in_props = false;
@@ -993,7 +1102,9 @@ pub fn with_card(content: &str, card: &Card) -> String {
     let section = card.section();
     match card_sections(content).into_iter().find(|(_, _, id)| *id == card.id) {
         // The blank line after it kept as it was (none at the note's end stays none).
-        Some((start, end, _)) => format!("{}{section}{}{}", &content[..start], if content[start..end].ends_with("\n\n") { "\n" } else { "" }, &content[end..]),
+        Some((start, end, _)) => {
+            format!("{}{section}{}{}", &content[..start], if content[start..end].ends_with("\n\n") { "\n" } else { "" }, &content[end..])
+        }
         None => format!("{}\n\n{section}", content.trim_end()),
     }
 }
@@ -1042,7 +1153,10 @@ pub fn with_reference(content: &str, id: &str, properties: &[(String, String)]) 
             {
                 *e = at;
             }
-            if found.is_none() && line[3..].trim_start().starts_with("[[") && link_target(line[3..].trim()).split('#').next().unwrap_or("").trim() == id {
+            if found.is_none()
+                && line[3..].trim_start().starts_with("[[")
+                && link_target(line[3..].trim()).split('#').next().unwrap_or("").trim() == id
+            {
                 found = Some((at, content.len()));
             }
         }
@@ -1122,7 +1236,10 @@ pub fn is_schedule(content: &str) -> bool {
 
 /// A new schedule note for the deck named `deck`.
 pub fn new_schedule(deck: &str) -> String {
-    format!("---\ntype: {SCHEDULE_TYPE}\ndeck: {}\n---\nWritten by Learn after each review: one line per card and review.\n\n", json_string(&link(deck)))
+    format!(
+        "---\ntype: {SCHEDULE_TYPE}\ndeck: {}\n---\nWritten by Learn after each review: one line per card and review.\n\n",
+        json_string(&link(deck))
+    )
 }
 
 /// A review's line in a schedule note.
@@ -1133,7 +1250,13 @@ pub fn line(id: &str, review: &str, entry: &Entry) -> String {
         Some(state) => (round(state.stability), round(state.difficulty), round(state.stability_fast)),
         None => ("-".into(), "-".into(), "-".into()),
     };
-    let mut out = format!("- {id} · {review} · s={s} d={d} sf={sf} last={} due={} reps={} lapses={}", time(entry.memory.last_review), time(entry.memory.due), entry.memory.reps, entry.memory.lapses);
+    let mut out = format!(
+        "- {id} · {review} · s={s} d={d} sf={sf} last={} due={} reps={} lapses={}",
+        time(entry.memory.last_review),
+        time(entry.memory.due),
+        entry.memory.reps,
+        entry.memory.lapses
+    );
     if let Some(score) = entry.score {
         out.push_str(&format!(" score={}", (f64::from(score.clamp(0., 1.)) * 1000.).round() / 1000.));
     }
@@ -1159,12 +1282,24 @@ fn parse_line(line: &str) -> Option<(String, String, Entry)> {
     let number = |k: &str| map.get(k).and_then(|v| v.parse::<f64>().ok()).filter(|n| n.is_finite());
     let time = |k: &str| map.get(k).and_then(|v| DateTime::parse_from_rfc3339(v).ok()).map(|t| t.with_timezone(&Utc));
     let state = match (number("s"), number("d")) {
-        (Some(s), Some(d)) if s > 0. => Some(MemoryState { stability: s as f32, difficulty: d as f32, stability_fast: number("sf").unwrap_or(s) as f32 }),
+        (Some(s), Some(d)) if s > 0. => {
+            Some(MemoryState { stability: s as f32, difficulty: d as f32, stability_fast: number("sf").unwrap_or(s) as f32 })
+        }
         _ => None,
     };
-    let memory = Memory { state, last_review: time("last"), due: time("due"), reps: number("reps").unwrap_or(0.).max(0.) as u32, lapses: number("lapses").unwrap_or(0.).max(0.) as u32 };
+    let memory = Memory {
+        state,
+        last_review: time("last"),
+        due: time("due"),
+        reps: number("reps").unwrap_or(0.).max(0.) as u32,
+        lapses: number("lapses").unwrap_or(0.).max(0.) as u32,
+    };
     let suspended = map.get("suspended").is_some_and(|v| matches!(*v, "yes" | "true" | "1"));
-    Some((id.to_owned(), review.to_owned(), Entry { memory, score: number("score").map(|s| s.clamp(0., 1.) as f32), seen: time("seen"), suspended }))
+    Some((
+        id.to_owned(),
+        review.to_owned(),
+        Entry { memory, score: number("score").map(|s| s.clamp(0., 1.) as f32), seen: time("seen"), suspended },
+    ))
 }
 
 /// `content` (a schedule note, or none yet for the deck named `deck`) with
@@ -1261,7 +1396,8 @@ pub fn migration(data: &crate::library::LessonData, read: &dyn Fn(&str) -> Optio
             None => groups.push((title, Vec::new(), vec![atom])),
         }
     }
-    groups.sort_by_key(|(t, _, _)| (t == "Memories", t.trim_start_matches("Unit ").split(' ').next().and_then(|n| n.parse::<usize>().ok())));
+    groups
+        .sort_by_key(|(t, _, _)| (t == "Memories", t.trim_start_matches("Unit ").split(' ').next().and_then(|n| n.parse::<usize>().ok())));
     let mut out = Migration::default();
     for (title, requires, atoms) in groups {
         let path = format!("{decks_folder}/{title}.md");
@@ -1274,14 +1410,30 @@ pub fn migration(data: &crate::library::LessonData, read: &dyn Fn(&str) -> Optio
             taken.push(id.clone());
             let mut properties = Vec::new();
             if atom.requires != requires {
-                properties.push(("requires".to_owned(), format!("[{}]", atom.requires.iter().map(|r| json_string(&link(r))).collect::<Vec<_>>().join(", "))));
+                properties.push((
+                    "requires".to_owned(),
+                    format!("[{}]", atom.requires.iter().map(|r| json_string(&link(r))).collect::<Vec<_>>().join(", ")),
+                ));
             }
             let mut fields = vec![("Question".to_owned(), atom.question.clone())];
             fields.push(("Answer".to_owned(), atom.answer.clone()));
-            let card = Card { id: id.clone(), heading: atom.title.clone(), properties, text: atom.description.clone(), fields, ..Default::default() };
+            let card = Card {
+                id: id.clone(),
+                heading: atom.title.clone(),
+                properties,
+                text: atom.description.clone(),
+                fields,
+                ..Default::default()
+            };
             deck_text = with_card(&deck_text, &card);
             if !atom.memory.is_new() || atom.last_score.is_some() {
-                schedule = Some(with_entry(schedule.as_deref(), &title, &id, DEFAULT_REVIEW, &Entry { memory: atom.memory, score: atom.last_score, ..Default::default() }));
+                schedule = Some(with_entry(
+                    schedule.as_deref(),
+                    &title,
+                    &id,
+                    DEFAULT_REVIEW,
+                    &Entry { memory: atom.memory, score: atom.last_score, ..Default::default() },
+                ));
             }
             let name = atom.path.rsplit('/').next().unwrap_or(&atom.path);
             out.moves.push((atom.path.clone(), format!("{folder}/{}/Memory/{name}", crate::library::ARCHIVE)));
@@ -1340,7 +1492,20 @@ mod tests {
         let deck = Deck::parse("Learning/T/Atoms/Decks/D.md", text).unwrap();
         let atoms = deck.atoms(&Schedule::default(), &[]);
         let titles: Vec<&str> = atoms.iter().map(|a| a.title.as_str()).collect();
-        assert_eq!(titles, ["食べる", "食べる · production", "食べる · pitch", "食べる · reading", "ラーメン", "ラーメン · production", "〜号", "〜号 · reading"], "no pitch review without a pitch, no production without a meaning, no reading of a word written as it reads");
+        assert_eq!(
+            titles,
+            [
+                "食べる",
+                "食べる · production",
+                "食べる · pitch",
+                "食べる · reading",
+                "ラーメン",
+                "ラーメン · production",
+                "〜号",
+                "〜号 · reading"
+            ],
+            "no pitch review without a pitch, no production without a meaning, no reading of a word written as it reads"
+        );
         assert_eq!(atoms[1].question, "to eat", "production's front is the taught senses, not the word");
         assert_eq!(atoms[1].answer, "食べる\n\nたべる", "`word` on a side is the heading");
         assert_eq!(atoms[2].answer, "2", "a later review's back isn't given the senses");
@@ -1373,7 +1538,14 @@ mod tests {
         assert_eq!(again.cards.len(), 2);
         assert_eq!(again.cards[1].field("meaning"), Some("library; a public library"));
         assert_eq!(again.cards[0], deck.cards[0], "other cards untouched");
-        let new = Card { id: "kaku".into(), heading: "書く".into(), properties: vec![("word".into(), "書く".into())], text: String::new(), fields: vec![("Meaning".into(), "to write".into())], ..Default::default() };
+        let new = Card {
+            id: "kaku".into(),
+            heading: "書く".into(),
+            properties: vec![("word".into(), "書く".into())],
+            text: String::new(),
+            fields: vec![("Meaning".into(), "to write".into())],
+            ..Default::default()
+        };
         let text = with_card(&text, &new);
         let again = Deck::parse("D.md", &text).unwrap();
         assert_eq!(again.cards.len(), 3);
@@ -1428,21 +1600,38 @@ mod tests {
     #[test]
     fn reviews_in_either_written_form_read_the_same() {
         let lists = Deck::parse("D.md", WRITTEN).unwrap();
-        let quoted = Deck::parse("D.md", &WRITTEN.replace("front: [word]", "front: \"[word]\"").replace("back: [reading, meaning, audio]", "back: \"[reading, meaning, audio]\"")).unwrap();
+        let quoted = Deck::parse(
+            "D.md",
+            &WRITTEN
+                .replace("front: [word]", "front: \"[word]\"")
+                .replace("back: [reading, meaning, audio]", "back: \"[reading, meaning, audio]\""),
+        )
+        .unwrap();
         let scalar = Deck::parse("D.md", &WRITTEN.replace("front: [word]", "front: word")).unwrap();
-        let flow = Deck::parse("D.md", &WRITTEN.replace("reviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning, audio]\n", "reviews:\n  - { name: recognition, front: [word], back: [reading, meaning, audio] }\n")).unwrap();
+        let flow = Deck::parse(
+            "D.md",
+            &WRITTEN.replace(
+                "reviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning, audio]\n",
+                "reviews:\n  - { name: recognition, front: [word], back: [reading, meaning, audio] }\n",
+            ),
+        )
+        .unwrap();
         assert_eq!(lists.reviews[0].back, vec!["reading", "meaning", "audio"]);
         assert_eq!(quoted.reviews, lists.reviews);
         assert_eq!(scalar.reviews, lists.reviews);
         assert_eq!(flow.reviews, lists.reviews);
         // A quoted-string deck written back is lists again.
-        let text = crate::props::set_raw(&WRITTEN.replace("front: [word]", "front: \"[word]\""), "reviews", &reviews_yaml(&quoted.reviews)).unwrap();
+        let text = crate::props::set_raw(&WRITTEN.replace("front: [word]", "front: \"[word]\""), "reviews", &reviews_yaml(&quoted.reviews))
+            .unwrap();
         assert_eq!(text, WRITTEN);
     }
 
     #[test]
     fn a_new_deck_reads_back() {
-        let reviews = vec![Review { name: "recognition".into(), kind: ReviewKind::Flip, front: vec!["word".into()], back: vec!["meaning".into()] }, Review { name: "cloze".into(), kind: ReviewKind::Cloze, front: vec!["sentence".into()], back: vec![] }];
+        let reviews = vec![
+            Review { name: "recognition".into(), kind: ReviewKind::Flip, front: vec!["word".into()], back: vec!["meaning".into()] },
+            Review { name: "cloze".into(), kind: ReviewKind::Cloze, front: vec!["sentence".into()], back: vec![] },
+        ];
         let text = new_note("Tobira", &["Greetings".into()], &["word".into(), "meaning".into()], &reviews);
         let deck = Deck::parse("D.md", &text).unwrap();
         assert_eq!(deck.reviews, reviews);
@@ -1453,7 +1642,10 @@ mod tests {
 
     #[test]
     fn lists_keep_commas_inside_links_and_quotes() {
-        assert_eq!(list_value(r#"["[[Use Counter, defaultdict and deque]]", "[[B]]"]"#), vec!["[[Use Counter, defaultdict and deque]]", "[[B]]"]);
+        assert_eq!(
+            list_value(r#"["[[Use Counter, defaultdict and deque]]", "[[B]]"]"#),
+            vec!["[[Use Counter, defaultdict and deque]]", "[[B]]"]
+        );
         assert_eq!(list_value("[reading, meaning]"), vec!["reading", "meaning"]);
         assert_eq!(list_value("[[Tell a story with context, actions]]"), vec!["[[Tell a story with context, actions]]"]);
         assert_eq!(list_value("\"Python's\", x"), vec!["Python's", "x"]);
@@ -1478,7 +1670,8 @@ mod tests {
         assert!(is_schedule(&text));
         let text = with_entry(Some(&text), "L3", "toshokan", "recognition", &Entry::default());
         let later = scheduler.review(&memory, Rating::Again, now + chrono::Duration::days(2)).unwrap();
-        let text = with_entry(Some(&text), "L3", "jmdict-1358280", "recognition", &Entry { memory: later, score: Some(0.), ..Default::default() });
+        let text =
+            with_entry(Some(&text), "L3", "jmdict-1358280", "recognition", &Entry { memory: later, score: Some(0.), ..Default::default() });
         let schedule = Schedule::parse(&text);
         assert_eq!(schedule.len(), 2);
         let read = schedule.get("jmdict-1358280", "recognition").unwrap();
@@ -1493,7 +1686,9 @@ mod tests {
 
     #[test]
     fn a_large_deck_reads_quickly() {
-        let mut text = String::from("---\ntype: memory-deck\nlesson: \"[[L]]\"\nreviews:\n  - name: a\n    front: [word]\n    back: [meaning]\n  - name: b\n    front: [meaning]\n    back: [word]\n---\n");
+        let mut text = String::from(
+            "---\ntype: memory-deck\nlesson: \"[[L]]\"\nreviews:\n  - name: a\n    front: [word]\n    back: [meaning]\n  - name: b\n    front: [meaning]\n    back: [word]\n---\n",
+        );
         for i in 0..10_000 {
             text.push_str(&format!("\n## word {i}\nid: w{i}\nword: word {i}\n\n### Meaning\nmeaning {i}\n"));
         }
@@ -1506,6 +1701,10 @@ mod tests {
         let deck = Deck::parse("D.md", &text).unwrap();
         let atoms = deck.atoms(&Schedule::parse(&schedule), &[]);
         assert_eq!(atoms.len(), 20_000);
-        assert!(started.elapsed() < std::time::Duration::from_secs(if cfg!(debug_assertions) { 5 } else { 1 }), "took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(if cfg!(debug_assertions) { 5 } else { 1 }),
+            "took {:?}",
+            started.elapsed()
+        );
     }
 }

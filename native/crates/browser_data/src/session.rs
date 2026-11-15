@@ -59,8 +59,9 @@ impl Store {
         let json = serde_json::to_string(session).map_err(|e| StoreError::Invalid(e.to_string()))?;
         let mut connection = self.lock();
         let transaction = connection.transaction()?;
-        let existing: Option<(String, String)> =
-            transaction.query_row("SELECT guid, json FROM sessions WHERE source = ?1", [&session.source], |row| Ok((row.get(0)?, row.get(1)?))).optional()?;
+        let existing: Option<(String, String)> = transaction
+            .query_row("SELECT guid, json FROM sessions WHERE source = ?1", [&session.source], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?;
         let changed = existing.as_ref().is_none_or(|(_, old)| *old != json);
         let guid = existing.map(|(guid, _)| guid).unwrap_or_else(new_guid);
         if changed {
@@ -81,7 +82,8 @@ impl Store {
 
     /// A source's last imported session.
     pub fn session(&self, source: &str) -> Result<Option<ImportedSession>> {
-        let json: Option<String> = self.lock().query_row("SELECT json FROM sessions WHERE source = ?1", [source], |row| row.get(0)).optional()?;
+        let json: Option<String> =
+            self.lock().query_row("SELECT json FROM sessions WHERE source = ?1", [source], |row| row.get(0)).optional()?;
         Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
     }
 }
@@ -94,7 +96,12 @@ mod tests {
     fn saves_one_session_per_source() {
         let store = Store::in_memory().unwrap();
         let mut session = ImportedSession { source: "zen:a".into(), label: "Zen".into(), ..Default::default() };
-        session.spaces.push(SessionSpace { id: "1".into(), name: "Work".into(), icon: Some("💼".into()), tabs: vec![SessionTab { url: "https://a.com/".into(), ..Default::default() }] });
+        session.spaces.push(SessionSpace {
+            id: "1".into(),
+            name: "Work".into(),
+            icon: Some("💼".into()),
+            tabs: vec![SessionTab { url: "https://a.com/".into(), ..Default::default() }],
+        });
         assert!(store.save_session(&session).unwrap());
         assert!(!store.save_session(&session).unwrap(), "unchanged: nothing written");
         session.spaces[0].tabs.clear();

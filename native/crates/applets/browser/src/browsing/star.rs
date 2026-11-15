@@ -18,8 +18,8 @@
 
 use super::notes;
 use crate::browser_pane::BrowserPane;
-use browser_data::bookmark_notes::BookmarkNote;
 use ::ui::{InputEvent, InputState};
+use browser_data::bookmark_notes::BookmarkNote;
 use gpui_kit::*;
 use std::path::PathBuf;
 use ui::StyledExt as _;
@@ -67,11 +67,28 @@ impl BookmarkEditor {
             }
         };
         let subscriptions = vec![cx.subscribe_in(&name, window, enter), cx.subscribe_in(&tags, window, enter)];
-        BookmarkEditor { bookmark: None, added: false, name, tags, folder: String::new(), folders: Vec::new(), focus_handle: cx.focus_handle(), _subscriptions: subscriptions }
+        BookmarkEditor {
+            bookmark: None,
+            added: false,
+            name,
+            tags,
+            folder: String::new(),
+            folders: Vec::new(),
+            focus_handle: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Shows a bookmark note (with the folders to choose from).
-    pub fn load(&mut self, bookmark: BookmarkNote, root: PathBuf, folders: Vec<String>, added: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn load(
+        &mut self,
+        bookmark: BookmarkNote,
+        root: PathBuf,
+        folders: Vec<String>,
+        added: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.name.update(cx, |s, cx| s.set_value(bookmark.title.clone(), window, cx));
         self.tags.update(cx, |s, cx| s.set_value(bookmark.tags.join(", "), window, cx));
         self.folder = bookmark.folder().to_owned();
@@ -111,7 +128,8 @@ impl BookmarkEditor {
         let Some((bookmark, root)) = self.bookmark.clone() else { return };
         let name = self.name.read(cx).value().trim().to_owned();
         let name = if name.is_empty() { bookmark.title.clone() } else { name };
-        let tags: Vec<String> = self.tags.read(cx).value().split(',').map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect();
+        let tags: Vec<String> =
+            self.tags.read(cx).value().split(',').map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect();
         let folder = self.folder.clone();
         if name == bookmark.title && tags == bookmark.tags && folder == bookmark.folder() {
             return;
@@ -153,7 +171,8 @@ impl BookmarkEditor {
         };
         if notes::has_body(&root, &bookmark.path) {
             let title = format!("Move “{}” to Trash?", bookmark.title);
-            let detail = format!("{}\n\nThe note has text of your own. You can restore it from the system Trash, or undo in Files.", bookmark.path);
+            let detail =
+                format!("{}\n\nThe note has text of your own. You can restore it from the system Trash, or undo in Files.", bookmark.path);
             crate::explorer::trash_dialog(window, cx, title, detail, move |_, cx| trash(cx));
         } else {
             self.bookmark = None;
@@ -203,12 +222,16 @@ impl Render for BookmarkEditor {
         let base = self.bookmark.as_ref().map(|(_, root)| browser_data::bookmark_notes::bookmarks_folder(root)).unwrap_or_default();
         let values = self.folders.clone();
         let entity = cx.entity().downgrade();
-        let folder_select = ui::Select::new("bookmark-folder").options(self.folders.iter().map(|f| folder_label(&base, f))).selected(self.folders.iter().position(|f| *f == self.folder)).w_full().on_change(move |index, _, cx| {
-            let _ = entity.update(cx, |this, cx| {
-                this.folder = values[*index].clone();
-                cx.notify();
+        let folder_select = ui::Select::new("bookmark-folder")
+            .options(self.folders.iter().map(|f| folder_label(&base, f)))
+            .selected(self.folders.iter().position(|f| *f == self.folder))
+            .w_full()
+            .on_change(move |index, _, cx| {
+                let _ = entity.update(cx, |this, cx| {
+                    this.folder = values[*index].clone();
+                    cx.notify();
+                });
             });
-        });
         let path = self.bookmark.as_ref().map(|(b, _)| b.path.clone()).unwrap_or_default();
         div()
             .track_focus(&self.focus_handle)
@@ -225,7 +248,15 @@ impl Render for BookmarkEditor {
                     .flex()
                     .flex_col()
                     .child(div().text_style(ui::Type::Title).child(if self.added { "Bookmark added" } else { "Edit bookmark" }))
-                    .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("A note: {path}"))),
+                    .child(
+                        div()
+                            .text_style(ui::Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(format!("A note: {path}")),
+                    ),
             )
             .child(ui::Field::new("Name").control(ui::TextField::new(&self.name)))
             .child(ui::Field::new("Folder").control(folder_select))
@@ -236,10 +267,30 @@ impl Render for BookmarkEditor {
                     .items_center()
                     .gap(px(6.))
                     .mt(px(4.))
-                    .child(ui::Button::new("bookmark-open-note").label("Open note").icon("file-text").ghost().small().on_click(cx.listener(|this, _, window, cx| this.open_note(window, cx))))
+                    .child(
+                        ui::Button::new("bookmark-open-note")
+                            .label("Open note")
+                            .icon("file-text")
+                            .ghost()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| this.open_note(window, cx))),
+                    )
                     .child(div().flex_1())
-                    .child(ui::Button::new("bookmark-remove").icon("trash").quiet().small().tooltip("Move to Trash").on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))))
-                    .child(ui::Button::new("bookmark-done").label("Done").primary().small().on_click(cx.listener(|this, _, _, cx| this.done(cx)))),
+                    .child(
+                        ui::Button::new("bookmark-remove")
+                            .icon("trash")
+                            .quiet()
+                            .small()
+                            .tooltip("Move to Trash")
+                            .on_click(cx.listener(|this, _, window, cx| this.remove(window, cx))),
+                    )
+                    .child(
+                        ui::Button::new("bookmark-done")
+                            .label("Done")
+                            .primary()
+                            .small()
+                            .on_click(cx.listener(|this, _, _, cx| this.done(cx))),
+                    ),
             )
     }
 }

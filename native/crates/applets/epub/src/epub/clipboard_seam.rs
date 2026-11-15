@@ -22,4 +22,3 @@ pub fn record_clipboard(text: String) {
 pub fn clipboard() -> Vec<String> {
     CLIPBOARD.lock().unwrap().clone()
 }
-

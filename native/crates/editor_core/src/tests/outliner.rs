@@ -59,10 +59,7 @@ fn enter_at_the_end_of_a_parent_opens_its_first_child() {
 
 #[test]
 fn enter_at_the_end_of_a_collapsed_parent_opens_a_sibling_after_its_subtree() {
-    let ctx = CommandContext {
-        collapsed_folds: &[FoldRegion { anchor: 0, from: 3, to: 15 }],
-        ..CommandContext::default()
-    };
+    let ctx = CommandContext { collapsed_folds: &[FoldRegion { anchor: 0, from: 3, to: 15 }], ..CommandContext::default() };
     assert_eq!(run("- a‸\n  - c\n  - d\n- e", &ctx, continue_list), "- a\n  - c\n  - d\n- ‸\n- e");
 }
 
@@ -114,10 +111,7 @@ fn tasks_continue_unchecked_and_numbers_count_up() {
 
 #[test]
 fn a_focused_item_keeps_new_items_in_its_branch() {
-    let ctx = CommandContext {
-        focus: Some(FocusTarget { anchor: 0, to: 3 }),
-        ..CommandContext::default()
-    };
+    let ctx = CommandContext { focus: Some(FocusTarget { anchor: 0, to: 3 }), ..CommandContext::default() };
     assert_eq!(run("- a‸\n- b", &ctx, continue_list), "- a\n  - ‸\n- b");
     assert_eq!(run("- ‸\n- b", &ctx, continue_list), "- \n  - ‸\n- b");
 }
@@ -172,14 +166,8 @@ fn shift_tab_reindents_following_siblings_into_a_wider_content_column() {
 #[test]
 fn tab_and_shift_tab_keep_bullet_focus_in_place() {
     // The focused item doesn't move, and nothing leaves its branch.
-    let ctx = CommandContext {
-        focus: Some(FocusTarget { anchor: 4, to: 9 }),
-        ..CommandContext::default()
-    };
+    let ctx = CommandContext { focus: Some(FocusTarget { anchor: 4, to: 9 }), ..CommandContext::default() };
     assert_eq!(run("- a\n- b‸", &ctx, |s, c| indent_list(s, false, c)), "- a\n- b‸");
-    let ctx = CommandContext {
-        focus: Some(FocusTarget { anchor: 0, to: 9 }),
-        ..CommandContext::default()
-    };
+    let ctx = CommandContext { focus: Some(FocusTarget { anchor: 0, to: 9 }), ..CommandContext::default() };
     assert_eq!(run("- a\n  - b‸", &ctx, |s, c| indent_list(s, true, c)), "- a\n  - b‸");
 }

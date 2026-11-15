@@ -303,7 +303,13 @@ impl PaneWorkspace {
 
     /// The pane over the window, with the corner's listener and exit
     /// button while Zen mode is on. Pages in it are frozen while it moves.
-    pub(super) fn render_zen(&mut self, frame: &ZenFrame, pal: ui::Colors, drawn_browsers: &mut HashSet<String>, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_zen(
+        &mut self,
+        frame: &ZenFrame,
+        pal: ui::Colors,
+        drawn_browsers: &mut HashSet<String>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let rect = frame.rect;
         let mut layer = div()
             .id("zen")
@@ -372,7 +378,12 @@ impl PaneWorkspace {
                 move |_, _, window, _| {
                     let (moved, moved_hovered) = (workspace.clone(), hovered.clone());
                     window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                        let inside = corner_hovered(Some(event.position), event.pressed_button.is_some(), window.viewport_size(), moved_hovered.get());
+                        let inside = corner_hovered(
+                            Some(event.position),
+                            event.pressed_button.is_some(),
+                            window.viewport_size(),
+                            moved_hovered.get(),
+                        );
                         if phase == DispatchPhase::Capture && inside != moved_hovered.get() {
                             let _ = moved.update(cx, |this, cx| this.zen_corner(inside, cx));
                         }

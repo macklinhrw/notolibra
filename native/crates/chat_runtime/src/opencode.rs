@@ -172,11 +172,19 @@ pub fn opencode_stderr(raw: &str) -> Option<String> {
 /// and pid: OpenCode 1 answers that path with its web page).
 fn wait_ready(base: &str, auth: &str, process: &Process) -> Result<String, String> {
     let started = Instant::now();
-    let probe: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).http_status_as_error(false).build().into();
+    let probe: ureq::Agent =
+        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).http_status_as_error(false).build().into();
     loop {
         if let Some(code) = process.exit_code() {
             let errors = process.recent_errors.lock().unwrap().join("\n");
-            return Err(if errors.is_empty() { format!("OpenCode’s server stopped as it started (exit {}).", code.map(|c| c.to_string()).unwrap_or_else(|| "by a signal".into())) } else { format!("OpenCode’s server couldn’t start: {errors}") });
+            return Err(if errors.is_empty() {
+                format!(
+                    "OpenCode’s server stopped as it started (exit {}).",
+                    code.map(|c| c.to_string()).unwrap_or_else(|| "by a signal".into())
+                )
+            } else {
+                format!("OpenCode’s server couldn’t start: {errors}")
+            });
         }
         if let Ok(mut response) = probe.get(format!("{base}/api/info")).header("Authorization", auth).call() {
             let status = response.status().as_u16();
@@ -187,7 +195,9 @@ fn wait_ready(base: &str, auth: &str, process: &Process) -> Result<String, Strin
             if status == 200 {
                 return match serde_json::from_str::<Value>(&body).ok().and_then(|info| text(&info, "version")) {
                     Some(version) => Ok(version),
-                    None => Err(format!("This OpenCode is too old for this app: it needs OpenCode 2 ({TESTED} was tested). Update it with `opencode upgrade`, then check again.")),
+                    None => Err(format!(
+                        "This OpenCode is too old for this app: it needs OpenCode 2 ({TESTED} was tested). Update it with `opencode upgrade`, then check again."
+                    )),
                 };
             }
         }
@@ -200,7 +210,10 @@ fn wait_ready(base: &str, auth: &str, process: &Process) -> Result<String, Strin
 
 impl Server {
     fn start(launch: &Launch) -> Result<Arc<Server>, String> {
-        let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| format!("Could not find a free port for OpenCode: {e}"))?.port();
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|l| l.local_addr())
+            .map_err(|e| format!("Could not find a free port for OpenCode: {e}"))?
+            .port();
         let password = uuid::Uuid::new_v4().simple().to_string();
         let (host, port_flag) = ("--hostname=127.0.0.1".to_owned(), format!("--port={port}"));
         let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -229,9 +242,12 @@ impl Server {
             Err(error) => return failed(error),
         };
         if major(&version).is_none_or(|m| m < 2) {
-            return failed(format!("OpenCode {version} is too old for this app: it needs OpenCode 2 ({TESTED} was tested). Update it with `opencode upgrade`, then check again."));
+            return failed(format!(
+                "OpenCode {version} is too old for this app: it needs OpenCode 2 ({TESTED} was tested). Update it with `opencode upgrade`, then check again."
+            ));
         }
-        let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(REQUEST_LIMIT)).http_status_as_error(false).build().into();
+        let agent: ureq::Agent =
+            ureq::Agent::config_builder().timeout_global(Some(REQUEST_LIMIT)).http_status_as_error(false).build().into();
         let server = Arc::new(Server {
             base,
             auth,
@@ -257,7 +273,8 @@ impl Server {
                     return;
                 }
                 let mut slot = SERVER.lock().unwrap();
-                let idle = server.routes.lock().unwrap().is_empty() && server.idle_since.lock().unwrap().is_some_and(|since| since.elapsed() >= IDLE_STOP);
+                let idle = server.routes.lock().unwrap().is_empty()
+                    && server.idle_since.lock().unwrap().is_some_and(|since| since.elapsed() >= IDLE_STOP);
                 if idle {
                     if slot.as_ref().is_some_and(|s| Arc::ptr_eq(s, &server)) {
                         *slot = None;
@@ -275,7 +292,12 @@ impl Server {
     /// Opens the event stream and routes it on its own thread until it ends.
     fn listen(self: &Arc<Self>) -> Result<(), String> {
         let stream: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
-        let response = stream.get(format!("{}/api/event", self.base)).header("Authorization", &self.auth).header("Accept", "text/event-stream").call().map_err(|e| format!("Could not read OpenCode’s events: {e}"))?;
+        let response = stream
+            .get(format!("{}/api/event", self.base))
+            .header("Authorization", &self.auth)
+            .header("Accept", "text/event-stream")
+            .call()
+            .map_err(|e| format!("Could not read OpenCode’s events: {e}"))?;
         if response.status() != 200 {
             return Err(format!("OpenCode’s events answered {}.", response.status()));
         }
@@ -321,7 +343,12 @@ impl Server {
         {
             self.parents.lock().unwrap().insert(id, parent);
         }
-        let Some(mut session) = text(data, "sessionID").or_else(|| data.get("form").and_then(|f| text(f, "sessionID"))).or_else(|| data.get("info").and_then(|i| text(i, "sessionID"))) else { return };
+        let Some(mut session) = text(data, "sessionID")
+            .or_else(|| data.get("form").and_then(|f| text(f, "sessionID")))
+            .or_else(|| data.get("info").and_then(|i| text(i, "sessionID")))
+        else {
+            return;
+        };
         let mut child = false;
         let route = {
             let parents = self.parents.lock().unwrap();
@@ -381,7 +408,14 @@ impl Server {
         self.call_with(&self.agent, method, path, location, body)
     }
 
-    fn call_with(&self, agent: &ureq::Agent, method: &str, path: &str, location: Option<&str>, body: Option<&Value>) -> Result<Value, String> {
+    fn call_with(
+        &self,
+        agent: &ureq::Agent,
+        method: &str,
+        path: &str,
+        location: Option<&str>,
+        body: Option<&Value>,
+    ) -> Result<Value, String> {
         if self.closed.load(Ordering::SeqCst) {
             return Err("OpenCode’s server stopped.".into());
         }
@@ -419,7 +453,9 @@ impl Server {
 /// An error answer in words: its message where it has one.
 fn api_error(status: u16, body: &str) -> String {
     let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    let message = text(&parsed, "message").or_else(|| parsed.get("error").and_then(|e| text(e, "message").or_else(|| e.as_str().map(str::to_owned)))).unwrap_or_else(|| body.chars().take(300).collect());
+    let message = text(&parsed, "message")
+        .or_else(|| parsed.get("error").and_then(|e| text(e, "message").or_else(|| e.as_str().map(str::to_owned))))
+        .unwrap_or_else(|| body.chars().take(300).collect());
     format!("OpenCode answered {status}: {message}")
 }
 
@@ -471,19 +507,25 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
     let (claude, args) = match name {
         "shell" | "bash" => ("Bash", json!({ "command": arg(input, &["command", "cmd"]) })),
         "read" => ("Read", json!({ "file_path": path() })),
-        "edit" | "multiedit" => ("Edit", json!({ "file_path": path(), "old_string": arg(input, &["oldString", "old_string", "old"]), "new_string": arg(input, &["newString", "new_string", "new"]) })),
+        "edit" | "multiedit" => (
+            "Edit",
+            json!({ "file_path": path(), "old_string": arg(input, &["oldString", "old_string", "old"]), "new_string": arg(input, &["newString", "new_string", "new"]) }),
+        ),
         "write" => ("Write", json!({ "file_path": path(), "content": arg(input, &["content", "text"]) })),
         "glob" => ("Glob", json!({ "pattern": arg(input, &["pattern", "glob"]), "path": arg(input, &["path", "directory"]) })),
         "grep" => ("Grep", json!({ "pattern": arg(input, &["pattern", "query"]), "path": arg(input, &["path", "directory"]) })),
         "list" | "ls" => ("LS", json!({ "path": arg(input, &["path", "directory"]) })),
         "fetch" | "webfetch" => ("WebFetch", json!({ "url": arg(input, &["url", "uri"]) })),
         "search" | "websearch" | "codesearch" => ("WebSearch", json!({ "query": arg(input, &["query", "q"]) })),
-        "agent" | "task" => ("Task", json!({ "description": arg(input, &["description", "title"]), "prompt": arg(input, &["prompt", "task"]) })),
+        "agent" | "task" => {
+            ("Task", json!({ "description": arg(input, &["description", "title"]), "prompt": arg(input, &["prompt", "task"]) }))
+        }
         "todowrite" => ("TodoWrite", json!({ "todos": arg(input, &["todos", "items"]) })),
         "skill" => ("Skill", json!({ "skill": arg(input, &["name", "skill", "id"]) })),
         "apply_patch" | "patch" => {
             let running = status == ActivityStatus::Running;
-            let mut out = RuntimeItem::new(id, Some(ActivityKind::FileChange), status, if running { "Editing files" } else { "Edited files" });
+            let mut out =
+                RuntimeItem::new(id, Some(ActivityKind::FileChange), status, if running { "Editing files" } else { "Edited files" });
             let patch = arg(input, &["patchText", "patch"]).as_str().map(str::to_owned);
             let mut files: Vec<FileChange> = patch
                 .as_deref()
@@ -501,7 +543,8 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
                 })
                 .collect();
             if let [file] = files.as_slice() {
-                out.title = format!("{} {}", if running { "Editing" } else { "Edited" }, file.path.rsplit('/').next().unwrap_or(&file.path));
+                out.title =
+                    format!("{} {}", if running { "Editing" } else { "Edited" }, file.path.rsplit('/').next().unwrap_or(&file.path));
             }
             if let Some(first) = files.first_mut() {
                 first.diff = clip(patch, 8000);
@@ -511,7 +554,9 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
         }
         other => {
             // Our app tools come as `second-brain-<token>_<tool>`.
-            if let Some(tool) = other.strip_prefix(&format!("{}-", crate::claude::MCP_SERVER)).and_then(|rest| rest.split_once('_')).map(|(_, tool)| tool) {
+            if let Some(tool) =
+                other.strip_prefix(&format!("{}-", crate::claude::MCP_SERVER)).and_then(|rest| rest.split_once('_')).map(|(_, tool)| tool)
+            {
                 return crate::claude::describe_tool(&format!("mcp__{}__{tool}", crate::claude::MCP_SERVER), input, status, id);
             }
             let mut out = RuntimeItem::new(id, Some(ActivityKind::Tool), status, other.to_owned());
@@ -581,12 +626,20 @@ impl Translator {
         // Steps still open end with the turn.
         let status = if state == TurnState::Completed { ActivityStatus::Completed } else { ActivityStatus::Failed };
         for (id, call) in self.calls.drain().filter(|(_, c)| c.started) {
-            out.push(RuntimeEvent::Item { phase: Phase::Completed, turn: turn.clone(), item: describe_tool(&call.name, &call.input, status, &id) });
+            out.push(RuntimeEvent::Item {
+                phase: Phase::Completed,
+                turn: turn.clone(),
+                item: describe_tool(&call.name, &call.input, status, &id),
+            });
         }
         for (request, _) in self.waiting.drain() {
             out.push(RuntimeEvent::RequestResolved { request, decision: ApprovalDecision::Cancel });
         }
-        let error = if state == TurnState::Failed { self.error.take().or_else(|| Some("OpenCode couldn’t finish this reply.".into())) } else { None };
+        let error = if state == TurnState::Failed {
+            self.error.take().or_else(|| Some("OpenCode couldn’t finish this reply.".into()))
+        } else {
+            None
+        };
         out.push(RuntimeEvent::TurnCompleted { turn, state, error, anchor: None });
         self.thoughts.clear();
         self.interrupted = false;
@@ -648,13 +701,22 @@ impl Translator {
                 if reasoning {
                     self.thoughts.entry(item.clone()).or_default().push_str(&delta);
                 }
-                out.push(RuntimeEvent::Delta { turn, item, stream: if reasoning { DeltaStream::ReasoningSummary } else { DeltaStream::AssistantText }, text: delta });
+                out.push(RuntimeEvent::Delta {
+                    turn,
+                    item,
+                    stream: if reasoning { DeltaStream::ReasoningSummary } else { DeltaStream::AssistantText },
+                    text: delta,
+                });
             }
             "session.reasoning.started" => {
                 let Some(turn) = self.turn.clone() else { return out };
                 let item = block_id(data, "reasoning");
                 self.thoughts.insert(item.clone(), String::new());
-                out.push(RuntimeEvent::Item { phase: Phase::Started, turn, item: RuntimeItem::new(item, Some(ActivityKind::Reasoning), ActivityStatus::Running, "Thinking") });
+                out.push(RuntimeEvent::Item {
+                    phase: Phase::Started,
+                    turn,
+                    item: RuntimeItem::new(item, Some(ActivityKind::Reasoning), ActivityStatus::Running, "Thinking"),
+                });
             }
             "session.reasoning.ended" => {
                 let Some(turn) = self.turn.clone() else { return out };
@@ -678,14 +740,22 @@ impl Translator {
             "session.tool.called" => {
                 let (Some(turn), Some(id)) = (self.turn.clone(), text(data, "id")) else { return out };
                 let input = data.get("input").cloned().filter(Value::is_object).unwrap_or(json!({}));
-                let call = self.calls.entry(id.clone()).or_insert(Call { name: text(data, "name").unwrap_or_default(), input: json!({}), started: false });
+                let call = self.calls.entry(id.clone()).or_insert(Call {
+                    name: text(data, "name").unwrap_or_default(),
+                    input: json!({}),
+                    started: false,
+                });
                 call.input = input;
                 // Questions show as requests, not steps.
                 if call.name == "question" || call.started {
                     return out;
                 }
                 call.started = true;
-                out.push(RuntimeEvent::Item { phase: Phase::Started, turn, item: describe_tool(&call.name, &call.input, ActivityStatus::Running, &id) });
+                out.push(RuntimeEvent::Item {
+                    phase: Phase::Started,
+                    turn,
+                    item: describe_tool(&call.name, &call.input, ActivityStatus::Running, &id),
+                });
             }
             "session.tool.success" | "session.tool.failed" => {
                 let (Some(turn), Some(id)) = (self.turn.clone(), text(data, "id")) else { return out };
@@ -694,8 +764,14 @@ impl Translator {
                     return out;
                 }
                 let failed = kind == "session.tool.failed";
-                let mut done = describe_tool(&call.name, &call.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
-                let output = if failed { data.get("error").map(|e| text(e, "message").unwrap_or_else(|| e.as_str().map(str::to_owned).unwrap_or_else(|| e.to_string()))) } else { content_text(data) };
+                let mut done =
+                    describe_tool(&call.name, &call.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
+                let output = if failed {
+                    data.get("error")
+                        .map(|e| text(e, "message").unwrap_or_else(|| e.as_str().map(str::to_owned).unwrap_or_else(|| e.to_string())))
+                } else {
+                    content_text(data)
+                };
                 done.output = clip(output.or(done.output), 20_000);
                 done.exit_code = data.get("metadata").and_then(|m| m.get("exit")).and_then(Value::as_i64);
                 out.push(RuntimeEvent::Item { phase: Phase::Completed, turn, item: done });
@@ -705,7 +781,11 @@ impl Translator {
                 let number = |v: &Value, key: &str| v.get(key).and_then(Value::as_i64).unwrap_or(0);
                 let cache = tokens.get("cache").unwrap_or(&Value::Null);
                 // The context after this step: what it read (fresh or cached) and wrote.
-                let used = number(tokens, "input") + number(tokens, "output") + number(tokens, "reasoning") + number(cache, "read") + number(cache, "write");
+                let used = number(tokens, "input")
+                    + number(tokens, "output")
+                    + number(tokens, "reasoning")
+                    + number(cache, "read")
+                    + number(cache, "write");
                 if used > 0 && self.turn.is_some() {
                     out.push(RuntimeEvent::Usage { used, max: self.context, total: None });
                 }
@@ -717,18 +797,27 @@ impl Translator {
                 }
             }
             "session.retry.scheduled" => {
-                let message = data.get("error").map(describe_error).or_else(|| text(data, "message")).unwrap_or_else(|| "The model’s API failed; trying again.".into());
+                let message = data
+                    .get("error")
+                    .map(describe_error)
+                    .or_else(|| text(data, "message"))
+                    .unwrap_or_else(|| "The model’s API failed; trying again.".into());
                 out.push(RuntimeEvent::Error { message, will_retry: true });
             }
             "session.compaction.ended" => {
                 if let Some(turn) = self.turn.clone() {
                     let id = text(data, "id").unwrap_or_else(|| format!("compaction:{turn}"));
-                    out.push(RuntimeEvent::Item { phase: Phase::Completed, turn, item: RuntimeItem::new(id, Some(ActivityKind::Compaction), ActivityStatus::Completed, "Context compacted") });
+                    out.push(RuntimeEvent::Item {
+                        phase: Phase::Completed,
+                        turn,
+                        item: RuntimeItem::new(id, Some(ActivityKind::Compaction), ActivityStatus::Completed, "Context compacted"),
+                    });
                 }
             }
             "session.compaction.failed" => {
                 if self.turn.is_some() {
-                    self.error = Some(data.get("error").map(describe_error).unwrap_or_else(|| "OpenCode couldn’t compact the conversation.".into()));
+                    self.error =
+                        Some(data.get("error").map(describe_error).unwrap_or_else(|| "OpenCode couldn’t compact the conversation.".into()));
                 }
             }
             _ => {}
@@ -770,11 +859,22 @@ impl Translator {
                         Some(FileChange { path: text(f, "file")?, kind, moved_to: None, diff: clip(text(f, "patch"), 8000) })
                     })
                     .collect();
-                request.files = Some(if files.is_empty() { resources.iter().map(|path| FileChange { path: path.clone(), kind: FileChangeKind::Update, moved_to: None, diff: None }).collect() } else { files });
+                request.files = Some(if files.is_empty() {
+                    resources
+                        .iter()
+                        .map(|path| FileChange { path: path.clone(), kind: FileChangeKind::Update, moved_to: None, diff: None })
+                        .collect()
+                } else {
+                    files
+                });
             }
             ApprovalKind::Permissions => {
                 request.permissions = Some(resources.join("\n"));
-                request.message = Some(if action == "external_directory" { "Use files outside the vault".into() } else { format!("Read {}", resources.join(", ")) });
+                request.message = Some(if action == "external_directory" {
+                    "Use files outside the vault".into()
+                } else {
+                    format!("Read {}", resources.join(", "))
+                });
             }
             _ => {
                 request.app = Some(action.clone());
@@ -806,12 +906,23 @@ impl Translator {
             let multi = kind == "multiselect";
             let options: Vec<QuestionOption> = list(field, "options")
                 .iter()
-                .map(|o| QuestionOption { label: text(o, "label").or_else(|| text(o, "value")).unwrap_or_else(|| "Option".into()), description: text(o, "description").filter(|d| !d.is_empty()) })
+                .map(|o| QuestionOption {
+                    label: text(o, "label").or_else(|| text(o, "value")).unwrap_or_else(|| "Option".into()),
+                    description: text(o, "description").filter(|d| !d.is_empty()),
+                })
                 .collect();
             let header = text(field, "title").filter(|t| !t.trim().is_empty()).unwrap_or_else(|| format!("Question {}", index + 1));
             let question = text(field, "description").filter(|t| !t.trim().is_empty()).unwrap_or_else(|| header.clone());
             let other = field.get("custom") == Some(&Value::Bool(true)) || options.is_empty();
-            questions.push(ChatQuestion { id: key.clone(), header, question, other, multi_select: multi, options, secret: (kind == "secret" || field.get("secret") == Some(&Value::Bool(true))).then_some(true) });
+            questions.push(ChatQuestion {
+                id: key.clone(),
+                header,
+                question,
+                other,
+                multi_select: multi,
+                options,
+                secret: (kind == "secret" || field.get("secret") == Some(&Value::Bool(true))).then_some(true),
+            });
             keys.push((key, multi));
         }
         let mut request = PendingRequest::new(id.clone(), self.turn.clone().unwrap_or_default(), ApprovalKind::Question);
@@ -836,11 +947,16 @@ fn content_text(data: &Value) -> Option<String> {
 /// An OpenCode error in words, with what to do for a refused sign-in.
 pub fn describe_error(error: &Value) -> String {
     let kind = text(error, "type").or_else(|| text(error, "name")).unwrap_or_default();
-    let message = text(error, "message").or_else(|| error.get("data").and_then(|d| text(d, "message"))).or_else(|| error.as_str().map(str::to_owned)).unwrap_or_else(|| "OpenCode reported an error.".into());
+    let message = text(error, "message")
+        .or_else(|| error.get("data").and_then(|d| text(d, "message")))
+        .or_else(|| error.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "OpenCode reported an error.".into());
     let status = error.get("status").or_else(|| error.get("data").and_then(|d| d.get("statusCode"))).and_then(Value::as_i64);
     let message = message.trim_end_matches('.').to_owned();
     if kind == "provider.auth" || status == Some(401) || status == Some(403) {
-        return format!("The model provider refused OpenCode’s sign-in: {message}. Sign in again with `opencode auth login` (or in OpenCode’s settings), then try again.");
+        return format!(
+            "The model provider refused OpenCode’s sign-in: {message}. Sign in again with `opencode auth login` (or in OpenCode’s settings), then try again."
+        );
     }
     if kind.contains("context") || kind.contains("overflow") {
         return format!("The conversation no longer fits the model’s context: {message}. Compact it, or start a new chat.");
@@ -869,7 +985,11 @@ fn model_infos(models: &Value) -> HashMap<String, ModelInfo> {
         .filter_map(|m| {
             let (provider, id) = (text(m, "providerID")?, text(m, "id")?);
             let variants: Vec<String> = list(m, "variants").iter().filter_map(|v| text(v, "id")).collect();
-            let info = ModelInfo { context: m.get("limit").and_then(|l| l.get("context")).and_then(Value::as_i64), default_variant: chat_model::models::opencode_default_variant(&provider, &variants), variants };
+            let info = ModelInfo {
+                context: m.get("limit").and_then(|l| l.get("context")).and_then(Value::as_i64),
+                default_variant: chat_model::models::opencode_default_variant(&provider, &variants),
+                variants,
+            };
             Some((format!("{provider}/{id}"), info))
         })
         .collect()
@@ -879,7 +999,8 @@ fn model_infos(models: &Value) -> HashMap<String, ModelInfo> {
 /// model its config names under a provider, else its default.
 fn preferred_model(server: &Server, dir: &str) -> Option<String> {
     let config = server.call("GET", "/config", Some(dir), None).ok();
-    let documents: Vec<&Value> = config.as_ref().and_then(Value::as_array).map(|d| d.iter().filter_map(|doc| doc.get("info")).collect()).unwrap_or_default();
+    let documents: Vec<&Value> =
+        config.as_ref().and_then(Value::as_array).map(|d| d.iter().filter_map(|doc| doc.get("info")).collect()).unwrap_or_default();
     let configured = documents.iter().find_map(|info| text(info, "model")).or_else(|| {
         documents.iter().find_map(|info| {
             let providers = info.get("providers").or_else(|| info.get("provider"))?.as_object()?;
@@ -920,7 +1041,13 @@ pub struct OpenCodeSession {
 /// The source session's user message after `turn`, where a fork through
 /// `turn` stops (OpenCode's `before` is exclusive; `None` keeps all).
 fn fork_boundary(messages: &Value, turn: &str) -> Option<String> {
-    let users: Vec<String> = messages.as_array().into_iter().flatten().filter(|m| text(m, "type").as_deref() == Some("user")).filter_map(|m| text(m, "id")).collect();
+    let users: Vec<String> = messages
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|m| text(m, "type").as_deref() == Some("user"))
+        .filter_map(|m| text(m, "id"))
+        .collect();
     let at = users.iter().position(|id| id == turn)?;
     users.get(at + 1).cloned()
 }
@@ -932,12 +1059,18 @@ impl OpenCodeSession {
         let server = server(launch)?;
         let dir = spec.cwd.clone();
         let mcp = add_tools(&server, &dir, tools);
-        let rules = permission_rules(chat_model::models::effective_mode(spec.settings.mode, ProviderId::OpenCode, None), mcp.as_ref().map(|(_, name)| name.as_str()));
+        let rules = permission_rules(
+            chat_model::models::effective_mode(spec.settings.mode, ProviderId::OpenCode, None),
+            mcp.as_ref().map(|(_, name)| name.as_str()),
+        );
         let create = || server.call("POST", "/session", None, Some(&json!({ "location": { "directory": dir }, "permissions": rules })));
         let mut resumed = spec.resume.is_some() || spec.fork.is_some();
         let session = if let Some(fork) = &spec.fork {
             let source = &fork.provider_thread_id;
-            let before = server.call("GET", &format!("/session/{source}/message?limit=1000&order=asc"), None, None).ok().and_then(|m| fork_boundary(&m, &fork.turn_id));
+            let before = server
+                .call("GET", &format!("/session/{source}/message?limit=1000&order=asc"), None, None)
+                .ok()
+                .and_then(|m| fork_boundary(&m, &fork.turn_id));
             match server.call("POST", &format!("/session/{source}/fork"), None, Some(&json!({ "before": before }))) {
                 Ok(forked) => forked,
                 Err(error) => {
@@ -964,11 +1097,21 @@ impl OpenCodeSession {
             server.call("PATCH", &format!("/session/{session}"), None, Some(&json!({ "permissions": rules })))?;
         }
         if !spec.instructions.trim().is_empty() {
-            server.call("PUT", &format!("/experimental/session/{session}/instructions/entries/{INSTRUCTIONS_KEY}"), None, Some(&json!({ "value": spec.instructions })))?;
+            server.call(
+                "PUT",
+                &format!("/experimental/session/{session}/instructions/entries/{INSTRUCTIONS_KEY}"),
+                None,
+                Some(&json!({ "value": spec.instructions })),
+            )?;
         }
         let models = server.call("GET", "/model", Some(&dir), None).map(|m| model_infos(&m)).unwrap_or_default();
         let default_model = preferred_model(&server, &dir);
-        let state = Arc::new(Mutex::new(Shared { translator: Translator::default(), mode: spec.settings.mode, model: spec.settings.model.clone(), switched: None }));
+        let state = Arc::new(Mutex::new(Shared {
+            translator: Translator::default(),
+            mode: spec.settings.mode,
+            model: spec.settings.model.clone(),
+            switched: None,
+        }));
         let (event_state, event_sink, ended_sink) = (state.clone(), sink.clone(), sink.clone());
         server.attach(
             &session,
@@ -986,7 +1129,8 @@ impl OpenCodeSession {
         if let Some(notice) = version.as_deref().and_then(version_notice) {
             sink(RuntimeEvent::Warning { message: notice });
         }
-        let info = SessionInfo { provider_thread_id: session.clone(), resumed, model: spec.settings.model.clone().or(default_model.clone()) };
+        let info =
+            SessionInfo { provider_thread_id: session.clone(), resumed, model: spec.settings.model.clone().or(default_model.clone()) };
         Ok(OpenCodeSession { server, session, state, sink, models, default_model, mcp, dir, info, version })
     }
 
@@ -995,7 +1139,10 @@ impl OpenCodeSession {
     }
 
     fn set_mode(&self, mode: RuntimeMode) -> Result<(), String> {
-        let rules = permission_rules(chat_model::models::effective_mode(mode, ProviderId::OpenCode, None), self.mcp.as_ref().map(|(_, name)| name.as_str()));
+        let rules = permission_rules(
+            chat_model::models::effective_mode(mode, ProviderId::OpenCode, None),
+            self.mcp.as_ref().map(|(_, name)| name.as_str()),
+        );
         self.server.call("PATCH", &self.path(""), None, Some(&json!({ "permissions": rules })))?;
         self.state.lock().unwrap().mode = mode;
         Ok(())
@@ -1009,7 +1156,8 @@ impl OpenCodeSession {
         let variant = effort.filter(|e| info.variants.contains(e)).or(info.default_variant);
         let wanted = (model.clone(), variant.clone());
         if self.state.lock().unwrap().switched.as_ref() != Some(&wanted) {
-            let (provider, id) = chat_model::models::opencode_model_parts(&model).ok_or_else(|| format!("“{model}” isn’t an OpenCode model (provider/model)."))?;
+            let (provider, id) = chat_model::models::opencode_model_parts(&model)
+                .ok_or_else(|| format!("“{model}” isn’t an OpenCode model (provider/model)."))?;
             let mut body = json!({ "model": { "providerID": provider, "id": id } });
             if let Some(variant) = &variant {
                 body["model"]["variant"] = json!(variant);
@@ -1052,7 +1200,12 @@ impl OpenCodeSession {
                         ours
                     };
                     if ended {
-                        (self.sink)(RuntimeEvent::TurnCompleted { turn: turn.clone(), state: TurnState::Failed, error: Some(error), anchor: None });
+                        (self.sink)(RuntimeEvent::TurnCompleted {
+                            turn: turn.clone(),
+                            state: TurnState::Failed,
+                            error: Some(error),
+                            anchor: None,
+                        });
                     }
                 }
                 EffectResult::Turn(Ok(turn))
@@ -1075,7 +1228,12 @@ impl OpenCodeSession {
                     Ok(_) => EffectResult::Done(Ok(())),
                     Err(error) => {
                         self.state.lock().unwrap().translator.turn = None;
-                        (self.sink)(RuntimeEvent::TurnCompleted { turn, state: TurnState::Failed, error: Some(error.clone()), anchor: None });
+                        (self.sink)(RuntimeEvent::TurnCompleted {
+                            turn,
+                            state: TurnState::Failed,
+                            error: Some(error.clone()),
+                            anchor: None,
+                        });
                         EffectResult::Done(Err(error))
                     }
                 }
@@ -1097,7 +1255,9 @@ impl OpenCodeSession {
                     .and_then(|_| self.server.call("POST", &self.path("/revert/commit"), None, None))
                     .map(|_| ()),
             ),
-            ProviderCall::StopTask { .. } => EffectResult::Done(Err("OpenCode can’t stop one subagent on its own; Stop ends the whole reply.".into())),
+            ProviderCall::StopTask { .. } => {
+                EffectResult::Done(Err("OpenCode can’t stop one subagent on its own; Stop ends the whole reply.".into()))
+            }
             ProviderCall::Goal { input: Some(_), .. } => EffectResult::Turn(Err("Goals are a Codex feature.".into())),
             ProviderCall::Goal { .. } => EffectResult::Done(Err("Goals are a Codex feature.".into())),
         }
@@ -1120,12 +1280,18 @@ impl OpenCodeSession {
                 let answers = answers.unwrap_or_default();
                 let mut answer = serde_json::Map::new();
                 for (key, multi) in keys {
-                    let values: Vec<String> = answers.get(&key).cloned().unwrap_or_default().into_iter().filter(|v| !v.trim().is_empty()).collect();
+                    let values: Vec<String> =
+                        answers.get(&key).cloned().unwrap_or_default().into_iter().filter(|v| !v.trim().is_empty()).collect();
                     if !values.is_empty() {
                         answer.insert(key, if multi { json!(values) } else { json!(values.join(", ")) });
                     }
                 }
-                self.server.call("POST", &format!("/session/{}/form/{request}/reply", self.session), None, Some(&json!({ "answer": answer })))
+                self.server.call(
+                    "POST",
+                    &format!("/session/{}/form/{request}/reply", self.session),
+                    None,
+                    Some(&json!({ "answer": answer })),
+                )
             }
             Waiting::Form(_) => self.server.call("DELETE", &format!("/session/{}/form/{request}", self.session), None, None),
         };
@@ -1193,9 +1359,13 @@ pub fn version_notice(version: &str) -> Option<String> {
     };
     let (found, tested) = (parts(version)?, parts(TESTED)?);
     if found < tested {
-        Some(format!("OpenCode {version} is older than the version this chat was tested with ({TESTED}). Update it with `opencode upgrade` if something doesn’t work."))
+        Some(format!(
+            "OpenCode {version} is older than the version this chat was tested with ({TESTED}). Update it with `opencode upgrade` if something doesn’t work."
+        ))
     } else if found.0 != tested.0 {
-        Some(format!("OpenCode {version} is newer than the version this chat was tested with ({TESTED}). It should work; if something doesn’t, this app may need an update."))
+        Some(format!(
+            "OpenCode {version} is newer than the version this chat was tested with ({TESTED}). It should work; if something doesn’t, this app may need an update."
+        ))
     } else {
         None
     }
@@ -1216,12 +1386,29 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
     };
     let preferred = preferred_model(&server, &dir);
     let providers = server.call("GET", "/provider", Some(&dir), None).unwrap_or(Value::Null);
-    let names: Vec<String> = providers.as_array().into_iter().flatten().filter(|p| text(p, "activation").as_deref() != Some("disabled")).filter_map(|p| text(p, "name").or_else(|| text(p, "id"))).collect();
+    let names: Vec<String> = providers
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| text(p, "activation").as_deref() != Some("disabled"))
+        .filter_map(|p| text(p, "name").or_else(|| text(p, "id")))
+        .collect();
     let options = chat_model::models::opencode_models(&models, &providers, preferred.as_deref());
-    let mut status = ProviderStatus { state: ProviderState::Ready, version: Some(server.version.clone()), account: (!names.is_empty()).then(|| names.join(", ")), message: None, models: options, skills: Vec::new(), commands: Vec::new() };
+    let mut status = ProviderStatus {
+        state: ProviderState::Ready,
+        version: Some(server.version.clone()),
+        account: (!names.is_empty()).then(|| names.join(", ")),
+        message: None,
+        models: options,
+        skills: Vec::new(),
+        commands: Vec::new(),
+    };
     if status.models.is_empty() {
         status.state = ProviderState::Unauthenticated;
-        status.message = Some("OpenCode isn’t signed in to a model provider. Run `opencode auth login` (choose OpenRouter, for example), then check again.".into());
+        status.message = Some(
+            "OpenCode isn’t signed in to a model provider. Run `opencode auth login` (choose OpenRouter, for example), then check again."
+                .into(),
+        );
     }
     status
 }
@@ -1280,7 +1467,16 @@ mod tests {
     }
 
     fn completed(events: &[RuntimeEvent]) -> Vec<(String, TurnState, Option<String>)> {
-        events.iter().filter_map(|e| if let RuntimeEvent::TurnCompleted { turn, state, error, .. } = e { Some((turn.clone(), *state, error.clone())) } else { None }).collect()
+        events
+            .iter()
+            .filter_map(|e| {
+                if let RuntimeEvent::TurnCompleted { turn, state, error, .. } = e {
+                    Some((turn.clone(), *state, error.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     #[test]
@@ -1288,19 +1484,60 @@ mod tests {
         let turn = "msg_1af700000001AAAAAAAAAAAAAA";
         let events = replay(include_str!("../tests/fixtures/opencode/shell_approval.sse"), &[turn]);
         let call = "call_2ff95dcd8370480685b9f4d6";
-        let started = events.iter().find_map(|e| if let RuntimeEvent::Item { phase: Phase::Started, item, .. } = e { Some(item.clone()) } else { None }).unwrap();
-        assert_eq!((started.id.as_str(), started.kind, started.title.as_str(), started.detail.as_deref()), (call, Some(ActivityKind::Command), "Running command", Some("ls")));
+        let started = events
+            .iter()
+            .find_map(|e| if let RuntimeEvent::Item { phase: Phase::Started, item, .. } = e { Some(item.clone()) } else { None })
+            .unwrap();
+        assert_eq!(
+            (started.id.as_str(), started.kind, started.title.as_str(), started.detail.as_deref()),
+            (call, Some(ActivityKind::Command), "Running command", Some("ls"))
+        );
         let request = events.iter().find_map(|e| if let RuntimeEvent::RequestOpened(r) = e { Some(r.clone()) } else { None }).unwrap();
-        assert_eq!((request.kind, request.command.as_deref(), request.item.as_deref(), request.turn_id.as_str()), (ApprovalKind::Command, Some("ls"), Some(call), turn));
+        assert_eq!(
+            (request.kind, request.command.as_deref(), request.item.as_deref(), request.turn_id.as_str()),
+            (ApprovalKind::Command, Some("ls"), Some(call), turn)
+        );
         assert!(events.iter().any(|e| matches!(e, RuntimeEvent::RequestResolved { decision: ApprovalDecision::Accept, .. })));
-        let ran = events.iter().find_map(|e| if let RuntimeEvent::Item { phase: Phase::Completed, item, .. } = e { (item.id == call).then(|| item.clone()) } else { None }).unwrap();
-        assert_eq!((ran.title.as_str(), ran.exit_code, ran.output.as_deref().map(|o| o.lines().count())), ("Ran command", Some(0), Some(6)));
-        let streamed: String = events.iter().filter_map(|e| if let RuntimeEvent::Delta { stream: DeltaStream::AssistantText, text, .. } = e { Some(text.as_str()) } else { None }).collect();
-        let reply = events.iter().find_map(|e| if let RuntimeEvent::Item { item, .. } = e { item.kind.is_none().then(|| item.text.clone()).flatten() } else { None }).unwrap();
+        let ran = events
+            .iter()
+            .find_map(|e| {
+                if let RuntimeEvent::Item { phase: Phase::Completed, item, .. } = e {
+                    (item.id == call).then(|| item.clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        assert_eq!(
+            (ran.title.as_str(), ran.exit_code, ran.output.as_deref().map(|o| o.lines().count())),
+            ("Ran command", Some(0), Some(6))
+        );
+        let streamed: String = events
+            .iter()
+            .filter_map(|e| {
+                if let RuntimeEvent::Delta { stream: DeltaStream::AssistantText, text, .. } = e { Some(text.as_str()) } else { None }
+            })
+            .collect();
+        let reply = events
+            .iter()
+            .find_map(
+                |e| if let RuntimeEvent::Item { item, .. } = e { item.kind.is_none().then(|| item.text.clone()).flatten() } else { None },
+            )
+            .unwrap();
         assert_eq!(streamed, reply);
         assert!(reply.starts_with("6 entries"));
         // The meter: the last step read 13,824 cached tokens and 325 new ones, and wrote 30.
-        let used: Vec<i64> = events.iter().filter_map(|e| if let RuntimeEvent::Usage { used, max, .. } = e { assert_eq!(*max, Some(200_000)); Some(*used) } else { None }).collect();
+        let used: Vec<i64> = events
+            .iter()
+            .filter_map(|e| {
+                if let RuntimeEvent::Usage { used, max, .. } = e {
+                    assert_eq!(*max, Some(200_000));
+                    Some(*used)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(used.last(), Some(&(325 + 30 + 13_824)));
         assert_eq!(completed(&events), [(turn.to_owned(), TurnState::Completed, None)]);
     }
@@ -1323,17 +1560,33 @@ mod tests {
     fn a_question_becomes_a_request_and_an_edit_shows_its_diff() {
         let turn = "msg_1af7592c20010MNdNTfo8stpW2";
         let events = replay(include_str!("../tests/fixtures/opencode/question_and_edit.sse"), &[turn]);
-        let requests: Vec<PendingRequest> = events.iter().filter_map(|e| if let RuntimeEvent::RequestOpened(r) = e { Some(r.clone()) } else { None }).collect();
+        let requests: Vec<PendingRequest> =
+            events.iter().filter_map(|e| if let RuntimeEvent::RequestOpened(r) = e { Some(r.clone()) } else { None }).collect();
         assert_eq!(requests.len(), 2);
         let questions = requests[0].questions.clone().unwrap();
-        assert_eq!((requests[0].kind, questions.len(), questions[0].id.as_str(), questions[0].header.as_str()), (ApprovalKind::Question, 1, "q0", "Colour"));
+        assert_eq!(
+            (requests[0].kind, questions.len(), questions[0].id.as_str(), questions[0].header.as_str()),
+            (ApprovalKind::Question, 1, "q0", "Colour")
+        );
         assert_eq!(questions[0].options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Red", "Blue"]);
         assert!(questions[0].other && !questions[0].multi_select);
         let files = requests[1].files.clone().unwrap();
-        assert_eq!((requests[1].kind, files[0].path.as_str(), files[0].kind), (ApprovalKind::FileChange, "colour.txt", FileChangeKind::Add));
+        assert_eq!(
+            (requests[1].kind, files[0].path.as_str(), files[0].kind),
+            (ApprovalKind::FileChange, "colour.txt", FileChangeKind::Add)
+        );
         assert!(files[0].diff.as_deref().is_some_and(|d| d.contains("+blue")));
         // The question tool is not a step of its own; the write is.
-        let steps: Vec<&RuntimeItem> = events.iter().filter_map(|e| if let RuntimeEvent::Item { phase: Phase::Completed, item, .. } = e { item.kind.filter(|k| *k != ActivityKind::Reasoning).map(|_| item) } else { None }).collect();
+        let steps: Vec<&RuntimeItem> = events
+            .iter()
+            .filter_map(|e| {
+                if let RuntimeEvent::Item { phase: Phase::Completed, item, .. } = e {
+                    item.kind.filter(|k| *k != ActivityKind::Reasoning).map(|_| item)
+                } else {
+                    None
+                }
+            })
+            .collect();
         assert_eq!(steps.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Wrote colour.txt"]);
         assert_eq!(completed(&events), [(turn.to_owned(), TurnState::Completed, None)]);
     }
@@ -1357,15 +1610,31 @@ mod tests {
         let asked = json!({ "type": "permission.asked", "data": { "id": "per_1", "sessionID": "ses_child", "action": "shell", "resources": ["rm -rf build"], "source": { "type": "tool", "id": "call_x" } } });
         let events = translator.event(&asked, true);
         let [RuntimeEvent::RequestOpened(request)] = events.as_slice() else { panic!("{events:?}") };
-        assert_eq!((request.item.as_deref(), request.command.as_deref(), request.reason.as_deref()), (None, Some("rm -rf build"), Some("A subagent asks.")));
+        assert_eq!(
+            (request.item.as_deref(), request.command.as_deref(), request.reason.as_deref()),
+            (None, Some("rm -rf build"), Some("A subagent asks."))
+        );
     }
 
     #[test]
     fn modes_become_rules() {
-        let actions = |mode| permission_rules(mode, Some("second-brain-abc")).as_array().unwrap().iter().map(|r| format!("{}={}", r["action"].as_str().unwrap(), r["effect"].as_str().unwrap())).collect::<Vec<_>>();
+        let actions = |mode| {
+            permission_rules(mode, Some("second-brain-abc"))
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| format!("{}={}", r["action"].as_str().unwrap(), r["effect"].as_str().unwrap()))
+                .collect::<Vec<_>>()
+        };
         // Other chats' app-tool servers are refused; this chat's is allowed (later rules win).
-        assert_eq!(actions(RuntimeMode::ApprovalRequired), ["shell=ask", "edit=ask", "external_directory=ask", "second-brain-*=deny", "second-brain-abc_*=allow"]);
-        assert_eq!(actions(RuntimeMode::AutoAcceptEdits), ["shell=ask", "edit=allow", "external_directory=ask", "second-brain-*=deny", "second-brain-abc_*=allow"]);
+        assert_eq!(
+            actions(RuntimeMode::ApprovalRequired),
+            ["shell=ask", "edit=ask", "external_directory=ask", "second-brain-*=deny", "second-brain-abc_*=allow"]
+        );
+        assert_eq!(
+            actions(RuntimeMode::AutoAcceptEdits),
+            ["shell=ask", "edit=allow", "external_directory=ask", "second-brain-*=deny", "second-brain-abc_*=allow"]
+        );
         assert_eq!(actions(RuntimeMode::FullAccess), ["*=allow", "second-brain-*=deny", "second-brain-abc_*=allow"]);
     }
 

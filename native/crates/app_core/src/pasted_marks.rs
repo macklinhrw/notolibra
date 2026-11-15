@@ -52,5 +52,9 @@ pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
 pub fn mark_source(bytes: &[u8]) -> Option<MarkOrigin> {
     let last = LAST_COPIED.lock().unwrap();
     let source = last.as_ref()?;
-    (hash_of(bytes) == source.hash || png_size(bytes) == Some(source.size)).then(|| MarkOrigin { url: source.url.clone(), title: source.title.clone(), width: source.width })
+    (hash_of(bytes) == source.hash || png_size(bytes) == Some(source.size)).then(|| MarkOrigin {
+        url: source.url.clone(),
+        title: source.title.clone(),
+        width: source.width,
+    })
 }

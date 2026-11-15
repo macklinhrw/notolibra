@@ -26,18 +26,62 @@ fn every_grammar_loads_and_its_composed_query_compiles() {
 #[test]
 fn highlights_a_sample_of_each_language() {
     let samples: &[(&str, &str, &[(&str, &str)])] = &[
-        ("python", "def greet(name):\n    # hi\n    return \"x\" + str(1)\n", &[("def", "keyword"), ("greet", "function"), ("# hi", "comment"), ("\"x\"", "string"), ("1", "number")]),
-        ("typescript", "interface A { n: number }\nconst f = (x: string): void => { return }; // c\n", &[("interface", "keyword"), ("number", "type.builtin"), ("const", "keyword"), ("// c", "comment")]),
-        ("tsx", "const a = <div className=\"x\">hi</div>;\n", &[("const", "keyword"), ("div", "tag"), ("className", "attribute"), ("\"x\"", "string")]),
-        ("javascript", "function add(a, b) { return a + 1 } // c\nconst s = `t`;\n", &[("function", "keyword"), ("add", "function"), ("1", "number"), ("// c", "comment"), ("`t`", "string")]),
-        ("java", "class A { void run() { String s = \"x\"; } } // c\n", &[("class", "keyword"), ("run", "function.method"), ("String", "type"), ("\"x\"", "string"), ("// c", "comment")]),
-        ("c", "int main(void) { return 0; } // c\n", &[("int", "type"), ("return", "keyword"), ("0", "number"), ("// c", "comment"), ("main", "function")]),
-        ("cpp", "class A { public: int f() { return 1; } };\nstd::string s = \"x\"; // c\n", &[("class", "keyword"), ("1", "number"), ("\"x\"", "string"), ("// c", "comment")]),
-        ("go", "func main() {\n\tx := \"s\" // c\n}\n", &[("func", "keyword"), ("main", "function"), ("\"s\"", "string"), ("// c", "comment")]),
-        ("rust", "fn main() { let x: u32 = 1; } // c\n", &[("fn", "keyword"), ("main", "function"), ("u32", "type.builtin"), ("1", "number"), ("// c", "comment")]),
+        (
+            "python",
+            "def greet(name):\n    # hi\n    return \"x\" + str(1)\n",
+            &[("def", "keyword"), ("greet", "function"), ("# hi", "comment"), ("\"x\"", "string"), ("1", "number")],
+        ),
+        (
+            "typescript",
+            "interface A { n: number }\nconst f = (x: string): void => { return }; // c\n",
+            &[("interface", "keyword"), ("number", "type.builtin"), ("const", "keyword"), ("// c", "comment")],
+        ),
+        (
+            "tsx",
+            "const a = <div className=\"x\">hi</div>;\n",
+            &[("const", "keyword"), ("div", "tag"), ("className", "attribute"), ("\"x\"", "string")],
+        ),
+        (
+            "javascript",
+            "function add(a, b) { return a + 1 } // c\nconst s = `t`;\n",
+            &[("function", "keyword"), ("add", "function"), ("1", "number"), ("// c", "comment"), ("`t`", "string")],
+        ),
+        (
+            "java",
+            "class A { void run() { String s = \"x\"; } } // c\n",
+            &[("class", "keyword"), ("run", "function.method"), ("String", "type"), ("\"x\"", "string"), ("// c", "comment")],
+        ),
+        (
+            "c",
+            "int main(void) { return 0; } // c\n",
+            &[("int", "type"), ("return", "keyword"), ("0", "number"), ("// c", "comment"), ("main", "function")],
+        ),
+        (
+            "cpp",
+            "class A { public: int f() { return 1; } };\nstd::string s = \"x\"; // c\n",
+            &[("class", "keyword"), ("1", "number"), ("\"x\"", "string"), ("// c", "comment")],
+        ),
+        (
+            "go",
+            "func main() {\n\tx := \"s\" // c\n}\n",
+            &[("func", "keyword"), ("main", "function"), ("\"s\"", "string"), ("// c", "comment")],
+        ),
+        (
+            "rust",
+            "fn main() { let x: u32 = 1; } // c\n",
+            &[("fn", "keyword"), ("main", "function"), ("u32", "type.builtin"), ("1", "number"), ("// c", "comment")],
+        ),
         ("json", "{\"a\": [1, true, null]}", &[("\"a\"", "string.special.key"), ("1", "number"), ("true", "constant.builtin")]),
-        ("css", "/* c */\na { color: red; margin: 1px }\n", &[("/* c */", "comment"), ("a", "tag"), ("color", "property"), ("1", "number")]),
-        ("html", "<!-- c --><div class=\"x\">hi</div>\n", &[("<!-- c -->", "comment"), ("div", "tag"), ("class", "attribute"), ("x", "string")]),
+        (
+            "css",
+            "/* c */\na { color: red; margin: 1px }\n",
+            &[("/* c */", "comment"), ("a", "tag"), ("color", "property"), ("1", "number")],
+        ),
+        (
+            "html",
+            "<!-- c --><div class=\"x\">hi</div>\n",
+            &[("<!-- c -->", "comment"), ("div", "tag"), ("class", "attribute"), ("x", "string")],
+        ),
         ("bash", "if true; then echo \"x\"; fi # c\n", &[("if", "keyword"), ("echo", "function"), ("\"x\"", "string"), ("# c", "comment")]),
     ];
     for (id, code, expected) in samples {
@@ -151,7 +195,11 @@ fn large_files_parse_once_then_reparse_quickly() {
     let started = std::time::Instant::now();
     let tokens = syntax.highlight(&new, middle.saturating_sub(5000)..middle + 5000);
     let window = started.elapsed();
-    eprintln!("code_syntax: {} bytes, first parse {first:?}, reparse after a keystroke {again:?}, 10 KB window {window:?} ({} tokens)", code.len(), tokens.len());
+    eprintln!(
+        "code_syntax: {} bytes, first parse {first:?}, reparse after a keystroke {again:?}, 10 KB window {window:?} ({} tokens)",
+        code.len(),
+        tokens.len()
+    );
     assert!(again < first / 4, "reparse {again:?} against {first:?}");
     assert!(!tokens.is_empty());
 }

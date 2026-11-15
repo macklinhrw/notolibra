@@ -114,7 +114,12 @@ impl Terminal {
     /// Starts the shell. `on_event` is called on the reader thread: it
     /// should only queue the event.
     pub fn spawn(options: SpawnOptions, on_event: Arc<dyn Fn(TerminalEvent) + Send + Sync>) -> std::io::Result<Terminal> {
-        let size = WindowSize { columns: options.columns.max(2), lines: options.lines.max(1), cell_width: options.cell_width.max(1), cell_height: options.cell_height.max(1) };
+        let size = WindowSize {
+            columns: options.columns.max(2),
+            lines: options.lines.max(1),
+            cell_width: options.cell_width.max(1),
+            cell_height: options.cell_height.max(1),
+        };
         let effects = Arc::new(Effects::default());
         *effects.size.lock().unwrap() = Some(size);
         let mut vt = Vt::new(size.columns, size.lines, options.scrollback, effects.clone());
@@ -150,9 +155,20 @@ impl Terminal {
 
     fn start_shell(&self) -> std::io::Result<()> {
         let options = &self.options;
-        let cwd = if options.cwd.is_dir() { options.cwd.clone() } else { std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into()) };
+        let cwd = if options.cwd.is_dir() {
+            options.cwd.clone()
+        } else {
+            std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into())
+        };
         let size = *self.size.lock().unwrap();
-        let (main, mut child) = pty::spawn(&pty::Spawn { program: &options.shell, args: &options.args, cwd: &cwd, env: &options.env, unset: &options.unset, size })?;
+        let (main, mut child) = pty::spawn(&pty::Spawn {
+            program: &options.shell,
+            args: &options.args,
+            cwd: &cwd,
+            env: &options.env,
+            unset: &options.unset,
+            size,
+        })?;
         let pid = child.id() as i32;
         *self.pid.lock().unwrap() = Some(pid);
         *self.exited.lock().unwrap() = None;
@@ -175,7 +191,8 @@ impl Terminal {
         let stop = Arc::new(AtomicBool::new(false));
         let (done, drained) = mpsc::channel::<()>();
         {
-            let (inner, on_event, stop, mut reader, received) = (self.inner.clone(), self.on_event.clone(), stop.clone(), main.try_clone()?, self.received.clone());
+            let (inner, on_event, stop, mut reader, received) =
+                (self.inner.clone(), self.on_event.clone(), stop.clone(), main.try_clone()?, self.received.clone());
             std::thread::Builder::new().name("terminal-reader".into()).spawn(move || {
                 let mut buffer = vec![0u8; 1 << 16];
                 while !stop.load(Ordering::Acquire) {
@@ -321,7 +338,8 @@ impl Terminal {
     /// Fits the screen and the shell to a new size (columns, lines, and the
     /// cell's pixel size for programs that ask).
     pub fn resize(&self, columns: u16, lines: u16, cell_width: u16, cell_height: u16) {
-        let size = WindowSize { columns: columns.max(2), lines: lines.max(1), cell_width: cell_width.max(1), cell_height: cell_height.max(1) };
+        let size =
+            WindowSize { columns: columns.max(2), lines: lines.max(1), cell_width: cell_width.max(1), cell_height: cell_height.max(1) };
         {
             let mut current = self.size.lock().unwrap();
             if current.columns == size.columns && current.lines == size.lines {
@@ -425,7 +443,11 @@ impl Terminal {
 
     /// A selection snapshot over two screen points, inclusive.
     fn selection(vt: &Vt, start: ScreenPoint, end: ScreenPoint) -> Option<GhosttySelection> {
-        Some(GhosttySelection { start: vt.grid_ref(POINT_SCREEN, start.0, start.1)?, end: vt.grid_ref(POINT_SCREEN, end.0, end.1)?, ..GhosttySelection::default() })
+        Some(GhosttySelection {
+            start: vt.grid_ref(POINT_SCREEN, start.0, start.1)?,
+            end: vt.grid_ref(POINT_SCREEN, end.0, end.1)?,
+            ..GhosttySelection::default()
+        })
     }
 
     /// A selection's two ends, in screen order.

@@ -1,6 +1,6 @@
 //! Small helpers over inline runs: entities, plain text, lines, prefixes.
 
-use crate::convert::{is_soft, SOFT};
+use crate::convert::{SOFT, is_soft};
 use crate::{Block, Inline};
 
 /// Pushes `inline`, merging text into a preceding text (never into or from
@@ -12,10 +12,11 @@ pub(crate) fn merge_push(out: &mut Vec<Inline>, inline: Inline) {
         }
         if new != SOFT
             && let Some(Inline::Text(last)) = out.last_mut()
-                && last != SOFT {
-                    last.push_str(new);
-                    return;
-                }
+            && last != SOFT
+        {
+            last.push_str(new);
+            return;
+        }
     }
     out.push(inline);
 }
@@ -165,10 +166,11 @@ pub(crate) fn drop_separator(line: Vec<Inline>) -> Vec<Inline> {
     let lead = leading_text(&line);
     for sep in ["—", "–", "-", ":"] {
         if let Some(rest) = lead.strip_prefix(sep)
-            && (rest.is_empty() || rest.starts_with(char::is_whitespace)) {
-                let n = lead.len() - rest.len();
-                return trim_start(drop_prefix(line, n));
-            }
+            && (rest.is_empty() || rest.starts_with(char::is_whitespace))
+        {
+            let n = lead.len() - rest.len();
+            return trim_start(drop_prefix(line, n));
+        }
     }
     line
 }

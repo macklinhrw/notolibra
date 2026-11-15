@@ -79,13 +79,25 @@ pub enum Finished {
 fn closed_text(text: &str, status: Status, taken: DateTime<Utc>, score: Option<f32>) -> Result<String, String> {
     props::set(
         text,
-        &[("status", PropertyValue::Text(status.id().into())), ("taken", props::time_value(taken)), ("score", score.map_or(PropertyValue::Null, |s| PropertyValue::Number((f64::from(s) * 1000.).round() / 1000.)))],
+        &[
+            ("status", PropertyValue::Text(status.id().into())),
+            ("taken", props::time_value(taken)),
+            ("score", score.map_or(PropertyValue::Null, |s| PropertyValue::Number((f64::from(s) * 1000.).round() / 1000.))),
+        ],
     )
 }
 
 /// Finishes test `ti` of `data` (every question it can ask answered), its
 /// note being `text`: scored when every answer has a grade, else waiting.
-pub fn finish(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: impl Fn(&str) -> Result<String, String>) -> Result<Finished, String> {
+pub fn finish(
+    data: &LessonData,
+    ti: usize,
+    text: &str,
+    scheduler: &Scheduler,
+    at: DateTime<Utc>,
+    local: NaiveDateTime,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Finished, String> {
     let test = data.tests.get(ti).ok_or("No such test.")?;
     if !test.is_open() {
         return Err(format!("{} is already finished.", test.title));
@@ -109,7 +121,15 @@ pub fn finish(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, a
 /// `text` (with every grade written): one FSRS review per skill, credit
 /// for what the successes build on, the log, and the test closed. Refuses
 /// a test already scored.
-pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: impl Fn(&str) -> Result<String, String>) -> Result<Scored, String> {
+pub fn score(
+    data: &LessonData,
+    ti: usize,
+    text: &str,
+    scheduler: &Scheduler,
+    at: DateTime<Utc>,
+    local: NaiveDateTime,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Scored, String> {
     let test = data.tests.get(ti).ok_or("No such test.")?.clone();
     if test.status == Status::Taken {
         return Err(format!("{} was already scored.", test.title));
@@ -140,7 +160,12 @@ pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at
             Some(ai) => {
                 files.push(review(&mut data, ai, &occasion, &grade, scheduler, at, local, &read)?);
                 if grade.rating >= Rating::Good {
-                    let uses: Vec<String> = test.questions.iter().filter(|q| test.objective_of(q).is_some_and(|o| props::same_name(o, &grade.skill))).flat_map(|q| q.uses.iter().cloned()).collect();
+                    let uses: Vec<String> = test
+                        .questions
+                        .iter()
+                        .filter(|q| test.objective_of(q).is_some_and(|o| props::same_name(o, &grade.skill)))
+                        .flat_map(|q| q.uses.iter().cloned())
+                        .collect();
                     credited.push((ai, grade.rating, uses));
                 }
                 data.atoms[ai].memory.due.map(|due| short_interval(due - at)).unwrap_or_default()
@@ -186,7 +211,16 @@ pub fn score(data: &LessonData, ti: usize, text: &str, scheduler: &Scheduler, at
 /// it: `[[Quiz]]`, `[[Assignment]] attempt 2`): its atom's note and the
 /// log line, applied to `data`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn review(data: &mut LessonData, ai: usize, occasion: &str, grade: &Grade, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<(String, String), String> {
+pub(crate) fn review(
+    data: &mut LessonData,
+    ai: usize,
+    occasion: &str,
+    grade: &Grade,
+    scheduler: &Scheduler,
+    at: DateTime<Utc>,
+    local: NaiveDateTime,
+    read: &impl Fn(&str) -> Result<String, String>,
+) -> Result<(String, String), String> {
     let atom: &Atom = &data.atoms[ai];
     let first = atom.memory.is_new();
     let memory = scheduler.review(&atom.memory, grade.rating, at)?;
@@ -217,7 +251,16 @@ pub(crate) fn review(data: &mut LessonData, ai: usize, occasion: &str, grade: &G
 /// rating that reaches it; a skill never reviewed only when it is placed
 /// now. `data`'s measures must include the occasion.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn credit(data: &mut LessonData, credited: &[(usize, Rating, Vec<String>)], direct: &[usize], occasion: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: &impl Fn(&str) -> Result<String, String>) -> Result<Vec<(String, String)>, String> {
+pub(crate) fn credit(
+    data: &mut LessonData,
+    credited: &[(usize, Rating, Vec<String>)],
+    direct: &[usize],
+    occasion: &str,
+    scheduler: &Scheduler,
+    at: DateTime<Utc>,
+    local: NaiveDateTime,
+    read: &impl Fn(&str) -> Result<String, String>,
+) -> Result<Vec<(String, String)>, String> {
     let mut targets: Vec<(usize, Rating, usize)> = Vec::new();
     for (from, rating, uses) in credited {
         let title = data.atoms[*from].title.clone();
@@ -228,7 +271,9 @@ pub(crate) fn credit(data: &mut LessonData, credited: &[(usize, Rating, Vec<Stri
             out
         });
         for (name, _) in crate::history::credited(data, &title, &uses) {
-            let Some(ti) = data.atom_named(&name).filter(|&i| data.atoms[i].kind == atom::Kind::Skill && !direct.contains(&i)) else { continue };
+            let Some(ti) = data.atom_named(&name).filter(|&i| data.atoms[i].kind == atom::Kind::Skill && !direct.contains(&i)) else {
+                continue;
+            };
             match targets.iter_mut().find(|(t, _, _)| *t == ti) {
                 Some((_, best, by)) if *rating > *best => {
                     *best = *rating;
@@ -298,9 +343,12 @@ mod tests {
         let local = chrono::Local::now().naive_local();
         let text = answer(&mut data, &text, 0, &Response::choice(0, true, 10, String::new()));
         assert!(finish(&data, 0, &text, &scheduler, at, local, read).is_err(), "a question is unanswered");
-        let text = answer(&mut data, &text, 1, &Response { seconds: 400, over: 100, answer: "Because it is.".into(), ..Default::default() });
+        let text =
+            answer(&mut data, &text, 1, &Response { seconds: 400, over: 100, answer: "Because it is.".into(), ..Default::default() });
         // Finished with the free response waiting: no review yet.
-        let Finished::Waiting { files, waiting, data: after } = finish(&data, 0, &text, &scheduler, at, local, read).unwrap() else { panic!("should wait") };
+        let Finished::Waiting { files, waiting, data: after } = finish(&data, 0, &text, &scheduler, at, local, read).unwrap() else {
+            panic!("should wait")
+        };
         assert_eq!(waiting, [1]);
         assert_eq!(files.len(), 1);
         assert!(files[0].1.contains("status: grading") || files[0].1.contains("status: \"grading\""));
@@ -316,7 +364,9 @@ mod tests {
         let scored = score(&data, 0, &text, &scheduler, at, local, read).unwrap();
         assert_eq!(scored.grades.len(), 1);
         let (grade, next) = &scored.grades[0];
-        assert!((grade.score - 4. / 6.).abs() < 1e-5 && (grade.correct - 1.5).abs() < 1e-6 && grade.rating == Rating::Hard && !next.is_empty());
+        assert!(
+            (grade.score - 4. / 6.).abs() < 1e-5 && (grade.correct - 1.5).abs() < 1e-6 && grade.rating == Rating::Hard && !next.is_empty()
+        );
         assert_eq!(scored.data.atoms[0].memory.reps, 1);
         assert_eq!(scored.data.atoms[0].evidence, 2);
         assert!(scored.data.log.as_deref().is_some_and(|l| l.contains("[[Quiz]] 1.5/2")));
@@ -333,10 +383,19 @@ mod tests {
         let read = |p: &str| notes.get(p).cloned().ok_or_else(|| format!("no {p}"));
         data.tests[0].kind = TestKind::Diagnostic;
         let text = answer(&mut data, &text, 0, &Response::choice(0, true, 10, String::new()));
-        let mut text = answer(&mut data, &text, 1, &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() });
+        let mut text = answer(
+            &mut data,
+            &text,
+            1,
+            &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() },
+        );
         data.tests[0].kind = TestKind::Diagnostic;
         text = text.replace("kind: quiz", "kind: diagnostic");
-        let Finished::Scored(scored) = finish(&data, 0, &text, &Scheduler::default(), Utc::now(), chrono::Local::now().naive_local(), read).unwrap() else { panic!("should score") };
+        let Finished::Scored(scored) =
+            finish(&data, 0, &text, &Scheduler::default(), Utc::now(), chrono::Local::now().naive_local(), read).unwrap()
+        else {
+            panic!("should score")
+        };
         let atom = &scored.data.atoms[0];
         assert_eq!(atom.memory.reps, 1, "{atom:?}");
         assert!(!scored.grades[0].1.is_empty() && next_words(&scored.grades[0].1).is_some());
@@ -371,8 +430,15 @@ mod tests {
         data.atoms[limits].memory = scheduler.review(&data.atoms[limits].memory, Rating::Good, at - chrono::Duration::days(3)).unwrap();
         let read = |p: &str| notes.get(p).cloned().ok_or_else(|| format!("no {p}"));
         let text = answer(&mut data, &text, 0, &Response::choice(0, true, 10, String::new()));
-        let text = answer(&mut data, &text, 1, &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() });
-        let Finished::Scored(scored) = finish(&data, 0, &text, &scheduler, at, chrono::Local::now().naive_local(), read).unwrap() else { panic!("should score") };
+        let text = answer(
+            &mut data,
+            &text,
+            1,
+            &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() },
+        );
+        let Finished::Scored(scored) = finish(&data, 0, &text, &scheduler, at, chrono::Local::now().naive_local(), read).unwrap() else {
+            panic!("should score")
+        };
         let data = &scored.data;
         let named = |n: &str| &data.atoms[data.atom_named(n).unwrap()];
         // Limits was reviewed before: credited. Algebra and Numbers are new: reviewed
@@ -392,8 +458,17 @@ mod tests {
         let (mut data, notes, text) = lesson();
         let read = |p: &str| notes.get(p).cloned().ok_or_else(|| format!("no {p}"));
         let text = answer(&mut data, &text, 0, &Response::choice(1, false, 10, String::new()));
-        let text = answer(&mut data, &text, 1, &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() });
-        let Finished::Scored(scored) = finish(&data, 0, &text, &Scheduler::default(), Utc::now(), chrono::Local::now().naive_local(), read).unwrap() else { panic!("should score") };
+        let text = answer(
+            &mut data,
+            &text,
+            1,
+            &Response { answer: "x".into(), grade: Some(1.), graded: Some(Grader::Learner), ..Default::default() },
+        );
+        let Finished::Scored(scored) =
+            finish(&data, 0, &text, &Scheduler::default(), Utc::now(), chrono::Local::now().naive_local(), read).unwrap()
+        else {
+            panic!("should score")
+        };
         assert!((scored.data.tests[0].score.unwrap() - 4. / 6.).abs() < 1e-5);
     }
 }

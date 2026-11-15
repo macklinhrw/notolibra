@@ -159,7 +159,11 @@ pub fn group_transform(shape: &Value) -> Affine {
     let mut local = Affine::IDENTITY;
     if let Some(tr) = shape.get("transform").filter(|v| !v.is_null()) {
         if let Some([x, y]) = tr.get("translate").and_then(Value::as_array).map(|a| [a.first(), a.get(1)]) {
-            local = local.then(Affine { e: x.and_then(Value::as_f64).unwrap_or(0.) as f32, f: y.and_then(Value::as_f64).unwrap_or(0.) as f32, ..Affine::IDENTITY });
+            local = local.then(Affine {
+                e: x.and_then(Value::as_f64).unwrap_or(0.) as f32,
+                f: y.and_then(Value::as_f64).unwrap_or(0.) as f32,
+                ..Affine::IDENTITY
+            });
         }
         if let Some(k) = tr.get("scale").and_then(Value::as_f64) {
             local = local.then(Affine { a: k as f32, d: k as f32, ..Affine::IDENTITY });
@@ -211,7 +215,13 @@ fn rect_of(shape: &Value) -> (f32, f32, f32, f32) {
 }
 
 fn points_of(shape: &Value) -> Vec<(f32, f32)> {
-    shape.get("points").and_then(Value::as_array).into_iter().flatten().filter_map(|p| Some((p.get(0)?.as_f64()? as f32, p.get(1)?.as_f64()? as f32))).collect()
+    shape
+        .get("points")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|p| Some((p.get(0)?.as_f64()? as f32, p.get(1)?.as_f64()? as f32)))
+        .collect()
 }
 
 /// A shape's outline in its own coordinates, and whether it can be filled.
@@ -235,7 +245,10 @@ fn outline_of(kind: &str, shape: &Value, s: &Value) -> Option<(Vec<Step>, bool)>
             (rect_steps(x, y, w, h, rx), true)
         }
         "circle" => (ellipse_steps(coord(shape, "cx"), coord(shape, "cy"), coord(shape, "r"), coord(shape, "r")), true),
-        "ellipse" => (ellipse_steps(coord(shape, "cx"), coord(shape, "cy"), number(s, &["rx"]).unwrap_or(coord(shape, "rx")), coord(shape, "ry")), true),
+        "ellipse" => (
+            ellipse_steps(coord(shape, "cx"), coord(shape, "cy"), number(s, &["rx"]).unwrap_or(coord(shape, "rx")), coord(shape, "ry")),
+            true,
+        ),
         _ => return None,
     })
 }
@@ -336,7 +349,9 @@ fn dashed(steps: &[Step], pattern: &[f32], offset: f32) -> Vec<Step> {
                 for i in 1..=16 {
                     let u = i as f32 / 16.;
                     let v = 1. - u;
-                    lines.last_mut().map(|l| l.push((v * v * pen.0 + 2. * v * u * cx + u * u * x, v * v * pen.1 + 2. * v * u * cy + u * u * y)));
+                    lines
+                        .last_mut()
+                        .map(|l| l.push((v * v * pen.0 + 2. * v * u * cx + u * u * x, v * v * pen.1 + 2. * v * u * cy + u * u * y)));
                 }
                 pen = (x, y);
             }
@@ -430,7 +445,10 @@ pub fn paint(shapes: &[Value], canvas: &Canvas, window: &mut Window, cx: &mut Ap
 
 /// Whether gpui can't paint the shape: a picture, a gradient or a hatch, the depth shadow.
 fn needs_sprite(kind: &str, s: &Value) -> bool {
-    kind == "image" || s.get("fill").is_some_and(Value::is_object) || s.get("stroke").is_some_and(Value::is_object) || s.get("shadow").and_then(Value::as_bool) == Some(true)
+    kind == "image"
+        || s.get("fill").is_some_and(Value::is_object)
+        || s.get("stroke").is_some_and(Value::is_object)
+        || s.get("shadow").and_then(Value::as_bool) == Some(true)
 }
 
 impl<'a> Painter<'a, '_> {
@@ -470,7 +488,9 @@ impl<'a> Painter<'a, '_> {
                     Step::Move(x, y) => builder.move_to(painter.screen(t, x, y)),
                     Step::Line(x, y) => builder.line_to(painter.screen(t, x, y)),
                     Step::Quad { cx, cy, x, y } => builder.curve_to(painter.screen(t, x, y), painter.screen(t, cx, cy)),
-                    Step::Cubic { c1x, c1y, c2x, c2y, x, y } => builder.cubic_bezier_to(painter.screen(t, x, y), painter.screen(t, c1x, c1y), painter.screen(t, c2x, c2y)),
+                    Step::Cubic { c1x, c1y, c2x, c2y, x, y } => {
+                        builder.cubic_bezier_to(painter.screen(t, x, y), painter.screen(t, c1x, c1y), painter.screen(t, c2x, c2y))
+                    }
                     Step::Close => builder.close(),
                 }
             }
@@ -555,7 +575,10 @@ impl<'a> Painter<'a, '_> {
                     let (border, width) = self.stroke(s, opacity).map_or((transparent_black(), 0.), |(c, w)| (c, w * k));
                     let background = self.fill(s, opacity).unwrap_or(transparent_black());
                     // The stroke straddles the outline, as SVG's does.
-                    let outer = Bounds::new(point(bounds.origin.x - px(width / 2.), bounds.origin.y - px(width / 2.)), size(bounds.size.width + px(width), bounds.size.height + px(width)));
+                    let outer = Bounds::new(
+                        point(bounds.origin.x - px(width / 2.), bounds.origin.y - px(width / 2.)),
+                        size(bounds.size.width + px(width), bounds.size.height + px(width)),
+                    );
                     self.window.paint_quad(quad(outer, px(r + width / 2.), background, px(width), border, BorderStyle::Solid));
                 } else if let Some((steps, _)) = outline_of(kind, shape, s) {
                     // An ellipse as four cubic quarters.
@@ -576,19 +599,24 @@ impl<'a> Painter<'a, '_> {
         let Some(image) = host.scenes.borrow().image(host.place, frame, shape) else { return };
         let rect = super::scene::rect_of(shape, t, opacity, self.canvas.scale * self.device);
         let at = |v: i32| px(v as f32 / self.device);
-        let bounds = Bounds::new(point(self.canvas.origin.x + at(rect.x), self.canvas.origin.y + at(rect.y)), size(at(rect.w as i32), at(rect.h as i32)));
+        let bounds = Bounds::new(
+            point(self.canvas.origin.x + at(rect.x), self.canvas.origin.y + at(rect.y)),
+            size(at(rect.w as i32), at(rect.h as i32)),
+        );
         let _ = self.window.paint_image(bounds, bounds, Corners::default(), image, 0, false);
     }
 
     fn rect(&mut self, shape: &Value, s: &Value, t: &Affine, opacity: f32) {
         let (x, y, w, h) = rect_of(shape);
-        let rx = number(s, &["rx"]).or_else(|| shape.get("rx").and_then(Value::as_f64).map(|n| n as f32)).unwrap_or(0.).min(w / 2.).min(h / 2.);
+        let rx =
+            number(s, &["rx"]).or_else(|| shape.get("rx").and_then(Value::as_f64).map(|n| n as f32)).unwrap_or(0.).min(w / 2.).min(h / 2.);
         if !t.rotates() && self.dash(s, t).is_none() {
             let k = self.canvas.scale * t.length();
             let origin = self.screen(t, x, y);
             let (border, width) = self.stroke(s, opacity).map_or((transparent_black(), 0.), |(c, w)| (c, w * k));
             let background = self.fill(s, opacity).unwrap_or(transparent_black());
-            let outer = Bounds::new(point(origin.x - px(width / 2.), origin.y - px(width / 2.)), size(px(w * k + width), px(h * k + width)));
+            let outer =
+                Bounds::new(point(origin.x - px(width / 2.), origin.y - px(width / 2.)), size(px(w * k + width), px(h * k + width)));
             self.window.paint_quad(quad(outer, px(rx * k + width / 2.), background, px(width), border, BorderStyle::Solid));
             return;
         }
@@ -614,7 +642,8 @@ impl<'a> Painter<'a, '_> {
             if part.is_empty() {
                 continue;
             }
-            let span_color = text(span, &["fill"]).and_then(|n| color_of(self.canvas.palette, n)).map(|c| c.opacity(opacity)).unwrap_or(base_color);
+            let span_color =
+                text(span, &["fill"]).and_then(|n| color_of(self.canvas.palette, n)).map(|c| c.opacity(opacity)).unwrap_or(base_color);
             let w = get(span, &["weight", "font-weight"]).map_or(base_weight, |v| super::engine::css_weight(Some(v)));
             let italic = text(span, &["style", "font-style"]).map_or(base_italic, |st| st == "italic");
             if i == 0 {
@@ -622,7 +651,14 @@ impl<'a> Painter<'a, '_> {
             }
             for (piece, enclosed) in super::engine::enclosed_runs(part) {
                 let font = if enclosed { super::engine::enclosed_font(w) } else { self.canvas.fonts.font(family, w, italic) };
-                runs.push(TextRun { len: piece.len(), font, color: span_color, background_color: None, underline: None, strikethrough: None });
+                runs.push(TextRun {
+                    len: piece.len(),
+                    font,
+                    color: span_color,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                });
             }
             content.push_str(part);
         }
@@ -653,13 +689,27 @@ impl<'a> Painter<'a, '_> {
             let width = letters.iter().fold(px(0.), |w, l| w + l.width + gap);
             let mut x = start(width);
             for letter in letters {
-                let _ = letter.paint(point(x, baseline.y - letter.ascent), letter.ascent + letter.descent, TextAlign::Left, None, self.window, cx);
+                let _ = letter.paint(
+                    point(x, baseline.y - letter.ascent),
+                    letter.ascent + letter.descent,
+                    TextAlign::Left,
+                    None,
+                    self.window,
+                    cx,
+                );
                 x += letter.width + gap;
             }
             return;
         }
         let line = self.window.text_system().shape_line(content.into(), size, &runs, None);
-        let _ = line.paint(point(start(line.width), baseline.y - line.ascent), line.ascent + line.descent, TextAlign::Left, None, self.window, cx);
+        let _ = line.paint(
+            point(start(line.width), baseline.y - line.ascent),
+            line.ascent + line.descent,
+            TextAlign::Left,
+            None,
+            self.window,
+            cx,
+        );
     }
 
     fn math(&mut self, shape: &Value, s: &Value, t: &Affine, opacity: f32) {
@@ -696,7 +746,15 @@ impl<'a> Painter<'a, '_> {
 
     /// The children of a clipped group: runs of shapes go into sprites (in
     /// order, between the text), text is painted within the clips' box.
-    fn clipped<'v>(&mut self, children: &'v [Value], t: Affine, opacity: f32, clips: &mut Vec<ClipRef<'v>>, run: &mut Vec<(&'v Value, Affine, f32)>, cx: &mut App) {
+    fn clipped<'v>(
+        &mut self,
+        children: &'v [Value],
+        t: Affine,
+        opacity: f32,
+        clips: &mut Vec<ClipRef<'v>>,
+        run: &mut Vec<(&'v Value, Affine, f32)>,
+        cx: &mut App,
+    ) {
         for child in children {
             let kind = child.get("k").and_then(Value::as_str).unwrap_or("");
             match kind {
@@ -722,7 +780,9 @@ impl<'a> Painter<'a, '_> {
                     // Within what's already masked (the drawing, the page's view).
                     let bounds = mask.intersect(&self.window.content_mask().bounds);
                     let (canvas, device, palette_key) = (self.canvas, self.device, self.palette_key);
-                    self.window.with_content_mask(Some(ContentMask { bounds }), |window| Painter { canvas, window, device, palette_key }.leaf(kind, child, s, &t, opacity, cx));
+                    self.window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                        Painter { canvas, window, device, palette_key }.leaf(kind, child, s, &t, opacity, cx)
+                    });
                 }
                 _ => run.push((child, t, opacity)),
             }
@@ -736,7 +796,10 @@ impl<'a> Painter<'a, '_> {
             let steps = clip_steps(clip.clip)?;
             let (l, t, r, b) = bounds_of(step_points(&steps), &clip.t)?;
             let k = self.canvas.scale;
-            let bounds = Bounds::new(point(self.canvas.origin.x + px(l * k), self.canvas.origin.y + px(t * k)), size(px((r - l) * k), px((b - t) * k)));
+            let bounds = Bounds::new(
+                point(self.canvas.origin.x + px(l * k), self.canvas.origin.y + px(t * k)),
+                size(px((r - l) * k), px((b - t) * k)),
+            );
             out = Some(out.map_or(bounds, |o| o.intersect(&bounds)));
         }
         out
@@ -759,12 +822,21 @@ impl<'a> Painter<'a, '_> {
             Value::Object(_) => {
                 let p = s.get(key)?;
                 let n = |k: &str| coord(p, k);
-                let stops = || p.get("stops").and_then(Value::as_array).into_iter().flatten().filter_map(|stop| Some((stop.get(0)?.as_f64()? as f32, hex(stop.get(1))?))).collect::<Vec<_>>();
+                let stops = || {
+                    p.get("stops")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|stop| Some((stop.get(0)?.as_f64()? as f32, hex(stop.get(1))?)))
+                        .collect::<Vec<_>>()
+                };
                 let boxed = p.get("units").and_then(Value::as_str) != Some("user");
                 match p.get("k").and_then(Value::as_str)? {
                     "linear" => Some(Fill::Linear { from: (n("x1"), n("y1")), to: (n("x2"), n("y2")), boxed, stops: stops() }),
                     "radial" => Some(Fill::Radial { centre: (n("cx"), n("cy")), radius: n("r"), boxed, stops: stops() }),
-                    "hatch" => Some(Fill::Hatch { angle: n("angle"), gap: n("gap"), color: hex(p.get("stroke"))?, width: n("width").max(0.1) }),
+                    "hatch" => {
+                        Some(Fill::Hatch { angle: n("angle"), gap: n("gap"), color: hex(p.get("stroke"))?, width: n("width").max(0.1) })
+                    }
                     _ => None,
                 }
             }
@@ -780,7 +852,11 @@ impl<'a> Painter<'a, '_> {
         if kind == "image" {
             let (x, y, w, h) = rect_of(shape);
             let source = match (shape.get("pixels").filter(|p| p.is_object()), shape.get("src").and_then(Value::as_str)) {
-                (Some(pixels), _) => Source::Pixels { width: pixels.get("width")?.as_u64()? as u32, height: pixels.get("height")?.as_u64()? as u32, base64: pixels.get("rgba")?.as_str()?.to_owned() },
+                (Some(pixels), _) => Source::Pixels {
+                    width: pixels.get("width")?.as_u64()? as u32,
+                    height: pixels.get("height")?.as_u64()? as u32,
+                    base64: pixels.get("rgba")?.as_str()?.to_owned(),
+                },
                 (None, Some(src)) if src.starts_with("data:") => Source::DataUrl(src.to_owned()),
                 (None, Some(src)) => {
                     let path = src.split(['?', '#']).next().unwrap_or("");
@@ -789,7 +865,17 @@ impl<'a> Painter<'a, '_> {
                 _ => return None,
             };
             let smooth = shape.get("smooth").and_then(Value::as_bool).unwrap_or(true);
-            return Some((Item { geometry: Geometry::Image { x, y, w, h, source, smooth }, ts, fill: None, stroke: None, opacity: opacity * number(s, &["opacity"]).unwrap_or(1.), shadow: false }, 0.));
+            return Some((
+                Item {
+                    geometry: Geometry::Image { x, y, w, h, source, smooth },
+                    ts,
+                    fill: None,
+                    stroke: None,
+                    opacity: opacity * number(s, &["opacity"]).unwrap_or(1.),
+                    shadow: false,
+                },
+                0.,
+            ));
         }
         let (steps, filled) = outline_of(kind, shape, s)?;
         let fill = if filled { self.raster_paint(s, "fill", &["fillOpacity", "fill-opacity"]) } else { None };
@@ -860,7 +946,10 @@ impl<'a> Painter<'a, '_> {
         };
         let Some(sprite) = ready else { return };
         let at = |v: i32| px(v as f32 / self.device);
-        let bounds = Bounds::new(point(self.canvas.origin.x + at(sprite.origin.0), self.canvas.origin.y + at(sprite.origin.1)), size(at(sprite.size.0 as i32), at(sprite.size.1 as i32)));
+        let bounds = Bounds::new(
+            point(self.canvas.origin.x + at(sprite.origin.0), self.canvas.origin.y + at(sprite.origin.1)),
+            size(at(sprite.size.0 as i32), at(sprite.size.1 as i32)),
+        );
         let _ = self.window.paint_image(bounds, bounds, Corners::default(), sprite.image, 0, false);
     }
 
@@ -927,7 +1016,8 @@ fn inside_clip(clip: &Value, p: (f32, f32)) -> bool {
         return dx * dx + dy * dy <= at(c, 2) * at(c, 2);
     }
     // A path: its box.
-    match clip.get("path").and_then(Value::as_str).map(svg_path::parse).and_then(|steps| bounds_of(step_points(&steps), &Affine::IDENTITY)) {
+    match clip.get("path").and_then(Value::as_str).map(svg_path::parse).and_then(|steps| bounds_of(step_points(&steps), &Affine::IDENTITY))
+    {
         Some((l, t, r, b)) => p.0 >= l && p.0 <= r && p.1 >= t && p.1 <= b,
         None => true,
     }
@@ -982,7 +1072,10 @@ fn hits(shape: &Value, p: (f32, f32), slack: f32) -> bool {
         "path" => in_box(&mut step_points(&svg_path::parse(shape.get("d").and_then(Value::as_str).unwrap_or("")))),
         "text" | "math" => {
             let size = number(s, &["size", "font-size", "fontSize"]).unwrap_or(14.);
-            let chars = shape.get("spans").and_then(Value::as_array).map_or_else(|| shape.get("tex").and_then(Value::as_str).map_or(0, |t| t.chars().count()), |spans| spans.iter().map(|sp| sp.get("t").and_then(Value::as_str).map_or(0, |t| t.chars().count())).sum());
+            let chars = shape.get("spans").and_then(Value::as_array).map_or_else(
+                || shape.get("tex").and_then(Value::as_str).map_or(0, |t| t.chars().count()),
+                |spans| spans.iter().map(|sp| sp.get("t").and_then(Value::as_str).map_or(0, |t| t.chars().count())).sum(),
+            );
             let w = chars as f32 * size * 0.6;
             let x = coord(shape, "x");
             let left = match text(s, &["anchor", "text-anchor", "textAnchor"]).unwrap_or("start") {
@@ -1001,7 +1094,8 @@ fn hits(shape: &Value, p: (f32, f32), slack: f32) -> bool {
 fn label_box(shape: &Value) -> (f32, f32, f32, f32) {
     let html = shape.get("html").and_then(Value::as_str).unwrap_or("");
     let (size, width) = (number(shape, &["size"]).unwrap_or(14.), number(shape, &["width"]));
-    let (w, h) = super::label::kept_size(html, width, size).unwrap_or((width.unwrap_or(html.chars().count() as f32 * size * 0.5), size * 1.4));
+    let (w, h) =
+        super::label::kept_size(html, width, size).unwrap_or((width.unwrap_or(html.chars().count() as f32 * size * 0.5), size * 1.4));
     let anchor = shape.get("anchor").unwrap_or(&NULL);
     (coord(shape, "x") - at(anchor, 0) * w, coord(shape, "y") - at(anchor, 1) * h, w, h)
 }
@@ -1113,14 +1207,18 @@ pub fn target_centres(shapes: &[Value], key: &str) -> Vec<(Value, f32, f32)> {
             if let Some(value) = shape.get(key).filter(|v| !v.is_null()) {
                 let centre = match kind {
                     "circle" | "ellipse" => Some((coord(shape, "cx"), coord(shape, "cy"))),
-                    "rect" | "image" | "scene3d" => Some((coord(shape, "x") + coord(shape, "w") / 2., coord(shape, "y") + coord(shape, "h") / 2.)),
+                    "rect" | "image" | "scene3d" => {
+                        Some((coord(shape, "x") + coord(shape, "w") / 2., coord(shape, "y") + coord(shape, "h") / 2.))
+                    }
                     "line" => Some(((coord(shape, "x1") + coord(shape, "x2")) / 2., (coord(shape, "y1") + coord(shape, "y2")) / 2.)),
                     "text" | "math" => Some((coord(shape, "x"), coord(shape, "y") - 4.)),
                     "label" => {
                         let (x, y, w, h) = label_box(shape);
                         Some((x + w / 2., y + h / 2.))
                     }
-                    "polyline" | "polygon" => bounds_of(points_of(shape).into_iter(), &Affine::IDENTITY).map(|(l, t, r, b)| ((l + r) / 2., (t + b) / 2.)),
+                    "polyline" | "polygon" => {
+                        bounds_of(points_of(shape).into_iter(), &Affine::IDENTITY).map(|(l, t, r, b)| ((l + r) / 2., (t + b) / 2.))
+                    }
                     _ => None,
                 };
                 if let Some((x, y)) = centre {
@@ -1129,7 +1227,12 @@ pub fn target_centres(shapes: &[Value], key: &str) -> Vec<(Value, f32, f32)> {
                 }
             }
             if kind == "group" {
-                walk(shape.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(), key, t.then(group_transform(shape)), out);
+                walk(
+                    shape.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default(),
+                    key,
+                    t.then(group_transform(shape)),
+                    out,
+                );
             }
         }
     }

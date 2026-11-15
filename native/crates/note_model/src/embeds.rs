@@ -89,11 +89,7 @@ fn without_size(label: &str) -> &str {
     let size = &label[start..];
     let (w, h) = size.split_once('x').map(|(w, h)| (w, Some(h))).unwrap_or((size, None));
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
-    if digits(w) && h.is_none_or(digits) {
-        &label[..start.saturating_sub(1)]
-    } else {
-        label
-    }
+    if digits(w) && h.is_none_or(digits) { &label[..start.saturating_sub(1)] } else { label }
 }
 
 /// `resizeEmbedSource`: rewrites the size in an embed's source:
@@ -110,9 +106,7 @@ pub fn resize_embed_source(source: &str, width: Option<f64>, height: Option<f64>
         }
         None => String::new(),
     };
-    let label = |current: &str| {
-        [without_size(current), size.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("|")
-    };
+    let label = |current: &str| [without_size(current), size.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("|");
     if let Some(inner) = source
         .strip_prefix("![[")
         .and_then(|rest| rest.strip_suffix("]]"))
@@ -275,9 +269,13 @@ pub fn resolve_embed_path_in(paths: &PathIndex, note: &str, target: &str) -> Res
 /// `resolveEmbedPath` with the vault's paths behind `has` (is this a path)
 /// and `matching` (the first two paths equal to the file or ending in
 /// `suffix`, in the list's order).
-fn resolve_with(has: impl Fn(&str) -> bool, matching: impl Fn(&str, &str) -> Vec<String>, note: &str, target: &str) -> Result<String, String> {
-    let file = decode_uri_component(target.split('#').next().unwrap_or_default())
-        .ok_or_else(|| "URI malformed".to_owned())?;
+fn resolve_with(
+    has: impl Fn(&str) -> bool,
+    matching: impl Fn(&str, &str) -> Vec<String>,
+    note: &str,
+    target: &str,
+) -> Result<String, String> {
+    let file = decode_uri_component(target.split('#').next().unwrap_or_default()).ok_or_else(|| "URI malformed".to_owned())?;
     if file.is_empty() {
         return Ok(note.to_owned());
     }
@@ -328,12 +326,7 @@ pub fn same_note_block(target: &str, note: &str) -> Option<String> {
     let folder: Vec<&str> = current.split('/').collect();
     let relative = normalize(&format!("{}/{file}", folder[..folder.len() - 1].join("/")));
     let base = current.rsplit('/').next().unwrap_or(current);
-    if !file.is_empty()
-        && file != current
-        && file != base
-        && relative.as_deref() != Some(current)
-        && file != format!("/{current}")
-    {
+    if !file.is_empty() && file != current && file != base && relative.as_deref() != Some(current) && file != format!("/{current}") {
         return None;
     }
     let id = &target[hash + 2..];
@@ -512,11 +505,7 @@ pub fn resolve_attachment(
     if !ends_with_ignore_case(note, ".md") {
         return Err(attachment_error("Choose a Markdown note.", "PATH"));
     }
-    if target.is_empty()
-        || target.chars().any(|c| (c as u32) < 0x20 || c == '\\')
-        || target.starts_with('/')
-        || has_scheme(target)
-    {
+    if target.is_empty() || target.chars().any(|c| (c as u32) < 0x20 || c == '\\') || target.starts_with('/') || has_scheme(target) {
         return Err(attachment_error("Use an attachment path inside the vault.", "PATH"));
     }
     let Some((mime, kind)) = media_type(target) else {
@@ -532,10 +521,7 @@ pub fn resolve_attachment(
     };
     let mut candidates = vec![posix_normalize(&format!("{folder}/{target}")), posix_normalize(target)];
     candidates.dedup();
-    let mut resolved = candidates
-        .into_iter()
-        .filter(|c| visible(c) && c != ".." && !c.starts_with("../"))
-        .find(|c| is_file(c));
+    let mut resolved = candidates.into_iter().filter(|c| visible(c) && c != ".." && !c.starts_with("../")).find(|c| is_file(c));
     if resolved.is_none() && !target.contains('/') {
         let matches = named(target);
         if matches.len() > 1 {
@@ -580,11 +566,7 @@ pub fn image_box_px(natural: (f32, f32), width: Option<f32>, height: Option<f32>
     let (bw, bh) = match (width, height) {
         (None, None) => {
             if w > max_width && h > max_height {
-                if max_width / w <= max_height / h {
-                    (max_width, max_width * h / w)
-                } else {
-                    (max_height * w / h, max_height)
-                }
+                if max_width / w <= max_height / h { (max_width, max_width * h / w) } else { (max_height * w / h, max_height) }
             } else if w > max_width {
                 (max_width, max_width * h / w)
             } else if h > max_height {
@@ -761,9 +743,7 @@ pub struct DrawingSummary {
 pub fn is_drawing(content: &str) -> bool {
     let head = &content[..floor_boundary(content, 8192)];
     frontmatter(head).is_some_and(|(body, _)| {
-        head[body].split('\n').any(|line| {
-            line.strip_prefix("drawing:").is_some_and(|value| value.trim_matches([' ', '\t']) == "v1")
-        })
+        head[body].split('\n').any(|line| line.strip_prefix("drawing:").is_some_and(|value| value.trim_matches([' ', '\t']) == "v1"))
     })
 }
 
@@ -901,13 +881,9 @@ pub struct DrawingInfo {
 pub fn drawing_info(path: &str, revision: &str, summary: &DrawingSummary, frame: Option<&str>) -> DrawingInfo {
     let found = frame.and_then(|name| summary.frames.iter().find(|(n, _, _)| n == name));
     match found {
-        Some((name, width, height)) => DrawingInfo {
-            path: path.into(),
-            revision: revision.into(),
-            width: *width,
-            height: *height,
-            frame: Some(name.clone()),
-        },
+        Some((name, width, height)) => {
+            DrawingInfo { path: path.into(), revision: revision.into(), width: *width, height: *height, frame: Some(name.clone()) }
+        }
         None => DrawingInfo { path: path.into(), revision: revision.into(), width: summary.width, height: summary.height, frame: None },
     }
 }
@@ -1017,10 +993,7 @@ pub fn pdf_request(fragment: &str, requested_width: Option<u32>) -> Result<PdfRe
         return Err("Invalid PDF region.");
     }
     let parameter = get("width").map(js_number).unwrap_or(0.);
-    let width = requested_width
-        .map(f64::from)
-        .unwrap_or(if parameter > 0. { parameter } else { 640. })
-        .clamp(32., 1600.);
+    let width = requested_width.map(f64::from).unwrap_or(if parameter > 0. { parameter } else { 640. }).clamp(32., 1600.);
     Ok(PdfRequest { page, rect, width })
 }
 
@@ -1081,9 +1054,8 @@ pub fn js_number(text: &str) -> f64 {
             None => (rest, None),
         };
         let digits = mantissa.bytes().filter(u8::is_ascii_digit).count();
-        let mantissa_ok = digits > 0
-            && mantissa.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-            && mantissa.bytes().filter(|b| *b == b'.').count() <= 1;
+        let mantissa_ok =
+            digits > 0 && mantissa.bytes().all(|b| b.is_ascii_digit() || b == b'.') && mantissa.bytes().filter(|b| *b == b'.').count() <= 1;
         let exponent_ok = exponent.is_none_or(|e| {
             let e = e.strip_prefix(['+', '-']).unwrap_or(e);
             !e.is_empty() && e.bytes().all(|b| b.is_ascii_digit())
@@ -1271,12 +1243,30 @@ mod tests {
     /// The indexed resolver answers as the scanning one.
     #[test]
     fn path_index_resolves_as_the_scan() {
-        let paths = ["Papers/A.pdf", "Other/A.pdf", "Papers/B.pdf", "A.pdf.md", "Deep/Sub/C.md", "C.md", "Sub/C.md", "x/Draw.md", "Note.md"];
+        let paths =
+            ["Papers/A.pdf", "Other/A.pdf", "Papers/B.pdf", "A.pdf.md", "Deep/Sub/C.md", "C.md", "Sub/C.md", "x/Draw.md", "Note.md"];
         let index = PathIndex::new(&paths);
         let notes = ["Note.md", "Papers/Note.md", "Papers/Sub/Note.md", "Deep/Sub/Note.md", "Notes/Note.md"];
         let targets = [
-            "A.pdf", "A.pdf#page=2", "/Other/A.pdf", "B.pdf", "./B.pdf", "../Papers/B.pdf", "../../B.pdf", "#page=1", "C.md", "Sub/C.md", "Sub/C",
-            "Draw", "Draw#frame", "x/Draw", "Missing.png", "A.pdf.md", "%E2%80%A6", "%ZZ", "Deep/Sub/C.md",
+            "A.pdf",
+            "A.pdf#page=2",
+            "/Other/A.pdf",
+            "B.pdf",
+            "./B.pdf",
+            "../Papers/B.pdf",
+            "../../B.pdf",
+            "#page=1",
+            "C.md",
+            "Sub/C.md",
+            "Sub/C",
+            "Draw",
+            "Draw#frame",
+            "x/Draw",
+            "Missing.png",
+            "A.pdf.md",
+            "%E2%80%A6",
+            "%ZZ",
+            "Deep/Sub/C.md",
         ];
         for note in notes {
             for target in targets {
@@ -1403,7 +1393,8 @@ mod tests {
     #[test]
     fn block_content_drops_the_marker() {
         // tests/markdown-compatibility.test.ts
-        let text = "Paragraph ^para\n\n- parent ^parent\n  - child ^child\n\n> Quoted\n\n^quote\n\n```\nignored ^code\n```\n\nEscaped \\^literal";
+        let text =
+            "Paragraph ^para\n\n- parent ^parent\n  - child ^child\n\n> Quoted\n\n^quote\n\n```\nignored ^code\n```\n\nEscaped \\^literal";
         let tree = markdown::parse(text);
         let ids: Vec<_> = identified_blocks(text, &tree).into_iter().map(|b| b.id).collect();
         assert_eq!(ids, ["para", "parent", "child", "quote"]);
@@ -1505,7 +1496,8 @@ mod tests {
         let outside = PdfRequest { page: 1, rect: Some([900., 900., 950., 950.]), width: 640. };
         assert_eq!(pdf_crop(letter, 0, &outside, 1.), Err("PDF region is outside the page."));
         // An offset crop box.
-        let offset = pdf_crop([100., 100., 300., 400.], 0, &PdfRequest { page: 1, rect: Some([150., 150., 250., 350.]), width: 100. }, 1.).unwrap();
+        let offset =
+            pdf_crop([100., 100., 300., 400.], 0, &PdfRequest { page: 1, rect: Some([150., 150., 250., 350.]), width: 100. }, 1.).unwrap();
         assert_eq!((offset.x, offset.y, offset.w, offset.h), (50., 50., 100., 200.));
     }
 

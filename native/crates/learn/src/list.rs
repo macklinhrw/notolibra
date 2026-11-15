@@ -106,7 +106,12 @@ impl Table {
 
     /// The columns' names, for an error.
     pub fn names(&self) -> String {
-        self.columns.iter().enumerate().map(|(i, c)| if c == &(i + 1).to_string() { c.clone() } else { format!("{} ({})", c, i + 1) }).collect::<Vec<_>>().join(", ")
+        self.columns
+            .iter()
+            .enumerate()
+            .map(|(i, c)| if c == &(i + 1).to_string() { c.clone() } else { format!("{} ({})", c, i + 1) })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -186,7 +191,20 @@ fn record(text: &str, at: usize, sep: char) -> (Vec<String>, usize) {
 }
 
 fn delimited(text: &str, format: Format) -> Result<Table, String> {
-    let mut table = Table { format, separator: None, columns: Vec::new(), header_row: false, rows: Vec::new(), html: false, deck_column: None, tags_column: None, deck: None, tags: Vec::new(), headers: Vec::new(), ignored: Vec::new() };
+    let mut table = Table {
+        format,
+        separator: None,
+        columns: Vec::new(),
+        header_row: false,
+        rows: Vec::new(),
+        html: false,
+        deck_column: None,
+        tags_column: None,
+        deck: None,
+        tags: Vec::new(),
+        headers: Vec::new(),
+        ignored: Vec::new(),
+    };
     // Anki's file headers: `#key:value` lines at the top.
     let mut at = 0;
     let mut line = 1;
@@ -201,7 +219,11 @@ fn delimited(text: &str, format: Format) -> Result<Table, String> {
         anki = true;
         let key = key.trim().to_lowercase();
         match key.as_str() {
-            "separator" => table.separator = Some(separator_named(value).ok_or_else(|| format!("#separator:{value} isn't one Anki reads: Comma, Semicolon, Tab, Space, Pipe, Colon, or the character itself."))?),
+            "separator" => {
+                table.separator = Some(separator_named(value).ok_or_else(|| {
+                    format!("#separator:{value} isn't one Anki reads: Comma, Semicolon, Tab, Space, Pipe, Colon, or the character itself.")
+                })?)
+            }
             "html" => table.html = value.trim().eq_ignore_ascii_case("true"),
             "columns" => named = Some(value.to_owned()),
             "deck column" => deck_column = value.trim().parse::<usize>().ok().filter(|n| *n > 0).map(|n| n - 1),
@@ -221,7 +243,11 @@ fn delimited(text: &str, format: Format) -> Result<Table, String> {
         _ => {
             let sample: Vec<&str> = body.lines().take(20).collect();
             let count = |c: char| sample.iter().map(|l| l.matches(c).count()).sum::<usize>();
-            [('\t', count('\t')), (',', count(',')), (';', count(';'))].into_iter().max_by_key(|(_, n)| *n).filter(|(_, n)| *n > 0).map_or('\t', |(c, _)| c)
+            [('\t', count('\t')), (',', count(',')), (';', count(';'))]
+                .into_iter()
+                .max_by_key(|(_, n)| *n)
+                .filter(|(_, n)| *n > 0)
+                .map_or('\t', |(c, _)| c)
         }
     });
     table.separator = Some(sep);
@@ -251,7 +277,11 @@ fn delimited(text: &str, format: Format) -> Result<Table, String> {
         return Err("The list has no rows.".into());
     }
     // Unnamed columns past `#columns` get numbers (cells past a header row are odd rows).
-    let width = if table.header_row { table.columns.len() } else { records.iter().map(|(_, c)| c.len()).max().unwrap_or(0).max(table.columns.len()) };
+    let width = if table.header_row {
+        table.columns.len()
+    } else {
+        records.iter().map(|(_, c)| c.len()).max().unwrap_or(0).max(table.columns.len())
+    };
     for n in table.columns.len()..width {
         if records.iter().any(|(_, c)| c.get(n).is_some_and(|v| !v.trim().is_empty())) {
             table.columns.push((n + 1).to_string());
@@ -265,7 +295,10 @@ fn delimited(text: &str, format: Format) -> Result<Table, String> {
     table.deck_column = deck_column.filter(|c| *c < table.columns.len());
     table.tags_column = tags_column.filter(|c| *c < table.columns.len());
     let html = table.html;
-    table.rows = records.into_iter().map(|(line, cells)| Row { line, cells: if html { cells.iter().map(|c| html_text(c)).collect() } else { cells } }).collect();
+    table.rows = records
+        .into_iter()
+        .map(|(line, cells)| Row { line, cells: if html { cells.iter().map(|c| html_text(c)).collect() } else { cells } })
+        .collect();
     Ok(table)
 }
 
@@ -314,7 +347,20 @@ fn is_delimiter_row(line: &str) -> bool {
 
 fn markdown(text: &str) -> Result<Table, String> {
     let lines: Vec<&str> = text.lines().collect();
-    let mut table = Table { format: Format::Markdown, separator: None, columns: Vec::new(), header_row: true, rows: Vec::new(), html: false, deck_column: None, tags_column: None, deck: None, tags: Vec::new(), headers: Vec::new(), ignored: Vec::new() };
+    let mut table = Table {
+        format: Format::Markdown,
+        separator: None,
+        columns: Vec::new(),
+        header_row: true,
+        rows: Vec::new(),
+        html: false,
+        deck_column: None,
+        tags_column: None,
+        deck: None,
+        tags: Vec::new(),
+        headers: Vec::new(),
+        ignored: Vec::new(),
+    };
     let mut i = 0;
     let mut fence = false;
     let mut found = 0;
@@ -378,7 +424,14 @@ pub fn html_text(html: &str) -> String {
         rest = &rest[start + end + 1..];
     }
     out.push_str(rest);
-    let out = out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&apos;", "'").replace("&amp;", "&");
+    let out = out
+        .replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&");
     out.lines().map(str::trim_end).collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
@@ -547,7 +600,13 @@ pub fn inspect(table: &Table, key: Option<usize>) -> Inspection {
         let k = table.cell(row, key);
         let len = k.chars().count();
         if median > 0 && len >= 12 && len > median * 3 {
-            odd.push((row.line, format!("{}: much longer than the others ({len} characters, most are about {median}): a phrase or a sentence", table.columns[key])));
+            odd.push((
+                row.line,
+                format!(
+                    "{}: much longer than the others ({len} characters, most are about {median}): a phrase or a sentence",
+                    table.columns[key]
+                ),
+            ));
         } else if few_spaced && k.contains(' ') {
             odd.push((row.line, format!("{}: \"{k}\" has several words where most have one", table.columns[key])));
         }
@@ -569,12 +628,15 @@ impl Inspection {
     pub fn report(&self, table: &Table, path: &str) -> String {
         let mut out = format!("{path}: {}, {} rows, {} columns", table.format.label(), self.rows, table.columns.len());
         if let Some(sep) = table.separator.filter(|_| table.format != Format::Markdown) {
-            out.push_str(&format!(", separated by {}", match sep {
-                '\t' => "tabs".to_owned(),
-                ',' => "commas".to_owned(),
-                ';' => "semicolons".to_owned(),
-                c => format!("`{c}`"),
-            }));
+            out.push_str(&format!(
+                ", separated by {}",
+                match sep {
+                    '\t' => "tabs".to_owned(),
+                    ',' => "commas".to_owned(),
+                    ';' => "semicolons".to_owned(),
+                    c => format!("`{c}`"),
+                }
+            ));
         }
         out.push_str(if table.header_row { "; the first row names the columns.\n" } else { ".\n" });
         if !table.headers.is_empty() {
@@ -603,7 +665,10 @@ impl Inspection {
                 let values: Vec<String> = c.values.iter().take(12).map(|(v, n)| format!("{v} ×{n}")).collect();
                 line.push_str(&format!("; values: {}{}", values.join(", "), if c.values.len() > 12 { ", …" } else { "" }));
             } else if !c.samples.is_empty() {
-                line.push_str(&format!("; e.g. {}", c.samples.iter().map(|s| format!("\"{}\"", s.replace('\n', " / "))).collect::<Vec<_>>().join(", ")));
+                line.push_str(&format!(
+                    "; e.g. {}",
+                    c.samples.iter().map(|s| format!("\"{}\"", s.replace('\n', " / "))).collect::<Vec<_>>().join(", ")
+                ));
             }
             out.push_str(&line);
             out.push('\n');
@@ -611,21 +676,37 @@ impl Inspection {
         out.push_str("\nSample rows:\n");
         for &i in &self.sample {
             let row = &table.rows[i];
-            let cells: Vec<String> = table.columns.iter().enumerate().map(|(c, name)| format!("{name}: {}", table.cell(row, c).replace('\n', " / "))).collect();
+            let cells: Vec<String> =
+                table.columns.iter().enumerate().map(|(c, name)| format!("{name}: {}", table.cell(row, c).replace('\n', " / "))).collect();
             out.push_str(&format!("- line {}: {}\n", row.line, cells.join(" · ")));
         }
         let key = &table.columns[self.key];
         let mut odd = Vec::new();
         if !self.duplicates.is_empty() {
-            let shown: Vec<String> = self.duplicates.iter().take(10).map(|(k, rows)| format!("\"{k}\" (lines {})", lines_of(rows, rows.len()))).collect();
-            odd.push(format!("- {} {} on more than one row: {}{}", self.duplicates.len(), if self.duplicates.len() == 1 { format!("{key} is") } else { format!("{key} values are") }, shown.join("; "), if self.duplicates.len() > 10 { "; …" } else { "" }));
+            let shown: Vec<String> =
+                self.duplicates.iter().take(10).map(|(k, rows)| format!("\"{k}\" (lines {})", lines_of(rows, rows.len()))).collect();
+            odd.push(format!(
+                "- {} {} on more than one row: {}{}",
+                self.duplicates.len(),
+                if self.duplicates.len() == 1 { format!("{key} is") } else { format!("{key} values are") },
+                shown.join("; "),
+                if self.duplicates.len() > 10 { "; …" } else { "" }
+            ));
         }
         if !self.empty_keys.is_empty() {
-            odd.push(format!("- {} rows have no {key} (lines {})", self.empty_keys.len(), lines_of(&self.empty_keys, self.empty_keys.len())));
+            odd.push(format!(
+                "- {} rows have no {key} (lines {})",
+                self.empty_keys.len(),
+                lines_of(&self.empty_keys, self.empty_keys.len())
+            ));
         }
         for c in &self.columns {
             for (marker, count, lines) in &c.markers {
-                odd.push(format!("- {}: \"{marker}\" recurs at the start or end of {count} cells (lines {}): a marker the list may explain", c.name, lines_of(lines, *count)));
+                odd.push(format!(
+                    "- {}: \"{marker}\" recurs at the start or end of {count} cells (lines {}): a marker the list may explain",
+                    c.name,
+                    lines_of(lines, *count)
+                ));
             }
         }
         for c in &self.columns {
@@ -635,7 +716,12 @@ impl Inspection {
         }
         if !self.odd.is_empty() {
             let shown: Vec<String> = self.odd.iter().take(12).map(|(line, why)| format!("  - line {line}: {why}")).collect();
-            odd.push(format!("- {} rows look like a different kind:\n{}{}", self.odd.len(), shown.join("\n"), if self.odd.len() > 12 { format!("\n  - … and {} more", self.odd.len() - 12) } else { String::new() }));
+            odd.push(format!(
+                "- {} rows look like a different kind:\n{}{}",
+                self.odd.len(),
+                shown.join("\n"),
+                if self.odd.len() > 12 { format!("\n  - … and {} more", self.odd.len() - 12) } else { String::new() }
+            ));
         }
         out.push_str("\nOdd:\n");
         if odd.is_empty() {
@@ -654,7 +740,11 @@ mod tests {
 
     #[test]
     fn csv_is_read_with_quotes_and_its_header_row() {
-        let t = read("Bones.csv", "\u{feff}Term,Chapter,Page,Note\nfemur,1,12,\"long, strong\"\n\"say \"\"hi\"\"\",2,30,\"two\nlines\"\r\nulna,2,31,\n").unwrap();
+        let t = read(
+            "Bones.csv",
+            "\u{feff}Term,Chapter,Page,Note\nfemur,1,12,\"long, strong\"\n\"say \"\"hi\"\"\",2,30,\"two\nlines\"\r\nulna,2,31,\n",
+        )
+        .unwrap();
         assert_eq!(t.format, Format::Csv);
         assert_eq!(t.columns, ["Term", "Chapter", "Page", "Note"]);
         assert!(t.header_row);
@@ -739,7 +829,12 @@ mod tests {
         assert!(i.odd.iter().any(|(l, why)| *l == 28 && why.contains("4 cells")), "{:?}", i.odd);
         let report = i.report(&t, "Bones.csv");
         assert!(report.contains("CSV, 27 rows, 3 columns, separated by commas; the first row names the columns."), "{report}");
-        assert!(report.contains("\"bone3\" (lines 5, 22)") && report.contains("\"＊\" recurs") && report.contains("rows have no Term (lines 25)"), "{report}");
+        assert!(
+            report.contains("\"bone3\" (lines 5, 22)")
+                && report.contains("\"＊\" recurs")
+                && report.contains("rows have no Term (lines 25)"),
+            "{report}"
+        );
         assert!(report.contains("- line 2: Term: bone0 · Chapter: 1 · Page: 10"), "{report}");
         // Ordinary punctuation isn't a marker.
         assert!(markers_of("to eat.").is_empty() && markers_of("(x)").is_empty());

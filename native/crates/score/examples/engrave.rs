@@ -15,7 +15,11 @@ fn main() {
         println!("{}", score::lilypond_to_mei(&String::from_utf8(bytes).unwrap()).unwrap());
         return;
     }
-    let result = if path.ends_with(".ly") { score::engrave_lilypond(std::str::from_utf8(&bytes).unwrap(), &palette, width) } else { score::engrave_musicxml(&bytes, &palette, width) };
+    let result = if path.ends_with(".ly") {
+        score::engrave_lilypond(std::str::from_utf8(&bytes).unwrap(), &palette, width)
+    } else {
+        score::engrave_musicxml(&bytes, &palette, width)
+    };
     match result {
         Ok(engraving) => {
             eprintln!("{:?}: {}x{} px, {} pages", started.elapsed(), engraving.width, engraving.height, engraving.pages);

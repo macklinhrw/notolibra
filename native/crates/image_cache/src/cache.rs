@@ -79,7 +79,11 @@ pub enum Lookup<T> {
     Loading,
     Missing,
     /// The best level ready; `exact` when it is the one wanted.
-    Ready { level: Arc<MipLevel<T>>, wanted: u32, exact: bool },
+    Ready {
+        level: Arc<MipLevel<T>>,
+        wanted: u32,
+        exact: bool,
+    },
 }
 
 enum Slot<T> {
@@ -314,7 +318,15 @@ impl<T: Payload> MipCache<T> {
         state.next_generation += 1;
         state.entries.insert(
             path.to_owned(),
-            Entry { status: Status::Loading, width: 0, height: 0, levels: BTreeMap::new(), used: state.tick, wants: HashMap::new(), generation },
+            Entry {
+                status: Status::Loading,
+                width: 0,
+                height: 0,
+                levels: BTreeMap::new(),
+                used: state.tick,
+                wants: HashMap::new(),
+                generation,
+            },
         );
         let inner = self.inner.clone();
         let path = path.to_owned();
@@ -343,7 +355,16 @@ fn make_level<T: Payload>(inner: &Inner<T>, path: &Path, level: u32, width: u32,
     let (w, h) = (bitmap.width, bitmap.height);
     let tiles = tiles::split(bitmap)
         .into_iter()
-        .map(|tile| Tile { x: tile.x, y: tile.y, w: tile.w, h: tile.h, inset_x: tile.inset_x, inset_y: tile.inset_y, bytes: tile.bytes, payload: (inner.make)(tile.payload) })
+        .map(|tile| Tile {
+            x: tile.x,
+            y: tile.y,
+            w: tile.w,
+            h: tile.h,
+            inset_x: tile.inset_x,
+            inset_y: tile.inset_y,
+            bytes: tile.bytes,
+            payload: (inner.make)(tile.payload),
+        })
         .collect();
     Some(MipLevel { level, width: w, height: h, tiles })
 }

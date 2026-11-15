@@ -41,7 +41,12 @@ impl PaneWorkspace {
         }
         let state = self.layout.panels[id].state.clone();
         // A terminal a chat opened starts in the folder it asked for (`open_terminal`).
-        let start = state.get(crate::app_tools::terminal::CWD_KEY).and_then(Value::as_str).map(std::path::PathBuf::from).filter(|cwd| cwd.is_dir()).unwrap_or_else(|| self.vault.clone());
+        let start = state
+            .get(crate::app_tools::terminal::CWD_KEY)
+            .and_then(Value::as_str)
+            .map(std::path::PathBuf::from)
+            .filter(|cwd| cwd.is_dir())
+            .unwrap_or_else(|| self.vault.clone());
         let terminal_id = state.get("terminalId").and_then(Value::as_str).map(str::to_owned);
         let terminal = cx.new(|cx| TerminalPane::new(start, terminal_id, cx));
         // Which chat may act in it (`app_tools::tab_control`), and why it opened it.
@@ -102,7 +107,13 @@ impl PaneWorkspace {
 
     /// [`Self::new_terminal`], its shell starting in `folder` (the vault's
     /// when `None`): the Code pane's terminal button, in the file's folder.
-    pub fn new_terminal_in(&mut self, from: Option<&str>, folder: Option<&std::path::Path>, window: &mut Window, cx: &mut Context<Self>) -> String {
+    pub fn new_terminal_in(
+        &mut self,
+        from: Option<&str>,
+        folder: Option<&std::path::Path>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> String {
         let group = from.and_then(|id| self.layout.group_of(id)).map(|g| g.id.clone()).or_else(|| self.active_group());
         let mut pane = PaneDescriptor::new("terminal");
         pane.state = self.terminal_state();

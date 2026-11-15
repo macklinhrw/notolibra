@@ -60,11 +60,7 @@ fn range_text<'a, 'i>(doc: &'a Document<'i>, start: Boundary<Node<'a, 'i>>, end:
     // A boundary as a position in the concatenated text (UTF-16 units).
     let position = |boundary: Boundary<Node<'a, 'i>>| -> usize {
         let mut units = 0;
-        let target = if boundary.node.is_text() {
-            None
-        } else {
-            Some(boundary.node.children().nth(boundary.offset))
-        };
+        let target = if boundary.node.is_text() { None } else { Some(boundary.node.children().nth(boundary.offset)) };
         for node in doc.descendants() {
             match target {
                 None if node == boundary.node => return units + boundary.offset,
@@ -78,7 +74,8 @@ fn range_text<'a, 'i>(doc: &'a Document<'i>, start: Boundary<Node<'a, 'i>>, end:
         units
     };
     let (from, to) = (position(start), position(end));
-    let all: Vec<u16> = doc.descendants().filter(|n| n.is_text()).flat_map(|n| n.text().unwrap().encode_utf16().collect::<Vec<_>>()).collect();
+    let all: Vec<u16> =
+        doc.descendants().filter(|n| n.is_text()).flat_map(|n| n.text().unwrap().encode_utf16().collect::<Vec<_>>()).collect();
     String::from_utf16(&all[from.min(to)..to.max(from)]).unwrap()
 }
 
@@ -149,7 +146,16 @@ fn spec_package_example_resolves_itemrefs() {
     assert_eq!(cfi::to_element(&dom, &first_level("/6/4")), Some(a));
     // fromElements, as the package's section CFIs.
     let itemrefs: Vec<_> = doc.descendants().filter(|n| n.has_tag_name("itemref")).collect();
-    assert_eq!(cfi::from_elements(&dom, &itemrefs), ["epubcfi(/6/2[titleref])", "epubcfi(/6/4[chap01ref])", "epubcfi(/6/6[chap02ref])", "epubcfi(/6/8[chap03ref])", "epubcfi(/6/10[chap04ref])"]);
+    assert_eq!(
+        cfi::from_elements(&dom, &itemrefs),
+        [
+            "epubcfi(/6/2[titleref])",
+            "epubcfi(/6/4[chap01ref])",
+            "epubcfi(/6/6[chap02ref])",
+            "epubcfi(/6/8[chap03ref])",
+            "epubcfi(/6/10[chap04ref])"
+        ]
+    );
 }
 
 const PAGE: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml">
@@ -219,8 +225,18 @@ fn check_page(text: &str, filtered: bool) {
     let doc = parse_xml(text);
     let plain = XmlDom(&doc);
     let filter = Filtered { dom: XmlDom(&doc), reject: Some("reject"), skip: "skip" };
-    let cfis = ["/4[body01]/10[para05]/3:10", "/4[body01]/16[svgimg]", "/4[body01]/10[para05]/1:0", "/4[body01]/10[para05]/2/1:0", "/4[body01]/10[para05]/2/1:3"];
-    if filtered { round_trips(&filter, &cfis) } else { round_trips(&plain, &cfis) }
+    let cfis = [
+        "/4[body01]/10[para05]/3:10",
+        "/4[body01]/16[svgimg]",
+        "/4[body01]/10[para05]/1:0",
+        "/4[body01]/10[para05]/2/1:0",
+        "/4[body01]/10[para05]/2/1:3",
+    ];
+    if filtered {
+        round_trips(&filter, &cfis)
+    } else {
+        round_trips(&plain, &cfis)
+    }
     for i in 0..10 {
         let cfi = format!("/4/10,/3:{i},/3:{}", i + 1);
         let range = if filtered { cfi::to_range(&filter, &cfi::parse(&cfi)) } else { cfi::to_range(&plain, &cfi::parse(&cfi)) };
@@ -254,12 +270,18 @@ fn selections_inside_skipped_wrappers_preserve_offsets() {
     let dom = Filtered { dom: XmlDom(&doc), reject: None, skip: "SKIP" };
     let para1 = dom.element_by_id("test-skip-1").unwrap();
     let text1 = para1.first_child().unwrap();
-    assert_eq!(cfi::from_range(&dom, Boundary { node: text1, offset: 3 }, Boundary { node: text1, offset: 8 }), "epubcfi(/4/2[test-skip-1],/1:3,/1:8)");
+    assert_eq!(
+        cfi::from_range(&dom, Boundary { node: text1, offset: 3 }, Boundary { node: text1, offset: 8 }),
+        "epubcfi(/4/2[test-skip-1],/1:3,/1:8)"
+    );
     let para2 = dom.element_by_id("test-skip-2").unwrap();
     let skips: Vec<_> = para2.children().filter(|n| n.attribute("class") == Some("SKIP")).collect();
     let tail2 = para2.last_child().unwrap();
     let expected2 = "epubcfi(/4/4[test-skip-2],/1:3,/1:8)";
-    assert_eq!(cfi::from_range(&dom, Boundary { node: skips[1].first_child().unwrap(), offset: 1 }, Boundary { node: tail2, offset: 4 }), expected2);
+    assert_eq!(
+        cfi::from_range(&dom, Boundary { node: skips[1].first_child().unwrap(), offset: 1 }, Boundary { node: tail2, offset: 4 }),
+        expected2
+    );
     let (start, end) = cfi::to_range(&dom, &cfi::parse("/4/4[test-skip-2],/1:3,/1:8")).unwrap();
     assert_eq!(range_text(&doc, start, end), "lo, W");
     assert_eq!(cfi::from_range(&dom, start, end), expected2);
@@ -378,7 +400,10 @@ fn injected_wrappers_leave_cfis_unchanged() {
     // A boundary on a wrapper element maps into its text.
     let wrapper = wp[0].descendants().find(|n| n.has_tag_name("sb-bionic")).unwrap();
     assert_eq!(cfi::from_range(&w, Boundary { node: wrapper, offset: 0 }, Boundary { node: wrapper, offset: 0 }), "epubcfi(/4/2[p1]/1:0)");
-    assert_eq!(cfi::from_range(&w, Boundary { node: wrapper, offset: 0 }, Boundary { node: wrapper, offset: 1 }), "epubcfi(/4/2[p1],/1:0,/1:2)");
+    assert_eq!(
+        cfi::from_range(&w, Boundary { node: wrapper, offset: 0 }, Boundary { node: wrapper, offset: 1 }),
+        "epubcfi(/4/2[p1],/1:0,/1:2)"
+    );
     // The emphasised element's own index is unchanged.
     assert_eq!(cfi::from_range(&w, text_at(wp[1], 6), text_at(wp[1], 6)), cfi::from_range(&p, text_at(pp[1], 6), text_at(pp[1], 6)));
     let em = wp[1].children().find(|n| n.has_tag_name("em")).unwrap();
@@ -402,7 +427,10 @@ fn parse_and_print_round_trip() {
     assert_eq!(cfi::parse("/6/4:3").to_string(), "epubcfi(/6/4)");
     assert_eq!(cfi::collapse_str("epubcfi(/6/4!/4/10,/3:1,/3:5)", true), "epubcfi(/6/4!/4/10/3:5)");
     assert_eq!(cfi::join_indir(&["epubcfi(/6/4)", "epubcfi(/4/2/1:0)"]), "epubcfi(/6/4!/4/2/1:0)");
-    assert_eq!(cfi::build_range(&cfi::parse("/6/4!/4/10/3:1"), &cfi::parse("/6/4!/4/12/1:2")).to_string(), "epubcfi(/6/4!/4,/10/3:1,/12/1:2)");
+    assert_eq!(
+        cfi::build_range(&cfi::parse("/6/4!/4/10/3:1"), &cfi::parse("/6/4!/4/12/1:2")).to_string(),
+        "epubcfi(/6/4!/4,/10/3:1,/12/1:2)"
+    );
     assert_eq!(cfi::fake::from_index(3), "epubcfi(/6/8)");
     assert!(cfi::is_cfi("epubcfi(/6/2)") && !cfi::is_cfi("epubcfi(/6/2\n)") && !cfi::is_cfi("/6/2"));
 }

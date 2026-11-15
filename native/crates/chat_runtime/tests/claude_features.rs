@@ -16,7 +16,17 @@ const EDIT: &str = "c1a0de00-0000-4000-8000-0000000000a2";
 const FORK: &str = "c1a0de00-0000-4000-8000-0000000000a3";
 
 fn claude_chat(service: &mut ChatService, id: &str) {
-    command(service, Command::Create { id: id.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+    command(
+        service,
+        Command::Create {
+            id: id.into(),
+            settings: SettingsPatch {
+                provider: Some(ProviderId::Claude),
+                model: Some(Some("claude-opus-5-5".into())),
+                ..Default::default()
+            },
+        },
+    );
 }
 
 #[test]
@@ -26,7 +36,10 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     std::fs::create_dir_all(&vault).unwrap();
     use_fakes(&root);
     let log = root.join("claude.jsonl");
-    for (name, header) in [("brain", "description: Works with the vault's notes"), ("dataviz", "description: Charts and graphs\ndisable-model-invocation: true")] {
+    for (name, header) in [
+        ("brain", "description: Works with the vault's notes"),
+        ("dataviz", "description: Charts and graphs\ndisable-model-invocation: true"),
+    ] {
         let folder = root.join("cli-config/claude/skills").join(name);
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("SKILL.md"), format!("---\n{header}\n---\n")).unwrap();
@@ -49,11 +62,31 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     let png = b"\x89PNG\r\n\x1a\nfake image bytes".to_vec();
     std::fs::write(folder.join("i1.png"), &png).unwrap();
     std::fs::write(folder.join("i2.png"), &png).unwrap();
-    let image = |id: &str| ChatImage { id: id.into(), name: format!("{id}.png"), mime: "image/png".into(), size: png.len() as i64, file: format!("{id}.png") };
-    command(&mut service, Command::SendImages { thread: CHAT.into(), client_id: "u1i".into(), text: "Look at this".into(), context: Vec::new(), workspace: None, images: vec![image("i1")] });
+    let image = |id: &str| ChatImage {
+        id: id.into(),
+        name: format!("{id}.png"),
+        mime: "image/png".into(),
+        size: png.len() as i64,
+        file: format!("{id}.png"),
+    };
+    command(
+        &mut service,
+        Command::SendImages {
+            thread: CHAT.into(),
+            client_id: "u1i".into(),
+            text: "Look at this".into(),
+            context: Vec::new(),
+            workspace: None,
+            images: vec![image("i1")],
+        },
+    );
     wait(&mut service, "the image reply", |s| idle_with(s, CHAT, 2));
     let sent = log_of(&log).into_iter().filter(|e| e["type"] == "message").last().unwrap();
-    assert_eq!(sent["images"], serde_json::json!([{ "media_type": "image/png", "type": "base64", "bytes": png.len().div_ceil(3) * 4 }]), "{sent}");
+    assert_eq!(
+        sent["images"],
+        serde_json::json!([{ "media_type": "image/png", "type": "base64", "bytes": png.len().div_ceil(3) * 4 }]),
+        "{sent}"
+    );
 
     // Follow-ups queue behind a reply; one steers it (with an image), the other goes out after it.
     send_to(&mut service, CHAT, "u2", "SLOW");
@@ -67,13 +100,21 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     let steered = record(&service, CHAT).messages.iter().find(|m| m.id == "q2").cloned().unwrap();
     assert_eq!(steered.steer, Some(true), "shown inside the reply it steered");
     assert_eq!(steered.images.as_ref().map(Vec::len), Some(1), "with its image");
-    assert!(log_of(&log).iter().any(|e| e["type"] == "steer" && e["text"].as_str().is_some_and(|t| t.starts_with("Make it short")) && e["images"] == 1));
-    wait(&mut service, "the queued follow-up", |s| idle_with(s, CHAT, 5) && replies(s, CHAT).last().is_some_and(|r| r.starts_with("Claude received “Queued later”")));
+    assert!(
+        log_of(&log)
+            .iter()
+            .any(|e| e["type"] == "steer" && e["text"].as_str().is_some_and(|t| t.starts_with("Make it short")) && e["images"] == 1)
+    );
+    wait(&mut service, "the queued follow-up", |s| {
+        idle_with(s, CHAT, 5) && replies(s, CHAT).last().is_some_and(|r| r.starts_with("Claude received “Queued later”"))
+    });
     assert!(record(&service, CHAT).meta.queued.is_empty());
 
     // Stop hands the queue back to the composer.
     send_to(&mut service, CHAT, "u3", "SLOW");
-    wait(&mut service, "streaming again", |s| record(s, CHAT).meta.status == ThreadStatus::Running && replies(s, CHAT).last().is_some_and(|r| r.contains(". . .")));
+    wait(&mut service, "streaming again", |s| {
+        record(s, CHAT).meta.status == ThreadStatus::Running && replies(s, CHAT).last().is_some_and(|r| r.contains(". . ."))
+    });
     command(&mut service, Command::Queue { thread: CHAT.into(), item: queued("q3", "After the stop") });
     command(&mut service, Command::Interrupt { thread: CHAT.into() });
     wait(&mut service, "the stop", |s| !record(s, CHAT).meta.status.busy());
@@ -83,7 +124,10 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
 
     // /compact: a turn of its own, the divider's counts, and the meter after it.
     command(&mut service, Command::Compact { thread: CHAT.into() });
-    wait(&mut service, "the compaction", |s| record(s, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.status == ActivityStatus::Completed) && !record(s, CHAT).meta.status.busy());
+    wait(&mut service, "the compaction", |s| {
+        record(s, CHAT).activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.status == ActivityStatus::Completed)
+            && !record(s, CHAT).meta.status.busy()
+    });
     let divider = record(&service, CHAT).activities.iter().find(|a| a.kind == ActivityKind::Compaction).unwrap().title.clone();
     assert_eq!(divider, "Context compacted 120k → 8k tokens");
     assert_eq!(record(&service, CHAT).turns.last().unwrap().kind, Some(TurnKind::Compaction));
@@ -124,7 +168,10 @@ fn claude_skills_queue_steer_compact_usage_rewind_and_fork() {
     wait(&mut service, "the fork's reply", |s| idle_with(s, FORK, 2));
     assert!(replies(&service, FORK).last().unwrap().ends_with("Remembered: One."), "{:?}", replies(&service, FORK));
     let fork = log_of(&log).into_iter().filter(|e| e["type"] == "launch").last().unwrap();
-    assert_eq!((fork["forkSession"].as_bool(), fork["resume"].as_str(), fork["resumeSessionAt"].as_str()), (Some(true), Some(session.as_str()), Some(anchor.as_str())));
+    assert_eq!(
+        (fork["forkSession"].as_bool(), fork["resume"].as_str(), fork["resumeSessionAt"].as_str()),
+        (Some(true), Some(session.as_str()), Some(anchor.as_str()))
+    );
     let forked = record(&service, FORK).meta.provider_thread_id.clone().unwrap();
     assert_ne!(forked, session);
     wait(&mut service, "the fork's note", |s| record(s, FORK).meta.note.is_some());

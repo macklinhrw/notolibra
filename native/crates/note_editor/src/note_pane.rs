@@ -13,13 +13,13 @@
 
 use crate::editor::{EditorEvent, NoteEditor, ViewMode};
 use crate::properties::{NoteProperties, PropertiesEvent};
-use note_model::frontmatter::{Frontmatter, inspect_frontmatter};
 use gpui_kit::component::{
     h_flex,
     menu::{DropdownMenu as _, PopupMenuItem},
     v_flex,
 };
 use gpui_kit::*;
+use note_model::frontmatter::{Frontmatter, inspect_frontmatter};
 use std::{
     path::{Path, PathBuf},
     sync::Arc,
@@ -263,7 +263,12 @@ impl NotePane {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);
                 self.editor.update(cx, |editor, cx| editor.replace_range(from, to, &format!("![[{name}]]"), cx));
-                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, background: false, side: true } });
+                cx.emit(NotePaneEvent::OpenNote {
+                    path: self.vault.join(&created.path),
+                    offset: None,
+                    fragment: None,
+                    options: crate::host::LinkOptions { keep: true, background: false, side: true },
+                });
             }
             Err(error) => {
                 self.status = error.into();
@@ -301,12 +306,18 @@ impl NotePane {
         let folder = crate::applet_notes::folder_setting(&crate::appearance::settings(cx).artboards_folder, "Artboards");
         let now = chrono::Local::now().naive_local();
         let title = crate::applet_notes::artboard_title(now);
-        match crate::applet_notes::create(&self.vault, &folder, &title, &crate::note_applet::template("artboard").unwrap_or_default(), now) {
+        match crate::applet_notes::create(&self.vault, &folder, &title, &crate::note_applet::template("artboard").unwrap_or_default(), now)
+        {
             Ok(created) => {
                 self.index.read(cx).index.touched([created.path.clone()]);
                 let name = std::path::Path::new(&created.path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title);
                 self.editor.update(cx, |editor, cx| editor.replace_range(from, to, &format!("![[{name}]]"), cx));
-                cx.emit(NotePaneEvent::OpenNote { path: self.vault.join(&created.path), offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, background: false, side: true } });
+                cx.emit(NotePaneEvent::OpenNote {
+                    path: self.vault.join(&created.path),
+                    offset: None,
+                    fragment: None,
+                    options: crate::host::LinkOptions { keep: true, background: false, side: true },
+                });
             }
             Err(error) => {
                 self.status = error.into();
@@ -654,23 +665,36 @@ impl NotePane {
         .detach();
     }
 
-    fn open_destination(&mut self, result: Result<vault_index::links::Destination, vault_index::links::LinkError>, raw: &str, options: crate::host::LinkOptions, cx: &mut Context<Self>) {
+    fn open_destination(
+        &mut self,
+        result: Result<vault_index::links::Destination, vault_index::links::LinkError>,
+        raw: &str,
+        options: crate::host::LinkOptions,
+        cx: &mut Context<Self>,
+    ) {
         match result {
             Ok(destination) => cx.emit(NotePaneEvent::Follow { destination, options }),
-            Err(error) if error.code == "NOT_FOUND" && self.index.read(cx).ready() => match crate::index::create_referenced_page(&self.vault, raw) {
-                Ok(Some(created)) => {
-                    self.index.read(cx).index.touched([self.relative(&created)]);
-                    cx.emit(NotePaneEvent::OpenNote { path: created, offset: None, fragment: None, options: crate::host::LinkOptions { keep: true, ..options } });
+            Err(error) if error.code == "NOT_FOUND" && self.index.read(cx).ready() => {
+                match crate::index::create_referenced_page(&self.vault, raw) {
+                    Ok(Some(created)) => {
+                        self.index.read(cx).index.touched([self.relative(&created)]);
+                        cx.emit(NotePaneEvent::OpenNote {
+                            path: created,
+                            offset: None,
+                            fragment: None,
+                            options: crate::host::LinkOptions { keep: true, ..options },
+                        });
+                    }
+                    Ok(None) => {
+                        self.status = error.message.into();
+                        cx.notify();
+                    }
+                    Err(message) => {
+                        self.status = message.into();
+                        cx.notify();
+                    }
                 }
-                Ok(None) => {
-                    self.status = error.message.into();
-                    cx.notify();
-                }
-                Err(message) => {
-                    self.status = message.into();
-                    cx.notify();
-                }
-            },
+            }
             Err(error) => {
                 self.status = error.message.into();
                 cx.notify();
@@ -714,10 +738,7 @@ impl NotePane {
     }
 
     fn relative(&self, path: &Path) -> String {
-        path.strip_prefix(&self.vault)
-            .unwrap_or(path)
-            .display()
-            .to_string()
+        path.strip_prefix(&self.vault).unwrap_or(path).display().to_string()
     }
 
     fn dirty(&self, cx: &App) -> bool {
@@ -754,11 +775,7 @@ impl NotePane {
             .and_then(|path| path.file_stem())
             .map(|stem| stem.to_string_lossy().to_string())
             .unwrap_or_else(|| "Notes".to_string());
-        if self.dirty(cx) {
-            format!("{name} •").into()
-        } else {
-            name.into()
-        }
+        if self.dirty(cx) { format!("{name} •").into() } else { name.into() }
     }
 }
 
@@ -796,10 +813,11 @@ impl RenamePlan {
             None => vault_ops::links::scan_source(root, &paths),
         };
         let read = |note: &str| vault_ops::links::read_note(root, note);
-        let mut changes: Vec<(String, String, String)> = vault_ops::links::plan_rewrites(root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
-            .into_iter()
-            .map(|r| (r.note, r.before, r.after))
-            .collect();
+        let mut changes: Vec<(String, String, String)> =
+            vault_ops::links::plan_rewrites(root, &source, &read, &paths, false, vault_ops::links::Rebase::AcrossFolders)?
+                .into_iter()
+                .map(|r| (r.note, r.before, r.after))
+                .collect();
         // Check the whole plan before changing any file. A note changed
         // since it was planned keeps that change: the link rewrite merges
         // into its new text (the text CRDT's rule, `text_crdt::merge3`).
@@ -823,7 +841,11 @@ impl RenamePlan {
                 // `link()` reserves the destination exclusively; `rename()`
                 // alone could replace a file that appeared meanwhile.
                 std::fs::hard_link(from_path, to_path).map_err(|error| {
-                    if error.kind() == std::io::ErrorKind::AlreadyExists { RENAME_EXISTS.to_owned() } else { format!("Rename failed: {error}") }
+                    if error.kind() == std::io::ErrorKind::AlreadyExists {
+                        RENAME_EXISTS.to_owned()
+                    } else {
+                        format!("Rename failed: {error}")
+                    }
                 })?;
                 if let Err(error) = std::fs::remove_file(from_path) {
                     let _ = std::fs::remove_file(to_path);
@@ -859,8 +881,7 @@ impl RenamePlan {
 
 const RENAME_EXISTS: &str = "A file with this name already exists in this folder. Choose another name.";
 const RENAME_UNSAVED: &str = "This note couldn’t be saved, so it can’t be renamed yet. Your edits are still here.";
-const RENAME_CONFLICT: &str =
-    "A linking note can’t be read any more, so its links weren’t rewritten. Your edits are still here.";
+const RENAME_CONFLICT: &str = "A linking note can’t be read any more, so its links weren’t rewritten. Your edits are still here.";
 
 impl NotePane {
     /// The whole note: the frontmatter the pane holds and the editor's text
@@ -874,11 +895,7 @@ impl NotePane {
     }
 
     fn title_text(&self) -> String {
-        self.open
-            .as_ref()
-            .and_then(|path| path.file_stem())
-            .map(|stem| stem.to_string_lossy().to_string())
-            .unwrap_or_default()
+        self.open.as_ref().and_then(|path| path.file_stem()).map(|stem| stem.to_string_lossy().to_string()).unwrap_or_default()
     }
 
     /// Puts `text` (the whole note, LF) into the editor and the header as
@@ -941,7 +958,9 @@ impl NotePane {
         if self.shared.as_ref() == Some(&shared) {
             return;
         }
-        self._shared = Some(cx.subscribe(&shared, |this, shared, event: &crate::text_files::TextFileChanged, cx| this.shared_changed(shared, event, cx)));
+        self._shared = Some(
+            cx.subscribe(&shared, |this, shared, event: &crate::text_files::TextFileChanged, cx| this.shared_changed(shared, event, cx)),
+        );
         self.shared = Some(shared);
     }
 
@@ -949,7 +968,12 @@ impl NotePane {
     /// the open draft: this view shows it, outside its undo history with
     /// the caret kept. A writer's change saves as typing does (another
     /// view's typing is saved by that view).
-    fn shared_changed(&mut self, shared: Entity<crate::text_files::TextFile>, event: &crate::text_files::TextFileChanged, cx: &mut Context<Self>) {
+    fn shared_changed(
+        &mut self,
+        shared: Entity<crate::text_files::TextFile>,
+        event: &crate::text_files::TextFileChanged,
+        cx: &mut Context<Self>,
+    ) {
         if event.from == Some(cx.entity_id()) || self.shared.as_ref() != Some(&shared) {
             return;
         }
@@ -995,7 +1019,11 @@ impl NotePane {
             let groups: Vec<crate::text_files::StepEdit> = groups
                 .into_iter()
                 .map(|group| crate::text_files::StepEdit {
-                    edits: group.edits.into_iter().map(|e| text_crdt::Edit { start: e.start + offset, end: e.end + offset, text: e.text }).collect(),
+                    edits: group
+                        .edits
+                        .into_iter()
+                        .map(|e| text_crdt::Edit { start: e.start + offset, end: e.end + offset, text: e.text })
+                        .collect(),
                     step: group.step,
                 })
                 .collect();
@@ -1213,7 +1241,11 @@ impl NotePane {
             }
         };
         let RenamePlan { index, from, to, to_path, from_path, .. } = plan;
-        log::info!("note: renamed {from} to {to}, {} links rewritten, in {:.1} ms (off the UI thread)", changes.len(), took.as_secs_f64() * 1000.);
+        log::info!(
+            "note: renamed {from} to {to}, {} links rewritten, in {:.1} ms (off the UI thread)",
+            changes.len(),
+            took.as_secs_f64() * 1000.
+        );
         index.moved(&[(from.clone(), to.clone())]);
         crate::text_files::TextFile::moved(&from_path, &to_path, cx);
         index.touched(changes.iter().map(|(file, _, _)| if *file == from { to.clone() } else { file.clone() }));
@@ -1295,11 +1327,7 @@ impl NotePane {
     /// The note toolbar (`.editor-toolbar`): the note's path, and the
     /// actions menu with the View choices.
     fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let path = self
-            .open
-            .as_ref()
-            .map(|path| self.relative(path))
-            .unwrap_or_default();
+        let path = self.open.as_ref().map(|path| self.relative(path)).unwrap_or_default();
         let mode = self.view;
         let unreadable = self.unreadable;
         let dirty = self.dirty(cx);
@@ -1325,111 +1353,109 @@ impl NotePane {
             // The path truncates at its end; centred and cut at both ends it
             // showed only its middle in a narrow pane ("om" for Welcome.md).
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .px(px(8.))
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("note-path")
-                            .min_w_0()
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_size(px(11.))
-                            .text_color(::ui::colors(cx).muted_foreground)
-                            .child(path.clone())
-                            .tooltip(move |window, cx| ::ui::Tip::new(path.clone()).build(window, cx)),
-                    ),
+                div().flex_1().min_w_0().px(px(8.)).flex().justify_center().child(
+                    div()
+                        .id("note-path")
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_size(px(11.))
+                        .text_color(::ui::colors(cx).muted_foreground)
+                        .child(path.clone())
+                        .tooltip(move |window, cx| ::ui::Tip::new(path.clone()).build(window, cx)),
+                ),
             )
             .child(div().w(px(NAV_WIDTH)).flex_none().flex().justify_end().child(
                 // `.editor-actions`: a 26px button with the 15px pane icon.
-                ::ui::Button::new("note-actions").icon("ellipsis").quiet()
-                    .dropdown_menu(move |menu, window, cx| {
-                        // `NoteActionItems`: the views in a submenu, saving,
-                        // and deleting apart.
-                        use gpui_kit::component::Icon;
-                        let views = pane.clone();
-                        let view_icon = match mode {
-                            ViewMode::Reading => "icons/book-open.svg",
-                            ViewMode::Source => "icons/code-xml.svg",
-                            ViewMode::Live => "icons/pencil-line.svg",
-                        };
-                        let menu = menu.submenu_with_icon(Some(Icon::empty().path(view_icon)), "View", window, cx, move |menu, _, _| {
-                            let item = |label: &'static str, icon: &'static str, view: ViewMode| {
-                                let pane = views.clone();
-                                PopupMenuItem::new(label)
-                                    .icon(Icon::empty().path(icon))
-                                    .checked(mode == view)
-                                    .on_click(move |_, _, cx| {
-                                        pane.update(cx, |pane, cx| pane.set_view(view, cx));
-                                    })
-                            };
-                            let (edit, read) = match applet {
-                                Some("artboard") => ("Edit artboard", "View only"),
-                                Some("library") => ("Edit library", "View only"),
-                                _ => ("Live preview", "Reading view"),
-                            };
-                            menu.item(item(edit, "icons/pencil-line.svg", ViewMode::Live))
-                                .item(item(read, "icons/book-open.svg", ViewMode::Reading))
-                                .item(item("Markdown source", "icons/code-xml.svg", ViewMode::Source))
-                        });
-                        let suggest = pane.clone();
-                        let menu = menu.item(
-                            PopupMenuItem::new("Suggest title, tags and related notes")
-                                .icon(::ui::menu::icon("sparkles"))
-                                .disabled(!has_note || applet.is_some() || unreadable)
-                                .on_click(move |_, _, cx| suggest.update(cx, |pane, cx| pane.suggest(cx))),
-                        );
-                        let save = pane.clone();
-                        let label = if failed { "Retry saving note" } else if dirty { "Save now" } else { "All changes saved" };
-                        let menu = menu.item(
-                            PopupMenuItem::new(label)
-                                .icon(Icon::empty().path("icons/save.svg"))
-                                .disabled(!dirty)
-                                .on_click(move |_, _, cx| save.update(cx, |pane, cx| pane.save_now(cx))),
-                        );
-                        // Files' Copy path and Reveal, for the open note.
-                        let (copy, reveal) = (pane.clone(), pane.clone());
-                        let menu = menu
-                            .separator()
-                            .submenu_with_icon(Some(::ui::menu::icon("copy")), "Copy path", window, cx, move |menu, _, _| {
-                                let (relative, absolute) = (copy.clone(), copy.clone());
-                                menu.item(PopupMenuItem::new("Vault-relative path").disabled(!has_note).on_click(move |_, _, cx| {
-                                    relative.update(cx, |pane, cx| pane.copy_path(false, cx));
-                                }))
-                                .item(PopupMenuItem::new("Absolute path").disabled(!has_note).on_click(move |_, _, cx| {
-                                    absolute.update(cx, |pane, cx| pane.copy_path(true, cx));
-                                }))
+                ::ui::Button::new("note-actions").icon("ellipsis").quiet().dropdown_menu(move |menu, window, cx| {
+                    // `NoteActionItems`: the views in a submenu, saving,
+                    // and deleting apart.
+                    use gpui_kit::component::Icon;
+                    let views = pane.clone();
+                    let view_icon = match mode {
+                        ViewMode::Reading => "icons/book-open.svg",
+                        ViewMode::Source => "icons/code-xml.svg",
+                        ViewMode::Live => "icons/pencil-line.svg",
+                    };
+                    let menu = menu.submenu_with_icon(Some(Icon::empty().path(view_icon)), "View", window, cx, move |menu, _, _| {
+                        let item = |label: &'static str, icon: &'static str, view: ViewMode| {
+                            let pane = views.clone();
+                            PopupMenuItem::new(label).icon(Icon::empty().path(icon)).checked(mode == view).on_click(move |_, _, cx| {
+                                pane.update(cx, |pane, cx| pane.set_view(view, cx));
                             })
-                            .item(
-                                PopupMenuItem::new("Reveal in Files")
-                                    .icon(::ui::menu::icon("folder-open"))
-                                    .disabled(!has_note)
-                                    .on_click(move |_, _, cx| reveal.update(cx, |pane, cx| pane.reveal_in_files(cx))),
-                            );
-                        let delete = pane.clone();
-                        let menu = menu.separator().item(
-                            PopupMenuItem::new("Delete note")
-                                .icon(Icon::empty().path("icons/trash.svg"))
+                        };
+                        let (edit, read) = match applet {
+                            Some("artboard") => ("Edit artboard", "View only"),
+                            Some("library") => ("Edit library", "View only"),
+                            _ => ("Live preview", "Reading view"),
+                        };
+                        menu.item(item(edit, "icons/pencil-line.svg", ViewMode::Live))
+                            .item(item(read, "icons/book-open.svg", ViewMode::Reading))
+                            .item(item("Markdown source", "icons/code-xml.svg", ViewMode::Source))
+                    });
+                    let suggest = pane.clone();
+                    let menu = menu.item(
+                        PopupMenuItem::new("Suggest title, tags and related notes")
+                            .icon(::ui::menu::icon("sparkles"))
+                            .disabled(!has_note || applet.is_some() || unreadable)
+                            .on_click(move |_, _, cx| suggest.update(cx, |pane, cx| pane.suggest(cx))),
+                    );
+                    let save = pane.clone();
+                    let label = if failed {
+                        "Retry saving note"
+                    } else if dirty {
+                        "Save now"
+                    } else {
+                        "All changes saved"
+                    };
+                    let menu = menu.item(
+                        PopupMenuItem::new(label)
+                            .icon(Icon::empty().path("icons/save.svg"))
+                            .disabled(!dirty)
+                            .on_click(move |_, _, cx| save.update(cx, |pane, cx| pane.save_now(cx))),
+                    );
+                    // Files' Copy path and Reveal, for the open note.
+                    let (copy, reveal) = (pane.clone(), pane.clone());
+                    let menu = menu
+                        .separator()
+                        .submenu_with_icon(Some(::ui::menu::icon("copy")), "Copy path", window, cx, move |menu, _, _| {
+                            let (relative, absolute) = (copy.clone(), copy.clone());
+                            menu.item(PopupMenuItem::new("Vault-relative path").disabled(!has_note).on_click(move |_, _, cx| {
+                                relative.update(cx, |pane, cx| pane.copy_path(false, cx));
+                            }))
+                            .item(PopupMenuItem::new("Absolute path").disabled(!has_note).on_click(
+                                move |_, _, cx| {
+                                    absolute.update(cx, |pane, cx| pane.copy_path(true, cx));
+                                },
+                            ))
+                        })
+                        .item(
+                            PopupMenuItem::new("Reveal in Files")
+                                .icon(::ui::menu::icon("folder-open"))
                                 .disabled(!has_note)
-                                .on_click(move |_, window, cx| delete.update(cx, |pane, cx| pane.confirm_delete(window, cx))),
+                                .on_click(move |_, _, cx| reveal.update(cx, |pane, cx| pane.reveal_in_files(cx))),
                         );
-                        // The banner's choices, while the file's text can't be read.
-                        if !unreadable {
-                            return menu;
-                        }
-                        let (reload, keep) = (pane.clone(), pane.clone());
-                        menu.separator()
-                            .item(PopupMenuItem::new("Reload from disk").on_click(move |_, _, cx| {
-                                reload.update(cx, |pane, cx| pane.resolve_reload(cx));
-                            }))
-                            .item(PopupMenuItem::new("Keep my version").on_click(move |_, _, cx| {
-                                keep.update(cx, |pane, cx| pane.resolve_keep_mine(cx));
-                            }))
-                    }),
+                    let delete = pane.clone();
+                    let menu = menu.separator().item(
+                        PopupMenuItem::new("Delete note")
+                            .icon(Icon::empty().path("icons/trash.svg"))
+                            .disabled(!has_note)
+                            .on_click(move |_, window, cx| delete.update(cx, |pane, cx| pane.confirm_delete(window, cx))),
+                    );
+                    // The banner's choices, while the file's text can't be read.
+                    if !unreadable {
+                        return menu;
+                    }
+                    let (reload, keep) = (pane.clone(), pane.clone());
+                    menu.separator()
+                        .item(PopupMenuItem::new("Reload from disk").on_click(move |_, _, cx| {
+                            reload.update(cx, |pane, cx| pane.resolve_reload(cx));
+                        }))
+                        .item(PopupMenuItem::new("Keep my version").on_click(move |_, _, cx| {
+                            keep.update(cx, |pane, cx| pane.resolve_keep_mine(cx));
+                        }))
+                }),
             ))
     }
 }
@@ -1441,7 +1467,6 @@ impl NotePane {
     /// warning colour on its tinted surface, the alert icon, the message and
     /// a dismiss button. Successes say nothing, so there is no status bar.
     fn render_problem(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        
         if self.status.is_empty() {
             return None;
         }
@@ -1512,9 +1537,15 @@ pub enum Unreadable {
 impl Unreadable {
     fn message(self, name: &str) -> String {
         match self {
-            Unreadable::Deleted => format!("{name} was deleted outside this editor. Its text is kept here: keep your version from the ⋯ menu to save it again."),
-            Unreadable::NotText => format!("{name} no longer holds UTF-8 text on disk. Your text is kept here: reload or keep your version from the ⋯ menu."),
-            Unreadable::Failed => format!("{name} can't be read from disk. Your text is kept here: reload or keep your version from the ⋯ menu."),
+            Unreadable::Deleted => format!(
+                "{name} was deleted outside this editor. Its text is kept here: keep your version from the ⋯ menu to save it again."
+            ),
+            Unreadable::NotText => {
+                format!("{name} no longer holds UTF-8 text on disk. Your text is kept here: reload or keep your version from the ⋯ menu.")
+            }
+            Unreadable::Failed => {
+                format!("{name} can't be read from disk. Your text is kept here: reload or keep your version from the ⋯ menu.")
+            }
         }
     }
 }

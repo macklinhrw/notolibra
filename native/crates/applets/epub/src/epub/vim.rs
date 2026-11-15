@@ -14,9 +14,9 @@
 //!   footer counts them (a fixed-layout book's page N of the book).
 
 use super::EpubPane;
+use ::ui::StyledExt as _;
 use epub_engine::{Command, Place, Target};
 use gpui_kit::*;
-use ::ui::StyledExt as _;
 
 actions!(epub_pane, [Find, FindNext, FindPrevious, ZoomIn, ZoomOut, ZoomReset, GoToPage]);
 
@@ -53,7 +53,13 @@ impl EpubPane {
     /// new layout is remembered for Back.
     pub(super) fn vim_moved(&mut self, old: Option<(Place, Option<Place>, Option<Place>, u64, String)>, new: (Place, u64)) {
         let Some((place, next, previous, generation, cfi)) = old else { return };
-        if std::mem::take(&mut self.vim.stepping) || cfi.is_empty() || generation != new.1 || new.0 == place || Some(new.0) == next || Some(new.0) == previous {
+        if std::mem::take(&mut self.vim.stepping)
+            || cfi.is_empty()
+            || generation != new.1
+            || new.0 == place
+            || Some(new.0) == next
+            || Some(new.0) == previous
+        {
             return;
         }
         if self.vim.back.last() != Some(&cfi) {
@@ -65,7 +71,8 @@ impl EpubPane {
     /// Back (`direction` < 0) or forward in the reader's history.
     pub fn history(&mut self, direction: i32, cx: &mut Context<Self>) {
         let here = self.current().map(|s| s.info.cfi.clone()).unwrap_or_default();
-        let (from, to) = if direction < 0 { (&mut self.vim.back, &mut self.vim.forward) } else { (&mut self.vim.forward, &mut self.vim.back) };
+        let (from, to) =
+            if direction < 0 { (&mut self.vim.back, &mut self.vim.forward) } else { (&mut self.vim.forward, &mut self.vim.back) };
         let Some(cfi) = from.pop() else { return };
         if !here.is_empty() {
             to.push(here);
@@ -104,7 +111,8 @@ impl EpubPane {
                 });
                 field
             });
-            self.vim.find = Some(FindState { field, query: String::new(), request: 0, hits: Vec::new(), done: false, current: None, shown: false });
+            self.vim.find =
+                Some(FindState { field, query: String::new(), request: 0, hits: Vec::new(), done: false, current: None, shown: false });
         }
         if let Some(find) = &self.vim.find {
             ::ui::focus_input(&find.field, window, cx);
@@ -137,7 +145,15 @@ impl EpubPane {
         if query != find.query {
             self.vim.request += 1;
             let request = self.vim.request;
-            *find = FindState { field: find.field.clone(), query: query.clone(), request, hits: Vec::new(), done: false, current: None, shown: false };
+            *find = FindState {
+                field: find.field.clone(),
+                query: query.clone(),
+                request,
+                hits: Vec::new(),
+                done: false,
+                current: None,
+                shown: false,
+            };
             let from = self.current().map_or(0, |s| s.place.section);
             if let Some(worker) = &self.worker {
                 worker.send(Command::Find { request, query, from });
@@ -170,7 +186,12 @@ impl EpubPane {
         find.current = current.and_then(|cfi| find.hits.iter().position(|(c, _)| *c == cfi));
         find.done = done;
         if !find.shown
-            && let Some(first) = find.hits.iter().position(|(_, place)| here.is_none_or(|h| (place.section, place.spread) >= (h.section, h.spread))).or(done.then_some(0)).filter(|_| !find.hits.is_empty())
+            && let Some(first) = find
+                .hits
+                .iter()
+                .position(|(_, place)| here.is_none_or(|h| (place.section, place.spread) >= (h.section, h.spread)))
+                .or(done.then_some(0))
+                .filter(|_| !find.hits.is_empty())
         {
             find.shown = true;
             self.show_hit(first, cx);
@@ -228,10 +249,41 @@ impl EpubPane {
             .w(px(380.))
             .child(div().flex_1().min_w_0().child(::ui::TextField::input(&find.field).small().leading_icon("search")))
             .child(div().text_style(::ui::Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(status))
-            .child(::ui::Button::new("epub-find-previous").icon("arrow-up").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Previous match"), "epub::FindPrevious", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(false, cx))))
-            .child(::ui::Button::new("epub-find-next").icon("arrow-down").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Next match"), "epub::FindNext", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(true, cx))))
-            .child(::ui::Button::new("epub-find-close").icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))));
-        Some(div().absolute().top(px(10.)).left_0().right_0().flex().justify_center().child(::ui::floating(bar.occlude(), px(8.))).into_any_element())
+            .child(
+                ::ui::Button::new("epub-find-previous")
+                    .icon("arrow-up")
+                    .quiet()
+                    .small()
+                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Previous match"), "epub::FindPrevious", cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.find_again(false, cx))),
+            )
+            .child(
+                ::ui::Button::new("epub-find-next")
+                    .icon("arrow-down")
+                    .quiet()
+                    .small()
+                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Next match"), "epub::FindNext", cx))
+                    .on_click(cx.listener(|this, _, _, cx| this.find_again(true, cx))),
+            )
+            .child(
+                ::ui::Button::new("epub-find-close")
+                    .icon("x")
+                    .quiet()
+                    .small()
+                    .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                    .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+            );
+        Some(
+            div()
+                .absolute()
+                .top(px(10.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(::ui::floating(bar.occlude(), px(8.)))
+                .into_any_element(),
+        )
     }
 
     // ---- zoom ----
@@ -245,7 +297,9 @@ impl EpubPane {
         self.change_preferences(
             move |p| {
                 p.size = match step {
-                    Some(step) => (p.size as i32 + step).clamp(epub::preferences::MIN_SIZE as i32, epub::preferences::MAX_SIZE as i32) as u32,
+                    Some(step) => {
+                        (p.size as i32 + step).clamp(epub::preferences::MIN_SIZE as i32, epub::preferences::MAX_SIZE as i32) as u32
+                    }
                     None => default,
                 }
             },
@@ -277,16 +331,21 @@ impl EpubPane {
     fn ask_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.entity().downgrade();
         let focus = self.focus.clone();
-        crate::vim_layer::open_prompt(crate::vim_mode::PromptKind::Page, move |answer, window, cx| {
-            window.focus(&focus, cx);
-            let crate::vim_mode::Answer::Submit(_, text) = answer else { return };
-            match text.trim().parse::<usize>() {
-                Ok(page) if page > 0 => {
-                    let _ = pane.update(cx, |pane, cx| pane.go_to_page(page, cx));
+        crate::vim_layer::open_prompt(
+            crate::vim_mode::PromptKind::Page,
+            move |answer, window, cx| {
+                window.focus(&focus, cx);
+                let crate::vim_mode::Answer::Submit(_, text) = answer else { return };
+                match text.trim().parse::<usize>() {
+                    Ok(page) if page > 0 => {
+                        let _ = pane.update(cx, |pane, cx| pane.go_to_page(page, cx));
+                    }
+                    _ => crate::vim_layer::say(&format!("“{}” isn’t a page number", text.trim()), window, cx),
                 }
-                _ => crate::vim_layer::say(&format!("“{}” isn’t a page number", text.trim()), window, cx),
-            }
-        }, window, cx);
+            },
+            window,
+            cx,
+        );
     }
 
     /// The actions above, on the pane.

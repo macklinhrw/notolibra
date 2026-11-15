@@ -98,14 +98,26 @@ pub fn due_occurrence(task: &Arc<TaskEntry>, ledger: &dyn Ledger, today: &str) -
 
 /// `taskItems`: open dated tasks, timed ones at their time, all-day ones at
 /// the configured time of day.
-pub fn task_items(tasks: &[Arc<TaskEntry>], projects: &HashMap<String, String>, all_day_time: &str, ledger: &dyn Ledger, today: &str, zone: Zone) -> Vec<NotificationItem> {
+pub fn task_items(
+    tasks: &[Arc<TaskEntry>],
+    projects: &HashMap<String, String>,
+    all_day_time: &str,
+    ledger: &dyn Ledger,
+    today: &str,
+    zone: Zone,
+) -> Vec<NotificationItem> {
     tasks
         .iter()
         .filter(|t| !t.completed)
         .filter_map(|task| {
             let due = due_occurrence(task, ledger, today)?;
             let at = crate::time::local_time(&due.date, due.time.as_deref().unwrap_or(all_day_time), zone)?;
-            let detail = [projects.get(&task.path).cloned(), task.section.clone()].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" / ");
+            let detail = [projects.get(&task.path).cloned(), task.section.clone()]
+                .into_iter()
+                .flatten()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" / ");
             Some(NotificationItem {
                 id: format!("task:{}:{}:{}T{}", task.path, task.title, due.date, due.time.as_deref().unwrap_or("day")),
                 source: Source::Task,
@@ -182,7 +194,12 @@ pub fn project(items: &[NotificationItem], state: &NotificationState, now: i64) 
 pub fn pruned(state: &NotificationState, now: i64) -> NotificationState {
     let keep = 45 * 86_400_000;
     let recent = |record: &HashMap<String, i64>| record.iter().filter(|(_, t)| **t > now - keep).map(|(k, t)| (k.clone(), *t)).collect();
-    NotificationState { baseline: state.baseline, read: recent(&state.read), dismissed: recent(&state.dismissed), snoozed: recent(&state.snoozed) }
+    NotificationState {
+        baseline: state.baseline,
+        read: recent(&state.read),
+        dismissed: recent(&state.dismissed),
+        snoozed: recent(&state.snoozed),
+    }
 }
 
 impl NotificationState {
@@ -203,9 +220,18 @@ impl NotificationState {
     pub fn restore(value: Option<&Value>, now: i64) -> NotificationState {
         let Some(saved) = value.and_then(Value::as_object) else { return NotificationState::new(now) };
         let record = |key: &str| -> HashMap<String, i64> {
-            saved.get(key).and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, v)| v.as_f64().filter(|f| f.is_finite()).map(|f| (k.clone(), f as i64))).collect()).unwrap_or_default()
+            saved
+                .get(key)
+                .and_then(Value::as_object)
+                .map(|m| m.iter().filter_map(|(k, v)| v.as_f64().filter(|f| f.is_finite()).map(|f| (k.clone(), f as i64))).collect())
+                .unwrap_or_default()
         };
-        NotificationState { baseline: saved.get("baseline").and_then(Value::as_f64).map_or(now, |b| b as i64), read: record("read"), dismissed: record("dismissed"), snoozed: record("snoozed") }
+        NotificationState {
+            baseline: saved.get("baseline").and_then(Value::as_f64).map_or(now, |b| b as i64),
+            read: record("read"),
+            dismissed: record("dismissed"),
+            snoozed: record("snoozed"),
+        }
     }
 }
 
@@ -225,7 +251,11 @@ pub fn when_label(at: i64, now: i64, zone: Zone) -> String {
         return if minutes > 0 { format!("in {minutes} min.") } else { format!("{} min. ago", -minutes) };
     }
     let day = crate::time::local_day(at, zone);
-    format!("{} {}", crate::format::day_label(&day, &crate::time::local_day(now, zone)), crate::format::time_label(&crate::time::local_hm(at, zone)))
+    format!(
+        "{} {}",
+        crate::format::day_label(&day, &crate::time::local_day(now, zone)),
+        crate::format::time_label(&crate::time::local_hm(at, zone))
+    )
 }
 
 #[cfg(test)]
@@ -237,7 +267,16 @@ mod tests {
     const ZONE: Zone = Zone::UsRules(-480);
 
     fn reminder(date: &str, time: &str, text: &str, recurrence: Option<&str>) -> ReminderEntry {
-        ReminderEntry { path: "Notes/A.md".into(), note: "A".into(), from: 3, to: 30, date: date.into(), time: time.into(), text: text.into(), recurrence: recurrence.map(str::to_owned) }
+        ReminderEntry {
+            path: "Notes/A.md".into(),
+            note: "A".into(),
+            from: 3,
+            to: 30,
+            date: date.into(),
+            time: time.into(),
+            text: text.into(),
+            recurrence: recurrence.map(str::to_owned),
+        }
     }
 
     #[test]
@@ -247,9 +286,20 @@ mod tests {
         let ledger = LedgerIndex::new(&TaskData::default());
         let projects: HashMap<String, String> = [("Tasks/Inbox.md".to_owned(), "Inbox".to_owned())].into();
         let mut items = task_items(&tasks, &projects, "09:00", &ledger, "2026-10-05", ZONE);
-        assert_eq!(items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["task:Tasks/Inbox.md:Call bank:2026-10-05T09:30", "task:Tasks/Inbox.md:Pay rent:2026-10-05Tday", "task:Tasks/Inbox.md:Done:2026-10-05Tday"]);
+        assert_eq!(
+            items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            [
+                "task:Tasks/Inbox.md:Call bank:2026-10-05T09:30",
+                "task:Tasks/Inbox.md:Pay rent:2026-10-05Tday",
+                "task:Tasks/Inbox.md:Done:2026-10-05Tday"
+            ]
+        );
         assert_eq!((items[0].due, items[1].due, items[0].detail.as_str()), (at("2026-10-05", "09:30"), at("2026-10-05", "09:00"), "Inbox"));
-        items.extend(reminder_items(&[reminder("2026-10-04", "20:00", "Oven", Some("every day")), reminder("2026-10-05", "12:00", "", None)], "2026-10-05", ZONE));
+        items.extend(reminder_items(
+            &[reminder("2026-10-04", "20:00", "Oven", Some("every day")), reminder("2026-10-05", "12:00", "", None)],
+            "2026-10-05",
+            ZONE,
+        ));
         assert_eq!(items.iter().filter(|i| i.source == Source::Reminder).count(), 5);
         let mut state = NotificationState::new(at("2026-10-05", "08:00"));
         let view = project(&items, &state, at("2026-10-05", "09:45"));

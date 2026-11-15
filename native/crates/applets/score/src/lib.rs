@@ -101,7 +101,11 @@ impl ScorePane {
     /// The vault's scores, newest first.
     fn scores(&self) -> Vec<(String, i64)> {
         let index = app_core::index::of(&self.vault);
-        let catalog = if index.ready() { index.catalog() } else { std::sync::Arc::new(vault_index::catalog::Catalog::new(vault_index::catalog::walk(&self.vault, ""))) };
+        let catalog = if index.ready() {
+            index.catalog()
+        } else {
+            std::sync::Arc::new(vault_index::catalog::Catalog::new(vault_index::catalog::walk(&self.vault, "")))
+        };
         let mut scores: Vec<(String, i64)> = catalog.with_extension("ly").map(|e| (e.path.clone(), e.stamp.modified)).collect();
         scores.sort_by(|a, b| b.1.cmp(&a.1));
         scores

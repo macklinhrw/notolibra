@@ -89,6 +89,9 @@ pub fn disputes(vault: &Path) -> std::collections::HashMap<String, Dispute> {
 
 pub fn add_dispute(vault: &Path, key: &str, dispute: &Dispute) {
     update(vault, "disputes", |map| {
-        map.insert(key.to_owned(), serde_json::json!({ "reason": dispute.reason, "grade": dispute.grade, "at": dispute.at.timestamp_millis() }));
+        map.insert(
+            key.to_owned(),
+            serde_json::json!({ "reason": dispute.reason, "grade": dispute.grade, "at": dispute.at.timestamp_millis() }),
+        );
     });
 }

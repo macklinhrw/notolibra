@@ -245,7 +245,9 @@ fn the_command_line_runs_app_commands() {
     let error = command::resolve("frobnicate", &r).unwrap_err();
     assert!(error.contains("frobnicate") && error.contains(":split") && error.contains("docs/keymaps.md"), "{error}");
     // Every Vim name runs a real id.
-    for line in ["sp", "vs", "q", "qa", "only", "tabnew", "tabn", "tabp", "tabfirst", "tablast", "w", "e", "help", "Explore", "terminal", "tabmove"] {
+    for line in
+        ["sp", "vs", "q", "qa", "only", "tabnew", "tabn", "tabp", "tabfirst", "tablast", "w", "e", "help", "Explore", "terminal", "tabmove"]
+    {
         for id in command::resolve(line, &r).unwrap() {
             assert!(r.get(id).is_some(), ":{line} runs {id}, which isn't in the registry");
         }
@@ -370,7 +372,9 @@ fn the_chat_timeline_has_the_same_keys_wherever_it_is_embedded() {
         assert_eq!(runs(&table, contexts, "space a n"), Some("chat::NewChat"));
     }
     // The chat list's rows move through the chats; its search takes text.
-    for contexts in [&["Root", "PaneWorkspace", "ChatPane", "ChatList"][..], &["Root", "PaneWorkspace", "LearnPane", "ChatPane", "ChatList"]] {
+    for contexts in
+        [&["Root", "PaneWorkspace", "ChatPane", "ChatList"][..], &["Root", "PaneWorkspace", "LearnPane", "ChatPane", "ChatList"]]
+    {
         assert_eq!(classify(&stack(contexts)), Focus::Normal, "{contexts:?}");
         assert_eq!(runs(&table, contexts, "j"), Some("chat::ListDown"));
         assert_eq!(runs(&table, contexts, "k"), Some("chat::ListUp"));
@@ -445,8 +449,16 @@ fn books_and_the_readers_panels_are_navigable() {
     }
     // The page's keys stand aside while a panel is open.
     for keys in ["j", "k", "shift-j", "shift-k", "g g", "shift-g"] {
-        assert!(!runs(&table, drawer, keys).is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)), "{keys} in the drawer");
-        assert!(!runs(&table, settings, keys).is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)), "{keys} in settings");
+        assert!(
+            !runs(&table, drawer, keys)
+                .is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)),
+            "{keys} in the drawer"
+        );
+        assert!(
+            !runs(&table, settings, keys)
+                .is_some_and(|id| ["epub::NextPage", "epub::PreviousPage", "epub::Start", "epub::End"].contains(&id)),
+            "{keys} in settings"
+        );
     }
 }
 
@@ -513,7 +525,10 @@ fn the_rest_of_section_5_has_its_keys_where_they_belong() {
     assert_eq!(runs(&table, NOTE_NORMAL, "ctrl-c"), None);
     assert_eq!(runs(&table, FILES, "y m"), None);
     // A page's field, and the composer's insert mode, keep every one of them.
-    for contexts in [&["Root", "PaneWorkspace", "BrowserPane VimText PageField"][..], &["Root", "PaneWorkspace", "ChatPane", "NotolibraEditor vim_mode=insert"][..]] {
+    for contexts in [
+        &["Root", "PaneWorkspace", "BrowserPane VimText PageField"][..],
+        &["Root", "PaneWorkspace", "ChatPane", "NotolibraEditor vim_mode=insert"][..],
+    ] {
         let contexts = stack(contexts);
         for keys in ["ctrl-c", "y m", "shift-r", "] ]", "space e q"] {
             assert!(table.lookup(&t(keys), &contexts, classify(&contexts)).is_empty(), "{keys} in {contexts:?}");
@@ -531,14 +546,32 @@ fn the_third_pass_keys_are_scoped() {
     let composer = &["Root", "PaneWorkspace", "ChatPane", "NotolibraEditor vim_mode=normal"];
     let reading = &["Root", "PaneWorkspace", "NotePane", "NotolibraEditor vim_mode=read"];
     // Notes: tasks, moved lines, folds and comments, but not in the composer.
-    for (keys, id) in [("space e x", "editor::ToggleTask"), ("] e", "editor::MoveLineDown"), ("[ e", "editor::MoveLineUp"), ("z c", "editor::Fold"), ("z o", "editor::Unfold"), ("z a", "editor::ToggleFold"), ("z shift-m", "editor::FoldAll"), ("z shift-r", "editor::UnfoldAll"), ("g c c", "editor::ToggleComment")] {
+    for (keys, id) in [
+        ("space e x", "editor::ToggleTask"),
+        ("] e", "editor::MoveLineDown"),
+        ("[ e", "editor::MoveLineUp"),
+        ("z c", "editor::Fold"),
+        ("z o", "editor::Unfold"),
+        ("z a", "editor::ToggleFold"),
+        ("z shift-m", "editor::FoldAll"),
+        ("z shift-r", "editor::UnfoldAll"),
+        ("g c c", "editor::ToggleComment"),
+    ] {
         assert_eq!(runs(&table, note, keys), Some(id), "{keys}");
         assert_ne!(runs(&table, composer, keys), Some(id), "{keys} in the composer");
     }
     assert_eq!(runs(&table, visual, "g c"), Some("editor::ToggleComment"));
     assert_eq!(runs(&table, note, "g c"), None, "`gc` waits for its `c` in normal mode");
     // Reading view scrolls; a note in normal mode keeps its engine's keys.
-    for (keys, id) in [("j", "editor::ReadingDown"), ("k", "editor::ReadingUp"), ("d", "editor::ReadingHalfDown"), ("u", "editor::ReadingHalfUp"), ("g g", "editor::ReadingTop"), ("shift-g", "editor::ReadingBottom"), ("/", "editor::Find")] {
+    for (keys, id) in [
+        ("j", "editor::ReadingDown"),
+        ("k", "editor::ReadingUp"),
+        ("d", "editor::ReadingHalfDown"),
+        ("u", "editor::ReadingHalfUp"),
+        ("g g", "editor::ReadingTop"),
+        ("shift-g", "editor::ReadingBottom"),
+        ("/", "editor::Find"),
+    ] {
         assert_eq!(runs(&table, reading, keys), Some(id), "{keys}");
     }
     assert_ne!(runs(&table, note, "j"), Some("editor::ReadingDown"));
@@ -569,7 +602,10 @@ fn the_canvases_own_keys_are_listed_and_never_bound() {
     assert!(shown.iter().any(|a| a.context == Some("Artboard")) && shown.iter().any(|a| a.context == Some("DrawingCanvas")));
     for mode in Mode::ALL {
         let planned = plan(&registry, mode, &user::UserKeymap::default());
-        assert!(planned.iter().all(|p| p.id.is_none_or(|id| !id.starts_with("board::") && !id.starts_with("drawing::"))), "{mode:?} binds a canvas's own key");
+        assert!(
+            planned.iter().all(|p| p.id.is_none_or(|id| !id.starts_with("board::") && !id.starts_with("drawing::"))),
+            "{mode:?} binds a canvas's own key"
+        );
     }
     // `?` on a board lists them; a note doesn't.
     let board = stack(&["Root", "PaneWorkspace", "NotePane", "Artboard"]);
@@ -688,7 +724,15 @@ fn learn_is_usable_by_keyboard_and_keeps_its_own_letters() {
     assert_eq!(runs(&table, map, "l"), Some("learn::PanRight"));
     assert_eq!(runs(&table, page, "h"), None);
     // The map zooms as the Vault graph does, and as the readers' `zi` `zo` `z0`.
-    for (keys, id) in [("+", "learn::ZoomIn"), ("=", "learn::ZoomIn"), ("z i", "learn::ZoomIn"), ("-", "learn::ZoomOut"), ("z o", "learn::ZoomOut"), ("0", "learn::FitMap"), ("z 0", "learn::FitMap")] {
+    for (keys, id) in [
+        ("+", "learn::ZoomIn"),
+        ("=", "learn::ZoomIn"),
+        ("z i", "learn::ZoomIn"),
+        ("-", "learn::ZoomOut"),
+        ("z o", "learn::ZoomOut"),
+        ("0", "learn::FitMap"),
+        ("z 0", "learn::FitMap"),
+    ] {
         assert_eq!(runs(&table, map, keys), Some(id), "{keys} on the map");
         assert_eq!(runs(&table, page, keys), None, "{keys} off the map");
     }
@@ -727,7 +771,13 @@ fn space_v_is_media_mode_everywhere_and_its_keys_reach_the_registry() {
         assert_eq!(runs(&table, contexts, "space v"), Some("vim::MediaMode"), "{contexts:?}");
     }
     use super::view::{MediaKey, media_key_action};
-    for (key, id) in [("k", "audio::PaneVolumeUp"), ("j", "audio::PaneVolumeDown"), ("l", "audio::FasterPlayback"), ("h", "audio::SlowerPlayback"), ("=", "audio::NormalPlayback")] {
+    for (key, id) in [
+        ("k", "audio::PaneVolumeUp"),
+        ("j", "audio::PaneVolumeDown"),
+        ("l", "audio::FasterPlayback"),
+        ("h", "audio::SlowerPlayback"),
+        ("=", "audio::NormalPlayback"),
+    ] {
         assert_eq!(media_key_action(key), Some(MediaKey::Run(id, false)), "{key}");
         // Each is an action the registry knows, so `run_first` can find it.
         assert!(crate::keymap::defaults::actions().iter().any(|a| a.id == id), "{id}");

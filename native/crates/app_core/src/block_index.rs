@@ -134,7 +134,11 @@ fn write_if_unchanged(file: &Path, expected: &str, next: &str) -> Result<(), Str
     });
     if let Err(error) = written {
         let _ = std::fs::remove_file(&temporary);
-        return Err(if error.to_string() == "changed" { "The source note changed on disk. Choose the block again.".to_owned() } else { SAVE.to_owned() });
+        return Err(if error.to_string() == "changed" {
+            "The source note changed on disk. Choose the block again.".to_owned()
+        } else {
+            SAVE.to_owned()
+        });
     }
     Ok(())
 }
@@ -178,7 +182,10 @@ mod tests {
         let again = reference_on_disk(&dir, &hit, ReferenceKind::Embed, |_| 1, || unreachable!()).unwrap();
         assert_eq!(again, "![[/Source#^sb-00000000000000000000000000000001]]");
         assert_eq!(Page::from_file("Source.md", &written).blocks[0].id.as_deref(), Some("sb-00000000000000000000000000000001"));
-        assert_eq!(write_if_unchanged(&dir.join("Source.md"), "other", "x").err().as_deref(), Some("The source note changed on disk. Choose the block again."));
+        assert_eq!(
+            write_if_unchanged(&dir.join("Source.md"), "other", "x").err().as_deref(),
+            Some("The source note changed on disk. Choose the block again.")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

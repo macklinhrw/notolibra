@@ -3,10 +3,10 @@
 //! scrolled outputs following their end (docs/code.md → Notebook keys).
 
 use crate::checks::code::check::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
 use crate::code::notebook::NotebookView;
 use editor_core::vim::Mode as VimMode;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 /// A Markdown cell and three code cells.
 pub const KEYS_NOTEBOOK: &str = r##"{
@@ -88,7 +88,14 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     let path = run.vault.join(name);
     let _ = std::fs::write(&path, KEYS_NOTEBOOK);
     run.d.act(cx, |ws, window, cx| ws.open_file(&path, true, window, cx));
-    let view = run.d.until(5000, cx, |cx| run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).notebook().is_some_and(|n| n.read(cx).absolute().ends_with(name))))).await.and_then(|_| run.code(cx)).and_then(|code| cx.update(|cx| code.read(cx).notebook()));
+    let view = run
+        .d
+        .until(5000, cx, |cx| {
+            run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).notebook().is_some_and(|n| n.read(cx).absolute().ends_with(name))))
+        })
+        .await
+        .and_then(|_| run.code(cx))
+        .and_then(|code| cx.update(|cx| code.read(cx).notebook()));
     let Some(view) = view else {
         run.d.ok("the keys notebook opens", false, "no notebook view");
         return;
@@ -113,12 +120,20 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     let after_k = nb.state(cx).0;
     nb.key(DOWN, 0, cx).await;
     let after_down = nb.state(cx).0;
-    ok("regular: j, k and ↓ move between cells in command mode", after_j == Some(2) && after_k == Some(1) && after_down == Some(2), format!("{after_j:?} {after_k:?} {after_down:?}"));
+    ok(
+        "regular: j, k and ↓ move between cells in command mode",
+        after_j == Some(2) && after_k == Some(1) && after_down == Some(2),
+        format!("{after_j:?} {after_k:?} {after_down:?}"),
+    );
     // `a` inserts above, staying in command mode; `dd` deletes; `z` undoes.
     nb.typed("a", cx).await;
     let (len_a, s_a) = (nb.len(cx), nb.state(cx));
     let new_empty = nb.shape(cx).get(2).cloned();
-    ok("regular: a inserts a cell above, in command mode", len_a == 5 && s_a.0 == Some(2) && s_a.2 && new_empty.as_deref() == Some("code:"), format!("{len_a} {s_a:?} {new_empty:?}"));
+    ok(
+        "regular: a inserts a cell above, in command mode",
+        len_a == 5 && s_a.0 == Some(2) && s_a.2 && new_empty.as_deref() == Some("code:"),
+        format!("{len_a} {s_a:?} {new_empty:?}"),
+    );
     nb.typed("dd", cx).await;
     ok("regular: d d deletes the cell", nb.shape(cx) == start && nb.state(cx).2, format!("{:?}", nb.shape(cx)));
     nb.typed("b", cx).await;
@@ -145,20 +160,43 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     nb.typed("m", cx).await;
     let markdown = nb.shape(cx).get(2).cloned();
     nb.typed("y", cx).await;
-    ok("regular: m makes the cell Markdown, y code again", markdown.as_deref() == Some("markdown:b = 2") && nb.shape(cx) == start, format!("{markdown:?} {:?}", nb.shape(cx)));
+    ok(
+        "regular: m makes the cell Markdown, y code again",
+        markdown.as_deref() == Some("markdown:b = 2") && nb.shape(cx) == start,
+        format!("{markdown:?} {:?}", nb.shape(cx)),
+    );
     // Enter edits, Escape leaves.
     nb.key(ENTER, 0, cx).await;
     let editing = nb.editing(2, cx) && !nb.state(cx).2;
     nb.key(ESC, 0, cx).await;
-    ok("regular: Enter edits the cell and Escape goes back to command mode", editing && nb.state(cx).2, format!("{editing} {:?}", nb.state(cx)));
+    ok(
+        "regular: Enter edits the cell and Escape goes back to command mode",
+        editing && nb.state(cx).2,
+        format!("{editing} {:?}", nb.state(cx)),
+    );
     // ⇧J extends the selection; Escape collapses it.
     nb.key(UP, 0, cx).await;
     nb.typed("J", cx).await;
     let extended = nb.state(cx).1;
     nb.key(ESC, 0, cx).await;
-    ok("regular: ⇧J extends the selection, Escape collapses it", extended == (1..3) && nb.state(cx).1.len() == 1, format!("{extended:?} {:?}", nb.state(cx)));
+    ok(
+        "regular: ⇧J extends the selection, Escape collapses it",
+        extended == (1..3) && nb.state(cx).1.len() == 1,
+        format!("{extended:?} {:?}", nb.state(cx)),
+    );
     // `o` hides and shows outputs (kept as JupyterLab does).
-    let hidden_flag = |cx: &mut AsyncApp| cx.update(|cx| view.read(cx).notebook().cells.get(2).and_then(|c| c.metadata.get("jupyter")).and_then(|j| j.get("outputs_hidden")).and_then(|h| h.as_bool()).unwrap_or(false));
+    let hidden_flag = |cx: &mut AsyncApp| {
+        cx.update(|cx| {
+            view.read(cx)
+                .notebook()
+                .cells
+                .get(2)
+                .and_then(|c| c.metadata.get("jupyter"))
+                .and_then(|j| j.get("outputs_hidden"))
+                .and_then(|h| h.as_bool())
+                .unwrap_or(false)
+        })
+    };
     nb.typed("o", cx).await;
     let hid = hidden_flag(cx);
     nb.typed("o", cx).await;
@@ -193,7 +231,11 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     let tab = nb.run.code(cx);
     let cut = (nb.len(cx), tab.is_some_and(|c| cx.update(|cx| c.read(cx).notebook().is_some_and(|n| n == view))));
     nb.typed("u", cx).await;
-    ok("vim: x cuts the cell (the tab stays) and u undoes it", cut == (3, true) && nb.shape(cx) == start, format!("{cut:?} {:?}", nb.shape(cx)));
+    ok(
+        "vim: x cuts the cell (the tab stays) and u undoes it",
+        cut == (3, true) && nb.shape(cx) == start,
+        format!("{cut:?} {:?}", nb.shape(cx)),
+    );
     nb.typed("dd", cx).await;
     let deleted = nb.len(cx);
     nb.typed("z", cx).await;
@@ -201,7 +243,11 @@ pub(super) async fn notebook_keys(run: &mut Run, cx: &mut AsyncApp) {
     nb.typed("]e", cx).await;
     let moved = nb.shape(cx).get(2).cloned();
     nb.typed("[e", cx).await;
-    ok("vim: ]e and [e move the cell down and up", moved.as_deref() == Some("code:a = 1") && nb.shape(cx) == start, format!("{moved:?} {:?}", nb.shape(cx)));
+    ok(
+        "vim: ]e and [e move the cell down and up",
+        moved.as_deref() == Some("code:a = 1") && nb.shape(cx) == start,
+        format!("{moved:?} {:?}", nb.shape(cx)),
+    );
     nb.typed("m", cx).await;
     let md = nb.shape(cx).get(1).cloned();
     nb.typed("y", cx).await;
@@ -258,14 +304,24 @@ async fn long_crossing(run: &mut Run, cx: &mut AsyncApp) {
     let cells: Vec<String> = (0..24)
         .map(|i| format!(r#"{{"cell_type": "code", "execution_count": null, "id": "cc{i:06}", "metadata": {{}}, "outputs": [{{"name": "stdout", "output_type": "stream", "text": ["out {i}\n", "more {i}\n"]}}, {{"data": {{"text/plain": ["{{'a': {i}}}"]}}, "execution_count": {i}, "metadata": {{}}, "output_type": "execute_result"}}], "source": ["x{i} = {i}\n", "y{i} = {i}\n", "z{i} = {i}"]}}"#))
         .collect();
-    let json = format!(r#"{{"cells": [{}], "metadata": {{"kernelspec": {{"display_name": "Python 3 (ipykernel)", "language": "python", "name": "python3"}}}}, "nbformat": 4, "nbformat_minor": 5}}"#, cells.join(",\n"));
+    let json = format!(
+        r#"{{"cells": [{}], "metadata": {{"kernelspec": {{"display_name": "Python 3 (ipykernel)", "language": "python", "name": "python3"}}}}, "nbformat": 4, "nbformat_minor": 5}}"#,
+        cells.join(",\n")
+    );
     cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Vim, cx));
     run.d.frames(100, cx).await;
     let name = "Notebooks/long.ipynb";
     let path = run.vault.join(name);
     let _ = std::fs::write(&path, json);
     run.d.act(cx, |ws, window, cx| ws.open_file(&path, true, window, cx));
-    let view = run.d.until(5000, cx, |cx| run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).notebook().is_some_and(|n| n.read(cx).absolute().ends_with(name))))).await.and_then(|_| run.code(cx)).and_then(|code| cx.update(|cx| code.read(cx).notebook()));
+    let view = run
+        .d
+        .until(5000, cx, |cx| {
+            run.code(cx).is_some_and(|code| cx.update(|cx| code.read(cx).notebook().is_some_and(|n| n.read(cx).absolute().ends_with(name))))
+        })
+        .await
+        .and_then(|_| run.code(cx))
+        .and_then(|code| cx.update(|cx| code.read(cx).notebook()));
     let Some(view) = view else {
         run.d.ok("the long notebook opens", false, "no notebook view");
         return;
@@ -282,9 +338,29 @@ async fn long_crossing(run: &mut Run, cx: &mut AsyncApp) {
         let bounds = cx.update(|cx| editor.read(cx).bounds_for_test());
         let at = point(bounds.origin.x + px(60.), bounds.origin.y + px(8.));
         nb.run.d.with_window(cx, |window, cx| {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
         });
     }
     nb.run.d.frames(100, cx).await;
@@ -301,9 +377,17 @@ async fn long_crossing(run: &mut Run, cx: &mut AsyncApp) {
     let all_normal = walk.iter().all(|(_, mode)| *mode == Some(VimMode::Normal));
     let untouched = nb.shape(cx) == start;
     let bad: Vec<_> = walk.iter().filter(|(_, m)| *m != Some(VimMode::Normal)).take(5).collect();
-    let pass = clicked == (true, Some(VimMode::Normal)) && ready && all_normal && untouched && last.is_some_and(|(at, _)| at == 23) && nb.editing(23, cx);
+    let pass = clicked == (true, Some(VimMode::Normal))
+        && ready
+        && all_normal
+        && untouched
+        && last.is_some_and(|(at, _)| at == 23)
+        && nb.editing(23, cx);
     let missing = engines.iter().filter(|m| **m != Some(VimMode::Normal)).count();
-    let detail = format!("clicked {clicked:?}; cells without a normal-mode engine at open {missing}; last {last:?}; not normal {bad:?}; untouched {untouched}; changed {:?}", nb.shape(cx).iter().filter(|c| !start.contains(c)).take(3).collect::<Vec<_>>());
+    let detail = format!(
+        "clicked {clicked:?}; cells without a normal-mode engine at open {missing}; last {last:?}; not normal {bad:?}; untouched {untouched}; changed {:?}",
+        nb.shape(cx).iter().filter(|c| !start.contains(c)).take(3).collect::<Vec<_>>()
+    );
     cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
     nb.run.d.frames(100, cx).await;
     run.d.ok("vim: j walks down a long notebook through cells never shown, each in normal mode, typing nothing", pass, detail);
@@ -318,7 +402,16 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
         return;
     }
     let index = run.d.with_window(cx, |window, cx| view.update(cx, |v, cx| v.add_cell_for_test("pass", window, cx))).unwrap_or(0);
-    run.d.with_window(cx, |window, cx| view.update(cx, |v, cx| v.run_source_for_test(index, "import time\nfor i in range(400):\n    print('line', i, flush=True)\n    time.sleep(0.03)", window, cx)));
+    run.d.with_window(cx, |window, cx| {
+        view.update(cx, |v, cx| {
+            v.run_source_for_test(
+                index,
+                "import time\nfor i in range(400):\n    print('line', i, flush=True)\n    time.sleep(0.03)",
+                window,
+                cx,
+            )
+        })
+    });
     let area = |cx: &mut AsyncApp| cx.update(|cx| view.read(cx).output_scroll_for_test(index));
     // Long enough to scroll.
     let tall = run.d.until(30_000, cx, |cx| area(cx).is_some_and(|(_, _, max, _)| max > 200.)).await.is_some();
@@ -330,8 +423,19 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
     let at = point(bounds.origin.x + bounds.size.width / 2., bounds.origin.y + px(40.));
     let wheel = |dy: f32, run: &Run, cx: &mut AsyncApp| {
         run.d.with_window(cx, |window, cx| {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                }),
+                cx,
+            );
         });
     };
     run.d.frames(50, cx).await;
@@ -349,7 +453,9 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
     let back = area(cx);
     run.d.frames(500, cx).await;
     let following = area(cx);
-    let follows = back.is_some_and(|(f, _, _, _)| f) && following.is_some_and(|(f, scrolled, max, _)| f && (max - scrolled).abs() < 3.) && matches!((back, following), (Some((_, _, m1, _)), Some((_, _, m2, _))) if m2 > m1);
+    let follows = back.is_some_and(|(f, _, _, _)| f)
+        && following.is_some_and(|(f, scrolled, max, _)| f && (max - scrolled).abs() < 3.)
+        && matches!((back, following), (Some((_, _, m1, _)), Some((_, _, m2, _))) if m2 > m1);
     run.d.ok("scrolling back to the end follows the output again", follows, format!("{back:?} → {following:?}"));
 }
 
@@ -363,7 +469,9 @@ async fn flood(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncApp) {
         return;
     }
     let index = run.d.with_window(cx, |window, cx| view.update(cx, |v, cx| v.add_cell_for_test("pass", window, cx))).unwrap_or(0);
-    run.d.with_window(cx, |window, cx| view.update(cx, |v, cx| v.run_source_for_test(index, "for i in range(300000):\n    print('lots of lines', i)", window, cx)));
+    run.d.with_window(cx, |window, cx| {
+        view.update(cx, |v, cx| v.run_source_for_test(index, "for i in range(300000):\n    print('lots of lines', i)", window, cx))
+    });
     let text = |cx: &mut AsyncApp| cx.update(|cx| view.read(cx).stream_text_for_test(index));
     let done = run.d.until(90_000, cx, |cx| text(cx).0.ends_with("lots of lines 299999\n")).await.is_some();
     // The app still draws frames promptly.
@@ -371,7 +479,9 @@ async fn flood(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncApp) {
     run.d.frames(10, cx).await;
     let frame_ms = started.elapsed().as_millis();
     let (out, cells) = text(cx);
-    let kept = out.starts_with("lots of lines 0\n") && out.contains(" lines not kept …]\n") && out.matches('\n').count() <= notebook::STREAM_HEAD_LINES + notebook::STREAM_TAIL_LINES + 1;
+    let kept = out.starts_with("lots of lines 0\n")
+        && out.contains(" lines not kept …]\n")
+        && out.matches('\n').count() <= notebook::STREAM_HEAD_LINES + notebook::STREAM_TAIL_LINES + 1;
     let started = std::time::Instant::now();
     run.d.with_window(cx, |window, cx| view.update(cx, |v, cx| v.cell_action_for_test("delete", index, window, cx)));
     let delete_ms = started.elapsed().as_millis();
@@ -382,4 +492,3 @@ async fn flood(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncApp) {
         format!("done {done}; kept {kept} ({} bytes); frames {frame_ms} ms; delete {delete_ms} ms; cells {cells} → {after}", out.len()),
     );
 }
-

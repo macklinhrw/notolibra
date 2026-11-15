@@ -37,11 +37,7 @@ impl Entry {
 
     /// The first kanji form, else the first kana.
     pub fn headword(&self) -> &str {
-        self.kanji
-            .first()
-            .map(|k| k.text.as_str())
-            .or(self.kana.first().map(|k| k.text.as_str()))
-            .unwrap_or("")
+        self.kanji.first().map(|k| k.text.as_str()).or(self.kana.first().map(|k| k.text.as_str())).unwrap_or("")
     }
 
     pub fn first_reading(&self) -> &str {
@@ -52,10 +48,7 @@ impl Entry {
     pub fn readings_of(&self, kanji: &str) -> Vec<&str> {
         self.kana
             .iter()
-            .filter(|k| {
-                k.applies_to_kanji.is_empty()
-                    || k.applies_to_kanji.iter().any(|a| a == "*" || a == kanji)
-            })
+            .filter(|k| k.applies_to_kanji.is_empty() || k.applies_to_kanji.iter().any(|a| a == "*" || a == kanji))
             .map(|k| k.text.as_str())
             .collect()
     }
@@ -125,11 +118,7 @@ pub struct Sense {
 impl Sense {
     /// The English glosses joined as dictionaries print them ("to eat; to live on").
     pub fn gloss_text(&self) -> String {
-        self.gloss
-            .iter()
-            .map(|g| g.text.as_str())
-            .collect::<Vec<_>>()
-            .join("; ")
+        self.gloss.iter().map(|g| g.text.as_str()).collect::<Vec<_>>().join("; ")
     }
 }
 

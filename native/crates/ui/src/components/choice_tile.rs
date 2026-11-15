@@ -31,7 +31,16 @@ pub struct ChoiceTile {
 
 impl ChoiceTile {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> ChoiceTile {
-        ChoiceTile { id: id.into(), label: label.into(), preview: None, selected: false, disabled: false, force: None, on_click: None, style: StyleRefinement::default() }
+        ChoiceTile {
+            id: id.into(),
+            label: label.into(),
+            preview: None,
+            selected: false,
+            disabled: false,
+            force: None,
+            on_click: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn preview(mut self, preview: impl IntoElement) -> ChoiceTile {
@@ -89,7 +98,13 @@ impl RenderOnce for ChoiceTile {
             (false, Some(Interaction::Hover)) => (c.foreground.opacity(0.1), lift_edge),
             (false, _) => (c.foreground.opacity(0.03), rest_edge),
         };
-        let sink = BoxShadow { color: gpui_kit::black().opacity(0.3), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true };
+        let sink = BoxShadow {
+            color: gpui_kit::black().opacity(0.3),
+            offset: point(px(0.), px(1.)),
+            blur_radius: px(1.),
+            spread_radius: px(0.),
+            inset: true,
+        };
         let (hover_fill, hover_edge, pressed_fill) = (c.foreground.opacity(0.1), lift_edge, c.foreground.opacity(0.18));
         let ink = crate::components::checkbox::ink_on(c.accent, &c);
         let badge = div()
@@ -123,7 +138,9 @@ impl RenderOnce for ChoiceTile {
             .border_color(edge)
             .bg(fill)
             .when(self.force == Some(Interaction::Pressed) && !selected, |d| d.shadow(vec![sink.clone()]))
-            .when(interactive, |d| d.hover(move |s| s.bg(hover_fill).border_color(hover_edge)).active(move |s| s.bg(pressed_fill).shadow(vec![sink])))
+            .when(interactive, |d| {
+                d.hover(move |s| s.bg(hover_fill).border_color(hover_edge)).active(move |s| s.bg(pressed_fill).shadow(vec![sink]))
+            })
             .font_family(FONT)
             .text_style(Type::Caption)
             .text_color(if selected { c.foreground } else { c.muted_foreground })
@@ -134,7 +151,9 @@ impl RenderOnce for ChoiceTile {
             .when(selected, |d| d.child(badge))
             .children(self.preview)
             .child(div().truncate().max_w_full().child(self.label))
-            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
+            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| {
+                d.on_click(move |event, window, cx| handler(event, window, cx))
+            });
         gpui_kit::base::StyledExt::refine_style(tile, &self.style)
     }
 }

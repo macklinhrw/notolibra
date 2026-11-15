@@ -119,7 +119,8 @@ pub fn list_files(root: &Path, since_ms: i64) -> (Vec<Listed>, u32) {
             }
             match std::fs::metadata(&path) {
                 Ok(meta) => {
-                    let mtime_ms = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
+                    let mtime_ms =
+                        meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as i64);
                     if mtime_ms >= since_ms {
                         files.push(Listed { path, size: meta.len(), mtime_ms });
                     }
@@ -216,7 +217,11 @@ pub fn read_transcript(path: &Path, provider: Provider, resume: Option<&Position
             Provider::Claude => out.extend(claude::parse_line(line)),
         }
     };
-    let mut reader: Box<dyn Read> = if compressed { Box::new(ruzstd::decoding::StreamingDecoder::new(file.try_clone().ok()?).ok()?) } else { Box::new(file.try_clone().ok()?) };
+    let mut reader: Box<dyn Read> = if compressed {
+        Box::new(ruzstd::decoding::StreamingDecoder::new(file.try_clone().ok()?).ok()?)
+    } else {
+        Box::new(file.try_clone().ok()?)
+    };
     let mut records = Vec::new();
     let mut pending: Vec<u8> = Vec::new();
     let mut chunk = vec![0u8; 256 * 1024];
@@ -257,7 +262,12 @@ pub fn read_transcript(path: &Path, provider: Provider, resume: Option<&Position
         records,
         tail,
         malformed: if provider == Provider::Codex { state.malformed } else { 0 },
-        position: Position { offset: if compressed { 0 } else { resume_offset }, guard_length, guard_hash, state: (provider == Provider::Codex).then_some(committed) },
+        position: Position {
+            offset: if compressed { 0 } else { resume_offset },
+            guard_length,
+            guard_hash,
+            state: (provider == Provider::Codex).then_some(committed),
+        },
         resumed,
     })
 }
@@ -397,9 +407,32 @@ impl Cache {
         }
         let ids: Vec<u32> = doc.strings.iter().map(|s| cache.strings.intern(s)).collect();
         let id = |i: u32| ids.get(i as usize).copied().unwrap_or(0);
-        let recs = |docs: Vec<RecDoc>| docs.into_iter().map(|(ts, key, cost, a, b, c, d, e, model, session, speed)| Rec { ts, key, cost, totals: [a, b, c, d, e], model: id(model), session: id(session), speed }).collect();
+        let recs = |docs: Vec<RecDoc>| {
+            docs.into_iter()
+                .map(|(ts, key, cost, a, b, c, d, e, model, session, speed)| Rec {
+                    ts,
+                    key,
+                    cost,
+                    totals: [a, b, c, d, e],
+                    model: id(model),
+                    session: id(session),
+                    speed,
+                })
+                .collect()
+        };
         for (path, file) in doc.files {
-            cache.files.insert(PathBuf::from(path), CachedFile { size: file.size, mtime_ms: file.mtime_ms, provider: file.provider, records: recs(file.records), tail: recs(file.tail), malformed: file.malformed, position: file.position });
+            cache.files.insert(
+                PathBuf::from(path),
+                CachedFile {
+                    size: file.size,
+                    mtime_ms: file.mtime_ms,
+                    provider: file.provider,
+                    records: recs(file.records),
+                    tail: recs(file.tail),
+                    malformed: file.malformed,
+                    position: file.position,
+                },
+            );
         }
         cache
     }
@@ -410,7 +443,18 @@ impl Cache {
         for (file_path, file) in &self.files {
             let records = file.records.iter().map(|r| rec_doc(r, &mut remap, &mut strings, &self.strings)).collect();
             let tail = file.tail.iter().map(|r| rec_doc(r, &mut remap, &mut strings, &self.strings)).collect();
-            files.insert(file_path.to_string_lossy().into_owned(), FileDoc { size: file.size, mtime_ms: file.mtime_ms, provider: file.provider, records, tail, malformed: file.malformed, position: file.position.clone() });
+            files.insert(
+                file_path.to_string_lossy().into_owned(),
+                FileDoc {
+                    size: file.size,
+                    mtime_ms: file.mtime_ms,
+                    provider: file.provider,
+                    records,
+                    tail,
+                    malformed: file.malformed,
+                    position: file.position.clone(),
+                },
+            );
         }
         let bytes = serde_json::to_vec(&CacheDoc { version: CACHE_VERSION, strings, files })?;
         if let Some(dir) = path.parent() {
@@ -483,7 +527,13 @@ struct Rates {
 
 impl Rates {
     fn new(support: &Path) -> Rates {
-        Rates { table: RateTable::default(), fetched_at: None, last_failed: None, status: PricingStatus::Unavailable, path: support.join("usage").join("model-rates.json") }
+        Rates {
+            table: RateTable::default(),
+            fetched_at: None,
+            last_failed: None,
+            status: PricingStatus::Unavailable,
+            path: support.join("usage").join("model-rates.json"),
+        }
     }
 
     /// `loadRates`: the disk copy first, the network when it's older than a
@@ -495,7 +545,11 @@ impl Rates {
         }
         // A local copy instead of the network (checks, tests, offline use).
         if let Some(local) = std::env::var_os("NOTOLIBRA_USAGE_RATES") {
-            let table = std::fs::read(&local).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).map(|d| RateTable::parse(&d)).unwrap_or_default();
+            let table = std::fs::read(&local)
+                .ok()
+                .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+                .map(|d| RateTable::parse(&d))
+                .unwrap_or_default();
             self.status = if table.is_empty() { PricingStatus::Unavailable } else { PricingStatus::Fresh };
             self.table = table;
             self.fetched_at = Some(now);
@@ -519,7 +573,11 @@ impl Rates {
         }
         // Hidden runs never reach the network.
         let hidden = ["NOTOLIBRA_CAPTURE", "NOTOLIBRA_BACKGROUND", "NOTOLIBRA_CHAT_TEST"].iter().any(|v| std::env::var_os(v).is_some());
-        let fetched = if hidden { None } else { fetch_rates(RATES_URL, "application/json").or_else(|| fetch_rates(RATES_API_URL, "application/vnd.github.raw+json")) };
+        let fetched = if hidden {
+            None
+        } else {
+            fetch_rates(RATES_URL, "application/json").or_else(|| fetch_rates(RATES_API_URL, "application/vnd.github.raw+json"))
+        };
         let Some((document, table)) = fetched else {
             self.last_failed = Some(now);
             if !self.table.is_empty() {
@@ -541,7 +599,8 @@ impl Rates {
 }
 
 fn fetch_rates(url: &str, accept: &str) -> Option<(Value, RateTable)> {
-    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).user_agent("Notolibra (usage prices)").build().into();
+    let agent: ureq::Agent =
+        ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(10))).user_agent("Notolibra (usage prices)").build().into();
     let mut response = agent.get(url).header("accept", accept).call().ok()?;
     let bytes = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_vec().ok()?;
     let document: Value = serde_json::from_slice(&bytes).ok()?;
@@ -634,7 +693,13 @@ impl Scanner {
             let mut paths: Vec<PathBuf> = files.iter().map(|f| f.path.clone()).collect();
             let live: HashSet<&PathBuf> = paths.iter().collect();
             let retained_since = window_start.max(retention);
-            let mut retained: Vec<PathBuf> = self.cache.files.iter().filter(|(p, f)| f.provider == provider && f.mtime_ms >= retained_since && !live.contains(p) && p.starts_with(&dir)).map(|(p, _)| p.clone()).collect();
+            let mut retained: Vec<PathBuf> = self
+                .cache
+                .files
+                .iter()
+                .filter(|(p, f)| f.provider == provider && f.mtime_ms >= retained_since && !live.contains(p) && p.starts_with(&dir))
+                .map(|(p, _)| p.clone())
+                .collect();
             retained.sort();
             paths.extend(retained);
             scanned.push((provider, Some(dir), Some(paths), failed_paths + failed_reads, read));
@@ -671,9 +736,26 @@ impl Scanner {
         }
 
         let day_of = local_day;
-        let mut aggregator = Aggregator::new(Options { day_of: &day_of, since_day: window.since_day.clone(), until_day: window.until_day.clone(), hours: window.hours, rates: &self.rates.table, overrides: &overrides, aliases: &aliases });
+        let mut aggregator = Aggregator::new(Options {
+            day_of: &day_of,
+            since_day: window.since_day.clone(),
+            until_day: window.until_day.clone(),
+            hours: window.hours,
+            rates: &self.rates.table,
+            overrides: &overrides,
+            aliases: &aliases,
+        });
         let mut sources = Vec::new();
-        let mut record = UsageRecord { provider: Provider::Codex, timestamp_ms: 0, model: String::new(), session_id: String::new(), totals: Totals::default(), reported_cost_usd: None, speed: Speed::Standard, dedupe_key: None };
+        let mut record = UsageRecord {
+            provider: Provider::Codex,
+            timestamp_ms: 0,
+            model: String::new(),
+            session_id: String::new(),
+            totals: Totals::default(),
+            reported_cost_usd: None,
+            speed: Speed::Standard,
+            dedupe_key: None,
+        };
         for (provider, dir, paths, unread, read_files) in scanned {
             let (mut scanned_files, mut skipped_files, mut malformed) = (0, 0, 0);
             let mut sessions: HashSet<u32> = HashSet::new();
@@ -696,12 +778,20 @@ impl Scanner {
                     record.model.clear();
                     record.model.push_str(self.cache.strings.get(r.model));
                     let [a, b, c, d, e] = r.totals;
-                    record.totals = Totals { uncached_input: a as i64, cached_input: b as i64, cache_creation: c as i64, output: d as i64, reasoning: e as i64 };
+                    record.totals = Totals {
+                        uncached_input: a as i64,
+                        cached_input: b as i64,
+                        cache_creation: c as i64,
+                        output: d as i64,
+                        reasoning: e as i64,
+                    };
                     record.reported_cost_usd = r.cost;
                     record.speed = speed_of(r.speed);
                     let key = if provider == Provider::Codex && shared.contains(&r.session) {
                         // Moved copies count once; repeats within a file still count.
-                        let identity = fnv1a64(format!("{}|{}|{}|{}|{:?}", provider.key(), record.session_id, r.ts, record.model, r.totals).as_bytes());
+                        let identity = fnv1a64(
+                            format!("{}|{}|{}|{}|{:?}", provider.key(), record.session_id, r.ts, record.model, r.totals).as_bytes(),
+                        );
                         let n = occurrences.entry(identity).or_default();
                         *n += 1;
                         Some(format!("{identity:x}:{n}"))
@@ -730,10 +820,24 @@ impl Scanner {
                 _ => None,
             };
             if malformed > 0 {
-                let warning = format!("{malformed} usage {} could not be read and {} left out.", if malformed == 1 { "record" } else { "records" }, if malformed == 1 { "is" } else { "are" });
+                let warning = format!(
+                    "{malformed} usage {} could not be read and {} left out.",
+                    if malformed == 1 { "record" } else { "records" },
+                    if malformed == 1 { "is" } else { "are" }
+                );
                 message = Some(message.map_or(warning.clone(), |m| format!("{m} {warning}")));
             }
-            sources.push(Source { provider, dir, status, scanned_files, skipped_files, read_files, malformed, sessions: sessions.len(), message });
+            sources.push(Source {
+                provider,
+                dir,
+                status,
+                scanned_files,
+                skipped_files,
+                read_files,
+                malformed,
+                sessions: sessions.len(),
+                message,
+            });
         }
         self.cache.prune(retention);
         if self.cache.dirty
@@ -815,7 +919,18 @@ impl Scanner {
             for r in &parsed.tail {
                 keep(r, &mut tail, &mut self.cache.strings);
             }
-            self.cache.files.insert(listed.path.clone(), CachedFile { size: listed.size, mtime_ms: listed.mtime_ms, provider, records, tail, malformed: parsed.malformed, position: parsed.position });
+            self.cache.files.insert(
+                listed.path.clone(),
+                CachedFile {
+                    size: listed.size,
+                    mtime_ms: listed.mtime_ms,
+                    provider,
+                    records,
+                    tail,
+                    malformed: parsed.malformed,
+                    position: parsed.position,
+                },
+            );
             self.cache.dirty = true;
         }
         (read, failed)
@@ -829,13 +944,20 @@ impl Scanner {
 
 /// `${day}T00:00:00Z` in milliseconds.
 fn day_start_utc(day: &str) -> i64 {
-    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map_or(0, |t| t.and_utc().timestamp_millis())
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .ok()
+        .and_then(|d| d.and_hms_opt(0, 0, 0))
+        .map_or(0, |t| t.and_utc().timestamp_millis())
 }
 
 // ---------------------------------------------------------------- the service
 
 enum Request {
-    Read { days: u16, now: i64, refresh: bool },
+    Read {
+        days: u16,
+        now: i64,
+        refresh: bool,
+    },
     /// Saves the cache and lets the memory go (the page closed).
     Release,
 }
@@ -862,7 +984,9 @@ impl UsageService {
                 while let Ok(next) = inbox.try_recv() {
                     pending.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
                     request = match (request, next) {
-                        (Request::Read { refresh, .. }, Request::Read { days, now, refresh: r2 }) => Request::Read { days, now, refresh: refresh || r2 },
+                        (Request::Read { refresh, .. }, Request::Read { days, now, refresh: r2 }) => {
+                            Request::Read { days, now, refresh: refresh || r2 }
+                        }
                         (_, next) => next,
                     };
                 }
@@ -944,7 +1068,10 @@ mod tests {
         std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(format!("{line}\n{half}").as_bytes()).unwrap();
         let second = read_transcript(&path, Provider::Codex, Some(&first.position)).unwrap();
         assert!(second.resumed);
-        assert_eq!((second.records.len(), second.records[0].totals.total(), second.records[0].model.as_str(), second.tail.len()), (1, 55, "gpt-6-sol", 0));
+        assert_eq!(
+            (second.records.len(), second.records[0].totals.total(), second.records[0].model.as_str(), second.tail.len()),
+            (1, 55, "gpt-6-sol", 0)
+        );
         std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(format!("{rest}\n").as_bytes()).unwrap();
         let third = read_transcript(&path, Provider::Codex, Some(&second.position)).unwrap();
         // The finished line repeats the second request's counters exactly: a repeat, not billed.
@@ -968,7 +1095,11 @@ mod tests {
         std::fs::write(&rollout, format!("{}\n", CODEX_LINES.join("\n"))).unwrap();
         // The same session resumed in a second rollout that copies the first request.
         std::fs::write(codex_dir.join("2026/11/05/rollout-b.jsonl"), format!("{}\n", CODEX_LINES.join("\n"))).unwrap();
-        let claude_line = |id: &str| format!(r#"{{"type":"assistant","timestamp":"2026-11-05T11:00:00.000Z","sessionId":"c-1","requestId":"req_{id}","message":{{"id":"msg_{id}","model":"claude-opus-5-5","usage":{{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":0,"output_tokens":20}}}}}}"#);
+        let claude_line = |id: &str| {
+            format!(
+                r#"{{"type":"assistant","timestamp":"2026-11-05T11:00:00.000Z","sessionId":"c-1","requestId":"req_{id}","message":{{"id":"msg_{id}","model":"claude-opus-5-5","usage":{{"input_tokens":10,"cache_read_input_tokens":100,"cache_creation_input_tokens":0,"output_tokens":20}}}}}}"#
+            )
+        };
         // Two blocks of one message, and a copy in a forked transcript.
         std::fs::write(claude_dir.join("vault/c-1.jsonl"), format!("{}\n{}\n", claude_line("1"), claude_line("1"))).unwrap();
         std::fs::write(claude_dir.join("vault/c-2.jsonl"), format!("{}\n{}\n", claude_line("1"), claude_line("2"))).unwrap();
@@ -979,7 +1110,10 @@ mod tests {
         let snapshot = scanner.scan(&window, now, false);
         let tokens = |s: &Snapshot, p: Provider| s.buckets.iter().filter(|b| b.provider == Some(p)).map(|b| b.totals.total()).sum::<i64>();
         assert_eq!((tokens(&snapshot, Provider::Codex), tokens(&snapshot, Provider::Claude)), (110, 260));
-        assert_eq!(snapshot.sources.iter().map(|s| (s.read_files, s.scanned_files, s.sessions)).collect::<Vec<_>>(), [(2, 2, 1), (2, 2, 1)]);
+        assert_eq!(
+            snapshot.sources.iter().map(|s| (s.read_files, s.scanned_files, s.sessions)).collect::<Vec<_>>(),
+            [(2, 2, 1), (2, 2, 1)]
+        );
         // A new scanner reads the saved cache: nothing is read again.
         let mut warm = Scanner::new(&support, dirs.clone());
         let again = warm.scan(&window, now, false);

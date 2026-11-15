@@ -186,9 +186,20 @@ fn vault_key(vault: &Path) -> String {
 }
 
 pub fn pomodoro_settings(settings: &Settings) -> PomodoroSettings {
-    let profiles: Vec<pomo::Profile> = settings.pomodoro_profiles.iter().map(|p| pomo::Profile { id: p.id.clone(), name: p.name.clone(), focus: p.focus, short: p.short, long: p.long }).collect();
-    let profile = pomo::active_profile(&profiles, &settings.pomodoro_profile).cloned().unwrap_or_else(|| pomo::default_profiles().remove(0));
-    PomodoroSettings { focus: profile.focus, short: profile.short, long: profile.long, every: settings.pomodoro_long_break_every as u32, pause_between: settings.pomodoro_pause_between }
+    let profiles: Vec<pomo::Profile> = settings
+        .pomodoro_profiles
+        .iter()
+        .map(|p| pomo::Profile { id: p.id.clone(), name: p.name.clone(), focus: p.focus, short: p.short, long: p.long })
+        .collect();
+    let profile =
+        pomo::active_profile(&profiles, &settings.pomodoro_profile).cloned().unwrap_or_else(|| pomo::default_profiles().remove(0));
+    PomodoroSettings {
+        focus: profile.focus,
+        short: profile.short,
+        long: profile.long,
+        every: settings.pomodoro_long_break_every as u32,
+        pause_between: settings.pomodoro_pause_between,
+    }
 }
 
 impl Organize {
@@ -217,15 +228,22 @@ impl Organize {
         let settings = crate::appearance::settings(cx).clone();
         let folder = tasks_folder_of(&settings.tasks_folder);
         // The ledger: this app's copy, with the Electron app's rows merged in.
-        let mut data = support().and_then(|dir| std::fs::read_to_string(dir.join("tasks").join(format!("{hash}.json"))).ok()).map(|text| TaskData::parse(&text)).unwrap_or_default();
-        if let Some(electron) = electron_data().and_then(|dir| std::fs::read_to_string(dir.join("tasks").join(format!("{hash}.json"))).ok()) {
+        let mut data = support()
+            .and_then(|dir| std::fs::read_to_string(dir.join("tasks").join(format!("{hash}.json"))).ok())
+            .map(|text| TaskData::parse(&text))
+            .unwrap_or_default();
+        if let Some(electron) = electron_data().and_then(|dir| std::fs::read_to_string(dir.join("tasks").join(format!("{hash}.json"))).ok())
+        {
             let theirs = TaskData::parse(&electron);
             if data.absorb(&theirs) {
                 log::info!("organize: merged the Electron app's task ledger");
             }
         }
         let now = clock::now_ms();
-        let local = support().and_then(|dir| std::fs::read_to_string(dir.join("organize").join(format!("{hash}.json"))).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).unwrap_or(Value::Null);
+        let local = support()
+            .and_then(|dir| std::fs::read_to_string(dir.join("organize").join(format!("{hash}.json"))).ok())
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .unwrap_or(Value::Null);
         let pomodoro = TimerState::restore(&local["pomodoro"]);
         let timers = organize::timer::restore_timers(&local["timers"]);
         let stopwatch = Stopwatch::restore(&local["stopwatch"]);
@@ -370,7 +388,8 @@ impl Organize {
             return;
         }
         let folder_changed = tasks_folder_of(&next.tasks_folder) != self.folder();
-        let sync_changed = (next.tasks_sync, next.tasks_sync_url.clone()) != (self.settings.tasks_sync, self.settings.tasks_sync_url.clone());
+        let sync_changed =
+            (next.tasks_sync, next.tasks_sync_url.clone()) != (self.settings.tasks_sync, self.settings.tasks_sync_url.clone());
         if next.notification_volume != self.settings.notification_volume {
             self.sink.prepare_chime(next.notification_volume as f64);
         }
@@ -446,7 +465,10 @@ impl Organize {
         let drafts_changed = drafts != self.draft_texts;
         if let Some(files) = scanned {
             // What this app wrote and the files now show is no longer needed in place of them.
-            self.written.retain(|path, text| files.files.get(path).is_none_or(|(_, disk)| disk.as_str() != text.as_str()) && self.task_files.files.get(path).map(|(s, _)| *s) == files.files.get(path).map(|(s, _)| *s));
+            self.written.retain(|path, text| {
+                files.files.get(path).is_none_or(|(_, disk)| disk.as_str() != text.as_str())
+                    && self.task_files.files.get(path).map(|(s, _)| *s) == files.files.get(path).map(|(s, _)| *s)
+            });
             self.task_files = files;
         } else if !drafts_changed && self.index.ready {
             return;
@@ -479,7 +501,9 @@ impl Organize {
             parsed.insert(path.clone(), (text, note.clone()));
             notes.push((path, note));
         }
-        let unchanged = self.index.ready && notes.len() == self.index.notes.len() && notes.iter().all(|(p, n)| self.index.notes.get(p).is_some_and(|old| Arc::ptr_eq(old, n)));
+        let unchanged = self.index.ready
+            && notes.len() == self.index.notes.len()
+            && notes.iter().all(|(p, n)| self.index.notes.get(p).is_some_and(|old| Arc::ptr_eq(old, n)));
         self.parsed = parsed;
         if unchanged {
             return;
@@ -561,7 +585,12 @@ impl Organize {
 
     /// Runs task actions against the notes and the ledger, then takes their
     /// writes into the index at once.
-    pub fn act<R>(&mut self, history: bool, cx: &mut Context<Self>, work: impl FnOnce(&mut Actions) -> Result<R, String>) -> Result<R, String> {
+    pub fn act<R>(
+        &mut self,
+        history: bool,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&mut Actions) -> Result<R, String>,
+    ) -> Result<R, String> {
         let today = clock::today();
         let vault = self.vault.clone();
         let (result, written) = {
@@ -732,7 +761,13 @@ impl Organize {
     fn log_session(&mut self, finished: &pomo::FinishedPhase, cx: &mut Context<Self>) -> Result<(), String> {
         let zone = clock::zone();
         let day = organize::time::local_day(finished.started_at, zone);
-        let line = pomo::format_session(finished.started_at, finished.ended_at, finished.minutes, finished.task.as_ref().map(|t| t.title.as_str()), zone);
+        let line = pomo::format_session(
+            finished.started_at,
+            finished.ended_at,
+            finished.minutes,
+            finished.task.as_ref().map(|t| t.title.as_str()),
+            zone,
+        );
         let path = pomo::pomodoro_note_path(&self.settings.pomodoro_folder, &day);
         let vault = self.vault.clone();
         let (result, written) = {
@@ -785,9 +820,18 @@ impl Organize {
             pomo::Phase::Focus => "focus session",
         };
         let next = format!("{}-minute {kind}", finished.next_minutes);
-        let title = if finished.phase == pomo::Phase::Focus { "Focus session done".to_owned() } else { format!("{} over", finished.phase.name()) };
-        let done = if finished.phase == pomo::Phase::Focus { format!("{} min{}. ", finished.minutes, finished.task.as_ref().map_or(String::new(), |t| format!(" on {}", t.title))) } else { String::new() };
-        let body = if finished.started { format!("{done}Your {next} has started.") } else { format!("{done}Your {next} is next. Press Start when you’re ready.") };
+        let title =
+            if finished.phase == pomo::Phase::Focus { "Focus session done".to_owned() } else { format!("{} over", finished.phase.name()) };
+        let done = if finished.phase == pomo::Phase::Focus {
+            format!("{} min{}. ", finished.minutes, finished.task.as_ref().map_or(String::new(), |t| format!(" on {}", t.title)))
+        } else {
+            String::new()
+        };
+        let body = if finished.started {
+            format!("{done}Your {next} has started.")
+        } else {
+            format!("{done}Your {next} is next. Press Start when you’re ready.")
+        };
         if self.settings.system_notifications {
             self.post(&Posted { id: format!("pomodoro:{}", finished.ended_at), title, body });
         }
@@ -831,7 +875,11 @@ impl Organize {
     // Notifications.
 
     fn items(&mut self) -> Arc<Vec<NotificationItem>> {
-        let key = self.revisions.tasks ^ (self.revisions.ledger << 16) ^ (self.revisions.reminders << 32) ^ (self.revisions.settings << 48) ^ self.revisions.today.rotate_left(7);
+        let key = self.revisions.tasks
+            ^ (self.revisions.ledger << 16)
+            ^ (self.revisions.reminders << 32)
+            ^ (self.revisions.settings << 48)
+            ^ self.revisions.today.rotate_left(7);
         if let Some((cached, items)) = &self.items
             && *cached == key
         {
@@ -840,9 +888,21 @@ impl Organize {
         let zone = clock::zone();
         let mut items = Vec::new();
         if self.settings.task_notifications {
-            let projects: HashMap<String, String> = self.index.projects.iter().map(|p| (p.path.clone(), if p.inbox { "Inbox".to_owned() } else { project_name(&p.path) })).collect();
+            let projects: HashMap<String, String> = self
+                .index
+                .projects
+                .iter()
+                .map(|p| (p.path.clone(), if p.inbox { "Inbox".to_owned() } else { project_name(&p.path) }))
+                .collect();
             let ledger = self.ledger();
-            items.extend(task_items(&self.index.tasks, &projects, &self.settings.all_day_reminder_time, ledger.as_ref(), &self.today, zone));
+            items.extend(task_items(
+                &self.index.tasks,
+                &projects,
+                &self.settings.all_day_reminder_time,
+                ledger.as_ref(),
+                &self.today,
+                zone,
+            ));
         }
         items.extend(reminder_items(&self.reminders, &self.today, zone));
         let items = Arc::new(items);
@@ -878,7 +938,9 @@ impl Organize {
         }
         if let Some(timer) = id.strip_prefix("timer:") {
             let timer = timer.to_owned();
-            self.timers_change(cx, |timers, _| timers.iter().map(|t| if t.id == timer { Timer { dismissed: true, ..t.clone() } } else { t.clone() }).collect());
+            self.timers_change(cx, |timers, _| {
+                timers.iter().map(|t| if t.id == timer { Timer { dismissed: true, ..t.clone() } } else { t.clone() }).collect()
+            });
             cx.emit(OrganizeEvent::OpenApplet { kind: "timer", state: serde_json::Map::new() });
             return;
         }
@@ -972,7 +1034,11 @@ impl Organize {
                 }
                 if self.settings.system_notifications {
                     let name = organize::timer::timer_name(timer);
-                    self.post(&Posted { id: format!("timer:{}", timer.id), title: format!("{name} — time’s up"), body: format!("Your {} timer has finished.", organize::timer::length_label(timer.length)) });
+                    self.post(&Posted {
+                        id: format!("timer:{}", timer.id),
+                        title: format!("{name} — time’s up"),
+                        body: format!("Your {} timer has finished.", organize::timer::length_label(timer.length)),
+                    });
                 }
             }
             cx.notify();
@@ -1020,7 +1086,11 @@ impl Organize {
                 fresh = true;
                 if self.settings.system_notifications {
                     let kind = if arrived.item.source == organize::notify::Source::Task { "Task due" } else { "Reminder" };
-                    self.post(&Posted { id: arrived.item.id.clone(), title: arrived.item.title.clone(), body: format!("{kind} · {}", arrived.item.detail) });
+                    self.post(&Posted {
+                        id: arrived.item.id.clone(),
+                        title: arrived.item.title.clone(),
+                        body: format!("{kind} · {}", arrived.item.detail),
+                    });
                 }
             }
             if fresh {
@@ -1057,7 +1127,8 @@ impl Organize {
 
     pub fn has_token(&self) -> bool {
         let key = vault_key(&self.vault);
-        support().is_some_and(|dir| organize::sync::TokenStore::new(&dir).has(&key)) || (self.settings.tasks_sync && electron_data().is_some_and(|dir| organize::sync::TokenStore::new(&dir).has(&key)))
+        support().is_some_and(|dir| organize::sync::TokenStore::new(&dir).has(&key))
+            || (self.settings.tasks_sync && electron_data().is_some_and(|dir| organize::sync::TokenStore::new(&dir).has(&key)))
     }
 
     /// Settings → Tasks: saves (or, with `None`, forgets) the token.
@@ -1073,7 +1144,13 @@ impl Organize {
         let on = self.settings.tasks_sync && !self.settings.tasks_sync_url.trim().is_empty();
         let journal = &self.store.data.sync;
         SyncStatus {
-            state: if !on { SyncState::Off } else if journal.last_error.is_some() { SyncState::Error } else { SyncState::Idle },
+            state: if !on {
+                SyncState::Off
+            } else if journal.last_error.is_some() {
+                SyncState::Error
+            } else {
+                SyncState::Idle
+            },
             last_sync: journal.last_sync.map(|v| v as i64),
             error: journal.last_error.clone(),
         }
@@ -1126,7 +1203,8 @@ impl Organize {
         if let Some(next) = organize::engine::observe_local(&self.store.data, &self.index, &now, clock::zone()) {
             self.store.set_data(next);
         }
-        let (client, outbox, cursor) = (self.store.data.sync.client_id.clone(), self.store.data.sync.outbox.clone(), self.store.data.sync.cursor.clone());
+        let (client, outbox, cursor) =
+            (self.store.data.sync.client_id.clone(), self.store.data.sync.outbox.clone(), self.store.data.sync.cursor.clone());
         cx.spawn(async move |this, cx| {
             let (url2, token2) = (url.clone(), token.clone());
             let fetched = cx
@@ -1149,7 +1227,9 @@ impl Organize {
                 let index = o.index.clone();
                 let today = clock::today();
                 let write = plan.write.clone();
-                o.act(false, cx, |actions| organize::sync::write_rows(actions.store, actions.notes, &index, &write, &today, clock::zone()))?;
+                o.act(false, cx, |actions| {
+                    organize::sync::write_rows(actions.store, actions.notes, &index, &write, &today, clock::zone())
+                })?;
                 let current = o.store.data.clone();
                 o.store.set_data(organize::engine::rebase(&current, &snapshot, &plan.data));
                 o.save_ledger();

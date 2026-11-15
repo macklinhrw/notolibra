@@ -80,11 +80,7 @@ fn prepare(dir: &Path, tag: &str) -> anyhow::Result<UboResources> {
         // Keep the converted resources only, not the sources.
         let _ = std::fs::remove_dir_all(&sources);
         prune_other_releases(dir, tag);
-        log::info!(
-            "converted uBlock Origin {tag}: {} scriptlets, {} redirect resources",
-            scriptlets.len(),
-            redirects.len()
-        );
+        log::info!("converted uBlock Origin {tag}: {} scriptlets, {} redirect resources", scriptlets.len(), redirects.len());
     }
     read_converted(dir, tag.to_owned())
 }
@@ -102,13 +98,7 @@ fn read_converted(dir: &Path, tag: String) -> anyhow::Result<UboResources> {
 /// release needs shouldn't hold the release back.
 fn get(url: &str) -> anyhow::Result<Vec<u8>> {
     let once = || -> anyhow::Result<Vec<u8>> {
-        Ok(ureq::get(url)
-            .header("User-Agent", "Notolibra")
-            .call()?
-            .body_mut()
-            .with_config()
-            .limit(16 * 1024 * 1024)
-            .read_to_vec()?)
+        Ok(ureq::get(url).header("User-Agent", "Notolibra").call()?.body_mut().with_config().limit(16 * 1024 * 1024).read_to_vec()?)
     };
     let mut attempt = 1;
     loop {
@@ -125,17 +115,9 @@ fn get(url: &str) -> anyhow::Result<Vec<u8>> {
 }
 
 fn latest_tag() -> anyhow::Result<String> {
-    let release: serde_json::Value = serde_json::from_slice(&get(&format!(
-        "https://api.github.com/repos/{REPO}/releases/latest"
-    ))?)?;
-    let tag = release["tag_name"]
-        .as_str()
-        .ok_or_else(|| anyhow::anyhow!("no tag_name in uBlock Origin's latest release"))?;
-    anyhow::ensure!(
-        tag.chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'),
-        "unexpected release tag {tag:?}"
-    );
+    let release: serde_json::Value = serde_json::from_slice(&get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?)?;
+    let tag = release["tag_name"].as_str().ok_or_else(|| anyhow::anyhow!("no tag_name in uBlock Origin's latest release"))?;
+    anyhow::ensure!(tag.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-'), "unexpected release tag {tag:?}");
     Ok(tag.to_owned())
 }
 
@@ -146,11 +128,7 @@ fn newest_cached(dir: &Path) -> Option<String> {
         .filter_map(|entry| {
             let name = entry.file_name().to_string_lossy().into_owned();
             let tag = name.strip_prefix("ubo-")?.to_owned();
-            entry
-                .path()
-                .join("scriptlets.json")
-                .exists()
-                .then_some(())?;
+            entry.path().join("scriptlets.json").exists().then_some(())?;
             Some((entry.metadata().ok()?.modified().ok()?, tag))
         })
         .collect();
@@ -176,22 +154,15 @@ fn prune_other_releases(dir: &Path, keep: &str) {
 /// stopped.
 fn download_sources(tag: &str, dest: &Path) -> anyhow::Result<()> {
     for folder in ["src/js/resources", "src/web_accessible_resources"] {
-        let listing: serde_json::Value = serde_json::from_slice(&get(&format!(
-            "https://api.github.com/repos/{REPO}/contents/{folder}?ref={tag}"
-        ))?)?;
-        let entries = listing
-            .as_array()
-            .ok_or_else(|| anyhow::anyhow!("unexpected listing for {folder}"))?;
+        let listing: serde_json::Value =
+            serde_json::from_slice(&get(&format!("https://api.github.com/repos/{REPO}/contents/{folder}?ref={tag}"))?)?;
+        let entries = listing.as_array().ok_or_else(|| anyhow::anyhow!("unexpected listing for {folder}"))?;
         std::fs::create_dir_all(dest.join(folder))?;
         for entry in entries {
-            let (Some("file"), Some(name)) = (entry["type"].as_str(), entry["name"].as_str())
-            else {
+            let (Some("file"), Some(name)) = (entry["type"].as_str(), entry["name"].as_str()) else {
                 continue;
             };
-            anyhow::ensure!(
-                !name.contains('/') && !name.contains("..") && !name.starts_with('.'),
-                "unexpected file name {name:?}"
-            );
+            anyhow::ensure!(!name.contains('/') && !name.contains("..") && !name.starts_with('.'), "unexpected file name {name:?}");
             let path = format!("{folder}/{name}");
             if !dest.join(&path).exists() {
                 fetch_file(tag, &path, dest)?;
@@ -203,9 +174,7 @@ fn download_sources(tag: &str, dest: &Path) -> anyhow::Result<()> {
 }
 
 fn fetch_file(tag: &str, path: &str, dest: &Path) -> anyhow::Result<()> {
-    let bytes = get(&format!(
-        "https://raw.githubusercontent.com/{REPO}/{tag}/{path}"
-    ))?;
+    let bytes = get(&format!("https://raw.githubusercontent.com/{REPO}/{tag}/{path}"))?;
     let target = dest.join(path);
     if let Some(parent) = target.parent() {
         std::fs::create_dir_all(parent)?;
@@ -264,19 +233,11 @@ fn convert_scriptlets(root: &Path, tag: &str) -> anyhow::Result<Vec<Resource>> {
         tag: String,
     }
     impl Loader for SourceLoader {
-        fn load<'js>(
-            &mut self,
-            ctx: &Ctx<'js>,
-            path: &str,
-            _attributes: Option<ImportAttributes<'js>>,
-        ) -> rquickjs::Result<Module<'js>> {
+        fn load<'js>(&mut self, ctx: &Ctx<'js>, path: &str, _attributes: Option<ImportAttributes<'js>>) -> rquickjs::Result<Module<'js>> {
             let file = Path::new(path);
             if !file.exists() {
-                let relative = file
-                    .strip_prefix(&self.root)
-                    .map_err(|_| rquickjs::Error::new_loading(path))?;
-                fetch_file(&self.tag, &relative.to_string_lossy(), &self.root)
-                    .map_err(|_| rquickjs::Error::new_loading(path))?;
+                let relative = file.strip_prefix(&self.root).map_err(|_| rquickjs::Error::new_loading(path))?;
+                fetch_file(&self.tag, &relative.to_string_lossy(), &self.root).map_err(|_| rquickjs::Error::new_loading(path))?;
             }
             Module::declare(ctx.clone(), path, std::fs::read(file)?)
         }
@@ -296,13 +257,7 @@ fn convert_scriptlets(root: &Path, tag: &str) -> anyhow::Result<Vec<Resource>> {
     }
 
     let runtime = Runtime::new()?;
-    runtime.set_loader(
-        SourceResolver(root.to_path_buf()),
-        SourceLoader {
-            root: root.to_path_buf(),
-            tag: tag.to_owned(),
-        },
-    );
+    runtime.set_loader(SourceResolver(root.to_path_buf()), SourceLoader { root: root.to_path_buf(), tag: tag.to_owned() });
     let context = Context::full(&runtime)?;
     let main = root.join("src/js/resources/notolibra-export.js");
     let main_name = main.to_string_lossy().into_owned();
@@ -317,38 +272,24 @@ fn convert_scriptlets(root: &Path, tag: &str) -> anyhow::Result<Vec<Resource>> {
                 requiresTrust: !!s.requiresTrust,
             })));
         "#;
-        let promise = Module::evaluate(ctx.clone(), main_name.as_str(), source)
-            .map_err(|error| js_error(&ctx, error))?;
-        promise
-            .finish::<()>()
-            .map_err(|error| js_error(&ctx, error))?;
+        let promise = Module::evaluate(ctx.clone(), main_name.as_str(), source).map_err(|error| js_error(&ctx, error))?;
+        promise.finish::<()>().map_err(|error| js_error(&ctx, error))?;
         Ok(ctx.globals().get("__notolibraScriptlets")?)
     })?;
     let registered: Vec<Registered> = serde_json::from_str(&json)?;
-    anyhow::ensure!(
-        !registered.is_empty(),
-        "uBlock Origin registered no scriptlets"
-    );
+    anyhow::ensure!(!registered.is_empty(), "uBlock Origin registered no scriptlets");
     let encode = |text: &str| base64::engine::general_purpose::STANDARD.encode(text);
     Ok(registered
         .into_iter()
         .map(|scriptlet| {
-            let kind = if scriptlet.name.ends_with(".fn") {
-                MimeType::FnJavascript
-            } else {
-                MimeType::ApplicationJavascript
-            };
+            let kind = if scriptlet.name.ends_with(".fn") { MimeType::FnJavascript } else { MimeType::ApplicationJavascript };
             Resource {
                 content: encode(&scriptlet.source),
                 name: scriptlet.name,
                 aliases: scriptlet.aliases,
                 kind: ResourceType::Mime(kind),
                 dependencies: scriptlet.dependencies,
-                permission: if scriptlet.requires_trust {
-                    TRUSTED
-                } else {
-                    PermissionMask::default()
-                },
+                permission: if scriptlet.requires_trust { TRUSTED } else { PermissionMask::default() },
             }
         })
         .collect())
@@ -357,10 +298,8 @@ fn convert_scriptlets(root: &Path, tag: &str) -> anyhow::Result<Vec<Resource>> {
 fn js_error(ctx: &rquickjs::Ctx<'_>, error: rquickjs::Error) -> anyhow::Error {
     if matches!(error, rquickjs::Error::Exception) {
         let exception = ctx.catch();
-        let message = exception
-            .as_exception()
-            .map(|e| format!("{:?}: {:?}", e.message(), e.stack()))
-            .unwrap_or_else(|| format!("{exception:?}"));
+        let message =
+            exception.as_exception().map(|e| format!("{:?}: {:?}", e.message(), e.stack())).unwrap_or_else(|| format!("{exception:?}"));
         anyhow::anyhow!("uBlock Origin scriptlets: {message}")
     } else {
         anyhow::anyhow!("uBlock Origin scriptlets: {error}")
@@ -372,10 +311,8 @@ fn js_error(ctx: &rquickjs::Ctx<'_>, error: rquickjs::Error) -> anyhow::Error {
 fn assemble_redirects(sources: &Path) -> anyhow::Result<Vec<Resource>> {
     let war: PathBuf = sources.join("src/web_accessible_resources");
     let index: PathBuf = sources.join("src/js/redirect-resources.js");
-    std::panic::catch_unwind(|| {
-        adblock::resources::resource_assembler::assemble_web_accessible_resources(&war, &index)
-    })
-    .map_err(|_| anyhow::anyhow!("couldn't read uBlock Origin's redirect-resources.js"))
+    std::panic::catch_unwind(|| adblock::resources::resource_assembler::assemble_web_accessible_resources(&war, &index))
+        .map_err(|_| anyhow::anyhow!("couldn't read uBlock Origin's redirect-resources.js"))
 }
 
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {

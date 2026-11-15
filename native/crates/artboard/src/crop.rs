@@ -58,7 +58,16 @@ impl Handle {
 /// `frameHandles`: corners then edge midpoints, in [`Handle::ORDER`].
 pub fn frame_handles(points: &[Point; 4]) -> [Point; 8] {
     let mid = |a: Point, b: Point| point((a.x + b.x) / 2., (a.y + b.y) / 2.);
-    [points[0], points[1], points[2], points[3], mid(points[0], points[1]), mid(points[1], points[2]), mid(points[2], points[3]), mid(points[3], points[0])]
+    [
+        points[0],
+        points[1],
+        points[2],
+        points[3],
+        mid(points[0], points[1]),
+        mid(points[1], points[2]),
+        mid(points[2], points[3]),
+        mid(points[3], points[0]),
+    ]
 }
 
 /// `imagePixel`: world point → image pixel (0, 0 is the image's top-left).

@@ -44,7 +44,9 @@ impl PageRecorder {
         super::submit(move |store| {
             for action in actions {
                 let result = match action {
-                    HistoryAction::Visit { url, transition } => store.record_visit(&Visit { url, title: None, time: now, transition }).map(|_| ()),
+                    HistoryAction::Visit { url, transition } => {
+                        store.record_visit(&Visit { url, title: None, time: now, transition }).map(|_| ())
+                    }
                     HistoryAction::Title { url, title } => store.set_title(&url, &title).map(|_| ()),
                 };
                 if let Err(error) = result {
@@ -64,7 +66,11 @@ impl PageRecorder {
         self.icon = Some(png.clone());
         let (url, png) = (url.to_owned(), png.clone());
         // Without the icon's own address, the page's site names it.
-        let icon_url = if icon_url.is_empty() { format!("{}/favicon", url.split('/').take(3).collect::<Vec<_>>().join("/")) } else { icon_url.to_owned() };
+        let icon_url = if icon_url.is_empty() {
+            format!("{}/favicon", url.split('/').take(3).collect::<Vec<_>>().join("/"))
+        } else {
+            icon_url.to_owned()
+        };
         super::submit(move |store| {
             if let Err(error) = store.set_icon(&url, &icon_url, &png) {
                 log::warn!("history: icon: {error}");

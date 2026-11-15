@@ -149,7 +149,15 @@ impl WebView {
         }
     }
 
-    fn mouse(&self, kind: MouseKind, position: Point<Pixels>, button: MouseButton, pressed: Option<MouseButton>, clicks: usize, modifiers: Modifiers) {
+    fn mouse(
+        &self,
+        kind: MouseKind,
+        position: Point<Pixels>,
+        button: MouseButton,
+        pressed: Option<MouseButton>,
+        clicks: usize,
+        modifiers: Modifiers,
+    ) {
         let (Some(page), Some((bounds, _))) = (self.handle(), self.geometry) else { return };
         page.send_mouse(&MouseInput {
             kind,
@@ -216,20 +224,45 @@ impl Element for WebViewElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Hitbox {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Hitbox {
         self.view.update(cx, |view, _| view.layout(bounds, window));
         window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), hitbox: &mut Hitbox, window: &mut Window, cx: &mut App) {
-        let (frame, stale, cursor) = self.view.update(cx, |view, _| (view.frame.as_ref().map(|(image, _)| image.clone()), std::mem::take(&mut view.stale), view.page.lock().unwrap().cursor));
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Hitbox,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let (frame, stale, cursor) = self.view.update(cx, |view, _| {
+            (view.frame.as_ref().map(|(image, _)| image.clone()), std::mem::take(&mut view.stale), view.page.lock().unwrap().cursor)
+        });
         for old in stale {
             let _ = window.drop_image(old);
         }
@@ -250,7 +283,14 @@ impl Element for WebViewElement {
         let hit = hitbox.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && (hit.is_hovered(window) || event.pressed_button.is_some()) {
-                view.read(cx).mouse(MouseKind::Move, event.position, event.pressed_button.unwrap_or(MouseButton::Left), event.pressed_button, 0, event.modifiers);
+                view.read(cx).mouse(
+                    MouseKind::Move,
+                    event.position,
+                    event.pressed_button.unwrap_or(MouseButton::Left),
+                    event.pressed_button,
+                    0,
+                    event.modifiers,
+                );
             }
         });
         let view = self.view.clone();

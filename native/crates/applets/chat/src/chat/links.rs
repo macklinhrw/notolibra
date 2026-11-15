@@ -30,10 +30,12 @@ use serde_json::{Map, Value};
 /// Anything else, as written.
 pub fn agent_target(raw: &str, vault: &std::path::Path) -> String {
     use std::sync::LazyLock;
-    static LINE: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?::\d+(?::\d+)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$").unwrap());
+    static LINE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?::\d+(?::\d+)?|#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$").unwrap());
     let target = raw.trim().trim_start_matches('<').trim_end_matches('>');
     let lower = target.to_ascii_lowercase();
-    let scheme = lower.find(':').is_some_and(|at| at > 1 && lower[..at].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
+    let scheme =
+        lower.find(':').is_some_and(|at| at > 1 && lower[..at].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')));
     if scheme && !lower.starts_with("file:") {
         return target.to_owned();
     }
@@ -60,13 +62,16 @@ pub fn agent_target(raw: &str, vault: &std::path::Path) -> String {
             }
         }
     }
-    let encoded: String = decoded.chars().map(|c| match c {
-        ' ' => "%20".to_owned(),
-        '%' => "%25".to_owned(),
-        '#' => "%23".to_owned(),
-        '?' => "%3F".to_owned(),
-        c => c.to_string(),
-    }).collect();
+    let encoded: String = decoded
+        .chars()
+        .map(|c| match c {
+            ' ' => "%20".to_owned(),
+            '%' => "%25".to_owned(),
+            '#' => "%23".to_owned(),
+            '?' => "%3F".to_owned(),
+            c => c.to_string(),
+        })
+        .collect();
     format!("file://{encoded}")
 }
 

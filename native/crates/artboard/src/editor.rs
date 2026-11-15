@@ -18,14 +18,18 @@ use crate::actions::{self, Action, ActionState, Grid, KeyInput, Mode};
 use crate::crop::{Handle, crop_to_box, drag_crop_handle, frame_handles, image_pixel, pan_crop, zoom_crop};
 use crate::fractional::{key_between, keys_between};
 use crate::geometry::{
-    Lookup, Point, Rect, box_corners, box_from_points, center, corners, expand, flip_item, hit_item, in_box, item_touches_box, local_box, move_item, normalize_angle, point, rotate_item, scale_item,
-    segment_distance, snap_angle, union, world_box,
+    Lookup, Point, Rect, box_corners, box_from_points, center, corners, expand, flip_item, hit_item, in_box, item_touches_box, local_box,
+    move_item, normalize_angle, point, rotate_item, scale_item, segment_distance, snap_angle, union, world_box,
 };
 use crate::layout::{self, Entry, Moves, NormalizeRule, Side, SortKind};
 use crate::model::{
-    DrawColor, DrawDash, DrawSize, Group, Image, Item, Kind, NOTE_MARGIN_COMFORTABLE, NOTE_MARGIN_COMPACT, NOTE_WRAP, Note, Stroke, crop_of, image_name, image_path, new_item_id, parse_item,
+    DrawColor, DrawDash, DrawSize, Group, Image, Item, Kind, NOTE_MARGIN_COMFORTABLE, NOTE_MARGIN_COMPACT, NOTE_WRAP, Note, Stroke,
+    crop_of, image_name, image_path, new_item_id, parse_item,
 };
-use crate::snapping::{self, AXIS_LOCK_DISTANCE, FLIP_DISTANCE, Guide, HANDLE_SIZE, NEIGHBOUR_DISTANCE, ROTATE_REACH, grid_step, lock_axis, snap_to_neighbours, to_grid};
+use crate::snapping::{
+    self, AXIS_LOCK_DISTANCE, FLIP_DISTANCE, Guide, HANDLE_SIZE, NEIGHBOUR_DISTANCE, ROTATE_REACH, grid_step, lock_axis,
+    snap_to_neighbours, to_grid,
+};
 use crate::store::BoardStore;
 use canvas_core::json::{self, Value};
 use serde::{Deserialize, Serialize};
@@ -137,7 +141,8 @@ impl Preferences {
     /// `loadPreferences`'s clamps: padding 0–999, slideshow 1–3600 s (10 when unset).
     pub fn sanitized(mut self) -> Self {
         self.padding = if self.padding.is_finite() { self.padding.clamp(0., 999.) } else { 0. };
-        self.slideshow_seconds = if self.slideshow_seconds.is_finite() && self.slideshow_seconds != 0. { self.slideshow_seconds.clamp(1., 3600.) } else { 10. };
+        self.slideshow_seconds =
+            if self.slideshow_seconds.is_finite() && self.slideshow_seconds != 0. { self.slideshow_seconds.clamp(1., 3600.) } else { 10. };
         if self.last_grid == GridStyle::None {
             self.last_grid = GridStyle::Lines;
         }
@@ -1041,7 +1046,13 @@ impl ArtboardEditor {
         let at = images.iter().position(|i| Some(&i.id) == current.as_ref());
         let n = images.len() as i64;
         let index = match at {
-            None => if direction > 0 { 0 } else { n - 1 },
+            None => {
+                if direction > 0 {
+                    0
+                } else {
+                    n - 1
+                }
+            }
             Some(at) => ((at as i64 + direction as i64) % n + n) % n,
         };
         let id = images[index as usize].id.clone();
@@ -1144,7 +1155,11 @@ impl ArtboardEditor {
         let tolerance = 3. / self.camera.z;
         let all = self.store.all();
         let pickable = |i: &Item| !i.locked || self.selected.contains(&i.id);
-        let hit = all.iter().rev().find(|i| !i.is_group() && pickable(i) && hit_item(i, p, &self.store, tolerance)).or_else(|| all.iter().rev().find(|i| i.is_group() && pickable(i) && hit_item(i, p, &self.store, 0.)));
+        let hit = all
+            .iter()
+            .rev()
+            .find(|i| !i.is_group() && pickable(i) && hit_item(i, p, &self.store, tolerance))
+            .or_else(|| all.iter().rev().find(|i| i.is_group() && pickable(i) && hit_item(i, p, &self.store, 0.)));
         hit.map(|h| self.lift(h.clone()))
     }
     fn lift(&self, item: Arc<Item>) -> Arc<Item> {
@@ -1195,7 +1210,10 @@ impl ArtboardEditor {
         if self.held.contains("Space") {
             self.space_tap = false;
         }
-        let pan = input.button == 1 || self.tool == Tool::Hand || (self.held.contains("Space") && !input.shift) || (input.alt && !input.shift && !input.mod_ && self.mode() != Mode::Draw);
+        let pan = input.button == 1
+            || self.tool == Tool::Hand
+            || (self.held.contains("Space") && !input.shift)
+            || (input.alt && !input.shift && !input.mod_ && self.mode() != Mode::Draw);
         if pan {
             self.start_session(Session::Pan { pointer: input.id, last: screen });
             return;
@@ -1230,7 +1248,12 @@ impl ArtboardEditor {
                 self.start_session(Session::Erase { pointer: input.id, last: p });
                 self.erase(p, p);
             } else {
-                self.start_session(Session::Draw { pointer: input.id, points: vec![p.x, p.y], origin: p, axis: input.shift.then_some(DrawAxis::Undecided) });
+                self.start_session(Session::Draw {
+                    pointer: input.id,
+                    points: vec![p.x, p.y],
+                    origin: p,
+                    axis: input.shift.then_some(DrawAxis::Undecided),
+                });
             }
             return;
         }
@@ -1301,7 +1324,14 @@ impl ArtboardEditor {
                     self.select([hit.id.clone()]);
                 }
             }
-            self.start_session(Session::Press { pointer: input.id, origin: p, screen, hit: Some(hit.id.clone()), was_selected, shift: input.shift });
+            self.start_session(Session::Press {
+                pointer: input.id,
+                origin: p,
+                screen,
+                hit: Some(hit.id.clone()),
+                was_selected,
+                shift: input.shift,
+            });
             return;
         }
         if !input.shift {
@@ -1329,7 +1359,15 @@ impl ArtboardEditor {
             let single = (starts.len() == 1).then(|| starts.items[0].clone());
             let origin = single.as_ref().map_or(pivot, |s| point(s.x, s.y));
             let start = (p.y - origin.y).atan2(p.x - origin.x);
-            self.start_session(Session::Rotate { pointer: input.id, pivot: origin, start, starts, snapped: input.shift, individual: false, single });
+            self.start_session(Session::Rotate {
+                pointer: input.id,
+                pivot: origin,
+                start,
+                starts,
+                snapped: input.shift,
+                individual: false,
+                single,
+            });
         } else {
             self.start_move(input.id, p, MoveMode::Snap);
         }
@@ -1376,7 +1414,16 @@ impl ArtboardEditor {
             self.store.begin();
         }
         let screen_anchor = self.to_screen(p);
-        self.start_session(Session::Move { pointer, mode, starts, r#box: b, anchor: p, base: point(0., 0.), delta: point(0., 0.), screen_anchor });
+        self.start_session(Session::Move {
+            pointer,
+            mode,
+            starts,
+            r#box: b,
+            anchor: p,
+            base: point(0., 0.),
+            delta: point(0., 0.),
+            screen_anchor,
+        });
     }
     fn start_states(&self) -> Starts {
         Starts::new(self.targets(None).into_iter().filter(|i| !i.locked || self.selected.contains(&i.id)).collect())
@@ -1425,7 +1472,8 @@ impl ArtboardEditor {
                     return;
                 }
                 let (pointer, origin) = (*pointer, *origin);
-                let mode = if input.shift { if self.held.contains("Space") { MoveMode::Snap } else { MoveMode::Axis } } else { MoveMode::Free };
+                let mode =
+                    if input.shift { if self.held.contains("Space") { MoveMode::Snap } else { MoveMode::Axis } } else { MoveMode::Free };
                 self.start_move(pointer, origin, mode);
                 if self.session.is_some() {
                     self.pointer_move(input);
@@ -1437,7 +1485,11 @@ impl ArtboardEditor {
                 self.band = Some(band);
                 let mut pool = self.store.children("");
                 pool.extend(self.open_group_members());
-                let touched: Vec<String> = pool.iter().filter(|i| !i.locked && item_touches_box(i, &band, &self.store)).map(|i| self.lift(i.clone()).id.clone()).collect();
+                let touched: Vec<String> = pool
+                    .iter()
+                    .filter(|i| !i.locked && item_touches_box(i, &band, &self.store))
+                    .map(|i| self.lift(i.clone()).id.clone())
+                    .collect();
                 let mut next = base.clone();
                 next.extend(touched);
                 self.session = Some(session);
@@ -1457,7 +1509,11 @@ impl ArtboardEditor {
                         None => snap_angle(angle, step),
                     };
                 }
-                let next: Vec<Item> = starts.items.iter().map(|item| rotate_item(item, if *individual { point(item.x, item.y) } else { *pivot }, angle)).collect();
+                let next: Vec<Item> = starts
+                    .items
+                    .iter()
+                    .map(|item| rotate_item(item, if *individual { point(item.x, item.y) } else { *pivot }, angle))
+                    .collect();
                 self.store.put(next);
             }
             Session::Scale { pivot, reference, starts, individual, .. } => {
@@ -1467,7 +1523,11 @@ impl ArtboardEditor {
                     let factor = ((p.x - pivot.x) * rx + (p.y - pivot.y) * ry) / length;
                     // Past the pivot would scale through zero into a flip; PureRef ignores it.
                     if factor > 0.01 {
-                        let next: Vec<Item> = starts.items.iter().map(|item| scale_item(item, if *individual { point(item.x, item.y) } else { *pivot }, factor)).collect();
+                        let next: Vec<Item> = starts
+                            .items
+                            .iter()
+                            .map(|item| scale_item(item, if *individual { point(item.x, item.y) } else { *pivot }, factor))
+                            .collect();
                         self.store.put(next);
                     }
                 }
@@ -1485,7 +1545,11 @@ impl ArtboardEditor {
             Session::Opacity { last, .. } => {
                 let delta = (screen.x - *last) * 0.005;
                 *last = screen.x;
-                let next: Vec<Item> = self.targets(None).iter().map(|item| Item { opacity: (item.opacity + delta).clamp(0., 1.), ..(**item).clone() }).collect();
+                let next: Vec<Item> = self
+                    .targets(None)
+                    .iter()
+                    .map(|item| Item { opacity: (item.opacity + delta).clamp(0., 1.), ..(**item).clone() })
+                    .collect();
                 self.store.put(next);
             }
             Session::CropRect { origin, .. } => {
@@ -1536,7 +1600,11 @@ impl ArtboardEditor {
         self.store
             .all()
             .iter()
-            .filter(|i| self.store.parent_of(i).is_some_and(|p| p.group().is_some_and(|g| g.open) || self.store.children(&p.id).iter().any(|c| self.selected.contains(&c.id))))
+            .filter(|i| {
+                self.store.parent_of(i).is_some_and(|p| {
+                    p.group().is_some_and(|g| g.open) || self.store.children(&p.id).iter().any(|c| self.selected.contains(&c.id))
+                })
+            })
             .cloned()
             .collect()
     }
@@ -1563,10 +1631,15 @@ impl ArtboardEditor {
         if *mode == MoveMode::Axis {
             let since_mode = (raw.x - base.x, raw.y - base.y);
             let screen = self.to_screen(p);
-            let horizontal = lock_axis(since_mode, (screen.x - screen_anchor.x, screen.y - screen_anchor.y), AXIS_LOCK_DISTANCE / self.camera.z);
+            let horizontal =
+                lock_axis(since_mode, (screen.x - screen_anchor.x, screen.y - screen_anchor.y), AXIS_LOCK_DISTANCE / self.camera.z);
             next = if horizontal { point(raw.x, base.y) } else { point(base.x, raw.y) };
             if self.preferences.grid_snap {
-                next = if horizontal { point(to_grid(r#box.x + next.x, step) - r#box.x, next.y) } else { point(next.x, to_grid(r#box.y + next.y, step) - r#box.y) };
+                next = if horizontal {
+                    point(to_grid(r#box.x + next.x, step) - r#box.x, next.y)
+                } else {
+                    point(next.x, to_grid(r#box.y + next.y, step) - r#box.y)
+                };
             }
         } else {
             if self.preferences.grid_snap {
@@ -1575,12 +1648,16 @@ impl ArtboardEditor {
             if *mode == MoveMode::Snap {
                 let moving = Rect { x: r#box.x + next.x, y: r#box.y + next.y, ..*r#box };
                 let area = expand(&moving, NEIGHBOUR_DISTANCE * 3. / self.camera.z);
-                let excluded: HashSet<&str> = starts.ids.iter().map(String::as_str).chain(self.selection.iter().map(String::as_str)).collect();
+                let excluded: HashSet<&str> =
+                    starts.ids.iter().map(String::as_str).chain(self.selection.iter().map(String::as_str)).collect();
                 let others: Vec<Rect> = self
                     .store
                     .all()
                     .iter()
-                    .filter(|i| !excluded.contains(i.id.as_str()) && !(i.is_group() && self.targets(Some(std::slice::from_ref(&i.id))).iter().any(|m| starts.ids.contains(&m.id))))
+                    .filter(|i| {
+                        !excluded.contains(i.id.as_str())
+                            && !(i.is_group() && self.targets(Some(std::slice::from_ref(&i.id))).iter().any(|m| starts.ids.contains(&m.id)))
+                    })
                     .map(|i| self.r#box(i))
                     .filter(|b| b.x < area.x + area.w && area.x < b.x + b.w && b.y < area.y + area.h && area.y < b.y + b.h)
                     .collect();
@@ -1601,7 +1678,12 @@ impl ArtboardEditor {
             .all()
             .iter()
             .rev()
-            .find(|i| i.is_group() && !self.selected.contains(&i.id) && !self.targets(Some(std::slice::from_ref(&i.id))).iter().any(|m| moving.contains(&m.id)) && in_box(p, &self.r#box(i)))
+            .find(|i| {
+                i.is_group()
+                    && !self.selected.contains(&i.id)
+                    && !self.targets(Some(std::slice::from_ref(&i.id))).iter().any(|m| moving.contains(&m.id))
+                    && in_box(p, &self.r#box(i))
+            })
             .cloned()
     }
     pub fn pointer_up(&mut self, input: PointerInput) {
@@ -1676,7 +1758,10 @@ impl ArtboardEditor {
         self.measure_box = None;
         self.measure_origin = None;
         self.eraser_at = None;
-        if !matches!(session, Session::Pan { .. } | Session::Zoom { .. } | Session::Press { .. } | Session::Band { .. } | Session::Measure { .. }) {
+        if !matches!(
+            session,
+            Session::Pan { .. } | Session::Zoom { .. } | Session::Press { .. } | Session::Band { .. } | Session::Measure { .. }
+        ) {
             self.store.cancel();
         }
         self.repaint();
@@ -1942,7 +2027,15 @@ impl ArtboardEditor {
             _ => None,
         };
         if let (Some(id), Some(at)) = (pointer, self.pointer) {
-            self.pointer_move(PointerInput { x: at.x, y: at.y, id, button: 0, shift: self.shift_down, alt: self.alt_down, mod_: self.mod_down });
+            self.pointer_move(PointerInput {
+                x: at.x,
+                y: at.y,
+                id,
+                button: 0,
+                shift: self.shift_down,
+                alt: self.alt_down,
+                mod_: self.mod_down,
+            });
         }
     }
 
@@ -1969,7 +2062,9 @@ impl ArtboardEditor {
             let rgba = match (&image, pixel, &self.sampler) {
                 (Some(item), Some(pixel), Some(sampler)) => {
                     let image = item.image().expect("image");
-                    (pixel.x >= 0. && pixel.y >= 0. && pixel.x < image.w && pixel.y < image.h).then(|| sampler(&image_path(&image.src), pixel.x, pixel.y)).flatten()
+                    (pixel.x >= 0. && pixel.y >= 0. && pixel.x < image.w && pixel.y < image.h)
+                        .then(|| sampler(&image_path(&image.src), pixel.x, pixel.y))
+                        .flatten()
                 }
                 _ => None,
             };
@@ -2065,10 +2160,12 @@ impl ArtboardEditor {
             .all()
             .iter()
             .filter(|i| i.stroke().is_some() && !i.locked)
-            .filter(|i| (0..=steps).any(|s| {
-                let t = s as f64 / steps as f64;
-                hit_item(i, point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t), &self.store, reach)
-            }))
+            .filter(|i| {
+                (0..=steps).any(|s| {
+                    let t = s as f64 / steps as f64;
+                    hit_item(i, point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t), &self.store, reach)
+                })
+            })
             .map(|i| i.id.clone())
             .collect();
         if !hits.is_empty() {
@@ -2091,7 +2188,11 @@ impl ArtboardEditor {
         let step = grid_step(self.camera.z);
         let position = if self.preferences.grid_snap { point(to_grid(anchor.x, step), to_grid(anchor.y, step)) } else { anchor };
         let (w, h) = note_layout(&*self.measure, "", false, None);
-        let mut note = Item::new(new_item_id("n"), self.new_keys(1).into_iter().next().unwrap_or_else(|| "a0".into()), Kind::Note(Note { text: String::new(), w, h, fixed: false, compact: false, color: self.preferences.note_color }));
+        let mut note = Item::new(
+            new_item_id("n"),
+            self.new_keys(1).into_iter().next().unwrap_or_else(|| "a0".into()),
+            Kind::Note(Note { text: String::new(), w, h, fixed: false, compact: false, color: self.preferences.note_color }),
+        );
         note.x = position.x;
         note.y = position.y;
         note.scale = 1. / self.camera.z;
@@ -2140,7 +2241,8 @@ impl ArtboardEditor {
     /// `finishEditing`: a new note left empty disappears without an undo step.
     pub fn finish_editing(&mut self) {
         let Some(id) = self.editing.take() else { return };
-        let empty_new = self.creating && self.store.get(&id).and_then(|i| i.note().map(|n| crate::js::trim(&n.text).is_empty())).unwrap_or(false);
+        let empty_new =
+            self.creating && self.store.get(&id).and_then(|i| i.note().map(|n| crate::js::trim(&n.text).is_empty())).unwrap_or(false);
         if empty_new {
             self.store.cancel();
         } else {
@@ -2261,7 +2363,8 @@ impl ArtboardEditor {
     }
     fn remove_empty_groups(&mut self) {
         for _ in 0..32 {
-            let empty: Vec<String> = self.store.all().iter().filter(|i| i.is_group() && self.store.children(&i.id).is_empty()).map(|i| i.id.clone()).collect();
+            let empty: Vec<String> =
+                self.store.all().iter().filter(|i| i.is_group() && self.store.children(&i.id).is_empty()).map(|i| i.id.clone()).collect();
             if empty.is_empty() {
                 return;
             }
@@ -2282,7 +2385,8 @@ impl ArtboardEditor {
         all.sort_by(|a, b| a.z.cmp(&b.z));
         let lowest = all[0].z.clone();
         let below = self.store.all().iter().rfind(|i| i.z < lowest).map(|i| i.z.clone());
-        let z = key_between(below.as_deref(), Some(&lowest)).or_else(|_| key_between(None, Some(&lowest))).unwrap_or_else(|_| lowest.clone());
+        let z =
+            key_between(below.as_deref(), Some(&lowest)).or_else(|_| key_between(None, Some(&lowest))).unwrap_or_else(|_| lowest.clone());
         let mut group = Item::new(new_item_id("g"), z, Kind::Group(Group::default()));
         group.added = self.next_added;
         self.next_added += 1.;
@@ -2349,7 +2453,11 @@ impl ArtboardEditor {
         }
         moving.sort_by(|a, b| a.z.cmp(&b.z));
         let rest: Vec<Arc<Item>> = self.store.all().iter().filter(|i| !ids.contains(&i.id)).cloned().collect();
-        let keys = if front { keys_between(rest.last().map(|i| i.z.as_str()), None, moving.len()) } else { keys_between(None, rest.first().map(|i| i.z.as_str()), moving.len()) };
+        let keys = if front {
+            keys_between(rest.last().map(|i| i.z.as_str()), None, moving.len())
+        } else {
+            keys_between(None, rest.first().map(|i| i.z.as_str()), moving.len())
+        };
         let Ok(keys) = keys else { return };
         let next: Vec<Item> = moving.iter().zip(keys).map(|(i, z)| Item { z, ..(**i).clone() }).collect();
         self.store.batch(|s| s.put(next));
@@ -2414,7 +2522,8 @@ impl ArtboardEditor {
         } else {
             self.targets(None)
         };
-        let next: Vec<Item> = items.iter().map(|i| Item { scale: 1., rotation: 0., flip_x: false, flip_y: false, ..(**i).clone() }).collect();
+        let next: Vec<Item> =
+            items.iter().map(|i| Item { scale: 1., rotation: 0., flip_x: false, flip_y: false, ..(**i).clone() }).collect();
         self.store.batch(|s| s.put(next));
         self.sync_store();
     }
@@ -2515,7 +2624,8 @@ impl ArtboardEditor {
         let mut ids = self.selection.clone();
         ids.sort();
         let selection = ids.join(",");
-        let descending = self.last_sort.as_ref().is_some_and(|l| l.kind == kind && l.selection == selection && !l.descending) && kind != SortKind::Random;
+        let descending = self.last_sort.as_ref().is_some_and(|l| l.kind == kind && l.selection == selection && !l.descending)
+            && kind != SortKind::Random;
         let entries = self.layout_entries();
         let (aspect, padding) = (self.aspect(), self.preferences.padding);
         let moves = layout::arrange(&entries, kind, aspect, descending, padding, &mut *self.random);
@@ -2620,7 +2730,11 @@ impl ArtboardEditor {
         if !trimmed.is_empty() {
             let text = crate::js::slice_units(trimmed, 100_000).to_owned();
             let (w, h) = note_layout(&*self.measure, trimmed, false, None);
-            let mut note = Item::new(new_item_id("n"), self.new_keys(1).into_iter().next().unwrap_or_else(|| "a0".into()), Kind::Note(Note { text, w, h, fixed: false, compact: false, color: self.preferences.note_color }));
+            let mut note = Item::new(
+                new_item_id("n"),
+                self.new_keys(1).into_iter().next().unwrap_or_else(|| "a0".into()),
+                Kind::Note(Note { text, w, h, fixed: false, compact: false, color: self.preferences.note_color }),
+            );
             note.x = anchor.x;
             note.y = anchor.y;
             note.scale = 1. / self.camera.z;
@@ -2645,7 +2759,8 @@ impl ArtboardEditor {
         if parsed.is_empty() {
             return true;
         }
-        let ids: std::collections::HashMap<String, String> = parsed.iter().map(|i| (i.id.clone(), new_item_id(if i.is_group() { "g" } else { "i" }))).collect();
+        let ids: std::collections::HashMap<String, String> =
+            parsed.iter().map(|i| (i.id.clone(), new_item_id(if i.is_group() { "g" } else { "i" }))).collect();
         let keys = self.new_keys(parsed.len());
         struct Parsed<'a>(&'a [Item]);
         impl Lookup for Parsed<'_> {
@@ -2657,7 +2772,8 @@ impl ArtboardEditor {
             }
         }
         let lookup = Parsed(&parsed);
-        let boxes: Vec<Rect> = parsed.iter().filter(|i| i.parent.as_ref().is_none_or(|p| !ids.contains_key(p))).map(|i| world_box(i, &lookup)).collect();
+        let boxes: Vec<Rect> =
+            parsed.iter().filter(|i| i.parent.as_ref().is_none_or(|p| !ids.contains_key(p))).map(|i| world_box(i, &lookup)).collect();
         let (dx, dy) = union(&boxes).map_or((0., 0.), |b| (at.x - (b.x + b.w / 2.), at.y - (b.y + b.h / 2.)));
         let mut items = Vec::new();
         for (i, item) in parsed.iter().enumerate() {
@@ -2670,7 +2786,8 @@ impl ArtboardEditor {
             items.push(next);
         }
         let new_ids: HashSet<String> = items.iter().map(|i| i.id.clone()).collect();
-        let top: Vec<String> = items.iter().filter(|i| i.parent.as_ref().is_none_or(|p| !new_ids.contains(p))).map(|i| i.id.clone()).collect();
+        let top: Vec<String> =
+            items.iter().filter(|i| i.parent.as_ref().is_none_or(|p| !new_ids.contains(p))).map(|i| i.id.clone()).collect();
         self.store.batch(|s| s.put(items));
         self.select(top);
         self.sync_store();
@@ -2689,7 +2806,11 @@ impl ArtboardEditor {
         let mut items: Vec<Item> = Vec::new();
         for (i, (path, w, h)) in images.iter().enumerate() {
             let fit = ((view.w.min(view.h) * 0.8) / w.max(*h)).min(1.);
-            let mut item = Item::new(new_item_id("i"), keys.get(i).cloned().unwrap_or_else(|| "a0".into()), Kind::Image(Image { src: format!("[[{path}]]"), w: *w, h: *h, crop: None, gray: false, pixel: false }));
+            let mut item = Item::new(
+                new_item_id("i"),
+                keys.get(i).cloned().unwrap_or_else(|| "a0".into()),
+                Kind::Image(Image { src: format!("[[{path}]]"), w: *w, h: *h, crop: None, gray: false, pixel: false }),
+            );
             item.x = anchor.x;
             item.y = anchor.y;
             item.scale = fit;
@@ -2701,12 +2822,24 @@ impl ArtboardEditor {
         self.store.begin();
         self.store.put(items.clone());
         if items.len() > 1 {
-            let entries: Vec<Entry> = items.iter().map(|i| Entry { id: i.id.clone(), r#box: self.r#box(i), scale: i.scale, name: image_name(&i.image().expect("image").src), z: i.z.clone(), added: i.added }).collect();
+            let entries: Vec<Entry> = items
+                .iter()
+                .map(|i| Entry {
+                    id: i.id.clone(),
+                    r#box: self.r#box(i),
+                    scale: i.scale,
+                    name: image_name(&i.image().expect("image").src),
+                    z: i.z.clone(),
+                    added: i.added,
+                })
+                .collect();
             let moves = layout::pack_optimal(&entries, self.aspect(), self.preferences.padding);
-            let packed: Vec<Item> = items.iter().map(|i| moves.get(&i.id).map_or_else(|| i.clone(), |(dx, dy)| move_item(i, *dx, *dy))).collect();
+            let packed: Vec<Item> =
+                items.iter().map(|i| moves.get(&i.id).map_or_else(|| i.clone(), |(dx, dy)| move_item(i, *dx, *dy))).collect();
             let boxes: Vec<Rect> = packed.iter().map(|i| self.r#box(i)).collect();
             let b = union(&boxes).expect("boxes");
-            let centred: Vec<Item> = packed.iter().map(|i| move_item(i, anchor.x - (b.x + b.w / 2.), anchor.y - (b.y + b.h / 2.))).collect();
+            let centred: Vec<Item> =
+                packed.iter().map(|i| move_item(i, anchor.x - (b.x + b.w / 2.), anchor.y - (b.y + b.h / 2.))).collect();
             self.store.put(centred);
         }
         self.store.end();
@@ -2744,7 +2877,14 @@ impl ArtboardEditor {
         self.tool = Tool::Select;
         images.sort_by(|a, b| a.z.cmp(&b.z));
         let now = (self.clock)();
-        self.slideshow = Some(Slideshow { ids: images.iter().map(|i| i.id.clone()).collect(), index: 0, playing: true, started: now, remaining: self.preferences.slideshow_seconds * 1000., pool: Vec::new() });
+        self.slideshow = Some(Slideshow {
+            ids: images.iter().map(|i| i.id.clone()).collect(),
+            index: 0,
+            playing: true,
+            started: now,
+            remaining: self.preferences.slideshow_seconds * 1000.,
+            pool: Vec::new(),
+        });
         self.clear_selection();
         if self.preferences.slideshow_order != SlideOrder::Ordered {
             let index = self.next_slide_index(1);
@@ -2837,7 +2977,8 @@ impl ArtboardEditor {
 
     /// What the canvas draws now (`draw`'s scene).
     pub fn scene(&self) -> Scene<'_> {
-        let hide_frame = self.session.as_ref().is_some_and(|s| !matches!(s, Session::Pan { .. } | Session::Zoom { .. } | Session::Press { .. }));
+        let hide_frame =
+            self.session.as_ref().is_some_and(|s| !matches!(s, Session::Pan { .. } | Session::Zoom { .. } | Session::Press { .. }));
         let mut highlighted = HashSet::new();
         for item in self.selected_items() {
             if item.is_group() {
@@ -2845,7 +2986,10 @@ impl ArtboardEditor {
             }
         }
         let showing = self.slideshow.is_some();
-        let frame = self.frame_corners().filter(|_| !hide_frame && !showing).map(|corners| Frame { corners, handles: !self.readonly && !self.targets(None).iter().all(|i| i.locked) });
+        let frame = self
+            .frame_corners()
+            .filter(|_| !hide_frame && !showing)
+            .map(|corners| Frame { corners, handles: !self.readonly && !self.targets(None).iter().all(|i| i.locked) });
         Scene {
             store: &self.store,
             camera: self.camera,
@@ -2880,7 +3024,13 @@ impl ArtboardEditor {
             include.insert(item.id.clone());
             include.extend(self.store.descendants(&item.id).iter().map(|c| c.id.clone()));
         }
-        Some(ExportPlan { area, scale, width: crate::js::round(area.w * scale).max(1.) as u32, height: crate::js::round(area.h * scale).max(1.) as u32, include })
+        Some(ExportPlan {
+            area,
+            scale,
+            width: crate::js::round(area.w * scale).max(1.) as u32,
+            height: crate::js::round(area.h * scale).max(1.) as u32,
+            include,
+        })
     }
 }
 

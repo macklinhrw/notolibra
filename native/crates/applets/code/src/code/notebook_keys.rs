@@ -552,7 +552,11 @@ impl NotebookView {
                 this.end_group();
                 this.anchor = None;
                 this.active = ids.first().cloned();
-                if command { stay(this, true, window, cx) } else if let Some(id) = ids.first() { this.focus_cell(&id.clone(), window, cx) }
+                if command {
+                    stay(this, true, window, cx)
+                } else if let Some(id) = ids.first() {
+                    this.focus_cell(&id.clone(), window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &InsertBelow, window, cx| {
                 let command = this.in_command(window, cx);
@@ -562,7 +566,11 @@ impl NotebookView {
                 this.end_group();
                 this.anchor = None;
                 this.active = ids.first().cloned();
-                if command { stay(this, true, window, cx) } else if let Some(id) = ids.first() { this.focus_cell(&id.clone(), window, cx) }
+                if command {
+                    stay(this, true, window, cx)
+                } else if let Some(id) = ids.first() {
+                    this.focus_cell(&id.clone(), window, cx)
+                }
             }))
             .on_action(cx.listener(|this, _: &DeleteCells, window, cx| {
                 let command = this.in_command(window, cx);
@@ -676,7 +684,8 @@ impl NotebookView {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleAllOutputs, _, cx| {
-                let hide = this.notebook.cells.iter().any(|c| c.kind == CellKind::Code && !c.outputs.is_empty() && !this.outputs_hidden(&c.id));
+                let hide =
+                    this.notebook.cells.iter().any(|c| c.kind == CellKind::Code && !c.outputs.is_empty() && !this.outputs_hidden(&c.id));
                 this.set_all_outputs_hidden(hide, cx);
                 cx.notify();
             }))

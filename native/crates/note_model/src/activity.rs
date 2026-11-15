@@ -183,7 +183,15 @@ impl ActivityIndex {
 
     /// `catalog(vault, initial)`: the vault's notes, folders and files. On
     /// the first catalog, references already present aren't new activity.
-    pub fn catalog(&mut self, root: &str, notes: Vec<ActivityNote>, folders: Vec<String>, link_paths: Vec<String>, initial: bool, now: f64) {
+    pub fn catalog(
+        &mut self,
+        root: &str,
+        notes: Vec<ActivityNote>,
+        folders: Vec<String>,
+        link_paths: Vec<String>,
+        initial: bool,
+        now: f64,
+    ) {
         self.root = root.to_owned();
         self.folders = folders;
         self.link_paths = link_paths;
@@ -212,7 +220,8 @@ impl ActivityIndex {
 
     /// `update(note, baseline, now)`.
     pub fn update(&mut self, note: ActivityNote, baseline: bool, now: f64) {
-        let old: HashMap<&str, &ReferenceEvent> = self.history.get(&note.path).map(|events| events.iter().map(|e| (e.target.as_str(), e)).collect()).unwrap_or_default();
+        let old: HashMap<&str, &ReferenceEvent> =
+            self.history.get(&note.path).map(|events| events.iter().map(|e| (e.target.as_str(), e)).collect()).unwrap_or_default();
         let events: Vec<ReferenceEvent> = targets(&note)
             .into_iter()
             .map(|(target, count)| {
@@ -239,7 +248,11 @@ impl ActivityIndex {
         for note in notes {
             let previous_path = if note.path == to { from.to_owned() } else { note.path.clone() };
             let before = self.notes.get(&previous_path).cloned();
-            let old: HashMap<String, f64> = self.history.get(&previous_path).map(|events| events.iter().map(|e| (e.target.clone(), e.added)).collect()).unwrap_or_default();
+            let old: HashMap<String, f64> = self
+                .history
+                .get(&previous_path)
+                .map(|events| events.iter().map(|e| (e.target.clone(), e.added)).collect())
+                .unwrap_or_default();
             let mut dates: HashMap<String, f64> = HashMap::new();
             for (index, target) in note.references.iter().enumerate() {
                 let previous = before.as_ref().and_then(|b| b.references.get(index));
@@ -247,7 +260,10 @@ impl ActivityIndex {
                 let entry = dates.entry(target.clone()).or_insert(0.);
                 *entry = entry.max(date);
             }
-            let events = targets(&note).into_iter().map(|(target, count)| ReferenceEvent { added: dates.get(&target).copied().unwrap_or(0.), target, count }).collect();
+            let events = targets(&note)
+                .into_iter()
+                .map(|(target, count)| ReferenceEvent { added: dates.get(&target).copied().unwrap_or(0.), target, count })
+                .collect();
             self.history.insert(note.path.clone(), events);
             self.changed.insert(note.path.clone());
             self.notes.insert(note.path.clone(), note);
@@ -421,7 +437,9 @@ impl ActivityIndex {
         let query = crate::text::js_trim(&options.query).to_lowercase();
         let rows: Vec<&ActivityRow> = sorted
             .iter()
-            .filter(|row| query.is_empty() || format!("{} {}", row.title, row.path.as_deref().unwrap_or("")).to_lowercase().contains(&query))
+            .filter(|row| {
+                query.is_empty() || format!("{} {}", row.title, row.path.as_deref().unwrap_or("")).to_lowercase().contains(&query)
+            })
             .filter(|row| match options.filter {
                 ActivityFilter::All => true,
                 ActivityFilter::Tags => row.tag,
@@ -522,7 +540,12 @@ mod tests {
             &mut index,
             vec![
                 target,
-                note("a.md", "---\nrelated: \"[[Topic]]\"\n---\n[[Alias]]\n\n#Topic\n\n#Missing\n\n`[[Topic]]`\nhttps://example.com", 10., 5.),
+                note(
+                    "a.md",
+                    "---\nrelated: \"[[Topic]]\"\n---\n[[Alias]]\n\n#Topic\n\n#Missing\n\n`[[Topic]]`\nhttps://example.com",
+                    10.,
+                    5.,
+                ),
                 note("b.md", "[[Topic]]\n\n[[Missing]]", 10., 5.),
             ],
         );
@@ -582,7 +605,11 @@ mod tests {
             index.query(&query(ActivityMode::Referenced)).rows.into_iter().map(|r| (r.path, r.date, r.date_estimated)).collect();
         assert_eq!(
             rows,
-            [(Some("Z observed.md".into()), 200., Some(false)), (Some("B estimated.md".into()), 100., Some(true)), (Some("A unknown.md".into()), 0., None)]
+            [
+                (Some("Z observed.md".into()), 200., Some(false)),
+                (Some("B estimated.md".into()), 100., Some(true)),
+                (Some("A unknown.md".into()), 0., None)
+            ]
         );
         assert_eq!(index.history["recent.md"][0].added, 0.);
         index.update(note("recent.md", "Edited prose [[B estimated]]", 400., 5.), false, 500.);

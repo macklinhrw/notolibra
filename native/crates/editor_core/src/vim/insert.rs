@@ -16,7 +16,7 @@ use super::buf::Buf;
 use super::exec::{continuation, cursor};
 use super::key::{Key, KeyCode};
 use super::parse::InsertAt;
-use super::{ModeState, Pass, PassTo, Repeatable, RepeatRec, Run, Scroll, Session, Vim};
+use super::{ModeState, Pass, PassTo, RepeatRec, Repeatable, Run, Scroll, Session, Vim};
 
 /// Insert-mode completion in progress.
 #[derive(Clone, Debug)]
@@ -88,10 +88,28 @@ impl Vim {
     }
 
     /// Insert mode from here on (the selection is already where typing goes).
-    pub(crate) fn open_session(&mut self, run: &mut Run, at: InsertAt, count: usize, begin: Option<Repeatable>, replace: bool, block: bool) {
+    pub(crate) fn open_session(
+        &mut self,
+        run: &mut Run,
+        at: InsertAt,
+        count: usize,
+        begin: Option<Repeatable>,
+        replace: bool,
+        block: bool,
+    ) {
         let head = run.state().selection().main().head();
         self.want = None;
-        self.mode = ModeState::Insert(Session { begin, at, count: count.max(1), start: head, end: head, replace, replaced: vec![], block, backspaced: 0 });
+        self.mode = ModeState::Insert(Session {
+            begin,
+            at,
+            count: count.max(1),
+            start: head,
+            end: head,
+            replace,
+            replaced: vec![],
+            block,
+            backspaced: 0,
+        });
     }
 
     pub(crate) fn insert_key(&mut self, run: &mut Run, key: Key) {
@@ -265,7 +283,9 @@ impl Vim {
                             let line = buf.line_at(head);
                             if session.at == InsertAt::Below {
                                 let insert = format!("\n{text}");
-                                st.update([ChangeSpec::insert(line.to, insert.clone())]).with_cursor(line.to + insert.len()).user_event("input")
+                                st.update([ChangeSpec::insert(line.to, insert.clone())])
+                                    .with_cursor(line.to + insert.len())
+                                    .user_event("input")
                             } else {
                                 let insert = format!("{text}\n");
                                 st.update([ChangeSpec::insert(line.from, insert)]).with_cursor(line.from + text.len()).user_event("input")
@@ -395,7 +415,11 @@ impl Vim {
                 if target == c {
                     return RangeChange::keep(state, range);
                 }
-                RangeChange { changes: state.changes([ChangeSpec::delete(target, c)]), range: EditorSelection::cursor(target, 0), effects: vec![] }
+                RangeChange {
+                    changes: state.changes([ChangeSpec::delete(target, c)]),
+                    range: EditorSelection::cursor(target, 0),
+                    effects: vec![],
+                }
             })
             .user_event("delete.backward")
         };
@@ -420,7 +444,11 @@ impl Vim {
                 let typed = buf.text[start..head].to_string();
                 let want = fold(&typed);
                 let n = buf.lines();
-                let order: Vec<usize> = if forward { (cur.number + 1..=n).chain(1..cur.number).collect() } else { (1..cur.number).rev().chain((cur.number + 1..=n).rev()).collect() };
+                let order: Vec<usize> = if forward {
+                    (cur.number + 1..=n).chain(1..cur.number).collect()
+                } else {
+                    (1..cur.number).rev().chain((cur.number + 1..=n).rev()).collect()
+                };
                 let mut items: Vec<String> = vec![];
                 for number in order {
                     let text = buf.line_text(buf.line(number)).trim_start();
@@ -486,7 +514,11 @@ impl Vim {
         let total = c.items.len() + 1;
         c.index = if next_key == c.forward { (c.index + 1) % total } else { (c.index + total - 1) % total };
         let text = if c.index == 0 { c.original.clone() } else { c.items[c.index - 1].clone() };
-        let message = if c.index == 0 { format!("{} Back at original", c.label()) } else { format!("{} match {} of {}", c.label(), c.index, c.items.len()) };
+        let message = if c.index == 0 {
+            format!("{} Back at original", c.label())
+        } else {
+            format!("{} match {} of {}", c.label(), c.index, c.items.len())
+        };
         let (start, end) = (c.start, c.end);
         self.replace_completed(run, start, end, &text);
         self.info(message);

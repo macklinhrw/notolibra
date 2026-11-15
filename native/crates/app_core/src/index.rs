@@ -62,7 +62,14 @@ impl std::ops::Deref for Index {
 impl Index {
     /// `search(query, options)`, with unsaved drafts searched in place of
     /// their files (`useSearch`'s overlay).
-    pub fn search_with_drafts(&self, query: &str, scope: &str, limit: usize, filters: note_model::search::SearchFilters, drafts: &[(String, String)]) -> note_model::search::SearchResults {
+    pub fn search_with_drafts(
+        &self,
+        query: &str,
+        scope: &str,
+        limit: usize,
+        filters: note_model::search::SearchFilters,
+        drafts: &[(String, String)],
+    ) -> note_model::search::SearchResults {
         search_with_drafts(&self.0, query, scope, limit, filters, drafts)
     }
 
@@ -107,7 +114,14 @@ impl Index {
 /// `search(query, options)` over `index`, with unsaved drafts searched in
 /// place of their files (`useSearch`'s overlay): the Search applet's and
 /// the chat's `search_vault`.
-pub fn search_with_drafts(index: &VaultIndex, query: &str, scope: &str, limit: usize, filters: note_model::search::SearchFilters, drafts: &[(String, String)]) -> note_model::search::SearchResults {
+pub fn search_with_drafts(
+    index: &VaultIndex,
+    query: &str,
+    scope: &str,
+    limit: usize,
+    filters: note_model::search::SearchFilters,
+    drafts: &[(String, String)],
+) -> note_model::search::SearchResults {
     use note_model::search::{SearchIndex, SearchOptions, merge_results};
     let exclude: Vec<String> = drafts.iter().map(|(path, _)| path.clone()).collect();
     let disk = index.search(query, &SearchOptions { scope, exclude: &exclude, limit, filters });
@@ -267,7 +281,13 @@ pub fn create_referenced_page(root: &Path, raw: &str) -> Result<Option<PathBuf>,
     std::fs::create_dir_all(&folder).map_err(|e| format!("Could not create the inbox: {e}"))?;
     let today = chrono::Local::now().date_naive();
     for filename in [page.filename.clone(), page.fallback()] {
-        let content = note_model::creation::properties::with_note_properties(&page.content(&filename), today, Some(settings.periodic_notes.daily()), false).0;
+        let content = note_model::creation::properties::with_note_properties(
+            &page.content(&filename),
+            today,
+            Some(settings.periodic_notes.daily()),
+            false,
+        )
+        .0;
         let path = folder.join(format!("{filename}.md"));
         use std::io::Write as _;
         match std::fs::OpenOptions::new().write(true).create_new(true).open(&path) {

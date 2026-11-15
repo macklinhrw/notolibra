@@ -11,7 +11,7 @@
 //! b x=20 w=10
 //! ```
 
-use text_crdt::{FileText, Parts, Record, RecordFormat, Structured, merge3, merge3_structured, merge_structured};
+use text_crdt::{FileText, Parts, Record, RecordFormat, Structured, merge_structured, merge3, merge3_structured};
 
 struct Board;
 
@@ -48,7 +48,8 @@ impl RecordFormat for Board {
 }
 
 fn board(notes: &str, items: &[&str]) -> String {
-    let parts = Board.read(&format!("{notes}---data---\nbounds 0 0\n{}", items.iter().map(|i| format!("{i}\n")).collect::<String>())).unwrap();
+    let parts =
+        Board.read(&format!("{notes}---data---\nbounds 0 0\n{}", items.iter().map(|i| format!("{i}\n")).collect::<String>())).unwrap();
     Board.write(&parts)
 }
 

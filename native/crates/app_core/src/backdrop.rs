@@ -16,10 +16,10 @@
 //! `workspace::pane_layers`, and takes no input.
 
 use crate::look::Look;
+use objc2::encode::{Encoding, RefEncode};
 use objc2::msg_send;
 use objc2::runtime::{AnyClass, AnyObject};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
-use objc2::encode::{Encoding, RefEncode};
 use std::ffi::c_void;
 
 /// `CGColorRef` and `CGImageRef`, by their Objective-C encodings.
@@ -114,7 +114,10 @@ impl Backdrop {
                 let _: () = msg_send![host, setMasksToBounds: true];
                 let mut filters = Vec::new();
                 if look.strength > 0. {
-                    filters.extend(filter("gaussianBlur", &[("inputRadius", number(look.strength as f64)), ("inputNormalizeEdges", number(1.))]));
+                    filters.extend(filter(
+                        "gaussianBlur",
+                        &[("inputRadius", number(look.strength as f64)), ("inputNormalizeEdges", number(1.))],
+                    ));
                 }
                 filters.extend(filter("colorSaturate", &[("inputAmount", number(look.vibrancy as f64))]));
                 filters.extend(filter("colorBrightness", &[("inputAmount", number(look.brightness as f64))]));
@@ -197,7 +200,15 @@ impl Drop for Backdrop {
 #[allow(non_snake_case)]
 unsafe extern "C" {
     fn CGColorSpaceCreateDeviceGray() -> *mut c_void;
-    fn CGBitmapContextCreate(data: *mut c_void, width: usize, height: usize, bits: usize, row: usize, space: *mut c_void, info: u32) -> *mut c_void;
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits: usize,
+        row: usize,
+        space: *mut c_void,
+        info: u32,
+    ) -> *mut c_void;
     fn CGBitmapContextCreateImage(context: *mut c_void) -> *mut CGImage;
     fn CGContextRelease(context: *mut c_void);
     fn CGColorSpaceRelease(space: *mut c_void);

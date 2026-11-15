@@ -110,7 +110,10 @@ impl MentionIndex {
                 touched.insert(target.clone());
                 names.insert(target);
             }
-            self.sources.insert(note.path.to_owned(), Source { revision: note.revision, title: note.title.to_owned(), targets: names, references: note.references.clone() });
+            self.sources.insert(
+                note.path.to_owned(),
+                Source { revision: note.revision, title: note.title.to_owned(), targets: names, references: note.references.clone() },
+            );
         }
         let snapshot = self.snapshot.get_mut().unwrap();
         for target in &touched {
@@ -155,7 +158,10 @@ impl MentionIndex {
                 touched.insert(target.clone());
                 names.insert(target);
             }
-            self.sources.insert(note.path.to_owned(), Source { revision: note.revision, title: note.title.to_owned(), targets: names, references: note.references.clone() });
+            self.sources.insert(
+                note.path.to_owned(),
+                Source { revision: note.revision, title: note.title.to_owned(), targets: names, references: note.references.clone() },
+            );
         }
         let snapshot = self.snapshot.get_mut().unwrap();
         for target in &touched {
@@ -345,9 +351,8 @@ impl Runs {
 /// `/\\[!-/:-@\[-`{-~]|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);|[\s\S]/g`:
 /// the units a highlight covers or not (an escape or reference is one).
 fn tokens(raw: &str) -> Vec<(usize, usize)> {
-    static TOKEN: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\\[!-/:-@\[-`{-~]|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);|(?s:.)").expect("token")
-    });
+    static TOKEN: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\[!-/:-@\[-`{-~]|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);|(?s:.)").expect("token"));
     TOKEN.find_iter(raw).map(|m| (m.start(), m.end())).collect()
 }
 
@@ -507,7 +512,8 @@ impl Inline<'_> {
         let items: Vec<usize> = self.children(index).into_iter().filter(|&c| raw[c].kind == NodeKind::ListItem).collect();
         let blank = |from: usize, to: usize| {
             let gap = &self.preview[from.min(to)..to];
-            gap.split('\n').skip(1).collect::<Vec<_>>().len() >= 2 && gap.split('\n').skip(1).take(gap.matches('\n').count() - 1).any(|line| line.trim().is_empty())
+            gap.split('\n').skip(1).collect::<Vec<_>>().len() >= 2
+                && gap.split('\n').skip(1).take(gap.matches('\n').count() - 1).any(|line| line.trim().is_empty())
         };
         let mut loose = items.windows(2).any(|pair| blank(raw[pair[0]].to as usize, raw[pair[1]].from as usize));
         for &item in &items {
@@ -608,7 +614,13 @@ impl Inline<'_> {
             cursor = cursor.max(to);
             let transparent = matches!(
                 node.kind,
-                NodeKind::Escape | NodeKind::Entity | NodeKind::InlineMath | NodeKind::Emoji | NodeKind::QuoteMark | NodeKind::HighlightMark | NodeKind::SuperscriptMark
+                NodeKind::Escape
+                    | NodeKind::Entity
+                    | NodeKind::InlineMath
+                    | NodeKind::Emoji
+                    | NodeKind::QuoteMark
+                    | NodeKind::HighlightMark
+                    | NodeKind::SuperscriptMark
             ) || (node.kind == NodeKind::HTMLTag && !crate::references::is_html_tag(&self.preview[from..to]));
             if transparent {
                 text = Some((text.map_or(from, |t| t.0), to));
@@ -929,7 +941,13 @@ fn autolink_literals(text: &str) -> Vec<(usize, usize, Literal)> {
         let rest = &text[at..];
         let previous = text[..at].chars().next_back();
         let lower = rest.get(..8).map(str::to_ascii_lowercase).unwrap_or_else(|| rest.to_ascii_lowercase());
-        let protocol = if lower.starts_with("https://") { 8 } else if lower.starts_with("http://") { 7 } else { 0 };
+        let protocol = if lower.starts_with("https://") {
+            8
+        } else if lower.starts_with("http://") {
+            7
+        } else {
+            0
+        };
         let mut found = None;
         if protocol > 0 && !previous.is_some_and(|c| c.is_ascii_alphabetic()) {
             if let Some(end) = domain(text, at + protocol) {
@@ -942,7 +960,8 @@ fn autolink_literals(text: &str) -> Vec<(usize, usize, Literal)> {
             found = Some(end);
         }
         if let Some(domain_end) = found {
-            let path: usize = text[domain_end..].chars().take_while(|&c| !crate::text::is_js_space(c) && c != '<').map(char::len_utf8).sum();
+            let path: usize =
+                text[domain_end..].chars().take_while(|&c| !crate::text::is_js_space(c) && c != '<').map(char::len_utf8).sum();
             let end = at + trim_url(&text[at..domain_end + path]);
             if end > at {
                 links.push((at, end, Literal::Parsed));
@@ -958,7 +977,11 @@ fn autolink_literals(text: &str) -> Vec<(usize, usize, Literal)> {
             && rest[..sign].chars().all(atext)
             && sign > 0
         {
-            let label: usize = rest[sign + 1..].chars().take_while(|&c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).map(char::len_utf8).sum();
+            let label: usize = rest[sign + 1..]
+                .chars()
+                .take_while(|&c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                .map(char::len_utf8)
+                .sum();
             let mut end = sign + 1 + label;
             while end > sign + 1 && rest.as_bytes()[end - 1] == b'.' {
                 end -= 1;
@@ -1013,9 +1036,12 @@ fn found_literals(text: &str, from: usize, to: usize) -> Vec<(usize, usize, Lite
         let www = segment.as_bytes()[index].eq_ignore_ascii_case(&b'w');
         let domain_start = if www { index + 3 } else { found.end() };
         let domain_len: usize = segment[domain_start..].chars().take_while(|&c| word(c) || c == '-' || c == '.').map(char::len_utf8).sum();
-        let path_len: usize = segment[domain_start + domain_len..].chars().take_while(|&c| !matches!(c, ' ' | '\t' | '\r' | '\n')).map(char::len_utf8).sum();
+        let path_len: usize =
+            segment[domain_start + domain_len..].chars().take_while(|&c| !matches!(c, ' ' | '\t' | '\r' | '\n')).map(char::len_utf8).sum();
         let end = domain_start + domain_len + path_len;
-        let accepted = domain_len > 0 && previous(index, false) && correct_domain(&segment[if www { index } else { domain_start }..domain_start + domain_len]);
+        let accepted = domain_len > 0
+            && previous(index, false)
+            && correct_domain(&segment[if www { index } else { domain_start }..domain_start + domain_len]);
         if !accepted {
             pos = index + segment[index..].chars().next().map_or(1, char::len_utf8);
             continue;
@@ -1149,7 +1175,12 @@ mod tests {
     /// `apply` re-resolves only what it's given and agrees with `update`.
     #[test]
     fn incremental_apply_matches_update() {
-        let notes = vec![note("a/Source.md", "[[Target]] and [[Other]]"), note("Target.md", ""), note("Other.md", "[[Target]]"), note("Gone.md", "[[Other]]")];
+        let notes = vec![
+            note("a/Source.md", "[[Target]] and [[Other]]"),
+            note("Target.md", ""),
+            note("Other.md", "[[Target]]"),
+            note("Gone.md", "[[Other]]"),
+        ];
         let pages = resolver(&["a/Source.md", "Target.md", "Other.md", "Gone.md"]);
         let mut index = MentionIndex::new();
         index.update(&sources(&notes), &|f, r| pages.resolve(f, r), 1);
@@ -1176,7 +1207,8 @@ mod tests {
     /// 'invalidates resolution when files are added or renamed, preserving unrelated target lists on content edits'.
     #[test]
     fn catalog_changes_resolve_again() {
-        let notes = vec![note("a/Source.md", "[[Target]]"), note("Target.md", ""), note("Other.md", "[[Elsewhere]]"), note("Elsewhere.md", "")];
+        let notes =
+            vec![note("a/Source.md", "[[Target]]"), note("Target.md", ""), note("Other.md", "[[Elsewhere]]"), note("Elsewhere.md", "")];
         let pages = resolver(&["a/Source.md", "Target.md", "Other.md", "Elsewhere.md"]);
         let resolve = |from: &str, raw: &str| pages.resolve(from, raw);
         let mut index = MentionIndex::new();
@@ -1265,7 +1297,10 @@ mod tests {
         let mut dates: HashMap<String, NoteDates> =
             ["b/Same.md", "a/Same.md"].into_iter().map(|p| (p.to_owned(), NoteDates { modified: Some(30.), created: Some(10.) })).collect();
         for order in ["modified-asc", "modified-desc", "created-asc", "created-desc"] {
-            let paths: Vec<&str> = sort_mention_groups(&groups, &dates, mention_sort_order(Some(order))).into_iter().map(|i| groups[i].path.as_str()).collect();
+            let paths: Vec<&str> = sort_mention_groups(&groups, &dates, mention_sort_order(Some(order)))
+                .into_iter()
+                .map(|i| groups[i].path.as_str())
+                .collect();
             assert_eq!(paths, ["a/Same.md", "b/Same.md", "Absent.md"]);
         }
         dates.get_mut("b/Same.md").unwrap().modified = Some(40.);
@@ -1278,7 +1313,9 @@ mod tests {
             .into_iter()
             .map(|run| {
                 let mut text = run.text.clone();
-                for (on, tag) in [(run.code, "code"), (run.link, "a"), (run.del, "del"), (run.em, "em"), (run.strong, "strong"), (run.mark, "mark")] {
+                for (on, tag) in
+                    [(run.code, "code"), (run.link, "a"), (run.del, "del"), (run.em, "em"), (run.strong, "strong"), (run.mark, "mark")]
+                {
                     if on {
                         text = format!("<{tag}>{text}</{tag}>");
                     }
@@ -1291,7 +1328,10 @@ mod tests {
     #[test]
     fn renders_previews() {
         assert_eq!(render("See [[Target#S|label]] and [other](x.md).", &[(4, 22)]), "See <mark><a>label</a></mark> and <a>other</a>.");
-        assert_eq!(render("*em* **strong** `code` ~~del~~ <b>html</b>", &[]), "<em>em</em> <strong>strong</strong> <code>code</code> <del>del</del> html");
+        assert_eq!(
+            render("*em* **strong** `code` ~~del~~ <b>html</b>", &[]),
+            "<em>em</em> <strong>strong</strong> <code>code</code> <del>del</del> html"
+        );
         assert_eq!(render("Plain Alpha here", &[(6, 11)]), "Plain <mark>Alpha</mark> here");
         assert_eq!(render("![[Pic.png|alt]] #[[Tag]] [[A#^id]]", &[]), "<a>alt</a> <a>#Tag</a> <a>A#^id</a>");
         assert_eq!(render("AT&amp;T", &[(0, 8)]), "<mark>AT&T</mark>");

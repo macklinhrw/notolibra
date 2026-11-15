@@ -48,8 +48,18 @@ enum Token {
 #[derive(Clone, Debug)]
 enum Piece {
     /// `rise`: how far above the baseline (a superscript's).
-    Word { x: f32, text: SharedString, look: Look, size: f32, rise: f32 },
-    Math { x: f32, tex: String, colour: Option<Colour> },
+    Word {
+        x: f32,
+        text: SharedString,
+        look: Look,
+        size: f32,
+        rise: f32,
+    },
+    Math {
+        x: f32,
+        tex: String,
+        colour: Option<Colour>,
+    },
 }
 
 #[derive(Clone, Debug, Default)]
@@ -128,7 +138,14 @@ fn lay_out(html: &str, width: Option<f32>, size: f32, fonts: &Fonts, text: &Text
     tokens(&doc::parse_inline_fragment(html, &BTreeMap::new()), &Look::default(), &mut list);
     // A word's width as it will be drawn: shaped (the system font tracks its letters by size, which their advances alone don't show).
     let advance = |look: &Look, word: &str| -> f32 {
-        let run = TextRun { len: word.len(), font: font_of(look, fonts), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun {
+            len: word.len(),
+            font: font_of(look, fonts),
+            color: Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         f32::from(shaper.shape_line(word.to_owned().into(), px(size_of(look, size)), &[run], None).width)
     };
     let base = text.resolve_font(&font_of(&Look::default(), fonts));
@@ -276,7 +293,18 @@ pub fn kept_size(html: &str, width: Option<f32>, size: f32) -> Option<(f32, f32)
 /// Paints the label with its box's top left at `origin`, `k` window pixels
 /// to a figure unit; lines sit in the box by `align` (0 left, 0.5 centred, 1 right).
 #[allow(clippy::too_many_arguments)]
-pub fn paint(laid: &Laid, origin: Point<Pixels>, k: f32, align: f32, color: Hsla, opacity: f32, palette: &Palette, fonts: &Fonts, window: &mut Window, cx: &mut App) {
+pub fn paint(
+    laid: &Laid,
+    origin: Point<Pixels>,
+    k: f32,
+    align: f32,
+    color: Hsla,
+    opacity: f32,
+    palette: &Palette,
+    fonts: &Fonts,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let tint = |colour: Option<Colour>| colour.and_then(|c| palette.class(c.name())).map_or(color, |c| c.opacity(opacity));
     for line in &laid.lines {
         let left = origin.x + px((laid.width - line.width) * align * k);
@@ -298,7 +326,9 @@ pub fn paint(laid: &Laid, origin: Point<Pixels>, k: f32, align: f32, color: Hsla
                     let _ = shaped.paint(at, shaped.ascent + shaped.descent, TextAlign::Left, None, window, cx);
                 }
                 Piece::Math { x, tex, colour } => {
-                    let layout = crate::editor::math::with_shared(|cache| cache.layout(&Palette::tex(tex), false, px(math_size(laid.size) * k), tint(*colour), window));
+                    let layout = crate::editor::math::with_shared(|cache| {
+                        cache.layout(&Palette::tex(tex), false, px(math_size(laid.size) * k), tint(*colour), window)
+                    });
                     crate::editor::math::paint(&layout, point(left + px(x * k), baseline), window);
                 }
             }

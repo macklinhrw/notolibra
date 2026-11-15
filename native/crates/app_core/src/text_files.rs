@@ -282,8 +282,15 @@ fn set_aside(path: &Path, text: &str) {
     let stamp = chrono::Local::now().format("%Y-%m-%d %H.%M.%S%.3f");
     let target = folder.join(format!("{stamp} {name}"));
     match std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&target, text)) {
-        Ok(()) => log::warn!("note: {} changed on disk to data its applet can't read; kept the unsaved edits and set the disk's text aside in {}", path.display(), target.display()),
-        Err(error) => log::error!("note: {} changed on disk to data its applet can't read; kept the unsaved edits, and couldn't set the disk's text aside ({error}):\n{text}", path.display()),
+        Ok(()) => log::warn!(
+            "note: {} changed on disk to data its applet can't read; kept the unsaved edits and set the disk's text aside in {}",
+            path.display(),
+            target.display()
+        ),
+        Err(error) => log::error!(
+            "note: {} changed on disk to data its applet can't read; kept the unsaved edits, and couldn't set the disk's text aside ({error}):\n{text}",
+            path.display()
+        ),
     }
 }
 

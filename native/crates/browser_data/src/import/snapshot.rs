@@ -87,8 +87,11 @@ impl Snapshots {
                 copy
             }
         };
-        let connection = rusqlite::Connection::open_with_flags(&copy, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX)
-            .map_err(|e| ImportError::Source(format!("{relative}: {e}")))?;
+        let connection = rusqlite::Connection::open_with_flags(
+            &copy,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(|e| ImportError::Source(format!("{relative}: {e}")))?;
         connection.pragma_update(None, "query_only", true)?;
         Ok(Some(connection))
     }
@@ -176,7 +179,10 @@ fn copy_database(source: &Path, target: &Path) -> Result<(), ImportError> {
         match quick_check(target) {
             Ok(()) => return Ok(()),
             Err(message) if attempt + 1 == ATTEMPTS => {
-                return Err(ImportError::Source(format!("{} is being written too quickly to copy ({message}); try again", file_name(source))));
+                return Err(ImportError::Source(format!(
+                    "{} is being written too quickly to copy ({message}); try again",
+                    file_name(source)
+                )));
             }
             Err(_) => std::thread::sleep(Duration::from_millis(200)),
         }
@@ -243,7 +249,13 @@ mod tests {
         // A second open shares the copy.
         drop(copy);
         assert!(snapshots.sqlite(profile.path(), "places.sqlite").unwrap().is_some());
-        assert_eq!(std::fs::read_dir(snapshots.folder().unwrap()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".sqlite")).count(), 1);
+        assert_eq!(
+            std::fs::read_dir(snapshots.folder().unwrap())
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".sqlite"))
+                .count(),
+            1
+        );
         drop(writer);
 
         let folder = snapshots.folder().unwrap();

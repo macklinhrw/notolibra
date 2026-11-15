@@ -158,7 +158,12 @@ fn evaluate_json_in(pane: &Entity<BrowserPane>, frame: Option<&str>, script: Str
 
 /// Runs `script` in the page's main frame and its child frames, then
 /// `answer` on their answers off the UI thread. The main frame must answer.
-fn ask_everywhere(tab: &WebTab, script: String, cx: &App, answer: impl FnOnce(Vec<FrameAnswer>) -> Result<String, String> + Send + 'static) -> Task<ToolResult> {
+fn ask_everywhere(
+    tab: &WebTab,
+    script: String,
+    cx: &App,
+    answer: impl FnOnce(Vec<FrameAnswer>) -> Result<String, String> + Send + 'static,
+) -> Task<ToolResult> {
     let asked = evaluate_everywhere(&tab.pane, script, cx);
     cx.background_spawn(async move { answer(asked.await).map_or_else(ToolResult::failed, ToolResult::ok) })
 }
@@ -173,7 +178,11 @@ fn main_answer(answers: &[FrameAnswer]) -> Result<&Value, String> {
 
 /// The title and address a script's answer carries.
 fn answered(answer: &Value) -> Shown {
-    Shown { url: answer["url"].as_str().unwrap_or_default().into(), title: answer["title"].as_str().unwrap_or_default().into(), ..Default::default() }
+    Shown {
+        url: answer["url"].as_str().unwrap_or_default().into(),
+        title: answer["title"].as_str().unwrap_or_default().into(),
+        ..Default::default()
+    }
 }
 
 /// How a navigation ended.
@@ -280,7 +289,13 @@ struct Link {
 /// `limit`; and how many matched.
 fn filter_links(links: Vec<Link>, query: &str, limit: usize) -> (Vec<Link>, usize) {
     let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
-    let matching: Vec<Link> = links.into_iter().filter(|l| { let hay = format!("{} {}", l.text, l.href).to_lowercase(); words.iter().all(|w| hay.contains(w)) }).collect();
+    let matching: Vec<Link> = links
+        .into_iter()
+        .filter(|l| {
+            let hay = format!("{} {}", l.text, l.href).to_lowercase();
+            words.iter().all(|w| hay.contains(w))
+        })
+        .collect();
     let total = matching.len();
     (matching.into_iter().take(limit).collect(), total)
 }
@@ -309,30 +324,34 @@ fn page_links(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let id = tab.id.clone();
     ask_everywhere(&tab, page_script(LINKS, &json!({})), cx, move |answers| {
-            let shown = answered(main_answer(&answers)?);
-            // Each address once, the main frame's first.
-            let mut links: Vec<Link> = Vec::new();
-            let mut seen = std::collections::HashSet::new();
-            for answer in answers.iter().filter_map(|a| a.answer.as_ref().ok()) {
-                let found: Vec<Link> = serde_json::from_value(answer["links"].clone()).map_err(|e| e.to_string())?;
-                links.extend(found.into_iter().filter(|l| seen.insert(l.href.clone())));
-            }
-            let query = call.args.text("query").unwrap_or_default();
-            let (links, total) = filter_links(links, &query, limit);
-            if total == 0 {
-                return Ok(format!("No links{} on {}.", if query.is_empty() { String::new() } else { format!(" match “{query}”") }, heading(&id, &shown)));
-            }
-            let mut out = vec![format!(
-                "{total} link{}{} on {}{}:",
-                if total == 1 { "" } else { "s" },
-                if query.is_empty() { String::new() } else { format!(" matching “{query}”") },
-                heading(&id, &shown),
-                if total > links.len() { format!(" (first {})", links.len()) } else { String::new() }
-            )];
-            for link in links {
-                out.push(format!("- {} — {}", if link.text.is_empty() { "(no text)" } else { &link.text }, link.href));
-            }
-            Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a `query` or a smaller `limit`"))
+        let shown = answered(main_answer(&answers)?);
+        // Each address once, the main frame's first.
+        let mut links: Vec<Link> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for answer in answers.iter().filter_map(|a| a.answer.as_ref().ok()) {
+            let found: Vec<Link> = serde_json::from_value(answer["links"].clone()).map_err(|e| e.to_string())?;
+            links.extend(found.into_iter().filter(|l| seen.insert(l.href.clone())));
+        }
+        let query = call.args.text("query").unwrap_or_default();
+        let (links, total) = filter_links(links, &query, limit);
+        if total == 0 {
+            return Ok(format!(
+                "No links{} on {}.",
+                if query.is_empty() { String::new() } else { format!(" match “{query}”") },
+                heading(&id, &shown)
+            ));
+        }
+        let mut out = vec![format!(
+            "{total} link{}{} on {}{}:",
+            if total == 1 { "" } else { "s" },
+            if query.is_empty() { String::new() } else { format!(" matching “{query}”") },
+            heading(&id, &shown),
+            if total > links.len() { format!(" (first {})", links.len()) } else { String::new() }
+        )];
+        for link in links {
+            out.push(format!("- {} — {}", if link.text.is_empty() { "(no text)" } else { &link.text }, link.href));
+        }
+        Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a `query` or a smaller `limit`"))
     })
 }
 
@@ -394,24 +413,33 @@ fn find_in_page(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let id = tab.id.clone();
     ask_everywhere(&tab, page_script(TEXT, &json!({})), cx, move |answers| {
-            let shown = answered(main_answer(&answers)?);
-            // The main frame's matches, then each frame's, saying where.
-            let (mut found, mut total) = (Vec::new(), 0);
-            for answer in &answers {
-                let Ok(value) = &answer.answer else { continue };
-                let (matches, count) = find_matches(value["text"].as_str().unwrap_or_default(), &query, context, limit.saturating_sub(found.len()));
-                let place = answer.frame.as_ref().map(|f| format!(" (in {})", frame_label(f))).unwrap_or_default();
-                found.extend(matches.into_iter().map(|(at, snippet)| (at, format!("{snippet}{place}"))));
-                total += count;
-            }
-            if total == 0 {
-                return Ok(format!("“{query}” isn't in the text of {}. (Text in images and canvases isn't seen; read_tab reads the page.)", heading(&id, &shown)));
-            }
-            let mut out = vec![format!("{total} match{} for “{query}” on {}{}:", if total == 1 { "" } else { "es" }, heading(&id, &shown), if total > found.len() { format!(" (first {})", found.len()) } else { String::new() })];
-            for (n, (_, snippet)) in found.into_iter().enumerate() {
-                out.push(format!("{}. {snippet}", n + 1));
-            }
-            Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a smaller `limit` or `context`"))
+        let shown = answered(main_answer(&answers)?);
+        // The main frame's matches, then each frame's, saying where.
+        let (mut found, mut total) = (Vec::new(), 0);
+        for answer in &answers {
+            let Ok(value) = &answer.answer else { continue };
+            let (matches, count) =
+                find_matches(value["text"].as_str().unwrap_or_default(), &query, context, limit.saturating_sub(found.len()));
+            let place = answer.frame.as_ref().map(|f| format!(" (in {})", frame_label(f))).unwrap_or_default();
+            found.extend(matches.into_iter().map(|(at, snippet)| (at, format!("{snippet}{place}"))));
+            total += count;
+        }
+        if total == 0 {
+            return Ok(format!(
+                "“{query}” isn't in the text of {}. (Text in images and canvases isn't seen; read_tab reads the page.)",
+                heading(&id, &shown)
+            ));
+        }
+        let mut out = vec![format!(
+            "{total} match{} for “{query}” on {}{}:",
+            if total == 1 { "" } else { "es" },
+            heading(&id, &shown),
+            if total > found.len() { format!(" (first {})", found.len()) } else { String::new() }
+        )];
+        for (n, (_, snippet)) in found.into_iter().enumerate() {
+            out.push(format!("{}. {snippet}", n + 1));
+        }
+        Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a smaller `limit` or `context`"))
     })
 }
 
@@ -487,7 +515,16 @@ impl Element {
     }
 
     fn matches(&self, words: &[String]) -> bool {
-        let hay = format!("{} {} {} {} {} {}", self.kind, self.label, self.href.as_deref().unwrap_or(""), self.placeholder.as_deref().unwrap_or(""), self.value.as_deref().unwrap_or(""), self.options.join(" ")).to_lowercase();
+        let hay = format!(
+            "{} {} {} {} {} {}",
+            self.kind,
+            self.label,
+            self.href.as_deref().unwrap_or(""),
+            self.placeholder.as_deref().unwrap_or(""),
+            self.value.as_deref().unwrap_or(""),
+            self.options.join(" ")
+        )
+        .to_lowercase();
         words.iter().all(|w| hay.contains(w))
     }
 }
@@ -526,38 +563,43 @@ fn page_elements(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let id = tab.id.clone();
     ask_everywhere(&tab, page_script(ELEMENTS, &json!({})), cx, move |answers| {
-            let shown = answered(main_answer(&answers)?);
-            let query = call.args.text("query").unwrap_or_default();
-            let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
-            // The main frame's, then each child frame's (refs `f<frame>:<n>`).
-            let mut matching: Vec<(Option<String>, Element)> = Vec::new();
-            for answer in &answers {
-                let Ok(value) = &answer.answer else { continue };
-                let elements: Vec<Element> = serde_json::from_value(value["elements"].clone()).map_err(|e| e.to_string())?;
-                let place = answer.frame.as_ref().map(frame_label);
-                matching.extend(elements.into_iter().map(|e| e.in_frame(answer.id())).filter(|e| e.matches(&words)).map(|e| (place.clone(), e)));
+        let shown = answered(main_answer(&answers)?);
+        let query = call.args.text("query").unwrap_or_default();
+        let words: Vec<String> = query.to_lowercase().split_whitespace().map(str::to_owned).collect();
+        // The main frame's, then each child frame's (refs `f<frame>:<n>`).
+        let mut matching: Vec<(Option<String>, Element)> = Vec::new();
+        for answer in &answers {
+            let Ok(value) = &answer.answer else { continue };
+            let elements: Vec<Element> = serde_json::from_value(value["elements"].clone()).map_err(|e| e.to_string())?;
+            let place = answer.frame.as_ref().map(frame_label);
+            matching
+                .extend(elements.into_iter().map(|e| e.in_frame(answer.id())).filter(|e| e.matches(&words)).map(|e| (place.clone(), e)));
+        }
+        if matching.is_empty() {
+            return Ok(format!(
+                "No interactive elements{} on {}.",
+                if query.is_empty() { String::new() } else { format!(" match “{query}”") },
+                heading(&id, &shown)
+            ));
+        }
+        let mut out = vec![format!(
+            "{} interactive element{}{} on {}, in page order{} — [ref] kind “label”:",
+            matching.len(),
+            if matching.len() == 1 { "" } else { "s" },
+            if query.is_empty() { String::new() } else { format!(" matching “{query}”") },
+            heading(&id, &shown),
+            if matching.len() > limit { format!(" (first {limit}; pass a `query` to narrow)") } else { String::new() }
+        )];
+        let mut place = None;
+        for (frame, element) in matching.iter().take(limit) {
+            if frame.is_some() && *frame != place {
+                out.push(format!("In {}:", frame.as_deref().unwrap_or_default()));
+                place = frame.clone();
             }
-            if matching.is_empty() {
-                return Ok(format!("No interactive elements{} on {}.", if query.is_empty() { String::new() } else { format!(" match “{query}”") }, heading(&id, &shown)));
-            }
-            let mut out = vec![format!(
-                "{} interactive element{}{} on {}, in page order{} — [ref] kind “label”:",
-                matching.len(),
-                if matching.len() == 1 { "" } else { "s" },
-                if query.is_empty() { String::new() } else { format!(" matching “{query}”") },
-                heading(&id, &shown),
-                if matching.len() > limit { format!(" (first {limit}; pass a `query` to narrow)") } else { String::new() }
-            )];
-            let mut place = None;
-            for (frame, element) in matching.iter().take(limit) {
-                if frame.is_some() && *frame != place {
-                    out.push(format!("In {}:", frame.as_deref().unwrap_or_default()));
-                    place = frame.clone();
-                }
-                out.push(element.line());
-            }
-            out.push("click_on_page, type_on_page, press_key and scroll_page take these refs (out-of-view ones too); they end when the page navigates or reloads.".into());
-            Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a `query` or a smaller `limit`"))
+            out.push(element.line());
+        }
+        out.push("click_on_page, type_on_page, press_key and scroll_page take these refs (out-of-view ones too); they end when the page navigates or reloads.".into());
+        Ok(clip(&out.join("\n"), LIST_LIMIT, "pass a `query` or a smaller `limit`"))
     })
 }
 
@@ -592,7 +634,10 @@ fn view_web_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         (pane.frame_pixels(), tab.visible && pane.page_shown())
     };
     let Some((bgra, width, height, scale)) = frame else {
-        return super::ready(Err(format!("{} hasn't been drawn yet (a tab not shown since the app started has no picture until its page paints). Wait a moment and try again, or ask the user to select its tab.", heading(&tab.id, &now))));
+        return super::ready(Err(format!(
+            "{} hasn't been drawn yet (a tab not shown since the app started has no picture until its page paints). Wait a moment and try again, or ask the user to select its tab.",
+            heading(&tab.id, &now)
+        )));
     };
     let folder = match picture::folder(&call, cx) {
         Ok(folder) => folder,
@@ -602,8 +647,12 @@ fn view_web_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         match picture(bgra, width, height) {
             Ok((png, w, h)) => {
                 let points = (width as f32 / scale).round();
-                let note = if on_screen { String::new() } else { " The tab isn't on screen, so this picture may be older than the page.".into() };
-                let mut caption = format!("{}: the part of the page in view ({points} points wide), drawn {w} × {h} px.{note} scroll_page moves the view.", heading(&tab.id, &now));
+                let note =
+                    if on_screen { String::new() } else { " The tab isn't on screen, so this picture may be older than the page.".into() };
+                let mut caption = format!(
+                    "{}: the part of the page in view ({points} points wide), drawn {w} × {h} px.{note} scroll_page moves the view.",
+                    heading(&tab.id, &now)
+                );
                 if let Some(folder) = folder {
                     match picture::save(&folder, &png, if now.title.is_empty() { &now.url } else { &now.title }) {
                         Ok(saved) => caption = format!("{caption}\n{saved}"),
@@ -651,7 +700,8 @@ fn web_downloads(call: Call, _: &mut App) -> Task<ToolResult> {
     if downloads.is_empty() {
         return super::ready(Ok("Nothing has been downloaded in the app's browser since it started.".into()));
     }
-    let mut out = vec![format!("{} download{} since the app started, newest first:", downloads.len(), if downloads.len() == 1 { "" } else { "s" })];
+    let mut out =
+        vec![format!("{} download{} since the app started, newest first:", downloads.len(), if downloads.len() == 1 { "" } else { "s" })];
     out.extend(downloads.iter().rev().take(limit).map(download_line));
     super::ready(Ok(out.join("\n")))
 }
@@ -678,9 +728,15 @@ fn short_url(text: &str) -> String {
 /// Opens `url` in a new web tab of the chat's, behind the user's tabs
 /// (`open_web_for_chat`); the tab, once its view exists.
 async fn open_tab(call: &Call, url: &str, cx: &mut AsyncApp) -> Result<WebTab, String> {
-    let Some((workspace, window)) = cx.update(|cx| crate::workspace::for_chat(call.chat.as_deref(), cx)) else { return Err("No window is open.".into()) };
+    let Some((workspace, window)) = cx.update(|cx| crate::workspace::for_chat(call.chat.as_deref(), cx)) else {
+        return Err("No window is open.".into());
+    };
     let chat = call.chat.clone();
-    let id = window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_web_for_chat(url, chat.as_deref(), window, cx))).ok().flatten().ok_or("The page couldn't be opened.")?;
+    let id = window
+        .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_web_for_chat(url, chat.as_deref(), window, cx)))
+        .ok()
+        .flatten()
+        .ok_or("The page couldn't be opened.")?;
     let started = Instant::now();
     loop {
         if let Ok(tab) = cx.update(|cx| workspace.read(cx).web_tab(Some(&id), cx)) {
@@ -732,14 +788,23 @@ fn browse(call: Call, cx: &mut App) -> Task<ToolResult> {
         };
         let now = cx.update(|cx| shown(&tab.pane, cx));
         if settled == Settled::Unchanged {
-            return ToolResult::failed(format!("{url} didn't start loading in tab [{}]; it still shows {}.", tab.id, heading(&tab.id, &now)));
+            return ToolResult::failed(format!(
+                "{url} didn't start loading in tab [{}]; it still shows {}.",
+                tab.id,
+                heading(&tab.id, &now)
+            ));
         }
         let waited = wait::after(&call, &tab, cx).await;
         let now = if waited.is_empty() { now } else { cx.update(|cx| shown(&tab.pane, cx)) };
         let read = cx.update(|cx| crate::save_page::read_page(tab.pane.read(cx), cx));
         let opened = format!("Opened {}{}{waited}", heading(&tab.id, &now), settled_note(settled));
         match read.await {
-            Ok(page) => ToolResult::ok(super::workspace::paged(format!("{opened}. As Markdown {}", super::UNTRUSTED_PAGE), &page.markdown, 0, &format!("read_tab with tab {} and offset", tab.id))),
+            Ok(page) => ToolResult::ok(super::workspace::paged(
+                format!("{opened}. As Markdown {}", super::UNTRUSTED_PAGE),
+                &page.markdown,
+                0,
+                &format!("read_tab with tab {} and offset", tab.id),
+            )),
             Err(error) => ToolResult::ok(format!("{opened}, but it couldn't be read as text ({error}). view_web_page shows it.")),
         }
     })
@@ -787,7 +852,12 @@ fn navigate_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
             Settled::Unchanged if !reload => ToolResult::failed(format!("Nothing happened: {} is unchanged.", heading(&tab.id, &now))),
             _ => {
                 let waited = wait::after(&call, &tab, cx).await;
-                ToolResult::ok(format!("{done}{} — now {}{}.{waited}", if action == "go" { format!(" to {}", url.unwrap_or_default()) } else { String::new() }, heading(&tab.id, &now), settled_note(settled)))
+                ToolResult::ok(format!(
+                    "{done}{} — now {}{}.{waited}",
+                    if action == "go" { format!(" to {}", url.unwrap_or_default()) } else { String::new() },
+                    heading(&tab.id, &now),
+                    settled_note(settled)
+                ))
             }
         }
     })
@@ -834,7 +904,13 @@ fn position(top: f64, view: f64, height: f64) -> String {
     }
     let bottom = (top + view).min(height);
     let percent = ((bottom / height) * 100.).round();
-    let place = if top <= 1. { "at the top, " } else if bottom >= height - 1. { "at the bottom, " } else { "" };
+    let place = if top <= 1. {
+        "at the top, "
+    } else if bottom >= height - 1. {
+        "at the bottom, "
+    } else {
+        ""
+    };
     format!("{place}showing {:.0}–{:.0} of {:.0} px ({percent}% down)", top, bottom, height)
 }
 
@@ -861,7 +937,13 @@ fn scroll_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         cx.background_spawn(async move {
             let answers = asked.await;
             main_answer(&answers)?;
-            Ok(answers.iter().filter_map(|a| a.answer.as_ref().ok()).find(|a| a["notFound"] != true).or_else(|| main_answer(&answers).ok()).cloned().unwrap_or_default())
+            Ok(answers
+                .iter()
+                .filter_map(|a| a.answer.as_ref().ok())
+                .find(|a| a["notFound"] != true)
+                .or_else(|| main_answer(&answers).ok())
+                .cloned()
+                .unwrap_or_default())
         })
     } else {
         evaluate_json_in(&tab.pane, reference.as_ref().and_then(|r| r.frame.as_deref()), script, cx)
@@ -882,9 +964,15 @@ fn scroll_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         if answer["notFound"] == true {
             return ToolResult::failed(format!("“{}” isn't in the text of {}.", call.args.show("text"), heading(&tab.id, &shown)));
         }
-        let what = answer["what"].as_str().filter(|w| !w.is_empty()).map(|w| format!(" to {w}")).unwrap_or_else(|| format!(" {}", if to == "top" || to == "bottom" { format!("to the {to}") } else { to.clone() }));
-        let at = position(answer["top"].as_f64().unwrap_or(0.), answer["view"].as_f64().unwrap_or(0.), answer["height"].as_f64().unwrap_or(0.));
-        let hidden = if tab.visible { "" } else { " The tab isn't on screen (it is behind the user's tabs); the user sees it when they select it." };
+        let what = answer["what"]
+            .as_str()
+            .filter(|w| !w.is_empty())
+            .map(|w| format!(" to {w}"))
+            .unwrap_or_else(|| format!(" {}", if to == "top" || to == "bottom" { format!("to the {to}") } else { to.clone() }));
+        let at =
+            position(answer["top"].as_f64().unwrap_or(0.), answer["view"].as_f64().unwrap_or(0.), answer["height"].as_f64().unwrap_or(0.));
+        let hidden =
+            if tab.visible { "" } else { " The tab isn't on screen (it is behind the user's tabs); the user sees it when they select it." };
         ToolResult::ok(format!("Scrolled {}{what}: {at}.{hidden}", heading(&tab.id, &shown)))
     })
 }
@@ -935,7 +1023,9 @@ return {};
 
 /// The ids of the workspace's web tabs.
 fn web_tab_ids(call: &Call, cx: &App) -> Vec<String> {
-    crate::workspace::for_chat(call.chat.as_deref(), cx).map(|(ws, _)| ws.read(cx).tab_infos(cx).into_iter().filter(|t| t.kind == "browser").map(|t| t.id).collect()).unwrap_or_default()
+    crate::workspace::for_chat(call.chat.as_deref(), cx)
+        .map(|(ws, _)| ws.read(cx).tab_infos(cx).into_iter().filter(|t| t.kind == "browser").map(|t| t.id).collect())
+        .unwrap_or_default()
 }
 
 /// What a click or key did: a navigation, a new tab, or nothing visible.
@@ -944,7 +1034,10 @@ async fn aftermath(call: &Call, tab: &WebTab, before: &Shown, tabs_before: &[Str
     let now = cx.update(|cx| shown(&tab.pane, cx));
     let opened: Vec<String> = cx.update(|cx| web_tab_ids(call, cx)).into_iter().filter(|id| !tabs_before.contains(id)).collect();
     let mut out = match settled {
-        Settled::Unchanged => format!("No navigation: the tab still shows {}. page_elements, find_in_page or view_web_page show what changed on the page.", heading(&tab.id, &now)),
+        Settled::Unchanged => format!(
+            "No navigation: the tab still shows {}. page_elements, find_in_page or view_web_page show what changed on the page.",
+            heading(&tab.id, &now)
+        ),
         settled => {
             human::loaded(call.chat.as_deref(), &now.url);
             format!("The tab went to {}{}.", heading(&tab.id, &now), settled_note(settled))
@@ -961,7 +1054,10 @@ fn ref_arg(call: &Call) -> Result<Ref, String> {
 }
 
 fn missing(reference: impl std::fmt::Display, id: &str, shown: &Shown) -> String {
-    format!("There is no element [{reference}] on {} now (refs end when the page navigates or reloads); call page_elements again.", heading(id, shown))
+    format!(
+        "There is no element [{reference}] on {} now (refs end when the page navigates or reloads); call page_elements again.",
+        heading(id, shown)
+    )
 }
 
 /// Finds `reference`'s element for a press (`LOCATE`, scrolling it into
@@ -982,7 +1078,12 @@ async fn locate(tab: &WebTab, reference: &Ref, cx: &mut AsyncApp) -> Result<(Val
     {
         let url = cx.update(|cx| frames::child_frames(&tab.pane, cx)).into_iter().find(|f| f.id == *frame).map(|f| f.url);
         let boxed = match url {
-            Some(url) => cx.update(|cx| evaluate_json(&tab.pane, page_script(frames::FRAME_BOX, &json!({ "url": url, "x": found["fx"], "y": found["fy"] })), cx)).await.ok(),
+            Some(url) => cx
+                .update(|cx| {
+                    evaluate_json(&tab.pane, page_script(frames::FRAME_BOX, &json!({ "url": url, "x": found["fx"], "y": found["fy"] })), cx)
+                })
+                .await
+                .ok(),
             None => None,
         };
         match boxed.filter(|b| b["found"] == true) {
@@ -1042,10 +1143,17 @@ fn click_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                 "a real click"
             }
             _ => {
-                let clicked = cx.update(|cx| evaluate_json_in(&tab.pane, frame.as_deref(), page_script(CLICK, &json!({ "ref": reference.n })), cx));
+                let clicked =
+                    cx.update(|cx| evaluate_json_in(&tab.pane, frame.as_deref(), page_script(CLICK, &json!({ "ref": reference.n })), cx));
                 match clicked.await {
                     Ok(answer) if answer["missing"] == true => return ToolResult::failed(missing(&reference, &tab.id, &before)),
-                    Ok(_) => if live { "covered by something else on the page, so clicked directly" } else { "the tab's page isn't laid out yet, so clicked directly" },
+                    Ok(_) => {
+                        if live {
+                            "covered by something else on the page, so clicked directly"
+                        } else {
+                            "the tab's page isn't laid out yet, so clicked directly"
+                        }
+                    }
                     Err(error) => return ToolResult::failed(error),
                 }
             }
@@ -1139,7 +1247,9 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(reference) => reference,
         Err(error) => return super::ready(Err(error)),
     };
-    let Some(text) = call.args.get("text").and_then(Value::as_str).map(str::to_owned) else { return super::ready(Err("Give `text`: what to type (or the option to choose).".into())) };
+    let Some(text) = call.args.get("text").and_then(Value::as_str).map(str::to_owned) else {
+        return super::ready(Err("Give `text`: what to type (or the option to choose).".into()));
+    };
     let (submit, append) = (call.args.flag("submit"), call.args.flag("append"));
     let real_keys = call.args.get("real_keys").and_then(Value::as_bool);
     let live = tab.pane.read(cx).takes_real_input();
@@ -1164,7 +1274,10 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                 way = Way::Fill;
             } else {
                 if found["disabled"] == true || found["readonly"] == true {
-                    return ToolResult::failed(format!("[{reference}] {} is disabled or read-only.", found["what"].as_str().unwrap_or("field")));
+                    return ToolResult::failed(format!(
+                        "[{reference}] {} is disabled or read-only.",
+                        found["what"].as_str().unwrap_or("field")
+                    ));
                 }
                 // Into the field as a person goes: a click, then what is
                 // replaced selected (or the caret at the end), then the keys.
@@ -1181,7 +1294,9 @@ fn type_on_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                     _ => human::type_text(&tab, &text, found["field"] == "multiline", cx).await,
                 }
                 human::pause(human::timing().after, cx).await;
-                let read = cx.update(|cx| evaluate_json_in(&tab.pane, frame.as_deref(), page_script(keys::VALUE, &json!({ "ref": reference.n })), cx));
+                let read = cx.update(|cx| {
+                    evaluate_json_in(&tab.pane, frame.as_deref(), page_script(keys::VALUE, &json!({ "ref": reference.n })), cx)
+                });
                 answer = match read.await {
                     Ok(answer) => answer,
                     Err(error) => return ToolResult::failed(error),
@@ -1243,7 +1358,11 @@ fn save_web_page(call: Call, cx: &mut App) -> Task<ToolResult> {
     let saving = tab.pane.update(cx, |pane, cx| pane.save_page_as_note(cx));
     cx.background_spawn(async move {
         match saving.await {
-            Ok(path) => ToolResult::ok(format!("Saved {}, as the note {path} (link it as [[{}]]).", heading(&tab.id, &now), path.strip_suffix(".md").unwrap_or(&path))),
+            Ok(path) => ToolResult::ok(format!(
+                "Saved {}, as the note {path} (link it as [[{}]]).",
+                heading(&tab.id, &now),
+                path.strip_suffix(".md").unwrap_or(&path)
+            )),
             Err(error) => ToolResult::failed(error),
         }
     })
@@ -1280,7 +1399,9 @@ fn add_bookmark(call: Call, cx: &mut App) -> Task<ToolResult> {
     if !browser_data::url::is_web(&url) {
         return super::ready(Err(format!("{url} isn't a web page; only http and https addresses are bookmarked.")));
     }
-    let (Some(index), Some(root)) = (crate::browsing::notes::index(), crate::browsing::notes::root()) else { return super::ready(Err("Bookmarks aren't loaded yet; try again in a moment.".into())) };
+    let (Some(index), Some(root)) = (crate::browsing::notes::index(), crate::browsing::notes::root()) else {
+        return super::ready(Err("Bookmarks aren't loaded yet; try again in a moment.".into()));
+    };
     let tags = tags_arg(&call.args);
     super::background(cx, move || {
         let _lock = crate::browsing::notes::write_lock().lock();
@@ -1294,10 +1415,19 @@ fn add_bookmark(call: Call, cx: &mut App) -> Task<ToolResult> {
         let mut all = note.tags.clone();
         let new: Vec<String> = tags.into_iter().filter(|t| !all.iter().any(|x| x.eq_ignore_ascii_case(t))).collect();
         all.extend(new.iter().cloned());
-        let path = if new.is_empty() { note.path.clone() } else { crate::browsing::notes::edit(&root, &note, &note.title, note.folder(), &all)? };
+        let path =
+            if new.is_empty() { note.path.clone() } else { crate::browsing::notes::edit(&root, &note, &note.title, note.folder(), &all)? };
         let link = path.strip_suffix(".md").unwrap_or(&path).to_owned();
-        let tagged = if new.is_empty() { String::new() } else { format!(", tagged {}", new.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" ")) };
-        Ok(if added { format!("Bookmarked {url} as the note [[{link}]]{tagged}.") } else { format!("{url} was bookmarked already, as [[{link}]]{tagged}.") })
+        let tagged = if new.is_empty() {
+            String::new()
+        } else {
+            format!(", tagged {}", new.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(" "))
+        };
+        Ok(if added {
+            format!("Bookmarked {url} as the note [[{link}]]{tagged}.")
+        } else {
+            format!("{url} was bookmarked already, as [[{link}]]{tagged}.")
+        })
     })
 }
 
@@ -1317,7 +1447,9 @@ fn ref_title(args: &Args) -> String {
 }
 
 fn tab_arg() -> Value {
-    string("The web tab: its id from list_tabs, or the address it shows. Default: the focused web tab, else the one viewed last (for clicking, typing, scrolling and navigating: this chat's own or granted tab first).")
+    string(
+        "The web tab: its id from list_tabs, or the address it shows. Default: the focused web tab, else the one viewed last (for clicking, typing, scrolling and navigating: this chat's own or granted tab first).",
+    )
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -1327,7 +1459,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Shows,
             description: "Open a web page in the app's browser, where the user is signed in to their sites, in a new tab behind the user's tabs (it never takes them from what they're viewing; with no web page open, a pane beside the chat), and read it. `url` is a web address or search words (searched with the user's search engine). Waits for the page to load (up to 20 s), then gives its title, address, tab id and readable content as Markdown (a long page's rest through read_tab with the tab and `offset`). Pass `tab` to load it in an open web tab instead of a new one, and `wait_for` to wait for text a page fills in after loading. Then page_links, find_in_page, page_elements, click_on_page and type_on_page work in that tab.",
-            schema: || (json!({ "url": string("A web address, or words to search for."), "tab": string("Load it in this open web tab (its id from list_tabs, or the address it shows) instead of a new tab."), "wait_for": wait::wait_for_arg() }), &["url"]),
+            schema: || {
+                (
+                    json!({ "url": string("A web address, or words to search for."), "tab": string("Load it in this open web tab (its id from list_tabs, or the address it shows) instead of a new tab."), "wait_for": wait::wait_for_arg() }),
+                    &["url"],
+                )
+            },
             title: |args, now| match args.text("url") {
                 Some(url) if !is_address(&url) => format!("{} the web for “{url}”", if now { "Searching" } else { "Searched" }),
                 url => format!("{} {}", if now { "Browsing" } else { "Browsed" }, short_url(&url.unwrap_or_default())),
@@ -1339,7 +1476,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Shows,
             description: "Move a web tab: `action` back, forward or reload, or go to `url` (an address or search words). Waits for the page to load and gives its new title and address; read_tab reads it.",
-            schema: || (json!({ "tab": tab_arg(), "action": { "type": "string", "enum": ["back", "forward", "reload", "go"], "description": "What to do; `go` (the default with `url`) loads `url`." }, "url": string("Where to go: a web address or search words."), "wait_for": wait::wait_for_arg() }), &[]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "action": { "type": "string", "enum": ["back", "forward", "reload", "go"], "description": "What to do; `go` (the default with `url`) loads `url`." }, "url": string("Where to go: a web address or search words."), "wait_for": wait::wait_for_arg() }),
+                    &[],
+                )
+            },
             title: |args, now| match args.show("action").as_str() {
                 "back" => running(now, "Going back", "Went back"),
                 "forward" => running(now, "Going forward", "Went forward"),
@@ -1353,7 +1495,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Reads,
             description: "The links on a web tab (frames inside it too): each link's text and full address, once per address, in page order. `query` keeps those whose text or address holds all its words. Use it to find where to go next (then browse, or click_on_page via page_elements).",
-            schema: || (json!({ "tab": tab_arg(), "query": string("Words the link's text or address must hold."), "limit": integer("At most this many (default 100).", 1) }), &[]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "query": string("Words the link's text or address must hold."), "limit": integer("At most this many (default 100).", 1) }),
+                    &[],
+                )
+            },
             title: |args, now| match args.text("query") {
                 Some(q) => format!("{} links to “{q}”{}", if now { "Looking for" } else { "Looked for" }, on_tab(args)),
                 None => format!("{}{}", running(now, "Listing the page's links", "Listed the page's links"), on_tab(args)),
@@ -1365,7 +1512,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Reads,
             description: "Find text on a web tab as it is rendered (its visible text, frames inside it too, ignoring case): each match with the words around it. Quicker than reading the whole page to locate something; scroll_page with `text` then shows it to the user.",
-            schema: || (json!({ "tab": tab_arg(), "query": string("The text to find."), "context": integer("Characters shown each side of a match (default 120).", 0), "limit": integer("At most this many matches (default 20).", 1) }), &["query"]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "query": string("The text to find."), "context": integer("Characters shown each side of a match (default 120).", 0), "limit": integer("At most this many matches (default 20).", 1) }),
+                    &["query"],
+                )
+            },
             title: |args, now| format!("{} the page for “{}”", if now { "Searching" } else { "Searched" }, args.show("query")),
             run: find_in_page,
         },
@@ -1374,8 +1526,15 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Reads,
             description: "The interactive elements on a web tab (links, buttons, text fields, checkboxes, select menus, editable areas) that are rendered, in page order, then those inside its frames (iframes, refs like f7:14): each with a ref, its kind, label, and its value, placeholder or options, and whether it is out of view. click_on_page, type_on_page, press_key and scroll_page take these refs; refs end when the page navigates or reloads, so list again after. `query` keeps those whose label, kind, address or value holds all its words.",
-            schema: || (json!({ "tab": tab_arg(), "query": string("Words the element's label, kind, address or value must hold."), "limit": integer("At most this many (default 150).", 1) }), &[]),
-            title: |args, now| format!("{}{}", running(now, "Looking over the page's controls", "Looked over the page's controls"), on_tab(args)),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "query": string("Words the element's label, kind, address or value must hold."), "limit": integer("At most this many (default 150).", 1) }),
+                    &[],
+                )
+            },
+            title: |args, now| {
+                format!("{}{}", running(now, "Looking over the page's controls", "Looked over the page's controls"), on_tab(args))
+            },
             run: page_elements,
         },
         Tool {
@@ -1383,7 +1542,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Reads,
             description: "A picture of what a web tab shows now: the part of the page in view, as on screen, up to 1600 px wide. Use it when layout, images, charts or what a click did matter; scroll_page moves the view. `save` keeps the picture with the chat and gives the Markdown that shows it to the user in your reply.",
-            schema: || (json!({ "tab": tab_arg(), "save": boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown).") }), &[]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "save": boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown).") }),
+                    &[],
+                )
+            },
             title: |args, now| format!("{}{}", running(now, "Looking at the page", "Looked at the page"), on_tab(args)),
             run: view_web_page,
         },
@@ -1392,9 +1556,22 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Shows,
             description: "Scroll a web tab to show the user something: `to` top, bottom, up or down (`pages` screens at a time, default 1), or to an element (`ref` from page_elements), or to the first place `text` appears (in the middle of the view). Gives where the view is afterwards.",
-            schema: || (json!({ "tab": tab_arg(), "to": { "type": "string", "enum": ["top", "bottom", "up", "down"], "description": "Where to scroll (default down)." }, "pages": integer("Screens to scroll up or down (default 1).", 1), "ref": frames::ref_schema("An element to scroll to"), "text": string("Text to scroll to.") }), &[]),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "to": { "type": "string", "enum": ["top", "bottom", "up", "down"], "description": "Where to scroll (default down)." }, "pages": integer("Screens to scroll up or down (default 1).", 1), "ref": frames::ref_schema("An element to scroll to"), "text": string("Text to scroll to.") }),
+                    &[],
+                )
+            },
             title: |args, now| {
-                let what = if let Some(text) = args.text("text") { format!(" to “{text}”") } else if args.get("ref").is_some() { String::new() } else { args.text("to").map(|t| if t == "top" || t == "bottom" { format!(" to the {t}") } else { format!(" {t}") }).unwrap_or_default() };
+                let what = if let Some(text) = args.text("text") {
+                    format!(" to “{text}”")
+                } else if args.get("ref").is_some() {
+                    String::new()
+                } else {
+                    args.text("to")
+                        .map(|t| if t == "top" || t == "bottom" { format!(" to the {t}") } else { format!(" {t}") })
+                        .unwrap_or_default()
+                };
                 format!("{}{what}", running(now, "Scrolling the page", "Scrolled the page"))
             },
             run: scroll_page,
@@ -1449,8 +1626,19 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Web,
             effect: Effect::Changes,
             description: "Bookmark a web page as the browser's star does: a bookmark note in the user's bookmarks folder with the address in its properties. Bookmarks a web tab's page (default: the focused web tab), or `url` with an optional `title`; `tags` are added to the note. A page bookmarked already keeps its note and gets the tags.",
-            schema: || (json!({ "tab": tab_arg(), "url": string("An http(s) address to bookmark instead of a tab's page."), "title": string("The bookmark's name (default: the page's title)."), "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags to add, without #." } }), &[]),
-            title: |args, now| format!("{} {}", if now { "Bookmarking" } else { "Bookmarked" }, args.text("url").map(|u| short_url(&u)).unwrap_or_else(|| "the page".into())),
+            schema: || {
+                (
+                    json!({ "tab": tab_arg(), "url": string("An http(s) address to bookmark instead of a tab's page."), "title": string("The bookmark's name (default: the page's title)."), "tags": { "type": "array", "items": { "type": "string" }, "description": "Tags to add, without #." } }),
+                    &[],
+                )
+            },
+            title: |args, now| {
+                format!(
+                    "{} {}",
+                    if now { "Bookmarking" } else { "Bookmarked" },
+                    args.text("url").map(|u| short_url(&u)).unwrap_or_else(|| "the page".into())
+                )
+            },
             run: add_bookmark,
         },
     ]
@@ -1479,7 +1667,11 @@ mod tests {
 
     #[test]
     fn links_filter_by_every_word() {
-        let links = vec![Link { text: "Rust book".into(), href: "https://doc.rust-lang.org/book/".into() }, Link { text: "Home".into(), href: "https://example.com/".into() }, Link { text: String::new(), href: "https://rust-lang.org/learn".into() }];
+        let links = vec![
+            Link { text: "Rust book".into(), href: "https://doc.rust-lang.org/book/".into() },
+            Link { text: "Home".into(), href: "https://example.com/".into() },
+            Link { text: String::new(), href: "https://rust-lang.org/learn".into() },
+        ];
         let (kept, total) = filter_links(links, "rust learn", 10);
         assert_eq!(total, 1);
         assert_eq!(kept[0].href, "https://rust-lang.org/learn");
@@ -1489,7 +1681,9 @@ mod tests {
     fn elements_read_as_one_line_each() {
         let element: Element = serde_json::from_value(json!({ "ref": 4, "kind": "textbox", "label": "Email", "type": "email", "value": "a@b.c", "placeholder": "you@example.com", "off": true })).unwrap();
         assert_eq!(element.line(), "[4] textbox (email) “Email” = “a@b.c”, placeholder “you@example.com”, out of view");
-        let select: Element = serde_json::from_value(json!({ "ref": 9, "kind": "select", "label": "Size", "value": "M", "options": ["S", "M", "L"] })).unwrap();
+        let select: Element =
+            serde_json::from_value(json!({ "ref": 9, "kind": "select", "label": "Size", "value": "M", "options": ["S", "M", "L"] }))
+                .unwrap();
         assert_eq!(select.line(), "[9] select “Size” = “M”, options: S | M | L");
         assert!(select.matches(&["size".into(), "l".into()]) && !select.matches(&["xl".into()]));
     }
@@ -1502,7 +1696,10 @@ mod tests {
         assert_eq!(tags_arg(&Args::from_value(&json!({ "tags": "#rust, reading ,rust" }))), ["rust", "reading"]);
         assert_eq!(tags_arg(&Args::from_value(&json!({ "tags": ["a", "#b"] }))), ["a", "b"]);
         let browse = super::super::find("browse").unwrap();
-        assert_eq!((browse.title)(&Args::from_value(&json!({ "url": "rust borrow checker" })), true), "Searching the web for “rust borrow checker”");
+        assert_eq!(
+            (browse.title)(&Args::from_value(&json!({ "url": "rust borrow checker" })), true),
+            "Searching the web for “rust borrow checker”"
+        );
         assert_eq!((browse.title)(&Args::from_value(&json!({ "url": "https://example.com/" })), false), "Browsed example.com");
         let scroll = super::super::find("scroll_page").unwrap();
         assert_eq!((scroll.title)(&Args::from_value(&json!({ "to": "bottom" })), false), "Scrolled the page to the bottom");
@@ -1513,7 +1710,11 @@ mod tests {
     #[test]
     fn the_page_script_carries_its_arguments() {
         let script = page_script("return ARGS.ref;", &json!({ "ref": 3, "text": "it's \"quoted\"" }));
-        assert!(script.starts_with("(() => {") && script.contains(r#"const ARGS = {"ref":3,"text":"it's \"quoted\""};"#) && script.contains("const byRef"));
+        assert!(
+            script.starts_with("(() => {")
+                && script.contains(r#"const ARGS = {"ref":3,"text":"it's \"quoted\""};"#)
+                && script.contains("const byRef")
+        );
         assert_eq!(size(1536), "2 KB");
         assert_eq!(size(5 * 1024 * 1024), "5.0 MB");
     }

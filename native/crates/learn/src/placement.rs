@@ -187,7 +187,8 @@ pub fn chance_past(m: &Measure, bar: f32) -> f32 {
 /// the lesson's order.
 fn scope(data: &LessonData, ti: usize) -> Vec<usize> {
     let test = &data.tests[ti];
-    let named: Vec<usize> = test.tests.iter().filter_map(|s| data.atom_named(s)).filter(|&i| data.atoms[i].kind == AtomKind::Skill).collect();
+    let named: Vec<usize> =
+        test.tests.iter().filter_map(|s| data.atom_named(s)).filter(|&i| data.atoms[i].kind == AtomKind::Skill).collect();
     let order = data.skill_order();
     if named.is_empty() { order } else { order.into_iter().filter(|i| named.contains(i)).collect() }
 }
@@ -266,7 +267,10 @@ pub fn plan(data: &LessonData, ti: usize, asked: &[usize], start: Start, extra: 
         (0..test.questions.len())
             .filter(|&i| {
                 let q = &test.questions[i];
-                q.is_supported() && !q.is_answered() && !asked.contains(&i) && test.objective_of(q).is_some_and(|o| same_name(o, &data.atoms[atom].title))
+                q.is_supported()
+                    && !q.is_answered()
+                    && !asked.contains(&i)
+                    && test.objective_of(q).is_some_and(|o| same_name(o, &data.atoms[atom].title))
             })
             .collect()
     };
@@ -280,7 +284,8 @@ pub fn plan(data: &LessonData, ti: usize, asked: &[usize], start: Start, extra: 
     // waits while the frontier is open.
     let implied = |atom: usize| -> bool {
         let below_success = built_on(data, atom, &skills).into_iter().any(|above| lean(above) == Some(true));
-        let above_failure = skills.iter().any(|&below| below != atom && built_on(data, below, &skills).contains(&atom) && lean(below) == Some(false));
+        let above_failure =
+            skills.iter().any(|&below| below != atom && built_on(data, below, &skills).contains(&atom) && lean(below) == Some(false));
         below_success || above_failure
     };
     let mut states: Vec<SkillState> = Vec::new();
@@ -292,7 +297,11 @@ pub fn plan(data: &LessonData, ti: usize, asked: &[usize], start: Start, extra: 
             0.
         } else {
             let uncertainty = 1. - (2. * chance - 1.).abs();
-            let below = history::credited(data, &data.atoms[s].title, &[]).iter().filter_map(|(name, _)| data.atom_named(name)).filter(|&i| undecided(i)).count();
+            let below = history::credited(data, &data.atoms[s].title, &[])
+                .iter()
+                .filter_map(|(name, _)| data.atom_named(name))
+                .filter(|&i| undecided(i))
+                .count();
             let above = built_on(data, s, &skills).into_iter().filter(|&i| undecided(i)).count();
             let frontier = if implied(s) { IMPLIED } else { 1. };
             uncertainty.max(0.05) * (1 + below + above) as f32 * frontier
@@ -308,7 +317,12 @@ pub fn plan(data: &LessonData, ti: usize, asked: &[usize], start: Start, extra: 
         let mut d = 0;
         let mut level = vec![atom];
         while !level.is_empty() && d < skills.len() {
-            level = level.iter().flat_map(|&a| data.atoms[a].requires.iter().filter_map(|r| data.atom_named(r)).filter(|i| skills.contains(i)).collect::<Vec<_>>()).collect();
+            level = level
+                .iter()
+                .flat_map(|&a| {
+                    data.atoms[a].requires.iter().filter_map(|r| data.atom_named(r)).filter(|i| skills.contains(i)).collect::<Vec<_>>()
+                })
+                .collect();
             if !level.is_empty() {
                 d += 1;
             }
@@ -416,7 +430,9 @@ mod tests {
         data.lesson.title = "P".into();
         for (i, name) in SKILLS.iter().enumerate() {
             let requires: Vec<String> = if i == 0 { Vec::new() } else { vec![SKILLS[i - 1].to_owned()] };
-            data.atoms.push(Atom::parse(&format!("Learning/P/Atoms/Skills/{name}.md"), &new_note(AtomKind::Skill, name, "P", &requires, None)).unwrap());
+            data.atoms.push(
+                Atom::parse(&format!("Learning/P/Atoms/Skills/{name}.md"), &new_note(AtomKind::Skill, name, "P", &requires, None)).unwrap(),
+            );
         }
         let mut questions = String::new();
         let mut n = 0;
@@ -443,7 +459,14 @@ mod tests {
     fn answer(data: &mut LessonData, i: usize, grade: f32, seconds: u32) {
         let at = now() + chrono::Duration::seconds(i as i64);
         let q = &mut data.tests[0].questions[i];
-        q.response = Some(Response { answered: Some(at), answer: "my answer".into(), seconds, grade: Some(grade), graded: Some(Grader::Tutor), ..Default::default() });
+        q.response = Some(Response {
+            answered: Some(at),
+            answer: "my answer".into(),
+            seconds,
+            grade: Some(grade),
+            graded: Some(Grader::Tutor),
+            ..Default::default()
+        });
     }
 
     fn state<'a>(plan: &'a Plan, data: &LessonData, name: &str) -> &'a SkillState {
@@ -467,7 +490,10 @@ mod tests {
         let plan = plan(&data, 0, &[], Start::Top, 0, now());
         assert_eq!(objective(&data, plan.next.unwrap()), "E");
         assert_eq!(Start::from_notes("---\ntype: test-atom\nstart: top\n---\n", ""), Start::Top);
-        assert_eq!(Start::from_notes("---\ntype: test-atom\n---\n", "---\ntype: lesson\nreported_study: \"calculus since\"\n---\n"), Start::Top);
+        assert_eq!(
+            Start::from_notes("---\ntype: test-atom\n---\n", "---\ntype: lesson\nreported_study: \"calculus since\"\n---\n"),
+            Start::Top
+        );
         assert_eq!(Start::from_notes("---\ntype: test-atom\n---\n", "---\ntype: lesson\n---\n"), Start::Middle);
     }
 
@@ -483,7 +509,9 @@ mod tests {
         assert!(c.measure.high >= PASS_BAR && c.measure.high < 0.62, "{:?}", c.measure);
         assert!(after_one.next.is_some_and(|n| n != first));
         // A second wrong answer on C: not yet, and D and E aren't asked about.
-        let second = (0..data.tests[0].questions.len()).find(|&i| i != first && objective(&data, i) == "C" && matches!(data.tests[0].questions[i].kind, Kind::FreeResponse)).unwrap();
+        let second = (0..data.tests[0].questions.len())
+            .find(|&i| i != first && objective(&data, i) == "C" && matches!(data.tests[0].questions[i].kind, Kind::FreeResponse))
+            .unwrap();
         answer(&mut data, second, 0., 60);
         let after_two = plan(&data, 0, &[first, second], Start::Middle, 0, now());
         assert_eq!(state(&after_two, &data, "C").decided, Some(Decided::NotYet));
@@ -532,7 +560,8 @@ mod tests {
         let mut data = lesson();
         let first = plan(&data, 0, &[], Start::Middle, 0, now()).next.unwrap();
         // Answered, not graded: no evidence yet.
-        data.tests[0].questions[first].response = Some(Response { answered: Some(now()), answer: "x".into(), seconds: 30, ..Default::default() });
+        data.tests[0].questions[first].response =
+            Some(Response { answered: Some(now()), answer: "x".into(), seconds: 30, ..Default::default() });
         let waiting = plan(&data, 0, &[first], Start::Middle, 0, now());
         assert!(!state(&waiting, &data, "C").measure.has_evidence());
         assert!(waiting.next.is_some_and(|n| n != first));
@@ -556,7 +585,15 @@ mod tests {
     #[test]
     fn unasked_questions_leave_the_note_and_asked_ones_point_to_their_pools() {
         let data = lesson();
-        let note = crate::test_atom::new_note(TestKind::Placement, "Placement P", "P", &[("C".into(), None)], Some("## Question 1\n\n- type: multiple-choice\n- objective: [[C]]\n- pool: \"[[Learning/P/Research/Questions/C#Q1]]\"\n\nOne?\n\n- [x] Yes\n- [ ] No\n\n## Question 2\n\n- type: multiple-choice\n- objective: [[C]]\n- pool: \"[[Learning/P/Research/Questions/C#Q2]]\"\n\nTwo?\n\n- [x] Yes\n- [ ] No\n\n## Question 3\n\n- type: multiple-choice\n- objective: [[C]]\n\nThree?\n\n- [x] Yes\n- [ ] No\n"));
+        let note = crate::test_atom::new_note(
+            TestKind::Placement,
+            "Placement P",
+            "P",
+            &[("C".into(), None)],
+            Some(
+                "## Question 1\n\n- type: multiple-choice\n- objective: [[C]]\n- pool: \"[[Learning/P/Research/Questions/C#Q1]]\"\n\nOne?\n\n- [x] Yes\n- [ ] No\n\n## Question 2\n\n- type: multiple-choice\n- objective: [[C]]\n- pool: \"[[Learning/P/Research/Questions/C#Q2]]\"\n\nTwo?\n\n- [x] Yes\n- [ ] No\n\n## Question 3\n\n- type: multiple-choice\n- objective: [[C]]\n\nThree?\n\n- [x] Yes\n- [ ] No\n",
+            ),
+        );
         let kept = note_asked_only(&note, &[2, 0]);
         let test = TestAtom::parse("Learning/P/Atoms/Quizzes/Placement P.md", &kept).unwrap();
         assert_eq!(test.questions.len(), 2);
@@ -570,7 +607,8 @@ mod tests {
         // The asked order is the answers' order.
         let mut questions = TestAtom::parse("x.md", &note).unwrap().questions;
         questions[2].response = Some(Response { answered: Some(now()), chosen: Some(0), grade: Some(1.), ..Default::default() });
-        questions[0].response = Some(Response { answered: Some(now() + chrono::Duration::seconds(5)), chosen: Some(0), grade: Some(1.), ..Default::default() });
+        questions[0].response =
+            Some(Response { answered: Some(now() + chrono::Duration::seconds(5)), chosen: Some(0), grade: Some(1.), ..Default::default() });
         assert_eq!(asked_order(&questions), [2, 0]);
     }
 }

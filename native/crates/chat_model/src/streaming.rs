@@ -31,7 +31,9 @@ pub fn ready_len(text: &str) -> usize {
                     title_awaiting_content = false;
                 }
                 // CommonMark: a closing fence carries no info string.
-                Some((open, open_length, open_indent)) if marker == open && length >= open_length && indent <= open_indent + 3 && line.len() == indent + length => {
+                Some((open, open_length, open_indent))
+                    if marker == open && length >= open_length && indent <= open_indent + 3 && line.len() == indent + length =>
+                {
                     open_fence = None;
                     boundary = Some(newline + 1);
                 }

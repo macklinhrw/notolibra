@@ -57,7 +57,9 @@ pub fn gpui_keys(binding: &str) -> Option<String> {
             "End" => "end",
             "PageUp" => "pageup",
             "PageDown" => "pagedown",
-            f if f.len() > 1 && f.starts_with('F') && f[1..].parse::<u8>().is_ok() => return Some(format!("{out}{}", f.to_ascii_lowercase())),
+            f if f.len() > 1 && f.starts_with('F') && f[1..].parse::<u8>().is_ok() => {
+                return Some(format!("{out}{}", f.to_ascii_lowercase()));
+            }
             _ => return None,
         }
         .to_owned()
@@ -67,10 +69,12 @@ pub fn gpui_keys(binding: &str) -> Option<String> {
 
 /// `select-all` → `SelectAll`.
 fn camel(id: &str) -> String {
-    id.split(['-', '_']).map(|w| {
-        let mut c = w.chars();
-        c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
-    }).collect()
+    id.split(['-', '_'])
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map(|f| f.to_ascii_uppercase().to_string() + c.as_str()).unwrap_or_default()
+        })
+        .collect()
 }
 
 fn leak(s: String) -> &'static str {
@@ -109,7 +113,15 @@ pub fn tools(letters: impl IntoIterator<Item = (&'static str, &'static str)>) ->
     }
     tools
         .into_iter()
-        .map(|(title, keys)| shown(format!("drawing::{}", camel(&title.to_ascii_lowercase().replace(['(', ')'], "").replace(' ', "-"))), title, Drawing, "DrawingCanvas", keys))
+        .map(|(title, keys)| {
+            shown(
+                format!("drawing::{}", camel(&title.to_ascii_lowercase().replace(['(', ')'], "").replace(' ', "-"))),
+                title,
+                Drawing,
+                "DrawingCanvas",
+                keys,
+            )
+        })
         .collect()
 }
 

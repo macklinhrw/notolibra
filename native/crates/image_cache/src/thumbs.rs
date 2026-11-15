@@ -30,7 +30,9 @@ pub fn tier(size: u32) -> u32 {
 /// system's preview, so a large video is never read into memory.
 pub fn decodes(relative: &str) -> bool {
     let lower = relative.to_lowercase();
-    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico", ".icns", ".jxl"].iter().any(|ext| lower.ends_with(ext))
+    [".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff", ".heic", ".heif", ".avif", ".ico", ".icns", ".jxl"]
+        .iter()
+        .any(|ext| lower.ends_with(ext))
 }
 
 /// Formats that may be transparent keep PNG thumbnails.

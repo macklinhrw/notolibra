@@ -48,7 +48,10 @@ pub type ChunkKey = (usize, Option<usize>, usize);
 pub struct On(pub WeakEntity<LearnPane>);
 
 impl On {
-    pub fn click(&self, f: impl Fn(&mut LearnPane, &ClickEvent, &mut Window, &mut Context<LearnPane>) + 'static) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+    pub fn click(
+        &self,
+        f: impl Fn(&mut LearnPane, &ClickEvent, &mut Window, &mut Context<LearnPane>) + 'static,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
         let pane = self.0.clone();
         move |event, window, cx| {
             let _ = pane.update(cx, |this, cx| f(this, event, window, cx));
@@ -140,12 +143,24 @@ impl LearnPane {
             CourseRow::Skill { atom, n } => (*n, self.skill_row(li, *atom, u, *n, self.current_skill_of(li), c, on)),
             CourseRow::Cards { group, n } => {
                 let groups = self.map_card_groups(&[li], chrono::Utc::now());
-                let Some(group) = groups.iter().find(|(l, _, _)| *l == li).and_then(|(_, g, _)| g.get(*group)) else { return div().into_any_element() };
+                let Some(group) = groups.iter().find(|(l, _, _)| *l == li).and_then(|(_, g, _)| g.get(*group)) else {
+                    return div().into_any_element();
+                };
                 (*n, self.cards_row(li, group, u, *n, c, on))
             }
             CourseRow::Memory { atom, n } => (*n, self.memory_row(li, *atom, u, *n, c, on)),
             CourseRow::Assignment { assignment, n } => (*n, self.assignment_row(li, *assignment, u, *n, None, c, on)),
-            CourseRow::SkillsHeading(name) => return div().pt_5().pb_1p5().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).truncate().child(name.clone()).into_any_element(),
+            CourseRow::SkillsHeading(name) => {
+                return div()
+                    .pt_5()
+                    .pb_1p5()
+                    .text_style(ui::Type::Caption)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c.muted_foreground)
+                    .truncate()
+                    .child(name.clone())
+                    .into_any_element();
+            }
             CourseRow::SkillsRow { atom, n } => return self.skills_tab_row(li, *atom, *n, c, on),
         };
         div().when(n > 0, |d| d.border_t_1().border_color(c.border)).child(element).into_any_element()

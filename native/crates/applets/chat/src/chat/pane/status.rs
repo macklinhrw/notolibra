@@ -48,7 +48,10 @@ impl ChatPane {
             .map(|item| {
                 let agent = agents.iter().find(|a| a.id == item.id);
                 let child = item.child.as_ref().and_then(|c| hub.service.engine().thread(c));
-                let activity = agent.and_then(|a| a.progress.clone()).map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty());
+                let activity = agent
+                    .and_then(|a| a.progress.clone())
+                    .map(|p| p.split_whitespace().collect::<Vec<_>>().join(" "))
+                    .filter(|p| !p.is_empty());
                 let started_at = agent.map(|a| a.started_at);
                 let updated_at = child.map(|c| c.record.last_activity()).or(started_at).unwrap_or(0);
                 Work { item, activity, started_at, updated_at }
@@ -124,7 +127,13 @@ impl ChatPane {
         let only = (work.len() == 1).then(|| &work[0]);
         let title = match only {
             Some(w) => pending_title(std::slice::from_ref(&w.item), waiting),
-            None => pending_title(&work.iter().map(|w| Pending { id: w.item.id.clone(), kind: w.item.kind, label: w.item.label.clone(), child: w.item.child.clone() }).collect::<Vec<_>>(), waiting),
+            None => pending_title(
+                &work
+                    .iter()
+                    .map(|w| Pending { id: w.item.id.clone(), kind: w.item.kind, label: w.item.label.clone(), child: w.item.child.clone() })
+                    .collect::<Vec<_>>(),
+                waiting,
+            ),
         };
         // The newest thing an agent reported; else, with several, their names.
         let newest = work.iter().filter(|w| w.activity.is_some()).max_by_key(|w| w.updated_at);
@@ -165,15 +174,33 @@ impl ChatPane {
                 full = format!("{full}\n{}", work.iter().map(|w| w.item.label.clone()).collect::<Vec<_>>().join(", "));
             }
         }
-        let icon = ::ui::Icon::new(if commands { "terminal" } else { "circle-dashed" }).size_px(px(13.)).color(if waiting { pal.info } else { muted });
+        let icon = ::ui::Icon::new(if commands { "terminal" } else { "circle-dashed" }).size_px(px(13.)).color(if waiting {
+            pal.info
+        } else {
+            muted
+        });
         let mut actions = div().flex().flex_none().items_center().gap(px(2.));
         if let Some(started) = only.and_then(|w| w.started_at) {
             actions = actions.child(div().px(px(4.)).tabular_nums().text_color(faint).child(super::agents::elapsed(now_ms() - started)));
         }
         if let Some(child) = only.and_then(|w| w.item.child.clone()) {
-            actions = actions.child(::ui::Button::new("chat-background-open").label("Open").ghost().xsmall().tooltip("Open the agent's chat").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&child, cx))));
+            actions = actions.child(
+                ::ui::Button::new("chat-background-open")
+                    .label("Open")
+                    .ghost()
+                    .xsmall()
+                    .tooltip("Open the agent's chat")
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&child, cx))),
+            );
         }
-        actions = actions.child(::ui::Button::new("chat-background-stop").label("Stop").ghost().xsmall().tooltip("Stop the work running beside this chat").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_background(cx))));
+        actions = actions.child(
+            ::ui::Button::new("chat-background-stop")
+                .label("Stop")
+                .ghost()
+                .xsmall()
+                .tooltip("Stop the work running beside this chat")
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop_background(cx))),
+        );
         Some(
             div()
                 .id("chat-background")
@@ -194,7 +221,16 @@ impl ChatPane {
                         .items_baseline()
                         .gap(px(6.))
                         .overflow_hidden()
-                        .child(div().flex_none().max_w(relative(0.7)).overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(pal.document_foreground.opacity(0.85)).child(title))
+                        .child(
+                            div()
+                                .flex_none()
+                                .max_w(relative(0.7))
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .text_color(pal.document_foreground.opacity(0.85))
+                                .child(title),
+                        )
                         .child(detail)
                         .tooltip(move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)),
                 )
@@ -211,7 +247,8 @@ impl ChatPane {
         }
         let record = self.record(cx)?;
         let agent = record.provider().name();
-        let compacting = record.running_turn().is_some_and(ChatTurn::is_compaction) || self.hub.read(cx).service.engine().thread(&record.meta.id).is_some_and(|t| t.quiet_compaction());
+        let compacting = record.running_turn().is_some_and(ChatTurn::is_compaction)
+            || self.hub.read(cx).service.engine().thread(&record.meta.id).is_some_and(|t| t.quiet_compaction());
         let can_steer = record.meta.status.busy() || compacting;
         let folder = self.hub.read(cx).service.store().images_dir(self.thread.as_deref()?);
         let count = queued.len();
@@ -230,17 +267,34 @@ impl ChatPane {
                 format!("Agent {status} · {title} (its report is for the tutor)")
             } else {
                 let plain = chat_model::context::plain_prompt(&item.text).trim().to_owned();
-                if plain.is_empty() && !item.images.is_empty() { format!("{} {}", item.images.len(), if item.images.len() == 1 { "image" } else { "images" }) } else { plain }
+                if plain.is_empty() && !item.images.is_empty() {
+                    format!("{} {}", item.images.len(), if item.images.len() == 1 { "image" } else { "images" })
+                } else {
+                    plain
+                }
             };
             let dragging = self.queue_view.dragging.as_deref() == Some(id.as_str());
             // Being edited in the composer (`queue`): marked, still in its place.
             let editing = self.queue_edit.as_ref().is_some_and(|e| e.id == id);
             let thumbnails = (!item.images.is_empty()).then(|| {
                 div().flex().flex_wrap().gap(px(4.)).children(item.images.iter().map(|image| {
-                    div().size(px(32.)).flex_none().rounded(px(6.)).overflow_hidden().border_1().border_color(pal.border).bg(pal.document).child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
+                    div()
+                        .size(px(32.))
+                        .flex_none()
+                        .rounded(px(6.))
+                        .overflow_hidden()
+                        .border_1()
+                        .border_color(pal.border)
+                        .bg(pal.document)
+                        .child(img(folder.join(&image.file)).size_full().object_fit(ObjectFit::Cover))
                 }))
             });
-            let files = (!item.files.is_empty()).then(|| div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")));
+            let files = (!item.files.is_empty()).then(|| {
+                div()
+                    .text_style(::ui::Type::Small)
+                    .text_color(pal.muted_foreground)
+                    .child(item.files.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", "))
+            });
             let tip = text.clone();
             let bubble = div()
                 .id(SharedString::from(format!("chat-queued-text-{id}")))
@@ -259,7 +313,15 @@ impl ChatPane {
                 .line_height(px(21.))
                 .text_color(pal.document_foreground.opacity(0.72))
                 .children(thumbnails)
-                .child(div().flex().items_center().gap(px(6.)).min_w_0().when(item.compact, |d| d.child(::ui::Icon::new("minimize-2").size_px(px(13.)).color(pal.muted_foreground))).child(div().min_w_0().line_clamp(4).text_ellipsis().child(text)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .min_w_0()
+                        .when(item.compact, |d| d.child(::ui::Icon::new("minimize-2").size_px(px(13.)).color(pal.muted_foreground)))
+                        .child(div().min_w_0().line_clamp(4).text_ellipsis().child(text)),
+                )
                 .children(files)
                 .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx));
             let grip = (count > 1).then(|| {
@@ -280,11 +342,31 @@ impl ChatPane {
             let mut actions = div().flex().items_center().gap(px(2.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground);
             // Being edited: the marker in the primary colour, as the bubble's edge (T3's editing state).
             let marker = if editing { pal.primary } else { pal.muted_foreground };
-            actions = actions.child(div().flex().items_center().gap(px(4.)).px(px(4.)).text_color(marker).when(editing, |d| d.font_weight(::ui::tokens::CONTROL_WEIGHT)).child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size(::ui::IconSize::Xs).color(marker)).child(if item.compact { "Waiting for the reply" } else if editing { "Editing in the composer" } else { "Queued" }));
+            actions = actions.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .px(px(4.))
+                    .text_color(marker)
+                    .when(editing, |d| d.font_weight(::ui::tokens::CONTROL_WEIGHT))
+                    .child(::ui::Icon::new(if editing { "pencil" } else { "clock-3" }).size(::ui::IconSize::Xs).color(marker))
+                    .child(if item.compact {
+                        "Waiting for the reply"
+                    } else if editing {
+                        "Editing in the composer"
+                    } else {
+                        "Queued"
+                    }),
+            );
             if !item.compact {
                 let steer_id = id.clone();
                 let keys = if Some(index) == first_message { " (⌘⇧↩)" } else { "" };
-                let tip = if compacting { format!("Skip the compaction and send this now{keys}") } else { format!("Send now, into the reply {agent} is writing{keys}") };
+                let tip = if compacting {
+                    format!("Skip the compaction and send this now{keys}")
+                } else {
+                    format!("Send now, into the reply {agent} is writing{keys}")
+                };
                 actions = actions.child(
                     ::ui::Button::new(SharedString::from(format!("chat-queued-steer-{id}")))
                         .icon("arrow-up")
@@ -304,7 +386,11 @@ impl ChatPane {
                         .xsmall()
                         // Not into a question's answer (T3 `fe507c5a1`).
                         .disabled(self.answering() || editing)
-                        .tooltip(if self.answering() { "Answer the question first, then edit".to_owned() } else { format!("Edit in the composer{keys}") })
+                        .tooltip(if self.answering() {
+                            "Answer the question first, then edit".to_owned()
+                        } else {
+                            format!("Edit in the composer{keys}")
+                        })
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.edit_queued(&edit_id, cx))),
                 );
             }
@@ -318,7 +404,17 @@ impl ChatPane {
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.remove_queued(&remove_id, cx))),
             );
             // Where a drop would land: a line above this message, or below the last.
-            let line = |top: bool| div().absolute().left_0().right_0().h(px(2.)).rounded(px(1.)).bg(pal.primary.opacity(0.7)).when(top, |d| d.top(px(-6.))).when(!top, |d| d.bottom(px(-6.)));
+            let line = |top: bool| {
+                div()
+                    .absolute()
+                    .left_0()
+                    .right_0()
+                    .h(px(2.))
+                    .rounded(px(1.))
+                    .bg(pal.primary.opacity(0.7))
+                    .when(top, |d| d.top(px(-6.)))
+                    .when(!top, |d| d.bottom(px(-6.)))
+            };
             let drop = self.queue_view.drop;
             let row = div()
                 .id(SharedString::from(format!("chat-queued-{id}")))

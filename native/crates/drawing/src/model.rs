@@ -76,18 +76,37 @@ pub struct ShapeStyle {
 }
 
 pub const DEFAULT_STYLE: ShapeStyle = ShapeStyle {
-    color: DrawColor::Black, size: DrawSize::M, fill: DrawFill::None, dash: DrawDash::Draw, font: DrawFont::Draw,
-    align: TextAlign::Middle, vertical_align: TextAlign::Middle, opacity: 1., geo: GeoKind::Rectangle,
-    start_head: Arrowhead::None, end_head: Arrowhead::Arrow, spline: Spline::Line,
+    color: DrawColor::Black,
+    size: DrawSize::M,
+    fill: DrawFill::None,
+    dash: DrawDash::Draw,
+    font: DrawFont::Draw,
+    align: TextAlign::Middle,
+    vertical_align: TextAlign::Middle,
+    opacity: 1.,
+    geo: GeoKind::Rectangle,
+    start_head: Arrowhead::None,
+    end_head: Arrowhead::Arrow,
+    spline: Spline::Line,
 };
 
 /// `strokeWidths[size]`.
 pub fn stroke_width(size: DrawSize) -> f64 {
-    match size { DrawSize::S => 2., DrawSize::M => 3.5, DrawSize::L => 5.5, DrawSize::Xl => 10. }
+    match size {
+        DrawSize::S => 2.,
+        DrawSize::M => 3.5,
+        DrawSize::L => 5.5,
+        DrawSize::Xl => 10.,
+    }
 }
 /// `fontSizes[size]`.
 pub fn font_size(size: DrawSize) -> f64 {
-    match size { DrawSize::S => 18., DrawSize::M => 24., DrawSize::L => 36., DrawSize::Xl => 48. }
+    match size {
+        DrawSize::S => 18.,
+        DrawSize::M => 24.,
+        DrawSize::L => 36.,
+        DrawSize::Xl => 48.,
+    }
 }
 /// A new sticky note's side.
 pub const NOTE_SIZE: f64 = 200.;
@@ -130,19 +149,71 @@ pub struct Shape {
 #[derive(Clone, Debug, PartialEq)]
 pub enum ShapeKind {
     /// Freehand ink: x, y, pressure triples relative to x/y.
-    Draw { points: Vec<f64>, pen: bool, closed: bool },
-    Highlight { points: Vec<f64>, pen: bool },
-    Geo { geo: GeoKind, w: f64, h: f64, label: String, font: DrawFont, align: TextAlign, vertical_align: TextAlign },
+    Draw {
+        points: Vec<f64>,
+        pen: bool,
+        closed: bool,
+    },
+    Highlight {
+        points: Vec<f64>,
+        pen: bool,
+    },
+    Geo {
+        geo: GeoKind,
+        w: f64,
+        h: f64,
+        label: String,
+        font: DrawFont,
+        align: TextAlign,
+        vertical_align: TextAlign,
+    },
     /// Straight or arced connector from x/y to x+dx/y+dy; `bend` offsets the middle.
-    Arrow { dx: f64, dy: f64, bend: f64, start_head: Arrowhead, end_head: Arrowhead, label: String, font: DrawFont, start: Option<Binding>, end: Option<Binding> },
+    Arrow {
+        dx: f64,
+        dy: f64,
+        bend: f64,
+        start_head: Arrowhead,
+        end_head: Arrowhead,
+        label: String,
+        font: DrawFont,
+        start: Option<Binding>,
+        end: Option<Binding>,
+    },
     /// Polyline (x, y pairs relative to x/y), optionally drawn as a smooth curve.
-    Line { points: Vec<f64>, spline: Spline },
+    Line {
+        points: Vec<f64>,
+        spline: Spline,
+    },
     /// w/h are the laid-out extent; fixed-width text (`auto_size` false) wraps.
-    Text { text: String, w: f64, h: f64, font: DrawFont, align: TextAlign, auto_size: bool, scale: f64 },
-    Note { text: String, w: f64, h: f64, font: DrawFont, align: TextAlign, vertical_align: TextAlign, scale: f64 },
-    Frame { w: f64, h: f64, name: String },
+    Text {
+        text: String,
+        w: f64,
+        h: f64,
+        font: DrawFont,
+        align: TextAlign,
+        auto_size: bool,
+        scale: f64,
+    },
+    Note {
+        text: String,
+        w: f64,
+        h: f64,
+        font: DrawFont,
+        align: TextAlign,
+        vertical_align: TextAlign,
+        scale: f64,
+    },
+    Frame {
+        w: f64,
+        h: f64,
+        name: String,
+    },
     /// `src` is a vault-relative attachment path.
-    Image { w: f64, h: f64, src: String },
+    Image {
+        w: f64,
+        h: f64,
+        src: String,
+    },
 }
 
 impl ShapeKind {
@@ -227,9 +298,15 @@ impl Palette {
 
 /// `darkPalette`. Highlighter inks are brighter so translucent strokes stay vivid on dark surfaces.
 pub const DARK_PALETTE: Palette = Palette {
-    ink: ["#f1f1f4", "#9aa0b4", "#c8a2f5", "#a371e6", "#5f8ff2", "#6cc2ff", "#f5c451", "#f08a3c", "#3fbf8a", "#7fd67a", "#ff8f8f", "#f0524f"],
-    note: ["#3a3a44", "#4a4e5c", "#5b4a78", "#4f3a78", "#2f4c86", "#2c5c7c", "#7a6224", "#7a4524", "#255f48", "#3f6a36", "#7a3a3a", "#7a2a2a"],
-    highlight: ["#ffffff", "#c4cad8", "#e6b8ff", "#c98bff", "#72a7ff", "#72e2ff", "#fff04d", "#ffb04a", "#48f0a0", "#b4ff6a", "#ffa3a3", "#ff6161"],
+    ink: [
+        "#f1f1f4", "#9aa0b4", "#c8a2f5", "#a371e6", "#5f8ff2", "#6cc2ff", "#f5c451", "#f08a3c", "#3fbf8a", "#7fd67a", "#ff8f8f", "#f0524f",
+    ],
+    note: [
+        "#3a3a44", "#4a4e5c", "#5b4a78", "#4f3a78", "#2f4c86", "#2c5c7c", "#7a6224", "#7a4524", "#255f48", "#3f6a36", "#7a3a3a", "#7a2a2a",
+    ],
+    highlight: [
+        "#ffffff", "#c4cad8", "#e6b8ff", "#c98bff", "#72a7ff", "#72e2ff", "#fff04d", "#ffb04a", "#48f0a0", "#b4ff6a", "#ffa3a3", "#ff6161",
+    ],
     note_text: "#f4f4f6",
     semi: 0.24,
     frame: "#8c8fa0",
@@ -281,7 +358,11 @@ pub fn utf16_slice(s: &str, limit: usize) -> std::borrow::Cow<'_, str> {
 /// JavaScript's `WhiteSpace` and `LineTerminator` characters, which `trim`, `trimStart` and
 /// `\s` use (not Rust's `char::is_whitespace`: JavaScript adds U+FEFF and leaves out U+0085).
 pub fn js_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+    matches!(
+        c,
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+    )
 }
 pub fn js_trim(s: &str) -> &str {
     s.trim_matches(js_space)
@@ -544,7 +625,12 @@ fn binding(value: Option<&Value>) -> Option<Binding> {
     let id = id_value(record.get("id"))?;
     let nx = record.get("nx").and_then(Value::as_f64).filter(|v| v.is_finite())?;
     let ny = record.get("ny").and_then(Value::as_f64).filter(|v| v.is_finite())?;
-    Some(Binding { id: id.to_owned(), nx: nx.clamp(0., 1.), ny: ny.clamp(0., 1.), precise: record.get("precise") == Some(&Value::Bool(true)) })
+    Some(Binding {
+        id: id.to_owned(),
+        nx: nx.clamp(0., 1.),
+        ny: ny.clamp(0., 1.),
+        precise: record.get("precise") == Some(&Value::Bool(true)),
+    })
 }
 /// `/^[a-z][a-z\d+.-]*:|^\/|(^|\/)\.\.?(\/|$)/i`: a URL, an absolute path or a `.`/`..` segment.
 fn unsafe_src(src: &str) -> bool {
@@ -583,32 +669,54 @@ pub fn parse_shape(value: &Value) -> Option<Shape> {
         kind @ ("draw" | "highlight") => {
             let ink = ink()?;
             let pen = get("pen") == Some(&Value::Bool(true));
-            if kind == "draw" { ShapeKind::Draw { points: ink, pen, closed: get("closed") == Some(&Value::Bool(true)) } } else { ShapeKind::Highlight { points: ink, pen } }
+            if kind == "draw" {
+                ShapeKind::Draw { points: ink, pen, closed: get("closed") == Some(&Value::Bool(true)) }
+            } else {
+                ShapeKind::Highlight { points: ink, pen }
+            }
         }
         kind @ ("rect" | "ellipse" | "geo") => {
             let (w, h) = (extent(get("w"))?, extent(get("h"))?);
-            let geo = match kind { "geo" => GeoKind::pick(get("geo"), GeoKind::Rectangle), "rect" => GeoKind::Rectangle, _ => GeoKind::Ellipse };
+            let geo = match kind {
+                "geo" => GeoKind::pick(get("geo"), GeoKind::Rectangle),
+                "rect" => GeoKind::Rectangle,
+                _ => GeoKind::Ellipse,
+            };
             ShapeKind::Geo { geo, w, h, label: text(get("label"), 100_000), font, align, vertical_align }
         }
         "arrow" => {
             let (dx, dy) = (coordinate(get("dx"))?, coordinate(get("dy"))?);
             rotation = 0.;
             ShapeKind::Arrow {
-                dx, dy, bend: coordinate(get("bend")).unwrap_or(0.),
-                start_head: Arrowhead::pick(get("startHead"), Arrowhead::None), end_head: Arrowhead::pick(get("endHead"), Arrowhead::Arrow),
-                label: text(get("label"), 100_000), font, start: binding(get("start")), end: binding(get("end")),
+                dx,
+                dy,
+                bend: coordinate(get("bend")).unwrap_or(0.),
+                start_head: Arrowhead::pick(get("startHead"), Arrowhead::None),
+                end_head: Arrowhead::pick(get("endHead"), Arrowhead::Arrow),
+                label: text(get("label"), 100_000),
+                font,
+                start: binding(get("start")),
+                end: binding(get("end")),
             }
         }
         "line" => {
             let line = points(get("points"), 2, 4).or_else(|| Some(vec![0., 0., coordinate(get("dx"))?, coordinate(get("dy"))?]))?;
-            ShapeKind::Line { points: line, spline: if get("spline").and_then(Value::as_str) == Some("cubic") { Spline::Cubic } else { Spline::Line } }
+            ShapeKind::Line {
+                points: line,
+                spline: if get("spline").and_then(Value::as_str) == Some("cubic") { Spline::Cubic } else { Spline::Line },
+            }
         }
         "text" => {
             let text = get("text").and_then(Value::as_str)?;
             let (w, h) = (extent(get("w"))?, extent(get("h"))?);
             ShapeKind::Text {
-                text: utf16_slice(text, 100_000).into_owned(), w, h, font, align: TextAlign::pick(get("align"), TextAlign::Start),
-                auto_size: get("autoSize") != Some(&Value::Bool(false)), scale,
+                text: utf16_slice(text, 100_000).into_owned(),
+                w,
+                h,
+                font,
+                align: TextAlign::pick(get("align"), TextAlign::Start),
+                auto_size: get("autoSize") != Some(&Value::Bool(false)),
+                scale,
             }
         }
         "note" => {
@@ -628,11 +736,20 @@ pub fn parse_shape(value: &Value) -> Option<Shape> {
         _ => DrawDash::pick(get("dash"), DrawDash::Draw),
     };
     Some(Shape {
-        id: id.to_owned(), index: index.to_owned(), x, y, rotation,
+        id: id.to_owned(),
+        index: index.to_owned(),
+        x,
+        y,
+        rotation,
         opacity: get("opacity").and_then(Value::as_f64).filter(|o| (0.1..=1.).contains(o)).unwrap_or(1.),
-        color, size, fill: DrawFill::pick(get("fill"), DrawFill::None), dash,
-        locked: get("locked") == Some(&Value::Bool(true)), groups,
-        frame: id_value(get("frame")).map(str::to_owned), page: id_value(get("page")).map(str::to_owned),
+        color,
+        size,
+        fill: DrawFill::pick(get("fill"), DrawFill::None),
+        dash,
+        locked: get("locked") == Some(&Value::Bool(true)),
+        groups,
+        frame: id_value(get("frame")).map(str::to_owned),
+        page: id_value(get("page")).map(str::to_owned),
         link: get("link").and_then(Value::as_str).filter(|link| valid_link(link)).map(str::to_owned),
         kind,
     })

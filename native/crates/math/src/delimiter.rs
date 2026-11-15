@@ -108,7 +108,14 @@ const LAP_IN_EMS: f64 = 0.008;
 
 /// `makeStackedDelim`: a delimiter at least `height_total` tall, built from
 /// pieces (or a single SVG for brackets, bars and parentheses).
-fn make_stacked_delim(delim: &str, height_total: f64, center: bool, options: &Options, mode: Mode, classes: Vec<&'static str>) -> Result<Span> {
+fn make_stacked_delim(
+    delim: &str,
+    height_total: f64,
+    center: bool,
+    options: &Options,
+    mode: Mode,
+    classes: Vec<&'static str>,
+) -> Result<Span> {
     let (mut top, mut middle, mut repeat, mut bottom) = (delim, None::<&str>, delim, delim);
     let mut svg_label = "";
     let mut view_box_width = 0.0;
@@ -225,7 +232,11 @@ fn make_stacked_delim(delim: &str, height_total: f64, center: bool, options: &Op
         let height = em_string(vb_height / 1000.0);
         let svg = SvgNode {
             children: vec![SvgChild::Path { name: svg_label, alternate: Some(path_str) }],
-            attributes: vec![("width", width.clone()), ("height", height.clone()), ("viewBox", format!("0 0 {} {}", js_number(view_box_width), js_number(vb_height)))],
+            attributes: vec![
+                ("width", width.clone()),
+                ("height", height.clone()),
+                ("viewBox", format!("0 0 {} {}", js_number(view_box_width), js_number(vb_height))),
+            ],
         };
         let mut wrapper = make_svg_span(vec![], svg, Some(options));
         wrapper.height = vb_height / 1000.0;
@@ -325,17 +336,54 @@ pub fn make_sqrt_image(height: f64, options: &Options) -> Result<(Span, f64, f64
 fn stack_large(delim: &str) -> bool {
     matches!(
         delim,
-        "(" | "\\lparen" | ")" | "\\rparen" | "[" | "\\lbrack" | "]" | "\\rbrack" | "\\{" | "\\lbrace" | "\\}" | "\\rbrace"
-            | "\\lfloor" | "\\rfloor" | "\u{230a}" | "\u{230b}" | "\\lceil" | "\\rceil" | "\u{2308}" | "\u{2309}" | "\\surd"
+        "(" | "\\lparen"
+            | ")"
+            | "\\rparen"
+            | "["
+            | "\\lbrack"
+            | "]"
+            | "\\rbrack"
+            | "\\{"
+            | "\\lbrace"
+            | "\\}"
+            | "\\rbrace"
+            | "\\lfloor"
+            | "\\rfloor"
+            | "\u{230a}"
+            | "\u{230b}"
+            | "\\lceil"
+            | "\\rceil"
+            | "\u{2308}"
+            | "\u{2309}"
+            | "\\surd"
     )
 }
 
 fn stack_always(delim: &str) -> bool {
     matches!(
         delim,
-        "\\uparrow" | "\\downarrow" | "\\updownarrow" | "\\Uparrow" | "\\Downarrow" | "\\Updownarrow" | "|" | "\\|" | "\\vert"
-            | "\\Vert" | "\\lvert" | "\\rvert" | "\\lVert" | "\\rVert" | "\\lgroup" | "\\rgroup" | "\u{27ee}" | "\u{27ef}"
-            | "\\lmoustache" | "\\rmoustache" | "\u{23b0}" | "\u{23b1}"
+        "\\uparrow"
+            | "\\downarrow"
+            | "\\updownarrow"
+            | "\\Uparrow"
+            | "\\Downarrow"
+            | "\\Updownarrow"
+            | "|"
+            | "\\|"
+            | "\\vert"
+            | "\\Vert"
+            | "\\lvert"
+            | "\\rvert"
+            | "\\lVert"
+            | "\\rVert"
+            | "\\lgroup"
+            | "\\rgroup"
+            | "\u{27ee}"
+            | "\u{27ef}"
+            | "\\lmoustache"
+            | "\\rmoustache"
+            | "\u{23b0}"
+            | "\u{23b1}"
     )
 }
 
@@ -383,7 +431,8 @@ const STACK_NEVER_SEQUENCE: [Delim; 7] = [
     Delim::Large(3),
     Delim::Large(4),
 ];
-const STACK_ALWAYS_SEQUENCE: [Delim; 4] = [Delim::Small(Style::SCRIPTSCRIPT), Delim::Small(Style::SCRIPT), Delim::Small(Style::TEXT), Delim::Stack];
+const STACK_ALWAYS_SEQUENCE: [Delim; 4] =
+    [Delim::Small(Style::SCRIPTSCRIPT), Delim::Small(Style::SCRIPT), Delim::Small(Style::TEXT), Delim::Stack];
 const STACK_LARGE_SEQUENCE: [Delim; 8] = [
     Delim::Small(Style::SCRIPTSCRIPT),
     Delim::Small(Style::SCRIPT),
@@ -423,7 +472,14 @@ fn traverse_sequence(delim: &str, height: f64, sequence: &[Delim], options: &Opt
 }
 
 /// `makeCustomSizedDelim`: a delimiter of at least `height` total.
-pub fn make_custom_sized_delim(delim: &str, height: f64, center: bool, options: &Options, mode: Mode, classes: Vec<&'static str>) -> Result<Span> {
+pub fn make_custom_sized_delim(
+    delim: &str,
+    height: f64,
+    center: bool,
+    options: &Options,
+    mode: Mode,
+    classes: Vec<&'static str>,
+) -> Result<Span> {
     let delim = normalize(delim);
     let sequence: &[Delim] = if stack_never(delim) {
         &STACK_NEVER_SEQUENCE
@@ -440,7 +496,14 @@ pub fn make_custom_sized_delim(delim: &str, height: f64, center: bool, options: 
 }
 
 /// `makeLeftRightDelim`: sized to enclose the given height and depth.
-pub fn make_left_right_delim(delim: &str, height: f64, depth: f64, options: &Options, mode: Mode, classes: Vec<&'static str>) -> Result<Span> {
+pub fn make_left_right_delim(
+    delim: &str,
+    height: f64,
+    depth: f64,
+    options: &Options,
+    mode: Mode,
+    classes: Vec<&'static str>,
+) -> Result<Span> {
     let axis_height = options.font_metrics().axis_height * options.size_multiplier;
     let delimiter_factor = 901.0;
     let delimiter_extend = 5.0 / options.font_metrics().pt_per_em;

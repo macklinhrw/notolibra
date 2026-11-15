@@ -260,7 +260,13 @@ fn read_directory(bytes: &[u8]) -> Result<Vec<Entry>, String> {
             }
         }
         let offset = (local as i128 + shift).max(0) as u64;
-        entries.push(Entry { info: EntryInfo { filename, uncompressed_size, encrypted: flag & 1 != 0 }, method, crc32, compressed_size, offset });
+        entries.push(Entry {
+            info: EntryInfo { filename, uncompressed_size, encrypted: flag & 1 != 0 },
+            method,
+            crc32,
+            compressed_size,
+            offset,
+        });
         at += 46 + name_length + extra_length + comment_length;
     }
     Ok(entries)
@@ -287,7 +293,9 @@ fn extra_fields(extra: &[u8]) -> Vec<(u16, &[u8])> {
 /// in [`package::Package::parse`].
 fn check_encryption(text: &str) -> Result<HashMap<String, Algorithm>, String> {
     let Ok(doc) = package::parse_xml(text, "META-INF/encryption.xml") else { return Ok(HashMap::new()) };
-    let named = |node: &roxmltree::Node, name: &str, ns: Option<&str>| node.is_element() && node.tag_name().name() == name && (ns.is_none() || node.tag_name().namespace() == ns);
+    let named = |node: &roxmltree::Node, name: &str, ns: Option<&str>| {
+        node.is_element() && node.tag_name().name() == name && (ns.is_none() || node.tag_name().namespace() == ns)
+    };
     for method in doc.descendants().filter(|node| named(node, "EncryptionMethod", None)) {
         if !matches!(method.attribute("Algorithm").unwrap_or(""), IDPF | ADOBE) {
             return Err(DRM.into());
@@ -297,7 +305,8 @@ fn check_encryption(text: &str) -> Result<HashMap<String, Algorithm>, String> {
     // method and cipher reference.
     let mut obfuscated = HashMap::new();
     for data in doc.descendants().filter(|node| named(node, "EncryptedData", Some(NS_ENC))) {
-        let algorithm = data.descendants().find(|node| named(node, "EncryptionMethod", Some(NS_ENC))).and_then(|node| node.attribute("Algorithm"));
+        let algorithm =
+            data.descendants().find(|node| named(node, "EncryptionMethod", Some(NS_ENC))).and_then(|node| node.attribute("Algorithm"));
         let uri = data.descendants().find(|node| named(node, "CipherReference", Some(NS_ENC))).and_then(|node| node.attribute("URI"));
         let algorithm = match algorithm {
             Some(IDPF) => Algorithm::Idpf,

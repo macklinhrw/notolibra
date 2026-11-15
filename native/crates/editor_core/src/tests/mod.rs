@@ -19,10 +19,7 @@ pub(crate) fn state_at(doc: &str, anchor: usize, config: Config) -> EditorState 
 /// selection's anchor and head, for tests written here. (Not `|` or `[`,
 /// which are Markdown.)
 pub(crate) fn marked(doc: &str, config: Config) -> EditorState {
-    let text: String = doc
-        .chars()
-        .filter(|c| !matches!(c, '‸' | '«' | '»'))
-        .collect();
+    let text: String = doc.chars().filter(|c| !matches!(c, '‸' | '«' | '»')).collect();
     let selection = if let Some(cursor) = doc.find('‸') {
         EditorSelection::single_cursor(cursor)
     } else {
@@ -40,19 +37,11 @@ pub(crate) fn show(state: &EditorState) -> String {
     if main.is_empty() {
         format!("{}‸{}", &text[..main.head()], &text[main.head()..])
     } else {
-        format!(
-            "{}«{}»{}",
-            &text[..main.from],
-            &text[main.from..main.to],
-            &text[main.to..]
-        )
+        format!("{}«{}»{}", &text[..main.from], &text[main.from..main.to], &text[main.to..])
     }
 }
 
 /// Applies a command's transaction if it handled the input.
-pub(crate) fn run(
-    state: &mut EditorState,
-    command: impl FnOnce(&EditorState) -> Option<Transaction>,
-) -> bool {
+pub(crate) fn run(state: &mut EditorState, command: impl FnOnce(&EditorState) -> Option<Transaction>) -> bool {
     state.run(command)
 }

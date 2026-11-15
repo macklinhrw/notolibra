@@ -54,10 +54,7 @@ impl TableModel {
 
     /// A cell's text, or "" for a cell the row doesn't have.
     pub fn cell_text(&self, row: usize, column: usize) -> &str {
-        self.rows
-            .get(row)
-            .and_then(|r| r.cells.get(column))
-            .map_or("", |cell| cell.text.as_str())
+        self.rows.get(row).and_then(|r| r.cells.get(column)).map_or("", |cell| cell.text.as_str())
     }
 }
 
@@ -72,11 +69,7 @@ pub struct TableChange {
 
 impl TableChange {
     fn insert(at: usize, insert: String) -> TableChange {
-        TableChange {
-            from: at,
-            to: at,
-            insert,
-        }
+        TableChange { from: at, to: at, insert }
     }
 }
 
@@ -105,9 +98,7 @@ pub fn table_row(text: &str, offset: usize) -> TableRow {
             }
         }
     }
-    let leading = pipes
-        .first()
-        .is_some_and(|&first| js_trim(&text[..first]).is_empty());
+    let leading = pipes.first().is_some_and(|&first| js_trim(&text[..first]).is_empty());
     let last = pipes.last().copied();
     let trailing = last.is_some_and(|last| js_trim(&text[last + 1..]).is_empty());
     let mut bounds: Vec<isize> = vec![-1];
@@ -122,22 +113,9 @@ pub fn table_row(text: &str, offset: usize) -> TableRow {
         let value = &text[start..end];
         let left = value.len() - js_trim_start(value).len();
         let right = js_trim_end(value).len();
-        cells.push(TableCell {
-            from: offset + start + left,
-            to: offset + start + left.max(right),
-            text: js_trim(value).to_string(),
-        });
+        cells.push(TableCell { from: offset + start + left, to: offset + start + left.max(right), text: js_trim(value).to_string() });
     }
-    TableRow {
-        from: offset,
-        to: offset + text.len(),
-        cells,
-        closing_pipe: if trailing {
-            last.map(|last| offset + last)
-        } else {
-            None
-        },
-    }
+    TableRow { from: offset, to: offset + text.len(), cells, closing_pipe: if trailing { last.map(|last| offset + last) } else { None } }
 }
 
 /// `/^:?-+:?$/`.
@@ -160,33 +138,21 @@ pub fn parse_table(source: &str, from: usize) -> Option<TableModel> {
     let delimiter = rows.get(1)?;
     if rows[0].cells.is_empty()
         || delimiter.cells.len() != rows[0].cells.len()
-        || !delimiter
-            .cells
-            .iter()
-            .all(|cell| is_delimiter_cell(&cell.text))
+        || !delimiter.cells.iter().all(|cell| is_delimiter_cell(&cell.text))
     {
         return None;
     }
     let align = delimiter
         .cells
         .iter()
-        .map(
-            |cell| match (cell.text.starts_with(':'), cell.text.ends_with(':')) {
-                (true, true) => TableAlignment::Center,
-                (false, true) => TableAlignment::Right,
-                _ => TableAlignment::Left,
-            },
-        )
+        .map(|cell| match (cell.text.starts_with(':'), cell.text.ends_with(':')) {
+            (true, true) => TableAlignment::Center,
+            (false, true) => TableAlignment::Right,
+            _ => TableAlignment::Left,
+        })
         .collect();
     let delimiter = rows.remove(1);
-    Some(TableModel {
-        from,
-        to: from + source.len(),
-        source: source.to_string(),
-        rows,
-        delimiter,
-        align,
-    })
+    Some(TableModel { from, to: from + source.len(), source: source.to_string(), rows, delimiter, align })
 }
 
 /// `tableModels(state)`: the tables that get the table widget: `Table`
@@ -209,12 +175,7 @@ pub fn table_models_in(text: &str, tree: &Tree, children: std::ops::Range<usize>
         .iter()
         .map(|&index| tree.node(index))
         .filter(|node| node.is(NodeKind::Table) && node.from() as usize >= metadata)
-        .filter_map(|node| {
-            parse_table(
-                &text[node.from() as usize..node.to() as usize],
-                node.from() as usize,
-            )
-        })
+        .filter_map(|node| parse_table(&text[node.from() as usize..node.to() as usize], node.from() as usize))
         .collect()
 }
 
@@ -275,20 +236,11 @@ fn append_cells(row: &TableRow, values: &[String]) -> TableChange {
 
 /// `changeTableCell`: replaces one cell's text (encoded), or appends the
 /// missing cells up to `column` when the row is short. `row` 0 is the header.
-pub fn change_table_cell(
-    model: &TableModel,
-    row: usize,
-    column: usize,
-    value: &str,
-) -> TableChange {
+pub fn change_table_cell(model: &TableModel, row: usize, column: usize, value: &str) -> TableChange {
     let target = &model.rows[row];
     let insert = encode_table_cell(value);
     if let Some(cell) = target.cells.get(column) {
-        return TableChange {
-            from: cell.from,
-            to: cell.to,
-            insert,
-        };
+        return TableChange { from: cell.from, to: cell.to, insert };
     }
     let mut values = vec![String::new(); column.saturating_sub(target.cells.len())];
     values.push(insert);
@@ -297,11 +249,7 @@ pub fn change_table_cell(
 
 /// `addTableRow`: an empty row after the table, with the table's line ending.
 pub fn add_table_row(model: &TableModel) -> TableChange {
-    let newline = if model.source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
+    let newline = if model.source.contains("\r\n") { "\r\n" } else { "\n" };
     let cells = vec![" "; model.align.len()].join(" | ");
     TableChange::insert(model.to, format!("{newline}| {cells} |"))
 }
@@ -337,11 +285,7 @@ pub enum CellMove {
     Leave,
     /// Edit this cell. `add_row` is set when the move passes the last row:
     /// dispatch it before activating the cell.
-    Cell {
-        row: usize,
-        column: usize,
-        add_row: Option<TableChange>,
-    },
+    Cell { row: usize, column: usize, add_row: Option<TableChange> },
 }
 
 /// `TableEditor`'s Tab, Shift-Tab and Enter: Tab moves along the row and
@@ -352,8 +296,7 @@ pub fn navigate(model: &TableModel, row: usize, column: usize, key: CellKey) -> 
     let columns = model.columns().max(1) as isize;
     let (next_row, next_column) = match key {
         CellKey::Tab | CellKey::ShiftTab => {
-            let next =
-                row as isize * columns + column as isize + if key == CellKey::Tab { 1 } else { -1 };
+            let next = row as isize * columns + column as isize + if key == CellKey::Tab { 1 } else { -1 };
             (next.div_euclid(columns), (next + columns) % columns)
         }
         CellKey::Enter => (row as isize + 1, column as isize),
@@ -362,11 +305,7 @@ pub fn navigate(model: &TableModel, row: usize, column: usize, key: CellKey) -> 
         return CellMove::Leave;
     }
     let add_row = (next_row >= rows).then(|| add_table_row(model));
-    CellMove::Cell {
-        row: next_row as usize,
-        column: next_column as usize,
-        add_row,
-    }
+    CellMove::Cell { row: next_row as usize, column: next_column as usize, add_row }
 }
 
 /// The cell editor's source range for the active cell (`editing` in
@@ -390,36 +329,17 @@ pub fn cell_input(
     value: &str,
 ) -> (TableChange, Option<CellRange>) {
     let patch = match editing {
-        Some(range) => TableChange {
-            from: range.from,
-            to: range.to,
-            insert: encode_table_cell(value),
-        },
+        Some(range) => TableChange { from: range.from, to: range.to, insert: encode_table_cell(value) },
         None => change_table_cell(model, row, column, value),
     };
     let next_range = match editing {
-        Some(range) => Some(CellRange {
-            from: range.from,
-            to: range.from + patch.insert.len(),
-        }),
+        Some(range) => Some(CellRange { from: range.from, to: range.from + patch.insert.len() }),
         None => {
             let mut next = model.source.clone();
-            next.replace_range(
-                patch.from - model.from..patch.to - model.from,
-                &patch.insert,
-            );
+            next.replace_range(patch.from - model.from..patch.to - model.from, &patch.insert);
             parse_table(&next, model.from)
-                .and_then(|table| {
-                    table
-                        .rows
-                        .get(row)
-                        .and_then(|r| r.cells.get(column))
-                        .cloned()
-                })
-                .map(|cell| CellRange {
-                    from: cell.from,
-                    to: cell.to,
-                })
+                .and_then(|table| table.rows.get(row).and_then(|r| r.cells.get(column)).cloned())
+                .map(|cell| CellRange { from: cell.from, to: cell.to })
         }
     };
     (patch, next_range)
@@ -428,15 +348,7 @@ pub fn cell_input(
 /// The range to start editing a cell with, when it is activated: the cell's
 /// own range, or `None` for a cell the row lacks.
 pub fn cell_range(model: &TableModel, row: usize, column: usize) -> Option<CellRange> {
-    model
-        .rows
-        .get(row)?
-        .cells
-        .get(column)
-        .map(|cell| CellRange {
-            from: cell.from,
-            to: cell.to,
-        })
+    model.rows.get(row)?.cells.get(column).map(|cell| CellRange { from: cell.from, to: cell.to })
 }
 
 /// The cell preview's Markdown prefix: a cell renders inside a synthetic
@@ -458,13 +370,7 @@ pub const CELL_MARKDOWN_PREFIX: &str = "| Cell |\n| --- |\n| ";
 /// their whole source when they decode to the rendered text.
 /// Simplification: only numeric entities and a small set of named ones
 /// decode (`ENTITIES`); others fall back to the character walk.
-pub fn cell_source_position(
-    source: &str,
-    run_start: Option<usize>,
-    run_text: &str,
-    offset: usize,
-    in_code: bool,
-) -> usize {
+pub fn cell_source_position(source: &str, run_start: Option<usize>, run_text: &str, offset: usize, in_code: bool) -> usize {
     let Some(start) = run_start.filter(|&start| start <= source.len()) else {
         return source.len();
     };
@@ -530,25 +436,17 @@ fn entity(source: &str) -> Option<(usize, String)> {
         if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        char::from_u32(u32::from_str_radix(hex, 16).ok()?)
-            .unwrap_or('\u{FFFD}')
-            .to_string()
+        char::from_u32(u32::from_str_radix(hex, 16).ok()?).unwrap_or('\u{FFFD}').to_string()
     } else if let Some(digits) = name.strip_prefix('#') {
         if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
-        char::from_u32(digits.parse().ok()?)
-            .unwrap_or('\u{FFFD}')
-            .to_string()
+        char::from_u32(digits.parse().ok()?).unwrap_or('\u{FFFD}').to_string()
     } else {
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
             return None;
         }
-        ENTITIES
-            .iter()
-            .find(|(entity, _)| *entity == name)?
-            .1
-            .to_string()
+        ENTITIES.iter().find(|(entity, _)| *entity == name)?.1.to_string()
     };
     Some((end + 2, decoded))
 }

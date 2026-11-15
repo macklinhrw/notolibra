@@ -225,8 +225,27 @@ impl RenderOnce for ColumnBars {
                         .relative()
                         .w_full()
                         .h(height)
-                        .children(outline.map(|h| div().absolute().bottom_0().left_0().right_0().h(h).rounded(px(3.)).border_1().border_dashed().border_color(edge)))
-                        .when(col.value > 0., |d| d.child(div().absolute().bottom_0().left_0().right_0().h(filled.max(px(2.))).rounded(px(3.)).bg(if col.strong { color } else { soft }))),
+                        .children(outline.map(|h| {
+                            div()
+                                .absolute()
+                                .bottom_0()
+                                .left_0()
+                                .right_0()
+                                .h(h)
+                                .rounded(px(3.))
+                                .border_1()
+                                .border_dashed()
+                                .border_color(edge)
+                        }))
+                        .when(col.value > 0., |d| {
+                            d.child(
+                                div().absolute().bottom_0().left_0().right_0().h(filled.max(px(2.))).rounded(px(3.)).bg(if col.strong {
+                                    color
+                                } else {
+                                    soft
+                                }),
+                            )
+                        }),
                 )
                 .when(labels, |d| d.child(div().h(px(14.)).text_size(px(10.5)).text_color(muted).whitespace_nowrap().child(col.label)))
         }));

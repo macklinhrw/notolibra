@@ -10,11 +10,58 @@ use crate::dom::{Data, Dom, Id};
 use crate::js;
 
 const BLOCK: &[&str] = &[
-    "address", "article", "aside", "audio", "blockquote", "body", "canvas", "center", "dd", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer",
-    "form", "frameset", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "html", "isindex", "li", "main", "menu", "nav", "noframes", "noscript",
-    "ol", "output", "p", "pre", "section", "table", "tbody", "td", "tfoot", "th", "thead", "tr", "ul",
+    "address",
+    "article",
+    "aside",
+    "audio",
+    "blockquote",
+    "body",
+    "canvas",
+    "center",
+    "dd",
+    "dir",
+    "div",
+    "dl",
+    "dt",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "frameset",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "hr",
+    "html",
+    "isindex",
+    "li",
+    "main",
+    "menu",
+    "nav",
+    "noframes",
+    "noscript",
+    "ol",
+    "output",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tbody",
+    "td",
+    "tfoot",
+    "th",
+    "thead",
+    "tr",
+    "ul",
 ];
-const VOID: &[&str] = &["area", "base", "br", "col", "command", "embed", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
+const VOID: &[&str] =
+    &["area", "base", "br", "col", "command", "embed", "hr", "img", "input", "keygen", "link", "meta", "param", "source", "track", "wbr"];
 const MEANINGFUL_WHEN_BLANK: &[&str] = &["a", "table", "thead", "tbody", "tfoot", "th", "td", "iframe", "script", "audio", "video"];
 
 fn is_block(dom: &Dom, id: Id) -> bool {
@@ -225,7 +272,14 @@ fn edge_whitespace(s: &str) -> Edges {
     let leading_non_ascii = s[leading_ascii_len..leading_len].to_owned();
     if leading_len == s.len() {
         // Whitespace only: the leading groups take it all.
-        return Edges { leading: s.to_owned(), leading_ascii, leading_non_ascii, trailing: String::new(), trailing_ascii: String::new(), trailing_non_ascii: String::new() };
+        return Edges {
+            leading: s.to_owned(),
+            leading_ascii,
+            leading_non_ascii,
+            trailing: String::new(),
+            trailing_ascii: String::new(),
+            trailing_non_ascii: String::new(),
+        };
     }
     let trailing_len = s.len() - s.trim_end_matches(js::is_space).len();
     let trailing = &s[s.len() - trailing_len..];
@@ -329,7 +383,8 @@ impl Converter<'_> {
         let name = dom.name(id).unwrap_or("").to_owned();
         match name.as_str() {
             "figure" => {
-                let caption = dom.find(id, "figcaption").map(|c| js::trim(&js::collapse_spaces(&dom.text_content(c))).to_owned()).unwrap_or_default();
+                let caption =
+                    dom.find(id, "figcaption").map(|c| js::trim(&js::collapse_spaces(&dom.text_content(c))).to_owned()).unwrap_or_default();
                 let caption = if caption.is_empty() { String::new() } else { format!("\n*{caption}*") };
                 format!("\n\n{}{caption}\n\n", js::trim(&content))
             }
@@ -346,7 +401,11 @@ impl Converter<'_> {
             "ul" | "ol" => {
                 let parent = dom.nodes[id].parent;
                 let last_element = parent.and_then(|p| dom.element_children(p).last().copied());
-                if parent.is_some_and(|p| dom.is(p, "li")) && last_element == Some(id) { format!("\n{content}") } else { format!("\n\n{content}\n\n") }
+                if parent.is_some_and(|p| dom.is(p, "li")) && last_element == Some(id) {
+                    format!("\n{content}")
+                } else {
+                    format!("\n\n{content}\n\n")
+                }
             }
             "li" => {
                 let parent = dom.nodes[id].parent;
@@ -367,7 +426,8 @@ impl Converter<'_> {
                 let code_node = dom.nodes[id].first.unwrap();
                 let code = dom.text_content(code_node);
                 // The class is gone (`FORBID_ATTR`), so no language.
-                let language = dom.attr(code_node, "class").and_then(|c| c.split_whitespace().find_map(|w| w.strip_prefix("language-"))).unwrap_or("");
+                let language =
+                    dom.attr(code_node, "class").and_then(|c| c.split_whitespace().find_map(|w| w.strip_prefix("language-"))).unwrap_or("");
                 let mut fence_size = 3;
                 for line in code.split('\n') {
                     let run = line.chars().take_while(|c| *c == '`').count();
@@ -387,17 +447,32 @@ impl Converter<'_> {
                 format!("[{content}]({href}{title})")
             }
             "em" | "i" => {
-                if js::trim(&content).is_empty() { String::new() } else { format!("*{content}*") }
+                if js::trim(&content).is_empty() {
+                    String::new()
+                } else {
+                    format!("*{content}*")
+                }
             }
             "strong" | "b" => {
-                if js::trim(&content).is_empty() { String::new() } else { format!("**{content}**") }
+                if js::trim(&content).is_empty() {
+                    String::new()
+                } else {
+                    format!("**{content}**")
+                }
             }
             "code" if self.code_rule(id) => {
                 if content.is_empty() {
                     return String::new();
                 }
                 let content = content.replace("\r\n", " ").replace(['\r', '\n'], " ");
-                let extra = if content.starts_with('`') || content.ends_with('`') || (content.starts_with(' ') && content.ends_with(' ') && content.len() >= 2 && content.chars().any(|c| c != ' ')) { " " } else { "" };
+                let extra = if content.starts_with('`')
+                    || content.ends_with('`')
+                    || (content.starts_with(' ') && content.ends_with(' ') && content.len() >= 2 && content.chars().any(|c| c != ' '))
+                {
+                    " "
+                } else {
+                    ""
+                };
                 let mut delimiter = "`".to_owned();
                 let runs: Vec<usize> = content.split(|c| c != '`').filter(|r| !r.is_empty()).map(str::len).collect();
                 while runs.contains(&delimiter.len()) {
@@ -455,11 +530,26 @@ mod tests {
 
     #[test]
     fn converts_as_turndown_does() {
-        assert_eq!(md("<p>First <strong>bold</strong> with <a href=\"/about\">a link</a>.</p>"), "First **bold** with [a link](https://example.com/about).");
-        assert_eq!(md("<h2>Title</h2><ul><li>one</li><li>two<ul><li>deep</li></ul></li></ul><ol start=\"3\"><li>three</li></ol>"), "## Title\n\n-   one\n-   two\n    -   deep\n\n3.  three");
-        assert_eq!(md("<pre><code>let a = 1;\n```\n</code></pre><p>Use <code>x`y</code> <em> </em>now</p>"), "````\nlet a = 1;\n```\n````\n\nUse ``x`y`` now");
-        assert_eq!(md("<blockquote><p>Quoted</p><p>Twice</p></blockquote><hr><p>1. Not a list * _x_ [y]</p>"), "> Quoted\n> \n> Twice\n\n---\n\n1\\. Not a list \\* \\_x\\_ \\[y\\]");
-        assert_eq!(md("<figure><img src=\"/a.png\" alt=\"A [b]\" title='T \"q\"'><figcaption> The   caption </figcaption></figure>"), "![A \\[b\\]](https://example.com/a.png \"T \\\"q\\\"\")\n*The caption*");
+        assert_eq!(
+            md("<p>First <strong>bold</strong> with <a href=\"/about\">a link</a>.</p>"),
+            "First **bold** with [a link](https://example.com/about)."
+        );
+        assert_eq!(
+            md("<h2>Title</h2><ul><li>one</li><li>two<ul><li>deep</li></ul></li></ul><ol start=\"3\"><li>three</li></ol>"),
+            "## Title\n\n-   one\n-   two\n    -   deep\n\n3.  three"
+        );
+        assert_eq!(
+            md("<pre><code>let a = 1;\n```\n</code></pre><p>Use <code>x`y</code> <em> </em>now</p>"),
+            "````\nlet a = 1;\n```\n````\n\nUse ``x`y`` now"
+        );
+        assert_eq!(
+            md("<blockquote><p>Quoted</p><p>Twice</p></blockquote><hr><p>1. Not a list * _x_ [y]</p>"),
+            "> Quoted\n> \n> Twice\n\n---\n\n1\\. Not a list \\* \\_x\\_ \\[y\\]"
+        );
+        assert_eq!(
+            md("<figure><img src=\"/a.png\" alt=\"A [b]\" title='T \"q\"'><figcaption> The   caption </figcaption></figure>"),
+            "![A \\[b\\]](https://example.com/a.png \"T \\\"q\\\"\")\n*The caption*"
+        );
         assert_eq!(md("<p>Line one<br>Line two</p><p>  spaced   <em> out </em>  words </p>"), "Line one  \nLine two\n\nspaced *out* words");
         assert_eq!(md("<div><span></span></div><p><a href=\"/x y\">space</a> <b></b></p>"), "[space](https://example.com/x%20y)");
     }

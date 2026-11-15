@@ -219,7 +219,15 @@ pub(super) async fn click(tab: &str, page: &PageHandle, x: f32, y: f32, cx: &mut
     });
     let path = travel(start, (x, y), fastrand::u64(t.moves.0..=t.moves.1) as usize);
     let step = between(t.travel) / path.len() as u32;
-    let mouse = |kind, (x, y): (f32, f32)| MouseInput { kind, x, y, button: MouseButton::Left, pressed: None, click_count: 1, modifiers: Modifiers::default() };
+    let mouse = |kind, (x, y): (f32, f32)| MouseInput {
+        kind,
+        x,
+        y,
+        button: MouseButton::Left,
+        pressed: None,
+        click_count: 1,
+        modifiers: Modifiers::default(),
+    };
     for point in path {
         page.send_mouse(&mouse(MouseKind::Move, point));
         cx.background_executor().timer(step).await;

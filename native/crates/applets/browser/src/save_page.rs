@@ -74,7 +74,11 @@ pub fn read_page(pane: &BrowserPane, cx: &App) -> Task<Result<PageText, String>>
     cx.background_spawn(async move {
         let json = answer.await?;
         let mut extracted = parse_answer(&json)?;
-        let selection = extracted.selection.take().filter(|s| !s.trim().is_empty()).map(|html| web_note::convert(&html, Some(&url)).markdown.trim().to_owned());
+        let selection = extracted
+            .selection
+            .take()
+            .filter(|s| !s.trim().is_empty())
+            .map(|html| web_note::convert(&html, Some(&url)).markdown.trim().to_owned());
         let converted = web_note::convert(&extracted.content, Some(&url));
         Ok(PageText { title: extracted.title, url, markdown: converted.markdown.trim().to_owned(), selection })
     })
@@ -87,7 +91,10 @@ pub enum SaveState {
     Idle,
     Saving,
     /// The address saved, and the note's vault-relative path.
-    Saved { url: String, path: String },
+    Saved {
+        url: String,
+        path: String,
+    },
 }
 
 /// What a save took, for the log and checks.

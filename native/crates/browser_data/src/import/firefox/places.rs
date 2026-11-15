@@ -126,8 +126,14 @@ impl SourceBookmarks {
     }
 }
 
-const ROOT_NAMES: [(&str, &str); 6] =
-    [("root________", "places"), ("menu________", "menu"), ("toolbar_____", "toolbar"), ("unfiled_____", "unfiled"), ("mobile______", "mobile"), ("tags________", "tags")];
+const ROOT_NAMES: [(&str, &str); 6] = [
+    ("root________", "places"),
+    ("menu________", "menu"),
+    ("toolbar_____", "toolbar"),
+    ("unfiled_____", "unfiled"),
+    ("mobile______", "mobile"),
+    ("tags________", "tags"),
+];
 
 /// Reads the bookmark tree.
 pub fn read_bookmarks(connection: &Connection) -> rusqlite::Result<SourceBookmarks> {
@@ -170,24 +176,28 @@ pub fn read_bookmarks(connection: &Connection) -> rusqlite::Result<SourceBookmar
         if let Some(id) = guid_ids.get(guid) {
             root_ids.insert(guid, *id);
         } else if has_table(connection, "moz_bookmarks_roots")? {
-            let id: Option<i64> = connection.query_row("SELECT folder_id FROM moz_bookmarks_roots WHERE root_name = ?1", [name], |row| row.get(0)).ok();
+            let id: Option<i64> =
+                connection.query_row("SELECT folder_id FROM moz_bookmarks_roots WHERE root_name = ?1", [name], |row| row.get(0)).ok();
             if let Some(id) = id {
                 root_ids.insert(guid, id);
             }
         }
     }
-    fn build(parent: i64, by_parent: &mut HashMap<i64, Vec<(SourceBookmark, i64)>>, skipped: &mut u64, depth: usize) -> Vec<SourceBookmark> {
+    fn build(
+        parent: i64,
+        by_parent: &mut HashMap<i64, Vec<(SourceBookmark, i64)>>,
+        skipped: &mut u64,
+        depth: usize,
+    ) -> Vec<SourceBookmark> {
         let Some(children) = by_parent.remove(&parent) else { return Vec::new() };
         let mut out = Vec::new();
         for (mut item, id) in children {
             match item.kind {
-                1 => {
-                    match item.url.as_deref() {
-                        Some(url) if url.starts_with("place:") => *skipped += 1,
-                        Some(_) => out.push(item),
-                        None => {}
-                    }
-                }
+                1 => match item.url.as_deref() {
+                    Some(url) if url.starts_with("place:") => *skipped += 1,
+                    Some(_) => out.push(item),
+                    None => {}
+                },
                 2 => {
                     // A corrupt tree can loop; a real one isn't 200 deep.
                     if depth < 200 {
@@ -231,7 +241,9 @@ pub fn read_zen_workspaces(connection: &Connection) -> rusqlite::Result<HashMap<
         return Ok(spaces);
     }
     let mut statement = connection.prepare("SELECT uuid, name, icon, COALESCE(position, 0) FROM zen_workspaces")?;
-    let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, i64>(3)?)))?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, Option<String>>(2)?, row.get::<_, i64>(3)?))
+    })?;
     for row in rows {
         let (uuid, name, icon, position) = row?;
         spaces.insert(uuid, super::session::LegacySpace { name, icon: icon.filter(|i| !i.is_empty()), position });
@@ -244,7 +256,11 @@ pub fn read_zen_workspaces(connection: &Connection) -> rusqlite::Result<HashMap<
 /// are left out (the app draws PNG). Returns page → (icon address, bytes).
 pub fn read_icons(connection: &Connection, pages: &HashSet<String>) -> rusqlite::Result<HashMap<String, (String, Vec<u8>)>> {
     let mut found = HashMap::new();
-    if pages.is_empty() || !has_table(connection, "moz_icons")? || !has_table(connection, "moz_pages_w_icons")? || !has_table(connection, "moz_icons_to_pages")? {
+    if pages.is_empty()
+        || !has_table(connection, "moz_icons")?
+        || !has_table(connection, "moz_pages_w_icons")?
+        || !has_table(connection, "moz_icons_to_pages")?
+    {
         return Ok(found);
     }
     // The page index has only Firefox's own hash, so walk it once.
@@ -274,7 +290,10 @@ pub fn read_icons(connection: &Connection, pages: &HashSet<String>) -> rusqlite:
     }
     let mut statement = connection.prepare("SELECT icon_url, data FROM moz_icons WHERE id = ?1")?;
     for (page, (id, _)) in best {
-        let Ok((icon_url, data)) = statement.query_row([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<Vec<u8>>>(1)?))) else { continue };
+        let Ok((icon_url, data)) = statement.query_row([id], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<Vec<u8>>>(1)?)))
+        else {
+            continue;
+        };
         if let Some(data) = data.filter(|d| d.starts_with(b"\x89PNG\r\n\x1a\n")) {
             found.insert(page, (icon_url, data));
         }

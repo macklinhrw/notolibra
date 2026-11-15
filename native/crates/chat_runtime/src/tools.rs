@@ -53,19 +53,27 @@ impl Tools {
             .specs()
             .iter()
             .map(|spec| {
-                let mut tool = json!({ "type": "function", "name": spec.name, "description": spec.description, "inputSchema": spec.input_schema });
+                let mut tool =
+                    json!({ "type": "function", "name": spec.name, "description": spec.description, "inputSchema": spec.input_schema });
                 if spec.defer {
                     tool["deferLoading"] = Value::Bool(true);
                 }
                 tool
             })
             .collect();
-        Some(json!([{ "type": "namespace", "name": chat_model::instructions::TOOL_NAMESPACE, "description": host.description(), "tools": specs }]))
+        Some(
+            json!([{ "type": "namespace", "name": chat_model::instructions::TOOL_NAMESPACE, "description": host.description(), "tools": specs }]),
+        )
     }
 
     /// Our MCP server's `tools/list` result.
     pub fn mcp_tools(&self) -> Value {
-        let specs: Vec<Value> = self.host.iter().flat_map(|h| h.specs().iter()).map(|spec| json!({ "name": spec.name, "description": spec.description, "inputSchema": spec.input_schema })).collect();
+        let specs: Vec<Value> = self
+            .host
+            .iter()
+            .flat_map(|h| h.specs().iter())
+            .map(|spec| json!({ "name": spec.name, "description": spec.description, "inputSchema": spec.input_schema }))
+            .collect();
         json!({ "tools": specs })
     }
 }
@@ -122,7 +130,15 @@ mod tests {
     }
 
     fn echo() -> Tools {
-        Tools::new(Some(Arc::new(Echo(vec![ToolSpec { name: "tasks_find".into(), description: "Find".into(), input_schema: json!({ "type": "object" }), defer: false }]))), "chat-1")
+        Tools::new(
+            Some(Arc::new(Echo(vec![ToolSpec {
+                name: "tasks_find".into(),
+                description: "Find".into(),
+                input_schema: json!({ "type": "object" }),
+                defer: false,
+            }]))),
+            "chat-1",
+        )
     }
 
     #[test]
@@ -130,7 +146,10 @@ mod tests {
         let tools = echo();
         let codex = tools.codex_dynamic_tools().unwrap();
         assert_eq!(codex[0]["name"], "second_brain");
-        assert_eq!(codex[0]["tools"][0], json!({ "type": "function", "name": "tasks_find", "description": "Find", "inputSchema": { "type": "object" } }));
+        assert_eq!(
+            codex[0]["tools"][0],
+            json!({ "type": "function", "name": "tasks_find", "description": "Find", "inputSchema": { "type": "object" } })
+        );
         assert_eq!(tools.mcp_tools()["tools"][0]["name"], "tasks_find");
         assert_eq!(Tools::none().mcp_tools(), json!({ "tools": [] }));
         assert!(Tools::none().codex_dynamic_tools().is_none());

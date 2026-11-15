@@ -128,7 +128,8 @@ pub fn menus() -> Vec<gpui_kit::Menu> {
             MenuItem::separator(),
             MenuItem::action("Import from Another Browser…", ImportBrowserData),
         ]),
-        Menu::new("Bookmarks").items([MenuItem::action("Bookmark This Page", BookmarkPage), MenuItem::action("Show All Bookmarks", ShowBookmarks)]),
+        Menu::new("Bookmarks")
+            .items([MenuItem::action("Bookmark This Page", BookmarkPage), MenuItem::action("Show All Bookmarks", ShowBookmarks)]),
     ]
 }
 
@@ -246,7 +247,9 @@ pub fn stored_page_icon(url: &str) -> Option<std::sync::Arc<gpui_kit::Image>> {
     thread_local! {
         static PLACES: std::cell::RefCell<HashMap<String, Option<i64>>> = Default::default();
     }
-    let id = PLACES.with(|places| *places.borrow_mut().entry(url.to_owned()).or_insert_with(|| store().place(url).ok().flatten().and_then(|entry| entry.icon)))?;
+    let id = PLACES.with(|places| {
+        *places.borrow_mut().entry(url.to_owned()).or_insert_with(|| store().place(url).ok().flatten().and_then(|entry| entry.icon))
+    })?;
     icon_image(id)
 }
 
@@ -257,7 +260,11 @@ pub fn stored_page_title(url: &str) -> Option<String> {
         static TITLES: std::cell::RefCell<HashMap<String, Option<String>>> = Default::default();
     }
     TITLES.with(|titles| {
-        titles.borrow_mut().entry(url.to_owned()).or_insert_with(|| store().place(url).ok().flatten().map(|entry| entry.title).filter(|t| !t.trim().is_empty())).clone()
+        titles
+            .borrow_mut()
+            .entry(url.to_owned())
+            .or_insert_with(|| store().place(url).ok().flatten().map(|entry| entry.title).filter(|t| !t.trim().is_empty()))
+            .clone()
     })
 }
 

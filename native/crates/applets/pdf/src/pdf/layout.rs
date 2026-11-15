@@ -73,7 +73,12 @@ impl ScrollMode {
             _ => ScrollMode::Vertical,
         }
     }
-    pub const LABELS: [(ScrollMode, &'static str); 4] = [(ScrollMode::Vertical, "Vertical"), (ScrollMode::Horizontal, "Horizontal"), (ScrollMode::Wrapped, "Wrapped"), (ScrollMode::Page, "Page by page")];
+    pub const LABELS: [(ScrollMode, &'static str); 4] = [
+        (ScrollMode::Vertical, "Vertical"),
+        (ScrollMode::Horizontal, "Horizontal"),
+        (ScrollMode::Wrapped, "Wrapped"),
+        (ScrollMode::Page, "Page by page"),
+    ];
 }
 
 /// `SpreadMode`.
@@ -93,7 +98,8 @@ impl SpreadMode {
             _ => SpreadMode::None,
         }
     }
-    pub const LABELS: [(SpreadMode, &'static str); 3] = [(SpreadMode::None, "No spreads"), (SpreadMode::Odd, "Odd spreads"), (SpreadMode::Even, "Even spreads")];
+    pub const LABELS: [(SpreadMode, &'static str); 3] =
+        [(SpreadMode::None, "No spreads"), (SpreadMode::Odd, "Odd spreads"), (SpreadMode::Even, "Even spreads")];
 }
 
 /// The laid-out pages: each page's drawn rectangle (`None` for pages

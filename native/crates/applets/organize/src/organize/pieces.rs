@@ -15,9 +15,9 @@
 //!   its time-by-label rows ([`label_time_rows`]) and its draggable task
 //!   cards ([`drag_card`]).
 
+use ::ui::StyledExt as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use ::ui::StyledExt as _;
 use organize::blocks::{self, LabelTime};
 use organize::document::TaskEntry;
 use organize::index::TaskIndex;
@@ -125,7 +125,12 @@ pub fn block_name(task: &TaskEntry, index: &TaskIndex, today: &str) -> Option<St
 /// Whether a task shows **Not placed**: an open one-off without a time or
 /// a block, at the top of its note, with a date or an estimate.
 pub fn shows_not_placed(task: &TaskEntry) -> bool {
-    !task.completed && task.recurrence.is_none() && task.time.is_none() && task.block.is_none() && task.parent.is_none() && (task.date.is_some() || task.duration.is_some())
+    !task.completed
+        && task.recurrence.is_none()
+        && task.time.is_none()
+        && task.block.is_none()
+        && task.parent.is_none()
+        && (task.date.is_some() || task.duration.is_some())
 }
 
 /// A small edged chip naming a block.
@@ -147,7 +152,17 @@ pub fn block_chip(text: impl Into<SharedString>, pal: &::ui::Colors) -> Div {
 
 /// The dashed chip for a task in no block.
 pub fn not_placed(pal: &::ui::Colors) -> Div {
-    div().flex_none().px(px(6.)).py(px(1.)).rounded(px(5.)).border_1().border_dashed().border_color(pal.input).text_size(px(11.5)).text_color(pal.muted_foreground).child("Not placed")
+    div()
+        .flex_none()
+        .px(px(6.))
+        .py(px(1.))
+        .rounded(px(5.))
+        .border_1()
+        .border_dashed()
+        .border_color(pal.input)
+        .text_size(px(11.5))
+        .text_color(pal.muted_foreground)
+        .child("Not placed")
 }
 
 /// What a task row shows on its right, in order.
@@ -167,11 +182,27 @@ pub struct RowMeta {
 
 /// The one-line task row: `check` (the priority ring), the label dot, the
 /// title, then [`RowMeta`] on the right.
-pub fn task_line(id: impl Into<ElementId>, check: AnyElement, dot: Option<Hsla>, title: AnyElement, meta: RowMeta, done: bool, pal: &::ui::Colors) -> Stateful<Div> {
+pub fn task_line(
+    id: impl Into<ElementId>,
+    check: AnyElement,
+    dot: Option<Hsla>,
+    title: AnyElement,
+    meta: RowMeta,
+    done: bool,
+    pal: &::ui::Colors,
+) -> Stateful<Div> {
     let muted = pal.muted_foreground;
     let mut right: Vec<AnyElement> = Vec::new();
     if let Some(subtasks) = meta.subtasks {
-        right.push(div().flex().items_center().gap(px(3.)).child(::ui::Icon::new("git-branch").size_px(px(12.)).color(muted)).child(subtasks).into_any_element());
+        right.push(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(3.))
+                .child(::ui::Icon::new("git-branch").size_px(px(12.)).color(muted))
+                .child(subtasks)
+                .into_any_element(),
+        );
     }
     if let Some(length) = meta.length {
         right.push(div().whitespace_nowrap().child(length).into_any_element());
@@ -203,7 +234,13 @@ pub fn task_line(id: impl Into<ElementId>, check: AnyElement, dot: Option<Hsla>,
 
 /// A day's heading: its name, a muted line, and on the right a bar of its
 /// planned time by label with a figure ("3 h 40 m left").
-pub fn day_header(title: impl Into<SharedString>, sub: impl Into<SharedString>, bar: Option<::ui::SegmentBar>, figure: impl Into<SharedString>, pal: &::ui::Colors) -> Div {
+pub fn day_header(
+    title: impl Into<SharedString>,
+    sub: impl Into<SharedString>,
+    bar: Option<::ui::SegmentBar>,
+    figure: impl Into<SharedString>,
+    pal: &::ui::Colors,
+) -> Div {
     let figure: SharedString = figure.into();
     div()
         .flex()
@@ -215,12 +252,23 @@ pub fn day_header(title: impl Into<SharedString>, sub: impl Into<SharedString>, 
         .child(div().min_w_0().truncate().text_size(px(12.5)).text_color(pal.muted_foreground).child(sub.into()))
         .child(div().flex_1())
         .children(bar.map(|bar| div().flex_none().w(px(120.)).child(bar)))
-        .when(!figure.is_empty(), |d| d.child(div().flex_none().text_size(px(12.)).tabular_nums().text_color(pal.muted_foreground).child(figure)))
+        .when(!figure.is_empty(), |d| {
+            d.child(div().flex_none().text_size(px(12.)).tabular_nums().text_color(pal.muted_foreground).child(figure))
+        })
 }
 
 /// The right panel's frame: a sunken column with its sections.
 pub fn panel(id: impl Into<ElementId>, pal: &::ui::Colors) -> Stateful<Div> {
-    div().id(id).w(px(PANEL_WIDTH)).flex_none().h_full().min_h_0().border_l_1().border_color(pal.border).bg(pal.surface_sunken).overflow_y_scroll()
+    div()
+        .id(id)
+        .w(px(PANEL_WIDTH))
+        .flex_none()
+        .h_full()
+        .min_h_0()
+        .border_l_1()
+        .border_color(pal.border)
+        .bg(pal.surface_sunken)
+        .overflow_y_scroll()
 }
 
 /// A panel section: a heading with a muted note on its right, then `body`.
@@ -267,13 +315,23 @@ pub fn label_time_rows(times: &[LabelTime], pal: &::ui::Colors) -> Div {
                         if full { " ✓" } else { "" }
                     ))),
             )
-            .child(div().mt(px(4.)).child(::ui::Progress::new(if t.planned == 0 { 0. } else { t.done as f32 / t.planned as f32 }).height(px(5.)).color(color)))
+            .child(
+                div().mt(px(4.)).child(
+                    ::ui::Progress::new(if t.planned == 0 { 0. } else { t.done as f32 / t.planned as f32 }).height(px(5.)).color(color),
+                ),
+            )
     }))
 }
 
 /// A task card to drag onto a block: grip, label dot, title, and a note on
 /// the right in its colour ("due Wed", "30 m").
-pub fn drag_card(id: impl Into<ElementId>, color: Option<Hsla>, title: impl Into<SharedString>, right: (String, Hsla), pal: &::ui::Colors) -> Stateful<Div> {
+pub fn drag_card(
+    id: impl Into<ElementId>,
+    color: Option<Hsla>,
+    title: impl Into<SharedString>,
+    right: (String, Hsla),
+    pal: &::ui::Colors,
+) -> Stateful<Div> {
     let edge = pal.input;
     div()
         .id(id)

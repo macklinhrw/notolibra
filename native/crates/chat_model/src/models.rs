@@ -49,7 +49,11 @@ pub fn claude_models(list: &[Value]) -> Vec<ModelOption> {
             continue;
         }
         let efforts: Vec<String> = if model.get("supportsEffort") == Some(&Value::Bool(true)) {
-            model.get("supportedEffortLevels").and_then(Value::as_array).map(|l| l.iter().filter_map(|e| e.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+            model
+                .get("supportedEffortLevels")
+                .and_then(Value::as_array)
+                .map(|l| l.iter().filter_map(|e| e.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default()
         } else {
             Vec::new()
         };
@@ -83,12 +87,10 @@ pub fn opencode_default_variant(provider: &str, variants: &[String]) -> Option<S
     if variants.len() == 1 {
         return variants.first().cloned();
     }
-    let pick = if provider == "anthropic" || provider.starts_with("google") {
-        has("high").then_some("high")
-    } else {
-        None
-    };
-    pick.or_else(|| ["medium", "high"].into_iter().find(|v| has(v))).map(str::to_owned).or_else(|| variants.iter().find(|v| !["none", "minimal"].contains(&v.as_str())).cloned())
+    let pick = if provider == "anthropic" || provider.starts_with("google") { has("high").then_some("high") } else { None };
+    pick.or_else(|| ["medium", "high"].into_iter().find(|v| has(v)))
+        .map(str::to_owned)
+        .or_else(|| variants.iter().find(|v| !["none", "minimal"].contains(&v.as_str())).cloned())
 }
 
 /// OpenCode's models (OpenCode 2's `/api/model`, after T3 Code's
@@ -101,7 +103,13 @@ pub fn opencode_default_variant(provider: &str, variants: &[String]) -> Option<S
 /// default, else the first model.
 pub fn opencode_models(models: &Value, providers: &Value, preferred: Option<&str>) -> Vec<ModelOption> {
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
-    let provider_name = |pid: &str| providers.as_array().and_then(|list| list.iter().find(|p| text(p, "id").as_deref() == Some(pid))).and_then(|p| text(p, "name")).unwrap_or_else(|| pid.to_owned());
+    let provider_name = |pid: &str| {
+        providers
+            .as_array()
+            .and_then(|list| list.iter().find(|p| text(p, "id").as_deref() == Some(pid)))
+            .and_then(|p| text(p, "name"))
+            .unwrap_or_else(|| pid.to_owned())
+    };
     struct Entry {
         option: ModelOption,
         family: Option<String>,
@@ -112,7 +120,9 @@ pub fn opencode_models(models: &Value, providers: &Value, preferred: Option<&str
     for model in models.as_array().into_iter().flatten() {
         let (Some(pid), Some(mid)) = (text(model, "providerID"), text(model, "id")) else { continue };
         let Some(name) = text(model, "name").filter(|n| !n.trim().is_empty()) else { continue };
-        let efforts = order_efforts(model.get("variants").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| text(x, "id")).collect()).unwrap_or_default());
+        let efforts = order_efforts(
+            model.get("variants").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| text(x, "id")).collect()).unwrap_or_default(),
+        );
         let context = model.get("limit").and_then(|l| l.get("context")).and_then(Value::as_i64);
         let pname = provider_name(&pid);
         let description = match context {
@@ -125,15 +135,30 @@ pub fn opencode_models(models: &Value, providers: &Value, preferred: Option<&str
             && text(model, "type").is_none_or(|t| t == "chat")
             && model.get("capabilities").and_then(|c| c.get("tools")) != Some(&Value::Bool(false));
         entries.push(Entry {
-            option: ModelOption { id: format!("{pid}/{mid}"), label: name, description, default_effort: opencode_default_variant(&pid, &efforts), efforts, ..Default::default() },
+            option: ModelOption {
+                id: format!("{pid}/{mid}"),
+                label: name,
+                description,
+                default_effort: opencode_default_variant(&pid, &efforts),
+                efforts,
+                ..Default::default()
+            },
             family: text(model, "family").filter(|f| !f.is_empty()).map(|f| format!("{pid}/{f}")),
             released: model.get("time").and_then(|t| t.get("released")).and_then(Value::as_i64),
             usable,
         });
     }
     let newest = |family: &str| entries.iter().filter(|e| e.usable && e.family.as_deref() == Some(family)).filter_map(|e| e.released).max();
-    let current: Vec<bool> = entries.iter().map(|e| e.usable && e.family.as_deref().is_none_or(|f| newest(f).is_none_or(|latest| e.released.is_none_or(|r| r >= latest)))).collect();
-    let mut rows: Vec<ModelOption> = entries.into_iter().zip(current).filter(|(e, current)| *current || preferred == Some(e.option.id.as_str())).map(|(e, _)| e.option).collect();
+    let current: Vec<bool> = entries
+        .iter()
+        .map(|e| e.usable && e.family.as_deref().is_none_or(|f| newest(f).is_none_or(|latest| e.released.is_none_or(|r| r >= latest))))
+        .collect();
+    let mut rows: Vec<ModelOption> = entries
+        .into_iter()
+        .zip(current)
+        .filter(|(e, current)| *current || preferred == Some(e.option.id.as_str()))
+        .map(|(e, _)| e.option)
+        .collect();
     rows.sort_by(|a, b| a.label.to_lowercase().cmp(&b.label.to_lowercase()).then_with(|| a.id.cmp(&b.id)));
     let default = preferred.filter(|id| rows.iter().any(|r| r.id == *id)).map(str::to_owned).or_else(|| rows.first().map(|r| r.id.clone()));
     for row in &mut rows {
@@ -157,7 +182,12 @@ pub fn opencode_model_parts(id: &str) -> Option<(&str, &str)> {
 
 /// The model a chat's settings name in `models`, else the provider's default.
 pub fn chosen<'a>(settings: &ChatSettings, models: &'a [ModelOption]) -> Option<&'a ModelOption> {
-    settings.model.as_ref().and_then(|id| models.iter().find(|m| &m.id == id)).or_else(|| models.iter().find(|m| m.is_default)).or_else(|| models.first())
+    settings
+        .model
+        .as_ref()
+        .and_then(|id| models.iter().find(|m| &m.id == id))
+        .or_else(|| models.iter().find(|m| m.is_default))
+        .or_else(|| models.first())
 }
 
 /// `claudeApiModel`: the id Claude is called with, with `[1m]` when the 1M
@@ -166,7 +196,10 @@ pub fn chosen<'a>(settings: &ChatSettings, models: &'a [ModelOption]) -> Option<
 pub fn claude_api_model(settings: &ChatSettings, models: &[ModelOption]) -> Option<String> {
     let model = settings.model.as_ref().and_then(|id| models.iter().find(|m| &m.id == id)).or_else(|| models.iter().find(|m| m.is_default));
     let id = model.map(|m| m.id.clone()).or_else(|| settings.model.clone())?;
-    let windows = model.and_then(|m| m.context_windows.clone()).or_else(|| if model.is_none() { context_windows(base(&id), false) } else { None }).unwrap_or_default();
+    let windows = model
+        .and_then(|m| m.context_windows.clone())
+        .or_else(|| if model.is_none() { context_windows(base(&id), false) } else { None })
+        .unwrap_or_default();
     let window = settings.context_window.filter(|w| windows.contains(w)).or_else(|| windows.first().copied());
     Some(if window == Some(ContextWindow::M1) { format!("{}[1m]", base(&id)) } else { id })
 }
@@ -266,7 +299,10 @@ impl Trait {
         match self.kind {
             TraitKind::Effort => SettingsPatch { effort: Some(Some(option.to_owned())), ..Default::default() },
             TraitKind::Thinking => SettingsPatch { thinking: Some(Some(option == "on")), ..Default::default() },
-            TraitKind::ContextWindow => SettingsPatch { context_window: Some(Some(if option == "1m" { ContextWindow::M1 } else { ContextWindow::K200 })), ..Default::default() },
+            TraitKind::ContextWindow => SettingsPatch {
+                context_window: Some(Some(if option == "1m" { ContextWindow::M1 } else { ContextWindow::K200 })),
+                ..Default::default()
+            },
             TraitKind::Fast => SettingsPatch { fast: Some(Some(option == "on")), ..Default::default() },
         }
     }
@@ -314,7 +350,13 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
             value: id(window).into(),
             options: windows
                 .iter()
-                .map(|w| if *w == ContextWindow::M1 { option("1m", "1M", Some("Room for long conversations and big notes")) } else { option("200k", "200k", Some("The standard window")) })
+                .map(|w| {
+                    if *w == ContextWindow::M1 {
+                        option("1m", "1M", Some("Room for long conversations and big notes"))
+                    } else {
+                        option("200k", "200k", Some("The standard window"))
+                    }
+                })
                 .collect(),
             default: Some(id(windows[0]).into()),
         });
@@ -378,7 +420,13 @@ mod tests {
     use serde_json::json;
 
     fn effort(levels: &[&str], value: &str) -> Trait {
-        Trait { kind: TraitKind::Effort, label: "Effort", value: value.into(), options: levels.iter().map(|l| option(l, &effort_label(l), None)).collect(), default: None }
+        Trait {
+            kind: TraitKind::Effort,
+            label: "Effort",
+            value: value.into(),
+            options: levels.iter().map(|l| option(l, &effort_label(l), None)).collect(),
+            default: None,
+        }
     }
 
     /// OpenCode 2's `/api/model` rows (shape as 2.2.5 reports them).
@@ -416,7 +464,10 @@ mod tests {
     fn effort_glyph_names_max_and_counts_the_rest() {
         let claude = ["low", "medium", "high", "xhigh", "max"];
         assert_eq!(effort_glyph(&effort(&claude, "high")), Some(EffortGlyph { count: 4, filled: 3, special: None, label: "High".into() }));
-        assert_eq!(effort_glyph(&effort(&claude, "max")), Some(EffortGlyph { count: 4, filled: 4, special: Some("Max".into()), label: "Max".into() }));
+        assert_eq!(
+            effort_glyph(&effort(&claude, "max")),
+            Some(EffortGlyph { count: 4, filled: 4, special: Some("Max".into()), label: "Max".into() })
+        );
         assert_eq!(effort_glyph(&effort(&["none", "low", "medium", "high"], "none")).map(|g| (g.count, g.filled)), Some((3, 0)));
         assert_eq!(effort_glyph(&effort(&["high"], "high")), None);
     }
@@ -449,12 +500,25 @@ mod tests {
     #[test]
     fn the_api_model_adds_1m_where_chosen_or_default() {
         let models = claude_models(&cli());
-        let settings = |model: Option<&str>, window: Option<ContextWindow>| ChatSettings { model: model.map(str::to_owned), context_window: window, ..Default::default() };
+        let settings = |model: Option<&str>, window: Option<ContextWindow>| ChatSettings {
+            model: model.map(str::to_owned),
+            context_window: window,
+            ..Default::default()
+        };
         assert_eq!(claude_api_model(&settings(None, None), &models).as_deref(), Some("claude-opus-5-5[1m]"));
-        assert_eq!(claude_api_model(&settings(Some("claude-opus-5-5"), Some(ContextWindow::K200)), &models).as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(
+            claude_api_model(&settings(Some("claude-opus-5-5"), Some(ContextWindow::K200)), &models).as_deref(),
+            Some("claude-opus-5-5")
+        );
         assert_eq!(claude_api_model(&settings(Some("claude-sonnet-5-5"), None), &models).as_deref(), Some("claude-sonnet-5-5"));
-        assert_eq!(claude_api_model(&settings(Some("claude-sonnet-5-5"), Some(ContextWindow::M1)), &models).as_deref(), Some("claude-sonnet-5-5[1m]"));
-        assert_eq!(claude_api_model(&settings(Some("claude-haiku-4-5"), Some(ContextWindow::M1)), &models).as_deref(), Some("claude-haiku-4-5"));
+        assert_eq!(
+            claude_api_model(&settings(Some("claude-sonnet-5-5"), Some(ContextWindow::M1)), &models).as_deref(),
+            Some("claude-sonnet-5-5[1m]")
+        );
+        assert_eq!(
+            claude_api_model(&settings(Some("claude-haiku-4-5"), Some(ContextWindow::M1)), &models).as_deref(),
+            Some("claude-haiku-4-5")
+        );
         // Without a catalog: the same rule by id, and nothing for the default.
         assert_eq!(claude_api_model(&settings(Some("claude-fable-5-1"), None), &[]).as_deref(), Some("claude-fable-5-1[1m]"));
         assert_eq!(claude_api_model(&settings(None, None), &[]), None);
@@ -471,7 +535,12 @@ mod tests {
         let haiku = traits(ProviderId::Claude, &settings, Some(&models[3]));
         assert_eq!(haiku.iter().map(|t| t.label).collect::<Vec<_>>(), ["Thinking"]);
         assert_eq!(haiku[0].patch("off").thinking, Some(Some(false)));
-        let codex = ModelOption { id: "gpt".into(), efforts: vec!["low".into(), "xhigh".into()], default_effort: Some("low".into()), ..Default::default() };
+        let codex = ModelOption {
+            id: "gpt".into(),
+            efforts: vec!["low".into(), "xhigh".into()],
+            default_effort: Some("low".into()),
+            ..Default::default()
+        };
         let codex = traits(ProviderId::Codex, &ChatSettings { effort: Some("xhigh".into()), ..Default::default() }, Some(&codex));
         assert_eq!((codex[0].label, traits_label(&codex)), ("Reasoning", "Extra high".to_owned()));
     }

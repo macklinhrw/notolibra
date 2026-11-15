@@ -72,7 +72,9 @@ pub fn block_seconds(block: &Block) -> f32 {
         Block::Section { title, blocks, .. } => inline_seconds(title) + children(blocks),
         Block::Heading { inlines, .. } | Block::Paragraph { inlines, .. } | Block::QuizLink { inlines, .. } => inline_seconds(inlines),
         Block::DisplayMath(_) => MATH_SECONDS,
-        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => items.iter().map(|i| children(i)).sum(),
+        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => {
+            items.iter().map(|i| children(i)).sum()
+        }
         Block::Checklist { items, .. } => items.iter().map(|(i, _)| children(i)).sum(),
         Block::Aside { title, blocks, .. } => title.as_ref().map_or(0., inline_seconds) + children(blocks),
         Block::Card { blocks, .. } => children(blocks),
@@ -97,16 +99,26 @@ pub fn block_seconds(block: &Block) -> f32 {
 /// The heading a block starts in the outline, if it does.
 fn entry_of(block: &Block) -> Option<Entry> {
     match block {
-        Block::Section { id, number, title, .. } if number.is_some() || !title.is_empty() => {
-            Some(Entry { level: 1, number: *number, title: plain_text(title).trim().to_owned(), id: id.clone(), seconds: inline_seconds(title) })
-        }
+        Block::Section { id, number, title, .. } if number.is_some() || !title.is_empty() => Some(Entry {
+            level: 1,
+            number: *number,
+            title: plain_text(title).trim().to_owned(),
+            id: id.clone(),
+            seconds: inline_seconds(title),
+        }),
         Block::Heading { level, id, inlines } if (2..=4).contains(level) => {
             let level = match level {
                 2 => 1,
                 3 => 2,
                 _ => 3,
             };
-            Some(Entry { level, number: None, title: plain_text(inlines).trim().to_owned(), id: id.clone(), seconds: inline_seconds(inlines) })
+            Some(Entry {
+                level,
+                number: None,
+                title: plain_text(inlines).trim().to_owned(),
+                id: id.clone(),
+                seconds: inline_seconds(inlines),
+            })
         }
         _ => None,
     }
@@ -115,7 +127,10 @@ fn entry_of(block: &Block) -> Option<Entry> {
 /// The outline, each entry with the block that starts it (the app records
 /// where those blocks are drawn).
 pub fn outline_with_blocks(doc: &Doc) -> (Outline, Vec<&Block>) {
-    let mut outline = Outline { lead: doc.heading.as_ref().map_or(0., inline_seconds) + doc.byline.as_ref().map_or(0., inline_seconds), ..Outline::default() };
+    let mut outline = Outline {
+        lead: doc.heading.as_ref().map_or(0., inline_seconds) + doc.byline.as_ref().map_or(0., inline_seconds),
+        ..Outline::default()
+    };
     let mut starts = Vec::new();
     fn walk<'a>(blocks: &'a [Block], outline: &mut Outline, starts: &mut Vec<&'a Block>) {
         for block in blocks {
@@ -285,7 +300,13 @@ impl Progress {
 
     /// Where to scroll back to, for a page that now scrolls `max`.
     pub fn restore_to(&self, max: f32) -> f32 {
-        if (self.max - max).abs() <= 1. { self.y.min(max) } else if self.max > 0. { (self.y / self.max * max).clamp(0., max) } else { 0. }
+        if (self.max - max).abs() <= 1. {
+            self.y.min(max)
+        } else if self.max > 0. {
+            (self.y / self.max * max).clamp(0., max)
+        } else {
+            0.
+        }
     }
 }
 
@@ -316,7 +337,10 @@ mod tests {
         let doc = parse(PAGE);
         let outline = outline(&doc);
         let shape: Vec<(u8, Option<usize>, &str)> = outline.entries.iter().map(|e| (e.level, e.number, e.title.as_str())).collect();
-        assert_eq!(shape, vec![(1, Some(1), "The rule"), (2, None, "Why it works"), (3, None, "A detail"), (1, Some(2), "Local derivatives")]);
+        assert_eq!(
+            shape,
+            vec![(1, Some(1), "The rule"), (2, None, "Why it works"), (3, None, "A detail"), (1, Some(2), "Local derivatives")]
+        );
         assert_eq!(outline.entries[0].id.as_deref(), Some("rule"));
         // The card's words count toward the h4 before it; the card's h3 isn't listed.
         let detail = &outline.entries[2];
@@ -332,7 +356,13 @@ mod tests {
 
     #[test]
     fn time_left_runs_evenly_between_headings() {
-        let outline = Outline { lead: 60., entries: vec![Entry { level: 1, number: Some(1), title: "A".into(), id: None, seconds: 120. }, Entry { level: 1, number: Some(2), title: "B".into(), id: None, seconds: 60. }] };
+        let outline = Outline {
+            lead: 60.,
+            entries: vec![
+                Entry { level: 1, number: Some(1), title: "A".into(), id: None, seconds: 120. },
+                Entry { level: 1, number: Some(2), title: "B".into(), id: None, seconds: 60. },
+            ],
+        };
         let placed = Placed { tops: vec![Some(100.), Some(300.)], height: 400. };
         assert_eq!(outline.seconds_left(&placed, 0.), 240.);
         assert_eq!(outline.seconds_left(&placed, 50.), 210.);

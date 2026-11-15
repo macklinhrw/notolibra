@@ -249,7 +249,8 @@ mod tests {
             let mut j = 0.;
             while j < edits {
                 let at = (random() * (b.len() + 1) as f64) as usize;
-                let insert: Vec<char> = if random() < 0.6 { vec![chars[(random() * 6.) as usize], chars[(random() * 6.) as usize]] } else { vec![] };
+                let insert: Vec<char> =
+                    if random() < 0.6 { vec![chars[(random() * 6.) as usize], chars[(random() * 6.) as usize]] } else { vec![] };
                 let cut = (at + (random() * 3.) as usize).min(b.len());
                 b.splice(at..cut, insert);
                 j += 1.;

@@ -291,12 +291,7 @@ impl FrameSink {
     /// Shows a frame the engine holds for us, with no copy: `surface` is its
     /// `IOSurfaceRef`, `content` the part with content (x, y, width, height
     /// in pixels). Returns the frames to give back to the engine.
-    pub fn show_held_frame(
-        &mut self,
-        frame_id: u64,
-        surface: *mut std::ffi::c_void,
-        content: (usize, usize, usize, usize),
-    ) -> Vec<u64> {
+    pub fn show_held_frame(&mut self, frame_id: u64, surface: *mut std::ffi::c_void, content: (usize, usize, usize, usize)) -> Vec<u64> {
         let started = std::time::Instant::now();
         #[cfg(target_os = "macos")]
         if self.capture {
@@ -562,12 +557,7 @@ mod mac {
         /// Shows the engine's surface itself (no copy): its `content` region
         /// (x, y, width, height in pixels) pinned top-left at its own size.
         /// Returns the frame size in device pixels.
-        pub fn show_external(
-            &mut self,
-            surface: *mut c_void,
-            content: (usize, usize, usize, usize),
-            scale: f32,
-        ) -> Option<(usize, usize)> {
+        pub fn show_external(&mut self, surface: *mut c_void, content: (usize, usize, usize, usize), scale: f32) -> Option<(usize, usize)> {
             if surface.is_null() {
                 return None;
             }
@@ -706,7 +696,11 @@ mod mac {
 
     /// A held frame's `content` region as BGRA rows, every `step`th pixel
     /// in each direction, with its size in pixels.
-    pub fn surface_snapshot(surface: IOSurfaceRef, (left, top, width, height): (usize, usize, usize, usize), step: usize) -> Option<(Vec<u8>, usize, usize)> {
+    pub fn surface_snapshot(
+        surface: IOSurfaceRef,
+        (left, top, width, height): (usize, usize, usize, usize),
+        step: usize,
+    ) -> Option<(Vec<u8>, usize, usize)> {
         let step = step.max(1);
         let (out_width, out_height) = (width / step, height / step);
         if surface.is_null() || out_width == 0 || out_height == 0 {

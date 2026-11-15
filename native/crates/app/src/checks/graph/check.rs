@@ -19,17 +19,18 @@
 //! - `persist` then `restore` (same `NOTOLIBRA_GRAPH_DIR` and
 //!   `NOTOLIBRA_LAYOUT_DIR`): filters, neighbourhood and camera come back.
 
-use crate::graph::GraphPane;
 use crate::capture::mac;
+use crate::graph::GraphPane;
 use crate::tools::ToolView;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-
 pub fn scratch_dir() -> PathBuf {
-    std::env::var_os("NOTOLIBRA_GRAPH_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-graph-test-{}", std::process::id())))
+    std::env::var_os("NOTOLIBRA_GRAPH_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-graph-test-{}", std::process::id())))
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -45,7 +46,11 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-const WORDS: &[&str] = &["memory", "practice", "review", "language", "grammar", "reading", "habit", "project", "design", "system", "editor", "search", "index", "block", "page", "link", "calendar", "focus", "theory", "music", "piano", "game", "engine", "card", "training", "model", "data", "journal", "idea", "question", "evidence", "source", "book", "chapter"];
+const WORDS: &[&str] = &[
+    "memory", "practice", "review", "language", "grammar", "reading", "habit", "project", "design", "system", "editor", "search", "index",
+    "block", "page", "link", "calendar", "focus", "theory", "music", "piano", "game", "engine", "card", "training", "model", "data",
+    "journal", "idea", "question", "evidence", "source", "book", "chapter",
+];
 
 /// A generated note: prose, a tag in its header, and links clustered by
 /// folder with some across the vault (about 7 a note, as the tools' perf
@@ -168,7 +173,14 @@ impl Run {
                     if let Some((x, y, w, h)) = rect {
                         let header = f64::from(crate::workspace::HEADER_HEIGHT);
                         let ribbon = f64::from(crate::workspace::RIBBON);
-                        let crop = image::imageops::crop_imm(&image, ((x + ribbon) * scale) as u32, ((y + header) * scale) as u32, (w * scale) as u32, ((h - header) * scale) as u32).to_image();
+                        let crop = image::imageops::crop_imm(
+                            &image,
+                            ((x + ribbon) * scale) as u32,
+                            ((y + header) * scale) as u32,
+                            (w * scale) as u32,
+                            ((h - header) * scale) as u32,
+                        )
+                        .to_image();
                         let _ = crop.save(self.dir.join(format!("{}-pane-{name}.png", self.stem)));
                     }
                     match image.save(&file) {
@@ -218,9 +230,33 @@ impl Run {
     fn type_text(&self, text: &str) {
         for ch in text.chars() {
             let code: u16 = match ch.to_ascii_lowercase() {
-                'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-                'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-                'k' => 40, 'n' => 45, 'm' => 46, ' ' => 49,
+                'a' => 0,
+                's' => 1,
+                'd' => 2,
+                'f' => 3,
+                'h' => 4,
+                'g' => 5,
+                'z' => 6,
+                'x' => 7,
+                'c' => 8,
+                'v' => 9,
+                'b' => 11,
+                'q' => 12,
+                'w' => 13,
+                'e' => 14,
+                'r' => 15,
+                'y' => 16,
+                't' => 17,
+                'o' => 31,
+                'u' => 32,
+                'i' => 34,
+                'p' => 35,
+                'l' => 37,
+                'j' => 38,
+                'k' => 40,
+                'n' => 45,
+                'm' => 46,
+                ' ' => 49,
                 _ => continue,
             };
             mac::post_key(self.ns(), true, code, &ch.to_string());
@@ -234,7 +270,11 @@ impl Run {
     }
 
     fn hover(&self, (x, y): (f32, f32), cx: &mut AsyncApp) {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: gpui_kit::point(px(x), px(y)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: gpui_kit::point(px(x), px(y)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         let _ = self.window.update(cx, |_, window, cx| {
             window.dispatch_event(event, cx);
         });
@@ -271,7 +311,10 @@ impl Run {
 
     fn open_note(&self, cx: &mut AsyncApp, path: &str) -> Option<String> {
         let full = self.vault.join(path);
-        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
+        self.act(cx, |ws, window, cx| {
+            ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten()
     }
 
     /// Waits until the graph has been built and the layout has positions.
@@ -346,12 +389,20 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     };
     let vault = cx.update(|cx| workspace.read(cx).vault().to_owned());
-    let run = Run { workspace, window, ns, dir: path.parent().map(Path::to_owned).unwrap_or_else(std::env::temp_dir), stem: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "native".into()), vault };
+    let run = Run {
+        workspace,
+        window,
+        ns,
+        dir: path.parent().map(Path::to_owned).unwrap_or_else(std::env::temp_dir),
+        stem: path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "native".into()),
+        vault,
+    };
     let _ = std::fs::create_dir_all(&run.dir);
     let mut check = Check { passed: 0, failed: Vec::new() };
     mac::set_content_size(run.ns(), 1400., 900.);
     run.frames(600, cx).await;
-    let pages: Vec<String> = run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
+    let pages: Vec<String> =
+        run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
     for page in pages {
         run.act(cx, |ws, window, cx| ws.close(&page, window, cx));
     }
@@ -367,7 +418,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     if std::env::var_os("NOTOLIBRA_GRAPH_DIR").is_none() {
         let _ = std::fs::remove_dir_all(scratch_dir());
     }
-    log::info!("graph: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+    log::info!(
+        "graph: {} passed, {} failed{}",
+        check.passed,
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) }
+    );
 }
 
 /// ⌘T, "graph", Enter: the applet takes the launcher's tab.
@@ -383,7 +439,11 @@ async fn launch(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let (graph, kind_after, _) = run.active(cx);
     let title = run.read(cx, |ws, _| ws.title(&graph).title.to_string());
-    check.ok("the Vault graph applet opens from the launcher popup as a new tab", kind == "note" && kind_after == "graph" && graph != launcher && title == "Vault graph", format!("{kind} → {kind_after}, {title}"));
+    check.ok(
+        "the Vault graph applet opens from the launcher popup as a new tab",
+        kind == "note" && kind_after == "graph" && graph != launcher && title == "Vault graph",
+        format!("{kind} → {kind_after}, {title}"),
+    );
 }
 
 async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -396,7 +456,14 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let summary = cx.update(|cx| {
         let g = graph.read(cx).graph().clone();
         let degree = |id: &str| g.nodes.iter().find(|n| n.id == id).map(|n| n.degree);
-        (degree("Hub.md"), degree("Japanese.md"), degree("Sources/C.md"), degree("Orphan.md"), degree("Ambiguous.md"), g.nodes.iter().any(|n| n.tag))
+        (
+            degree("Hub.md"),
+            degree("Japanese.md"),
+            degree("Sources/C.md"),
+            degree("Orphan.md"),
+            degree("Ambiguous.md"),
+            g.nodes.iter().any(|n| n.tag),
+        )
     });
     check.ok(
         "aliases, fragments and relative links resolve; self, ambiguous, missing and literal links don't",
@@ -417,18 +484,26 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let hover = cx.update(|cx| graph.read(cx).stage.read(cx).hover);
         let hub_index = run.node(cx, "Hub.md");
         check.ok("hovering a node highlights it", hover.is_some() && hover == hub_index, format!("{hover:?}"));
-        cx.update(|cx| graph.update(cx, |g, cx| g.stage.update(cx, |s, cx| {
-            s.hover = hub_index;
-            s.hold_hover = true;
-            cx.notify();
-        })));
+        cx.update(|cx| {
+            graph.update(cx, |g, cx| {
+                g.stage.update(cx, |s, cx| {
+                    s.hover = hub_index;
+                    s.hold_hover = true;
+                    cx.notify();
+                })
+            })
+        });
         run.frames(50, cx).await;
         run.shot("graph-hover", cx);
-        cx.update(|cx| graph.update(cx, |g, cx| g.stage.update(cx, |s, cx| {
-            s.hold_hover = false;
-            s.hover = None;
-            cx.notify();
-        })));
+        cx.update(|cx| {
+            graph.update(cx, |g, cx| {
+                g.stage.update(cx, |s, cx| {
+                    s.hold_hover = false;
+                    s.hover = None;
+                    cx.notify();
+                })
+            })
+        });
         run.frames(50, cx).await;
     }
 
@@ -437,7 +512,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.type_text("leaf");
     let filtered = run.until(2000, cx, |run, cx| run.counts(cx).0 == 12).await;
     let (n, e) = run.counts(cx);
-    check.ok("the text filter keeps matching notes and their links", filtered.is_some() && (n, e) == (12, 1), format!("{n} nodes, {e} edges"));
+    check.ok(
+        "the text filter keeps matching notes and their links",
+        filtered.is_some() && (n, e) == (12, 1),
+        format!("{n} nodes, {e} edges"),
+    );
     run.cooled(4000, cx).await;
     run.shot("graph-filter", cx);
     run.key(53, "\u{1b}", 0);
@@ -467,7 +546,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let around = run.until(2000, cx, |run, cx| run.counts(cx).0 == 5).await;
     let focus = run.with_graph(cx, |g, _, _| g.filter().focus.clone()).unwrap_or_default();
     let (_, kind, _) = run.active(cx);
-    check.ok("Shift-click explores a note's neighbourhood (1 connection)", around.is_some() && focus == "Japanese.md" && kind == "graph", format!("{focus} {:?} {kind}", run.counts(cx)));
+    check.ok(
+        "Shift-click explores a note's neighbourhood (1 connection)",
+        around.is_some() && focus == "Japanese.md" && kind == "graph",
+        format!("{focus} {:?} {kind}", run.counts(cx)),
+    );
     run.with_graph(cx, |g, _, cx| g.set_depth(2, cx));
     let wider = run.until(2000, cx, |run, cx| run.counts(cx).0 == 19).await;
     check.ok("two connections away", wider.is_some(), format!("{:?}", run.counts(cx)));
@@ -491,7 +574,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     let tag_focus = run.until(2000, cx, |run, cx| run.counts(cx).0 == 4).await;
     let files_after = crate::reference_index::walk(&run.vault).0.len();
-    check.ok("clicking a tag without a note explores it and creates nothing", tag_focus.is_some() && files_before == files_after, format!("{:?} files {files_before} → {files_after}", run.counts(cx)));
+    check.ok(
+        "clicking a tag without a note explores it and creates nothing",
+        tag_focus.is_some() && files_before == files_after,
+        format!("{:?} files {files_before} → {files_after}", run.counts(cx)),
+    );
     run.with_graph(cx, |g, _, cx| {
         g.whole_vault(cx);
         g.set_flag("tags", false, cx);
@@ -515,7 +602,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.frames(100, cx).await;
         let (_, kind, _) = run.active(cx);
         let near = stage_pos.is_some_and(|(x, y)| (x - to.0).abs() < 2. && (y - to.1).abs() < 2.);
-        check.ok("dragging a node moves it with the pointer and opens nothing", near && kind == "graph", format!("{stage_pos:?} {layout_pos:?} want {to:?}, {kind}"));
+        check.ok(
+            "dragging a node moves it with the pointer and opens nothing",
+            near && kind == "graph",
+            format!("{stage_pos:?} {layout_pos:?} want {to:?}, {kind}"),
+        );
         let camera = run.camera(cx);
         check.ok("a drag leaves the automatic camera", !camera.automatic, format!("{camera:?}"));
     }
@@ -528,25 +619,45 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.mouse(mac::MouseKind::Up, (empty.0 - 120., empty.1 + 40.), 0);
     run.frames(60, cx).await;
     let after = run.camera(cx);
-    check.ok("dragging the background pans", ((after.x - before.x) * after.scale + 120.).abs() < 2. && ((after.y - before.y) * after.scale - 40.).abs() < 2., format!("{before:?} → {after:?}"));
+    check.ok(
+        "dragging the background pans",
+        ((after.x - before.x) * after.scale + 120.).abs() < 2. && ((after.y - before.y) * after.scale - 40.).abs() < 2.,
+        format!("{before:?} → {after:?}"),
+    );
 
     // Zoom: the wheel about the pointer, the buttons, the keys, Fit.
     let before = run.camera(cx);
     let at = gpui_kit::point(px(sx + sw / 2. + 100.), px(sy + sh / 2.));
     run.window
         .update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(200.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+            window.dispatch_event(
+                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(200.))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                }),
+                cx,
+            );
         })
         .ok();
     run.frames(50, cx).await;
     let wheel = run.camera(cx);
-    check.ok("the wheel zooms about the pointer", (wheel.scale / before.scale - (0.3f32).exp()).abs() < 0.01, format!("{before:?} → {wheel:?}"));
+    check.ok(
+        "the wheel zooms about the pointer",
+        (wheel.scale / before.scale - (0.3f32).exp()).abs() < 0.01,
+        format!("{before:?} → {wheel:?}"),
+    );
     let zoom_in = (sx + 16. + 4. + 16., sy + sh - 16. - 4. - 15.);
     let before = run.camera(cx);
     run.click(zoom_in, 0);
     run.frames(40, cx).await;
     let clicked = run.camera(cx);
-    check.ok("the Zoom in button zooms by 1.25", (clicked.scale / before.scale - 1.25).abs() < 0.01 || clicked.scale == note_model::graph::MAX_SCALE, format!("{before:?} → {clicked:?}"));
+    check.ok(
+        "the Zoom in button zooms by 1.25",
+        (clicked.scale / before.scale - 1.25).abs() < 0.01 || clicked.scale == note_model::graph::MAX_SCALE,
+        format!("{before:?} → {clicked:?}"),
+    );
     run.click((sx + sw - 40., sy + sh - 40.), 0);
     run.key(27, "-", 0);
     run.frames(40, cx).await;
@@ -556,7 +667,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The pan glides (app_core::key_scroll) and lands within 250 ms.
     run.frames(300, cx).await;
     let left = run.camera(cx);
-    check.ok("arrow keys pan a focused canvas", ((left.x - minus.x) * left.scale - 40.).abs() < 0.5 && !left.automatic, format!("{minus:?} → {left:?}"));
+    check.ok(
+        "arrow keys pan a focused canvas",
+        ((left.x - minus.x) * left.scale - 40.).abs() < 0.5 && !left.automatic,
+        format!("{minus:?} → {left:?}"),
+    );
     run.key(29, "0", 0);
     run.frames(60, cx).await;
     let fitted = run.camera(cx);
@@ -567,10 +682,18 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.click(fit_button, 0);
     run.frames(60, cx).await;
     let fit_again = run.camera(cx);
-    check.ok("Fit frames the graph again", fit_again.automatic && (fit_again.scale - fitted.scale).abs() < 0.01, format!("{fit_again:?} (0 gave {fitted:?})"));
+    check.ok(
+        "Fit frames the graph again",
+        fit_again.automatic && (fit_again.scale - fitted.scale).abs() < 0.01,
+        format!("{fit_again:?} (0 gave {fitted:?})"),
+    );
     run.frames(300, cx).await;
     let saved = run.saved_state(cx);
-    check.ok("the camera is saved with the pane", note_model::graph::Camera::read(saved.get("camera")).is_some_and(|c| c.automatic), format!("{:?}", saved.get("camera")));
+    check.ok(
+        "the camera is saved with the pane",
+        note_model::graph::Camera::read(saved.get("camera")).is_some_and(|c| c.automatic),
+        format!("{:?}", saved.get("camera")),
+    );
 
     // A real click opens the note in a kept tab; the hidden graph's layout parks.
     let welcome_tabs = run.read(cx, |ws, _| ws.ordered_panes().len());
@@ -579,7 +702,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     run.frames(300, cx).await;
     let (_, kind, resource) = run.active(cx);
-    check.ok("clicking a note opens it", kind == "note" && resource.as_deref() == Some("Topic.md"), format!("{kind} {resource:?} ({welcome_tabs} panes before)"));
+    check.ok(
+        "clicking a note opens it",
+        kind == "note" && resource.as_deref() == Some("Topic.md"),
+        format!("{kind} {resource:?} ({welcome_tabs} panes before)"),
+    );
     // Drag the hidden graph's layout warm: it must not tick while unseen.
     let index = run.node(cx, "Hub.md").unwrap_or(0);
     let version = cx.update(|cx| graph.read(cx).version());
@@ -589,11 +716,19 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let parked = cx.update(|cx| graph.read(cx).stage.read(cx).layout.frame());
     run.frames(300, cx).await;
     let later = cx.update(|cx| graph.read(cx).stage.read(cx).layout.frame());
-    check.ok("a hidden graph's layout parks", parked.paused && later.ticks == parked.ticks, format!("paused {} ticks {} → {}", parked.paused, parked.ticks, later.ticks));
+    check.ok(
+        "a hidden graph's layout parks",
+        parked.paused && later.ticks == parked.ticks,
+        format!("paused {} ticks {} → {}", parked.paused, parked.ticks, later.ticks),
+    );
     run.act(cx, |ws, window, cx| ws.activate(&graph_pane, true, window, cx));
     run.frames(300, cx).await;
     let shown = cx.update(|cx| graph.read(cx).stage.read(cx).layout.frame());
-    check.ok("shown again, it resumes", !shown.paused && shown.ticks > later.ticks, format!("paused {} ticks {}", shown.paused, shown.ticks));
+    check.ok(
+        "shown again, it resumes",
+        !shown.paused && shown.ticks > later.ticks,
+        format!("paused {} ticks {}", shown.paused, shown.ticks),
+    );
     run.cooled(6000, cx).await;
 
     // ⌘-click opens in the background.
@@ -602,7 +737,9 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     run.frames(300, cx).await;
     let (_, kind, _) = run.active(cx);
-    let opened = run.read(cx, |ws, _| ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Grammar.md"))));
+    let opened = run.read(cx, |ws, _| {
+        ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Grammar.md")))
+    });
     check.ok("⌘-click opens a note in the background", kind == "graph" && opened, format!("{kind} {opened}"));
 
     // The note list from the keyboard: Tab to it, arrows, Enter.
@@ -617,7 +754,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let g = graph.read(cx);
         g.page_rows().iter().map(|&i| g.graph().nodes[i as usize].title.clone()).collect()
     });
-    check.ok("the list is ordered by visible degree, then title", order.first().map(String::as_str) == Some("Hub") && order.get(1).map(String::as_str) == Some("Japanese") && order.len() == 24, format!("{order:?}"));
+    check.ok(
+        "the list is ordered by visible degree, then title",
+        order.first().map(String::as_str) == Some("Hub") && order.get(1).map(String::as_str) == Some("Japanese") && order.len() == 24,
+        format!("{order:?}"),
+    );
     run.key(125, "\u{F701}", 0);
     run.key(125, "\u{F701}", 0);
     run.frames(50, cx).await;
@@ -627,7 +768,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(300, cx).await;
     let (_, kind, resource) = run.active(cx);
     let want = order.get(2).cloned().unwrap_or_default();
-    check.ok("↓ ↓ Enter in the list opens the third note", selected == 2 && kind == "note" && resource.as_deref().is_some_and(|r| r.ends_with(&format!("{want}.md"))), format!("{selected} {kind} {resource:?} want {want}"));
+    check.ok(
+        "↓ ↓ Enter in the list opens the third note",
+        selected == 2 && kind == "note" && resource.as_deref().is_some_and(|r| r.ends_with(&format!("{want}.md"))),
+        format!("{selected} {kind} {resource:?} want {want}"),
+    );
     run.act(cx, |ws, window, cx| ws.activate(&graph_pane, true, window, cx));
     run.frames(200, cx).await;
     run.with_graph(cx, |g, window, cx| {
@@ -649,7 +794,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = std::fs::write(&note, "No links here, but much more prose than before.\n");
     run.frames(3500, cx).await;
     let after_prose = run.with_graph(cx, |g, _, _| (g.timings.builds, g.timings.unchanged)).unwrap_or_default();
-    check.ok("a prose edit doesn't rebuild or restart the layout", after_prose.0 == builds && after_prose.1 > 0, format!("{builds} → {after_prose:?}"));
+    check.ok(
+        "a prose edit doesn't rebuild or restart the layout",
+        after_prose.0 == builds && after_prose.1 > 0,
+        format!("{builds} → {after_prose:?}"),
+    );
     let _ = std::fs::write(&note, "Now linked to [[Topic]].\n");
     let rebuilt = run.until(6000, cx, |run, cx| run.counts(cx).1 == 23).await;
     check.ok("a link edit rebuilds the graph", rebuilt.is_some(), format!("{:?}", run.counts(cx)));
@@ -682,11 +831,21 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.frames(400, cx).await;
     let saved = run.saved_state(cx);
-    check.ok("filters are saved with the pane", saved.get("query").and_then(|v| v.as_str()) == Some("hub") && saved.get("tags") == Some(&serde_json::Value::Bool(true)), format!("{saved:?}"));
+    check.ok(
+        "filters are saved with the pane",
+        saved.get("query").and_then(|v| v.as_str()) == Some("hub") && saved.get("tags") == Some(&serde_json::Value::Bool(true)),
+        format!("{saved:?}"),
+    );
     run.with_graph(cx, |g, _, cx| g.reset(cx));
     run.until(2000, cx, |run, cx| run.counts(cx).0 == 24).await;
     let saved = run.saved_state(cx);
-    check.ok("Reset filters restores the defaults", saved.get("query").and_then(|v| v.as_str()) == Some("") && saved.get("tags") == Some(&serde_json::Value::Bool(false)) && saved.get("orphans") == Some(&serde_json::Value::Bool(true)), format!("{saved:?}"));
+    check.ok(
+        "Reset filters restores the defaults",
+        saved.get("query").and_then(|v| v.as_str()) == Some("")
+            && saved.get("tags") == Some(&serde_json::Value::Bool(false))
+            && saved.get("orphans") == Some(&serde_json::Value::Bool(true)),
+        format!("{saved:?}"),
+    );
 
     // A narrow pane: the list takes the body.
     run.act(cx, |ws, window, cx| {
@@ -743,7 +902,15 @@ fn report(name: &str, frames: &[Frame], paints: &mut Vec<f32>) -> (f64, f64, f64
     let paint = percentiles(&mut paint);
     log::info!(
         "graph perf {name}: frame interval p50 {:.2} p95 {:.2} max {:.2} ms; frame work p50 {:.2} p95 {:.2} max {:.2} ms; stage paint p50 {:.2} p95 {:.2} max {:.2} ms; {long} intervals over 17 ms",
-        interval.0, interval.1, interval.2, work.0, work.1, work.2, paint.0, paint.1, paint.2
+        interval.0,
+        interval.1,
+        interval.2,
+        work.0,
+        work.1,
+        work.2,
+        paint.0,
+        paint.1,
+        paint.2
     );
     work
 }
@@ -786,7 +953,10 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     launch(run, check, cx).await;
     let built = run.settled(30_000, cx).await;
     let (nodes, edges) = run.counts(cx);
-    log::info!("graph perf: {nodes} nodes, {edges} connections; first frame with positions {:.0} ms after the applet opened", opened.elapsed().as_secs_f64() * 1000.);
+    log::info!(
+        "graph perf: {nodes} nodes, {edges} connections; first frame with positions {:.0} ms after the applet opened",
+        opened.elapsed().as_secs_f64() * 1000.
+    );
     check.ok("the graph of 3,840 notes builds", built.is_some() && nodes > 3800, format!("{nodes}"));
     let graph = run.graph(cx).expect("graph");
     let pipeline = cx.update(|cx| graph.read(cx).timings.pipeline_ms.clone());
@@ -840,7 +1010,15 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let frames = driven(run, 240, cx, |tick, run, cx| {
         let delta = if tick < 120 { -12. } else { 12. };
         let _ = run.window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: center, delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(delta))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+            window.dispatch_event(
+                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: center,
+                    delta: ScrollDelta::Pixels(gpui_kit::point(px(0.), px(delta))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                }),
+                cx,
+            );
         });
     })
     .await;
@@ -871,7 +1049,11 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The driver's timer wakes late (intervals average about 9.3 ms against
     // the 8.33 ms tick, as in the pane workspace's runs), so a frame is
     // judged by its work: it must fit a 120 Hz display's frame.
-    check.ok("each frame's work fits 120 Hz while panning, zooming and dragging (p95 under 8.33 ms)", pan.1 < 8.33 && pan_zoomed.1 < 8.33 && drag.1 < 8.33 && zoom.1 < 8.33, format!("pan {pan:?} zoomed {pan_zoomed:?} zoom {zoom:?} drag {drag:?}"));
+    check.ok(
+        "each frame's work fits 120 Hz while panning, zooming and dragging (p95 under 8.33 ms)",
+        pan.1 < 8.33 && pan_zoomed.1 < 8.33 && drag.1 < 8.33 && zoom.1 < 8.33,
+        format!("pan {pan:?} zoomed {pan_zoomed:?} zoom {zoom:?} drag {drag:?}"),
+    );
     run.cooled(30_000, cx).await;
     // Editor latency with the graph on screen beside the note.
     let graph_pane = run.read(cx, |ws, _| ws.first_of_kind("graph")).unwrap_or_default();
@@ -932,7 +1114,13 @@ async fn persist(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let state = run.saved_state(cx);
     log::info!("graph persist: {state:?}");
     let camera = note_model::graph::Camera::read(state.get("camera"));
-    check.ok("filters, neighbourhood and a manual camera are saved", state.get("focus").and_then(|v| v.as_str()) == Some("Hub.md") && state.get("depth").and_then(|v| v.as_f64()) == Some(2.) && camera.is_some_and(|c| !c.automatic), format!("{state:?}"));
+    check.ok(
+        "filters, neighbourhood and a manual camera are saved",
+        state.get("focus").and_then(|v| v.as_str()) == Some("Hub.md")
+            && state.get("depth").and_then(|v| v.as_f64()) == Some(2.)
+            && camera.is_some_and(|c| !c.automatic),
+        format!("{state:?}"),
+    );
     let _ = std::fs::write(scratch_dir().join("camera.json"), state.get("camera").map(|c| c.to_string()).unwrap_or_default());
 }
 
@@ -945,7 +1133,8 @@ async fn restore(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     run.settled(20_000, cx).await;
     let filter = run.with_graph(cx, |g, _, _| g.filter().clone());
-    let expected = std::fs::read_to_string(scratch_dir().join("camera.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+    let expected =
+        std::fs::read_to_string(scratch_dir().join("camera.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let camera = run.camera(cx);
     let saved = note_model::graph::Camera::read(expected.as_ref());
     check.ok("the graph pane comes back after a restart", graph_pane.is_some(), "no graph pane");
@@ -954,7 +1143,11 @@ async fn restore(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         filter.as_ref().is_some_and(|f| f.tags && !f.orphans && f.focus == "Hub.md" && f.depth == 2),
         format!("{filter:?}"),
     );
-    check.ok("its camera comes back", saved.is_some_and(|s| (s.scale - camera.scale).abs() < 1e-4 && (s.x - camera.x).abs() < 1e-3 && !camera.automatic), format!("{saved:?} vs {camera:?}"));
+    check.ok(
+        "its camera comes back",
+        saved.is_some_and(|s| (s.scale - camera.scale).abs() < 1e-4 && (s.x - camera.x).abs() < 1e-3 && !camera.automatic),
+        format!("{saved:?} vs {camera:?}"),
+    );
     let (n, _) = run.counts(cx);
     check.ok("the restored neighbourhood is drawn", n == 19, format!("{n} nodes"));
     run.shot("graph-restored", cx);

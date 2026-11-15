@@ -51,7 +51,8 @@ fn count_label(n: u64, one: &str, many: &str) -> String {
 /// A quick count from a fresh copy for the dialog, without keeping it.
 fn probe_count(profile: &SourceProfile, file: &str, f: impl FnOnce(&Connection) -> rusqlite::Result<u64>) -> Result<u64, String> {
     let snapshots = super::snapshot::Snapshots::new();
-    let connection = snapshots.sqlite(&profile.path, file).map_err(|e| e.to_string())?.ok_or_else(|| format!("No {file} in this profile"))?;
+    let connection =
+        snapshots.sqlite(&profile.path, file).map_err(|e| e.to_string())?.ok_or_else(|| format!("No {file} in this profile"))?;
     f(&connection).map_err(|e| e.to_string())
 }
 
@@ -66,7 +67,10 @@ fn import_icons(cx: &ImportContext<'_>, store: &Store, pages: &HashSet<String>) 
     let transaction = connection.transaction().map_err(destination)?;
     let mut added = 0;
     for (page, (icon_url, png)) in icons {
-        let has_icon: Option<Option<i64>> = transaction.query_row("SELECT icon_id FROM places WHERE url = ?1", [&page], |row| row.get(0)).optional().map_err(destination)?;
+        let has_icon: Option<Option<i64>> = transaction
+            .query_row("SELECT icon_id FROM places WHERE url = ?1", [&page], |row| row.get(0))
+            .optional()
+            .map_err(destination)?;
         if has_icon == Some(None) {
             let id = crate::history::upsert_icon(&transaction, &icon_url, &png, 0).map_err(destination)?;
             transaction.execute("UPDATE places SET icon_id = ?2 WHERE url = ?1", params![page, id]).map_err(destination)?;
@@ -128,12 +132,20 @@ impl Importer for BookmarksImporter {
         .map_err(destination)?;
         cx.check_cancelled()?;
         let mut outcome = Outcome { added: written.added, updated: 0, skipped: written.existing + written.deleted_here, notes: Vec::new() };
-        outcome.notes.push(format!("Saved as notes in {}", if target.folder.is_empty() { "the vault".to_owned() } else { target.folder.clone() }));
+        outcome
+            .notes
+            .push(format!("Saved as notes in {}", if target.folder.is_empty() { "the vault".to_owned() } else { target.folder.clone() }));
         if written.deleted_here > 0 {
-            outcome.notes.push(format!("{} deleted here since the last import, left out", count_label(written.deleted_here, "bookmark", "bookmarks")));
+            outcome.notes.push(format!(
+                "{} deleted here since the last import, left out",
+                count_label(written.deleted_here, "bookmark", "bookmarks")
+            ));
         }
         if written.left_out + source.queries_skipped > 0 {
-            outcome.notes.push(format!("{} left out (saved searches and bookmarklets)", count_label(written.left_out + source.queries_skipped, "bookmark", "bookmarks")));
+            outcome.notes.push(format!(
+                "{} left out (saved searches and bookmarklets)",
+                count_label(written.left_out + source.queries_skipped, "bookmark", "bookmarks")
+            ));
         }
         let pages: HashSet<String> = written.pages.into_iter().collect();
         let icons = import_icons(cx, &self.store, &pages)?;
@@ -169,8 +181,12 @@ impl Importer for HistoryImporter {
             if !places::has_table(c, "moz_places")? {
                 return Ok(0);
             }
-            c.query_row("SELECT count(*) FROM moz_places WHERE last_visit_date IS NOT NULL", [], |row| row.get::<_, i64>(0).map(|n| n as u64))
-                .or_else(|_| c.query_row("SELECT count(DISTINCT place_id) FROM moz_historyvisits", [], |row| row.get::<_, i64>(0).map(|n| n as u64)))
+            c.query_row("SELECT count(*) FROM moz_places WHERE last_visit_date IS NOT NULL", [], |row| {
+                row.get::<_, i64>(0).map(|n| n as u64)
+            })
+            .or_else(|_| {
+                c.query_row("SELECT count(DISTINCT place_id) FROM moz_historyvisits", [], |row| row.get::<_, i64>(0).map(|n| n as u64))
+            })
         };
         match probe_count(profile, "places.sqlite", pages) {
             Ok(0) => Probe::Unavailable("No history".into()),
@@ -197,17 +213,23 @@ impl Importer for HistoryImporter {
                 let transaction = connection.transaction().map_err(destination)?;
                 for visit in &visits {
                     let transition = Transition::from_code(visit.visit_type).unwrap_or(Transition::Link);
-                    if matches!(transition, Transition::Embed | Transition::FramedLink | Transition::Download) || !crate::url::is_recordable(&visit.url) {
+                    if matches!(transition, Transition::Embed | Transition::FramedLink | Transition::Download)
+                        || !crate::url::is_recordable(&visit.url)
+                    {
                         left_out += 1;
                         continue;
                     }
-                    let (place, _, created) = ensure_place(&transaction, &visit.url, Some(&visit.title).filter(|t| !t.is_empty()).map(|t| t.as_str())).map_err(destination)?;
+                    let (place, _, created) =
+                        ensure_place(&transaction, &visit.url, Some(&visit.title).filter(|t| !t.is_empty()).map(|t| t.as_str()))
+                            .map_err(destination)?;
                     if created {
                         if visit.hidden {
                             transaction.execute("UPDATE places SET hidden = 1 WHERE id = ?1", [place]).map_err(destination)?;
                         }
                     } else if !visit.title.is_empty() {
-                        transaction.execute("UPDATE places SET title = ?2 WHERE id = ?1 AND title = ''", params![place, visit.title]).map_err(destination)?;
+                        transaction
+                            .execute("UPDATE places SET title = ?2 WHERE id = ?1 AND title = ''", params![place, visit.title])
+                            .map_err(destination)?;
                     }
                     let added = transaction
                         .prepare_cached("INSERT OR IGNORE INTO visits (place_id, time, transition, source) VALUES (?1, ?2, ?3, ?4)")
@@ -244,7 +266,8 @@ impl Importer for HistoryImporter {
             let transaction = connection.transaction().map_err(destination)?;
             for place in chunk {
                 recompute_place(&transaction, *place).map_err(destination)?;
-                let guid: String = transaction.query_row("SELECT guid FROM places WHERE id = ?1", [place], |row| row.get(0)).map_err(destination)?;
+                let guid: String =
+                    transaction.query_row("SELECT guid FROM places WHERE id = ?1", [place], |row| row.get(0)).map_err(destination)?;
                 record_change(&transaction, Entity::Place, &guid, false).map_err(destination)?;
             }
             transaction.commit().map_err(destination)?;
@@ -328,7 +351,9 @@ impl Importer for OpenTabsImporter {
     }
 
     fn probe(&self, profile: &SourceProfile) -> Probe {
-        let found = std::iter::once(session::ZEN_SESSION).chain(session::SESSION_FILES.iter().copied()).any(|file| profile.path.join(file).is_file());
+        let found = std::iter::once(session::ZEN_SESSION)
+            .chain(session::SESSION_FILES.iter().copied())
+            .any(|file| profile.path.join(file).is_file());
         if found { Probe::Available { detail: None } } else { Probe::Unavailable("No saved session".into()) }
     }
 
@@ -337,9 +362,14 @@ impl Importer for OpenTabsImporter {
         let tabs = imported.tab_count() as u64;
         cx.progress(tabs, Some(tabs));
         let changed = self.store.save_session(&imported).map_err(destination)?;
-        let mut outcome = if changed { Outcome { added: tabs, ..Default::default() } } else { Outcome { skipped: tabs, ..Default::default() } };
+        let mut outcome =
+            if changed { Outcome { added: tabs, ..Default::default() } } else { Outcome { skipped: tabs, ..Default::default() } };
         if !imported.spaces.is_empty() {
-            outcome.notes.push(format!("{} in {}", count_label(tabs, "tab", "tabs"), count_label(imported.spaces.len() as u64, "space", "spaces")));
+            outcome.notes.push(format!(
+                "{} in {}",
+                count_label(tabs, "tab", "tabs"),
+                count_label(imported.spaces.len() as u64, "space", "spaces")
+            ));
         }
         Ok(outcome)
     }
@@ -443,7 +473,8 @@ mod tests {
         let setup = setup();
         let before = snapshot(&setup.profile.path);
         let session = preview_session(&setup.profile).unwrap().expect("the fixture has a session");
-        let spaces: Vec<(&str, Option<&str>, usize)> = session.spaces.iter().map(|s| (s.name.as_str(), s.icon.as_deref(), s.tabs.len())).collect();
+        let spaces: Vec<(&str, Option<&str>, usize)> =
+            session.spaces.iter().map(|s| (s.name.as_str(), s.icon.as_deref(), s.tabs.len())).collect();
         assert_eq!(spaces, [("Work", Some("💼"), 3), ("Personal", Some("🏠"), 2), ("Archive", Some("🗄️"), 1)]);
         assert_eq!(session.essentials.len(), 1);
         assert_eq!(session.source, setup.profile.key());
@@ -485,7 +516,10 @@ mod tests {
         // or saved search.
         assert_eq!(notes(vault.path()), IMPORTED_NOTES);
         let rust = std::fs::read_to_string(vault.path().join("Web bookmarks/Rust.md")).unwrap();
-        assert_eq!(rust, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-04\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\n---\n");
+        assert_eq!(
+            rust,
+            "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-04\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\n---\n"
+        );
         assert_eq!(index.notes_for("https://example.org/tagged")[0].tags, ["web-bookmark", "reading"]);
         assert!(store.is_bookmarked("https://zen-browser.app/").unwrap(), "the store's copy follows at once");
         assert!(report.summary()[0].starts_with("Bookmarks: 5 added"));
@@ -499,7 +533,8 @@ mod tests {
         assert!(store.place("https://ads.example.net/frame").unwrap().is_none());
         assert!(store.place("about:preferences").unwrap().is_none());
         assert_eq!(store.place("https://news.example.com/redirect").unwrap().unwrap().visit_count, 1);
-        let listed: Vec<String> = store.history(&crate::HistoryQuery { limit: 50, ..Default::default() }).unwrap().into_iter().map(|e| e.url).collect();
+        let listed: Vec<String> =
+            store.history(&crate::HistoryQuery { limit: 50, ..Default::default() }).unwrap().into_iter().map(|e| e.url).collect();
         assert!(!listed.contains(&"https://news.example.com/redirect".to_owned()), "hidden places aren't listed");
         assert_eq!(store.suggest("rust", 3).unwrap()[0].url, "https://www.rust-lang.org/");
 
@@ -546,12 +581,18 @@ mod tests {
         std::fs::create_dir_all(root.join("Programming")).unwrap();
         std::fs::rename(root.join("Web bookmarks/Rust.md"), root.join("Programming/The Rust language.md")).unwrap();
         std::fs::remove_file(root.join("Web bookmarks/Reading/std docs.md")).unwrap();
-        index.notes_changed(&["Programming/The Rust language.md".into()], &["Web bookmarks/Rust.md".into(), "Web bookmarks/Reading/std docs.md".into()]);
+        index.notes_changed(
+            &["Programming/The Rust language.md".into()],
+            &["Web bookmarks/Rust.md".into(), "Web bookmarks/Reading/std docs.md".into()],
+        );
         store.delete_place("https://doc.rust-lang.org/std/").unwrap();
         let report = run(&registry, &profile);
         assert_eq!(outcome(&report, DataKind::Bookmarks).added, 0);
         let files = notes(root);
-        assert!(files.contains(&"Programming/The Rust language.md".to_owned()) && !files.contains(&"Web bookmarks/Rust.md".to_owned()), "{files:?}");
+        assert!(
+            files.contains(&"Programming/The Rust language.md".to_owned()) && !files.contains(&"Web bookmarks/Rust.md".to_owned()),
+            "{files:?}"
+        );
         assert!(!files.contains(&"Web bookmarks/Reading/std docs.md".to_owned()), "deleted here stays deleted");
         assert!(outcome(&report, DataKind::Bookmarks).notes.iter().any(|n| n.starts_with("1 bookmark deleted here")));
         assert_eq!(store.place("https://doc.rust-lang.org/std/").unwrap().unwrap().visit_count, 3, "asked-for history comes back");
@@ -567,7 +608,11 @@ mod tests {
         let report = run(&registry, &profile);
         assert_eq!(outcome(&report, DataKind::Bookmarks).added, fixtures::IMPORTED_BOOKMARKS - 1);
         assert!(!vault.path().join("Web bookmarks/Rust.md").exists());
-        assert_eq!(std::fs::read_to_string(vault.path().join("Notes/About Rust.md")).unwrap(), "---\nurl: https://www.rust-lang.org\n---\nMy thoughts.\n", "left as it was");
+        assert_eq!(
+            std::fs::read_to_string(vault.path().join("Notes/About Rust.md")).unwrap(),
+            "---\nurl: https://www.rust-lang.org\n---\nMy thoughts.\n",
+            "left as it was"
+        );
     }
 
     #[test]
@@ -579,15 +624,28 @@ mod tests {
         let tree = places::SourceBookmarks {
             roots: vec![(
                 "unfiled_____",
-                vec![places::SourceBookmark { id: 1, guid: "g1".into(), kind: 1, title: "Mine".into(), url: Some("https://mine.example/".into()), added_ms: 0, modified_ms: 0, children: Vec::new() }],
+                vec![places::SourceBookmark {
+                    id: 1,
+                    guid: "g1".into(),
+                    kind: 1,
+                    title: "Mine".into(),
+                    url: Some("https://mine.example/".into()),
+                    added_ms: 0,
+                    modified_ms: 0,
+                    children: Vec::new(),
+                }],
             )],
             ..Default::default()
         };
-        let written = crate::bookmark_notes::write_tree(&store, &NoteTarget::new(vault.path(), index.clone()), None, &tree, &|_| true).unwrap();
+        let written =
+            crate::bookmark_notes::write_tree(&store, &NoteTarget::new(vault.path(), index.clone()), None, &tree, &|_| true).unwrap();
         assert_eq!(written.added, 1);
         assert_eq!(notes(vault.path()), ["Web bookmarks/Mine.md"]);
         // Again (an interrupted migration rerun): nothing doubles.
-        assert_eq!(crate::bookmark_notes::write_tree(&store, &NoteTarget::new(vault.path(), index), None, &tree, &|_| true).unwrap().added, 0);
+        assert_eq!(
+            crate::bookmark_notes::write_tree(&store, &NoteTarget::new(vault.path(), index), None, &tree, &|_| true).unwrap().added,
+            0
+        );
     }
 
     #[test]
@@ -612,11 +670,21 @@ mod tests {
             )
             .unwrap();
         drop(connection);
-        let profile = SourceProfile { browser: crate::import::profiles::browser("firefox").unwrap(), name: "old".into(), path: profile_dir, default: true };
+        let profile = SourceProfile {
+            browser: crate::import::profiles::browser("firefox").unwrap(),
+            name: "old".into(),
+            path: profile_dir,
+            default: true,
+        };
         let store = Store::in_memory().unwrap();
         let vault = tempfile::tempdir().unwrap();
         let (registry, _index) = registry_for(&store, vault.path());
-        let report = registry.run(&ImportRequest { profile, kinds: vec![DataKind::Bookmarks, DataKind::History] }, &|_| {}, &AtomicBool::new(false), &Decline);
+        let report = registry.run(
+            &ImportRequest { profile, kinds: vec![DataKind::Bookmarks, DataKind::History] },
+            &|_| {},
+            &AtomicBool::new(false),
+            &Decline,
+        );
         assert_eq!(outcome(&report, DataKind::Bookmarks).added, 1);
         assert_eq!(outcome(&report, DataKind::History).added, 1);
         assert_eq!(notes(vault.path()), ["Web bookmarks/Old page.md"]);
@@ -626,7 +694,12 @@ mod tests {
     #[test]
     fn a_profile_without_places_reports_why() {
         let home = tempfile::tempdir().unwrap();
-        let profile = SourceProfile { browser: crate::import::profiles::browser("zen").unwrap(), name: "empty".into(), path: home.path().to_owned(), default: true };
+        let profile = SourceProfile {
+            browser: crate::import::profiles::browser("zen").unwrap(),
+            name: "empty".into(),
+            path: home.path().to_owned(),
+            default: true,
+        };
         let store = Store::in_memory().unwrap();
         let vault = tempfile::tempdir().unwrap();
         let (registry, _index) = registry_for(&store, vault.path());

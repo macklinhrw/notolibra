@@ -18,7 +18,10 @@
 use super::{BrowserPane, BrowserPaneEvent};
 use crate::browser_engine::{self, DownloadState, RendererGone, WebPdf};
 use crate::pdf::{PdfPane, PdfPaneEvent};
-use gpui_kit::component::{Disableable as _, Sizable as _, button::{Button, ButtonVariants as _}};
+use gpui_kit::component::{
+    Disableable as _, Sizable as _,
+    button::{Button, ButtonVariants as _},
+};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 
 /// How long the PDF view may wait for the next document's paint before it
@@ -33,7 +36,8 @@ pub fn save_to_vault(vault: &std::path::Path, file: &std::path::Path, name: &str
     let directory = if folder.is_empty() { vault.to_path_buf() } else { vault.join(&folder) };
     std::fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
     // A name safe in a vault: no path separators or link syntax.
-    let cleaned: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '#' | '^' | '[' | ']' | '|') || c.is_control() { ' ' } else { c }).collect();
+    let cleaned: String =
+        name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '#' | '^' | '[' | ']' | '|') || c.is_control() { ' ' } else { c }).collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let cleaned = cleaned.trim_start_matches('.').trim().to_owned();
     let name = if cleaned.is_empty() { "document.pdf".to_owned() } else { cleaned };
@@ -78,7 +82,9 @@ impl BrowserPane {
         // (zathura's `+` `-` went to the hidden page beneath, Macklin,
         // November 4, 2026), and back to the page when the view goes.
         // Not from the address bar or find: typing there stays there.
-        let had_focus = self.focus_handle.is_focused(window) || self.page_focus.is_focused(window) || self.web_pdf.as_ref().is_some_and(|shown| shown.view.read(cx).focus_handle().contains_focused(window, cx));
+        let had_focus = self.focus_handle.is_focused(window)
+            || self.page_focus.is_focused(window)
+            || self.web_pdf.as_ref().is_some_and(|shown| shown.view.read(cx).focus_handle().contains_focused(window, cx));
         let old_view = self.web_pdf.as_ref().map(|shown| shown.view.entity_id());
         match &pdf {
             Some(file) if self.web_pdf.as_ref().is_some_and(|shown| shown.id == file.id) => {}
@@ -92,7 +98,9 @@ impl BrowserPane {
                     PdfPaneEvent::OpenUrl(url) => this.navigate(url),
                     PdfPaneEvent::Download => this.download_pdf(&path, &name, cx),
                     PdfPaneEvent::SaveToVault => cx.emit(BrowserPaneEvent::SaveToVault { file: path.clone(), name: name.clone() }),
-                    PdfPaneEvent::MarkedArea { chat } => this.finish_pdf_mark(if *chat { super::MarkTarget::Chat } else { super::MarkTarget::Copy }, cx),
+                    PdfPaneEvent::MarkedArea { chat } => {
+                        this.finish_pdf_mark(if *chat { super::MarkTarget::Chat } else { super::MarkTarget::Copy }, cx)
+                    }
                     _ => {}
                 });
                 // The Mark button lights while the PDF view waits for a box.
@@ -169,7 +177,9 @@ impl BrowserPane {
         let colors = *::ui::colors(cx);
         let progress = match file.state {
             DownloadState::InProgress => match file.total {
-                Some(total) => format!("Downloading… {} of {}", super::downloads::size_label(file.received), super::downloads::size_label(total)),
+                Some(total) => {
+                    format!("Downloading… {} of {}", super::downloads::size_label(file.received), super::downloads::size_label(total))
+                }
                 None => format!("Downloading… {}", super::downloads::size_label(file.received)),
             },
             DownloadState::Complete => "Opening…".into(),
@@ -190,18 +200,13 @@ impl BrowserPane {
             .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).max_w(px(420.)).text_center().child(file.file_name.clone()))
             .child(div().text_size(px(13.)).text_color(colors.muted_foreground).child(progress))
             .when(failed, |status| {
-                status.child(
-                    div().mt(px(8.)).child(
-                        Button::new("web-pdf-retry")
-                            .label("Try again")
-                            .small()
-                            .on_click(cx.listener(|this, _, _, _| {
-                                if let Some(page) = this.page() {
-                                    page.reload();
-                                }
-                            })),
-                    ),
-                )
+                status.child(div().mt(px(8.)).child(Button::new("web-pdf-retry").label("Try again").small().on_click(cx.listener(
+                    |this, _, _, _| {
+                        if let Some(page) = this.page() {
+                            page.reload();
+                        }
+                    },
+                ))))
             })
     }
 
@@ -215,45 +220,48 @@ impl BrowserPane {
             RendererGone::Crashed | RendererGone::Other => ("This page crashed", "Something went wrong while showing it."),
         };
         let reloading = self.crash_reloading;
-        div()
-            .id("page-crashed")
-            .size_full()
-            .bg(colors.document)
-            .text_color(colors.foreground)
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .px(px(48.))
-                    .pt(px(72.))
-                    .max_w(px(640.))
-                    .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).mb(px(6.)).child(title))
-                    .child(div().text_size(px(15.)).text_color(colors.muted_foreground).child(detail))
-                    .when(!url.is_empty(), |page| {
-                        page.child(div().text_size(px(13.)).font_family("Menlo").text_color(colors.muted_foreground).overflow_hidden().text_ellipsis().child(url.to_owned()))
-                    })
-                    .child(
-                        // Sized to its label, not the column.
-                        div().mt(px(18.)).flex().child(
-                            div()
-                                .relative()
-                                .child({
-                                    let bounds = self.crash_reload_bounds.clone();
-                                    canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {}).absolute().size_full()
-                                })
-                                .child(
-                                    Button::new("page-crashed-reload")
-                                        .primary()
-                                        .small()
-                                        .icon(::ui::menu::icon("rotate-cw"))
-                                        .label(if reloading { "Reloading…" } else { "Reload" })
-                                        .disabled(reloading)
-                                        .on_click(cx.listener(|this, _, _, cx| this.reload_crashed(cx))),
-                                ),
-                        ),
+        div().id("page-crashed").size_full().bg(colors.document).text_color(colors.foreground).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .px(px(48.))
+                .pt(px(72.))
+                .max_w(px(640.))
+                .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).mb(px(6.)).child(title))
+                .child(div().text_size(px(15.)).text_color(colors.muted_foreground).child(detail))
+                .when(!url.is_empty(), |page| {
+                    page.child(
+                        div()
+                            .text_size(px(13.))
+                            .font_family("Menlo")
+                            .text_color(colors.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(url.to_owned()),
+                    )
+                })
+                .child(
+                    // Sized to its label, not the column.
+                    div().mt(px(18.)).flex().child(
+                        div()
+                            .relative()
+                            .child({
+                                let bounds = self.crash_reload_bounds.clone();
+                                canvas(move |area, _, _| bounds.set(Some(area)), |_, _, _, _| {}).absolute().size_full()
+                            })
+                            .child(
+                                Button::new("page-crashed-reload")
+                                    .primary()
+                                    .small()
+                                    .icon(::ui::menu::icon("rotate-cw"))
+                                    .label(if reloading { "Reloading…" } else { "Reload" })
+                                    .disabled(reloading)
+                                    .on_click(cx.listener(|this, _, _, cx| this.reload_crashed(cx))),
+                            ),
                     ),
-            )
+                ),
+        )
     }
 
     /// Reload from the crashed page: a new renderer loads the page; the

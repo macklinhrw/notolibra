@@ -55,7 +55,11 @@ pub fn watch_main_thread() {
     let launch = *LAUNCH.get_or_init(Instant::now);
     unsafe extern "C" {
         static _dispatch_main_q: std::ffi::c_void;
-        fn dispatch_async_f(queue: *const std::ffi::c_void, context: *mut std::ffi::c_void, work: unsafe extern "C" fn(*mut std::ffi::c_void));
+        fn dispatch_async_f(
+            queue: *const std::ffi::c_void,
+            context: *mut std::ffi::c_void,
+            work: unsafe extern "C" fn(*mut std::ffi::c_void),
+        );
     }
     unsafe extern "C" fn answer(context: *mut std::ffi::c_void) {
         // SAFETY: the sender boxed below, consumed once.
@@ -244,7 +248,8 @@ pub(crate) fn drain_mouse_events() -> Vec<usize> {
         // Left button down, up, dragged and mouse moved.
         let mask: u64 = (1 << 1) | (1 << 2) | (1 << 6) | (1 << 5);
         loop {
-            let event: *mut AnyObject = msg_send![app, nextEventMatchingMask: mask, untilDate: std::ptr::null::<AnyObject>(), inMode: &*mode, dequeue: true];
+            let event: *mut AnyObject =
+                msg_send![app, nextEventMatchingMask: mask, untilDate: std::ptr::null::<AnyObject>(), inMode: &*mode, dequeue: true];
             if event.is_null() || types.len() > 20 {
                 break;
             }
@@ -302,7 +307,14 @@ pub(crate) fn count_live_resizes(ns: *mut AnyObject) {
     type Callback = unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *const c_void, *const c_void);
     unsafe extern "C" {
         fn CFNotificationCenterGetLocalCenter() -> *mut c_void;
-        fn CFNotificationCenterAddObserver(center: *mut c_void, observer: *const c_void, callback: Callback, name: *const c_void, object: *const c_void, behavior: isize);
+        fn CFNotificationCenterAddObserver(
+            center: *mut c_void,
+            observer: *const c_void,
+            callback: Callback,
+            name: *const c_void,
+            object: *const c_void,
+            behavior: isize,
+        );
     }
     unsafe extern "C" fn began(_: *mut c_void, _: *mut c_void, _: *const c_void, _: *const c_void, _: *const c_void) {
         LIVE_RESIZES.fetch_add(1, Ordering::Relaxed);
@@ -396,7 +408,11 @@ async fn resize_from_edges(stage: &str, workspace: &Entity<PaneWorkspace>, windo
     }
     set_frame(ns, start);
     let shown = watch.finish(Duration::from_millis(300), cx).await;
-    check.expect(&format!("{stage}: nothing on screen while resizing from the edges"), shown.is_ok(), shown.err().unwrap_or_else(|| "nothing".into()));
+    check.expect(
+        &format!("{stage}: nothing on screen while resizing from the edges"),
+        shown.is_ok(),
+        shown.err().unwrap_or_else(|| "nothing".into()),
+    );
 }
 
 /// A double-click in the resize band of a corner: AppKit extends the
@@ -456,7 +472,11 @@ async fn zoom(window: AnyWindowHandle, check: &mut Check, cx: &mut AsyncApp) {
         }
     };
     let hit = center.map(|(x, y)| frame_hit(ns, x, y)).unwrap_or_default();
-    check.expect("the zoom button is enabled and AppKit's hit test finds it", zoomable && enabled && hit.starts_with("titlebar"), format!("zoomable {zoomable}, enabled {enabled}, hit {hit} at {center:?}"));
+    check.expect(
+        "the zoom button is enabled and AppKit's hit test finds it",
+        zoomable && enabled && hit.starts_with("titlebar"),
+        format!("zoomable {zoomable}, enabled {enabled}, hit {hit} at {center:?}"),
+    );
 
     let start = frame(ns);
     let zoomed = |after: NSRect| (after.size.width - start.size.width).abs() > 5. || (after.size.height - start.size.height).abs() > 5.;
@@ -481,7 +501,8 @@ async fn zoom(window: AnyWindowHandle, check: &mut Check, cx: &mut AsyncApp) {
     // buttons (`workspace::render::titlebar_press`). Minimizing would
     // animate into the Dock, so that setting isn't tried.
     let action = double_click_action();
-    let void = Some((crate::workspace::RIBBON / 2., crate::workspace::HEADER_HEIGHT - 8.)).filter(|(x, y)| frame_hit(ns, *x as f64, *y as f64) == "content");
+    let void = Some((crate::workspace::RIBBON / 2., crate::workspace::HEADER_HEIGHT - 8.))
+        .filter(|(x, y)| frame_hit(ns, *x as f64, *y as f64) == "content");
     match (void, action.as_deref()) {
         (Some((x, y)), action) if action != Some("Minimize") => {
             // The first press would start a window-server move; the pane
@@ -498,7 +519,10 @@ async fn zoom(window: AnyWindowHandle, check: &mut Check, cx: &mut AsyncApp) {
             check.expect(
                 "a double-click on the titlebar's empty space follows the system setting",
                 zoomed(after) == expected,
-                format!("setting {action:?}; at {x:.0},{y:.0}; {:.0}x{:.0} -> {:.0}x{:.0}", start.size.width, start.size.height, after.size.width, after.size.height),
+                format!(
+                    "setting {action:?}; at {x:.0},{y:.0}; {:.0}x{:.0} -> {:.0}x{:.0}",
+                    start.size.width, start.size.height, after.size.width, after.size.height
+                ),
             );
             set_frame(ns, start);
         }

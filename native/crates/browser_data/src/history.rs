@@ -194,7 +194,10 @@ pub(crate) fn recompute_place(connection: &Connection, place_id: i64) -> rusqlit
     let typed_count = visits.iter().filter(|(_, t)| *t == Transition::Typed).count() as i64;
     let last_visit = visits.iter().map(|(time, _)| *time).max();
     let score = frecency::score(
-        visits.iter().map(|(time, transition)| (transition.weight(), *time)).chain(bookmarked.map(|added| (frecency::BOOKMARK_BONUS, added))),
+        visits
+            .iter()
+            .map(|(time, transition)| (transition.weight(), *time))
+            .chain(bookmarked.map(|added| (frecency::BOOKMARK_BONUS, added))),
     );
     connection
         .prepare_cached("UPDATE places SET visit_count = ?2, typed_count = ?3, last_visit = ?4, frecency = ?5 WHERE id = ?1")?
@@ -379,7 +382,8 @@ impl Store {
         }
         let connection = self.lock();
         let icon_id = upsert_icon(&connection, icon_url, png, now_ms())?;
-        let changed = connection.execute("UPDATE places SET icon_id = ?2 WHERE url = ?1 AND icon_id IS NOT ?2", params![page_url, icon_id])?;
+        let changed =
+            connection.execute("UPDATE places SET icon_id = ?2 WHERE url = ?1 AND icon_id IS NOT ?2", params![page_url, icon_id])?;
         drop(connection);
         if changed > 0 {
             self.bump();
@@ -448,7 +452,12 @@ mod tests {
     fn lists_searches_and_pages_history() {
         let store = Store::in_memory().unwrap();
         for i in 0..5 {
-            store.record_visit(&Visit { title: Some(format!("Page {i}")), ..visit(&format!("https://site{}.com/{i}", i % 2), NOW + i * 1000, Transition::Link) }).unwrap();
+            store
+                .record_visit(&Visit {
+                    title: Some(format!("Page {i}")),
+                    ..visit(&format!("https://site{}.com/{i}", i % 2), NOW + i * 1000, Transition::Link)
+                })
+                .unwrap();
         }
         let all = store.history(&HistoryQuery { limit: 10, ..Default::default() }).unwrap();
         assert_eq!(all.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Page 4", "Page 3", "Page 2", "Page 1", "Page 0"]);
@@ -456,7 +465,8 @@ mod tests {
         assert_eq!(site1.len(), 2);
         let first = store.history(&HistoryQuery { limit: 2, ..Default::default() }).unwrap();
         let last = first.last().unwrap();
-        let next = store.history(&HistoryQuery { limit: 2, after: Some((last.last_visit.unwrap(), last.id)), ..Default::default() }).unwrap();
+        let next =
+            store.history(&HistoryQuery { limit: 2, after: Some((last.last_visit.unwrap(), last.id)), ..Default::default() }).unwrap();
         assert_eq!(next.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["Page 2", "Page 1"]);
         let range = store.history(&HistoryQuery { from: Some(NOW + 1000), to: Some(NOW + 3000), limit: 10, ..Default::default() }).unwrap();
         assert_eq!(range.len(), 2);

@@ -116,7 +116,13 @@ impl LearnPane {
 
     /// Lesson `li`'s kept value `get`, else `make`'s, kept with `set`.
     /// `make` runs with nothing borrowed, so it may ask for others.
-    fn lesson_derived<T: Clone>(&self, li: usize, get: impl Fn(&Lesson) -> Option<T>, make: impl FnOnce() -> T, set: impl FnOnce(&mut Lesson, T)) -> T {
+    fn lesson_derived<T: Clone>(
+        &self,
+        li: usize,
+        get: impl Fn(&Lesson) -> Option<T>,
+        make: impl FnOnce() -> T,
+        set: impl FnOnce(&mut Lesson, T),
+    ) -> T {
         if let Some(value) = self.kept().lessons.get(&li).and_then(&get) {
             return value;
         }
@@ -143,17 +149,32 @@ impl LearnPane {
 
     /// Lesson `li`'s one next step (`LessonData::next_step`).
     pub(super) fn next_step_of(&self, li: usize) -> Option<Step> {
-        self.lesson_derived(li, |l| l.next_step.clone(), || self.library.lessons[li].next_step(&self.scheduler, Utc::now()), |l, s| l.next_step = Some(s))
+        self.lesson_derived(
+            li,
+            |l| l.next_step.clone(),
+            || self.library.lessons[li].next_step(&self.scheduler, Utc::now()),
+            |l, s| l.next_step = Some(s),
+        )
     }
 
     /// Lesson `li`'s atoms mastered and begun (`LessonData::progress`).
     pub(super) fn progress_of(&self, li: usize) -> Progress {
-        self.lesson_derived(li, |l| l.progress.clone(), || self.library.lessons[li].progress(&self.scheduler, Utc::now()), |l, p| l.progress = Some(p))
+        self.lesson_derived(
+            li,
+            |l| l.progress.clone(),
+            || self.library.lessons[li].progress(&self.scheduler, Utc::now()),
+            |l, p| l.progress = Some(p),
+        )
     }
 
     /// Lesson `li`'s units (`LessonData::units`).
     pub(super) fn units_of(&self, li: usize) -> Rc<Vec<UnitSummary>> {
-        self.lesson_derived(li, |l| l.units.clone(), || Rc::new(self.library.lessons[li].units(&self.scheduler, Utc::now())), |l, u| l.units = Some(u))
+        self.lesson_derived(
+            li,
+            |l| l.units.clone(),
+            || Rc::new(self.library.lessons[li].units(&self.scheduler, Utc::now())),
+            |l, u| l.units = Some(u),
+        )
     }
 
     /// The unit lesson `li` is on (`LessonData::current_unit`).
@@ -171,7 +192,12 @@ impl LearnPane {
 
     /// The skill lesson `li` is on (`LessonData::current_skill`).
     pub(super) fn current_skill_of(&self, li: usize) -> Option<usize> {
-        self.lesson_derived(li, |l| l.current_skill, || self.library.lessons[li].current_skill(&self.scheduler, Utc::now()), |l, s| l.current_skill = Some(s))
+        self.lesson_derived(
+            li,
+            |l| l.current_skill,
+            || self.library.lessons[li].current_skill(&self.scheduler, Utc::now()),
+            |l, s| l.current_skill = Some(s),
+        )
     }
 
     /// Unit `u`'s rows of lesson `li` (`make`'s, kept).
@@ -186,6 +212,11 @@ impl LearnPane {
 
     /// Lesson `li`'s memories at a glance (`LessonData::memory_summary`).
     pub(super) fn memory_summary_of(&self, li: usize) -> Rc<MemorySummary> {
-        self.lesson_derived(li, |l| l.summary.clone(), || Rc::new(self.library.lessons[li].memory_summary(&self.scheduler, Utc::now())), |l, s| l.summary = Some(s))
+        self.lesson_derived(
+            li,
+            |l| l.summary.clone(),
+            || Rc::new(self.library.lessons[li].memory_summary(&self.scheduler, Utc::now())),
+            |l, s| l.summary = Some(s),
+        )
     }
 }

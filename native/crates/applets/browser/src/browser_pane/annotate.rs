@@ -131,10 +131,13 @@ impl BrowserPane {
         if at_time(&url, Some(1.)) != url {
             let answer = self.evaluate(PLAYHEAD_SCRIPT, std::time::Duration::from_secs(2), cx);
             let cell = playhead.clone();
-            cx.spawn(async move |_, _: &mut AsyncApp| cell.set(answer.await.ok().and_then(|json| serde_json::from_str::<Option<f64>>(&json).ok().flatten())))
-                .detach();
+            cx.spawn(async move |_, _: &mut AsyncApp| {
+                cell.set(answer.await.ok().and_then(|json| serde_json::from_str::<Option<f64>>(&json).ok().flatten()))
+            })
+            .detach();
         }
-        self.annotation = Some(Annotation { frame, start: None, current: None, bounds: Default::default(), focus, chosen: false, playhead });
+        self.annotation =
+            Some(Annotation { frame, start: None, current: None, bounds: Default::default(), focus, chosen: false, playhead });
         cx.notify();
     }
 
@@ -149,7 +152,12 @@ impl BrowserPane {
     fn marked_box(annotation: &Annotation, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
         match (annotation.start, annotation.current) {
             (Some(a), Some(b)) if f32::from((a.x - b.x).abs()) >= MIN_DRAG && f32::from((a.y - b.y).abs()) >= MIN_DRAG => {
-                let corner = |p: Point<Pixels>| point((p.x - bounds.origin.x).clamp(px(0.), bounds.size.width), (p.y - bounds.origin.y).clamp(px(0.), bounds.size.height));
+                let corner = |p: Point<Pixels>| {
+                    point(
+                        (p.x - bounds.origin.x).clamp(px(0.), bounds.size.width),
+                        (p.y - bounds.origin.y).clamp(px(0.), bounds.size.height),
+                    )
+                };
                 let (a, b) = (corner(a), corner(b));
                 Bounds::from_corners(point(a.x.min(b.x), a.y.min(b.y)), point(a.x.max(b.x), a.y.max(b.y)))
             }
@@ -183,7 +191,14 @@ impl BrowserPane {
         };
         let task = cx.background_spawn(async move { crop_png(&bgra, width, 0, 0, width, height) });
         let on_screen = (width as f32 / scale).round() as u32;
-        Self::deliver_mark(task, MarkTarget::Chat, MarkSource { hash: 0, size: (0, 0), width: on_screen, url, title }, [0., 0., css_w, css_h], None, cx);
+        Self::deliver_mark(
+            task,
+            MarkTarget::Chat,
+            MarkSource { hash: 0, size: (0, 0), width: on_screen, url, title },
+            [0., 0., css_w, css_h],
+            None,
+            cx,
+        );
     }
 
     /// Cuts the box from the frame and sends it to the chat or the clipboard.
@@ -201,7 +216,12 @@ impl BrowserPane {
             return;
         }
         let zoom = self.page().map(|page| page.zoom()).unwrap_or(1.).max(0.01) as f32;
-        let region = [f32::from(marked.origin.x) / zoom, f32::from(marked.origin.y) / zoom, f32::from(marked.size.width) / zoom, f32::from(marked.size.height) / zoom];
+        let region = [
+            f32::from(marked.origin.x) / zoom,
+            f32::from(marked.origin.y) / zoom,
+            f32::from(marked.size.width) / zoom,
+            f32::from(marked.size.height) / zoom,
+        ];
         let on_screen = f32::from(marked.size.width).round() as u32;
         let (url, title) = {
             let state = self.page.lock().unwrap();
@@ -243,16 +263,32 @@ impl BrowserPane {
 
     /// Sends a marked area's picture, once made, to the chat or the
     /// clipboard (remembering its page, `source`, for a note's paste).
-    fn deliver_mark(png: Task<Option<Vec<u8>>>, target: MarkTarget, source: MarkSource, region: [f32; 4], pdf: Option<PdfMark>, cx: &mut Context<Self>) {
+    fn deliver_mark(
+        png: Task<Option<Vec<u8>>>,
+        target: MarkTarget,
+        source: MarkSource,
+        region: [f32; 4],
+        pdf: Option<PdfMark>,
+        cx: &mut Context<Self>,
+    ) {
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_, cx: &mut AsyncApp| {
             let png = png.await;
             let _ = entity.update(cx, |_, cx| match (png, target) {
                 (Some(png), MarkTarget::Chat) => cx.emit(BrowserPaneEvent::MarkedArea(MarkedArea { png, region, pdf })),
                 (Some(png), MarkTarget::Copy) => {
-                    app_core::pasted_marks::remember(MarkSource { hash: hash_of(&png), size: png_size(&png).unwrap_or_default(), ..source });
-                    crate::app_clipboard::write(ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png))] }, cx);
-                    cx.emit(BrowserPaneEvent::Status("Copied the marked area. Paste it into a note to keep it with a link to the page.".into()));
+                    app_core::pasted_marks::remember(MarkSource {
+                        hash: hash_of(&png),
+                        size: png_size(&png).unwrap_or_default(),
+                        ..source
+                    });
+                    crate::app_clipboard::write(
+                        ClipboardItem { entries: vec![ClipboardEntry::Image(Image::from_bytes(ImageFormat::Png, png))] },
+                        cx,
+                    );
+                    cx.emit(BrowserPaneEvent::Status(
+                        "Copied the marked area. Paste it into a note to keep it with a link to the page.".into(),
+                    ));
                 }
                 (None, _) => cx.emit(BrowserPaneEvent::Status("The marked area couldn’t be pictured.".into())),
             });
@@ -265,8 +301,18 @@ impl BrowserPane {
         let annotation = self.annotation.as_ref()?;
         let colors = ::ui::colors(cx).clone();
         let bounds_cell = annotation.bounds.clone();
-        let dragged = annotation.bounds.get().filter(|_| annotation.start.is_some()).map(|bounds| Self::marked_box(annotation, bounds)).filter(|b| annotation.chosen || (f32::from(b.size.width) >= MIN_DRAG && f32::from(b.size.height) >= MIN_DRAG));
-        let bar = annotation.bounds.get().filter(|_| annotation.chosen).zip(dragged).map(|(bounds, marked)| self.render_mark_bar(bounds, marked, cx));
+        let dragged = annotation
+            .bounds
+            .get()
+            .filter(|_| annotation.start.is_some())
+            .map(|bounds| Self::marked_box(annotation, bounds))
+            .filter(|b| annotation.chosen || (f32::from(b.size.width) >= MIN_DRAG && f32::from(b.size.height) >= MIN_DRAG));
+        let bar = annotation
+            .bounds
+            .get()
+            .filter(|_| annotation.chosen)
+            .zip(dragged)
+            .map(|(bounds, marked)| self.render_mark_bar(bounds, marked, cx));
         let shade = gpui_kit::black().opacity(0.38);
         let mut overlay = div()
             .id("annotate-overlay")
@@ -290,38 +336,49 @@ impl BrowserPane {
                 }
                 cx.stop_propagation();
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                if let Some(annotation) = this.annotation.as_mut() {
-                    // The pane's own press handling would take the keys (↵, ⌘C, Esc).
-                    window.focus(&annotation.focus, cx);
-                    annotation.start = Some(event.position);
-                    annotation.current = Some(event.position);
-                    annotation.chosen = false;
-                    cx.notify();
-                }
-                cx.stop_propagation();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    if let Some(annotation) = this.annotation.as_mut() {
+                        // The pane's own press handling would take the keys (↵, ⌘C, Esc).
+                        window.focus(&annotation.focus, cx);
+                        annotation.start = Some(event.position);
+                        annotation.current = Some(event.position);
+                        annotation.chosen = false;
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                if let Some(annotation) = this.annotation.as_mut().filter(|a| a.start.is_some() && event.pressed_button == Some(MouseButton::Left)) {
+                if let Some(annotation) =
+                    this.annotation.as_mut().filter(|a| a.start.is_some() && event.pressed_button == Some(MouseButton::Left))
+                {
                     annotation.current = Some(event.position);
                     cx.notify();
                 }
             }))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, window, cx| {
-                if let Some(annotation) = this.annotation.as_mut().filter(|a| a.start.is_some() && !a.chosen) {
-                    window.focus(&annotation.focus, cx);
-                    annotation.current = Some(event.position);
-                    annotation.chosen = true;
-                    cx.notify();
-                }
-            }))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                if let Some(annotation) = this.annotation.as_mut().filter(|a| a.start.is_some() && !a.chosen) {
-                    annotation.current = Some(event.position);
-                    annotation.chosen = true;
-                    cx.notify();
-                }
-            }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, window, cx| {
+                    if let Some(annotation) = this.annotation.as_mut().filter(|a| a.start.is_some() && !a.chosen) {
+                        window.focus(&annotation.focus, cx);
+                        annotation.current = Some(event.position);
+                        annotation.chosen = true;
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                    if let Some(annotation) = this.annotation.as_mut().filter(|a| a.start.is_some() && !a.chosen) {
+                        annotation.current = Some(event.position);
+                        annotation.chosen = true;
+                        cx.notify();
+                    }
+                }),
+            )
             .child(canvas(move |bounds, _, _| bounds_cell.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full());
         overlay = match dragged {
             // The page dims around the box, which keeps the page's own colours.
@@ -332,30 +389,37 @@ impl BrowserPane {
                     .child(div().absolute().left_0().top(y + h).w_full().bottom_0().bg(shade))
                     .child(div().absolute().left_0().top(y).w(x).h(h).bg(shade))
                     .child(div().absolute().left(x + w).top(y).right_0().h(h).bg(shade))
-                    .child(div().absolute().left(x - px(1.)).top(y - px(1.)).w(w + px(2.)).h(h + px(2.)).border_2().border_color(colors.accent).rounded(px(3.)))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(x - px(1.))
+                            .top(y - px(1.))
+                            .w(w + px(2.))
+                            .h(h + px(2.))
+                            .border_2()
+                            .border_color(colors.accent)
+                            .rounded(px(3.)),
+                    )
             }
             None => overlay.child(div().absolute().top_0().left_0().size_full().bg(shade)),
         };
-        let hint = div()
-            .absolute()
-            .top(px(12.))
-            .left_0()
-            .w_full()
-            .flex()
-            .justify_center()
-            .child(
-                div()
-                    .px(px(12.))
-                    .py(px(6.))
-                    .rounded(px(999.))
-                    .bg(colors.surface)
-                    .border_1()
-                    .border_color(colors.border)
-                    .shadow_md()
-                    .text_size(px(12.))
-                    .text_color(colors.foreground)
-                    .child(if annotation.chosen { format!("{} or copy it · drag again to change the area · Esc to cancel", crate::host::add_to_chat_label(cx)) } else { "Drag to mark an area · click for the whole page · Esc to cancel".to_owned() }),
-            );
+        let hint = div().absolute().top(px(12.)).left_0().w_full().flex().justify_center().child(
+            div()
+                .px(px(12.))
+                .py(px(6.))
+                .rounded(px(999.))
+                .bg(colors.surface)
+                .border_1()
+                .border_color(colors.border)
+                .shadow_md()
+                .text_size(px(12.))
+                .text_color(colors.foreground)
+                .child(if annotation.chosen {
+                    format!("{} or copy it · drag again to change the area · Esc to cancel", crate::host::add_to_chat_label(cx))
+                } else {
+                    "Drag to mark an area · click for the whole page · Esc to cancel".to_owned()
+                }),
+        );
         Some(overlay.child(hint).children(bar).into_any_element())
     }
 
@@ -365,7 +429,11 @@ impl BrowserPane {
         const HEIGHT: f32 = 36.;
         const WIDTH: f32 = 228.;
         let below = marked.origin.y + marked.size.height + px(8.);
-        let top = if f32::from(below) + HEIGHT <= f32::from(bounds.size.height) { below } else { (marked.origin.y - px(HEIGHT + 8.)).max(px(8.)) };
+        let top = if f32::from(below) + HEIGHT <= f32::from(bounds.size.height) {
+            below
+        } else {
+            (marked.origin.y - px(HEIGHT + 8.)).max(px(8.))
+        };
         let left = (marked.origin.x + marked.size.width - px(WIDTH)).max(px(8.)).min(bounds.size.width - px(WIDTH + 8.)).max(px(0.));
         div()
             .id("mark-bar")
@@ -389,7 +457,9 @@ impl BrowserPane {
                     .leading(::ui::Icon::new("message-square-plus"))
                     .label(crate::host::add_to_chat_label(cx))
                     .small()
-                    .tooltip_with(::ui::Tip::new(format!("The picture and the page, in the {}", crate::host::chat_target(cx))).shortcut("↵"))
+                    .tooltip_with(
+                        ::ui::Tip::new(format!("The picture and the page, in the {}", crate::host::chat_target(cx))).shortcut("↵"),
+                    )
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.finish_annotation(MarkTarget::Chat, cx))),
             )
             .child(
@@ -423,13 +493,16 @@ pub fn at_time(address: &str, seconds: Option<f64>) -> String {
     let path = url.path().to_owned();
     let first = path.trim_start_matches('/').split('/').next().unwrap_or_default();
     let set_query = |url: &mut url::Url, value: String| {
-        let kept: Vec<(String, String)> = url.query_pairs().filter(|(key, _)| key != "t").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
+        let kept: Vec<(String, String)> =
+            url.query_pairs().filter(|(key, _)| key != "t").map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
         url.query_pairs_mut().clear().extend_pairs(kept).append_pair("t", &value);
     };
     match host.as_str() {
         "youtube.com" if path == "/watch" || path.starts_with("/live/") => set_query(&mut url, format!("{seconds}s")),
         "youtu.be" if !first.is_empty() => set_query(&mut url, format!("{seconds}s")),
-        "twitch.tv" if path.starts_with("/videos/") => set_query(&mut url, format!("{}h{}m{}s", seconds / 3600, seconds / 60 % 60, seconds % 60)),
+        "twitch.tv" if path.starts_with("/videos/") => {
+            set_query(&mut url, format!("{}h{}m{}s", seconds / 3600, seconds / 60 % 60, seconds % 60))
+        }
         "vimeo.com" if !first.is_empty() && first.bytes().all(|b| b.is_ascii_digit()) => url.set_fragment(Some(&format!("t={seconds}s"))),
         _ => return address.to_owned(),
     }
@@ -481,7 +554,10 @@ mod tests {
     fn video_links_start_at_the_marked_moment() {
         let lecture = "https://www.youtube.com/watch?v=JuoVZkPBiKk&list=PLoROMvodv4rMqXOcazWaTUHhq-yembLCV";
         assert_eq!(at_time(lecture, Some(1834.6)), format!("{lecture}&t=1834s"));
-        assert_eq!(at_time("https://www.youtube.com/watch?v=abc&t=10s&list=x", Some(75.)), "https://www.youtube.com/watch?v=abc&list=x&t=75s");
+        assert_eq!(
+            at_time("https://www.youtube.com/watch?v=abc&t=10s&list=x", Some(75.)),
+            "https://www.youtube.com/watch?v=abc&list=x&t=75s"
+        );
         assert_eq!(at_time("https://youtu.be/abc", Some(75.)), "https://youtu.be/abc?t=75s");
         assert_eq!(at_time("https://www.twitch.tv/videos/123", Some(3725.)), "https://www.twitch.tv/videos/123?t=1h2m5s");
         assert_eq!(at_time("https://vimeo.com/76979871", Some(90.)), "https://vimeo.com/76979871#t=90s");

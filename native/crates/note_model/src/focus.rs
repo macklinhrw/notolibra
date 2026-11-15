@@ -51,10 +51,7 @@ pub fn focus_targets(text: &str, tree: &Tree) -> Vec<FocusTarget> {
 
 fn visit(text: &str, parent: Node<'_>, targets: &mut Vec<FocusTarget>) {
     for node in parent.children() {
-        if matches!(
-            node.kind(),
-            NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::Table
-        ) {
+        if matches!(node.kind(), NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::Table) {
             continue;
         }
         let level = heading_level(node.kind());
@@ -68,11 +65,7 @@ fn visit(text: &str, parent: Node<'_>, targets: &mut Vec<FocusTarget>) {
                 next = sibling.next_sibling();
             }
             let end = next.map_or(parent.to(), |n| n.from()) as usize;
-            let to = if end < text.len() && text.as_bytes()[end - 1] == b'\n' {
-                end - 1
-            } else {
-                end
-            };
+            let to = if end < text.len() && text.as_bytes()[end - 1] == b'\n' { end - 1 } else { end };
             targets.push(FocusTarget {
                 anchor: node.from() as usize,
                 from: node.from() as usize,
@@ -93,20 +86,12 @@ fn visit(text: &str, parent: Node<'_>, targets: &mut Vec<FocusTarget>) {
                 from: line_start(text, node.from() as usize),
                 to: node.to() as usize,
                 kind: FocusKind::List,
-                label: if label.is_empty() {
-                    "Empty bullet".to_string()
-                } else {
-                    label
-                },
+                label: if label.is_empty() { "Empty bullet".to_string() } else { label },
             });
         }
         if matches!(
             node.kind(),
-            NodeKind::Document
-                | NodeKind::BulletList
-                | NodeKind::OrderedList
-                | NodeKind::Blockquote
-                | NodeKind::ListItem
+            NodeKind::Document | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::Blockquote | NodeKind::ListItem
         ) {
             visit(text, node, targets);
         }
@@ -126,11 +111,7 @@ fn item_label(source: &str) -> String {
 /// `focusChain(targets, target)`: the breadcrumbs, outermost first, ending
 /// with `target` itself: every target whose range contains it.
 pub fn focus_chain(targets: &[FocusTarget], target: &FocusTarget) -> Vec<FocusTarget> {
-    let mut chain: Vec<FocusTarget> = targets
-        .iter()
-        .filter(|item| item.from <= target.from && item.to >= target.to)
-        .cloned()
-        .collect();
+    let mut chain: Vec<FocusTarget> = targets.iter().filter(|item| item.from <= target.from && item.to >= target.to).cloned().collect();
     chain.sort_by(|a, b| a.anchor.cmp(&b.anchor).then(b.to.cmp(&a.to)));
     chain
 }
@@ -139,20 +120,13 @@ pub fn focus_chain(targets: &[FocusTarget], target: &FocusTarget) -> Vec<FocusTa
 /// "Focus bullet"/"Focus section"): the innermost target with
 /// `anchor <= position <= to`.
 pub fn focus_target_at(targets: &[FocusTarget], position: usize) -> Option<&FocusTarget> {
-    targets
-        .iter()
-        .rfind(|item| item.anchor <= position && item.to >= position)
+    targets.iter().rfind(|item| item.anchor <= position && item.to >= position)
 }
 
 /// `baseDepth` in live-preview.ts: the list levels above the focused item,
 /// which focus hides, so the focused item draws at depth 0.
 pub fn base_depth(chain: &[FocusTarget], target: Option<&FocusTarget>) -> usize {
-    chain
-        .iter()
-        .filter(|item| {
-            item.kind == FocusKind::List && Some(item.anchor) != target.map(|t| t.anchor)
-        })
-        .count()
+    chain.iter().filter(|item| item.kind == FocusKind::List && Some(item.anchor) != target.map(|t| t.anchor)).count()
 }
 
 /// `outsideFocus`: whether `from..to` lies wholly before or after the focus.
@@ -181,18 +155,13 @@ pub fn focus_hidden_ranges(text: &str, target: &FocusTarget) -> Vec<(usize, usiz
 /// is dropped. `changed` are the old-document ranges (`iterChangedRanges`).
 /// Other edits (external updates, undo) always apply.
 pub fn focus_allows_edit(target: Scope, changed: impl IntoIterator<Item = (usize, usize)>) -> bool {
-    !changed
-        .into_iter()
-        .any(|(from, to)| from < target.from || to > target.to)
+    !changed.into_iter().any(|(from, to)| from < target.from || to > target.to)
 }
 
 /// `focusBoundary`, selections: the focus bounds after `changes`
 /// (`mapPos(from, -1)`, `mapPos(to, 1)`), to clamp selection ends into.
 pub fn focus_bounds_after(target: Scope, changes: &[Change]) -> Scope {
-    Scope::new(
-        map_pos(target.from, changes, -1),
-        map_pos(target.to, changes, 1),
-    )
+    Scope::new(map_pos(target.from, changes, -1), map_pos(target.to, changes, 1))
 }
 
 /// Clamps a selection end into `bounds`.
@@ -227,10 +196,7 @@ impl FocusState {
         };
         let targets = focus_targets(text, tree);
         match targets.iter().find(|target| target.anchor == anchor) {
-            Some(target) => FocusState {
-                chain: focus_chain(&targets, target),
-                target: Some(target.clone()),
-            },
+            Some(target) => FocusState { chain: focus_chain(&targets, target), target: Some(target.clone()) },
             None => FocusState::default(),
         }
     }
@@ -239,23 +205,13 @@ impl FocusState {
     /// `position`. Returns the caret position to select (the anchor) when a
     /// target was found; the caller dispatches that selection with the
     /// `setFocus` effect and scrolls it into view.
-    pub fn focus_at(
-        text: &str,
-        tree: &Tree,
-        position: Option<usize>,
-    ) -> (FocusState, Option<usize>) {
+    pub fn focus_at(text: &str, tree: &Tree, position: Option<usize>) -> (FocusState, Option<usize>) {
         let Some(position) = position else {
             return (FocusState::default(), None);
         };
         let targets = focus_targets(text, tree);
         match focus_target_at(&targets, position) {
-            Some(target) => (
-                FocusState {
-                    chain: focus_chain(&targets, target),
-                    target: Some(target.clone()),
-                },
-                Some(target.anchor),
-            ),
+            Some(target) => (FocusState { chain: focus_chain(&targets, target), target: Some(target.clone()) }, Some(target.anchor)),
             None => (FocusState::default(), None),
         }
     }
@@ -282,10 +238,7 @@ impl FocusState {
 
     /// The ranges to hide; empty when nothing is focused.
     pub fn hidden_ranges(&self, text: &str) -> Vec<(usize, usize)> {
-        self.target
-            .as_ref()
-            .map(|target| focus_hidden_ranges(text, target))
-            .unwrap_or_default()
+        self.target.as_ref().map(|target| focus_hidden_ranges(text, target)).unwrap_or_default()
     }
 
     /// `update(value, tr)`: maps the anchor through edits (`mapPos(anchor, 1)`),
@@ -308,9 +261,7 @@ impl FocusState {
         let mut next = FocusState::new(text, tree, anchor);
         if tr.doc.is_some()
             && let (Some(heads), Some(target)) = (tr.selection, next.target.as_ref())
-            && heads
-                .iter()
-                .any(|&head| head < target.from || head > target.to)
+            && heads.iter().any(|&head| head < target.from || head > target.to)
         {
             next = FocusState::default();
         }

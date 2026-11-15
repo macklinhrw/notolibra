@@ -207,9 +207,6 @@ fn next(shared: &(Mutex<Queue>, Condvar)) -> Option<Request> {
     }
 }
 
-
-
-
 #[derive(Deserialize)]
 struct RawText {
     view: [f64; 4],
@@ -272,9 +269,15 @@ fn serve(bytes: Arc<PdfBytes>, shared: Arc<(Mutex<Queue>, Condvar)>, events: Unb
                 log::debug!("pdf: text of page {} in {:.1} ms", page + 1, started.elapsed().as_secs_f64() * 1000.);
                 ModelEvent::Text(page, result)
             }
-            Request::Outline => ModelEvent::Outline(engine.call("outline", None).and_then(|json| serde_json::from_str::<Vec<OutlineItem>>(&json).map_err(|e| e.to_string())).map(Arc::new)),
+            Request::Outline => ModelEvent::Outline(
+                engine
+                    .call("outline", None)
+                    .and_then(|json| serde_json::from_str::<Vec<OutlineItem>>(&json).map_err(|e| e.to_string()))
+                    .map(Arc::new),
+            ),
             Request::Links(page) => {
-                let links = engine.call("links", Some(page)).and_then(|json| serde_json::from_str::<Vec<Link>>(&json).map_err(|e| e.to_string()));
+                let links =
+                    engine.call("links", Some(page)).and_then(|json| serde_json::from_str::<Vec<Link>>(&json).map_err(|e| e.to_string()));
                 ModelEvent::Links(page, Arc::new(links.unwrap_or_default()))
             }
         };
@@ -330,7 +333,16 @@ mod tests {
         let pages = extract_all(&crate::pdf::fixture::fixture(false)).unwrap();
         assert_eq!(pages.len(), 3);
         let texts: Vec<(&str, bool)> = pages[1].items.iter().map(|i| (i.text.as_str(), i.has_eol)).collect();
-        assert_eq!(texts, [("Reading and remembering - 2", false), ("", true), ("A useful passage on page 2.", true), ("Knowledge grows through connections.", true), ("Copy a quote and return to its source.", false)]);
+        assert_eq!(
+            texts,
+            [
+                ("Reading and remembering - 2", false),
+                ("", true),
+                ("A useful passage on page 2.", true),
+                ("Knowledge grows through connections.", true),
+                ("Copy a quote and return to its source.", false)
+            ]
+        );
         assert_eq!(pages[1].items[2].transform, [16., 0., 0., 16., 60., 650.]);
         assert!((pages[1].items[2].width - 202.8).abs() < 0.01);
     }
@@ -347,7 +359,8 @@ mod tests {
         assert_eq!(pages.len(), expected.len());
         let mut items = 0;
         for (page, (got, want)) in pages.iter().zip(&expected).enumerate() {
-            let got: Vec<(String, [f64; 6], f64, bool)> = got.items.iter().map(|i| (i.text.clone(), i.transform, i.width, i.has_eol)).collect();
+            let got: Vec<(String, [f64; 6], f64, bool)> =
+                got.items.iter().map(|i| (i.text.clone(), i.transform, i.width, i.has_eol)).collect();
             assert_eq!(&got, want, "page {}", page + 1);
             items += got.len();
         }

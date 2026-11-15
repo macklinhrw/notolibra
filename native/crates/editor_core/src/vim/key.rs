@@ -210,7 +210,8 @@ impl fmt::Display for Key {
             code => NAMES.iter().find(|(_, c)| *c == code).map(|(n, _)| n.to_string()).unwrap_or_default(),
         };
         let modified = self.ctrl || self.alt || self.cmd || (self.shift && !matches!(self.code, KeyCode::Char(_)));
-        if !modified && let KeyCode::Char(c) = self.code
+        if !modified
+            && let KeyCode::Char(c) = self.code
             && c != '<'
         {
             return write!(f, "{c}");

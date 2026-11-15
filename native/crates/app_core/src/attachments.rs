@@ -38,7 +38,16 @@ pub fn save_image(root: &Path, board: &str, name: &str, bytes: &[u8]) -> Result<
     let extension = image_extension(bytes).ok_or("Only PNG, JPEG, GIF and WebP images can be placed on a drawing.")?;
     let stem: String = {
         let base = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
-        let cleaned: String = base.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 { ' ' } else { c }).collect();
+        let cleaned: String = base
+            .chars()
+            .map(|c| {
+                if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 {
+                    ' '
+                } else {
+                    c
+                }
+            })
+            .collect();
         let collapsed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
         let stem = if collapsed.is_empty() { "Pasted image".to_owned() } else { collapsed };
         stem.chars().take(80).collect()
@@ -75,17 +84,20 @@ pub fn download_image(address: &str, hops: u32) -> Result<(String, Vec<u8>), Str
     }
     let agent = ureq::Agent::config_builder().timeout_global(Some(std::time::Duration::from_secs(20))).build().new_agent();
     let origin = url.split('/').take(3).collect::<Vec<_>>().join("/");
-    let mut response = agent
-        .get(url)
-        .header("User-Agent", "Mozilla/5.0 (Macintosh) Notolibra")
-        .header("Referer", &format!("{origin}/"))
-        .call()
-        .map_err(|e| match e {
-            ureq::Error::StatusCode(code) => format!("The server answered {code}."),
-            _ => "The image could not be downloaded.".to_owned(),
-        })?;
+    let mut response =
+        agent.get(url).header("User-Agent", "Mozilla/5.0 (Macintosh) Notolibra").header("Referer", &format!("{origin}/")).call().map_err(
+            |e| match e {
+                ureq::Error::StatusCode(code) => format!("The server answered {code}."),
+                _ => "The image could not be downloaded.".to_owned(),
+            },
+        )?;
     let kind = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_lowercase();
-    let bytes = response.body_mut().with_config().limit(LIMIT as u64 + 1).read_to_vec().map_err(|_| "Images up to 25 MB can be placed on an artboard.".to_owned())?;
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(LIMIT as u64 + 1)
+        .read_to_vec()
+        .map_err(|_| "Images up to 25 MB can be placed on an artboard.".to_owned())?;
     if bytes.len() > LIMIT {
         return Err("Images up to 25 MB can be placed on an artboard.".into());
     }
@@ -115,10 +127,13 @@ fn preview_image(html: &str) -> Option<String> {
         let tag = &html[start..=end];
         let tag_lower = &lower[start..=end];
         let names = ["og:image", "og:image:url", "twitter:image", "twitter:image:url"];
-        let named = names.iter().any(|name| tag_lower.contains(&format!("property=\"{name}\"")) || tag_lower.contains(&format!("name=\"{name}\"")) || tag_lower.contains(&format!("property='{name}'")) || tag_lower.contains(&format!("name='{name}'")));
-        if named
-            && let Some(content) = tag_lower.find("content=")
-        {
+        let named = names.iter().any(|name| {
+            tag_lower.contains(&format!("property=\"{name}\""))
+                || tag_lower.contains(&format!("name=\"{name}\""))
+                || tag_lower.contains(&format!("property='{name}'"))
+                || tag_lower.contains(&format!("name='{name}'"))
+        });
+        if named && let Some(content) = tag_lower.find("content=") {
             let rest = &tag[content + 8..];
             let quote = rest.chars().next()?;
             if quote == '"' || quote == '\'' {

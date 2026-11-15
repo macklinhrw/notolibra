@@ -157,7 +157,10 @@ mod tests {
         assert_eq!(decode_toggle_target(&target), Some(column()));
         assert_eq!(decode_toggle_target(&json!({ "kind": "column", "groups": ["a", 3] })), None);
         assert_eq!(decode_toggle_target(&json!({ "kind": "column", "groups": [] })), None);
-        assert_eq!(retain_toggle_target(decode_toggle_target(&target).as_ref(), &["files".into()]), Some(ToggleTarget::Group("files".into())));
+        assert_eq!(
+            retain_toggle_target(decode_toggle_target(&target).as_ref(), &["files".into()]),
+            Some(ToggleTarget::Group("files".into()))
+        );
         assert_eq!(retain_toggle_target(decode_toggle_target(&target).as_ref(), &[]), None);
         assert_eq!(decode_toggle_target(&column().to_value()), Some(column()));
     }

@@ -50,7 +50,14 @@ impl Stamp {
         }
         #[cfg(not(unix))]
         {
-            Stamp { size: meta.len(), modified: nanos(meta.modified()), changed: nanos(meta.modified()), created: nanos(meta.created()), inode: 0, device: 0 }
+            Stamp {
+                size: meta.len(),
+                modified: nanos(meta.modified()),
+                changed: nanos(meta.modified()),
+                created: nanos(meta.created()),
+                inode: 0,
+                device: 0,
+            }
         }
     }
 
@@ -103,7 +110,10 @@ pub fn is_markdown(path: &str) -> bool {
 /// Whether `path` ends with `.ext` (`ext` lowercase, without the dot), in any case.
 pub fn has_extension(path: &str, ext: &str) -> bool {
     let n = ext.len() + 1;
-    path.len() > n && path.is_char_boundary(path.len() - n) && path.as_bytes()[path.len() - n] == b'.' && path[path.len() - ext.len()..].eq_ignore_ascii_case(ext)
+    path.len() > n
+        && path.is_char_boundary(path.len() - n)
+        && path.as_bytes()[path.len() - n] == b'.'
+        && path[path.len() - ext.len()..].eq_ignore_ascii_case(ext)
 }
 
 pub fn base_name(path: &str) -> &str {
@@ -140,7 +150,11 @@ pub type Edit = (Option<Arc<FileEntry>>, Option<Arc<FileEntry>>);
 
 impl Catalog {
     pub fn new(entries: impl IntoIterator<Item = FileEntry>) -> Catalog {
-        Catalog { entries: entries.into_iter().map(|e| (Arc::from(e.path.as_str()), Arc::new(e))).collect(), names: OnceLock::new(), edits: None }
+        Catalog {
+            entries: entries.into_iter().map(|e| (Arc::from(e.path.as_str()), Arc::new(e))).collect(),
+            names: OnceLock::new(),
+            edits: None,
+        }
     }
 
     pub fn len(&self) -> usize {

@@ -17,10 +17,14 @@ fn file() -> Option<PathBuf> {
 }
 
 fn read_all() -> Map<String, Value> {
-    file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| match v {
-        Value::Object(map) => Some(map),
-        _ => None,
-    }).unwrap_or_default()
+    file()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| match v {
+            Value::Object(map) => Some(map),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// Everything kept for one explainer.

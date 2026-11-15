@@ -3,19 +3,15 @@
 
 /// Small kana that join the mora before them (remlang's
 /// `SMALL_COMBINING_KANA`, kept the same so mora counts agree with it).
-const SMALL_COMBINING: &[char] = &[
-    'ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'ゎ', 'ゕ', 'ゖ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ',
-    'ャ', 'ュ', 'ョ', 'ヮ', 'ヵ', 'ヶ',
-];
+const SMALL_COMBINING: &[char] =
+    &['ぁ', 'ぃ', 'ぅ', 'ぇ', 'ぉ', 'ゃ', 'ゅ', 'ょ', 'ゎ', 'ゕ', 'ゖ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ャ', 'ュ', 'ョ', 'ヮ', 'ヵ', 'ヶ'];
 
 pub fn is_hiragana(c: char) -> bool {
     ('\u{3041}'..='\u{309F}').contains(&c)
 }
 
 pub fn is_katakana(c: char) -> bool {
-    ('\u{30A0}'..='\u{30FF}').contains(&c)
-        || ('\u{31F0}'..='\u{31FF}').contains(&c)
-        || ('\u{FF66}'..='\u{FF9F}').contains(&c)
+    ('\u{30A0}'..='\u{30FF}').contains(&c) || ('\u{31F0}'..='\u{31FF}').contains(&c) || ('\u{FF66}'..='\u{FF9F}').contains(&c)
 }
 
 pub fn is_kana(c: char) -> bool {
@@ -24,9 +20,7 @@ pub fn is_kana(c: char) -> bool {
 
 /// Kanji (CJK ideographs, their extensions, 々 and 〆).
 pub fn is_kanji(c: char) -> bool {
-    matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3134F)
-        || c == '々'
-        || c == '〆'
+    matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x3134F) || c == '々' || c == '〆'
 }
 
 /// Only kana, ー and ・ (remlang's `KANA_ONLY_PATTERN`).
@@ -319,9 +313,7 @@ fn romaji_lookup(key: &str) -> Option<&'static str> {
 
 /// Some syllable starts with `prefix` (so more letters may complete it).
 fn romaji_prefix(prefix: &str) -> bool {
-    ROMAJI
-        .iter()
-        .any(|(r, _)| r.len() > prefix.len() && r.starts_with(prefix))
+    ROMAJI.iter().any(|(r, _)| r.len() > prefix.len() && r.starts_with(prefix))
 }
 
 fn is_consonant(c: char) -> bool {
@@ -350,11 +342,7 @@ pub fn romaji_to_kana_typing(input: &str) -> (String, String) {
         if c == 'n' && text.get(i + 1) == Some(&'n') {
             out.push('ん');
             let after = text.get(i + 2).copied();
-            i += if matches!(after, Some('a' | 'i' | 'u' | 'e' | 'o' | 'y')) {
-                1
-            } else {
-                2
-            };
+            i += if matches!(after, Some('a' | 'i' | 'u' | 'e' | 'o' | 'y')) { 1 } else { 2 };
             continue;
         }
         // Longest syllable first.
@@ -430,8 +418,7 @@ pub fn looks_like_romaji(text: &str) -> bool {
     let t = text.trim();
     !t.is_empty()
         && t.chars().any(|c| c.is_ascii_alphabetic())
-        && t.chars()
-            .all(|c| c.is_ascii_alphabetic() || matches!(c, '\'' | '-' | ' '))
+        && t.chars().all(|c| c.is_ascii_alphabetic() || matches!(c, '\'' | '-' | ' '))
 }
 
 #[cfg(test)]

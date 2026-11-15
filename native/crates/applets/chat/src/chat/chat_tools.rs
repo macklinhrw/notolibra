@@ -29,10 +29,10 @@
 
 use crate::agent_tools::{Args, Call, Category, Effect, Tool, ToolResult, boolean, integer, ready, string};
 use crate::chat::ChatHub;
+use chat_model::Role;
 use chat_model::delegation::{self, DelegatedFrom, MAX_DEPTH, MAX_RUNNING};
 use chat_model::schedules::{self as sched, CreatedBy, RunStatus, Schedule, ScheduleKind, ScheduleTarget};
 use chat_model::*;
-use chat_model::Role;
 use futures::channel::oneshot;
 use gpui_kit::*;
 use serde_json::{Value, json};
@@ -109,7 +109,10 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
         Some(p) if p == "opencode" => ProviderId::OpenCode,
         Some(other) => return Err(format!("`provider` is codex, claude or opencode, not {other}.")),
         // A model alone names its provider.
-        None => model.as_ref().and_then(|m| ProviderId::ALL.into_iter().find(|p| service.status(*p).models.iter().any(|o| &o.id == m))).unwrap_or(default_provider),
+        None => model
+            .as_ref()
+            .and_then(|m| ProviderId::ALL.into_iter().find(|p| service.status(*p).models.iter().any(|o| &o.id == m)))
+            .unwrap_or(default_provider),
     };
     // The default's traits come with its model; a model or provider given starts them over.
     let given_model = model.is_some();
@@ -117,9 +120,15 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
     let traits = (!given_model && provider == default_provider).then(|| default.clone());
     let mode = match args.text("permissions") {
         Some(text) => {
-            let asked = parse_mode(&text).ok_or_else(|| format!("`permissions` is ask-first, edit-vault, auto or full-access, not {text}."))?;
+            let asked =
+                parse_mode(&text).ok_or_else(|| format!("`permissions` is ask-first, edit-vault, auto or full-access, not {text}."))?;
             if rank(asked) > rank(caller) {
-                return Err(format!("{} is broader than this chat's permissions ({}): a chat you start can't do more than you. Ask the user to start it themselves, or use {} or lower.", asked.label(), caller.label(), caller.label()));
+                return Err(format!(
+                    "{} is broader than this chat's permissions ({}): a chat you start can't do more than you. Ask the user to start it themselves, or use {} or lower.",
+                    asked.label(),
+                    caller.label(),
+                    caller.label()
+                ));
             }
             asked
         }
@@ -154,7 +163,11 @@ enum Progress {
     /// An approval or a question waits on the user (T3: it ends a wait).
     NeedsUser(String),
     /// Its last turn ended.
-    Ended { status: SubagentStatus, turn: String, reply: Option<String> },
+    Ended {
+        status: SubagentStatus,
+        turn: String,
+        reply: Option<String>,
+    },
     /// It has never run.
     Idle,
 }
@@ -181,7 +194,11 @@ fn progress(hub: &Entity<ChatHub>, chat: &str, cx: &mut App) -> Result<Progress,
         return Ok(Progress::Working);
     }
     match record.turns.iter().rev().find(|t| !t.kind.is_some_and(TurnKind::is_automatic)) {
-        Some(turn) => Ok(Progress::Ended { status: delegation::status_of(turn), turn: turn.id.clone(), reply: delegation::final_reply(record, Some(&turn.id)).or(turn.error.clone()) }),
+        Some(turn) => Ok(Progress::Ended {
+            status: delegation::status_of(turn),
+            turn: turn.id.clone(),
+            reply: delegation::final_reply(record, Some(&turn.id)).or(turn.error.clone()),
+        }),
         None => Ok(Progress::Idle),
     }
 }
@@ -193,7 +210,9 @@ fn owned(hub: &Entity<ChatHub>, caller: Option<&str>, chat: &str, cx: &App) -> O
 }
 
 fn set_origin(hub: &Entity<ChatHub>, chat: &str, origin: DelegatedFrom, cx: &mut App) {
-    hub.update(cx, |hub, cx| hub.command(Command::SetOrigin { thread: chat.to_owned(), delegated: Some(Some(origin)), scheduled: None }, cx));
+    hub.update(cx, |hub, cx| {
+        hub.command(Command::SetOrigin { thread: chat.to_owned(), delegated: Some(Some(origin)), scheduled: None }, cx)
+    });
 }
 
 fn clip(text: &str, limit: usize) -> String {
@@ -205,7 +224,9 @@ fn report(chat: &str, title: &str, progress: &Progress, reply_chars: usize) -> S
     let head = format!("chat: {chat}\nlink: brain-chat:{chat}\ntitle: {title}");
     match progress {
         Progress::Loading | Progress::Working => format!("{head}\nstatus: working"),
-        Progress::NeedsUser(what) => format!("{head}\nstatus: waiting for {what}. The user answers it in that chat (the chat list shows it needs them); you can't."),
+        Progress::NeedsUser(what) => {
+            format!("{head}\nstatus: waiting for {what}. The user answers it in that chat (the chat list shows it needs them); you can't.")
+        }
         Progress::Idle => format!("{head}\nstatus: idle (it hasn't run)"),
         Progress::Ended { status, reply, .. } => match reply {
             Some(reply) => format!("{head}\nstatus: {}\nfinal reply:\n{}", delegation::status_word(*status), clip(reply, reply_chars)),
@@ -241,10 +262,18 @@ fn wait_on(hub: Entity<ChatHub>, caller: Option<String>, chat: String, timeout: 
                 let mut text = report(&chat, &title, &progress, 16_000);
                 if let Some(origin) = &mine {
                     cx.update(|cx| {
-                        let now = hub.read(cx).service.engine().thread(&chat).and_then(|t| t.record.meta.delegated_from()).unwrap_or_else(|| origin.clone());
+                        let now = hub
+                            .read(cx)
+                            .service
+                            .engine()
+                            .thread(&chat)
+                            .and_then(|t| t.record.meta.delegated_from())
+                            .unwrap_or_else(|| origin.clone());
                         match &progress {
                             // Its reply reached the caller: no wake for this turn.
-                            Progress::Ended { turn, .. } => set_origin(&hub, &chat, DelegatedFrom { delivered: Some(turn.clone()), wake: origin.wake, ..now }, cx),
+                            Progress::Ended { turn, .. } => {
+                                set_origin(&hub, &chat, DelegatedFrom { delivered: Some(turn.clone()), wake: origin.wake, ..now }, cx)
+                            }
                             // T3's upgrade: an unfinished wait leaves the end to the wake.
                             _ => set_origin(&hub, &chat, DelegatedFrom { wake: true, ..now }, cx),
                         }
@@ -255,7 +284,10 @@ fn wait_on(hub: Entity<ChatHub>, caller: Option<String>, chat: String, timeout: 
                         text = format!("{text}\nOnce the user answers it goes on; {}", WAKES.to_lowercase());
                     }
                 } else if !done {
-                    text = format!("{text}\nStill working after {:.1} s; call wait_for_chat again or end your turn.", started.elapsed().as_secs_f64());
+                    text = format!(
+                        "{text}\nStill working after {:.1} s; call wait_for_chat again or end your turn.",
+                        started.elapsed().as_secs_f64()
+                    );
                 }
                 return ToolResult::ok(text);
             }
@@ -293,12 +325,21 @@ fn start_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
 /// the caller's) and, for Learn's agents, a role: `start_chat`'s rules for
 /// depth, the running cap, the parent's record, waking and waiting
 /// (`background`, `timeout_ms` and `title` from the call's arguments).
-pub fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSettings, role: Option<String>, cx: &mut App) -> Task<ToolResult> {
+pub fn launch(
+    call: Call,
+    hub: Entity<ChatHub>,
+    prompt: String,
+    settings: ChatSettings,
+    role: Option<String>,
+    cx: &mut App,
+) -> Task<ToolResult> {
     let caller = call.chat.clone();
     let caller_record = caller.as_ref().and_then(|c| hub.read(cx).service.engine().thread(c)).map(|t| t.record.clone());
     let depth = caller_record.as_ref().map_or(0, |r| r.meta.depth()) + 1;
     if caller.is_some() && depth > MAX_DEPTH {
-        return ready(Err(format!("This chat was started by another chat's agent; chats it starts can't start more (at most {MAX_DEPTH} levels). Do the work yourself.")));
+        return ready(Err(format!(
+            "This chat was started by another chat's agent; chats it starts can't start more (at most {MAX_DEPTH} levels). Do the work yourself."
+        )));
     }
     if let Some(c) = &caller
         && hub.read(cx).service.engine().running_chats(c) >= MAX_RUNNING
@@ -319,17 +360,39 @@ pub fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSe
     };
     // The call's own row in the caller's work log shows the chat (D13's agent rows).
     let running_title = (find_title("start_chat"))(&call.args, true);
-    let tool_use = caller_record.as_ref().and_then(|r| r.activities.iter().rev().find(|a| a.kind == ActivityKind::Tool && a.status == ActivityStatus::Running && a.title == running_title).map(|a| a.id.clone()));
+    let tool_use = caller_record.as_ref().and_then(|r| {
+        r.activities
+            .iter()
+            .rev()
+            .find(|a| a.kind == ActivityKind::Tool && a.status == ActivityStatus::Running && a.title == running_title)
+            .map(|a| a.id.clone())
+    });
     let turn = caller_record.as_ref().and_then(|r| r.running_turn().map(|t| t.id.clone()));
     let errors = hub.update(cx, |hub, cx| {
         let mut errors = Vec::new();
-        let mut run = |command: Command, hub: &mut ChatHub, cx: &mut Context<ChatHub>| errors.extend(hub.command(command, cx).errors.clone());
+        let mut run =
+            |command: Command, hub: &mut ChatHub, cx: &mut Context<ChatHub>| errors.extend(hub.command(command, cx).errors.clone());
         run(Command::Create { id: child.clone(), settings: patch(&settings) }, hub, cx);
         if role.is_some() {
             run(Command::SetRole { thread: child.clone(), role: role.clone() }, hub, cx);
         }
         if let Some(parent) = &caller {
-            run(Command::SetOrigin { thread: child.clone(), delegated: Some(Some(DelegatedFrom { thread: parent.clone(), task: task.clone(), depth, wake: background, reported: None, delivered: None })), scheduled: None }, hub, cx);
+            run(
+                Command::SetOrigin {
+                    thread: child.clone(),
+                    delegated: Some(Some(DelegatedFrom {
+                        thread: parent.clone(),
+                        task: task.clone(),
+                        depth,
+                        wake: background,
+                        reported: None,
+                        delivered: None,
+                    })),
+                    scheduled: None,
+                },
+                hub,
+                cx,
+            );
             let agent = Subagent {
                 id: task.clone(),
                 tool_use: tool_use.clone(),
@@ -348,7 +411,17 @@ pub fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSe
             };
             run(Command::Delegated { thread: parent.clone(), agent: Box::new(agent) }, hub, cx);
         }
-        run(Command::Send { thread: child.clone(), client_id: format!("delegate:{child}"), text: text.clone(), context: Vec::new(), workspace: None }, hub, cx);
+        run(
+            Command::Send {
+                thread: child.clone(),
+                client_id: format!("delegate:{child}"),
+                text: text.clone(),
+                context: Vec::new(),
+                workspace: None,
+            },
+            hub,
+            cx,
+        );
         if let Some(title) = &title {
             run(Command::Rename { thread: child.clone(), title: title.clone() }, hub, cx);
         }
@@ -357,7 +430,11 @@ pub fn launch(call: Call, hub: Entity<ChatHub>, prompt: String, settings: ChatSe
     if let Some(error) = errors.last() {
         return ready(Err(format!("The chat couldn't start: {error}")));
     }
-    log::info!("chat tools: {} started chat {child} ({})", caller.as_deref().unwrap_or("the developer screen"), describe_settings(&settings));
+    log::info!(
+        "chat tools: {} started chat {child} ({})",
+        caller.as_deref().unwrap_or("the developer screen"),
+        describe_settings(&settings)
+    );
     let head = format!("chat: {child}\nlink: brain-chat:{child}\nmodel: {}", describe_settings(&settings));
     if background {
         let next = if caller.is_some() { WAKES } else { "Use wait_for_chat or read_chat to follow it." };
@@ -436,7 +513,14 @@ impl ChatAsks {
         }
     }
 
-    fn ask(&mut self, chat: String, target: String, target_title: String, message: String, cx: &mut Context<Self>) -> oneshot::Receiver<bool> {
+    fn ask(
+        &mut self,
+        chat: String,
+        target: String,
+        target_title: String,
+        message: String,
+        cx: &mut Context<Self>,
+    ) -> oneshot::Receiver<bool> {
         let (sender, receiver) = oneshot::channel();
         self.next += 1;
         self.asks.retain(|a| a.chat != chat);
@@ -467,15 +551,22 @@ fn send_to_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
     if call.chat.as_deref() == Some(chat.as_str()) {
         return ready(Err("That is this chat.".into()));
     }
-    let mine = owned(&hub, call.chat.as_deref(), &chat, cx).is_some() || summary.origin.as_ref().and_then(|o| o.parent.as_deref()) == call.chat.as_deref() && call.chat.is_some();
+    let mine = owned(&hub, call.chat.as_deref(), &chat, cx).is_some()
+        || summary.origin.as_ref().and_then(|o| o.parent.as_deref()) == call.chat.as_deref() && call.chat.is_some();
     let caller = caller_mode(&call, cx);
     let target_mode = hub.read(cx).service.engine().thread(&chat).map(|t| t.record.meta.settings.mode);
     if let Some(mode) = target_mode.filter(|m| rank(*m) > rank(caller)) {
-        return ready(Err(format!("That chat runs with {} permissions, broader than this chat's ({}); you can't message it.", mode.label(), caller.label())));
+        return ready(Err(format!(
+            "That chat runs with {} permissions, broader than this chat's ({}); you can't message it.",
+            mode.label(),
+            caller.label()
+        )));
     }
     let asks = ChatAsks::entity(cx);
     let asked = match call.chat.clone().filter(|_| !mine) {
-        Some(asker) if !asks.read(cx).allowed.contains(&(asker.clone(), chat.clone())) => Some(asks.update(cx, |asks, cx| asks.ask(asker, chat.clone(), summary.title.clone(), message.chars().take(280).collect(), cx))),
+        Some(asker) if !asks.read(cx).allowed.contains(&(asker.clone(), chat.clone())) => {
+            Some(asks.update(cx, |asks, cx| asks.ask(asker, chat.clone(), summary.title.clone(), message.chars().take(280).collect(), cx)))
+        }
         _ => None,
     };
     let caller_chat = call.chat.clone();
@@ -483,7 +574,11 @@ fn send_to_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         if let Some(answer) = asked {
             match answer.await {
                 Ok(true) => {}
-                Ok(false) => return ToolResult::failed("The user declined: this chat may not message that chat. Tell them what you wanted to send instead."),
+                Ok(false) => {
+                    return ToolResult::failed(
+                        "The user declined: this chat may not message that chat. Tell them what you wanted to send instead.",
+                    );
+                }
                 Err(_) => return ToolResult::failed("The request was withdrawn (the reply was stopped)."),
             }
         }
@@ -509,17 +604,32 @@ fn send_to_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
             let Some(state) = state else { return ToolResult::failed("That chat is gone.") };
             let busy = state.record.meta.status.busy();
             let id = format!("send:{}:{}", caller_chat.as_deref().unwrap_or("user"), uuid::Uuid::new_v4());
-            let item = QueuedMessage { id: id.clone(), text: message.clone(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false };
+            let item = QueuedMessage {
+                id: id.clone(),
+                text: message.clone(),
+                context: Vec::new(),
+                workspace: None,
+                images: Vec::new(),
+                files: Vec::new(),
+                compact: false,
+            };
             let (command, how) = match (delivery.as_str(), busy) {
                 ("queue", true) => (Command::Queue { thread: chat.clone(), item }, "queued after its reply"),
                 ("steer", true) | ("auto", true) => (Command::Steer { thread: chat.clone(), item }, "steered into its running reply"),
-                _ => (Command::Send { thread: chat.clone(), client_id: id, text: message.clone(), context: Vec::new(), workspace: None }, "started a reply"),
+                _ => (
+                    Command::Send { thread: chat.clone(), client_id: id, text: message.clone(), context: Vec::new(), workspace: None },
+                    "started a reply",
+                ),
             };
             let update = hub.update(cx, |hub, cx| hub.command(command, cx));
             if let Some(error) = update.errors.last() {
                 return ToolResult::failed(format!("Not sent: {error}"));
             }
-            let next = if mine && owned(&hub, caller_chat.as_deref(), &chat, cx).is_some_and(|o| o.wake) { WAKES } else { "Use wait_for_chat to wait for its reply." };
+            let next = if mine && owned(&hub, caller_chat.as_deref(), &chat, cx).is_some_and(|o| o.wake) {
+                WAKES
+            } else {
+                "Use wait_for_chat to wait for its reply."
+            };
             ToolResult::ok(format!("Sent to chat {chat} (brain-chat:{chat}); {how}. {next}"))
         })
     })
@@ -537,7 +647,11 @@ fn read_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         Err(e) => return ready(Err(e)),
     };
     let (limit, offset, chars) = match (call.args.int("limit", 1), call.args.int("offset", 0), call.args.int("max_chars", 1)) {
-        (Ok(l), Ok(o), Ok(c)) => (l.map_or(READ_DEFAULT, |l| (l as usize).min(READ_MAX)), o.map(|o| o as usize), c.map_or(ITEM_DEFAULT_CHARS, |c| (c as usize).min(ITEM_MAX_CHARS))),
+        (Ok(l), Ok(o), Ok(c)) => (
+            l.map_or(READ_DEFAULT, |l| (l as usize).min(READ_MAX)),
+            o.map(|o| o as usize),
+            c.map_or(ITEM_DEFAULT_CHARS, |c| (c as usize).min(ITEM_MAX_CHARS)),
+        ),
         (Err(e), _, _) | (_, Err(e), _) | (_, _, Err(e)) => return ready(Err(e)),
     };
     let summaries = hub.read(cx).service.summaries();
@@ -570,7 +684,9 @@ fn read_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
             });
             match found {
                 Some(record) => break record,
-                None if started.elapsed() > Duration::from_secs(10) => return ToolResult::failed("That chat couldn't be read from the store."),
+                None if started.elapsed() > Duration::from_secs(10) => {
+                    return ToolResult::failed("That chat couldn't be read from the store.");
+                }
                 None => cx.background_executor().timer(Duration::from_millis(50)).await,
             }
         };
@@ -592,9 +708,19 @@ fn read_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
             Some(Progress::Working) | Some(Progress::Loading) => "working".to_owned(),
             Some(Progress::NeedsUser(what)) => format!("waiting for {what}"),
             Some(Progress::Ended { status, .. }) => delegation::status_word(*status).to_owned(),
-            _ => if record.meta.status.busy() { "working".into() } else { "idle".into() },
+            _ => {
+                if record.meta.status.busy() {
+                    "working".into()
+                } else {
+                    "idle".into()
+                }
+            }
         };
-        let mut text = format!("chat: {chat}\nlink: brain-chat:{chat}\ntitle: {}\nmodel: {}\nstatus: {status}\nmessages: {total}", record.meta.title, describe_settings(&record.meta.settings));
+        let mut text = format!(
+            "chat: {chat}\nlink: brain-chat:{chat}\ntitle: {}\nmodel: {}\nstatus: {status}\nmessages: {total}",
+            record.meta.title,
+            describe_settings(&record.meta.settings)
+        );
         if let Some(origin) = origin_line {
             text.push_str(&format!("\n{origin}"));
         }
@@ -605,7 +731,9 @@ fn read_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         let agent = record.provider().name();
         for (n, message) in messages[start..end].iter().enumerate() {
             let who = if message.role == Role::User { "You" } else { agent };
-            let when = chrono::DateTime::from_timestamp_millis(message.created_at).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+            let when = chrono::DateTime::from_timestamp_millis(message.created_at)
+                .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M").to_string())
+                .unwrap_or_default();
             let body = chat_model::context::plain_prompt(&message.text);
             text.push_str(&format!("\n\n[{}] {who} · {when}\n{}", start + n + 1, clip(&body, chars)));
         }
@@ -638,22 +766,32 @@ fn search_chats(call: Call, cx: &mut App) -> Task<ToolResult> {
     let summaries = hub.read(cx).service.summaries();
     let this = call.chat.clone();
     cx.background_spawn(async move {
-        let Some(results) = index.search_blocking(&query, limit + 1, Duration::from_secs(5)) else { return ToolResult::failed("The search took too long; try again.") };
+        let Some(results) = index.search_blocking(&query, limit + 1, Duration::from_secs(5)) else {
+            return ToolResult::failed("The search took too long; try again.");
+        };
         let hits: Vec<_> = results.hits.into_iter().filter(|h| Some(&h.thread) != this.as_ref()).take(limit).collect();
         if hits.is_empty() {
-            return ToolResult::ok(format!("No chats match “{query}”.{}", if results.indexing { " (Still reading the chats: try again in a moment.)" } else { "" }));
+            return ToolResult::ok(format!(
+                "No chats match “{query}”.{}",
+                if results.indexing { " (Still reading the chats: try again in a moment.)" } else { "" }
+            ));
         }
         let mut text = format!("{} chats match “{query}” (title, then messages; newest first among equals):", hits.len());
         for hit in hits {
             let summary = summaries.iter().find(|s| s.id == hit.thread);
-            let when = chrono::DateTime::from_timestamp_millis(hit.at).map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string()).unwrap_or_default();
+            let when = chrono::DateTime::from_timestamp_millis(hit.at)
+                .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
+                .unwrap_or_default();
             let source = match hit.role {
                 None => "title".to_owned(),
                 Some(Role::User) => "your message".to_owned(),
                 Some(_) => "a reply".to_owned(),
             };
             let status = summary.map(|s| if s.status.busy() { " · working" } else { "" }).unwrap_or("");
-            text.push_str(&format!("\n\n- “{}” (chat {}, brain-chat:{}) · {when}{status}\n  {source}: {}", hit.title, hit.thread, hit.thread, hit.snippet));
+            text.push_str(&format!(
+                "\n\n- “{}” (chat {}, brain-chat:{}) · {when}{status}\n  {source}: {}",
+                hit.title, hit.thread, hit.thread, hit.snippet
+            ));
         }
         text.push_str("\n\nread_chat reads one.");
         ToolResult::ok(text)
@@ -700,7 +838,9 @@ fn stop_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
     let was = progress(&hub, &chat, cx).ok();
     hub.update(cx, |hub, cx| hub.command(Command::StopTask { thread: caller, task: delegation::task_id(&chat) }, cx));
     ready(Ok(match was {
-        Some(Progress::Ended { status, .. }) => format!("Chat {chat} had already ended ({}); its result stays.", delegation::status_word(status)),
+        Some(Progress::Ended { status, .. }) => {
+            format!("Chat {chat} had already ended ({}); its result stays.", delegation::status_word(status))
+        }
         _ => format!("Stopped chat {chat}. Its end won't wake this chat."),
     }))
 }
@@ -712,7 +852,14 @@ fn schedule_line(s: &Schedule, now: Millis, titles: &dyn Fn(&str) -> String) -> 
         ScheduleTarget::NewChat => "a new chat each run".to_owned(),
         ScheduleTarget::Chat { id } => format!("the chat “{}” (chat {id})", titles(id)),
     };
-    let mut line = format!("- {} (schedule_id {}): {}, into {target}; {}{}", s.title, s.id, s.kind.describe(), describe_settings(&s.settings), if s.enabled { "" } else { "; paused" });
+    let mut line = format!(
+        "- {} (schedule_id {}): {}, into {target}; {}{}",
+        s.title,
+        s.id,
+        s.kind.describe(),
+        describe_settings(&s.settings),
+        if s.enabled { "" } else { "; paused" }
+    );
     if let Some(next) = s.next_run_at.filter(|_| s.enabled) {
         line.push_str(&format!("; next {}", sched::when(next, now)));
     }
@@ -730,10 +877,16 @@ fn schedule_line(s: &Schedule, now: Millis, titles: &dyn Fn(&str) -> String) -> 
 
 /// The schedule `id` if the caller may change it: its runs no broader than the caller's (T3's `loadScheduledTask`).
 fn changeable(hub: &Entity<ChatHub>, id: &str, caller: RuntimeMode, cx: &mut App) -> Result<Schedule, String> {
-    let schedule = hub.update(cx, |hub, _| hub.service.schedule(id)).ok_or_else(|| format!("There is no schedule {id}; manage_schedules with action list lists them."))?;
+    let schedule = hub
+        .update(cx, |hub, _| hub.service.schedule(id))
+        .ok_or_else(|| format!("There is no schedule {id}; manage_schedules with action list lists them."))?;
     let bound = schedule.bound_chat().and_then(|c| hub.read(cx).service.engine().thread(c)).map(|t| t.record.meta.settings.mode);
     if rank(schedule.mode()) > rank(caller) || bound.is_some_and(|m| rank(m) > rank(caller)) {
-        return Err(format!("“{}” runs with permissions broader than this chat's ({}); only the user can change it.", schedule.title, caller.label()));
+        return Err(format!(
+            "“{}” runs with permissions broader than this chat's ({}); only the user can change it.",
+            schedule.title,
+            caller.label()
+        ));
     }
     Ok(schedule)
 }
@@ -747,7 +900,10 @@ fn kind_from(args: &Args) -> Result<Option<ScheduleKind>, String> {
         (None, Some(at)) => {
             let (hour, minute) = sched::parse_time(&at).ok_or("`at` is a local time, HH:MM (\"09:30\").")?;
             let weekdays = match args.get("weekdays") {
-                Some(Value::Array(days)) => days.iter().map(|d| d.as_u64().filter(|d| *d < 7).map(|d| d as u32).ok_or("`weekdays` are 0 (Sunday) to 6 (Saturday).".to_owned())).collect::<Result<Vec<_>, _>>()?,
+                Some(Value::Array(days)) => days
+                    .iter()
+                    .map(|d| d.as_u64().filter(|d| *d < 7).map(|d| d as u32).ok_or("`weekdays` are 0 (Sunday) to 6 (Saturday).".to_owned()))
+                    .collect::<Result<Vec<_>, _>>()?,
                 _ => Vec::new(),
             };
             Ok(Some(ScheduleKind::FixedTime { hour, minute, weekdays }))
@@ -801,7 +957,9 @@ fn schedule_chat(call: Call, cx: &mut App) -> Task<ToolResult> {
         },
         None => {
             let Some(prompt) = call.args.text("prompt") else { return ready(Err("Give `prompt`: what each run asks.".into())) };
-            let Some(kind) = kind else { return ready(Err("Give `every_minutes` (an interval) or `at` (a local time, with `weekdays` if not daily).".into())) };
+            let Some(kind) = kind else {
+                return ready(Err("Give `every_minutes` (an interval) or `at` (a local time, with `weekdays` if not daily).".into()));
+            };
             Schedule {
                 id: uuid::Uuid::new_v4().to_string(),
                 title: call.args.text("title").unwrap_or_default(),
@@ -867,7 +1025,10 @@ fn manage_schedules(call: Call, cx: &mut App) -> Task<ToolResult> {
                         hub.service.delete_schedule(&id);
                         Ok(format!("Deleted “{}”.", schedule.title))
                     }
-                    "pause" | "resume" => hub.service.save_schedule(Schedule { enabled: action == "resume", ..schedule.clone() }, now).map(|s| format!("{} “{}”.", if s.enabled { "Resumed" } else { "Paused" }, s.title)),
+                    "pause" | "resume" => hub
+                        .service
+                        .save_schedule(Schedule { enabled: action == "resume", ..schedule.clone() }, now)
+                        .map(|s| format!("{} “{}”.", if s.enabled { "Resumed" } else { "Paused" }, s.title)),
                     _ => match hub.service.run_schedule(&id, now, true) {
                         Ok((Some(chat), update)) => {
                             cx.emit(crate::chat::HubUpdate(std::rc::Rc::new(update)));
@@ -894,10 +1055,16 @@ fn chat_arg() -> Value {
 
 fn settings_props() -> [(&'static str, Value); 4] {
     [
-        ("provider", json!({ "type": "string", "enum": ["codex", "claude", "opencode"], "description": "Default: the user's new-chat model's. OpenCode's models are provider/model, e.g. openrouter/z-ai/glm-5.2." })),
+        (
+            "provider",
+            json!({ "type": "string", "enum": ["codex", "claude", "opencode"], "description": "Default: the user's new-chat model's. OpenCode's models are provider/model, e.g. openrouter/z-ai/glm-5.2." }),
+        ),
         ("model", string("A model id; default the user's new-chat model.")),
         ("effort", string("Reasoning effort, e.g. low, medium, high.")),
-        ("permissions", json!({ "type": "string", "enum": ["ask-first", "edit-vault", "auto", "full-access"], "description": "Not above this chat's. Default: the new-chat default, lowered to this chat's." })),
+        (
+            "permissions",
+            json!({ "type": "string", "enum": ["ask-first", "edit-vault", "auto", "full-access"], "description": "Not above this chat's. Default: the new-chat default, lowered to this chat's." }),
+        ),
     ]
 }
 
@@ -923,8 +1090,22 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Chats,
             effect: Effect::Changes,
             description: "Start a new chat in the user's chat list with `prompt` (its agent has no history of this chat). Background by default: returns at once and its end wakes you with its final reply. `background:false` waits for it (`timeout_ms`, default 10 min).",
-            schema: || (with(json!({ "prompt": string("The task, complete in itself."), "title": string("The chat's title."), "background": boolean("Default true."), "timeout_ms": integer("Waiting only.", 0) }), settings_props()), &["prompt"]),
-            title: |args, running| format!("{} a chat: {}", if running { "Starting" } else { "Started" }, short(args.text("title").or(args.text("prompt")).unwrap_or_default())),
+            schema: || {
+                (
+                    with(
+                        json!({ "prompt": string("The task, complete in itself."), "title": string("The chat's title."), "background": boolean("Default true."), "timeout_ms": integer("Waiting only.", 0) }),
+                        settings_props(),
+                    ),
+                    &["prompt"],
+                )
+            },
+            title: |args, running| {
+                format!(
+                    "{} a chat: {}",
+                    if running { "Starting" } else { "Started" },
+                    short(args.text("title").or(args.text("prompt")).unwrap_or_default())
+                )
+            },
             run: start_chat,
         },
         Tool {
@@ -932,8 +1113,15 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Chats,
             effect: Effect::Changes,
             description: "Send a follow-up to a chat. Chats you started take it at once; any other chat only after the user allows it. `mode`: auto (start an idle chat, steer a running one), queue, steer.",
-            schema: || (json!({ "chat": chat_arg(), "message": string("The message."), "mode": { "type": "string", "enum": ["auto", "queue", "steer"] } }), &["chat", "message"]),
-            title: |args, running| format!("{} a message to a chat: {}", if running { "Sending" } else { "Sent" }, short(args.show("message"))),
+            schema: || {
+                (
+                    json!({ "chat": chat_arg(), "message": string("The message."), "mode": { "type": "string", "enum": ["auto", "queue", "steer"] } }),
+                    &["chat", "message"],
+                )
+            },
+            title: |args, running| {
+                format!("{} a message to a chat: {}", if running { "Sending" } else { "Sent" }, short(args.show("message")))
+            },
             run: send_to_chat,
         },
         Tool {
@@ -941,7 +1129,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Chats,
             effect: Effect::Reads,
             description: "Read a chat: its status, model, origin and messages, the latest `limit` (default 20) unless `offset` is given. Reading a chat you started delivers its reply.",
-            schema: || (json!({ "chat": chat_arg(), "offset": integer("First message, from 0.", 0), "limit": integer("At most 100.", 1), "max_chars": integer("Per message; default 4000.", 1) }), &["chat"]),
+            schema: || {
+                (
+                    json!({ "chat": chat_arg(), "offset": integer("First message, from 0.", 0), "limit": integer("At most 100.", 1), "max_chars": integer("Per message; default 4000.", 1) }),
+                    &["chat"],
+                )
+            },
             title: |_, running| (if running { "Reading a chat" } else { "Read a chat" }).into(),
             run: read_chat,
         },
@@ -960,7 +1153,15 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Reads,
             description: "Wait for a chat's reply to end (or for it to need the user) and get its final reply. `timeout_ms` 0 gives its status now. On a timeout it keeps running.",
             schema: || (json!({ "chat": chat_arg(), "timeout_ms": integer("Default 10 min, at most 60.", 0) }), &["chat"]),
-            title: |args, running| if args.int("timeout_ms", 0).ok().flatten() == Some(0) { "Checked a chat".into() } else if running { "Waiting for a chat".into() } else { "Waited for a chat".into() },
+            title: |args, running| {
+                if args.int("timeout_ms", 0).ok().flatten() == Some(0) {
+                    "Checked a chat".into()
+                } else if running {
+                    "Waiting for a chat".into()
+                } else {
+                    "Waited for a chat".into()
+                }
+            },
             run: wait_for_chat,
         },
         Tool {
@@ -977,8 +1178,22 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Chats,
             effect: Effect::Changes,
             description: "Create a schedule that sends `prompt` every `every_minutes` or at `at` (local HH:MM, `weekdays` 0=Sun…6, default daily), into this chat (default) or a new chat each run (`in_this_chat:false`). With `schedule_id`, change only the given fields. Runs only while the app is open.",
-            schema: || (with(json!({ "schedule_id": string("Changes this schedule."), "prompt": string("What each run asks."), "title": string("Its name."), "every_minutes": integer("At least 1.", 1), "at": string("HH:MM."), "weekdays": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 } }, "in_this_chat": boolean("Default true."), "enabled": boolean("False pauses it.") }), settings_props()), &[]),
-            title: |args, running| format!("{} a schedule: {}", if running { "Saving" } else { "Saved" }, short(args.text("title").or(args.text("prompt")).unwrap_or_default())),
+            schema: || {
+                (
+                    with(
+                        json!({ "schedule_id": string("Changes this schedule."), "prompt": string("What each run asks."), "title": string("Its name."), "every_minutes": integer("At least 1.", 1), "at": string("HH:MM."), "weekdays": { "type": "array", "items": { "type": "integer", "minimum": 0, "maximum": 6 } }, "in_this_chat": boolean("Default true."), "enabled": boolean("False pauses it.") }),
+                        settings_props(),
+                    ),
+                    &[],
+                )
+            },
+            title: |args, running| {
+                format!(
+                    "{} a schedule: {}",
+                    if running { "Saving" } else { "Saved" },
+                    short(args.text("title").or(args.text("prompt")).unwrap_or_default())
+                )
+            },
             run: schedule_chat,
         },
         Tool {
@@ -986,7 +1201,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Chats,
             effect: Effect::Changes,
             description: "The user's chat schedules: `action` list (default; ids, next and last runs), run_now, pause, resume or delete (with `schedule_id`).",
-            schema: || (json!({ "action": { "type": "string", "enum": ["list", "run_now", "pause", "resume", "delete"] }, "schedule_id": string("For all but list.") }), &[]),
+            schema: || {
+                (
+                    json!({ "action": { "type": "string", "enum": ["list", "run_now", "pause", "resume", "delete"] }, "schedule_id": string("For all but list.") }),
+                    &[],
+                )
+            },
             title: |args, running| match args.text("action").as_deref() {
                 Some("run_now") => (if running { "Running a schedule" } else { "Ran a schedule" }).into(),
                 Some("delete") => (if running { "Deleting a schedule" } else { "Deleted a schedule" }).into(),
@@ -1022,9 +1242,16 @@ mod tests {
     /// `tools/list`; the instructions' paragraph). `--nocapture` prints it.
     #[test]
     fn the_chat_tools_cost_little_per_turn() {
-        let spec = |t: &Tool| serde_json::to_string(&json!({ "type": "function", "name": t.name, "description": t.description, "inputSchema": t.input_schema() })).unwrap().len();
+        let spec = |t: &Tool| {
+            serde_json::to_string(
+                &json!({ "type": "function", "name": t.name, "description": t.description, "inputSchema": t.input_schema() }),
+            )
+            .unwrap()
+            .len()
+        };
         let all: usize = crate::agent_tools::catalogue().iter().map(spec).sum();
-        let ours: Vec<(&str, usize)> = crate::agent_tools::catalogue().iter().filter(|t| t.category == Category::Chats).map(|t| (t.name, spec(t))).collect();
+        let ours: Vec<(&str, usize)> =
+            crate::agent_tools::catalogue().iter().filter(|t| t.category == Category::Chats).map(|t| (t.name, spec(t))).collect();
         let claude: usize = ours.iter().map(|(_, n)| n).sum();
         let codex: usize = ours.iter().filter(|(n, _)| !DEFERRED.contains(n)).map(|(_, n)| n).sum();
         let guide = Category::Chats.guide().len();
@@ -1040,7 +1267,10 @@ mod tests {
     fn kinds_come_from_every_minutes_or_at() {
         let args = |v: Value| Args::from_value(&v);
         assert_eq!(kind_from(&args(json!({ "every_minutes": 30 }))).unwrap(), Some(ScheduleKind::Interval { every_ms: 1_800_000 }));
-        assert_eq!(kind_from(&args(json!({ "at": "07:45", "weekdays": [1, 5] }))).unwrap(), Some(ScheduleKind::FixedTime { hour: 7, minute: 45, weekdays: vec![1, 5] }));
+        assert_eq!(
+            kind_from(&args(json!({ "at": "07:45", "weekdays": [1, 5] }))).unwrap(),
+            Some(ScheduleKind::FixedTime { hour: 7, minute: 45, weekdays: vec![1, 5] })
+        );
         assert!(kind_from(&args(json!({ "at": "7pm" }))).is_err());
         assert!(kind_from(&args(json!({ "at": "07:45", "every_minutes": 5 }))).is_err());
         assert_eq!(kind_from(&args(json!({}))).unwrap(), None);

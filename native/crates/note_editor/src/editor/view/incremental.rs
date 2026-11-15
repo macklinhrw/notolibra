@@ -209,7 +209,9 @@ impl NoteEditor {
             let old_len = self.lines.last().map(|line| line.end as usize);
             new_lines = Some(match edit {
                 // The edit is from the version these lines are of.
-                Some((base, edit)) if Some(base) == self.parsed_version && old_len.is_some_and(|len| len + edit.new_to == text.len() + edit.old_to) => {
+                Some((base, edit))
+                    if Some(base) == self.parsed_version && old_len.is_some_and(|len| len + edit.new_to == text.len() + edit.old_to) =>
+                {
                     let (lines, line_splice) = splice_lines(&self.lines, text, edit);
                     splice = Some(line_splice);
                     lines
@@ -322,11 +324,7 @@ impl NoteEditor {
         for region in &self.folds.view(self.focus.scope()).placeholders {
             ranges.push((region.from as u32, region.to as u32, region.anchor as u32));
         }
-        Hidden {
-            ranges,
-            base_depth: self.focus.base_depth() as u32,
-            focus_anchor: self.focus.target().map(|target| target.anchor as u32),
-        }
+        Hidden { ranges, base_depth: self.focus.base_depth() as u32, focus_anchor: self.focus.target().map(|target| target.anchor as u32) }
     }
 
     /// The lines to decorate again (in the new text's lines), or `None` to
@@ -385,7 +383,9 @@ impl NoteEditor {
         // line), so both are taken whenever anything changed.
         if splice.is_some() || old_selections != &key.1 || *old_focused != key.2 {
             let moved = |pos: u32| splice.map_or(pos, |splice| splice.position(pos));
-            for (from, to) in old_selections.iter().map(|s| (moved(s.from()), moved(s.to()))).chain(key.1.iter().map(|s| (s.from(), s.to()))) {
+            for (from, to) in
+                old_selections.iter().map(|s| (moved(s.from()), moved(s.to()))).chain(key.1.iter().map(|s| (s.from(), s.to())))
+            {
                 dirty.push(blocks(line_of(from)..line_of(to) + 1));
             }
         }
@@ -502,7 +502,17 @@ impl NoteEditor {
             let scale = window.scale_factor();
             for range in merge(again.iter().map(|&line| line..line + 1).collect()) {
                 self.media.set_score_style(crate::editor::diagram::palette(&self.theme).text, self.music_width());
-                self.media.apply_lines(&text, &tree, &self.lines[range.clone()], range.start, &mut self.line_decorations[range.clone()], viewport * 0.7, scale, near, cx);
+                self.media.apply_lines(
+                    &text,
+                    &tree,
+                    &self.lines[range.clone()],
+                    range.start,
+                    &mut self.line_decorations[range.clone()],
+                    viewport * 0.7,
+                    scale,
+                    near,
+                    cx,
+                );
                 laid.push(range);
             }
         }
@@ -708,15 +718,13 @@ impl NoteEditor {
         focused: bool,
         atomic: &mut Vec<Range<u32>>,
     ) {
-        use std::hash::{Hash, Hasher};
         use crate::editor::blocks::{BlockKind, BlockSpec, CalloutSpec, TableSpec, callout_look};
+        use std::hash::{Hash, Hasher};
         let (text, tree) = (self.model.text_arc(), self.model.tree_arc());
         let (text, tree) = (&*text, &*tree);
         let selections = self.reveal_selections();
         let head = self.reveal_head();
-        let overlapped = |from: u32, to: u32| {
-            selections.iter().any(|s| !s.is_empty() && s.from() <= to && s.to() >= from)
-        };
+        let overlapped = |from: u32, to: u32| selections.iter().any(|s| !s.is_empty() && s.from() <= to && s.to() >= from);
         let mut specs: Vec<BlockSpec> = Vec::new();
         for model in note_model::table::table_models_in(text, tree, children) {
             let (from, to) = (model.from as u32, model.to as u32);
@@ -740,8 +748,10 @@ impl NoteEditor {
                 rows.push(cells);
                 cell_sources.push(sources);
             }
-            let active = self.cell.as_ref().filter(|c| c.table == from).map(|c| {
-                crate::editor::blocks::ActiveCell { row: c.row, column: c.column, value: c.value.clone() }
+            let active = self.cell.as_ref().filter(|c| c.table == from).map(|c| crate::editor::blocks::ActiveCell {
+                row: c.row,
+                column: c.column,
+                value: c.value.clone(),
             });
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             model.source.hash(&mut hasher);
@@ -763,10 +773,7 @@ impl NoteEditor {
             let blocks = note_model::callouts::callout_blocks(text, tree, model);
             let Some(block) = blocks.first() else { continue };
             let (rgb, icon) = callout_look(block.header.style, &block.header.kind);
-            let title = block
-                .title
-                .map(|(a, b)| text[a..b].to_owned())
-                .unwrap_or_else(|| block.header.title.clone());
+            let title = block.title.map(|(a, b)| text[a..b].to_owned()).unwrap_or_else(|| block.header.title.clone());
             // The body: its lines without the quote markers.
             let mut body_text = String::new();
             let mut starts = Vec::new();
@@ -794,9 +801,7 @@ impl NoteEditor {
                 .zip(decorations.iter().cloned())
                 .zip(starts.iter().copied())
                 .filter(|_| !body_text.is_empty())
-                .map(|((range, decorations), source)| {
-                    (body_text[range.start as usize..range.end as usize].to_owned(), decorations, source)
-                })
+                .map(|((range, decorations), source)| (body_text[range.start as usize..range.end as usize].to_owned(), decorations, source))
                 .collect();
             let title_decorations = self.snippet(&title).first().cloned().unwrap_or_default();
             // `^\s*>\s*`: the first line after its quote marker.
@@ -876,9 +881,7 @@ impl NoteEditor {
             let touched = selections.iter().any(|s| {
                 if s.is_empty() { s.head >= region.from && s.head <= region.to } else { s.from() < region.to && s.to() > region.from }
             });
-            if focused && touched
-                || owners.iter().any(|&(from, to)| region.from as usize >= from && region.to as usize <= to)
-            {
+            if focused && touched || owners.iter().any(|&(from, to)| region.from as usize >= from && region.to as usize <= to) {
                 continue;
             }
             let first = self.lines.partition_point(|line| line.end < region.from);
@@ -1039,7 +1042,14 @@ impl NoteEditor {
     /// its piano roll (`score_editor::roll`, painted in the block's room by
     /// the note editor) unless the caret or a selection touches it while
     /// focused, as diagrams do.
-    fn apply_rolls_in(&mut self, range: Range<usize>, nodes: Range<usize>, split: &mut [LineDecorations], focused: bool, atomic: &mut Vec<Range<u32>>) {
+    fn apply_rolls_in(
+        &mut self,
+        range: Range<usize>,
+        nodes: Range<usize>,
+        split: &mut [LineDecorations],
+        focused: bool,
+        atomic: &mut Vec<Range<u32>>,
+    ) {
         use std::hash::{Hash as _, Hasher as _};
         let fences = crate::editor::diagram::midi_fences_in(self.model.text(), self.model.tree(), nodes);
         if fences.is_empty() {
@@ -1057,7 +1067,9 @@ impl NoteEditor {
                 key = key.wrapping_add(1);
             }
             seen.push(key);
-            let touched = selections.iter().any(|s| if s.is_empty() { s.head >= fence.from && s.head <= fence.to } else { s.from() < fence.to && s.to() > fence.from });
+            let touched = selections.iter().any(|s| {
+                if s.is_empty() { s.head >= fence.from && s.head <= fence.to } else { s.from() < fence.to && s.to() > fence.from }
+            });
             if focused && touched {
                 continue;
             }
@@ -1112,17 +1124,13 @@ impl NoteEditor {
         let mut result = Vec::new();
         let mut used = Vec::new();
         for node in nodes.map(|index| tree.node(index as u32)) {
-            if !node.is(markdown::NodeKind::FencedCode)
-                || node.ancestors().any(|a| a.is(markdown::NodeKind::Blockquote))
-            {
+            if !node.is(markdown::NodeKind::FencedCode) || node.ancestors().any(|a| a.is(markdown::NodeKind::Blockquote)) {
                 continue;
             }
             let Some(info) = node.child(markdown::NodeKind::CodeInfo) else {
                 continue;
             };
-            let Some(language) =
-                code_highlight::language_for_info(&text[info.from() as usize..info.to() as usize])
-            else {
+            let Some(language) = code_highlight::language_for_info(&text[info.from() as usize..info.to() as usize]) else {
                 continue;
             };
             // A grammar compiling here counts once this editor has seen it
@@ -1149,9 +1157,7 @@ impl NoteEditor {
             let (from, to) = (node.from() as usize, node.to() as usize);
             let body_start = text[from..to].find('\n').map(|i| from + i + 1).unwrap_or(to);
             let last_line = text[..to].rfind('\n').map(|i| i + 1).unwrap_or(from);
-            let body_end = if last_line > body_start
-                && node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1
-            {
+            let body_end = if last_line > body_start && node.children().filter(|c| c.is(markdown::NodeKind::CodeMark)).count() > 1 {
                 last_line.saturating_sub(1).max(body_start)
             } else {
                 to
@@ -1163,18 +1169,10 @@ impl NoteEditor {
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
             code.hash(&mut hasher);
             let key = (language, hasher.finish());
-            let tokens = self
-                .token_cache
-                .entry(key)
-                .or_insert_with(|| Rc::new(code_highlight::highlight(&language, code)))
-                .clone();
+            let tokens = self.token_cache.entry(key).or_insert_with(|| Rc::new(code_highlight::highlight(&language, code))).clone();
             used.push(key);
             for (range, class) in tokens.iter() {
-                result.push((
-                    (body_start + range.start) as u32,
-                    (body_start + range.end) as u32,
-                    *class,
-                ));
+                result.push(((body_start + range.start) as u32, (body_start + range.end) as u32, *class));
             }
         }
         if full && self.token_cache.len() > used.len() + 64 {
@@ -1335,7 +1333,8 @@ fn line_differences(have: &LineDecorations, want: &LineDecorations) -> String {
     let mut out = Vec::new();
     let mut field = |name: &str, a: String, b: String| {
         if a != b {
-            let cut = |s: String| if s.len() > 600 { format!("{}…", &s[..s.char_indices().nth(600).map_or(s.len(), |(i, _)| i)]) } else { s };
+            let cut =
+                |s: String| if s.len() > 600 { format!("{}…", &s[..s.char_indices().nth(600).map_or(s.len(), |(i, _)| i)]) } else { s };
             out.push(format!("{name}: partial {} / full {}", cut(a), cut(b)));
         }
     };
@@ -1347,7 +1346,8 @@ fn line_differences(have: &LineDecorations, want: &LineDecorations) -> String {
     field("strong/color", format!("{:?}{:?}", have.strong, have.color), format!("{:?}{:?}", want.strong, want.color));
     let block = |d: &LineDecorations| d.block.as_ref().map(|b| (b.from, b.to, b.key, b.base_key));
     field("block", format!("{:?}", block(have)), format!("{:?}", block(want)));
-    let embeds = |d: &LineDecorations| d.embeds.iter().map(|e| (e.from, e.key, e.cache.clone(), format!("{:?}", e.spec))).collect::<Vec<_>>();
+    let embeds =
+        |d: &LineDecorations| d.embeds.iter().map(|e| (e.from, e.key, e.cache.clone(), format!("{:?}", e.spec))).collect::<Vec<_>>();
     field("embeds", format!("{:?}", embeds(have)), format!("{:?}", embeds(want)));
     field("styled", format!("{:?}", have.styled), format!("{:?}", want.styled));
     let math = |d: &LineDecorations| d.math.iter().map(|(at, m)| (*at, m.key)).collect::<Vec<_>>();

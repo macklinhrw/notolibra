@@ -54,7 +54,8 @@ pub fn covering(view: Rect, scale: f64, margin: i32) -> Vec<TileKey> {
         return Vec::new();
     }
     let (cx, cy) = (view.x + view.w / 2.0, view.y + view.h / 2.0);
-    let mut keys: Vec<TileKey> = (r0..=r1).flat_map(|row| (c0..=c1).map(move |column| TileKey { column, row, scale: scale.to_bits() })).collect();
+    let mut keys: Vec<TileKey> =
+        (r0..=r1).flat_map(|row| (c0..=c1).map(move |column| TileKey { column, row, scale: scale.to_bits() })).collect();
     keys.sort_by(|a, b| {
         let distance = |k: &TileKey| {
             let r = k.page_rect();
@@ -87,21 +88,23 @@ impl Workers {
                 let shared = shared.clone();
                 std::thread::Builder::new()
                     .name(format!("{name}-{i}"))
-                    .spawn(move || loop {
-                        let job = {
-                            let (lock, ready) = &*shared;
-                            let mut queue = lock.lock().expect("queue");
-                            loop {
-                                if queue.stopped {
-                                    return;
+                    .spawn(move || {
+                        loop {
+                            let job = {
+                                let (lock, ready) = &*shared;
+                                let mut queue = lock.lock().expect("queue");
+                                loop {
+                                    if queue.stopped {
+                                        return;
+                                    }
+                                    if let Some((_, job)) = queue.jobs.pop_back() {
+                                        break job;
+                                    }
+                                    queue = ready.wait(queue).expect("queue");
                                 }
-                                if let Some((_, job)) = queue.jobs.pop_back() {
-                                    break job;
-                                }
-                                queue = ready.wait(queue).expect("queue");
-                            }
-                        };
-                        job();
+                            };
+                            job();
+                        }
                     })
                     .expect("worker thread")
             })

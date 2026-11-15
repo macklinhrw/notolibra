@@ -49,7 +49,10 @@ impl ChatPane {
     pub fn composer_chips_for_test(&self, cx: &App) -> Vec<(String, String, bool)> {
         let text = self.composer.read(cx).text();
         let have = self.records_for(text);
-        chat_model::context::context_references(text).into_iter().map(|r| (r.kind.clone(), r.id.clone(), have.iter().any(|h| h.id == r.id))).collect()
+        chat_model::context::context_references(text)
+            .into_iter()
+            .map(|r| (r.kind.clone(), r.id.clone(), have.iter().any(|h| h.id == r.id)))
+            .collect()
     }
 
     /// After a paste: chips in the composer with no record here take theirs
@@ -61,7 +64,11 @@ impl ChatPane {
         }
         let missing: Vec<ContextRecord> = {
             let have = self.records_for(text);
-            chat_model::context::context_references(text).iter().filter(|r| !have.iter().any(|h| h.id == r.id)).filter_map(|r| recall(&r.id)).collect()
+            chat_model::context::context_references(text)
+                .iter()
+                .filter(|r| !have.iter().any(|h| h.id == r.id))
+                .filter_map(|r| recall(&r.id))
+                .collect()
         };
         if !missing.is_empty() {
             self.add_records(missing);
@@ -71,7 +78,16 @@ impl ChatPane {
     /// ⌘V of a chat link alone: a chat chip instead. `false` leaves the paste.
     pub(super) fn paste_chat_link(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((thread, label)) = pasted_chat(text) else { return false };
-        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == thread).map(|s| s.title).filter(|t| !t.is_empty()).unwrap_or(if label.is_empty() { "Chat".into() } else { label });
+        let title = self
+            .hub
+            .read(cx)
+            .service
+            .summaries()
+            .into_iter()
+            .find(|s| s.id == thread)
+            .map(|s| s.title)
+            .filter(|t| !t.is_empty())
+            .unwrap_or(if label.is_empty() { "Chat".into() } else { label });
         let record = self.chat_record(&thread, &title, cx);
         self.insert_records(vec![record], window, cx);
         true

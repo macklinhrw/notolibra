@@ -23,7 +23,11 @@ use gpui_kit::*;
 use organize::pomodoro::{self as pomo, Status};
 
 /// Follows the vault's Organize state (another one when another vault opens).
-fn follow<V: 'static>(observed: &mut Option<(EntityId, Subscription)>, cx: &mut Context<V>, changed: fn(&mut V, &mut Context<V>)) -> Option<Entity<Organize>> {
+fn follow<V: 'static>(
+    observed: &mut Option<(EntityId, Subscription)>,
+    cx: &mut Context<V>,
+    changed: fn(&mut V, &mut Context<V>),
+) -> Option<Entity<Organize>> {
     let organize = Organize::current(cx)?;
     if observed.as_ref().is_none_or(|(id, _)| *id != organize.entity_id()) {
         let subscription = cx.observe(&organize, move |this, _, cx| changed(this, cx));
@@ -51,14 +55,21 @@ fn pomodoro_shown(cx: &App) -> Option<Shown> {
     }
     let settings = pomodoro_settings(&organize.settings);
     let left = pomo::remaining_of(state, &settings, clock::now_ms());
-    Some(Shown { phase: state.phase, status: state.status, minutes: (left + 59_999) / 60_000, ends_at: (state.status == Status::Running).then_some(state.ends_at).flatten() })
+    Some(Shown {
+        phase: state.phase,
+        status: state.status,
+        minutes: (left + 59_999) / 60_000,
+        ends_at: (state.status == Status::Running).then_some(state.ends_at).flatten(),
+    })
 }
 
 /// The Pomodoro button's muted tooltip line.
 pub fn pomodoro_hint(cx: &App) -> String {
     match pomodoro_shown(cx) {
         None => "Focus in timed sessions with breaks".into(),
-        Some(shown) => format!("{} · {}{} min left", shown.phase.name(), if shown.status == Status::Paused { "paused, " } else { "" }, shown.minutes),
+        Some(shown) => {
+            format!("{} · {}{} min left", shown.phase.name(), if shown.status == Status::Paused { "paused, " } else { "" }, shown.minutes)
+        }
     }
 }
 
@@ -109,7 +120,11 @@ impl PomodoroBadge {
         // Kept while it would wake within a quarter second of when it should
         // (a clock that jumped, after sleep say, schedules it again).
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait.max(0) as u64);
-        if self.ticking.as_ref().is_some_and(|(at, _)| (*at).max(deadline).duration_since((*at).min(deadline)) < std::time::Duration::from_millis(250)) {
+        if self
+            .ticking
+            .as_ref()
+            .is_some_and(|(at, _)| (*at).max(deadline).duration_since((*at).min(deadline)) < std::time::Duration::from_millis(250))
+        {
             return;
         }
         log::debug!("ribbon: Pomodoro badge wakes in {wait} ms");
@@ -165,7 +180,13 @@ fn session_ring(tone: ui::Tone, cx: &App) -> Div {
         _ => c.accent,
     };
     let track = c.foreground.opacity(ui::tint::alpha(&c, 0.12, 0.1));
-    div().absolute().inset_0().flex().items_center().justify_center().child(ui::ProgressRing::new(progress, RING).stroke(2.).inset(1.).track(track).color(color))
+    div()
+        .absolute()
+        .inset_0()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(ui::ProgressRing::new(progress, RING).stroke(2.).inset(1.).track(track).color(color))
 }
 
 /// The ring's diameter: inside the 34 × 32 button, clear of its corners.
@@ -178,7 +199,8 @@ fn corner(badge: ui::Badge) -> Div {
 
 /// Unread arrivals, as the bell counts them.
 pub fn unread(cx: &mut App) -> usize {
-    Organize::current(cx).map_or(0, |organize| organize.update(cx, |o, _| o.notification_view().arrived.iter().filter(|a| a.unread).count()))
+    Organize::current(cx)
+        .map_or(0, |organize| organize.update(cx, |o, _| o.notification_view().arrived.iter().filter(|a| a.unread).count()))
 }
 
 pub struct BellBadge {
@@ -287,6 +309,7 @@ impl Render for AudioBadge {
         if self.playing == 0 {
             return div().into_any_element();
         }
-        corner(ui::Badge::count(if self.playing > 9 { "9+".to_owned() } else { self.playing.to_string() }).tone(ui::Tone::Accent)).into_any_element()
+        corner(ui::Badge::count(if self.playing > 9 { "9+".to_owned() } else { self.playing.to_string() }).tone(ui::Tone::Accent))
+            .into_any_element()
     }
 }

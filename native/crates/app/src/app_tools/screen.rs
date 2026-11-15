@@ -46,12 +46,15 @@ fn example(tool: &Tool) -> String {
     let mut args = Map::new();
     for name in schema["required"].as_array().into_iter().flatten().filter_map(Value::as_str) {
         let kind = schema["properties"][name]["type"].as_str().unwrap_or("string");
-        args.insert(name.to_owned(), match kind {
-            "integer" | "number" => Value::from(1),
-            "boolean" => Value::Bool(false),
-            "array" => Value::Array(Vec::new()),
-            _ => Value::String(String::new()),
-        });
+        args.insert(
+            name.to_owned(),
+            match kind {
+                "integer" | "number" => Value::from(1),
+                "boolean" => Value::Bool(false),
+                "array" => Value::Array(Vec::new()),
+                _ => Value::String(String::new()),
+            },
+        );
     }
     serde_json::to_string_pretty(&Value::Object(args)).unwrap_or_else(|_| "{}".into())
 }
@@ -74,7 +77,17 @@ impl AgentToolsPane {
             }),
             cx.observe(&log, |_, _, cx| cx.notify()),
         ];
-        AgentToolsPane { filter, args, selected: first, tab: 0, running: false, answer: None, log, focus: cx.focus_handle(), _subscriptions: subscriptions }
+        AgentToolsPane {
+            filter,
+            args,
+            selected: first,
+            tab: 0,
+            running: false,
+            answer: None,
+            log,
+            focus: cx.focus_handle(),
+            _subscriptions: subscriptions,
+        }
     }
 
     fn select(&mut self, name: &'static str, args: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
@@ -92,7 +105,11 @@ impl AgentToolsPane {
         let args = match serde_json::from_str::<Value>(if text.trim().is_empty() { "{}" } else { &text }) {
             Ok(value @ Value::Object(_)) => value,
             Ok(_) | Err(_) => {
-                self.answer = Some(Answer { tool: tool.name, result: ToolResult::failed("The arguments must be a JSON object, such as {\"note\": \"Welcome\"}."), ms: 0. });
+                self.answer = Some(Answer {
+                    tool: tool.name,
+                    result: ToolResult::failed("The arguments must be a JSON object, such as {\"note\": \"Welcome\"}."),
+                    ms: 0.,
+                });
                 cx.notify();
                 return;
             }
@@ -142,7 +159,13 @@ impl AgentToolsPane {
                 continue;
             }
             shown += tools.len();
-            list = list.child(div().px(px(8.)).pt(px(10.)).pb(px(2.)).text_style(Type::Caption).text_color(c.muted_foreground).child(format!("{} · {}", category.label().to_uppercase(), tools.len())));
+            list = list.child(
+                div().px(px(8.)).pt(px(10.)).pb(px(2.)).text_style(Type::Caption).text_color(c.muted_foreground).child(format!(
+                    "{} · {}",
+                    category.label().to_uppercase(),
+                    tools.len()
+                )),
+            );
             for tool in tools {
                 let name = tool.name;
                 list = list.child(
@@ -181,7 +204,11 @@ impl AgentToolsPane {
                     .child(Badge::new(tool.effect.label()).tone(tone(tool.effect))),
             )
             .child(div().text_style(Type::Body).text_color(c.foreground).child(tool.description))
-            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!("Work log: “{}” while it runs, “{}” when done (with the arguments below).", (tool.title)(&self.example_args(cx), true), (tool.title)(&self.example_args(cx), false))))
+            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!(
+                "Work log: “{}” while it runs, “{}” when done (with the arguments below).",
+                (tool.title)(&self.example_args(cx), true),
+                (tool.title)(&self.example_args(cx), false)
+            )))
             .child(SectionHeader::new("Parameters").overline())
             .child(self.render_parameters(tool, c))
             .child(SectionHeader::new("Try it").overline().description(match tool.effect {
@@ -195,25 +222,60 @@ impl AgentToolsPane {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(Button::new("agent-tools-run").label(if self.running { "Running…" } else { "Run" }).icon("play").primary().disabled(self.running).on_click(cx.listener(|this, _, _, cx| this.run_selected(cx))))
+                    .child(
+                        Button::new("agent-tools-run")
+                            .label(if self.running { "Running…" } else { "Run" })
+                            .icon("play")
+                            .primary()
+                            .disabled(self.running)
+                            .on_click(cx.listener(|this, _, _, cx| this.run_selected(cx))),
+                    )
                     .when_some(answer, |row, answer| {
-                        row.child(Badge::new(if answer.result.success { "Succeeded" } else { "Failed" }).tone(if answer.result.success { Tone::Success } else { Tone::Danger }))
-                            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!("{:.1} ms, {} characters{}", answer.ms, answer.result.text.chars().count(), if answer.result.images.is_empty() { String::new() } else { format!(", {} image(s)", answer.result.images.len()) })))
+                        row.child(Badge::new(if answer.result.success { "Succeeded" } else { "Failed" }).tone(if answer.result.success {
+                            Tone::Success
+                        } else {
+                            Tone::Danger
+                        }))
+                        .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!(
+                            "{:.1} ms, {} characters{}",
+                            answer.ms,
+                            answer.result.text.chars().count(),
+                            if answer.result.images.is_empty() {
+                                String::new()
+                            } else {
+                                format!(", {} image(s)", answer.result.images.len())
+                            }
+                        )))
                     }),
             )
             .when_some(answer, |d, answer| {
                 d.child(
-                    div()
-                        .p(px(12.))
-                        .rounded(ui::radius::LG)
-                        .bg(c.surface_sunken)
-                        .border_1()
-                        .border_color(c.border)
-                        .children(answer.result.text.chars().take(60_000).collect::<String>().lines().map(|line| mono(if line.is_empty() { " ".to_owned() } else { line.to_owned() }, c.foreground)).collect::<Vec<_>>()),
+                    div().p(px(12.)).rounded(ui::radius::LG).bg(c.surface_sunken).border_1().border_color(c.border).children(
+                        answer
+                            .result
+                            .text
+                            .chars()
+                            .take(60_000)
+                            .collect::<String>()
+                            .lines()
+                            .map(|line| mono(if line.is_empty() { " ".to_owned() } else { line.to_owned() }, c.foreground))
+                            .collect::<Vec<_>>(),
+                    ),
                 )
             })
-            .child(SectionHeader::new("Input schema").overline().description("As Codex (dynamicTools) and Claude (MCP tools/list) receive it."))
-            .child(div().p(px(12.)).rounded(ui::radius::LG).bg(c.surface_sunken).border_1().border_color(c.border).children(schema.lines().map(|line| mono(if line.is_empty() { " ".to_owned() } else { line.to_owned() }, c.foreground).whitespace_nowrap()).collect::<Vec<_>>()))
+            .child(
+                SectionHeader::new("Input schema")
+                    .overline()
+                    .description("As Codex (dynamicTools) and Claude (MCP tools/list) receive it."),
+            )
+            .child(
+                div().p(px(12.)).rounded(ui::radius::LG).bg(c.surface_sunken).border_1().border_color(c.border).children(
+                    schema
+                        .lines()
+                        .map(|line| mono(if line.is_empty() { " ".to_owned() } else { line.to_owned() }, c.foreground).whitespace_nowrap())
+                        .collect::<Vec<_>>(),
+                ),
+            )
     }
 
     /// The schema's properties as rows: name, type, required, description.
@@ -224,7 +286,10 @@ impl AgentToolsPane {
             return div().text_style(Type::Small).text_color(c.muted_foreground).child("None.").into_any_element();
         };
         let kind = |p: &Value| match &p["type"] {
-            Value::String(t) if p.get("enum").is_some() => format!("{t}: {}", p["enum"].as_array().map(|e| e.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | ")).unwrap_or_default()),
+            Value::String(t) if p.get("enum").is_some() => format!(
+                "{t}: {}",
+                p["enum"].as_array().map(|e| e.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | ")).unwrap_or_default()
+            ),
             Value::String(t) => t.clone(),
             Value::Array(ts) => ts.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" | "),
             _ => "any".into(),
@@ -249,10 +314,24 @@ impl AgentToolsPane {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .child(div().flex().items_center().gap(px(6.)).child(mono(name.clone(), c.foreground)).when(required.contains(&name.as_str()), |d| d.child(Badge::new("required").tone(Tone::Accent))))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(6.))
+                                    .child(mono(name.clone(), c.foreground))
+                                    .when(required.contains(&name.as_str()), |d| d.child(Badge::new("required").tone(Tone::Accent))),
+                            )
                             .child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(kind(property))),
                     )
-                    .child(div().flex_1().min_w_0().text_style(Type::Small).text_color(c.foreground).child(property["description"].as_str().unwrap_or("").to_owned()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_style(Type::Small)
+                            .text_color(c.foreground)
+                            .child(property["description"].as_str().unwrap_or("").to_owned()),
+                    )
             }))
             .into_any_element()
     }
@@ -264,13 +343,17 @@ impl AgentToolsPane {
     fn render_calls(&self, c: &ui::Colors, cx: &mut Context<Self>) -> impl IntoElement {
         let calls: Vec<CallRecord> = self.log.read(cx).calls.iter().rev().cloned().collect();
         let mut list = div().flex().flex_col().gap(px(6.)).p(px(20.)).max_w(px(980.));
-        list = list.child(SectionHeader::new("Recent calls").description("The latest 200 calls from chats and from this screen, newest first. Click one to load it into the runner."));
+        list = list.child(
+            SectionHeader::new("Recent calls")
+                .description("The latest 200 calls from chats and from this screen, newest first. Click one to load it into the runner."),
+        );
         if calls.is_empty() {
             return list.child(EmptyState::new("No calls yet").icon("clock").description("Calls appear here as chats use the tools."));
         }
         for (index, call) in calls.into_iter().enumerate() {
             let ok = call.result.as_ref().is_some_and(|r| r.success);
-            let first = call.result.as_ref().map(|r| r.text.lines().next().unwrap_or("").chars().take(160).collect::<String>()).unwrap_or_default();
+            let first =
+                call.result.as_ref().map(|r| r.text.lines().next().unwrap_or("").chars().take(160).collect::<String>()).unwrap_or_default();
             let from = call.chat.as_ref().map(|c| format!("chat {}", &c[..8.min(c.len())])).unwrap_or_else(|| "this screen".into());
             let args = serde_json::to_string(&call.args).unwrap_or_default();
             let tool = call.tool.clone();
@@ -299,8 +382,15 @@ impl AgentToolsPane {
                             .items_center()
                             .gap(px(8.))
                             .child(Badge::new(if ok { "ok" } else { "failed" }).tone(if ok { Tone::Success } else { Tone::Danger }))
-                            .child(div().font_family(ui::MONO).text_style(Type::BodyStrong).text_color(c.foreground).child(call.tool.clone()))
-                            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!("{} · {from} · {:.1} ms", call.at, call.ms))),
+                            .child(
+                                div().font_family(ui::MONO).text_style(Type::BodyStrong).text_color(c.foreground).child(call.tool.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_style(Type::Small)
+                                    .text_color(c.muted_foreground)
+                                    .child(format!("{} · {from} · {:.1} ms", call.at, call.ms)),
+                            ),
                     )
                     .child(mono(args.chars().take(300).collect::<String>(), c.muted_foreground))
                     .child(div().text_style(Type::Small).text_color(c.foreground).child(first)),
@@ -329,12 +419,19 @@ impl Render for AgentToolsPane {
             .border_b_1()
             .border_color(c.border)
             .child(div().text_style(Type::Title).text_color(c.foreground).child("Agent tools"))
-            .child(div().text_style(Type::Small).text_color(c.muted_foreground).child(format!("{count} tools offered to Codex and Claude chats as “{}”", chat_model::instructions::TOOL_NAMESPACE)))
+            .child(
+                div()
+                    .text_style(Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(format!("{count} tools offered to Codex and Claude chats as “{}”", chat_model::instructions::TOOL_NAMESPACE)),
+            )
             .child(div().flex_1())
-            .child(Segmented::new("agent-tools-tab").segments(["Tools", "Recent calls"]).selected(self.tab).on_change(cx.listener(|this, index: &usize, _, cx| {
-                this.tab = *index;
-                cx.notify();
-            })));
+            .child(Segmented::new("agent-tools-tab").segments(["Tools", "Recent calls"]).selected(self.tab).on_change(cx.listener(
+                |this, index: &usize, _, cx| {
+                    this.tab = *index;
+                    cx.notify();
+                },
+            )));
         let body = if self.tab == 1 {
             div().id("agent-tools-calls").flex_1().min_h_0().overflow_y_scrollbar().child(self.render_calls(&c, cx)).into_any_element()
         } else {

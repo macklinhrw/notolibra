@@ -46,7 +46,10 @@ pub enum Command {
     /// `-` `0` `=`: flat, natural, sharp.
     Accidental(i32),
     /// A–G (0 is C).
-    Pitch { step: i32, direction: Direction },
+    Pitch {
+        step: i32,
+        direction: Direction,
+    },
     /// `,`: rests instead of notes.
     ToggleRests,
     /// Q: chords.
@@ -67,10 +70,16 @@ pub enum Command {
     Articulation(&'static str),
     Dynamic(String),
     /// ← →: the caret by an eighth, or the selection to the next item.
-    Move { by: i32, extend: bool },
+    Move {
+        by: i32,
+        extend: bool,
+    },
     /// ↑ ↓ in input: the caret to the staff above or below.
     Staff(i32),
-    Transpose { how: Transpose, by: i32 },
+    Transpose {
+        how: Transpose,
+        by: i32,
+    },
     /// ⌥← →: swap with the neighbouring note.
     Shift(i32),
     /// ⌥- ⌥=: respell with the letter below or above.
@@ -82,21 +91,41 @@ pub enum Command {
     Undo,
     Redo,
     /// A click: select the item (`extend` adds to the selection).
-    Select { staff: usize, voice: usize, id: String, extend: bool },
+    Select {
+        staff: usize,
+        voice: usize,
+        id: String,
+        extend: bool,
+    },
     /// A click in note input: the caret there.
     Place(Caret),
     /// A click on a staff in note input: a note of that pitch (steps from
     /// C0) there, as a letter would write it.
-    WriteAt { caret: Caret, diatonic: i32 },
+    WriteAt {
+        caret: Caret,
+        diatonic: i32,
+    },
     /// Popovers (⇧K ⇧M ⇧C ⇧T): at the caret or the selection.
-    Key { fifths: i32, mode: &'static str },
-    Time { count: u32, unit: u32 },
+    Key {
+        fifths: i32,
+        mode: &'static str,
+    },
+    Time {
+        count: u32,
+        unit: u32,
+    },
     Clef(&'static str),
-    Tempo { text: Option<String>, bpm: Option<u32> },
+    Tempo {
+        text: Option<String>,
+        bpm: Option<u32>,
+    },
     SelectAll,
     /// The Instruments panel: a staff's `midiInstrument` (`None`: the
     /// defaults decide).
-    SetSound { staff: usize, value: Option<String> },
+    SetSound {
+        staff: usize,
+        value: Option<String>,
+    },
 }
 
 /// What a command did, for the view.
@@ -169,7 +198,18 @@ impl Editor {
         let mut score = Score::default();
         score.meters.push((Frac::ZERO, 4, 4));
         let mut staff = Staff::default();
-        staff.voices.push(vec![Event { grace: None, time: Frac::ZERO, length: Frac::int(1), written: (0, 0), tuplet: None, kind: Kind::BarRest, post: Vec::new(), id: "e0".into(), span: 0..0, lyrics: Vec::new() }]);
+        staff.voices.push(vec![Event {
+            grace: None,
+            time: Frac::ZERO,
+            length: Frac::int(1),
+            written: (0, 0),
+            tuplet: None,
+            kind: Kind::BarRest,
+            post: Vec::new(),
+            id: "e0".into(),
+            span: 0..0,
+            lyrics: Vec::new(),
+        }]);
         score.staves.push(staff);
         score
     }
@@ -197,7 +237,9 @@ impl Editor {
         self.snapshot();
         self.score = score;
         let score = &self.score;
-        self.selection.retain(|(s, v, id)| score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id)));
+        self.selection.retain(|(s, v, id)| {
+            score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id))
+        });
         self.caret = None;
         self.last_input = None;
     }
@@ -250,7 +292,8 @@ impl Editor {
 
     /// The selected events, in time order.
     fn selected_events(&self) -> Vec<(usize, usize, Event)> {
-        let mut out: Vec<(usize, usize, Event)> = self.selection.iter().filter_map(|(s, v, id)| self.event(*s, *v, id).map(|e| (*s, *v, e.clone()))).collect();
+        let mut out: Vec<(usize, usize, Event)> =
+            self.selection.iter().filter_map(|(s, v, id)| self.event(*s, *v, id).map(|e| (*s, *v, e.clone()))).collect();
         out.sort_by(|a, b| a.2.time.cmp(&b.2.time).then(a.0.cmp(&b.0)));
         out
     }
@@ -283,7 +326,10 @@ impl Editor {
                     None => {
                         // After the last note of the top voice.
                         let voice = self.score.staves.first().and_then(|s| s.voices.first());
-                        let end = voice.and_then(|v| v.iter().rev().find(|e| matches!(e.kind, Kind::Note { .. }))).map(|e| e.time + e.length).unwrap_or(Frac::ZERO);
+                        let end = voice
+                            .and_then(|v| v.iter().rev().find(|e| matches!(e.kind, Kind::Note { .. })))
+                            .map(|e| e.time + e.length)
+                            .unwrap_or(Frac::ZERO);
                         Caret { staff: 0, voice: 0, time: end }
                     }
                 };
@@ -417,7 +463,14 @@ impl Editor {
             }
             Command::TupletStart => {
                 if let Some(caret) = self.caret {
-                    let id = 1 + self.score.staves.iter().flat_map(|s| s.voices.iter().flatten()).filter_map(|e| e.tuplet.as_ref().map(|t| t.id)).max().unwrap_or(0);
+                    let id = 1 + self
+                        .score
+                        .staves
+                        .iter()
+                        .flat_map(|s| s.voices.iter().flatten())
+                        .filter_map(|e| e.tuplet.as_ref().map(|t| t.id))
+                        .max()
+                        .unwrap_or(0);
                     let tuplet = Tuplet { id, num: 3, den: 2 };
                     // A triplet spans two of the current value.
                     let end = caret.time + Frac::of_value(self.value.0, self.value.1) * Frac::int(2);
@@ -450,7 +503,11 @@ impl Editor {
                 };
             }
             Command::Dynamic(name) => {
-                let target = if self.caret.is_some() { self.last_input.clone() } else { self.selected_events().first().map(|(s, v, e)| (*s, *v, e.id.clone())) };
+                let target = if self.caret.is_some() {
+                    self.last_input.clone()
+                } else {
+                    self.selected_events().first().map(|(s, v, e)| (*s, *v, e.id.clone()))
+                };
                 if let Some((s, v, id)) = target {
                     self.snapshot();
                     if let Some(event) = self.event_mut(s, v, &id) {
@@ -531,7 +588,9 @@ impl Editor {
             Command::Undo => {
                 if let Some(previous) = self.undo.pop() {
                     self.redo.push(std::mem::replace(&mut self.score, previous));
-                    self.selection.retain(|(s, v, id)| self.score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id)));
+                    self.selection.retain(|(s, v, id)| {
+                        self.score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id))
+                    });
                     effect.changed = true;
                 }
             }
@@ -552,7 +611,9 @@ impl Editor {
                 } else {
                     self.selection = vec![item];
                 }
-                if let Some(Kind::Note { pitches, .. }) = self.selection.last().and_then(|(s, v, id)| self.event(*s, *v, id)).map(|e| e.kind.clone()) {
+                if let Some(Kind::Note { pitches, .. }) =
+                    self.selection.last().and_then(|(s, v, id)| self.event(*s, *v, id)).map(|e| e.kind.clone())
+                {
                     effect.sound = pitches.iter().map(|(p, _)| p.midi().clamp(0, 127) as u8).collect();
                 }
             }
@@ -591,7 +652,21 @@ impl Editor {
                 let voice = self.voice_mut(staff, 0);
                 voice.retain(|e| !(matches!(e.kind, Kind::Clef(_)) && e.time == time));
                 let at = voice.partition_point(|e| e.time < time);
-                voice.insert(at, Event { grace: None, time, length: Frac::ZERO, written: (0, 0), tuplet: None, kind: Kind::Clef(name), post: Vec::new(), id, span: 0..0, lyrics: Vec::new() });
+                voice.insert(
+                    at,
+                    Event {
+                        grace: None,
+                        time,
+                        length: Frac::ZERO,
+                        written: (0, 0),
+                        tuplet: None,
+                        kind: Kind::Clef(name),
+                        post: Vec::new(),
+                        id,
+                        span: 0..0,
+                        lyrics: Vec::new(),
+                    },
+                );
                 effect.changed = true;
             }
             Command::Tempo { text, bpm } => {
@@ -616,7 +691,11 @@ impl Editor {
                     .staves
                     .iter()
                     .enumerate()
-                    .flat_map(|(s, staff)| staff.voices.iter().enumerate().flat_map(move |(v, voice)| voice.iter().filter(|e| matches!(e.kind, Kind::Note { .. } | Kind::Rest)).map(move |e| (s, v, e.id.clone()))))
+                    .flat_map(|(s, staff)| {
+                        staff.voices.iter().enumerate().flat_map(move |(v, voice)| {
+                            voice.iter().filter(|e| matches!(e.kind, Kind::Note { .. } | Kind::Rest)).map(move |e| (s, v, e.id.clone()))
+                        })
+                    })
                     .collect();
             }
         }
@@ -633,7 +712,11 @@ impl Editor {
     /// accidental unless one was chosen.
     fn pick_pitch(&self, caret: Caret, step: i32, direction: Direction) -> Pitch {
         let before = self.score.staves.get(caret.staff).and_then(|s| s.voices.get(caret.voice)).and_then(|voice| {
-            voice.iter().rev().filter(|e| e.time < caret.time).find_map(|e| if let Kind::Note { pitches, .. } = &e.kind { pitches.first().map(|(p, _)| *p) } else { None })
+            voice
+                .iter()
+                .rev()
+                .filter(|e| e.time < caret.time)
+                .find_map(|e| if let Kind::Note { pitches, .. } = &e.kind { pitches.first().map(|(p, _)| *p) } else { None })
         });
         let reference = self.last_pitch.or(before).unwrap_or_else(|| {
             // The staff's middle line.
@@ -707,7 +790,18 @@ impl Editor {
         if let Some((p, _)) = pitches.as_ref().and_then(|p| p.first()) {
             self.last_pitch = Some(*p);
         }
-        let event = Event { grace: None, time: caret.time, length, written: self.value, tuplet: self.tuplet.as_ref().map(|t| t.0.clone()), kind, post: Vec::new(), id: id.clone(), span: 0..0, lyrics: Vec::new() };
+        let event = Event {
+            grace: None,
+            time: caret.time,
+            length,
+            written: self.value,
+            tuplet: self.tuplet.as_ref().map(|t| t.0.clone()),
+            kind,
+            post: Vec::new(),
+            id: id.clone(),
+            span: 0..0,
+            lyrics: Vec::new(),
+        };
         let voice = self.voice_mut(caret.staff, caret.voice);
         overwrite(voice, caret.time, vec![event]);
         self.last_input = Some((caret.staff, caret.voice, id));
@@ -780,7 +874,18 @@ impl Editor {
             overwrite(voice, e.time, vec![event]);
             if shorter {
                 // What it left is a rest.
-                let gap = Event { grace: None, time: e.time + length, length: e.length - length, written: (0, 0), tuplet: None, kind: Kind::Rest, post: Vec::new(), id: String::new(), span: 0..0, lyrics: Vec::new() };
+                let gap = Event {
+                    grace: None,
+                    time: e.time + length,
+                    length: e.length - length,
+                    written: (0, 0),
+                    tuplet: None,
+                    kind: Kind::Rest,
+                    post: Vec::new(),
+                    id: String::new(),
+                    span: 0..0,
+                    lyrics: Vec::new(),
+                };
                 let id = self.id();
                 let voice = self.voice_mut(s, v);
                 overwrite(voice, gap.time, vec![Event { id, ..gap }]);
@@ -792,7 +897,13 @@ impl Editor {
     fn move_selection(&mut self, by: i32, extend: bool) {
         let Some((s, v, id)) = self.selection.last().cloned() else {
             // Nothing selected: the first item.
-            if let Some(event) = self.score.staves.first().and_then(|st| st.voices.first()).and_then(|voice| voice.iter().find(|e| matches!(e.kind, Kind::Note { .. } | Kind::Rest | Kind::BarRest))) {
+            if let Some(event) = self
+                .score
+                .staves
+                .first()
+                .and_then(|st| st.voices.first())
+                .and_then(|voice| voice.iter().find(|e| matches!(e.kind, Kind::Note { .. } | Kind::Rest | Kind::BarRest)))
+            {
                 self.selection = vec![(0, 0, event.id.clone())];
             }
             return;
@@ -824,7 +935,12 @@ impl Editor {
         let Some(voice) = self.score.staves.get(*s).and_then(|st| st.voices.get(*v)) else { return false };
         let Some(at) = voice.iter().position(|x| x.id == e.id) else { return false };
         let other = at as i32 + by;
-        if other < 0 || other as usize >= voice.len() || voice[other as usize].length.is_zero() || voice[other as usize].tuplet.is_some() || e.tuplet.is_some() {
+        if other < 0
+            || other as usize >= voice.len()
+            || voice[other as usize].length.is_zero()
+            || voice[other as usize].tuplet.is_some()
+            || e.tuplet.is_some()
+        {
             return false;
         }
         self.snapshot();
@@ -874,7 +990,10 @@ impl Editor {
                     t = t.max(event.time + event.length);
                     filled.push(event);
                 }
-                while filled.last().is_some_and(|e| matches!(e.kind, Kind::Rest | Kind::BarRest | Kind::Space) && e.post.is_empty() && e.tuplet.is_none()) {
+                while filled
+                    .last()
+                    .is_some_and(|e| matches!(e.kind, Kind::Rest | Kind::BarRest | Kind::Space) && e.post.is_empty() && e.tuplet.is_none())
+                {
                     filled.pop();
                 }
                 *voice = filled;
@@ -905,12 +1024,25 @@ impl Editor {
             }
         }
         let score = &self.score;
-        self.selection.retain(|(s, v, id)| score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id)));
+        self.selection.retain(|(s, v, id)| {
+            score.staves.get(*s).and_then(|st| st.voices.get(*v)).is_some_and(|voice| voice.iter().any(|e| &e.id == id))
+        });
     }
 }
 
 fn blank_rest(time: Frac, length: Frac, voice: usize) -> Event {
-    Event { grace: None, time, length, written: (0, 0), tuplet: None, kind: if voice == 0 { Kind::Rest } else { Kind::Space }, post: Vec::new(), id: String::new(), span: 0..0, lyrics: Vec::new() }
+    Event {
+        grace: None,
+        time,
+        length,
+        written: (0, 0),
+        tuplet: None,
+        kind: if voice == 0 { Kind::Rest } else { Kind::Space },
+        post: Vec::new(),
+        id: String::new(),
+        span: 0..0,
+        lyrics: Vec::new(),
+    }
 }
 
 /// Plain rests (no marks, no tuplet) laid out as Dorico shows them: merged
@@ -947,14 +1079,22 @@ fn beat_rests(events: Vec<Event>, barlines: &[Frac], meters: &[(Frac, u32, u32)]
             let meter = meters.iter().rev().find(|m| m.0 <= bar_start).map(|m| Frac::new(m.1 as i64, m.2 as i64)).unwrap_or(Frac::int(1));
             if t == bar_start && piece_end == bar_end && bar_end - bar_start == meter {
                 let id = if first { event.id.clone() } else { String::new() };
-                out.push(Event { time: t, length: piece_end - t, written: single(piece_end - t), kind: Kind::BarRest, id, ..event.clone() });
+                out.push(Event {
+                    time: t,
+                    length: piece_end - t,
+                    written: single(piece_end - t),
+                    kind: Kind::BarRest,
+                    id,
+                    ..event.clone()
+                });
                 first = false;
                 t = piece_end;
                 continue;
             }
             // The largest plain value that fits and starts on its multiple.
             let offset = t - bar_start;
-            let value = (-1..=7).map(|log| Frac::of_value(log, 0)).find(|v| *v <= piece_end - t && (offset / *v).den == 1).unwrap_or(piece_end - t);
+            let value =
+                (-1..=7).map(|log| Frac::of_value(log, 0)).find(|v| *v <= piece_end - t && (offset / *v).den == 1).unwrap_or(piece_end - t);
             let id = if first { event.id.clone() } else { String::new() };
             out.push(Event { time: t, length: value, written: single(value), kind: Kind::Rest, id, ..event.clone() });
             first = false;
@@ -1028,7 +1168,10 @@ pub fn parse_popover(kind: Popover, text: &str) -> Result<Command, String> {
                 "c|" | "cut" => (2, 2),
                 _ => {
                     let (a, b) = lower.split_once('/').ok_or_else(|| kind.label().to_owned())?;
-                    (a.trim().parse::<u32>().map_err(|_| kind.label().to_owned())?, b.trim().parse::<u32>().map_err(|_| kind.label().to_owned())?)
+                    (
+                        a.trim().parse::<u32>().map_err(|_| kind.label().to_owned())?,
+                        b.trim().parse::<u32>().map_err(|_| kind.label().to_owned())?,
+                    )
                 }
             };
             if count == 0 || count > 64 || !unit.is_power_of_two() || unit > 64 {
@@ -1050,13 +1193,24 @@ pub fn parse_popover(kind: Popover, text: &str) -> Result<Command, String> {
         Popover::Dynamic => match lower.as_str() {
             "<" | "cresc" => Ok(Command::Crescendo),
             ">" | "dim" | "decresc" => Ok(Command::Diminuendo),
-            d if ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sfp", "fz", "rfz", "sff"].contains(&d) => Ok(Command::Dynamic(d.to_owned())),
+            d if ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "fp", "sf", "sfz", "sfp", "fz", "rfz", "sff"].contains(&d) => {
+                Ok(Command::Dynamic(d.to_owned()))
+            }
             _ => Err(kind.label().into()),
         },
         Popover::Tempo => {
             // "Andante", "96", "q=96", "Allegro 132".
-            let number = text.rsplit(|c: char| c.is_whitespace() || c == '=').next().and_then(|n| n.parse::<u32>().ok()).filter(|n| (10..=400).contains(n));
-            let words: String = text.trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace() || c == '=').trim().trim_end_matches(['q', '♩']).trim().to_owned();
+            let number = text
+                .rsplit(|c: char| c.is_whitespace() || c == '=')
+                .next()
+                .and_then(|n| n.parse::<u32>().ok())
+                .filter(|n| (10..=400).contains(n));
+            let words: String = text
+                .trim_end_matches(|c: char| c.is_ascii_digit() || c.is_whitespace() || c == '=')
+                .trim()
+                .trim_end_matches(['q', '♩'])
+                .trim()
+                .to_owned();
             if words.is_empty() && number.is_none() {
                 return Err(kind.label().into());
             }
@@ -1097,8 +1251,20 @@ pub fn overwrite(voice: &mut Vec<Event>, start: Frac, new: Vec<Event>) {
     let end = new.iter().map(|e| e.time + e.length).max().unwrap_or(start);
     let voice_end = voice.iter().map(|e| e.time + e.length).max().unwrap_or(Frac::ZERO);
     // Tuplets touched go whole.
-    let touched: Vec<u32> = voice.iter().filter(|e| e.time < end && e.time + e.length > start).filter_map(|e| e.tuplet.as_ref().map(|t| t.id)).collect();
-    let rest = |time: Frac, length: Frac| Event { grace: None, time, length, written: single(length), tuplet: None, kind: Kind::Rest, post: Vec::new(), id: String::new(), span: 0..0, lyrics: Vec::new() };
+    let touched: Vec<u32> =
+        voice.iter().filter(|e| e.time < end && e.time + e.length > start).filter_map(|e| e.tuplet.as_ref().map(|t| t.id)).collect();
+    let rest = |time: Frac, length: Frac| Event {
+        grace: None,
+        time,
+        length,
+        written: single(length),
+        tuplet: None,
+        kind: Kind::Rest,
+        post: Vec::new(),
+        id: String::new(),
+        span: 0..0,
+        lyrics: Vec::new(),
+    };
     let mut out = Vec::new();
     let mut tuplet_spans: Vec<(Frac, Frac)> = Vec::new();
     for event in voice.drain(..) {

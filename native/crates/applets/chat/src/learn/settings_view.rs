@@ -58,7 +58,8 @@ impl LearnPane {
                     let parsed = settings::Settings::parse(&text);
                     self.library.settings = parsed;
                     for data in &mut self.library.lessons {
-                        data.across = learn::library::Across { new_per_day: parsed.new_per_day.value, reviews_per_day: parsed.reviews_per_day.value };
+                        data.across =
+                            learn::library::Across { new_per_day: parsed.new_per_day.value, reviews_per_day: parsed.reviews_per_day.value };
                     }
                     (path, text)
                 })
@@ -78,13 +79,38 @@ impl LearnPane {
 
     /// One limit: its name and what it's for, a stepper, who set it, and Reset.
     #[allow(clippy::too_many_arguments)]
-    fn limit_row(&self, id: &'static str, label: &str, detail: String, value: u32, by: SetBy, step: u32, scope: Scope, make: fn(Option<u32>) -> Change, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn limit_row(
+        &self,
+        id: &'static str,
+        label: &str,
+        detail: String,
+        value: u32,
+        by: SetBy,
+        step: u32,
+        scope: Scope,
+        make: fn(Option<u32>) -> Change,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let targets = self.cards.targets.clone();
         let stepper = ui::Stepper::new(id, div().w(px(44.)).flex().justify_center().tabular_nums().child(value.to_string()))
-            .when(value > 0, |s| s.on_decrement(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![make(Some(value.saturating_sub(step)))], cx))))
+            .when(value > 0, |s| {
+                s.on_decrement(
+                    cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![make(Some(value.saturating_sub(step)))], cx)),
+                )
+            })
             .on_increment(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![make(Some(value + step))], cx)));
         let reset = (by != SetBy::Default).then(|| {
-            div().relative().child(ui::Button::new((id, 1usize)).label("Reset to default").ghost().small().on_click(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![make(None)], cx)))).child(probe(&targets, format!("{id}:reset")))
+            div()
+                .relative()
+                .child(
+                    ui::Button::new((id, 1usize))
+                        .label("Reset to default")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![make(None)], cx))),
+                )
+                .child(probe(&targets, format!("{id}:reset")))
         });
         div()
             .flex()
@@ -94,7 +120,16 @@ impl LearnPane {
             .py_3()
             .border_b_1()
             .border_color(c.border)
-            .child(div().flex_1().min_w(px(220.)).flex().flex_col().gap_0p5().child(div().text_style(ui::Type::Body).child(label.to_owned())).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(220.))
+                    .flex()
+                    .flex_col()
+                    .gap_0p5()
+                    .child(div().text_style(ui::Type::Body).child(label.to_owned()))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail)),
+            )
             .child(div().relative().child(stepper).child(probe(&targets, id.to_owned())))
             .child(div().w(px(110.)).flex().child(set_by_badge(by)))
             .child(div().w(px(130.)).flex().justify_end().children(reset))
@@ -108,8 +143,31 @@ impl LearnPane {
         let (new_default, reviews_default) = lesson.default_limits();
         let minutes = lesson.minutes_per_day.map_or("no time a day set".to_owned(), |m| format!("{m} min a day"));
         let scope = Scope::Lesson(li);
-        let heading = |title: &str, line: String| div().flex().flex_col().gap_1().pb_1().child(div().text_style(ui::Type::Heading).child(title.to_owned())).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line));
-        let sub = |title: &str, by: Option<SetBy>| div().pt_6().pb_1().flex().items_center().gap_2().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(title.to_uppercase())).children(by.map(set_by_badge));
+        let heading = |title: &str, line: String| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .pb_1()
+                .child(div().text_style(ui::Type::Heading).child(title.to_owned()))
+                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line))
+        };
+        let sub = |title: &str, by: Option<SetBy>| {
+            div()
+                .pt_6()
+                .pb_1()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(
+                    div()
+                        .text_style(ui::Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c.muted_foreground)
+                        .child(title.to_uppercase()),
+                )
+                .children(by.map(set_by_badge))
+        };
         let mut page = div().max_w(px(860.)).flex().flex_col();
         page = page
             .child(heading("This lesson", format!("Its limits a day, each review's own caps and when each review starts. The defaults follow its time a day ({minutes}) until you or the tutor set them.")))
@@ -137,15 +195,32 @@ impl LearnPane {
                     };
                     let less = change.clone();
                     let text = value.map_or("none".to_owned(), |v| v.to_string());
-                    ui::Stepper::new(("learn-settings-cap", i * 2 + which), div().w(px(44.)).flex().justify_center().tabular_nums().child(text))
-                        .when(value.is_some(), |s| s.on_decrement(cx.listener(move |this, _, _, cx| {
+                    ui::Stepper::new(
+                        ("learn-settings-cap", i * 2 + which),
+                        div().w(px(44.)).flex().justify_center().tabular_nums().child(text),
+                    )
+                    .when(value.is_some(), |s| {
+                        s.on_decrement(cx.listener(move |this, _, _, cx| {
                             let v = value.unwrap_or(0);
                             this.apply_settings(scope, vec![less(if v <= step { None } else { Some(v - step) })], cx)
-                        })))
-                        .on_increment(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![change(Some(value.map_or(first, |v| v + step)))], cx)))
+                        }))
+                    })
+                    .on_increment(cx.listener(move |this, _, _, cx| {
+                        this.apply_settings(scope, vec![change(Some(value.map_or(first, |v| v + step)))], cx)
+                    }))
                 };
                 let review = name.clone();
-                let reset = limit.is_some().then(|| ui::Button::new(("learn-settings-cap-reset", i)).label("No caps of its own").ghost().small().on_click(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![Change::ReviewLimit { review: review.clone(), new_per_day: None, reviews_per_day: None }], cx))));
+                let reset = limit.is_some().then(|| {
+                    ui::Button::new(("learn-settings-cap-reset", i)).label("No caps of its own").ghost().small().on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            this.apply_settings(
+                                scope,
+                                vec![Change::ReviewLimit { review: review.clone(), new_per_day: None, reviews_per_day: None }],
+                                cx,
+                            )
+                        },
+                    ))
+                });
                 page = page.child(
                     div()
                         .flex()
@@ -156,8 +231,22 @@ impl LearnPane {
                         .border_b_1()
                         .border_color(c.border)
                         .child(div().flex_1().min_w(px(160.)).text_style(ui::Type::Body).child(name.clone()))
-                        .child(div().flex().items_center().gap_2().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("new")).child(cap(0, new, 1, FIRST_NEW_CAP, cx)))
-                        .child(div().flex().items_center().gap_2().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("reviews")).child(cap(1, all, 10, FIRST_REVIEW_CAP, cx)))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("new"))
+                                .child(cap(0, new, 1, FIRST_NEW_CAP, cx)),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("reviews"))
+                                .child(cap(1, all, 10, FIRST_REVIEW_CAP, cx)),
+                        )
                         .child(div().w(px(150.)).flex().justify_end().children(reset)),
                 );
             }
@@ -184,23 +273,55 @@ impl LearnPane {
                 let review = name.clone();
                 let choices = others.clone();
                 let kept = after.clone();
-                let select = ui::Select::new(("learn-settings-stage", i)).options(options).selected(Some(at)).on_change(cx.listener(move |this, index: &usize, _, cx| {
-                    let after = match index.checked_sub(1) {
-                        None => After::Start,
-                        Some(j) => choices.get(j).map_or_else(|| kept.clone(), |n| After::Review(n.clone())),
-                    };
-                    this.apply_settings(scope, vec![Change::Stage { review: review.clone(), rule: Some((after, stability)) }], cx);
-                }));
+                let select = ui::Select::new(("learn-settings-stage", i)).options(options).selected(Some(at)).on_change(cx.listener(
+                    move |this, index: &usize, _, cx| {
+                        let after = match index.checked_sub(1) {
+                            None => After::Start,
+                            Some(j) => choices.get(j).map_or_else(|| kept.clone(), |n| After::Review(n.clone())),
+                        };
+                        this.apply_settings(scope, vec![Change::Stage { review: review.clone(), rule: Some((after, stability)) }], cx);
+                    },
+                ));
                 let days = matches!(after, After::Review(_)).then(|| {
                     let (more, less) = ((name.clone(), after.clone()), (name.clone(), after.clone()));
-                    div().flex().items_center().gap_2().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("at")).child(
-                        ui::Stepper::new(("learn-settings-stability", i), div().w(px(52.)).flex().justify_center().tabular_nums().child(format!("{stability} d")))
-                            .when(stability >= 1., |s| s.on_decrement(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![Change::Stage { review: less.0.clone(), rule: Some((less.1.clone(), (stability - 1.).max(0.))) }], cx))))
-                            .on_increment(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![Change::Stage { review: more.0.clone(), rule: Some((more.1.clone(), stability + 1.)) }], cx))),
-                    ).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("stability"))
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("at"))
+                        .child(
+                            ui::Stepper::new(
+                                ("learn-settings-stability", i),
+                                div().w(px(52.)).flex().justify_center().tabular_nums().child(format!("{stability} d")),
+                            )
+                            .when(stability >= 1., |s| {
+                                s.on_decrement(cx.listener(move |this, _, _, cx| {
+                                    this.apply_settings(
+                                        scope,
+                                        vec![Change::Stage {
+                                            review: less.0.clone(),
+                                            rule: Some((less.1.clone(), (stability - 1.).max(0.))),
+                                        }],
+                                        cx,
+                                    )
+                                }))
+                            })
+                            .on_increment(cx.listener(move |this, _, _, cx| {
+                                this.apply_settings(
+                                    scope,
+                                    vec![Change::Stage { review: more.0.clone(), rule: Some((more.1.clone(), stability + 1.)) }],
+                                    cx,
+                                )
+                            })),
+                        )
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("stability"))
                 });
                 let review = name.clone();
-                let reset = rule.is_some().then(|| ui::Button::new(("learn-settings-stage-reset", i)).label("Reset to default").ghost().small().on_click(cx.listener(move |this, _, _, cx| this.apply_settings(scope, vec![Change::Stage { review: review.clone(), rule: None }], cx))));
+                let reset = rule.is_some().then(|| {
+                    ui::Button::new(("learn-settings-stage-reset", i)).label("Reset to default").ghost().small().on_click(cx.listener(
+                        move |this, _, _, cx| this.apply_settings(scope, vec![Change::Stage { review: review.clone(), rule: None }], cx),
+                    ))
+                });
                 page = page.child(
                     div()
                         .flex()
@@ -210,7 +331,19 @@ impl LearnPane {
                         .py_2p5()
                         .border_b_1()
                         .border_color(c.border)
-                        .child(div().flex_1().min_w(px(160.)).flex().flex_col().child(div().text_style(ui::Type::Body).child(name.clone())).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(if rule.is_some() { "the lesson's own stage" } else { "the default stage" })))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(160.))
+                                .flex()
+                                .flex_col()
+                                .child(div().text_style(ui::Type::Body).child(name.clone()))
+                                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(if rule.is_some() {
+                                    "the lesson's own stage"
+                                } else {
+                                    "the default stage"
+                                })),
+                        )
                         .child(div().w(px(200.)).child(select))
                         .children(days)
                         .child(div().w(px(130.)).flex().justify_end().children(reset)),
@@ -228,16 +361,45 @@ impl LearnPane {
                 })
                 .collect();
             if !overrides.is_empty() {
-                page = page.child(div().pt_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Decks with their own (they win over the lesson's; edit the deck's note): {}", overrides.join("; "))));
+                page =
+                    page.child(div().pt_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                        "Decks with their own (they win over the lesson's; edit the deck's note): {}",
+                        overrides.join("; ")
+                    )));
             }
         }
         // Learn's limits across every lesson.
         let across = self.library.settings;
         let all = Scope::Learn;
         page = page
-            .child(div().pt_10().child(heading("All lessons", format!("Learn's limits across every lesson and its audio, kept in {} so they move with the vault.", settings::path()))))
-            .child(self.limit_row("learn-settings-all-new", "New cards a day", format!("Default {}", settings::DEFAULT_NEW), across.new_per_day.value, across.new_per_day.set_by, 5, all, Change::NewPerDay, c, cx))
-            .child(self.limit_row("learn-settings-all-reviews", "Reviews a day", format!("Default {}", settings::DEFAULT_REVIEWS), across.reviews_per_day.value, across.reviews_per_day.set_by, 10, all, Change::ReviewsPerDay, c, cx))
+            .child(div().pt_10().child(heading(
+                "All lessons",
+                format!("Learn's limits across every lesson and its audio, kept in {} so they move with the vault.", settings::path()),
+            )))
+            .child(self.limit_row(
+                "learn-settings-all-new",
+                "New cards a day",
+                format!("Default {}", settings::DEFAULT_NEW),
+                across.new_per_day.value,
+                across.new_per_day.set_by,
+                5,
+                all,
+                Change::NewPerDay,
+                c,
+                cx,
+            ))
+            .child(self.limit_row(
+                "learn-settings-all-reviews",
+                "Reviews a day",
+                format!("Default {}", settings::DEFAULT_REVIEWS),
+                across.reviews_per_day.value,
+                across.reviews_per_day.set_by,
+                10,
+                all,
+                Change::ReviewsPerDay,
+                c,
+                cx,
+            ))
             .child(self.autoplay_row(c, cx));
         page.children(self.render_notice(c)).into_any_element()
     }
@@ -248,13 +410,24 @@ impl LearnPane {
         let setting = self.library.settings.autoplay_audio;
         let targets = self.cards.targets.clone();
         let pane = cx.entity().downgrade();
-        let switch = ui::Switch::new("learn-settings-autoplay").checked(setting.value).accessibility_label("Play card audio by itself").on_change(move |on: &bool, _, cx| {
-            let on = *on;
-            let _ = pane.update(cx, |this, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(Some(on))], cx));
-        });
-        let reset = (setting.set_by != SetBy::Default).then(|| {
-            div().relative().child(ui::Button::new(("learn-settings-autoplay", 1usize)).label("Reset to default").ghost().small().on_click(cx.listener(|this, _, _, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(None)], cx)))).child(probe(&targets, "learn-settings-autoplay:reset".into()))
-        });
+        let switch = ui::Switch::new("learn-settings-autoplay")
+            .checked(setting.value)
+            .accessibility_label("Play card audio by itself")
+            .on_change(move |on: &bool, _, cx| {
+                let on = *on;
+                let _ = pane.update(cx, |this, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(Some(on))], cx));
+            });
+        let reset =
+            (setting.set_by != SetBy::Default).then(|| {
+                div()
+                    .relative()
+                    .child(
+                        ui::Button::new(("learn-settings-autoplay", 1usize)).label("Reset to default").ghost().small().on_click(
+                            cx.listener(|this, _, _, cx| this.apply_settings(Scope::Learn, vec![Change::AutoplayAudio(None)], cx)),
+                        ),
+                    )
+                    .child(probe(&targets, "learn-settings-autoplay:reset".into()))
+            });
         div()
             .flex()
             .flex_wrap()
@@ -274,6 +447,9 @@ impl LearnPane {
     pub fn settings_for_test(&self) -> Option<((u32, SetBy), (u32, SetBy))> {
         let li = self.lesson_index()?;
         let lesson = &self.library.lessons[li].lesson;
-        Some(((lesson.new_per_day, lesson.set_by("new_per_day")), (self.library.settings.new_per_day.value, self.library.settings.new_per_day.set_by)))
+        Some((
+            (lesson.new_per_day, lesson.set_by("new_per_day")),
+            (self.library.settings.new_per_day.value, self.library.settings.new_per_day.set_by),
+        ))
     }
 }

@@ -87,7 +87,10 @@ pub struct ImportDialog {
 impl ImportDialog {
     fn new(workspace: WeakEntity<PaneWorkspace>, window: AnyWindowHandle, cx: &mut Context<Self>) -> Self {
         let registry = crate::browsing::import::registry();
-        let profiles: Vec<SourceProfile> = browser_data::import::discover(&crate::browsing::import_home()).into_iter().filter(|p| registry.supports(p.browser.family)).collect();
+        let profiles: Vec<SourceProfile> = browser_data::import::discover(&crate::browsing::import_home())
+            .into_iter()
+            .filter(|p| registry.supports(p.browser.family))
+            .collect();
         let mut this = ImportDialog {
             workspace,
             window,
@@ -124,7 +127,10 @@ impl ImportDialog {
 
     /// The spaces Choose lists (name, tabs, chosen), for verification runs.
     pub fn spaces_for_test(&self) -> Vec<(String, usize, bool)> {
-        self.preview.as_ref().map(|s| s.spaces.iter().map(|space| (space.name.clone(), space.tabs.len(), self.spaces.contains(&space.id))).collect()).unwrap_or_default()
+        self.preview
+            .as_ref()
+            .map(|s| s.spaces.iter().map(|space| (space.name.clone(), space.tabs.len(), self.spaces.contains(&space.id))).collect())
+            .unwrap_or_default()
     }
 
     fn select_profile(&mut self, index: usize, cx: &mut Context<Self>) {
@@ -336,16 +342,27 @@ impl ImportDialog {
         let c = *ui::colors(cx);
         let mut out = Vec::new();
         let entity = cx.entity().downgrade();
-        let labels: Vec<String> = self.profiles.iter().map(|p| if p.default { format!("{} (default)", p.label()) } else { p.label() }).collect();
+        let labels: Vec<String> =
+            self.profiles.iter().map(|p| if p.default { format!("{} (default)", p.label()) } else { p.label() }).collect();
         out.push(
             ui::Field::new("From")
-                .control(ui::Select::new("import-profile").options(labels).selected(Some(self.selected)).w_full().on_change(move |index, _, cx| {
-                    let _ = entity.update(cx, |this, cx| this.select_profile(*index, cx));
-                }))
+                .control(ui::Select::new("import-profile").options(labels).selected(Some(self.selected)).w_full().on_change(
+                    move |index, _, cx| {
+                        let _ = entity.update(cx, |this, cx| this.select_profile(*index, cx));
+                    },
+                ))
                 .into_any_element(),
         );
         let kinds: AnyElement = match &self.probes {
-            None => div().flex().items_center().gap(px(8.)).py(px(8.)).text_color(c.muted_foreground).child(ui::Spinner::new("import-probing").size(ui::IconSize::Sm)).child("Looking at the profile…").into_any_element(),
+            None => div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .py(px(8.))
+                .text_color(c.muted_foreground)
+                .child(ui::Spinner::new("import-probing").size(ui::IconSize::Sm))
+                .child("Looking at the profile…")
+                .into_any_element(),
             Some(probes) => div()
                 .flex()
                 .flex_col()
@@ -374,7 +391,11 @@ impl ImportDialog {
         {
             let mut list = div().flex().flex_col().gap(px(8.)).pl(px(24.));
             list = list.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Each space becomes a workspace:"));
-            let essentials_with = session.active_space.clone().filter(|id| self.spaces.contains(id)).or_else(|| session.spaces.iter().find(|s| self.spaces.contains(&s.id)).map(|s| s.id.clone()));
+            let essentials_with = session
+                .active_space
+                .clone()
+                .filter(|id| self.spaces.contains(id))
+                .or_else(|| session.spaces.iter().find(|s| self.spaces.contains(&s.id)).map(|s| s.id.clone()));
             for space in &session.spaces {
                 let id = space.id.clone();
                 let label = match &space.icon {
@@ -389,12 +410,23 @@ impl ImportDialog {
                 if let Some((mark, name)) = self.imported_before(session, &space.id, cx) {
                     detail.push_str(&format!(" · imported before: new tabs join {mark} {name}"));
                 }
-                list = list.child(ui::Checkbox::new(SharedString::from(format!("import-space-{id}"))).label(label).description(detail).checked(self.spaces.contains(&id)).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_space(&id, cx))));
+                list = list.child(
+                    ui::Checkbox::new(SharedString::from(format!("import-space-{id}")))
+                        .label(label)
+                        .description(detail)
+                        .checked(self.spaces.contains(&id))
+                        .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_space(&id, cx))),
+                );
             }
             if !session.essentials.is_empty() {
                 let with = essentials_with.as_ref().and_then(|id| session.spaces.iter().find(|s| &s.id == id)).map(|s| s.name.clone());
                 if let Some(with) = with {
-                    list = list.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Essentials ({}) join {with}, as kept tabs.", session.essentials.len())));
+                    list = list.child(
+                        div()
+                            .text_style(ui::Type::Small)
+                            .text_color(c.muted_foreground)
+                            .child(format!("Essentials ({}) join {with}, as kept tabs.", session.essentials.len())),
+                    );
                 }
             }
             out.push(list.into_any_element());
@@ -433,7 +465,9 @@ impl ImportDialog {
             };
         }
         match (self.running == Some(kind), self.progress.get(&kind)) {
-            (true, Some((done, Some(total)))) => format!("{} of {}", crate::tool_panes::count(*done as usize), crate::tool_panes::count(*total as usize)),
+            (true, Some((done, Some(total)))) => {
+                format!("{} of {}", crate::tool_panes::count(*done as usize), crate::tool_panes::count(*total as usize))
+            }
             (true, _) => "Reading…".into(),
             _ => "Waiting".into(),
         }
@@ -449,18 +483,49 @@ impl Focusable for ImportDialog {
 impl Render for ImportDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
-        let mut body = div().flex().flex_col().gap(px(16.)).font_family(ui::FONT).text_style(ui::Type::Body).text_color(c.foreground).child(div().text_style(ui::Type::Heading).child("Import from another browser"));
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(16.))
+            .font_family(ui::FONT)
+            .text_style(ui::Type::Body)
+            .text_color(c.foreground)
+            .child(div().text_style(ui::Type::Heading).child("Import from another browser"));
         let mut actions: Vec<AnyElement> = Vec::new();
         if self.profiles.is_empty() {
-            body = body.child(ui::EmptyState::new("No other browsers found").icon("globe").description("Notolibra imports from Zen, Firefox, LibreWolf, Floorp and Waterfox profiles."));
-            actions.push(ui::Button::new("import-close").label("Close").primary().on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
+            body = body.child(
+                ui::EmptyState::new("No other browsers found")
+                    .icon("globe")
+                    .description("Notolibra imports from Zen, Firefox, LibreWolf, Floorp and Waterfox profiles."),
+            );
+            actions.push(
+                ui::Button::new("import-close")
+                    .label("Close")
+                    .primary()
+                    .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+                    .into_any_element(),
+            );
         } else {
             match &self.stage {
                 Stage::Choose => {
                     body = body.children(self.render_choose(cx));
-                    actions.push(ui::Button::new("import-cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
+                    actions.push(
+                        ui::Button::new("import-cancel")
+                            .label("Cancel")
+                            .ghost()
+                            .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx)))
+                            .into_any_element(),
+                    );
                     let ready = self.probes.is_some() && !self.chosen.is_empty();
-                    actions.push(ui::Button::new("import-start").label("Import").icon("download").primary().disabled(!ready).on_click(cx.listener(|this, _, _, cx| this.start(cx))).into_any_element());
+                    actions.push(
+                        ui::Button::new("import-start")
+                            .label("Import")
+                            .icon("download")
+                            .primary()
+                            .disabled(!ready)
+                            .on_click(cx.listener(|this, _, _, cx| this.start(cx)))
+                            .into_any_element(),
+                    );
                 }
                 Stage::Running | Stage::Done(_) => {
                     let mut kinds: Vec<DataKind> = self.chosen.iter().copied().collect();
@@ -487,14 +552,38 @@ impl Render for ImportDialog {
                                         .items_center()
                                         .justify_between()
                                         .gap(px(12.))
-                                        .child(div().flex().items_center().gap(px(8.)).flex_none().child(if failed { ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(c.warning).into_any_element() } else if done { ui::Icon::new("circle-check").size(ui::IconSize::Sm).color(c.success).into_any_element() } else { ui::Spinner::new(SharedString::from(format!("import-run-{}", kind.id()))).size(ui::IconSize::Sm).into_any_element() }).child(kind.label()))
-                                        .child(div().min_w_0().text_right().text_style(ui::Type::Small).text_color(if failed { c.warning } else { c.muted_foreground }).child(line)),
+                                        .child(
+                                            div()
+                                                .flex()
+                                                .items_center()
+                                                .gap(px(8.))
+                                                .flex_none()
+                                                .child(if failed {
+                                                    ui::Icon::new("circle-alert").size(ui::IconSize::Sm).color(c.warning).into_any_element()
+                                                } else if done {
+                                                    ui::Icon::new("circle-check").size(ui::IconSize::Sm).color(c.success).into_any_element()
+                                                } else {
+                                                    ui::Spinner::new(SharedString::from(format!("import-run-{}", kind.id())))
+                                                        .size(ui::IconSize::Sm)
+                                                        .into_any_element()
+                                                })
+                                                .child(kind.label()),
+                                        )
+                                        .child(
+                                            div()
+                                                .min_w_0()
+                                                .text_right()
+                                                .text_style(ui::Type::Small)
+                                                .text_color(if failed { c.warning } else { c.muted_foreground })
+                                                .child(line),
+                                        ),
                                 )
                                 .when_some(fraction.filter(|_| !done && !failed), |d, value| d.child(ui::Progress::new(value))),
                         );
                     }
                     body = body.child(list);
-                    let notes: Vec<String> = self.finished.iter().filter_map(|r| r.result.as_ref().ok()).flat_map(|o| o.notes.clone()).collect();
+                    let notes: Vec<String> =
+                        self.finished.iter().filter_map(|r| r.result.as_ref().ok()).flat_map(|o| o.notes.clone()).collect();
                     for note in notes {
                         body = body.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(note));
                     }
@@ -509,20 +598,37 @@ impl Render for ImportDialog {
                                 section = section.child(line(format!("{mark} {name}: made, with {}", count_label(*tabs, "tab", "tabs"))));
                             }
                             for (mark, name, tabs) in &made.updated {
-                                section = section.child(line(format!("{mark} {name}: {} added", count_label(*tabs, "new tab", "new tabs"))));
+                                section =
+                                    section.child(line(format!("{mark} {name}: {} added", count_label(*tabs, "new tab", "new tabs"))));
                             }
                             if made.skipped > 0 {
-                                section = section.child(line(format!("{} already open in their workspaces", count_label(made.skipped, "tab was", "tabs were"))));
+                                section = section.child(line(format!(
+                                    "{} already open in their workspaces",
+                                    count_label(made.skipped, "tab was", "tabs were")
+                                )));
                             }
                             if made.created.is_empty() && made.updated.is_empty() && made.skipped == 0 {
                                 section = section.child(line("No tabs to bring over.".into()));
                             }
                             body = body.child(section.child(line("Switch workspaces from the ribbon, or with ⌃⌥Q and ⌃⌥E.".into())));
                         }
-                        actions.push(ui::Button::new("import-done").label("Done").primary().on_click(cx.listener(|this, _, window, cx| this.close(window, cx))).into_any_element());
+                        actions.push(
+                            ui::Button::new("import-done")
+                                .label("Done")
+                                .primary()
+                                .on_click(cx.listener(|this, _, window, cx| this.close(window, cx)))
+                                .into_any_element(),
+                        );
                     } else {
                         let cancelling = self.cancel.load(Ordering::Relaxed);
-                        actions.push(ui::Button::new("import-cancel-run").label(if cancelling { "Cancelling…" } else { "Cancel" }).outline().disabled(cancelling).on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx))).into_any_element());
+                        actions.push(
+                            ui::Button::new("import-cancel-run")
+                                .label(if cancelling { "Cancelling…" } else { "Cancel" })
+                                .outline()
+                                .disabled(cancelling)
+                                .on_click(cx.listener(|this, _, window, cx| this.cancel(window, cx)))
+                                .into_any_element(),
+                        );
                     }
                 }
             }

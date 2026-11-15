@@ -62,7 +62,12 @@ impl ChatPane {
                 // Full screen (T3's `HtmlRenderDialog`), on hover.
                 .child(
                     div().absolute().top(px(4.)).right(px(4.)).invisible().group_hover(group, |s| s.visible()).child(
-                        ::ui::Button::new(SharedString::from(format!("chat-visual-full-{visual}"))).icon("maximize-2").secondary().xsmall().tooltip("Full screen").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_visual_full_screen(&key, window, cx))),
+                        ::ui::Button::new(SharedString::from(format!("chat-visual-full-{visual}")))
+                            .icon("maximize-2")
+                            .secondary()
+                            .xsmall()
+                            .tooltip("Full screen")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_visual_full_screen(&key, window, cx))),
                     ),
                 )
                 .into_any_element(),

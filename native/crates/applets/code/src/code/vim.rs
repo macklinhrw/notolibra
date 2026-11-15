@@ -8,13 +8,17 @@
 
 use super::editor::{CodeEditor, Command};
 use crate::vim_mode::{self, Answer, Gate, PromptKind};
-use editor_core::vim::{CursorShape, HistoryKind, HostOption, HostRequest, Message, Mode, OptionValue, Outcome, ScreenPos, Scroll, Vim, VimHost};
+use editor_core::vim::{
+    CursorShape, HistoryKind, HostOption, HostRequest, Message, Mode, OptionValue, Outcome, ScreenPos, Scroll, Vim, VimHost,
+};
 use gpui_kit::*;
 
 impl CodeEditor {
     /// Hands this editor's keys to it first while Vim mode is on.
     pub(super) fn register_vim(focus: &FocusHandle, editor: WeakEntity<CodeEditor>) {
-        vim_mode::register(focus, move |keystroke, window, cx| editor.update(cx, |editor, cx| editor.vim_keystroke(keystroke, window, cx)).unwrap_or(vim_mode::EditorKey::Own));
+        vim_mode::register(focus, move |keystroke, window, cx| {
+            editor.update(cx, |editor, cx| editor.vim_keystroke(keystroke, window, cx)).unwrap_or(vim_mode::EditorKey::Own)
+        });
     }
 
     /// The mode badge and pending keys, for the pane's status bar; `None`
@@ -46,7 +50,9 @@ impl CodeEditor {
         }
         let mode = self.vim.as_deref().map(|v| v.mode());
         if mode == Some(Mode::Normal)
-            && let Some(outcome) = self.vim_run(cx, |vim, state, host| vim.handle_key(state, editor_core::vim::Key::new(editor_core::vim::KeyCode::Char('i')), host))
+            && let Some(outcome) = self.vim_run(cx, |vim, state, host| {
+                vim.handle_key(state, editor_core::vim::Key::new(editor_core::vim::KeyCode::Char('i')), host)
+            })
         {
             self.vim_outcome(outcome, window, cx);
         }
@@ -76,7 +82,14 @@ impl CodeEditor {
         let Some(vim) = self.vim.as_deref() else { return EditorKey::Own };
         // A notebook cell's `j` on its last line or `k` on its first, in
         // normal mode with nothing pending: the next or previous cell.
-        if self.features.context == Some("NotebookCell") && vim.mode() == Mode::Normal && vim.pending_keys().is_empty() && self.vim_ui.confirm.is_none() && !key.ctrl && !key.alt && !key.cmd {
+        if self.features.context == Some("NotebookCell")
+            && vim.mode() == Mode::Normal
+            && vim.pending_keys().is_empty()
+            && self.vim_ui.confirm.is_none()
+            && !key.ctrl
+            && !key.alt
+            && !key.cmd
+        {
             let down = match key.code {
                 editor_core::vim::KeyCode::Char('j') | editor_core::vim::KeyCode::Down => Some(true),
                 editor_core::vim::KeyCode::Char('k') | editor_core::vim::KeyCode::Up => Some(false),
@@ -111,7 +124,11 @@ impl CodeEditor {
     }
 
     /// Runs the engine with this editor as its host.
-    fn vim_run(&mut self, cx: &App, run: impl FnOnce(&mut editor_core::vim::Vim, &editor_core::EditorState, &dyn editor_core::vim::VimHost) -> Outcome) -> Option<Outcome> {
+    fn vim_run(
+        &mut self,
+        cx: &App,
+        run: impl FnOnce(&mut editor_core::vim::Vim, &editor_core::EditorState, &dyn editor_core::vim::VimHost) -> Outcome,
+    ) -> Option<Outcome> {
         let visible = self.visible_lines(cx);
         let mut vim = self.vim.take()?;
         let clipboard = || vim_mode::read_clipboard(cx);
@@ -182,7 +199,9 @@ impl CodeEditor {
                     }
                     HostOption::Number => self.features.line_numbers = set(self.features.line_numbers),
                     HostOption::Wrap => self.vim_ui.message = Some(Message::Error("E518: Wrapping is fixed in this editor".into())),
-                    HostOption::RelativeNumber => self.vim_ui.message = Some(Message::Error("E518: No 'relativenumber' yet ('number' works)".into())),
+                    HostOption::RelativeNumber => {
+                        self.vim_ui.message = Some(Message::Error("E518: No 'relativenumber' yet ('number' works)".into()))
+                    }
                 }
             }
             other => log::debug!("vim: unhandled host request {other:?}"),
@@ -192,12 +211,19 @@ impl CodeEditor {
 
     fn open_vim_prompt(&mut self, kind: PromptKind, initial: &str, window: &mut Window, cx: &mut Context<Self>) {
         let editor = cx.weak_entity();
-        self.vim_ui.open_prompt(kind, initial, move |answer, window, cx| {
-            let _ = editor.update(cx, |editor, cx| editor.vim_answer(answer, window, cx));
-        }, window, cx);
+        self.vim_ui.open_prompt(
+            kind,
+            initial,
+            move |answer, window, cx| {
+                let _ = editor.update(cx, |editor, cx| editor.vim_answer(answer, window, cx));
+            },
+            window,
+            cx,
+        );
         let history = if kind == PromptKind::Command { HistoryKind::Command } else { HistoryKind::Search };
         let editor = cx.weak_entity();
-        let recall = vim_mode::recall_from(history, move |cx, read| editor.upgrade().and_then(|e| e.read(cx).vim.as_deref().and_then(read)));
+        let recall =
+            vim_mode::recall_from(history, move |cx, read| editor.upgrade().and_then(|e| e.read(cx).vim.as_deref().and_then(read)));
         self.vim_ui.set_recall(recall, cx);
     }
 
@@ -299,7 +325,14 @@ impl CodeEditor {
             (document.language, document.indent)
         };
         let text = self.rope().to_string();
-        let edits = code_model::indent::reindent_rows(&text, first.saturating_sub(1), last.saturating_sub(1), language.id, language.indent_after_regex(), indent);
+        let edits = code_model::indent::reindent_rows(
+            &text,
+            first.saturating_sub(1),
+            last.saturating_sub(1),
+            language.id,
+            language.indent_after_regex(),
+            indent,
+        );
         if edits.is_empty() {
             return;
         }
@@ -365,7 +398,12 @@ impl vim_mode::VimEditor for CodeEditor {
         self.focus_handle.clone()
     }
 
-    fn vim_continue(&mut self, run: Box<dyn FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome>, window: &mut Window, cx: &mut Context<Self>) {
+    fn vim_continue(
+        &mut self,
+        run: Box<dyn FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(outcome) = self.vim_run(cx, run) {
             self.vim_outcome(outcome, window, cx);
         }

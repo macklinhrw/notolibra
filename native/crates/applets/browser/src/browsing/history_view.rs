@@ -14,8 +14,8 @@
 
 use super::{BrowsingEvent, day_label, time_of_day};
 use crate::tool_panes::{ToolEvent, count, patch};
-use browser_data::{HistoryEntry, HistoryQuery, Transition};
 use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
+use browser_data::{HistoryEntry, HistoryQuery, Transition};
 use gpui_kit::*;
 use serde_json::{Map, Value};
 use std::time::Duration;
@@ -129,7 +129,8 @@ impl HistoryView {
             ..Default::default()
         };
         let limit = query.limit;
-        let task = cx.background_executor().spawn(async move { (store.history(&query).unwrap_or_default(), store.history_count().unwrap_or(0)) });
+        let task =
+            cx.background_executor().spawn(async move { (store.history(&query).unwrap_or_default(), store.history_count().unwrap_or(0)) });
         cx.spawn(async move |this, cx| {
             let (page, total) = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -200,7 +201,13 @@ impl HistoryView {
 
     fn render_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         match &self.rows[index] {
-            Row::Day(day) => div().h(px(ROW_HEIGHT)).flex().items_end().pb(px(6.)).child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.))).into_any_element(),
+            Row::Day(day) => div()
+                .h(px(ROW_HEIGHT))
+                .flex()
+                .items_end()
+                .pb(px(6.))
+                .child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.)))
+                .into_any_element(),
             Row::Entry(entry_index) => {
                 let entry = &self.entries[*entry_index];
                 let entry_index = *entry_index;
@@ -242,12 +249,14 @@ impl HistoryView {
                         if forget_host.is_empty() {
                             menu
                         } else {
-                            menu.item(PopupMenuItem::new(format!("Forget about {forget_host}")).icon(::ui::menu::icon("eraser")).on_click(move |_, _, _| {
-                                let host = forget_host.clone();
-                                super::submit(move |store| {
-                                    let _ = store.delete_host(&host);
-                                });
-                            }))
+                            menu.item(PopupMenuItem::new(format!("Forget about {forget_host}")).icon(::ui::menu::icon("eraser")).on_click(
+                                move |_, _, _| {
+                                    let host = forget_host.clone();
+                                    super::submit(move |store| {
+                                        let _ = store.delete_host(&host);
+                                    });
+                                },
+                            ))
                         }
                     })
                     .into_any_element()
@@ -271,7 +280,16 @@ impl Render for HistoryView {
             .pt(px(28.))
             .px(px(28.))
             .pb(px(12.))
-            .child(::ui::SectionHeader::new("Web History").page().description(summary).action(::ui::Button::new("history-clear").label("Clear history…").icon("eraser").outline().small().on_click(|_, window, cx| open_clear_dialog(window, cx))))
+            .child(
+                ::ui::SectionHeader::new("Web History").page().description(summary).action(
+                    ::ui::Button::new("history-clear")
+                        .label("Clear history…")
+                        .icon("eraser")
+                        .outline()
+                        .small()
+                        .on_click(|_, window, cx| open_clear_dialog(window, cx)),
+                ),
+            )
             .child(::ui::TextField::input(&self.field).leading_icon("search").large());
         let list: AnyElement = if self.rows.is_empty() {
             let searching = !self.query.is_empty();
@@ -280,7 +298,11 @@ impl Render for HistoryView {
             } else {
                 ::ui::EmptyState::new(if searching { "No pages match" } else { "No history yet" })
                     .icon(if searching { "search" } else { "clock-fading" })
-                    .description(if searching { "Try other words from the page’s title or address." } else { "Pages you visit in the browser appear here. Import from another browser in Settings → Web pages." })
+                    .description(if searching {
+                        "Try other words from the page’s title or address."
+                    } else {
+                        "Pages you visit in the browser appear here. Import from another browser in Settings → Web pages."
+                    })
                     .size_full()
                     .into_any_element()
             }
@@ -326,10 +348,15 @@ pub fn open_clear_dialog(window: &mut Window, cx: &mut App) {
             .title("Clear history")
             .description("Removes visits from History and from the address bar’s suggestions. Bookmarks stay.")
             .width(px(420.))
-            .child(::ui::RadioGroup::new("clear-range").options(["The last hour", "Today", "Everything"]).selected(Some(chosen.get())).on_change(move |index, window, _| {
-                chosen.set(*index);
-                window.refresh();
-            }))
+            .child(
+                ::ui::RadioGroup::new("clear-range")
+                    .options(["The last hour", "Today", "Everything"])
+                    .selected(Some(chosen.get()))
+                    .on_change(move |index, window, _| {
+                        chosen.set(*index);
+                        window.refresh();
+                    }),
+            )
             .action(::ui::Button::new("clear-cancel").label("Cancel").ghost().on_click(|_, window, cx| ::ui::close_dialog(window, cx)))
             .action(::ui::Button::new("clear-confirm").label("Clear history").danger().on_click(move |_, window, cx| {
                 clear(ranges[confirm.get()]);
@@ -351,7 +378,12 @@ fn clear(range: ClearRange) {
         let result = match range {
             ClearRange::Hour => store.delete_visits_between(now - 3_600_000, i64::MAX),
             ClearRange::Today => {
-                let midnight = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).and_then(|t| t.and_local_timezone(chrono::Local).single()).map(|t| t.timestamp_millis()).unwrap_or(now);
+                let midnight = chrono::Local::now()
+                    .date_naive()
+                    .and_hms_opt(0, 0, 0)
+                    .and_then(|t| t.and_local_timezone(chrono::Local).single())
+                    .map(|t| t.timestamp_millis())
+                    .unwrap_or(now);
                 store.delete_visits_between(midnight, i64::MAX)
             }
             ClearRange::Everything => store.clear_history(),

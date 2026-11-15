@@ -3,9 +3,9 @@
 //! roles (`:ref:\`User Guide <x>\``, `:class:\`~a.B\``) show their text,
 //! since their targets can't be resolved. Empty paragraphs go.
 
-use crate::convert::{is_soft, SOFT};
+use crate::convert::{SOFT, is_soft};
 use crate::text::{merge_push, trim};
-use crate::{links, Block, Doc, Inline, Section};
+use crate::{Block, Doc, Inline, Section, links};
 
 pub(crate) fn doc(doc: &mut Doc, python: bool) {
     if python {
@@ -41,8 +41,12 @@ pub(crate) fn blocks(blocks: Vec<Block>, python: bool) -> Vec<Block> {
                 }
                 Block::Heading { level, content } => Block::Heading { level, content: inlines(content, python) },
                 // reST's `.. math::` arrives from ty as a code block of TeX.
-                Block::Code(code) if python && crate::tex::looks_like_tex(&code.text) => Block::Math(code.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")),
-                Block::List { ordered, items } => Block::List { ordered, items: items.into_iter().map(|item| self::blocks(item, python)).collect() },
+                Block::Code(code) if python && crate::tex::looks_like_tex(&code.text) => {
+                    Block::Math(code.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n"))
+                }
+                Block::List { ordered, items } => {
+                    Block::List { ordered, items: items.into_iter().map(|item| self::blocks(item, python)).collect() }
+                }
                 Block::Quote(inner) => Block::Quote(self::blocks(inner, python)),
                 Block::Table { header, rows } => Block::Table {
                     header: header.into_iter().map(|c| inlines(c, python)).collect(),
@@ -76,9 +80,10 @@ pub(crate) fn inlines(run: Vec<Inline>, python: bool) -> Vec<Inline> {
     }
     for inline in &mut out {
         if let Inline::Text(t) = inline
-            && t.contains("  ") {
-                *t = collapse_spaces(t);
-            }
+            && t.contains("  ")
+        {
+            *t = collapse_spaces(t);
+        }
     }
     // A break that starts a line, or ends one, has nothing to break.
     let out = trim(out);
@@ -252,7 +257,8 @@ fn titled_target(code: &str) -> Option<String> {
     let open = code.rfind(" <")?;
     let target = code[open + 2..].strip_suffix('>')?;
     let title = code[..open].trim();
-    (!title.is_empty() && !target.is_empty() && !target.contains(char::is_whitespace) && !title.contains(['<', '>', '`'])).then(|| title.to_string())
+    (!title.is_empty() && !target.is_empty() && !target.contains(char::is_whitespace) && !title.contains(['<', '>', '`']))
+        .then(|| title.to_string())
 }
 
 /// `~foo.Bar` → `Bar`; `!x` → `x`.
@@ -274,8 +280,22 @@ mod tests {
 
     #[test]
     fn sphinx_roles() {
-        let out = inlines(vec![t("Read the :ref:"), Inline::Code("User Guide <sample_generators>".into()), t(" and :class:"), Inline::Code("~sklearn.utils.Bunch".into()), t(" or :py:func:"), Inline::Code("make_moons".into()), t(".")], true);
-        assert_eq!(out, vec![t("Read the User Guide and "), Inline::Code("Bunch".into()), t(" or "), Inline::Code("make_moons".into()), t(".")]);
+        let out = inlines(
+            vec![
+                t("Read the :ref:"),
+                Inline::Code("User Guide <sample_generators>".into()),
+                t(" and :class:"),
+                Inline::Code("~sklearn.utils.Bunch".into()),
+                t(" or :py:func:"),
+                Inline::Code("make_moons".into()),
+                t("."),
+            ],
+            true,
+        );
+        assert_eq!(
+            out,
+            vec![t("Read the User Guide and "), Inline::Code("Bunch".into()), t(" or "), Inline::Code("make_moons".into()), t(".")]
+        );
         // Pyright drops the role and keeps the title form.
         assert_eq!(inlines(vec![t("See "), Inline::Code("Glossary <random_state>".into()), t(".")], true), vec![t("See Glossary.")]);
         assert_eq!(inlines(vec![t("ratio:"), Inline::Code("x".into())], false), vec![t("ratio:"), Inline::Code("x".into())]);

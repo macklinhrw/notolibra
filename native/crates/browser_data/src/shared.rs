@@ -44,7 +44,6 @@ pub fn init(support_dir: &Path) {
     let _ = SHARED.set(Shared { store, writer: Mutex::new(sender) });
 }
 
-
 /// The store (in memory if `init` hasn't run, as in unit tests).
 pub fn store() -> Store {
     match SHARED.get() {
@@ -74,4 +73,3 @@ pub fn flush() {
     });
     let _ = wait.recv_timeout(Duration::from_secs(5));
 }
-

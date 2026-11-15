@@ -17,11 +17,11 @@
 //! - [`VimUi`]: an editor's `/`, `?` and `:` prompt, its last message and
 //!   its search highlight; [`status_line`] draws them with the mode badge.
 
+use ::ui::StyledExt as _;
 use editor_core::search::SearchQuery;
 use editor_core::vim::{self, CursorShape, Key, KeyCode, Message, Mode, Vim, VimOptions};
 use editor_core::{EditorState, Transaction};
 use gpui_kit::prelude::FluentBuilder as _;
-use ::ui::StyledExt as _;
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -79,14 +79,17 @@ pub fn key_of(keystroke: &Keystroke) -> Option<Key> {
         if m.shift && !m.control { base.to_uppercase().next().unwrap_or(base) } else { base }
     } else {
         // Typed: the character Shift (and the layout) made.
-        keystroke.key_char.as_deref().and_then(|c| {
-            let mut it = c.chars();
-            match (it.next(), it.next()) {
-                (Some(c), None) => Some(c),
-                _ => None,
-            }
-        })
-        .unwrap_or(if m.shift { base.to_uppercase().next().unwrap_or(base) } else { base })
+        keystroke
+            .key_char
+            .as_deref()
+            .and_then(|c| {
+                let mut it = c.chars();
+                match (it.next(), it.next()) {
+                    (Some(c), None) => Some(c),
+                    _ => None,
+                }
+            })
+            .unwrap_or(if m.shift { base.to_uppercase().next().unwrap_or(base) } else { base })
     };
     if m.control && !m.platform && !m.alt {
         return Some(Key::ctrl(ch));
@@ -373,7 +376,9 @@ impl vim::VimHost for Host<'_> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromptKind {
-    Search { forward: bool },
+    Search {
+        forward: bool,
+    },
     Command,
     /// A reader's Go to page (⌥⌘G in a book), answered by the view.
     Page,
@@ -443,7 +448,13 @@ pub fn recall_key(keystroke: &Keystroke) -> Option<(bool, bool)> {
 
 /// The prompt's text after a recall key, and where recall stands: `None`
 /// keeps the text (past the oldest entry, as Vim beeps).
-fn recall_step(state: &mut Recalling, current: &str, older: bool, by_prefix: bool, recall: &dyn Fn(&str, Option<usize>, bool) -> Option<(usize, String)>) -> Option<String> {
+fn recall_step(
+    state: &mut Recalling,
+    current: &str,
+    older: bool,
+    by_prefix: bool,
+    recall: &dyn Fn(&str, Option<usize>, bool) -> Option<(usize, String)>,
+) -> Option<String> {
     let typed = state.typed.get_or_insert_with(|| current.to_owned()).clone();
     let prefix = if by_prefix { typed.as_str() } else { "" };
     match recall(prefix, state.at, older) {
@@ -465,7 +476,14 @@ impl VimUi {
     /// Opens the prompt holding `initial`, focused; `answer` hears Enter
     /// (the text) and Escape. Backspace on an empty prompt cancels it, as
     /// in Vim.
-    pub fn open_prompt(&mut self, kind: PromptKind, initial: &str, answer: impl Fn(Answer, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
+    pub fn open_prompt(
+        &mut self,
+        kind: PromptKind,
+        initial: &str,
+        answer: impl Fn(Answer, &mut Window, &mut App) + 'static,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let answer: Rc<dyn Fn(Answer, &mut Window, &mut App)> = Rc::new(answer);
         let input = cx.new(|cx| ::ui::TextInput::sized("", initial, 13., window, cx, |_, _, _| {}));
         let weak = input.downgrade();
@@ -514,7 +532,10 @@ impl VimUi {
 
 /// [`VimUi::set_recall`]'s `Recall` for an engine's `kind` history,
 /// read through `engine` when a key asks.
-pub fn recall_from(kind: vim::HistoryKind, engine: impl Fn(&App, &dyn Fn(&Vim) -> Option<(usize, String)>) -> Option<(usize, String)> + 'static) -> Recall {
+pub fn recall_from(
+    kind: vim::HistoryKind,
+    engine: impl Fn(&App, &dyn Fn(&Vim) -> Option<(usize, String)>) -> Option<(usize, String)> + 'static,
+) -> Recall {
     Rc::new(move |prefix, from, older, cx| engine(cx, &|vim: &Vim| vim.recall(kind, prefix, from, older).map(|(i, t)| (i, t.to_owned()))))
 }
 
@@ -534,7 +555,12 @@ pub trait VimEditor: Sized + 'static {
     fn vim_focus(&self) -> FocusHandle;
     /// Runs `run` on the engine, with this editor as its host, and applies
     /// the outcome as a key's.
-    fn vim_continue(&mut self, run: Box<dyn FnOnce(&mut Vim, &EditorState, &dyn vim::VimHost) -> vim::Outcome>, window: &mut Window, cx: &mut Context<Self>);
+    fn vim_continue(
+        &mut self,
+        run: Box<dyn FnOnce(&mut Vim, &EditorState, &dyn vim::VimHost) -> vim::Outcome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    );
     /// `:e` or `:e!` without a file name: the file read again.
     fn vim_reload(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>);
 }
@@ -654,7 +680,9 @@ pub fn handle_request<T: VimEditor>(this: &mut T, request: &vim::HostRequest, wi
             crate::vim_layer::open_list(title, items, selected, Some(choose), window, cx);
         }
         R::SetGlobalMark { name, line, column, .. } => match this.vim_file(cx) {
-            Some((path, before)) => crate::vim_app::set_mark(*name, crate::vim_app::GlobalMark { path, line: line + before, column: *column }),
+            Some((path, before)) => {
+                crate::vim_app::set_mark(*name, crate::vim_app::GlobalMark { path, line: line + before, column: *column })
+            }
             None => say(this, Message::Error(format!("E20: Mark {name} needs a file, and this text has none")), cx),
         },
         R::JumpToGlobalMark { name, linewise } => {
@@ -685,7 +713,14 @@ pub fn handle_request<T: VimEditor>(this: &mut T, request: &vim::HostRequest, wi
 
 /// Runs a shell command for an editor, in the vault folder; a failure is
 /// the editor's error message, and `done` hears the output.
-fn run_shell<T: VimEditor>(this: &mut T, command: String, input: Option<String>, window: &mut Window, cx: &mut Context<T>, done: impl FnOnce(&mut T, String, &mut Window, &mut Context<T>) + 'static) {
+fn run_shell<T: VimEditor>(
+    this: &mut T,
+    command: String,
+    input: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<T>,
+    done: impl FnOnce(&mut T, String, &mut Window, &mut Context<T>) + 'static,
+) {
     let Some(cwd) = crate::vim_app::vault(cx).or_else(|| base_folder(this, cx)) else {
         say(this, Message::Error("E: No vault folder to run the command in".into()), cx);
         return;
@@ -802,7 +837,16 @@ pub fn status_line(vim: &Vim, ui: &VimUi, show_badge: bool, cx: &App) -> AnyElem
     let text = status_text(vim, ui.message.as_ref());
     let error = matches!(ui.message, Some(Message::Error(_)));
     row.when(show_badge, |row| row.child(badge(vim)))
-        .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().font_family(::ui::MONO).when(error, |d| d.text_color(c.danger)).child(text))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .font_family(::ui::MONO)
+                .when(error, |d| d.text_color(c.danger))
+                .child(text),
+        )
         .into_any_element()
 }
 
@@ -813,7 +857,13 @@ const COMPLETION_ROWS: usize = 10;
 /// candidates on the floating material below the cursor's line (or above
 /// it without room), the one inserted lit. It takes no keys of its own:
 /// the engine's ⌃N ⌃P cycle, ⌃Y accepts and ⌃E goes back to what was typed.
-pub fn completion_menu(items: &[String], selected: Option<usize>, mono: SharedString, at: crate::popup_place::Anchor, cx: &App) -> AnyElement {
+pub fn completion_menu(
+    items: &[String],
+    selected: Option<usize>,
+    mono: SharedString,
+    at: crate::popup_place::Anchor,
+    cx: &App,
+) -> AnyElement {
     let c = ::ui::colors(cx);
     let first = selected.map_or(0, |s| s.saturating_sub(COMPLETION_ROWS - 1));
     let rows = items.iter().enumerate().skip(first).take(COMPLETION_ROWS).map(|(index, item)| {
@@ -827,7 +877,19 @@ pub fn completion_menu(items: &[String], selected: Option<usize>, mono: SharedSt
         .p(px(4.))
         .font_family(mono)
         .child(div().flex().flex_col().children(rows))
-        .child(div().mt(px(4.)).px(px(8.)).pt(px(4.)).pb(px(2.)).border_t_1().border_color(c.border).font_family(::ui::FONT).text_style(::ui::Type::Caption).text_color(c.muted_foreground).child(footer));
+        .child(
+            div()
+                .mt(px(4.))
+                .px(px(8.))
+                .pt(px(4.))
+                .pb(px(2.))
+                .border_t_1()
+                .border_color(c.border)
+                .font_family(::ui::FONT)
+                .text_style(::ui::Type::Caption)
+                .text_color(c.muted_foreground)
+                .child(footer),
+        );
     crate::popup_place::place(popup, at)
 }
 
@@ -857,7 +919,10 @@ pub fn grapheme_end(text: &str, pos: usize) -> usize {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's glob brings its own `test` attribute.
-    use super::{EditorState, Gate, Key, KeyCode, Mode, Recalling, engine_sees, escape_returns_focus, grapheme_end, key_of, new_vim, recall_key, recall_step, takes_text};
+    use super::{
+        EditorState, Gate, Key, KeyCode, Mode, Recalling, engine_sees, escape_returns_focus, grapheme_end, key_of, new_vim, recall_key,
+        recall_step, takes_text,
+    };
     use gpui_kit::{Keystroke, Modifiers};
 
     fn ks(text: &str) -> Keystroke {
@@ -924,7 +989,11 @@ mod tests {
         let history = ["s/a/b/", "set tw=72", "sort", "s/x/y/"];
         let recall = |prefix: &str, from: Option<usize>, older: bool| -> Option<(usize, String)> {
             let from = from.unwrap_or(history.len());
-            let found = if older { (0..from).rev().find(|&i| history[i].starts_with(prefix)) } else { (from + 1..history.len()).find(|&i| history[i].starts_with(prefix)) };
+            let found = if older {
+                (0..from).rev().find(|&i| history[i].starts_with(prefix))
+            } else {
+                (from + 1..history.len()).find(|&i| history[i].starts_with(prefix))
+            };
             found.map(|i| (i, history[i].to_owned()))
         };
         // Up by what was typed (`s`): the newest first, then older.

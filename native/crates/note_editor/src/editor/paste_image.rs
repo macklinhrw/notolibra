@@ -74,6 +74,9 @@ mod tests {
     fn embeds_with_the_marked_page() {
         assert_eq!(embed("Attachments/Pasted image 1.png", None), "![[Pasted image 1.png]]");
         let source = MarkOrigin { url: "https://example.com/a b".into(), title: "A [great] page".into(), width: 240 };
-        assert_eq!(embed("Marked area 2.png", Some(&source)), "![[Marked area 2.png|240]]\nFrom [A  great  page](<https://example.com/a b>)");
+        assert_eq!(
+            embed("Marked area 2.png", Some(&source)),
+            "![[Marked area 2.png|240]]\nFrom [A  great  page](<https://example.com/a b>)"
+        );
     }
 }

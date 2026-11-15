@@ -12,9 +12,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::components::button::Button;
+use crate::components::text_field::{Shell, shell};
 use crate::state::Interaction;
 use crate::styled::StyledExt as _;
-use crate::components::text_field::{Shell, shell};
 use crate::tokens::{FONT, Size, radius};
 
 type Handler = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -35,7 +35,18 @@ pub struct Stepper {
 
 impl Stepper {
     pub fn new(id: impl Into<ElementId>, value: impl IntoElement) -> Stepper {
-        Stepper { id: id.into(), value: value.into_any_element(), less: None, more: None, on_decrement: None, on_increment: None, size: Size::Md, disabled: false, force: None, style: StyleRefinement::default() }
+        Stepper {
+            id: id.into(),
+            value: value.into_any_element(),
+            less: None,
+            more: None,
+            on_decrement: None,
+            on_increment: None,
+            size: Size::Md,
+            disabled: false,
+            force: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// The buttons' content in place of − and + (a small and a large "A").
@@ -91,7 +102,16 @@ impl RenderOnce for Stepper {
         let side = |name: &str, label: &str, icon: &str, content: Option<AnyElement>, handler: Option<Handler>, left: bool| {
             let handler = handler.filter(|_| !disabled);
             let forced = force.filter(|(i, _)| *i == usize::from(!left)).map(|(_, state)| state);
-            let button = Button::new(child(name)).ghost().force_state(forced).with_size(size).h_full().w(size.height() - px(2.)).flex_none().border_0().accessibility_label(label.to_owned()).disabled(handler.is_none());
+            let button = Button::new(child(name))
+                .ghost()
+                .force_state(forced)
+                .with_size(size)
+                .h_full()
+                .w(size.height() - px(2.))
+                .flex_none()
+                .border_0()
+                .accessibility_label(label.to_owned())
+                .disabled(handler.is_none());
             let button = if handler.is_none() { button.opacity(crate::tokens::DISABLED_OPACITY) } else { button };
             let button = if left { button.rounded_l(inner).rounded_r(px(0.)) } else { button.rounded_r(inner).rounded_l(px(0.)) };
             let button = match content {
@@ -115,7 +135,18 @@ impl RenderOnce for Stepper {
             .text_color(c.foreground)
             .when(disabled, |d| d.border_color(look.border.opacity(0.6)))
             .child(side("less", "Less", "minus", self.less, self.on_decrement, true))
-            .child(div().flex_1().min_w_0().px(px(4.)).flex().justify_center().tabular_nums().truncate().when(disabled, |d| d.opacity(0.5)).child(self.value))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(4.))
+                    .flex()
+                    .justify_center()
+                    .tabular_nums()
+                    .truncate()
+                    .when(disabled, |d| d.opacity(0.5))
+                    .child(self.value),
+            )
             .child(side("more", "More", "plus", self.more, self.on_increment, false));
         gpui_kit::base::StyledExt::refine_style(stepper, &self.style)
     }

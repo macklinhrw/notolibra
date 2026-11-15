@@ -37,9 +37,13 @@ enum Tok {
     End,
 }
 
-const SYMBOLS: &[&str] = &["<<", ">>", "{", "}", "<", ">", "'", ",", ".", "~", "(", ")", "[", "]", "|", "=", "-", "^", "_", "*", "/", ":", "!", "?", "#", "+"];
+const SYMBOLS: &[&str] =
+    &["<<", ">>", "{", "}", "<", ">", "'", ",", ".", "~", "(", ")", "[", "]", "|", "=", "-", "^", "_", "*", "/", ":", "!", "?", "#", "+"];
 
-const DYNAMICS: &[&str] = &["ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff", "fp", "sf", "sff", "sfz", "fz", "sp", "spp", "rfz", "sfp"];
+const DYNAMICS: &[&str] = &[
+    "ppppp", "pppp", "ppp", "pp", "p", "mp", "mf", "f", "ff", "fff", "ffff", "fffff", "fp", "sf", "sff", "sfz", "fz", "sp", "spp", "rfz",
+    "sfp",
+];
 
 const UNSUPPORTED: &[(&str, &str)] = &[
     ("override", "\\override isn't read"),
@@ -58,7 +62,8 @@ const UNSUPPORTED: &[(&str, &str)] = &[
 ];
 
 pub fn parse(source: &str) -> Result<File> {
-    let mut parser = Parser { src: source, pos: 0, peeked: None, last: Duration { log: 2, dots: 0, scale: Frac::int(1) }, variables: Vec::new() };
+    let mut parser =
+        Parser { src: source, pos: 0, peeked: None, last: Duration { log: 2, dots: 0, scale: Frac::int(1) }, variables: Vec::new() };
     let mut file = File::default();
     loop {
         let (tok, span) = parser.peek()?;
@@ -72,7 +77,10 @@ pub fn parse(source: &str) -> Result<File> {
                 parser.next()?;
                 let language = parser.expect_string()?;
                 if language != "nederlands" {
-                    return Err(Error { message: format!("note names in \"{language}\" aren't read; write Dutch names (cis, bes) — see {DOCS}"), span });
+                    return Err(Error {
+                        message: format!("note names in \"{language}\" aren't read; write Dutch names (cis, bes) — see {DOCS}"),
+                        span,
+                    });
                 }
             }
             Tok::Command(name) if name == "header" => {
@@ -223,11 +231,7 @@ impl<'a> Parser<'a> {
 
     fn expect(&mut self, want: Tok) -> Result<Range<usize>> {
         let (tok, span) = self.next()?;
-        if tok == want {
-            Ok(span)
-        } else {
-            Err(Error { message: format!("expected {}, found {}", show(&want), show(&tok)), span })
-        }
+        if tok == want { Ok(span) } else { Err(Error { message: format!("expected {}, found {}", show(&want), show(&tok)), span }) }
     }
 
     fn expect_string(&mut self) -> Result<String> {
@@ -355,7 +359,10 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let parts = if voices {
-                    parts.into_iter().map(|items| if items.len() == 1 { items.into_iter().next().unwrap() } else { Music::Sequential(items) }).collect()
+                    parts
+                        .into_iter()
+                        .map(|items| if items.len() == 1 { items.into_iter().next().unwrap() } else { Music::Sequential(items) })
+                        .collect()
                 } else {
                     parts.into_iter().flatten().collect()
                 };
@@ -400,7 +407,9 @@ impl<'a> Parser<'a> {
             "new" | "context" => {
                 let (kind_name, kind_span) = match self.next()? {
                     (Tok::Word(word), span) => (word, span),
-                    (tok, span) => return Err(Error { message: format!("expected a context name after \\new, found {}", show(&tok)), span }),
+                    (tok, span) => {
+                        return Err(Error { message: format!("expected a context name after \\new, found {}", show(&tok)), span });
+                    }
                 };
                 let kind = match kind_name.as_str() {
                     "Staff" | "RhythmicStaff" => ContextKind::Staff,
@@ -412,7 +421,14 @@ impl<'a> Parser<'a> {
                     "ChordNames" => ContextKind::ChordNames,
                     "Dynamics" => ContextKind::Dynamics,
                     "Lyrics" => return self.lyrics_context(kind_span),
-                    other => return Err(Error { message: format!("\\new {other} isn't read; Staff, PianoStaff, GrandStaff, StaffGroup, ChoirStaff, Voice, ChordNames, Dynamics and Lyrics are — see {DOCS}"), span: kind_span }),
+                    other => {
+                        return Err(Error {
+                            message: format!(
+                                "\\new {other} isn't read; Staff, PianoStaff, GrandStaff, StaffGroup, ChoirStaff, Voice, ChordNames, Dynamics and Lyrics are — see {DOCS}"
+                            ),
+                            span: kind_span,
+                        });
+                    }
                 };
                 let name = if let Tok::Sym("=") = self.peek()?.0 {
                     self.next()?;
@@ -430,16 +446,26 @@ impl<'a> Parser<'a> {
             }
             "lyricmode" => Ok(Music::LyricsBlock(self.lyrics()?)),
             "lyricsto" => Err(Error { message: format!("\\lyricsto goes after \\new Lyrics — see {DOCS}"), span }),
-            "markup" => Err(Error { message: format!("\\markup is read only as text on a note (c4^\\markup {{ … }}) and in \\with and \\header — see {DOCS}"), span }),
+            "markup" => Err(Error {
+                message: format!("\\markup is read only as text on a note (c4^\\markup {{ … }}) and in \\with and \\header — see {DOCS}"),
+                span,
+            }),
             "repeat" => {
                 let (kind, kind_span) = match self.next()? {
                     (Tok::Word(word), span) => (word, span),
-                    (tok, span) => return Err(Error { message: format!("expected volta or unfold after \\repeat, found {}", show(&tok)), span }),
+                    (tok, span) => {
+                        return Err(Error { message: format!("expected volta or unfold after \\repeat, found {}", show(&tok)), span });
+                    }
                 };
                 let volta = match kind.as_str() {
                     "volta" => true,
                     "unfold" => false,
-                    other => return Err(Error { message: format!("\\repeat {other} isn't read; volta and unfold are — see {DOCS}"), span: kind_span }),
+                    other => {
+                        return Err(Error {
+                            message: format!("\\repeat {other} isn't read; volta and unfold are — see {DOCS}"),
+                            span: kind_span,
+                        });
+                    }
                 };
                 let times = self.expect_number()?.clamp(1, 64) as u32;
                 let body = Box::new(self.music()?);
@@ -488,9 +514,16 @@ impl<'a> Parser<'a> {
                         "lydian" => "lydian",
                         "mixolydian" => "mixolydian",
                         "locrian" => "locrian",
-                        other => return Err(Error { message: format!("\\key mode \\{other} isn't read; \\major, \\minor and the church modes are"), span }),
+                        other => {
+                            return Err(Error {
+                                message: format!("\\key mode \\{other} isn't read; \\major, \\minor and the church modes are"),
+                                span,
+                            });
+                        }
                     },
-                    (tok, span) => return Err(Error { message: format!("expected \\major or \\minor after \\key, found {}", show(&tok)), span }),
+                    (tok, span) => {
+                        return Err(Error { message: format!("expected \\major or \\minor after \\key, found {}", show(&tok)), span });
+                    }
                 };
                 let _ = tonic_span;
                 Ok(Music::Key { fifths: key_fifths(tonic, mode), mode })
@@ -531,7 +564,14 @@ impl<'a> Parser<'a> {
                     "treble^8" | "G^8" => "treble^8",
                     "bass_8" | "F_8" => "bass_8",
                     "bass^8" | "F^8" => "bass^8",
-                    other => return Err(Error { message: format!("\\clef {other} isn't read; treble, bass, alto, tenor, soprano, baritone and \"treble_8\" are — see {DOCS}"), span: name_span }),
+                    other => {
+                        return Err(Error {
+                            message: format!(
+                                "\\clef {other} isn't read; treble, bass, alto, tenor, soprano, baritone and \"treble_8\" are — see {DOCS}"
+                            ),
+                            span: name_span,
+                        });
+                    }
                 };
                 Ok(Music::Clef(clef))
             }
@@ -560,9 +600,33 @@ impl<'a> Parser<'a> {
                 Ok(Music::Partial(duration))
             }
             "bar" => Ok(Music::Bar(self.expect_string()?)),
-            "break" | "pageBreak" | "noBreak" | "noPageBreak" | "autoBeamOn" | "autoBeamOff" | "voiceOne" | "voiceTwo" | "voiceThree" | "voiceFour" | "oneVoice" | "stemUp" | "stemDown" | "stemNeutral" | "slurUp" | "slurDown" | "slurNeutral" | "tieUp" | "tieDown" | "tieNeutral" | "dynamicUp" | "dynamicDown" | "dynamicNeutral" | "cadenzaOn" | "cadenzaOff" | "numericTimeSignature" | "defaultTimeSignature" => {
-                Ok(Music::Sequential(Vec::new()))
-            }
+            "break"
+            | "pageBreak"
+            | "noBreak"
+            | "noPageBreak"
+            | "autoBeamOn"
+            | "autoBeamOff"
+            | "voiceOne"
+            | "voiceTwo"
+            | "voiceThree"
+            | "voiceFour"
+            | "oneVoice"
+            | "stemUp"
+            | "stemDown"
+            | "stemNeutral"
+            | "slurUp"
+            | "slurDown"
+            | "slurNeutral"
+            | "tieUp"
+            | "tieDown"
+            | "tieNeutral"
+            | "dynamicUp"
+            | "dynamicDown"
+            | "dynamicNeutral"
+            | "cadenzaOn"
+            | "cadenzaOff"
+            | "numericTimeSignature"
+            | "defaultTimeSignature" => Ok(Music::Sequential(Vec::new())),
             other if self.variables.iter().any(|v| v == other) => Ok(Music::Variable(other.to_owned(), span)),
             other if DYNAMICS.contains(&other) || matches!(other, "<" | ">" | "!") => {
                 Err(Error { message: format!("\\{other} must follow a note, as in c4\\{other}"), span })
@@ -577,7 +641,10 @@ impl<'a> Parser<'a> {
             (Tok::Word(word), span) => (word, span),
             (tok, span) => return Err(Error { message: format!("expected a note name, found {}", show(&tok)), span }),
         };
-        let (step, alter) = pitch_name(&word).ok_or_else(|| Error { message: format!("\"{word}\" isn't a note name (c d e f g a b, with is/es) — see {DOCS}"), span: span.clone() })?;
+        let (step, alter) = pitch_name(&word).ok_or_else(|| Error {
+            message: format!("\"{word}\" isn't a note name (c d e f g a b, with is/es) — see {DOCS}"),
+            span: span.clone(),
+        })?;
         let mut pitch = Pitch { step, alter, octave: 0, forced: false };
         self.octave_marks(&mut pitch)?;
         Ok((pitch, span.start..self.pos))
@@ -753,7 +820,10 @@ impl<'a> Parser<'a> {
                         Tok::Sym("(") => Post::SlurStart,
                         Tok::Sym(")") => Post::SlurEnd,
                         Tok::Sym("~") => Post::Tie,
-                        Tok::Command(name) => command_post(&name).ok_or_else(|| Error { message: format!("\\{name} isn't a mark the app reads — see {DOCS}"), span: span.clone() })?,
+                        Tok::Command(name) => command_post(&name).ok_or_else(|| Error {
+                            message: format!("\\{name} isn't a mark the app reads — see {DOCS}"),
+                            span: span.clone(),
+                        })?,
                         tok => return Err(Error { message: format!("unexpected {} after {direction}", show(&tok)), span }),
                     };
                     post.push(event);
@@ -900,7 +970,10 @@ impl<'a> Parser<'a> {
                 };
                 Ok(Music::LyricsTo { voice, lyrics: Box::new(lyrics) })
             }
-            _ => Err(Error { message: format!("\\new Lyrics needs \\lyricsto \"voice\"; or put \\addlyrics {{ … }} after the melody — see {DOCS}"), span }),
+            _ => Err(Error {
+                message: format!("\\new Lyrics needs \\lyricsto \"voice\"; or put \\addlyrics {{ … }} after the melody — see {DOCS}"),
+                span,
+            }),
         }
     }
 
@@ -963,7 +1036,12 @@ impl<'a> Parser<'a> {
                     // `la4`: a duration on a syllable is left out.
                     let trimmed = w.trim_end_matches('.').trim_end_matches(|c: char| c.is_ascii_digit());
                     let text = if trimmed.is_empty() { w } else { trimmed };
-                    syllables.push(Syllable { text: text.replace('~', "\u{203F}").replace('_', " "), hyphen: false, extender: false, skip: false });
+                    syllables.push(Syllable {
+                        text: text.replace('~', "\u{203F}").replace('_', " "),
+                        hyphen: false,
+                        extender: false,
+                        skip: false,
+                    });
                 }
             }
         }
@@ -994,7 +1072,8 @@ impl<'a> Parser<'a> {
             if token == "|" {
                 continue;
             }
-            let (symbol, duration) = chord_symbol(token, last).map_err(|message| Error { message: format!("{message} — see {DOCS}"), span })?;
+            let (symbol, duration) =
+                chord_symbol(token, last).map_err(|message| Error { message: format!("{message} — see {DOCS}"), span })?;
             last = Duration { scale: Frac::int(1), ..duration };
             let name = chord_name(token);
             symbols.push(ChordSymbol { text: symbol, name, duration });
@@ -1128,7 +1207,8 @@ fn chord_symbol(token: &str, last: Duration) -> std::result::Result<(String, Dur
     let mut duration = duration;
     if let Some(after) = rest.strip_prefix('*') {
         let (n, d) = after.split_once('/').unwrap_or((after, "1"));
-        let n: i64 = n.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().map_err(|_| format!("\"{token}\" has a bad *"))?;
+        let n: i64 =
+            n.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().map_err(|_| format!("\"{token}\" has a bad *"))?;
         let d: i64 = d.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(1);
         duration.scale = Frac::new(n, d.max(1));
         rest = "";

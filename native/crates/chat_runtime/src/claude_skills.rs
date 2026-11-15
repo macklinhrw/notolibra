@@ -40,7 +40,13 @@ fn discover_in(config: &Path, cwd: &Path, overrides: &HashMap<String, String>) -
             if front.user_invocable == Some(false) || overrides.get(&name).is_some_and(|v| v == "off") {
                 continue;
             }
-            skills.push(ChatSkill { name, description: front.description, path: Some(file.to_string_lossy().into_owned()), scope: Some(scope.into()), ..Default::default() });
+            skills.push(ChatSkill {
+                name,
+                description: front.description,
+                path: Some(file.to_string_lossy().into_owned()),
+                scope: Some(scope.into()),
+                ..Default::default()
+            });
         }
     }
     skills.sort_by(|a, b| a.name.cmp(&b.name));
@@ -102,10 +108,20 @@ fn overrides(config: &Path, cwd: &Path) -> HashMap<String, String> {
     if let Some(root) = cwd.ancestors().find(|dir| dir.join(".git").exists()).filter(|root| *root != cwd) {
         files.push(root.join(".claude/settings.local.json"));
     }
-    files.push(PathBuf::from(if cfg!(target_os = "macos") { "/Library/Application Support/ClaudeCode/managed-settings.json" } else { "/etc/claude-code/managed-settings.json" }));
+    files.push(PathBuf::from(if cfg!(target_os = "macos") {
+        "/Library/Application Support/ClaudeCode/managed-settings.json"
+    } else {
+        "/etc/claude-code/managed-settings.json"
+    }));
     let mut merged = HashMap::new();
     for file in files {
-        let Some(map) = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).and_then(|v| v.get("skillOverrides")?.as_object().cloned()) else { continue };
+        let Some(map) = std::fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+            .and_then(|v| v.get("skillOverrides")?.as_object().cloned())
+        else {
+            continue;
+        };
         let valid = map.values().all(|v| matches!(v.as_str(), Some("on" | "name-only" | "user-invocable-only" | "off")));
         if valid {
             merged.extend(map.into_iter().map(|(name, v)| (name, v.as_str().unwrap_or_default().to_owned())));
@@ -140,7 +156,14 @@ mod tests {
         let overrides = HashMap::from([("switched-off".to_owned(), "off".to_owned())]);
         let skills = discover_in(&config, &vault, &overrides);
         let found: Vec<_> = skills.iter().map(|s| (s.name.as_str(), s.description.as_deref(), s.scope.as_deref())).collect();
-        assert_eq!(found, [("brain", Some("Vault"), Some("user")), ("html-explainer", Some("Explainers"), Some("user")), ("plain", None, Some("project"))]);
+        assert_eq!(
+            found,
+            [
+                ("brain", Some("Vault"), Some("user")),
+                ("html-explainer", Some("Explainers"), Some("user")),
+                ("plain", None, Some("project"))
+            ]
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 }

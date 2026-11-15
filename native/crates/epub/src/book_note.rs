@@ -10,7 +10,10 @@
 //! TypeScript's `safeCompare` treats a throwing comparison as equal; the
 //! Rust CFI parser never fails, so malformed CFIs compare by what parses.
 
-use crate::highlights::{HighlightColor, HighlightLocation, book_link, bookmark_link, highlight_fragment, highlight_link, parse_bookmark_fragment, parse_highlight_fragment};
+use crate::highlights::{
+    HighlightColor, HighlightLocation, book_link, bookmark_link, highlight_fragment, highlight_link, parse_bookmark_fragment,
+    parse_highlight_fragment,
+};
 use crate::js;
 use std::cmp::Ordering;
 
@@ -298,7 +301,15 @@ fn structure(list: &[String], book: &str, kind: Kind) -> (Vec<Heading>, Vec<Note
         }
         let end = last + 1;
         if let Some(found) = link_in(list, index, end, book, kind) {
-            entries.push(NoteEntry { cfi: found.cfi, color: found.color, start: index, end, link: found.link, section, comment: comment_of(list, index + 1, end) });
+            entries.push(NoteEntry {
+                cfi: found.cfi,
+                color: found.color,
+                start: index,
+                end,
+                link: found.link,
+                section,
+                comment: comment_of(list, index + 1, end),
+            });
         }
         index = end;
     }
@@ -382,7 +393,11 @@ fn paragraphs(text: &str) -> Vec<String> {
 /// `entryLines(book, highlight, comment)`.
 fn entry_lines(book: &str, highlight: &BookHighlight, comment: &str) -> Vec<String> {
     let link = highlight_link(book, &HighlightLocation { cfi: highlight.cfi.clone(), color: highlight.color }, &highlight.chapter);
-    let paragraphs: Vec<String> = paragraphs(&highlight.text).iter().map(|part| escape_text(js::trim(&js::collapse_spaces(part)))).filter(|part| !part.is_empty()).collect();
+    let paragraphs: Vec<String> = paragraphs(&highlight.text)
+        .iter()
+        .map(|part| escape_text(js::trim(&js::collapse_spaces(part))))
+        .filter(|part| !part.is_empty())
+        .collect();
     let Some((first, rest)) = paragraphs.split_first() else {
         let mut block = vec![format!("- {link}")];
         block.extend(comment_lines(comment));
@@ -500,7 +515,10 @@ fn colons_as_dashes(title: &str) -> String {
 
 /// `bookNoteTitle(title)`: a usable note filename for a book title.
 pub fn book_note_title(title: &str) -> String {
-    let replaced: String = colons_as_dashes(title).chars().map(|c| if matches!(c, '<' | '>' | '"' | '/' | '\\' | '|' | '?' | '*' | '\u{0}'..='\u{1f}') { ' ' } else { c }).collect();
+    let replaced: String = colons_as_dashes(title)
+        .chars()
+        .map(|c| if matches!(c, '<' | '>' | '"' | '/' | '\\' | '|' | '?' | '*' | '\u{0}'..='\u{1f}') { ' ' } else { c })
+        .collect();
     let collapsed = js::collapse_spaces(&replaced);
     let cleaned = js::trim(collapsed.trim_matches(|c: char| c == '.' || js::is_space(c)));
     // `.slice(0, 180)`, in UTF-16 units.
@@ -581,7 +599,9 @@ fn insert_entry(list: &[String], book: &str, chapter: &str, cfi: &str, block: Ve
 /// `setHighlightColor`: only the matching link changes.
 pub fn set_highlight_color(markdown: &str, book: &str, cfi: &str, color: HighlightColor) -> String {
     let mut list = inline_links(lines(markdown), book);
-    let Some(entry) = structure(&list, book, Kind::Highlight).1.into_iter().find(|item| item.cfi == cfi) else { return markdown.to_owned() };
+    let Some(entry) = structure(&list, book, Kind::Highlight).1.into_iter().find(|item| item.cfi == cfi) else {
+        return markdown.to_owned();
+    };
     let line = list[entry.link].clone();
     let mut out = String::with_capacity(line.len());
     let mut at = 0;
@@ -606,7 +626,9 @@ pub fn set_highlight_color(markdown: &str, book: &str, cfi: &str, color: Highlig
 /// comment removes them.
 pub fn set_highlight_comment(markdown: &str, book: &str, cfi: &str, comment: &str) -> String {
     let list = inline_links(lines(markdown), book);
-    let Some(entry) = structure(&list, book, Kind::Highlight).1.into_iter().find(|item| item.cfi == cfi) else { return markdown.to_owned() };
+    let Some(entry) = structure(&list, book, Kind::Highlight).1.into_iter().find(|item| item.cfi == cfi) else {
+        return markdown.to_owned();
+    };
     let mut children = entry.start + 1;
     while children < entry.end && child_bullet(&list[children]).is_none() {
         children += 1;

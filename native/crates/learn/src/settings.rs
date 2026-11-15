@@ -142,15 +142,20 @@ impl Settings {
         let get = |name: &str, default: u32| {
             let by = who(&set_by, name);
             match props.number(name) {
-                Some(n) => Setting { value: n.max(0.) as u32, set_by: if by == SetBy::Default && n as u32 != default { SetBy::You } else { by } },
+                Some(n) => {
+                    Setting { value: n.max(0.) as u32, set_by: if by == SetBy::Default && n as u32 != default { SetBy::You } else { by } }
+                }
                 None => Setting { value: default, set_by: SetBy::Default },
             }
         };
         let autoplay_audio = match props.bool("autoplay_audio") {
-            Some(on) => Setting { value: on, set_by: match who(&set_by, "autoplay_audio") {
-                SetBy::Default if on != DEFAULT_AUTOPLAY => SetBy::You,
-                by => by,
-            } },
+            Some(on) => Setting {
+                value: on,
+                set_by: match who(&set_by, "autoplay_audio") {
+                    SetBy::Default if on != DEFAULT_AUTOPLAY => SetBy::You,
+                    by => by,
+                },
+            },
             None => Setting { value: DEFAULT_AUTOPLAY, set_by: SetBy::Default },
         };
         Settings { new_per_day: get("new_per_day", DEFAULT_NEW), reviews_per_day: get("reviews_per_day", DEFAULT_REVIEWS), autoplay_audio }
@@ -159,7 +164,9 @@ impl Settings {
 
 /// A new settings note.
 pub fn new_note() -> String {
-    format!("---\ntype: {TYPE}\nnew_per_day: {DEFAULT_NEW}\nreviews_per_day: {DEFAULT_REVIEWS}\nautoplay_audio: {DEFAULT_AUTOPLAY}\n---\nLearn's settings across every lesson: its limits, and whether a card's audio plays by itself. `set_by` says who set a value (you or the tutor); the rest are the defaults.\n")
+    format!(
+        "---\ntype: {TYPE}\nnew_per_day: {DEFAULT_NEW}\nreviews_per_day: {DEFAULT_REVIEWS}\nautoplay_audio: {DEFAULT_AUTOPLAY}\n---\nLearn's settings across every lesson: its limits, and whether a card's audio plays by itself. `set_by` says who set a value (you or the tutor); the rest are the defaults.\n"
+    )
 }
 
 /// `set_by:`, read.
@@ -186,7 +193,14 @@ pub fn review_limits(props: &Props) -> Vec<ReviewLimit> {
         .objects("review_limits")
         .iter()
         .filter_map(|pairs| {
-            let get = |keys: &[&str]| pairs.iter().find(|(k, _)| keys.contains(&k.as_str())).and_then(|(_, v)| v.trim().parse::<f64>().ok()).filter(|n| n.is_finite()).map(|n| n.max(0.) as u32);
+            let get = |keys: &[&str]| {
+                pairs
+                    .iter()
+                    .find(|(k, _)| keys.contains(&k.as_str()))
+                    .and_then(|(_, v)| v.trim().parse::<f64>().ok())
+                    .filter(|n| n.is_finite())
+                    .map(|n| n.max(0.) as u32)
+            };
             let review = pairs.iter().find(|(k, _)| k == "review").map(|(_, v)| v.trim().to_owned()).filter(|r| !r.is_empty())?;
             Some(ReviewLimit { review, new_per_day: get(&["new", "new_per_day"]), reviews_per_day: get(&["reviews", "reviews_per_day"]) })
         })
@@ -239,7 +253,8 @@ pub fn stages(props: &Props) -> Vec<StageRule> {
         .filter_map(|pairs| {
             let get = |key: &str| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.trim());
             let review = get("review").filter(|r| !r.is_empty())?.to_owned();
-            let stability = get("stability").and_then(|s| s.parse::<f32>().ok()).filter(|s| s.is_finite() && *s >= 0.).unwrap_or(STAGE_STABILITY);
+            let stability =
+                get("stability").and_then(|s| s.parse::<f32>().ok()).filter(|s| s.is_finite() && *s >= 0.).unwrap_or(STAGE_STABILITY);
             Some(StageRule { review, after: After::parse(get("after").unwrap_or("")), stability })
         })
         .collect()
@@ -251,9 +266,16 @@ pub enum Change {
     NewPerDay(Option<u32>),
     ReviewsPerDay(Option<u32>),
     /// A review's caps; both `None` removes them.
-    ReviewLimit { review: String, new_per_day: Option<u32>, reviews_per_day: Option<u32> },
+    ReviewLimit {
+        review: String,
+        new_per_day: Option<u32>,
+        reviews_per_day: Option<u32>,
+    },
     /// A review's stage; `None` removes the rule (the default stage).
-    Stage { review: String, rule: Option<(After, f32)> },
+    Stage {
+        review: String,
+        rule: Option<(After, f32)>,
+    },
     /// Whether card audio plays by itself (`Learning/Settings.md` only);
     /// `None` puts it back to the default (on).
     AutoplayAudio(Option<bool>),
@@ -345,12 +367,24 @@ pub fn apply(content: &str, changes: &[Change], by: SetBy, default_limits: (u32,
         }
     }
     if limits_changed {
-        let items: Vec<Vec<(&str, String)>> = limits.iter().map(|l| vec![("review", l.review.clone()), ("new", l.new_per_day.map(|n| n.to_string()).unwrap_or_default()), ("reviews", l.reviews_per_day.map(|n| n.to_string()).unwrap_or_default())]).collect();
+        let items: Vec<Vec<(&str, String)>> = limits
+            .iter()
+            .map(|l| {
+                vec![
+                    ("review", l.review.clone()),
+                    ("new", l.new_per_day.map(|n| n.to_string()).unwrap_or_default()),
+                    ("reviews", l.reviews_per_day.map(|n| n.to_string()).unwrap_or_default()),
+                ]
+            })
+            .collect();
         text = set_raw(&text, "review_limits", &object_list(&items))?;
         mark("review_limits", !limits.is_empty(), &mut set_by);
     }
     if stages_changed {
-        let items: Vec<Vec<(&str, String)>> = rules.iter().map(|r| vec![("review", r.review.clone()), ("after", r.after.text()), ("stability", r.stability.to_string())]).collect();
+        let items: Vec<Vec<(&str, String)>> = rules
+            .iter()
+            .map(|r| vec![("review", r.review.clone()), ("after", r.after.text()), ("stability", r.stability.to_string())])
+            .collect();
         text = set_raw(&text, "stages", &object_list(&items))?;
         mark("stages", !rules.is_empty(), &mut set_by);
     }
@@ -419,9 +453,18 @@ mod tests {
         assert_eq!(rules[1].after, After::Review("recognition".into()));
         assert_eq!(rules[1].stability, 5.);
         assert_eq!(who(&set_by_of(&props), "stages"), SetBy::Tutor);
-        let text = apply(&text, &[Change::Stage { review: "stroke".into(), rule: None }, Change::Stage { review: "production".into(), rule: None }], SetBy::You, (10, 100)).unwrap();
+        let text = apply(
+            &text,
+            &[Change::Stage { review: "stroke".into(), rule: None }, Change::Stage { review: "production".into(), rule: None }],
+            SetBy::You,
+            (10, 100),
+        )
+        .unwrap();
         assert!(stages(&Props::read(&text)).is_empty());
         assert_eq!(who(&set_by_of(&Props::read(&text)), "stages"), SetBy::Default);
-        assert_eq!(Change::ReviewLimit { review: "stroke".into(), new_per_day: Some(5), reviews_per_day: None }.describe(), "stroke: 5 new a day");
+        assert_eq!(
+            Change::ReviewLimit { review: "stroke".into(), new_per_day: Some(5), reviews_per_day: None }.describe(),
+            "stroke: 5 new a day"
+        );
     }
 }

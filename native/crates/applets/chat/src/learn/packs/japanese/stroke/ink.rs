@@ -56,7 +56,15 @@ pub struct Ink {
 
 impl Ink {
     pub fn new() -> Ink {
-        Ink { live: None, smooth: Vec::new(), pending: None, leaving: Vec::new(), enabled: true, bounds: Rc::default(), times: Rc::default() }
+        Ink {
+            live: None,
+            smooth: Vec::new(),
+            pending: None,
+            leaving: Vec::new(),
+            enabled: true,
+            bounds: Rc::default(),
+            times: Rc::default(),
+        }
     }
 
     /// Takes strokes (off once the character is done).
@@ -180,7 +188,9 @@ impl Render for Ink {
                 window.on_mouse_event({
                     let (entity, hitbox) = (entity.clone(), hitbox.clone());
                     move |event: &MouseDownEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && hitbox.is_hovered(window)
+                        if phase == DispatchPhase::Bubble
+                            && event.button == MouseButton::Left
+                            && hitbox.is_hovered(window)
                             && let Some(ink) = entity.upgrade()
                         {
                             ink.update(cx, |ink, cx| ink.down(paint::to_box(bounds, event.position), cx));

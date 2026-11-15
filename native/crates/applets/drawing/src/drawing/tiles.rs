@@ -12,11 +12,11 @@
 //!   the new scale's tiles are ready (rendered once the zoom rests 90 ms).
 //! - **Memory:** tiles not used for a while are dropped beyond 192 MB.
 
-use canvas_core::geom::{overlaps, Rect};
+use canvas_core::geom::{Rect, overlaps};
 use canvas_core::spatial::SpatialIndex;
-use canvas_core::tiles::{covering, job_key, TileKey, Workers, TILE};
-use drawing::model::{Shape, DARK_PALETTE};
-use drawing::render::{render_view, PaintCache, SceneOptions};
+use canvas_core::tiles::{TILE, TileKey, Workers, covering, job_key};
+use drawing::model::{DARK_PALETTE, Shape};
+use drawing::render::{PaintCache, SceneOptions, render_view};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -198,7 +198,9 @@ impl TileLayer {
         if (settled - scale).abs() > 1e-9 {
             return false;
         }
-        covering(rect, settled, 0).iter().all(|key| self.tiles.get(key).is_some_and(|tile| tile.version == self.scene.version && !self.stale.contains(key)))
+        covering(rect, settled, 0)
+            .iter()
+            .all(|key| self.tiles.get(key).is_some_and(|tile| tile.version == self.scene.version && !self.stale.contains(key)))
     }
 
     fn request(&mut self, key: TileKey) {
@@ -212,7 +214,8 @@ impl TileLayer {
             let shapes = scene.within(rect);
             let options = SceneOptions { skip: None, dim: Some(&scene.dim), editing: scene.editing.as_deref() };
             let lookup = |src: &str| images(src);
-            let pixmap = render_view(&shapes, rect, key.scale(), TILE as u16, TILE as u16, None, &DARK_PALETTE, &shared().paint, &lookup, &options);
+            let pixmap =
+                render_view(&shapes, rect, key.scale(), TILE as u16, TILE as u16, None, &DARK_PALETTE, &shared().paint, &lookup, &options);
             let bgra = canvas_core::raster::bgra(&pixmap);
             shared().done.lock().expect("tiles").push(Done { owner, key, version: scene.version, bgra });
             wake();
@@ -275,10 +278,14 @@ impl TileLayer {
         let settled = self.settled.unwrap_or(scale);
         let device = device as f64;
         // At the settled scale tiles land on whole device pixels; stretched, wherever the zoom puts them.
-        let (ox, oy) = if settled == scale { ((-view.x * scale).round(), (-view.y * scale).round()) } else { (-view.x * scale, -view.y * scale) };
+        let (ox, oy) =
+            if settled == scale { ((-view.x * scale).round(), (-view.y * scale).round()) } else { (-view.x * scale, -view.y * scale) };
         let to_window = |rect: Rect| {
             let (x, y) = (rect.x * scale + ox, rect.y * scale + oy);
-            Bounds::new(point(bounds.origin.x + px((x / device) as f32), bounds.origin.y + px((y / device) as f32)), size(px((rect.w * scale / device) as f32), px((rect.h * scale / device) as f32)))
+            Bounds::new(
+                point(bounds.origin.x + px((x / device) as f32), bounds.origin.y + px((y / device) as f32)),
+                size(px((rect.w * scale / device) as f32), px((rect.h * scale / device) as f32)),
+            )
         };
         let visible = covering(view, settled, 0);
         let mut layers: Vec<(Rect, Arc<RenderImage>)> = Vec::new();

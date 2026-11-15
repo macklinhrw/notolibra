@@ -16,11 +16,11 @@
 //! - a key typed or ⌘V while the chat itself has focus goes to the composer.
 
 use crate::checks::chat::check::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
+use crate::checks::code::check::{ALT, CMD};
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::checks::code::check::{ALT, CMD};
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 const N: u16 = 45;
 const LEFT_BRACKET: u16 = 33;
@@ -43,7 +43,11 @@ fn mouse(r: &Run, event: PlatformInput, cx: &mut AsyncApp) {
 pub(super) async fn click(r: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     let modifiers = Modifiers::default();
     mouse(r, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }), cx);
-    mouse(r, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }), cx);
+    mouse(
+        r,
+        PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1, first_mouse: false }),
+        cx,
+    );
     mouse(r, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: 1 }), cx);
     r.d.frames(150, cx).await;
 }
@@ -71,15 +75,28 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     crate::chat::model_picker::set_new_chat_mode(RuntimeMode::ApprovalRequired);
 
     // ---- ⌘N, three chats (on Codex; ⌘N keeps the model last used) ----
-    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() }, cx));
+    pane.update(cx, |pane, cx| {
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+            cx,
+        )
+    });
     for (index, words) in ["Alpha beds", "Beta seeds", "Gamma soil"].iter().enumerate() {
         r.focus(pane, cx);
         if index > 0 {
             press(r, N, "n", CMD, cx).await;
-            let fresh = cx.update(|cx| pane.read(cx).thread_id().is_none_or(|id| pane.read(cx).hub().read(cx).service.engine().thread(id).is_none_or(|t| t.record.messages.is_empty())));
+            let fresh = cx.update(|cx| {
+                pane.read(cx)
+                    .thread_id()
+                    .is_none_or(|id| pane.read(cx).hub().read(cx).service.engine().thread(id).is_none_or(|t| t.record.messages.is_empty()))
+            });
             if index == 1 {
                 let focused = composer_focused(r, pane, cx);
-                r.d.ok("⌘N in a chat starts a new chat, its composer focused", fresh && focused, format!("fresh {fresh} focused {focused}"));
+                r.d.ok(
+                    "⌘N in a chat starts a new chat, its composer focused",
+                    fresh && focused,
+                    format!("fresh {fresh} focused {focused}"),
+                );
             }
         }
         r.d.type_text(words);
@@ -98,7 +115,11 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         press(r, *code, &(index + 1).to_string(), CMD | ALT, cx).await;
         jumped.push(title(r, pane, cx).unwrap_or_default());
     }
-    r.d.ok("⌥⌘1, ⌥⌘2 and ⌥⌘3 show the list's first three chats", jumped.as_slice() == &order[..3.min(order.len())], format!("{jumped:?} vs {order:?}"));
+    r.d.ok(
+        "⌥⌘1, ⌥⌘2 and ⌥⌘3 show the list's first three chats",
+        jumped.as_slice() == &order[..3.min(order.len())],
+        format!("{jumped:?} vs {order:?}"),
+    );
 
     // ---- ⌥⌘] and ⌥⌘[ ----
     press(r, DIGITS[0], "1", CMD | ALT, cx).await;
@@ -115,7 +136,11 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     );
     press(r, N, "n", CMD, cx).await;
     press(r, RIGHT_BRACKET, "]", CMD | ALT, cx).await;
-    r.d.ok("from a new chat ⌥⌘] shows the first", title(r, pane, cx).as_deref() == order.first().map(String::as_str), format!("{:?}", title(r, pane, cx)));
+    r.d.ok(
+        "from a new chat ⌥⌘] shows the first",
+        title(r, pane, cx).as_deref() == order.first().map(String::as_str),
+        format!("{:?}", title(r, pane, cx)),
+    );
 
     // ---- ⌥⌘/ and ⇧⌘E, on one of ours (imported chats are in Edit vault) ----
     let gamma = order.iter().position(|t| t == "Gamma soil").unwrap_or(0).min(8);
@@ -151,23 +176,36 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let offered = permissions.as_ref().map(|m| m.1.clone()).unwrap_or_default();
     r.d.ok(
         "⇧⌘A opens the permissions, Auto offered (codex-cli 0.164.0), Ask first marked",
-        offered == ["Permissions:Ask first", "Permissions:Edit vault", "Permissions:Auto", "Permissions:Full access"] && permissions.as_ref().and_then(|m| m.2) == Some(0),
+        offered == ["Permissions:Ask first", "Permissions:Edit vault", "Permissions:Auto", "Permissions:Full access"]
+            && permissions.as_ref().and_then(|m| m.2) == Some(0),
         format!("{permissions:?}"),
     );
-    r.d.ok("no chip while the chat has the default permissions", cx.update(|cx| pane.read(cx).permission_chip_for_test(cx)).is_none(), "chip shown");
+    r.d.ok(
+        "no chip while the chat has the default permissions",
+        cx.update(|cx| pane.read(cx).permission_chip_for_test(cx)).is_none(),
+        "chip shown",
+    );
     press(r, DOWN, "\u{F701}", 0, cx).await;
     press(r, DOWN, "\u{F701}", 0, cx).await;
     press(r, RETURN, "\r", 0, cx).await;
     let mode = cx.update(|cx| pane.read(cx).settings_for_test(cx).mode);
     let chip = cx.update(|cx| pane.read(cx).permission_chip_for_test(cx));
-    r.d.ok("↓↓↵ chooses Auto; the chip shows it on the composer", mode == RuntimeMode::Auto && chip == Some(RuntimeMode::Auto) && menu(pane, cx).is_none(), format!("{mode:?} {chip:?}"));
+    r.d.ok(
+        "↓↓↵ chooses Auto; the chip shows it on the composer",
+        mode == RuntimeMode::Auto && chip == Some(RuntimeMode::Auto) && menu(pane, cx).is_none(),
+        format!("{mode:?} {chip:?}"),
+    );
     r.d.shot("keys-permission-chip", r.bounds(pane, cx), cx).await;
     let before = r.log().iter().filter(|e| e["method"] == "turn/start").count();
     r.send(pane, "Tidy the beds", cx).await;
     r.idle_with(pane, 2, 5000, cx).await;
     let turn = r.log().into_iter().filter(|e| e["method"] == "turn/start").nth(before);
     let reviewer = turn.as_ref().map(|t| (t["params"]["approvalsReviewer"].clone(), t["params"]["sandboxPolicy"]["type"].clone()));
-    r.d.ok("an Auto turn reaches Codex with approvalsReviewer auto_review in Edit vault's sandbox", reviewer == Some((json!("auto_review"), json!("workspaceWrite"))), format!("{reviewer:?}"));
+    r.d.ok(
+        "an Auto turn reaches Codex with approvalsReviewer auto_review in Edit vault's sandbox",
+        reviewer == Some((json!("auto_review"), json!("workspaceWrite"))),
+        format!("{reviewer:?}"),
+    );
     // The chip's click opens the same menu; Ask first, the default, hides the chip.
     let at = cx.update(|cx| pane.read(cx).placed_for_test("permissions"));
     if let Some(at) = at {
@@ -179,7 +217,11 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     }
     press(r, RETURN, "\r", 0, cx).await;
     let back = cx.update(|cx| (pane.read(cx).settings_for_test(cx).mode, pane.read(cx).permission_chip_for_test(cx)));
-    r.d.ok("a click on the chip opens the permissions at Auto; Ask first hides the chip again", clicked && back == (RuntimeMode::ApprovalRequired, None), format!("{at:?} {clicked} {back:?}"));
+    r.d.ok(
+        "a click on the chip opens the permissions at Auto; Ask first hides the chip again",
+        clicked && back == (RuntimeMode::ApprovalRequired, None),
+        format!("{at:?} {clicked} {back:?}"),
+    );
 
     // ---- the default for new chats ----
     crate::chat::model_picker::set_new_chat_mode(RuntimeMode::Auto);
@@ -207,12 +249,20 @@ pub async fn key_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     r.d.type_text("Why");
     r.d.frames(100, cx).await;
     let typed = r.composer_text(pane, cx);
-    r.d.ok("typing while the chat has focus goes to the composer", away && composer_focused(r, pane, cx) && typed.ends_with("Why"), format!("away {away} {typed:?}"));
+    r.d.ok(
+        "typing while the chat has focus goes to the composer",
+        away && composer_focused(r, pane, cx) && typed.ends_with("Why"),
+        format!("away {away} {typed:?}"),
+    );
     r.d.with_window(cx, |window, cx| window.focus(&root, cx));
     r.d.draw();
     crate::app_clipboard::set_test_item(ClipboardItem::new_string(" pasted words".into()));
     press(r, V, "v", CMD, cx).await;
     let pasted = r.composer_text(pane, cx);
-    r.d.ok("⌘V while the chat has focus pastes into the composer", composer_focused(r, pane, cx) && pasted.ends_with("Why pasted words"), format!("{pasted:?}"));
+    r.d.ok(
+        "⌘V while the chat has focus pastes into the composer",
+        composer_focused(r, pane, cx) && pasted.ends_with("Why pasted words"),
+        format!("{pasted:?}"),
+    );
     pane.update(cx, |pane, cx| pane.set_composer_text_for_test(String::new(), cx));
 }

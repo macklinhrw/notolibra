@@ -119,7 +119,9 @@ pub fn parse(text: &str, registry: &Registry) -> UserKeymap {
 fn unknown_action(at: &str, key: &str, id: &str, registry: &Registry) -> String {
     let suggestions = nearest(id, registry);
     let hint = if suggestions.is_empty() { String::new() } else { format!(" Did you mean {}?", suggestions.join(", ")) };
-    format!("{at}: unknown action “{id}” for “{key}”.{hint} Actions are this app's ids, such as pane::SplitRight and palette::Commands; every one is listed in Settings → Hotkeys and {DOCS}.")
+    format!(
+        "{at}: unknown action “{id}” for “{key}”.{hint} Actions are this app's ids, such as pane::SplitRight and palette::Commands; every one is listed in Settings → Hotkeys and {DOCS}."
+    )
 }
 
 /// Up to three ids closest to `id`: the same name after `::`, else the

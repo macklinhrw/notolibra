@@ -19,7 +19,9 @@ fn panels(kinds: &[(&str, &str)]) -> Value {
     Value::Object(
         kinds
             .iter()
-            .map(|(id, kind)| (id.to_string(), json!({ "id": id, "contentComponent": "pane", "params": { "pane": { "kind": kind, "state": {} } } })))
+            .map(|(id, kind)| {
+                (id.to_string(), json!({ "id": id, "contentComponent": "pane", "params": { "pane": { "kind": kind, "state": {} } } }))
+            })
             .collect(),
     )
 }
@@ -47,11 +49,14 @@ fn close(layout: &Layout, pane: &str) -> Layout {
 #[test]
 fn gives_a_merged_panes_space_to_its_destination_preserving_stacked_tools() {
     for orientation in ["HORIZONTAL", "VERTICAL"] {
-        let before = with_root(orientation, vec![
-            leaf1("left", 500.),
-            leaf1("right", 500.),
-            json!({ "type": "branch", "size": 400, "data": [leaf("tools", 400., &["files"]), leaf1("extra", 400.)] }),
-        ]);
+        let before = with_root(
+            orientation,
+            vec![
+                leaf1("left", 500.),
+                leaf1("right", 500.),
+                json!({ "type": "branch", "size": 400, "data": [leaf("tools", 400., &["files"]), leaf1("extra", 400.)] }),
+            ],
+        );
         let original = before.clone();
         let result = plan_dock(&before, "right", Some("right"), Some("left"), Position::Center, None).unwrap();
         for layout in [&result.layout, &applied(&before, &result.layout)] {
@@ -74,7 +79,8 @@ fn gives_a_merged_panes_space_to_its_destination_preserving_stacked_tools() {
 #[test]
 fn preserves_intervening_pane_sizes_when_merging() {
     for (source, target) in [("left", "right"), ("right", "left")] {
-        let before = with_root("HORIZONTAL", vec![leaf1("left", 400.), leaf("tools", 300., &["files"]), leaf1("right", 400.), leaf1("extra", 300.)]);
+        let before =
+            with_root("HORIZONTAL", vec![leaf1("left", 400.), leaf("tools", 300., &["files"]), leaf1("right", 400.), leaf1("extra", 300.)]);
         let result = plan_dock(&before, source, Some(source), Some(target), Position::Center, None).unwrap();
         assert_eq!(bounds(&result.layout, target).width, 800.);
         assert_eq!(bounds(&result.layout, "files").width, 300.);
@@ -94,13 +100,16 @@ fn leaves_geometry_unchanged_when_the_source_still_has_another_tab() {
 
 #[test]
 fn grows_a_nested_destination_without_rescaling_its_parallel_siblings() {
-    let before = with_root("HORIZONTAL", vec![
-        json!({ "type": "branch", "size": 900, "data": [
+    let before = with_root(
+        "HORIZONTAL",
+        vec![
+            json!({ "type": "branch", "size": 900, "data": [
             { "type": "branch", "size": 400, "data": [leaf1("left", 500.), leaf("tools", 400., &["files"])] },
             leaf1("extra", 400.),
         ] }),
-        leaf1("right", 500.),
-    ]);
+            leaf1("right", 500.),
+        ],
+    );
     let result = plan_dock(&before, "right", None, Some("left"), Position::Center, None).unwrap();
     assert_eq!(bounds(&result.layout, "left"), Bounds::new(0., 0., 1000., 400.));
     assert_eq!(bounds(&result.layout, "files"), Bounds::new(1000., 0., 400., 400.));
@@ -112,7 +121,13 @@ fn grows_a_nested_destination_without_rescaling_its_parallel_siblings() {
 
 #[test]
 fn rejects_every_self_edge_of_a_sole_tab_and_whole_group_self_drops() {
-    let positions = [Position::Edge(Edge::Left), Position::Edge(Edge::Right), Position::Edge(Edge::Top), Position::Edge(Edge::Bottom), Position::Center];
+    let positions = [
+        Position::Edge(Edge::Left),
+        Position::Edge(Edge::Right),
+        Position::Edge(Edge::Top),
+        Position::Edge(Edge::Bottom),
+        Position::Center,
+    ];
     for position in positions {
         assert!(plan_dock(&fixture(), "right", Some("right"), Some("right"), position, None).is_none());
         assert!(plan_dock(&fixture(), "tools", None, Some("tools"), position, None).is_none());
@@ -275,7 +290,15 @@ fn closing_an_active_tab_honors_a_surviving_preferred_tab_otherwise_its_left_nei
 }
 
 fn split_layout(data: Vec<Value>) -> Layout {
-    let kinds = [("files", "files"), ("outline", "outline"), ("calendar", "calendar"), ("reader", "epub"), ("note", "note"), ("other", "note"), ("third", "note")];
+    let kinds = [
+        ("files", "files"),
+        ("outline", "outline"),
+        ("calendar", "calendar"),
+        ("reader", "epub"),
+        ("note", "note"),
+        ("other", "note"),
+        ("third", "note"),
+    ];
     layout(json!({ "panels": panels(&kinds), "grid": { "width": 1540, "height": 800, "orientation": "HORIZONTAL",
         "root": { "type": "branch", "size": 800, "data": data } }, "activeGroup": "note" }))
 }
@@ -431,11 +454,14 @@ fn every_divider_resizes_through_its_leading_pane() {
 
 #[test]
 fn equalize_shares_every_split_equally() {
-    let before = with_root("HORIZONTAL", vec![
-        leaf("tools", 240., &["files"]),
-        leaf1("left", 760.),
-        json!({ "type": "branch", "size": 400, "data": [leaf1("right", 600.), leaf1("extra", 200.)] }),
-    ]);
+    let before = with_root(
+        "HORIZONTAL",
+        vec![
+            leaf("tools", 240., &["files"]),
+            leaf1("left", 760.),
+            json!({ "type": "branch", "size": 400, "data": [leaf1("right", 600.), leaf1("extra", 200.)] }),
+        ],
+    );
     let after = applied(&before, &equalize(&before));
     let (files, left, right, extra) = (bounds(&after, "files"), bounds(&after, "left"), bounds(&after, "right"), bounds(&after, "extra"));
     assert!((files.width - left.width).abs() < 2. && (left.width - right.width).abs() < 2., "{files:?} {left:?} {right:?}");

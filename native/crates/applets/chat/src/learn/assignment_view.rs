@@ -105,7 +105,10 @@ impl Workspace {
     }
 }
 
-const CODE: [&str; 22] = ["py", "rs", "js", "ts", "jsx", "tsx", "c", "cc", "cpp", "h", "hpp", "java", "go", "rb", "jl", "r", "swift", "kt", "lua", "hs", "ml", "scala"];
+const CODE: [&str; 22] = [
+    "py", "rs", "js", "ts", "jsx", "tsx", "c", "cc", "cpp", "h", "hpp", "java", "go", "rb", "jl", "r", "swift", "kt", "lua", "hs", "ml",
+    "scala",
+];
 
 /// The workspace's main file: one the handout's Hand in names, else a
 /// notebook, else a code file that isn't a check, else a note, else the
@@ -136,7 +139,9 @@ pub fn find_workspace(vault: &Path, a: &Assignment, lesson_folder: &str) -> Work
     let ext = |f: &str| f.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
     let check = |f: &str| {
         let name = f.rsplit('/').next().unwrap_or(f);
-        name.starts_with("check") || name.starts_with("test_") || a.parts.iter().filter_map(|p| p.check.as_deref()).any(|c| c.contains(name))
+        name.starts_with("check")
+            || name.starts_with("test_")
+            || a.parts.iter().filter_map(|p| p.check.as_deref()).any(|c| c.contains(name))
     };
     let pick = |f: &str| -> Workspace {
         let path = format!("{root}/{f}");
@@ -168,9 +173,12 @@ pub fn find_workspace(vault: &Path, a: &Assignment, lesson_folder: &str) -> Work
 fn hidden_material(vault: &Path, a: &Assignment, lesson_folder: &str) -> (Option<String>, Option<String>) {
     let hidden = a.hidden_path(lesson_folder);
     let Ok(entries) = std::fs::read_dir(vault.join(&hidden)) else { return (None, None) };
-    let mut names: Vec<String> = entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
+    let mut names: Vec<String> =
+        entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
     names.sort();
-    let find = |prefixes: &[&str]| names.iter().find(|n| prefixes.iter().any(|p| n.to_lowercase().starts_with(p))).map(|n| format!("{hidden}/{n}"));
+    let find = |prefixes: &[&str]| {
+        names.iter().find(|n| prefixes.iter().any(|p| n.to_lowercase().starts_with(p))).map(|n| format!("{hidden}/{n}"))
+    };
     (find(&["reference", "solution"]), find(&["exemplar", "example"]))
 }
 
@@ -442,7 +450,21 @@ impl LearnPane {
         crate::index::of(&vault).touched([a.workspace_path(&folder)]);
         if self.change_assignment(|text| assignment::redo(text, chrono::Utc::now()), cx) {
             let parts = a.redo.as_ref().map(|r| r.parts.clone()).unwrap_or_default();
-            self.notice = Some((format!("Redo started on {}, in a fresh copy of the starter files (your earlier files are in .attempts/{n} before redo).", if parts.is_empty() { "every part".to_owned() } else { format!("part{} {}", if parts.len() == 1 { "" } else { "s" }, parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) }), false));
+            self.notice = Some((
+                format!(
+                    "Redo started on {}, in a fresh copy of the starter files (your earlier files are in .attempts/{n} before redo).",
+                    if parts.is_empty() {
+                        "every part".to_owned()
+                    } else {
+                        format!(
+                            "part{} {}",
+                            if parts.len() == 1 { "" } else { "s" },
+                            parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+                        )
+                    }
+                ),
+                false,
+            ));
             if let Some(run) = &mut self.assignment_run {
                 run.part = parts.first().copied().unwrap_or(1);
                 run.workspace = Some(find_workspace(&vault, &a, &folder));
@@ -457,7 +479,10 @@ impl LearnPane {
     pub fn run_part_check(&mut self, n: usize, cx: &mut Context<Self>) {
         let Some((li, _, a)) = self.assignment_now() else { return };
         let Some(vault) = self.vault.clone() else { return };
-        if a.open_attempt().is_none() || a.part(n).and_then(|p| p.check.clone()).is_none() || self.assignment_run.as_ref().is_some_and(|r| r.checking.contains(&n) || r.handing_in) {
+        if a.open_attempt().is_none()
+            || a.part(n).and_then(|p| p.check.clone()).is_none()
+            || self.assignment_run.as_ref().is_some_and(|r| r.checking.contains(&n) || r.handing_in)
+        {
             return;
         }
         let a = a.clone();
@@ -499,7 +524,9 @@ impl LearnPane {
 
     /// Notes part `n`'s stuck point (the box's text), and clears the box.
     pub fn note_stuck(&mut self, n: usize, cx: &mut Context<Self>) {
-        let Some(editor) = self.assignment_run.as_ref().and_then(|r| r.stuck.iter().find(|(p, _)| *p == n).map(|(_, e)| e.clone())) else { return };
+        let Some(editor) = self.assignment_run.as_ref().and_then(|r| r.stuck.iter().find(|(p, _)| *p == n).map(|(_, e)| e.clone())) else {
+            return;
+        };
         let text = editor.read(cx).text().trim().to_owned();
         if text.is_empty() {
             return;
@@ -516,7 +543,11 @@ impl LearnPane {
         if !open {
             return;
         }
-        let parts: Vec<usize> = self.assignment_run.as_ref().map(|r| r.stuck.iter().filter(|(_, e)| !e.read(cx).text().trim().is_empty()).map(|(p, _)| *p).collect()).unwrap_or_default();
+        let parts: Vec<usize> = self
+            .assignment_run
+            .as_ref()
+            .map(|r| r.stuck.iter().filter(|(_, e)| !e.read(cx).text().trim().is_empty()).map(|(p, _)| *p).collect())
+            .unwrap_or_default();
         for n in parts {
             self.note_stuck(n, cx);
         }
@@ -550,14 +581,30 @@ impl LearnPane {
         }
         let attempt = a.open_attempt().or(a.attempts.last());
         if let Some(check) = attempt.and_then(|t| t.check(n)) {
-            text.push_str(&format!("\nCheck: {}", if check.passed { "passing".to_owned() } else if check.status.is_empty() { "failing".to_owned() } else { format!("failing ({})", check.status) }));
+            text.push_str(&format!(
+                "\nCheck: {}",
+                if check.passed {
+                    "passing".to_owned()
+                } else if check.status.is_empty() {
+                    "failing".to_owned()
+                } else {
+                    format!("failing ({})", check.status)
+                }
+            ));
             let tail: Vec<&str> = check.output.lines().rev().take(12).collect::<Vec<_>>().into_iter().rev().collect();
             if !tail.is_empty() {
                 text.push_str(&format!("\n{}", tail.join("\n")));
             }
         }
         let place = format!("part {n} · {}{}", part.title, if a.help == HelpMode::HintsOnly { " (hints only)" } else { "" });
-        let record = super::agents::learn_selection_record("assignment", &a.path, &a.heading, &place, Some((&data.lesson.path, &data.lesson.title)), &text);
+        let record = super::agents::learn_selection_record(
+            "assignment",
+            &a.path,
+            &a.heading,
+            &place,
+            Some((&data.lesson.path, &data.lesson.title)),
+            &text,
+        );
         let lesson = data.lesson.path.clone();
         self.add_to_tutor(Some(lesson), record.into_iter().collect(), cx);
     }
@@ -625,7 +672,8 @@ impl LearnPane {
                             super::agents::tell_tutor(vault, &data.lesson, message, cx);
                         }
                         let passing = checks.iter().filter(|(_, r)| r.passed).count();
-                        let summary = if checks.is_empty() { String::new() } else { format!(" {passing} of {} checks passed.", checks.len()) };
+                        let summary =
+                            if checks.is_empty() { String::new() } else { format!(" {passing} of {} checks passed.", checks.len()) };
                         this.notice = Some((format!("Your files are kept in {snapshot}.{summary}"), false));
                     }
                     Err(error) => this.notice = Some((error, true)),
@@ -655,7 +703,18 @@ impl LearnPane {
         };
         let input = [CriterionInput { criterion: c, grade, state: None, gap: None, note: String::new() }];
         let read = |p: &str| self.read_note(p);
-        let graded = assignment::grade(&self.library.lessons[li], ai, &text, &input, Grader::Learner, "", &self.scheduler, chrono::Utc::now(), chrono::Local::now().naive_local(), read);
+        let graded = assignment::grade(
+            &self.library.lessons[li],
+            ai,
+            &text,
+            &input,
+            Grader::Learner,
+            "",
+            &self.scheduler,
+            chrono::Utc::now(),
+            chrono::Local::now().naive_local(),
+            read,
+        );
         match graded {
             Ok(graded) => {
                 self.save(graded.files, cx);
@@ -805,7 +864,19 @@ impl LearnPane {
     pub(super) fn render_assignment(&self, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(run) = &self.assignment_run else { return div().into_any_element() };
         let Some((li, _, a)) = self.assignment_now() else {
-            return div().size_full().flex().items_center().justify_center().child(ui::EmptyState::new("This assignment isn't in the lesson any more").icon("file-x").action(ui::Button::new("learn-assignment-gone").label("Back").on_click(cx.listener(|this, _, _, cx| this.close_assignment(cx))))).into_any_element();
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    ui::EmptyState::new("This assignment isn't in the lesson any more").icon("file-x").action(
+                        ui::Button::new("learn-assignment-gone")
+                            .label("Back")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_assignment(cx))),
+                    ),
+                )
+                .into_any_element();
         };
         let data = &self.library.lessons[li];
         let width = (self.content_width() - 48.).min(COLUMN);
@@ -820,15 +891,38 @@ impl LearnPane {
             .gap_2()
             .border_b_1()
             .border_color(c.border)
-            .child(ui::Button::new("learn-assignment-back").icon("arrow-left").ghost().tooltip_with(ui::Tip::new("Back").detail("Everything is kept: your workspace, checks and notes").shortcut("Esc")).on_click(cx.listener(|this, _, _, cx| this.close_assignment(cx))))
-            .child(div().flex_1().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{} · {status_line}", data.lesson.title)))
+            .child(
+                ui::Button::new("learn-assignment-back")
+                    .icon("arrow-left")
+                    .ghost()
+                    .tooltip_with(ui::Tip::new("Back").detail("Everything is kept: your workspace, checks and notes").shortcut("Esc"))
+                    .on_click(cx.listener(|this, _, _, cx| this.close_assignment(cx))),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(format!("{} · {status_line}", data.lesson.title)),
+            )
             .child({
                 let part = run.part;
-                ui::Button::new("learn-assignment-ask").label("Ask the tutor").leading(ui::Icon::new("message-circle-question-mark")).ghost().tooltip_with(ui::Tip::new("Ask the tutor about this part").shortcut("T")).on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about_part(part, cx)))
+                ui::Button::new("learn-assignment-ask")
+                    .label("Ask the tutor")
+                    .leading(ui::Icon::new("message-circle-question-mark"))
+                    .ghost()
+                    .tooltip_with(ui::Tip::new("Ask the tutor about this part").shortcut("T"))
+                    .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about_part(part, cx)))
             })
             .child({
                 let path = a.path.clone();
-                ui::Button::new("learn-assignment-note").icon("file-text").ghost().tooltip("The assignment's note").on_click(cx.listener(move |this, _, _, cx| this.open_note(&path, cx)))
+                ui::Button::new("learn-assignment-note")
+                    .icon("file-text")
+                    .ghost()
+                    .tooltip("The assignment's note")
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_note(&path, cx)))
             });
         let mut column = div().w_full().max_w(px(COLUMN)).flex().flex_col().gap(px(28.));
         column = column.child(self.assignment_header(a, li, c, cx));
@@ -852,7 +946,14 @@ impl LearnPane {
             .flex()
             .flex_col()
             .child(bar)
-            .child(div().id("learn-assignment").flex_1().min_h_0().overflow_y_scrollbar().child(div().w_full().flex().justify_center().px_6().pt_6().pb_12().child(column)))
+            .child(
+                div()
+                    .id("learn-assignment")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .child(div().w_full().flex().justify_center().px_6().pt_6().pb_12().child(column)),
+            )
             .into_any_element()
     }
 
@@ -860,20 +961,36 @@ impl LearnPane {
     fn assignment_header(&self, a: &Assignment, li: usize, c: ui::Colors, cx: &mut Context<Self>) -> Div {
         let data = &self.library.lessons[li];
         let eyebrow = if a.capstone { "ASSIGNMENT · CAPSTONE" } else { "ASSIGNMENT" };
-        let minutes = a.minutes.map(|m| learn::lesson::minutes_label(m)).unwrap_or_else(|| format!("{} min", a.parts.iter().map(|p| a.part_minutes(p.number)).sum::<u32>()));
+        let minutes = a
+            .minutes
+            .map(|m| learn::lesson::minutes_label(m))
+            .unwrap_or_else(|| format!("{} min", a.parts.iter().map(|p| a.part_minutes(p.number)).sum::<u32>()));
         let mut meta = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap_2()
             .child(ui::Badge::new(a.status.label()).tone(status_tone(a.status)))
-            .child(div().flex().items_center().gap_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Icon::new("clock").size(ui::IconSize::Xs).color(c.muted_foreground)).child(minutes))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(ui::Icon::new("clock").size(ui::IconSize::Xs).color(c.muted_foreground))
+                    .child(minutes),
+            )
             .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(count(a.parts.len(), "part", "parts")));
         if a.help == HelpMode::HintsOnly {
             meta = meta.child(ui::Badge::new("Hints only").tone(ui::Tone::Warning));
         }
         if let Some(score) = a.score() {
-            meta = meta.child(ui::Badge::new(format!("Score {}", percent(score))).tone(if a.passed(data.lesson.mastery_threshold) { ui::Tone::Success } else { ui::Tone::Neutral }));
+            meta = meta.child(ui::Badge::new(format!("Score {}", percent(score))).tone(if a.passed(data.lesson.mastery_threshold) {
+                ui::Tone::Success
+            } else {
+                ui::Tone::Neutral
+            }));
         }
         let skills = div().flex().flex_wrap().gap_1p5().children(a.tests.iter().enumerate().map(|(i, s)| {
             let path = data.atom_named(s).map(|ai| data.atoms[ai].path.clone());
@@ -896,7 +1013,8 @@ impl LearnPane {
                 None => chip.into_any_element(),
             }
         }));
-        let source = a.adapted.clone().map(|text| format!("Adapted: {text}")).or_else(|| a.provenance.clone().map(|p| format!("From a {p} source")));
+        let source =
+            a.adapted.clone().map(|text| format!("Adapted: {text}")).or_else(|| a.provenance.clone().map(|p| format!("From a {p} source")));
         div()
             .flex()
             .flex_col()
@@ -911,21 +1029,44 @@ impl LearnPane {
 
     /// The card with what to do now: start, keep going and hand in, wait,
     /// redo or revise; Hand in's confirmation inside it.
-    fn assignment_state(&self, a: &Assignment, li: usize, width: f32, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn assignment_state(
+        &self,
+        a: &Assignment,
+        li: usize,
+        width: f32,
+        c: ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(run) = &self.assignment_run else { return div().into_any_element() };
         let today = chrono::Local::now().date_naive();
         let open_label = run.workspace.as_ref().map(Workspace::label).unwrap_or("Open workspace");
-        let workspace = ui::Button::new("learn-assignment-workspace").label(open_label).leading(ui::Icon::new("folder-code")).tooltip_with(ui::Tip::new("Your workspace").detail(a.workspace_path(&self.library.lessons[li].lesson.folder)).shortcut("O")).on_click(cx.listener(|this, _, _, cx| this.open_workspace(cx)));
+        let workspace = ui::Button::new("learn-assignment-workspace")
+            .label(open_label)
+            .leading(ui::Icon::new("folder-code"))
+            .tooltip_with(ui::Tip::new("Your workspace").detail(a.workspace_path(&self.library.lessons[li].lesson.folder)).shortcut("O"))
+            .on_click(cx.listener(|this, _, _, cx| this.open_workspace(cx)));
         let (title, detail, actions): (String, String, Vec<AnyElement>) = match a.status {
             Status::Assigned => (
                 "Not started".to_owned(),
-                format!("Starting makes your workspace from the starter files. Work through the parts in order; each has a check and a stopping point, so you can stop between sittings."),
-                vec![ui::Button::new("learn-assignment-start").label("Start assignment").leading(ui::Icon::new("play")).primary().loading(run.busy).on_click(cx.listener(|this, _, _, cx| this.start_assignment(cx))).into_any_element()],
+                format!(
+                    "Starting makes your workspace from the starter files. Work through the parts in order; each has a check and a stopping point, so you can stop between sittings."
+                ),
+                vec![
+                    ui::Button::new("learn-assignment-start")
+                        .label("Start assignment")
+                        .leading(ui::Icon::new("play"))
+                        .primary()
+                        .loading(run.busy)
+                        .on_click(cx.listener(|this, _, _, cx| this.start_assignment(cx)))
+                        .into_any_element(),
+                ],
             ),
             _ if a.in_progress() => {
                 let attempt = a.open_attempt();
                 let left = a.parts_left();
-                let covered: Vec<usize> = a.parts.iter().filter(|p| attempt.is_some_and(|t| t.covers(p.number))).map(|p| p.number).collect();
+                let covered: Vec<usize> =
+                    a.parts.iter().filter(|p| attempt.is_some_and(|t| t.covers(p.number))).map(|p| p.number).collect();
                 let passing = covered.iter().filter(|n| attempt.and_then(|t| t.check(**n)).is_some_and(|r| r.passed)).count();
                 let checked = covered.iter().filter(|n| a.part(**n).is_some_and(|p| p.check.is_some())).count();
                 let kind = attempt.map(|t| t.kind).unwrap_or_default();
@@ -935,7 +1076,11 @@ impl LearnPane {
                     (_, Some(n)) => format!("Part {n} of {}", a.parts.len()),
                     (_, None) => "Every check passes".to_owned(),
                 };
-                let mut detail = if checked > 0 { format!("{passing} of {checked} {} passing", if checked == 1 { "check" } else { "checks" }) } else { "No checks: hand in when the work is done".to_owned() };
+                let mut detail = if checked > 0 {
+                    format!("{passing} of {checked} {} passing", if checked == 1 { "check" } else { "checks" })
+                } else {
+                    "No checks: hand in when the work is done".to_owned()
+                };
                 if let Some(started) = attempt.and_then(|t| t.started) {
                     detail.push_str(&format!(" · started {}", when(started)));
                 }
@@ -948,7 +1093,9 @@ impl LearnPane {
                     .loading(run.handing_in)
                     .disabled(run.handing_in)
                     .selected(run.confirm)
-                    .tooltip_with(ui::Tip::new("Hand in this attempt").detail("Snapshots your workspace and runs every check").shortcut("H"))
+                    .tooltip_with(
+                        ui::Tip::new("Hand in this attempt").detail("Snapshots your workspace and runs every check").shortcut("H"),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_hand_in(cx)));
                 let hand_in = if left.is_empty() { hand_in.primary() } else { hand_in.outline() };
                 let workspace = if left.is_empty() { workspace.outline() } else { workspace.primary() };
@@ -969,43 +1116,84 @@ impl LearnPane {
                 let redo = a.redo.as_ref();
                 let due = redo.is_some_and(|r| r.due <= today);
                 let parts = redo.map(|r| r.parts.clone()).unwrap_or_default();
-                let parts_text = if parts.is_empty() { "every part".to_owned() } else { format!("part{} {}", if parts.len() == 1 { "" } else { "s" }, parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) };
+                let parts_text = if parts.is_empty() {
+                    "every part".to_owned()
+                } else {
+                    format!(
+                        "part{} {}",
+                        if parts.len() == 1 { "" } else { "s" },
+                        parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+                    )
+                };
                 let detail = match redo {
-                    Some(_) if due => format!("A redo is due on {parts_text}: cold, the same timebox, in a fresh copy of the starter files. It shows you can do it alone."),
-                    Some(r) => format!("A redo on {parts_text} is due {}: done cold a few days on, it shows you can do it alone. Meanwhile you can revise after the feedback.", day(r.due)),
+                    Some(_) if due => format!(
+                        "A redo is due on {parts_text}: cold, the same timebox, in a fresh copy of the starter files. It shows you can do it alone."
+                    ),
+                    Some(r) => format!(
+                        "A redo on {parts_text} is due {}: done cold a few days on, it shows you can do it alone. Meanwhile you can revise after the feedback.",
+                        day(r.due)
+                    ),
                     None => "Graded.".to_owned(),
                 };
-                let redo_button = ui::Button::new("learn-assignment-redo").label(if due { "Start redo" } else { "Start redo early" }).leading(ui::Icon::new("rotate-ccw")).loading(run.busy).on_click(cx.listener(|this, _, _, cx| this.start_redo(cx)));
+                let redo_button = ui::Button::new("learn-assignment-redo")
+                    .label(if due { "Start redo" } else { "Start redo early" })
+                    .leading(ui::Icon::new("rotate-ccw"))
+                    .loading(run.busy)
+                    .on_click(cx.listener(|this, _, _, cx| this.start_redo(cx)));
                 let redo_button = if due { redo_button.primary() } else { redo_button.outline() };
-                let revise = ui::Button::new("learn-assignment-revise").label("Revise").leading(ui::Icon::new("pencil")).ghost().tooltip("Rework it after the feedback (it completes the assignment, but proves nothing about doing it alone)").on_click(cx.listener(|this, _, _, cx| this.revise_assignment(cx)));
-                (format!("Graded · {}", a.score().map(percent).unwrap_or_default()), detail, vec![revise.into_any_element(), redo_button.into_any_element()])
+                let revise = ui::Button::new("learn-assignment-revise")
+                    .label("Revise")
+                    .leading(ui::Icon::new("pencil"))
+                    .ghost()
+                    .tooltip("Rework it after the feedback (it completes the assignment, but proves nothing about doing it alone)")
+                    .on_click(cx.listener(|this, _, _, cx| this.revise_assignment(cx)));
+                (
+                    format!("Graded · {}", a.score().map(percent).unwrap_or_default()),
+                    detail,
+                    vec![revise.into_any_element(), redo_button.into_any_element()],
+                )
             }
             Status::Done => {
                 let passed = a.passed(self.library.lessons[li].lesson.mastery_threshold);
-                let detail = if passed { "Done, and passed: an unaided attempt or a redo reached the bar.".to_owned() } else { "Done. It passes once an unaided attempt or a redo reaches the bar.".to_owned() };
-                let revise = ui::Button::new("learn-assignment-revise").label("Revise").leading(ui::Icon::new("pencil")).ghost().on_click(cx.listener(|this, _, _, cx| this.revise_assignment(cx)));
-                (format!("Done · {}", a.score().map(percent).unwrap_or_default()), detail, vec![workspace.ghost().into_any_element(), revise.into_any_element()])
+                let detail = if passed {
+                    "Done, and passed: an unaided attempt or a redo reached the bar.".to_owned()
+                } else {
+                    "Done. It passes once an unaided attempt or a redo reaches the bar.".to_owned()
+                };
+                let revise = ui::Button::new("learn-assignment-revise")
+                    .label("Revise")
+                    .leading(ui::Icon::new("pencil"))
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| this.revise_assignment(cx)));
+                (
+                    format!("Done · {}", a.score().map(percent).unwrap_or_default()),
+                    detail,
+                    vec![workspace.ghost().into_any_element(), revise.into_any_element()],
+                )
             }
             _ => (a.status.label().to_owned(), String::new(), vec![workspace.into_any_element()]),
         };
-        let mut card = ui::Card::new()
-            .w_full()
-            .bg(super::render::card_fill(c))
-            .px_5()
-            .py_4()
-            .flex()
-            .flex_col()
-            .gap_3()
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .items_center()
-                    .gap_x_4()
-                    .gap_y_3()
-                    .child(div().flex_1().min_w(px(220.)).flex().flex_col().gap_1().child(div().text_style(ui::Type::Title).child(title)).when(!detail.is_empty(), |d| d.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail))))
-                    .child(div().flex_none().flex().flex_wrap().items_center().gap_2().children(actions)),
-            );
+        let mut card = ui::Card::new().w_full().bg(super::render::card_fill(c)).px_5().py_4().flex().flex_col().gap_3().child(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_x_4()
+                .gap_y_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.))
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(div().text_style(ui::Type::Title).child(title))
+                        .when(!detail.is_empty(), |d| {
+                            d.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail))
+                        }),
+                )
+                .child(div().flex_none().flex().flex_wrap().items_center().gap_2().children(actions)),
+        );
         // Part progress: a segment per part.
         if a.in_progress() {
             let mut segments = div().flex().gap(px(3.)).w_full();
@@ -1022,10 +1210,27 @@ impl LearnPane {
             card = card.child(segments);
         }
         if run.handing_in {
-            card = card.child(div().flex().items_center().gap_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Spinner::new("learn-assignment-handing-in").size(ui::IconSize::Sm)).child("Snapshotting your workspace and running every check…"));
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(ui::Spinner::new("learn-assignment-handing-in").size(ui::IconSize::Sm))
+                    .child("Snapshotting your workspace and running every check…"),
+            );
         } else if run.confirm {
             let left = a.parts_left();
-            let warning = if left.is_empty() { None } else { Some(format!("{} not passing yet: {}. You can still hand in; the tutor grades what's there.", if left.len() == 1 { "One part's check is" } else { "Some parts' checks are" }, left.iter().map(|n| format!("part {n}")).collect::<Vec<_>>().join(", "))) };
+            let warning = if left.is_empty() {
+                None
+            } else {
+                Some(format!(
+                    "{} not passing yet: {}. You can still hand in; the tutor grades what's there.",
+                    if left.len() == 1 { "One part's check is" } else { "Some parts' checks are" },
+                    left.iter().map(|n| format!("part {n}")).collect::<Vec<_>>().join(", ")
+                ))
+            };
             card = card.child(
                 div()
                     .flex()
@@ -1082,13 +1287,31 @@ impl LearnPane {
                         .text_style(ui::Type::Caption)
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(match status {
-                            PartStatus::Passing | PartStatus::Done => ui::Icon::new("check").size(ui::IconSize::Xs).color(status.tone().soft(&c).1).into_any_element(),
-                            PartStatus::Failing => ui::Icon::new("x").size(ui::IconSize::Xs).color(status.tone().soft(&c).1).into_any_element(),
+                            PartStatus::Passing | PartStatus::Done => {
+                                ui::Icon::new("check").size(ui::IconSize::Xs).color(status.tone().soft(&c).1).into_any_element()
+                            }
+                            PartStatus::Failing => {
+                                ui::Icon::new("x").size(ui::IconSize::Xs).color(status.tone().soft(&c).1).into_any_element()
+                            }
                             _ => div().child(n.to_string()).into_any_element(),
                         }),
                 )
                 .child(div().flex_1().min_w(px(180.)).text_style(ui::Type::Title).child(format!("Part {n} · {}", p.title)))
-                .child(div().flex_none().flex().items_center().gap_2().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("{} min", a.part_minutes(n)))).child(ui::Badge::new(status.label()).tone(status.tone())));
+                .child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_style(ui::Type::Small)
+                                .text_color(c.muted_foreground)
+                                .tabular_nums()
+                                .child(format!("{} min", a.part_minutes(n))),
+                        )
+                        .child(ui::Badge::new(status.label()).tone(status.tone())),
+                );
             let mut block = div()
                 .id(("learn-assignment-part", n))
                 .flex()
@@ -1107,7 +1330,20 @@ impl LearnPane {
                 }))
                 .child(header);
             if !p.stop_when.is_empty() {
-                block = block.child(div().flex().items_start().gap_2().child(div().flex_none().pt(px(4.)).child(ui::Icon::new("flag").size(ui::IconSize::Xs).color(c.muted_foreground))).child(div().flex_1().min_w_0().child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Stop when")).child(self.card_text(format!("{}#part{n}#stop", a.path), &p.stop_when, width - 70., cx))));
+                block = block.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_none().pt(px(4.)).child(ui::Icon::new("flag").size(ui::IconSize::Xs).color(c.muted_foreground)))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Stop when"))
+                                .child(self.card_text(format!("{}#part{n}#stop", a.path), &p.stop_when, width - 70., cx)),
+                        ),
+                );
             }
             if !p.text.trim().is_empty() {
                 block = block.child(self.text(format!("{}#part{n}#text", a.path), &p.text, width - 34., cx));
@@ -1128,7 +1364,13 @@ impl LearnPane {
                 if let Some(command) = &p.check {
                     actions = actions.child(
                         ui::Button::new(("learn-assignment-check", n))
-                            .label(if checking { "Running…" } else if check.is_some() { "Run check again" } else { "Run check" })
+                            .label(if checking {
+                                "Running…"
+                            } else if check.is_some() {
+                                "Run check again"
+                            } else {
+                                "Run check"
+                            })
                             .leading(ui::Icon::new("play"))
                             .loading(checking)
                             .disabled(checking)
@@ -1138,36 +1380,115 @@ impl LearnPane {
                             .on_click(cx.listener(move |this, _, _, cx| this.run_part_check(n, cx))),
                     );
                 } else {
-                    actions = actions.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("No check: the tutor grades it from the rubric."));
+                    actions = actions.child(
+                        div()
+                            .text_style(ui::Type::Small)
+                            .text_color(c.muted_foreground)
+                            .child("No check: the tutor grades it from the rubric."),
+                    );
                 }
-                actions = actions.child(div().flex_1()).child(ui::Button::new(("learn-assignment-part-ask", n)).label("Ask the tutor").leading(ui::Icon::new("message-circle-question-mark")).ghost().on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about_part(n, cx))));
+                actions = actions.child(div().flex_1()).child(
+                    ui::Button::new(("learn-assignment-part-ask", n))
+                        .label("Ask the tutor")
+                        .leading(ui::Icon::new("message-circle-question-mark"))
+                        .ghost()
+                        .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about_part(n, cx))),
+                );
                 block = block.child(actions);
                 if let Some(result) = check {
                     let open = run.output_open.contains(&n);
-                    let summary = if result.passed { "Passed".to_owned() } else if result.status.is_empty() { "Failed".to_owned() } else { format!("Failed · {}", result.status) };
-                    let label = if result.output.trim().is_empty() { format!("Check: {summary} (no output)") } else { format!("Check output · {summary}") };
+                    let summary = if result.passed {
+                        "Passed".to_owned()
+                    } else if result.status.is_empty() {
+                        "Failed".to_owned()
+                    } else {
+                        format!("Failed · {}", result.status)
+                    };
+                    let label = if result.output.trim().is_empty() {
+                        format!("Check: {summary} (no output)")
+                    } else {
+                        format!("Check output · {summary}")
+                    };
                     block = block.child(
                         div()
                             .flex()
                             .flex_col()
                             .gap_1()
-                            .child(ui::Disclosure::new(("learn-assignment-output", n), label).open(open).on_toggle(cx.listener(move |this, _: &bool, _, cx| this.toggle_output(n, cx))))
+                            .child(
+                                ui::Disclosure::new(("learn-assignment-output", n), label)
+                                    .open(open)
+                                    .on_toggle(cx.listener(move |this, _: &bool, _, cx| this.toggle_output(n, cx))),
+                            )
                             .when(open && !result.output.trim().is_empty(), |d| {
-                                d.child(div().px_3().py_2().rounded(ui::radius::MD).bg(c.surface_sunken).font_family(crate::code::MONO).text_size(px(12.)).text_color(c.foreground).max_h(px(260.)).overflow_hidden().children(result.output.lines().take(60).map(|l| div().child(if l.is_empty() { " ".to_owned() } else { l.to_owned() }))))
+                                d.child(
+                                    div()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded(ui::radius::MD)
+                                        .bg(c.surface_sunken)
+                                        .font_family(crate::code::MONO)
+                                        .text_size(px(12.))
+                                        .text_color(c.foreground)
+                                        .max_h(px(260.))
+                                        .overflow_hidden()
+                                        .children(
+                                            result
+                                                .output
+                                                .lines()
+                                                .take(60)
+                                                .map(|l| div().child(if l.is_empty() { " ".to_owned() } else { l.to_owned() })),
+                                        ),
+                                )
                             }),
                     );
                 }
                 // Stuck points: those noted, then the box.
-                let noted: Vec<&String> = attempt.map(|t| t.stuck.iter().filter(|(p, _)| *p == n).map(|(_, s)| s).collect()).unwrap_or_default();
-                let mut stuck = div().flex().flex_col().gap_2().child(Self::caption(c, if noted.is_empty() { "Stuck points".to_owned() } else { format!("Stuck points · {}", noted.len()) }));
+                let noted: Vec<&String> =
+                    attempt.map(|t| t.stuck.iter().filter(|(p, _)| *p == n).map(|(_, s)| s).collect()).unwrap_or_default();
+                let mut stuck = div().flex().flex_col().gap_2().child(Self::caption(
+                    c,
+                    if noted.is_empty() { "Stuck points".to_owned() } else { format!("Stuck points · {}", noted.len()) },
+                ));
                 for (i, s) in noted.iter().enumerate() {
-                    stuck = stuck.child(div().pl_3().border_l_2().border_color(c.border).child(self.card_text(format!("{}#part{n}#stuck{i}", a.path), s, width - 50., cx)));
+                    stuck = stuck.child(div().pl_3().border_l_2().border_color(c.border).child(self.card_text(
+                        format!("{}#part{n}#stuck{i}", a.path),
+                        s,
+                        width - 50.,
+                        cx,
+                    )));
                 }
                 if let Some((_, editor)) = run.stuck.iter().find(|(p, _)| *p == n) {
                     let empty = editor.read(cx).text().trim().is_empty();
                     stuck = stuck
-                        .child(Self::note_frame(("learn-stuck-box", n), editor, STUCK_HEIGHT, "Where are you stuck? What did you try, and what happened?", c, window, cx))
-                        .child(div().flex().items_center().gap_2().child(div().flex_1().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Your tutor reads these when it helps and when it grades.")).child(ui::Button::new(("learn-stuck-note", n)).label("Note it").outline().disabled(empty).on_click(cx.listener(move |this, _, _, cx| this.note_stuck(n, cx)))));
+                        .child(Self::note_frame(
+                            ("learn-stuck-box", n),
+                            editor,
+                            STUCK_HEIGHT,
+                            "Where are you stuck? What did you try, and what happened?",
+                            c,
+                            window,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .text_style(ui::Type::Caption)
+                                        .text_color(c.muted_foreground)
+                                        .child("Your tutor reads these when it helps and when it grades."),
+                                )
+                                .child(
+                                    ui::Button::new(("learn-stuck-note", n))
+                                        .label("Note it")
+                                        .outline()
+                                        .disabled(empty)
+                                        .on_click(cx.listener(move |this, _, _, cx| this.note_stuck(n, cx))),
+                                ),
+                        );
                 }
                 block = block.child(stuck);
             }
@@ -1199,11 +1520,34 @@ impl LearnPane {
                         .flex()
                         .items_start()
                         .gap_3()
-                        .child(div().flex_1().min_w_0().child(self.card_text(format!("{}#criterion{k}", a.path), &criterion.text, width - 200., cx)))
-                        .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("{} pt", points(criterion.points))))
+                        .child(div().flex_1().min_w_0().child(self.card_text(
+                            format!("{}#criterion{k}", a.path),
+                            &criterion.text,
+                            width - 200.,
+                            cx,
+                        )))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_style(ui::Type::Small)
+                                .text_color(c.muted_foreground)
+                                .tabular_nums()
+                                .child(format!("{} pt", points(criterion.points))),
+                        )
                         .child(match grade {
-                            Some(g) => div().flex_none().child(ui::Badge::new(format!("{} · {}", grade_words(g.grade), grader_short(g.grader))).tone(grade_tone(g.grade))).into_any_element(),
-                            None => ui::Button::new(("learn-assignment-grade-myself", k)).label("Grade it myself").outline().selected(open).on_click(cx.listener(move |this, _, _, cx| this.toggle_self_grade_criterion(k, cx))).into_any_element(),
+                            Some(g) => div()
+                                .flex_none()
+                                .child(
+                                    ui::Badge::new(format!("{} · {}", grade_words(g.grade), grader_short(g.grader)))
+                                        .tone(grade_tone(g.grade)),
+                                )
+                                .into_any_element(),
+                            None => ui::Button::new(("learn-assignment-grade-myself", k))
+                                .label("Grade it myself")
+                                .outline()
+                                .selected(open)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_self_grade_criterion(k, cx)))
+                                .into_any_element(),
                         }),
                 );
             if open {
@@ -1215,14 +1559,35 @@ impl LearnPane {
                         .p_3()
                         .rounded(ui::radius::MD)
                         .bg(c.surface_sunken)
-                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Compare your work with the criterion{}. The tutor's grade, if it comes later, replaces yours.", if criterion.skills.is_empty() { String::new() } else { format!(" (it measures {})", criterion.skills.join(", ")) })))
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                            "Compare your work with the criterion{}. The tutor's grade, if it comes later, replaces yours.",
+                            if criterion.skills.is_empty() {
+                                String::new()
+                            } else {
+                                format!(" (it measures {})", criterion.skills.join(", "))
+                            }
+                        )))
                         .child(
                             div()
                                 .flex()
                                 .gap_2()
-                                .child(ui::Button::new(("learn-criterion-right", k)).label("Right").icon("check").on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 1., cx))))
-                                .child(ui::Button::new(("learn-criterion-partly", k)).label("Partly").on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 0.5, cx))))
-                                .child(ui::Button::new(("learn-criterion-wrong", k)).label("Wrong").icon("x").on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 0., cx)))),
+                                .child(
+                                    ui::Button::new(("learn-criterion-right", k))
+                                        .label("Right")
+                                        .icon("check")
+                                        .on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 1., cx))),
+                                )
+                                .child(
+                                    ui::Button::new(("learn-criterion-partly", k))
+                                        .label("Partly")
+                                        .on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 0.5, cx))),
+                                )
+                                .child(
+                                    ui::Button::new(("learn-criterion-wrong", k))
+                                        .label("Wrong")
+                                        .icon("x")
+                                        .on_click(cx.listener(move |this, _, _, cx| this.self_grade_criterion(k, 0., cx))),
+                                ),
                         ),
                 );
             }
@@ -1235,7 +1600,15 @@ impl LearnPane {
     /// The latest graded attempt: its score, each criterion's grade, the
     /// overall feedback, the self-critique, the reference and exemplar,
     /// then its stuck points and help.
-    fn assignment_results(&self, a: &Assignment, index: usize, width: f32, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn assignment_results(
+        &self,
+        a: &Assignment,
+        index: usize,
+        width: f32,
+        c: ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(run) = &self.assignment_run else { return div().into_any_element() };
         let attempt = &a.attempts[index];
         let criteria = a.criteria_for(attempt);
@@ -1247,14 +1620,30 @@ impl LearnPane {
             .items_end()
             .gap_x_4()
             .gap_y_2()
-            .child(div().text_style(ui::Type::Display).tabular_nums().text_color(if score >= threshold - 1e-4 { c.success } else { c.foreground }).child(percent(score)))
+            .child(
+                div()
+                    .text_style(ui::Type::Display)
+                    .tabular_nums()
+                    .text_color(if score >= threshold - 1e-4 { c.success } else { c.foreground })
+                    .child(percent(score)),
+            )
             .child(
                 div()
                     .pb_1()
                     .flex()
                     .flex_col()
-                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("of the rubric's points · attempt {}{} · {}", attempt.number, kind_words(attempt.kind), assist_words(attempt.assist))))
-                    .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(format!("Passing is {} from an unaided attempt or a redo", percent(threshold)))),
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                        "of the rubric's points · attempt {}{} · {}",
+                        attempt.number,
+                        kind_words(attempt.kind),
+                        assist_words(attempt.assist)
+                    )))
+                    .child(
+                        div()
+                            .text_style(ui::Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .child(format!("Passing is {} from an unaided attempt or a redo", percent(threshold))),
+                    ),
             );
         let mut list = div().flex().flex_col().gap_2();
         for &k in &criteria {
@@ -1277,8 +1666,17 @@ impl LearnPane {
                         .flex()
                         .items_start()
                         .gap_3()
-                        .child(div().flex_1().min_w_0().child(self.card_text(format!("{}#criterion{k}", a.path), &criterion.text, width - 200., cx)))
-                        .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("{} of {} pt", points(grade.grade * criterion.points), points(criterion.points))))
+                        .child(div().flex_1().min_w_0().child(self.card_text(
+                            format!("{}#criterion{k}", a.path),
+                            &criterion.text,
+                            width - 200.,
+                            cx,
+                        )))
+                        .child(div().flex_none().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!(
+                            "{} of {} pt",
+                            points(grade.grade * criterion.points),
+                            points(criterion.points)
+                        )))
                         .child(div().flex_none().child(ui::Badge::new(grade_words(grade.grade)).tone(grade_tone(grade.grade)))),
                 )
                 .child(
@@ -1294,15 +1692,39 @@ impl LearnPane {
                         .when_some(grade.gap.clone(), |d, gap| d.child(format!("missing: {gap}")))
                         .child(div().flex_1())
                         .when(grade.grader == Grader::Tutor && dispute.is_none(), |d| {
-                            d.child(ui::Button::new(("learn-criterion-disagree", k)).label("Disagree").ghost().selected(disputing.is_some()).tooltip("Tell the tutor why you think this grade is wrong").on_click(cx.listener(move |this, _, window, cx| this.start_dispute(k, window, cx))))
+                            d.child(
+                                ui::Button::new(("learn-criterion-disagree", k))
+                                    .label("Disagree")
+                                    .ghost()
+                                    .selected(disputing.is_some())
+                                    .tooltip("Tell the tutor why you think this grade is wrong")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_dispute(k, window, cx))),
+                            )
                         }),
                 );
             if !grade.note.trim().is_empty() {
                 row = row.child(self.card_text(format!("{}#criterion{k}#note{}", a.path, attempt.number), &grade.note, width - 30., cx));
             }
             if let Some(d) = dispute {
-                let text = if regraded { format!("You disagreed ({}); the tutor has graded it again.", when(d.at)) } else { format!("You disagreed ({}): “{}”. The tutor will look again.", when(d.at), d.reason) };
-                row = row.child(div().flex().items_start().gap_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(div().pt(px(2.)).child(ui::Icon::new("message-square-warning").size(ui::IconSize::Xs).color(c.muted_foreground))).child(div().flex_1().min_w_0().child(text)));
+                let text = if regraded {
+                    format!("You disagreed ({}); the tutor has graded it again.", when(d.at))
+                } else {
+                    format!("You disagreed ({}): “{}”. The tutor will look again.", when(d.at), d.reason)
+                };
+                row = row.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .text_style(ui::Type::Small)
+                        .text_color(c.muted_foreground)
+                        .child(
+                            div()
+                                .pt(px(2.))
+                                .child(ui::Icon::new("message-square-warning").size(ui::IconSize::Xs).color(c.muted_foreground)),
+                        )
+                        .child(div().flex_1().min_w_0().child(text)),
+                );
             }
             if let Some(editor) = disputing {
                 let empty = editor.read(cx).text().trim().is_empty();
@@ -1321,18 +1743,62 @@ impl LearnPane {
             }
             list = list.child(row);
         }
-        let mut body = div().flex().flex_col().gap_4().child(head).child(ui::Progress::new(score).height(px(4.)).tone(if score >= threshold - 1e-4 { ui::Tone::Success } else { ui::Tone::Accent })).child(list);
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(head)
+            .child(ui::Progress::new(score).height(px(4.)).tone(if score >= threshold - 1e-4 {
+                ui::Tone::Success
+            } else {
+                ui::Tone::Accent
+            }))
+            .child(list);
         if !attempt.feedback.trim().is_empty() {
-            body = body.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Feedback")).child(self.text(format!("{}#feedback{}", a.path, attempt.number), &attempt.feedback, width, cx)));
+            body = body.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Feedback")).child(self.text(
+                format!("{}#feedback{}", a.path, attempt.number),
+                &attempt.feedback,
+                width,
+                cx,
+            )));
         }
         // Subjective work: compare with the exemplar, name two specific gaps.
         if let Some(exemplar) = run.exemplar.clone() {
             let saved = attempt.self_critique.trim().to_owned();
-            let mut critique = div().flex().flex_col().gap_2().child(Self::caption(c, "Self-critique")).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Compare your work with the exemplar and name two specific gaps. You stay the judge of taste and intent."));
-            critique = critique.child(div().child(ui::Button::new("learn-assignment-exemplar").label("Open the exemplar").leading(ui::Icon::new("image")).outline().on_click(cx.listener(move |this, _, _, cx| this.open_hidden(&exemplar, cx)))));
+            let mut critique = div().flex().flex_col().gap_2().child(Self::caption(c, "Self-critique")).child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("Compare your work with the exemplar and name two specific gaps. You stay the judge of taste and intent."),
+            );
+            critique = critique.child(
+                div().child(
+                    ui::Button::new("learn-assignment-exemplar")
+                        .label("Open the exemplar")
+                        .leading(ui::Icon::new("image"))
+                        .outline()
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_hidden(&exemplar, cx))),
+                ),
+            );
             if let Some(editor) = &run.critique {
                 let empty = editor.read(cx).text().trim().is_empty();
-                critique = critique.child(Self::note_frame("learn-critique-box", editor, CRITIQUE_HEIGHT, "1. …\n2. …", c, window, cx)).child(div().flex().items_center().gap_2().child(ui::Button::new("learn-critique-save").label(if saved.is_empty() { "Save" } else { "Save changes" }).outline().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.save_critique(cx)))).when(!saved.is_empty(), |d| d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Saved with the attempt."))));
+                critique =
+                    critique.child(Self::note_frame("learn-critique-box", editor, CRITIQUE_HEIGHT, "1. …\n2. …", c, window, cx)).child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                ui::Button::new("learn-critique-save")
+                                    .label(if saved.is_empty() { "Save" } else { "Save changes" })
+                                    .outline()
+                                    .disabled(empty)
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_critique(cx))),
+                            )
+                            .when(!saved.is_empty(), |d| {
+                                d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Saved with the attempt."))
+                            }),
+                    );
             }
             body = body.child(critique);
         }
@@ -1345,8 +1811,22 @@ impl LearnPane {
                     .flex_wrap()
                     .items_center()
                     .gap_3()
-                    .child(ui::Button::new("learn-assignment-reference").label("Open the reference solution").leading(ui::Icon::new("book-open-check")).outline().disabled(!allowed).on_click(cx.listener(move |this, _, _, cx| this.open_hidden(&reference, cx))))
-                    .when(!allowed, |d| d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("After your redo, so the redo stays cold."))),
+                    .child(
+                        ui::Button::new("learn-assignment-reference")
+                            .label("Open the reference solution")
+                            .leading(ui::Icon::new("book-open-check"))
+                            .outline()
+                            .disabled(!allowed)
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_hidden(&reference, cx))),
+                    )
+                    .when(!allowed, |d| {
+                        d.child(
+                            div()
+                                .text_style(ui::Type::Caption)
+                                .text_color(c.muted_foreground)
+                                .child("After your redo, so the redo stays cold."),
+                        )
+                    }),
             );
         }
         // Then the stuck points and the help, last.
@@ -1355,14 +1835,38 @@ impl LearnPane {
             if !attempt.stuck.is_empty() {
                 last = last.child(Self::caption(c, "Your stuck points"));
                 for (i, (p, s)) in attempt.stuck.iter().enumerate() {
-                    last = last.child(div().flex().items_start().gap_2().child(div().flex_none().pt(px(3.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).w(px(48.)).child(format!("Part {p}"))).child(div().flex_1().min_w_0().child(self.card_text(format!("{}#a{}#stuck{i}", a.path, attempt.number), s, width - 60., cx))));
+                    last = last.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .pt(px(3.))
+                                    .text_style(ui::Type::Caption)
+                                    .text_color(c.muted_foreground)
+                                    .w(px(48.))
+                                    .child(format!("Part {p}")),
+                            )
+                            .child(div().flex_1().min_w_0().child(self.card_text(
+                                format!("{}#a{}#stuck{i}", a.path, attempt.number),
+                                s,
+                                width - 60.,
+                                cx,
+                            ))),
+                    );
                 }
             }
             if !attempt.help.is_empty() {
                 last = last.child(Self::caption(c, "Help you had"));
                 for h in &attempt.help {
                     let place = h.part.map(|p| format!("Part {p} · ")).unwrap_or_default();
-                    last = last.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{place}{}{}", h.label, if h.text.is_empty() { String::new() } else { format!(": {}", h.text) })));
+                    last = last.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                        "{place}{}{}",
+                        h.label,
+                        if h.text.is_empty() { String::new() } else { format!(": {}", h.text) }
+                    )));
                 }
             }
             body = body.child(last);
@@ -1387,28 +1891,70 @@ impl LearnPane {
         let mut body = div().flex().flex_col().gap_4();
         for (title, text, key) in [("Goal", &a.goal, "goal"), ("Spec", &a.spec, "spec"), ("Hand in", &a.hand_in, "hand-in")] {
             if !text.trim().is_empty() {
-                body = body.child(div().flex().flex_col().gap_1().child(Self::caption(c, title.to_owned())).child(self.text(format!("{}#{key}", a.path), text, width, cx)));
+                body = body.child(div().flex().flex_col().gap_1().child(Self::caption(c, title.to_owned())).child(self.text(
+                    format!("{}#{key}", a.path),
+                    text,
+                    width,
+                    cx,
+                )));
             }
         }
-        section("The assignment", if a.help == HelpMode::HintsOnly { "Hints only: the tutor never gives a worked solution".to_owned() } else { "Ask the tutor when you're stuck".to_owned() }, body.into_any_element(), c).into_any_element()
+        section(
+            "The assignment",
+            if a.help == HelpMode::HintsOnly {
+                "Hints only: the tutor never gives a worked solution".to_owned()
+            } else {
+                "Ask the tutor when you're stuck".to_owned()
+            },
+            body.into_any_element(),
+            c,
+        )
+        .into_any_element()
     }
 
     /// Every attempt so far.
     fn assignment_attempts(&self, a: &Assignment, c: ui::Colors) -> AnyElement {
         let mut list = div().flex().flex_col().gap_px();
         for t in a.attempts.iter().rev() {
-            let parts = if t.parts.is_empty() { String::new() } else { format!(" · parts {}", t.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) };
-            let checks = if t.checks.is_empty() { String::new() } else { format!("{} of {} checks", t.checks.iter().filter(|(_, r)| r.passed).count(), t.checks.len()) };
+            let parts = if t.parts.is_empty() {
+                String::new()
+            } else {
+                format!(" · parts {}", t.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+            };
+            let checks = if t.checks.is_empty() {
+                String::new()
+            } else {
+                format!("{} of {} checks", t.checks.iter().filter(|(_, r)| r.passed).count(), t.checks.len())
+            };
             let state = match (t.submitted, t.graded) {
                 (None, _) => "in progress".to_owned(),
                 (Some(at), None) => format!("handed in {}", when(at)),
                 (Some(at), Some(_)) => format!("handed in {} · {}", when(at), t.score.map(percent).unwrap_or_default()),
             };
-            let detail = [state, checks, assist_words(t.assist).to_owned()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
-            list = list.child(ui::ListItem::new(("learn-assignment-attempt", t.number), format!("Attempt {}{}{parts}", t.number, kind_words(t.kind))).icon(if t.graded.is_some() { "circle-check" } else if t.submitted.is_some() { "clock" } else { "circle-dot" }).description(detail));
+            let detail =
+                [state, checks, assist_words(t.assist).to_owned()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+            list = list.child(
+                ui::ListItem::new(("learn-assignment-attempt", t.number), format!("Attempt {}{}{parts}", t.number, kind_words(t.kind)))
+                    .icon(if t.graded.is_some() {
+                        "circle-check"
+                    } else if t.submitted.is_some() {
+                        "clock"
+                    } else {
+                        "circle-dot"
+                    })
+                    .description(detail),
+            );
         }
         if let Some(redo) = &a.redo {
-            list = list.child(ui::ListItem::new("learn-assignment-redo-row", format!("Redo due {}", day(redo.due))).icon("rotate-ccw").description(if redo.parts.is_empty() { "every part".to_owned() } else { format!("parts {}", redo.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) }));
+            list = list.child(
+                ui::ListItem::new("learn-assignment-redo-row", format!("Redo due {}", day(redo.due))).icon("rotate-ccw").description(
+                    if redo.parts.is_empty() {
+                        "every part".to_owned()
+                    } else {
+                        format!("parts {}", redo.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+                    },
+                ),
+            );
         }
         section("Attempts", count(a.attempts.len(), "attempt", "attempts"), list.into_any_element(), c).into_any_element()
     }

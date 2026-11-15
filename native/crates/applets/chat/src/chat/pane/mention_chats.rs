@@ -37,8 +37,15 @@ impl ChatPane {
         let loaded = self.hub.read(cx).service.engine().thread(thread).map(|t| t.record.meta.note.as_ref().map(|n| n.path.clone()));
         let record = crate::chat::links::chat_mention(thread, title, loaded.clone().flatten().as_deref());
         if loaded.is_none() {
-            let (root, vault, thread, mut later) = (crate::chat::store_root(), self.vault.to_string_lossy().trim_end_matches('/').to_owned(), thread.to_owned(), record.clone());
-            let task = cx.background_executor().spawn(async move { chat_store::ThreadStore::open(&root, &vault).ok()?.read(&thread).ok()?.meta.note.map(|n| n.path) });
+            let (root, vault, thread, mut later) = (
+                crate::chat::store_root(),
+                self.vault.to_string_lossy().trim_end_matches('/').to_owned(),
+                thread.to_owned(),
+                record.clone(),
+            );
+            let task = cx
+                .background_executor()
+                .spawn(async move { chat_store::ThreadStore::open(&root, &vault).ok()?.read(&thread).ok()?.meta.note.map(|n| n.path) });
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
                 let Some(note) = task.await else { return };
                 later.fields.insert("note".into(), note.into());

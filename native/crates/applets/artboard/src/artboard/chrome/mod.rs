@@ -14,13 +14,13 @@ pub mod export;
 mod palette;
 
 use super::canvas::BoardCanvas;
+use ::ui::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use artboard::actions::{ACTIONS, Action, Category, Mode, action, format_binding, shortcut};
 use artboard::editor::{GridStyle, Readout, SlideOrder, Tool};
 use artboard::model::{DrawColor, DrawDash, DrawSize, Item, Kind};
-use ::ui::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
-use gpui_kit::component::{h_flex, v_flex};
 use std::time::Duration;
 
 actions!(artboard, [PasteImages]);
@@ -207,7 +207,10 @@ fn action_row(id: &'static str, label: Option<&'static str>, board: &Entity<Boar
 
 /// A category's rows (`section`).
 fn section(menu: PopupMenu, category: Category, skip: &[&str], board: &Entity<BoardCanvas>, cx: &App) -> PopupMenu {
-    ACTIONS.iter().filter(|a| a.category == category && !KEY_ONLY.contains(&a.id) && !skip.contains(&a.id)).fold(menu, |menu, a| menu.item(action_row(a.id, None, board, cx)))
+    ACTIONS
+        .iter()
+        .filter(|a| a.category == category && !KEY_ONLY.contains(&a.id) && !skip.contains(&a.id))
+        .fold(menu, |menu, a| menu.item(action_row(a.id, None, board, cx)))
 }
 
 fn grid_items(menu: PopupMenu, board: &Entity<BoardCanvas>, cx: &App) -> PopupMenu {
@@ -230,7 +233,13 @@ fn grid_items(menu: PopupMenu, board: &Entity<BoardCanvas>, cx: &App) -> PopupMe
 fn main_menu(menu: PopupMenu, board: Entity<BoardCanvas>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
     let b = board.clone();
     let mut menu = menu.item(action_row("undo", None, &board, cx)).item(action_row("redo", None, &board, cx)).separator();
-    for (label, categories) in [("Edit", &[Category::Edit][..]), ("Select", &[Category::Select]), ("Add", &[Category::Create]), ("Image", &[Category::Image]), ("Arrange", &[Category::Arrange, Category::Align, Category::Normalize])] {
+    for (label, categories) in [
+        ("Edit", &[Category::Edit][..]),
+        ("Select", &[Category::Select]),
+        ("Add", &[Category::Create]),
+        ("Image", &[Category::Image]),
+        ("Arrange", &[Category::Arrange, Category::Align, Category::Normalize]),
+    ] {
         let b = b.clone();
         let categories = categories.to_vec();
         menu = menu.submenu(label, window, cx, move |menu, _, cx| {
@@ -282,7 +291,12 @@ pub fn context_menu(menu: PopupMenu, board: Entity<BoardCanvas>, window: &mut Wi
             if state.cropped > 0 {
                 menu = menu.item(row("reset-crop", cx));
             }
-            menu = menu.item(row("grayscale", cx)).item(row("pixelated", cx)).item(row("flip-x", cx)).item(row("flip-y", cx)).item(row("reset-transform", cx));
+            menu = menu
+                .item(row("grayscale", cx))
+                .item(row("pixelated", cx))
+                .item(row("flip-x", cx))
+                .item(row("flip-y", cx))
+                .item(row("reset-transform", cx));
             if state.images == 1 {
                 menu = menu.item(row("open-source", cx));
             }
@@ -292,32 +306,55 @@ pub fn context_menu(menu: PopupMenu, board: Entity<BoardCanvas>, window: &mut Wi
             let b = board.clone();
             menu = menu.submenu(label, window, cx, move |menu, _, cx| section(menu, category, &[], &b, cx));
         }
-        menu.separator().item(row("focus", cx)).item(action_row("copy-png", Some("Copy selection as PNG"), &board, cx)).separator().item(row("delete", cx))
+        menu.separator()
+            .item(row("focus", cx))
+            .item(action_row("copy-png", Some("Copy selection as PNG"), &board, cx))
+            .separator()
+            .item(row("delete", cx))
     } else {
-        menu = menu.item(row("note", cx)).item(row("insert-images", cx)).item(row("draw", cx)).separator().item(row("select-all", cx)).item(row("unlock-all", cx)).separator();
+        menu = menu
+            .item(row("note", cx))
+            .item(row("insert-images", cx))
+            .item(row("draw", cx))
+            .separator()
+            .item(row("select-all", cx))
+            .item(row("unlock-all", cx))
+            .separator();
         let b = board.clone();
         menu = menu.submenu("Arrange", window, cx, move |menu, _, cx| section(menu, Category::Arrange, &[], &b, cx));
         menu = menu.item(row("fit", cx)).item(row("slideshow", cx));
         let b = board.clone();
-        menu.submenu("Grid", window, cx, move |menu, _, cx| grid_items(menu, &b, cx)).separator().item(row("copy-png", cx)).item(row("export-png", cx))
+        menu.submenu("Grid", window, cx, move |menu, _, cx| grid_items(menu, &b, cx))
+            .separator()
+            .item(row("copy-png", cx))
+            .item(row("export-png", cx))
     }
 }
 
 /// `.artboard-topbar` and friends: a floating panel.
 fn panel(cx: &App) -> Div {
     let colors = ::ui::colors(cx);
-    div()
-        .occlude()
-        .bg(colors.surface)
-        .border_1()
-        .border_color(colors.border)
-        .rounded(px(10.))
-        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.28), offset: point(px(0.), px(6.)), blur_radius: px(20.), spread_radius: px(0.), inset: false }])
+    div().occlude().bg(colors.surface).border_1().border_color(colors.border).rounded(px(10.)).shadow(vec![BoxShadow {
+        color: hsla(0., 0., 0., 0.28),
+        offset: point(px(0.), px(6.)),
+        blur_radius: px(20.),
+        spread_radius: px(0.),
+        inset: false,
+    }])
 }
 
 /// An icon button with its tooltip: the label and the action's shortcut;
 /// pressed tools are filled in the accent.
-fn tool_button(id: &'static str, icon: &str, label: &str, keys: Option<String>, pressed: bool, disabled: bool, size: f32, _: &App) -> ::ui::Button {
+fn tool_button(
+    id: &'static str,
+    icon: &str,
+    label: &str,
+    keys: Option<String>,
+    pressed: bool,
+    disabled: bool,
+    size: f32,
+    _: &App,
+) -> ::ui::Button {
     let tip = ::ui::Tip::new(label.to_owned()).when_some(keys, |tip, keys| tip.shortcut(keys));
     // `.artboard-glyph`: grayscale and pixel sampling are labelled, not drawn.
     let glyph = match id {
@@ -377,17 +414,24 @@ impl BoardChrome {
             .items_center()
             .gap(px(2.))
             .p(px(3.))
-            .child(
-                tool_button("artboard-menu", "menu", "Menu", None, false, false, 28., cx).dropdown_menu({
-                    let board = board.clone();
-                    move |menu, window, cx| main_menu(menu, board.clone(), window, cx)
-                }),
-            )
+            .child(tool_button("artboard-menu", "menu", "Menu", None, false, false, 28., cx).dropdown_menu({
+                let board = board.clone();
+                move |menu, window, cx| main_menu(menu, board.clone(), window, cx)
+            }))
             .when(!readonly, |this| {
-                this.child(tool_button("artboard-undo", "undo-2", "Undo", keys_of("undo"), false, !state.can_undo, 28., cx).on_click(cx.listener(|this, _, _, cx| this.run("undo", cx))))
-                    .child(tool_button("artboard-redo", "redo-2", "Redo", keys_of("redo"), false, !state.can_redo, 28., cx).on_click(cx.listener(|this, _, _, cx| this.run("redo", cx))))
+                this.child(
+                    tool_button("artboard-undo", "undo-2", "Undo", keys_of("undo"), false, !state.can_undo, 28., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("undo", cx))),
+                )
+                .child(
+                    tool_button("artboard-redo", "redo-2", "Redo", keys_of("redo"), false, !state.can_redo, 28., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("redo", cx))),
+                )
             })
-            .child(tool_button("artboard-palette", "command", "Command palette", keys_of("palette"), false, false, 28., cx).on_click(cx.listener(|this, _, _, cx| this.open_palette(cx))))
+            .child(
+                tool_button("artboard-palette", "command", "Command palette", keys_of("palette"), false, false, 28., cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.open_palette(cx))),
+            )
             .when(mode == Mode::Crop, |this| this.child(chip("Cropping · Done", "finish-crop", false, board.clone())))
             .when(mode == Mode::Draw, |this| this.child(chip("Drawing · Done", "exit-draw", false, board.clone())))
             .when_some(hold, |this, hold| {
@@ -417,7 +461,10 @@ impl BoardChrome {
             .items_center()
             .gap(px(1.))
             .p(px(3.))
-            .child(tool_button("artboard-zoom-out", "zoom-out", "Zoom out", keys_of("zoom-out"), false, false, 28., cx).on_click(cx.listener(|this, _, _, cx| this.run("zoom-out", cx))))
+            .child(
+                tool_button("artboard-zoom-out", "zoom-out", "Zoom out", keys_of("zoom-out"), false, false, 28., cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.run("zoom-out", cx))),
+            )
             .child(
                 div()
                     .id("artboard-zoom")
@@ -436,8 +483,14 @@ impl BoardChrome {
                     .child(format!("{zoom}%"))
                     .on_click(cx.listener(|this, _, _, cx| this.run("zoom-reset", cx))),
             )
-            .child(tool_button("artboard-zoom-in", "zoom-in", "Zoom in", keys_of("zoom-in"), false, false, 28., cx).on_click(cx.listener(|this, _, _, cx| this.run("zoom-in", cx))))
-            .child(tool_button("artboard-fit", "scan", "Fit everything", keys_of("fit"), false, false, 28., cx).on_click(cx.listener(|this, _, _, cx| this.run("fit", cx))));
+            .child(
+                tool_button("artboard-zoom-in", "zoom-in", "Zoom in", keys_of("zoom-in"), false, false, 28., cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.run("zoom-in", cx))),
+            )
+            .child(
+                tool_button("artboard-fit", "scan", "Fit everything", keys_of("fit"), false, false, 28., cx)
+                    .on_click(cx.listener(|this, _, _, cx| this.run("fit", cx))),
+            );
         let toolbar = (!readonly && mode != Mode::Slideshow).then(|| {
             panel(cx)
                 .flex()
@@ -446,27 +499,53 @@ impl BoardChrome {
                 .items_center()
                 .gap(px(2.))
                 .p(px(4.))
-                .child(tool_button("artboard-select", "mouse-pointer-2", "Select", None, tool == Tool::Select && mode != Mode::Crop, false, 34., cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.board.update(cx, |board, cx| {
-                        board.editor.set_tool(Tool::Select);
-                        board.changed(cx);
-                    })
-                })))
-                .child(tool_button("artboard-hand", "hand", "Pan", None, tool == Tool::Hand, false, 34., cx).on_click(cx.listener(|this, _, _, cx| {
-                    this.board.update(cx, |board, cx| {
-                        board.editor.set_tool(Tool::Hand);
-                        board.changed(cx);
-                    })
-                })))
-                .child(tool_button("artboard-note", "sticky-note", "Add note", keys_of("note"), false, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("note", cx))))
-                .child(tool_button("artboard-draw", "pencil", "Draw", keys_of("draw"), mode == Mode::Draw, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("draw", cx))))
-                .child(tool_button("artboard-insert", "image-plus", "Insert images", keys_of("insert-images"), false, false, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("insert-images", cx))))
+                .child(
+                    tool_button(
+                        "artboard-select",
+                        "mouse-pointer-2",
+                        "Select",
+                        None,
+                        tool == Tool::Select && mode != Mode::Crop,
+                        false,
+                        34.,
+                        cx,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.board.update(cx, |board, cx| {
+                            board.editor.set_tool(Tool::Select);
+                            board.changed(cx);
+                        })
+                    })),
+                )
+                .child(tool_button("artboard-hand", "hand", "Pan", None, tool == Tool::Hand, false, 34., cx).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.board.update(cx, |board, cx| {
+                            board.editor.set_tool(Tool::Hand);
+                            board.changed(cx);
+                        })
+                    },
+                )))
+                .child(
+                    tool_button("artboard-note", "sticky-note", "Add note", keys_of("note"), false, false, 34., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("note", cx))),
+                )
+                .child(
+                    tool_button("artboard-draw", "pencil", "Draw", keys_of("draw"), mode == Mode::Draw, false, 34., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("draw", cx))),
+                )
+                .child(
+                    tool_button("artboard-insert", "image-plus", "Insert images", keys_of("insert-images"), false, false, 34., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("insert-images", cx))),
+                )
                 .child(div().w(px(1.)).h(px(20.)).mx(px(3.)).bg(colors.border))
                 .child(tool_button("artboard-organize", "layout-grid", "Organize", None, false, false, 34., cx).dropdown_menu({
                     let board = board.clone();
                     move |menu, _, cx| organize_menu(menu, board.clone(), cx)
                 }))
-                .child(tool_button("artboard-slideshow", "presentation", "Slideshow", keys_of("slideshow"), false, state.empty, 34., cx).on_click(cx.listener(|this, _, _, cx| this.run("slideshow", cx))))
+                .child(
+                    tool_button("artboard-slideshow", "presentation", "Slideshow", keys_of("slideshow"), false, state.empty, 34., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("slideshow", cx))),
+                )
         });
         div()
             .absolute()
@@ -480,31 +559,46 @@ impl BoardChrome {
             .child(div().flex_1())
     }
 
-    fn swatches(&self, value: Option<DrawColor>, none: bool, ink: bool, set: impl Fn(Option<DrawColor>, &mut App) + 'static, cx: &mut Context<Self>) -> AnyElement {
+    fn swatches(
+        &self,
+        value: Option<DrawColor>,
+        none: bool,
+        ink: bool,
+        set: impl Fn(Option<DrawColor>, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = ::ui::colors(cx);
         let set = std::rc::Rc::new(set);
-        let options: Vec<Option<DrawColor>> = if none { std::iter::once(None).chain(DrawColor::ALL.iter().copied().map(Some)).collect() } else { DrawColor::ALL.iter().copied().map(Some).collect() };
-        div().grid().grid_cols(7).gap(px(3.)).children(options.into_iter().enumerate().map(move |(i, color)| {
-            let fill = match (color, ink) {
-                (Some(color), true) => ink_fill(color),
-                (color, _) => note_fill(color, colors.surface),
-            };
-            let checked = value == color;
-            let set = set.clone();
-            div()
-                .id(("artboard-swatch", i))
-                .size(px(24.))
-                .rounded(px(6.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(|s| s.bg(colors.hover))
-                .when(checked, |s| s.border_1().border_color(colors.accent))
-                .cursor_pointer()
-                .child(div().size(px(16.)).rounded_full().bg(fill).border_1().border_color(hsla(0., 0., 1., 0.18)))
-                .on_click(move |_, _, cx| set(color, cx))
-        }))
-        .into_any_element()
+        let options: Vec<Option<DrawColor>> = if none {
+            std::iter::once(None).chain(DrawColor::ALL.iter().copied().map(Some)).collect()
+        } else {
+            DrawColor::ALL.iter().copied().map(Some).collect()
+        };
+        div()
+            .grid()
+            .grid_cols(7)
+            .gap(px(3.))
+            .children(options.into_iter().enumerate().map(move |(i, color)| {
+                let fill = match (color, ink) {
+                    (Some(color), true) => ink_fill(color),
+                    (color, _) => note_fill(color, colors.surface),
+                };
+                let checked = value == color;
+                let set = set.clone();
+                div()
+                    .id(("artboard-swatch", i))
+                    .size(px(24.))
+                    .rounded(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .hover(|s| s.bg(colors.hover))
+                    .when(checked, |s| s.border_1().border_color(colors.accent))
+                    .cursor_pointer()
+                    .child(div().size(px(16.)).rounded_full().bg(fill).border_1().border_color(hsla(0., 0., 1., 0.18)))
+                    .on_click(move |_, _, cx| set(color, cx))
+            }))
+            .into_any_element()
     }
 
     fn choice(&self, options: Vec<(&'static str, bool, Box<dyn Fn(&mut App)>)>, cx: &mut Context<Self>) -> impl IntoElement + use<> {
@@ -531,7 +625,14 @@ impl BoardChrome {
         }))
     }
 
-    fn check(&self, id: &'static str, label: &'static str, checked: bool, run: impl Fn(&mut App) + 'static, cx: &mut Context<Self>) -> AnyElement {
+    fn check(
+        &self,
+        id: &'static str,
+        label: &'static str,
+        checked: bool,
+        run: impl Fn(&mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let colors = ::ui::colors(cx);
         h_flex()
             .id(id)
@@ -581,18 +682,23 @@ impl BoardChrome {
             body = body.child(
                 h_flex()
                     .gap(px(2.))
-                    .child(tool_button("artboard-pen", "pencil", "Pen", keys_of("draw"), tool == Tool::Draw, false, 30., cx).on_click(move |_, _, cx| {
-                        b1.update(cx, |board, cx| {
-                            board.editor.set_tool(Tool::Draw);
-                            board.changed(cx);
-                        })
-                    }))
-                    .child(tool_button("artboard-eraser", "eraser", "Eraser", keys_of("eraser"), tool == Tool::Eraser, false, 30., cx).on_click(move |_, _, cx| {
-                        b2.update(cx, |board, cx| {
-                            board.editor.set_tool(Tool::Eraser);
-                            board.changed(cx);
-                        })
-                    })),
+                    .child(tool_button("artboard-pen", "pencil", "Pen", keys_of("draw"), tool == Tool::Draw, false, 30., cx).on_click(
+                        move |_, _, cx| {
+                            b1.update(cx, |board, cx| {
+                                board.editor.set_tool(Tool::Draw);
+                                board.changed(cx);
+                            })
+                        },
+                    ))
+                    .child(
+                        tool_button("artboard-eraser", "eraser", "Eraser", keys_of("eraser"), tool == Tool::Eraser, false, 30., cx)
+                            .on_click(move |_, _, cx| {
+                                b2.update(cx, |board, cx| {
+                                    board.editor.set_tool(Tool::Eraser);
+                                    board.changed(cx);
+                                })
+                            }),
+                    ),
             );
             let set_pen = |board: Entity<BoardCanvas>, change: Box<dyn Fn(&mut artboard::editor::Preferences)>| {
                 move |cx: &mut App| {
@@ -606,20 +712,41 @@ impl BoardChrome {
                 }
             };
             let b = board.clone();
-            body = body.child(separator()).child(self.swatches(Some(pen.color), false, true, move |color, cx| {
-                if let Some(color) = color {
-                    set_pen(b.clone(), Box::new(move |p| p.pen.color = color))(cx)
-                }
-            }, cx));
-            let sizes = [DrawSize::S, DrawSize::M, DrawSize::L, DrawSize::Xl].into_iter().map(|size| {
-                let run: Box<dyn Fn(&mut App)> = Box::new(set_pen(board.clone(), Box::new(move |p| p.pen.size = size)));
-                (match size { DrawSize::S => "S", DrawSize::M => "M", DrawSize::L => "L", DrawSize::Xl => "XL" }, pen.size == size, run)
-            }).collect();
+            body = body.child(separator()).child(self.swatches(
+                Some(pen.color),
+                false,
+                true,
+                move |color, cx| {
+                    if let Some(color) = color {
+                        set_pen(b.clone(), Box::new(move |p| p.pen.color = color))(cx)
+                    }
+                },
+                cx,
+            ));
+            let sizes = [DrawSize::S, DrawSize::M, DrawSize::L, DrawSize::Xl]
+                .into_iter()
+                .map(|size| {
+                    let run: Box<dyn Fn(&mut App)> = Box::new(set_pen(board.clone(), Box::new(move |p| p.pen.size = size)));
+                    (
+                        match size {
+                            DrawSize::S => "S",
+                            DrawSize::M => "M",
+                            DrawSize::L => "L",
+                            DrawSize::Xl => "XL",
+                        },
+                        pen.size == size,
+                        run,
+                    )
+                })
+                .collect();
             body = body.child(self.choice(sizes, cx));
-            let dashes = [(DrawDash::Draw, "Solid"), (DrawDash::Dashed, "Dashed"), (DrawDash::Dotted, "Dotted")].into_iter().map(|(dash, label)| {
-                let run: Box<dyn Fn(&mut App)> = Box::new(set_pen(board.clone(), Box::new(move |p| p.pen.dash = dash)));
-                (label, pen.dash == dash, run)
-            }).collect();
+            let dashes = [(DrawDash::Draw, "Solid"), (DrawDash::Dashed, "Dashed"), (DrawDash::Dotted, "Dotted")]
+                .into_iter()
+                .map(|(dash, label)| {
+                    let run: Box<dyn Fn(&mut App)> = Box::new(set_pen(board.clone(), Box::new(move |p| p.pen.dash = dash)));
+                    (label, pen.dash == dash, run)
+                })
+                .collect();
             body = body.child(self.choice(dashes, cx));
         } else {
             // One drag is one undo step: the value follows, then commits.
@@ -653,7 +780,16 @@ impl BoardChrome {
             );
             if state.images > 0 {
                 let mut row = h_flex().flex_wrap().gap(px(2.));
-                for (id, icon, label) in [("crop", "crop", "Crop"), ("reset-crop", "square-dashed", "Reset crop"), ("grayscale", "contrast", "Grayscale"), ("pixelated", "grid-3x3", "Pixelated sampling"), ("flip-x", "flip-horizontal-2", "Flip horizontally"), ("flip-y", "flip-vertical-2", "Flip vertically"), ("reset-transform", "rotate-ccw", "Reset transform"), ("open-source", "folder-search", "Reveal image in Files")] {
+                for (id, icon, label) in [
+                    ("crop", "crop", "Crop"),
+                    ("reset-crop", "square-dashed", "Reset crop"),
+                    ("grayscale", "contrast", "Grayscale"),
+                    ("pixelated", "grid-3x3", "Pixelated sampling"),
+                    ("flip-x", "flip-horizontal-2", "Flip horizontally"),
+                    ("flip-y", "flip-vertical-2", "Flip vertically"),
+                    ("reset-transform", "rotate-ccw", "Reset transform"),
+                    ("open-source", "folder-search", "Reveal image in Files"),
+                ] {
                     if id == "open-source" && state.images != 1 {
                         continue;
                     }
@@ -671,70 +807,114 @@ impl BoardChrome {
             }
             if let Some(first) = notes.first().and_then(|n| n.note().cloned()) {
                 let b = board.clone();
-                body = body.child(separator()).child(self.swatches(first.color, true, false, move |color, cx| {
-                    b.update(cx, |board, cx| {
-                        board.editor.set_note_style(Some(color), None, None);
-                        super::save_preferences(board.editor.preferences());
-                        board.changed(cx);
-                    })
-                }, cx));
+                body = body.child(separator()).child(self.swatches(
+                    first.color,
+                    true,
+                    false,
+                    move |color, cx| {
+                        b.update(cx, |board, cx| {
+                            board.editor.set_note_style(Some(color), None, None);
+                            super::save_preferences(board.editor.preferences());
+                            board.changed(cx);
+                        })
+                    },
+                    cx,
+                ));
                 let (b1, b2) = (board.clone(), board.clone());
                 body = body.child(self.choice(
                     vec![
-                        ("Comfortable", !first.compact, Box::new(move |cx: &mut App| b1.update(cx, |board, cx| {
-                            board.editor.set_note_style(None, Some(false), None);
-                            board.changed(cx);
-                        }))),
-                        ("Compact", first.compact, Box::new(move |cx: &mut App| b2.update(cx, |board, cx| {
-                            board.editor.set_note_style(None, Some(true), None);
-                            board.changed(cx);
-                        }))),
+                        (
+                            "Comfortable",
+                            !first.compact,
+                            Box::new(move |cx: &mut App| {
+                                b1.update(cx, |board, cx| {
+                                    board.editor.set_note_style(None, Some(false), None);
+                                    board.changed(cx);
+                                })
+                            }),
+                        ),
+                        (
+                            "Compact",
+                            first.compact,
+                            Box::new(move |cx: &mut App| {
+                                b2.update(cx, |board, cx| {
+                                    board.editor.set_note_style(None, Some(true), None);
+                                    board.changed(cx);
+                                })
+                            }),
+                        ),
                     ],
                     cx,
                 ));
                 let b = board.clone();
                 let fixed = first.fixed;
-                body = body.child(self.check("artboard-auto-width", "Auto width", !fixed, move |cx| {
-                    b.update(cx, |board, cx| {
-                        board.editor.set_note_style(None, None, Some(!fixed));
-                        board.changed(cx);
-                    })
-                }, cx));
+                body = body.child(self.check(
+                    "artboard-auto-width",
+                    "Auto width",
+                    !fixed,
+                    move |cx| {
+                        b.update(cx, |board, cx| {
+                            board.editor.set_note_style(None, None, Some(!fixed));
+                            board.changed(cx);
+                        })
+                    },
+                    cx,
+                ));
             }
             if let Some(first) = groups.first().and_then(|g| g.group().cloned()) {
                 let ids: Vec<String> = groups.iter().map(|g| g.id.clone()).collect();
                 let b = board.clone();
                 let ids2 = ids.clone();
-                body = body.child(separator()).child(self.swatches(first.color, true, false, move |color, cx| {
-                    b.update(cx, |board, cx| {
-                        let items: Vec<Item> = ids2.iter().filter_map(|id| board.editor.store.get(id)).map(|g| {
-                            let mut next = (*g).clone();
-                            if let Kind::Group(group) = &mut next.kind {
-                                group.color = color;
-                            }
-                            next
-                        }).collect();
-                        board.editor.store.batch(|store| store.put(items));
-                        board.editor.store_changed();
-                        board.changed(cx);
-                    })
-                }, cx));
+                body = body.child(separator()).child(self.swatches(
+                    first.color,
+                    true,
+                    false,
+                    move |color, cx| {
+                        b.update(cx, |board, cx| {
+                            let items: Vec<Item> = ids2
+                                .iter()
+                                .filter_map(|id| board.editor.store.get(id))
+                                .map(|g| {
+                                    let mut next = (*g).clone();
+                                    if let Kind::Group(group) = &mut next.kind {
+                                        group.color = color;
+                                    }
+                                    next
+                                })
+                                .collect();
+                            board.editor.store.batch(|store| store.put(items));
+                            board.editor.store_changed();
+                            board.changed(cx);
+                        })
+                    },
+                    cx,
+                ));
                 let b = board.clone();
                 let open = first.open;
-                body = body.child(self.check("artboard-select-as-one", "Select as one", !open, move |cx| {
-                    b.update(cx, |board, cx| {
-                        let items: Vec<Item> = ids.iter().filter_map(|id| board.editor.store.get(id)).map(|g| {
-                            let mut next = (*g).clone();
-                            if let Kind::Group(group) = &mut next.kind {
-                                group.open = !open;
-                            }
-                            next
-                        }).collect();
-                        board.editor.store.batch(|store| store.put(items));
-                        board.editor.store_changed();
-                        board.changed(cx);
-                    })
-                }, cx));
+                body = body.child(self.check(
+                    "artboard-select-as-one",
+                    "Select as one",
+                    !open,
+                    move |cx| {
+                        b.update(cx, |board, cx| {
+                            let items: Vec<Item> = ids
+                                .iter()
+                                .filter_map(|id| board.editor.store.get(id))
+                                .map(|g| {
+                                    let mut next = (*g).clone();
+                                    if let Kind::Group(group) = &mut next.kind {
+                                        group.open = !open;
+                                    }
+                                    next
+                                })
+                                .collect();
+                            board.editor.store.batch(|store| store.put(items));
+                            board.editor.store_changed();
+                            board.changed(cx);
+                        })
+                    },
+                    cx,
+                ));
                 if let Some(name) = first.name.clone() {
                     body = body.child(div().text_size(px(12.)).text_color(colors.muted_foreground).child(name));
                 }
@@ -742,7 +922,12 @@ impl BoardChrome {
             let ungroup = state.groups > 0 && selection_len == state.groups;
             let mut row = h_flex().flex_wrap().gap(px(2.));
             let entries: [(&'static str, &'static str, &'static str, bool); 6] = [
-                (if ungroup { "ungroup" } else { "group" }, if ungroup { "ungroup" } else { "group" }, if ungroup { "Ungroup" } else { "Group" }, selection_len < 2 && state.groups == 0),
+                (
+                    if ungroup { "ungroup" } else { "group" },
+                    if ungroup { "ungroup" } else { "group" },
+                    if ungroup { "Ungroup" } else { "Group" },
+                    selection_len < 2 && state.groups == 0,
+                ),
                 ("front", "arrow-up-to-line", "Bring to front", false),
                 ("back", "arrow-down-to-line", "Send to back", false),
                 ("arrange-optimal", "align-horizontal-justify-start", "Arrange optimally", selection_len < 2 && state.groups == 0),
@@ -781,32 +966,37 @@ impl BoardChrome {
         let b = board.clone();
         let seconds_menu = {
             let b = board.clone();
-            tool_button("artboard-slide-seconds", "timer", &format!("{seconds} s per image"), None, false, false, 30., cx).dropdown_menu(move |menu, _, _| {
-                [3., 5., 10., 20., 30., 60., 120.].into_iter().fold(menu, |menu, value| {
-                    let b = b.clone();
-                    menu.item(PopupMenuItem::new(format!("{value} s")).checked(seconds == value).on_click(move |_, _, cx| {
-                        b.update(cx, |board, cx| {
-                            board.editor.set_slideshow(Some(value), None);
-                            super::save_preferences(board.editor.preferences());
-                            board.changed(cx);
-                        })
-                    }))
-                })
-            })
+            tool_button("artboard-slide-seconds", "timer", &format!("{seconds} s per image"), None, false, false, 30., cx).dropdown_menu(
+                move |menu, _, _| {
+                    [3., 5., 10., 20., 30., 60., 120.].into_iter().fold(menu, |menu, value| {
+                        let b = b.clone();
+                        menu.item(PopupMenuItem::new(format!("{value} s")).checked(seconds == value).on_click(move |_, _, cx| {
+                            b.update(cx, |board, cx| {
+                                board.editor.set_slideshow(Some(value), None);
+                                super::save_preferences(board.editor.preferences());
+                                board.changed(cx);
+                            })
+                        }))
+                    })
+                },
+            )
         };
         let order_menu = {
             let b = board.clone();
             tool_button("artboard-slide-order", "shuffle", "Order", None, false, false, 30., cx).dropdown_menu(move |menu, _, _| {
-                [(SlideOrder::Ordered, "In order"), (SlideOrder::Shuffle, "Shuffle"), (SlideOrder::Random, "Random")].into_iter().fold(menu, |menu, (value, label)| {
-                    let b = b.clone();
-                    menu.item(PopupMenuItem::new(label).checked(order == value).on_click(move |_, _, cx| {
-                        b.update(cx, |board, cx| {
-                            board.editor.set_slideshow(None, Some(value));
-                            super::save_preferences(board.editor.preferences());
-                            board.changed(cx);
-                        })
-                    }))
-                })
+                [(SlideOrder::Ordered, "In order"), (SlideOrder::Shuffle, "Shuffle"), (SlideOrder::Random, "Random")].into_iter().fold(
+                    menu,
+                    |menu, (value, label)| {
+                        let b = b.clone();
+                        menu.item(PopupMenuItem::new(label).checked(order == value).on_click(move |_, _, cx| {
+                            b.update(cx, |board, cx| {
+                                board.editor.set_slideshow(None, Some(value));
+                                super::save_preferences(board.editor.preferences());
+                                board.changed(cx);
+                            })
+                        }))
+                    },
+                )
             })
         };
         Some(
@@ -820,18 +1010,43 @@ impl BoardChrome {
                 .gap(px(2.))
                 .px(px(6.))
                 .py(px(4.))
-                .child(div().min_w(px(52.)).px(px(6.)).text_size(px(12.)).text_color(colors.muted_foreground).child(format!("{} / {}", slide.index + 1, slide.ids.len())))
-                .child(tool_button("artboard-slide-previous", "chevron-left", "Previous image", Some("←".into()), false, false, 30., cx).on_click(step(-1, board.clone())))
-                .child(tool_button("artboard-slide-play", if slide.playing { "pause" } else { "play" }, if slide.playing { "Pause" } else { "Play" }, Some("Space".into()), false, false, 30., cx).on_click(move |_, _, cx| {
-                    b.update(cx, |board, cx| {
-                        board.editor.pause_slideshow();
-                        board.changed(cx);
-                    })
-                }))
-                .child(tool_button("artboard-slide-next", "chevron-right", "Next image", Some("→".into()), false, false, 30., cx).on_click(step(1, board.clone())))
+                .child(div().min_w(px(52.)).px(px(6.)).text_size(px(12.)).text_color(colors.muted_foreground).child(format!(
+                    "{} / {}",
+                    slide.index + 1,
+                    slide.ids.len()
+                )))
+                .child(
+                    tool_button("artboard-slide-previous", "chevron-left", "Previous image", Some("←".into()), false, false, 30., cx)
+                        .on_click(step(-1, board.clone())),
+                )
+                .child(
+                    tool_button(
+                        "artboard-slide-play",
+                        if slide.playing { "pause" } else { "play" },
+                        if slide.playing { "Pause" } else { "Play" },
+                        Some("Space".into()),
+                        false,
+                        false,
+                        30.,
+                        cx,
+                    )
+                    .on_click(move |_, _, cx| {
+                        b.update(cx, |board, cx| {
+                            board.editor.pause_slideshow();
+                            board.changed(cx);
+                        })
+                    }),
+                )
+                .child(
+                    tool_button("artboard-slide-next", "chevron-right", "Next image", Some("→".into()), false, false, 30., cx)
+                        .on_click(step(1, board.clone())),
+                )
                 .child(seconds_menu)
                 .child(order_menu)
-                .child(tool_button("artboard-slide-stop", "x", "Stop slideshow", Some("Esc".into()), false, false, 30., cx).on_click(cx.listener(|this, _, _, cx| this.run("slideshow-stop", cx))))
+                .child(
+                    tool_button("artboard-slide-stop", "x", "Stop slideshow", Some("Esc".into()), false, false, 30., cx)
+                        .on_click(cx.listener(|this, _, _, cx| this.run("slideshow-stop", cx))),
+                )
                 .into_any_element(),
         )
     }
@@ -863,8 +1078,18 @@ impl BoardChrome {
                 let hex_text = format!("#{:02x}{:02x}{:02x}", rgba[0], rgba[1], rgba[2]);
                 let (h, s, v) = hsv(rgba);
                 chip(x, y)
-                    .child(div().size(px(26.)).rounded(px(6.)).bg(Rgba { r: rgba[0] as f32 / 255., g: rgba[1] as f32 / 255., b: rgba[2] as f32 / 255., a: 1. }))
-                    .child(v_flex().child(div().text_size(px(12.)).text_color(colors.foreground).child(hex_text)).child(format!("RGB {}, {}, {}", rgba[0], rgba[1], rgba[2])).child(format!("HSV {h}°, {s}%, {v}%")))
+                    .child(div().size(px(26.)).rounded(px(6.)).bg(Rgba {
+                        r: rgba[0] as f32 / 255.,
+                        g: rgba[1] as f32 / 255.,
+                        b: rgba[2] as f32 / 255.,
+                        a: 1.,
+                    }))
+                    .child(
+                        v_flex()
+                            .child(div().text_size(px(12.)).text_color(colors.foreground).child(hex_text))
+                            .child(format!("RGB {}, {}, {}", rgba[0], rgba[1], rgba[2]))
+                            .child(format!("HSV {h}°, {s}%, {v}%")),
+                    )
                     .into_any_element()
             }
             Readout::Coords { x, y, pixel: Some(pixel), size, name } => chip(x, y)
@@ -939,18 +1164,53 @@ impl BoardChrome {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(div().px(px(12.)).py(px(6.)).rounded(px(8.)).bg(colors.surface).border_1().border_color(colors.border).text_size(px(12.)).text_color(colors.foreground).child(status))
+                .child(
+                    div()
+                        .px(px(12.))
+                        .py(px(6.))
+                        .rounded(px(8.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.border)
+                        .text_size(px(12.))
+                        .text_color(colors.foreground)
+                        .child(status),
+                )
                 .into_any_element(),
         )
     }
 
     fn shortcuts_dialog(&self, cx: &mut Context<Self>) -> AnyElement {
         let colors = ::ui::colors(cx);
-        let row = |label: String, keys: String| h_flex().justify_between().gap(px(12.)).py(px(3.)).text_size(px(12.)).child(label).child(div().text_color(colors.muted_foreground).child(keys));
-        let heading = |text: &'static str| div().mb(px(6.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors.muted_foreground).child(text.to_uppercase());
-        let mut sections = vec![v_flex().mb(px(14.)).child(heading("Gestures")).children(artboard::actions::GESTURE_HELP.iter().map(|(label, keys)| row(label.to_string(), keys.to_string())))];
+        let row = |label: String, keys: String| {
+            h_flex()
+                .justify_between()
+                .gap(px(12.))
+                .py(px(3.))
+                .text_size(px(12.))
+                .child(label)
+                .child(div().text_color(colors.muted_foreground).child(keys))
+        };
+        let heading = |text: &'static str| {
+            div()
+                .mb(px(6.))
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(colors.muted_foreground)
+                .child(text.to_uppercase())
+        };
+        let mut sections = vec![
+            v_flex()
+                .mb(px(14.))
+                .child(heading("Gestures"))
+                .children(artboard::actions::GESTURE_HELP.iter().map(|(label, keys)| row(label.to_string(), keys.to_string()))),
+        ];
         for category in Category::ALL {
-            let rows: Vec<_> = ACTIONS.iter().filter(|a| a.category == category && !a.keys.is_empty()).map(|a: &Action| row(a.label.to_owned(), a.keys.iter().map(|k| format_binding(k, true)).collect::<Vec<_>>().join(" / "))).collect();
+            let rows: Vec<_> = ACTIONS
+                .iter()
+                .filter(|a| a.category == category && !a.keys.is_empty())
+                .map(|a: &Action| row(a.label.to_owned(), a.keys.iter().map(|k| format_binding(k, true)).collect::<Vec<_>>().join(" / ")))
+                .collect();
             sections.push(v_flex().mb(px(14.)).child(heading(category.as_str())).children(rows));
         }
         let half = sections.len().div_ceil(2);
@@ -985,9 +1245,21 @@ impl BoardChrome {
                             .border_b_1()
                             .border_color(colors.border)
                             .child(div().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Artboard shortcuts"))
-                            .child(tool_button("artboard-shortcuts-close", "x", "Close", None, false, false, 28., cx).on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx)))),
+                            .child(
+                                tool_button("artboard-shortcuts-close", "x", "Close", None, false, false, 28., cx)
+                                    .on_click(cx.listener(|this, _, window, cx| this.close_dialog(window, cx))),
+                            ),
                     )
-                    .child(h_flex().items_start().gap(px(24.)).px(px(16.)).pt(px(12.)).pb(px(16.)).child(v_flex().flex_1().children(sections)).child(v_flex().flex_1().children(right))),
+                    .child(
+                        h_flex()
+                            .items_start()
+                            .gap(px(24.))
+                            .px(px(16.))
+                            .pt(px(12.))
+                            .pb(px(16.))
+                            .child(v_flex().flex_1().children(sections))
+                            .child(v_flex().flex_1().children(right)),
+                    ),
             )
             .into_any_element()
     }
@@ -1000,7 +1272,13 @@ fn hsv(rgba: [u8; 4]) -> (i64, i64, i64) {
     let d = max - min;
     let mut h = 0.;
     if d > 0. {
-        h = if max == r { ((g - b) / d) % 6. } else if max == g { (b - r) / d + 2. } else { (r - g) / d + 4. };
+        h = if max == r {
+            ((g - b) / d) % 6.
+        } else if max == g {
+            (b - r) / d + 2.
+        } else {
+            (r - g) / d + 4.
+        };
     }
     (((h * 60. + 360.) % 360.).round() as i64, (if max > 0. { d / max * 100. } else { 0. }).round() as i64, (max * 100.).round() as i64)
 }

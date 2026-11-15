@@ -24,11 +24,19 @@ pub enum Pointer {
 
 pub enum Command {
     /// Open the book at `position` (a CFI or href), else at its start.
-    Open { position: Option<String>, layout: Layout, columns: usize },
+    Open {
+        position: Option<String>,
+        layout: Layout,
+        columns: usize,
+    },
     /// New dimensions or styles. The spread shown after holds `keep` (a
     /// CFI the reader wants to stay in view, such as the highlight just
     /// made or opened), else the current spread's start.
-    SetLayout { layout: Layout, columns: usize, keep: Option<String> },
+    SetLayout {
+        layout: Layout,
+        columns: usize,
+        keep: Option<String>,
+    },
     /// A page turn, numbered by the reader (`Spread::turn` answers it).
     Turn(bool, u64),
     /// The reader showed a spread it already had.
@@ -38,20 +46,37 @@ pub enum Command {
     GoTo(Target),
     Chapter(bool),
     Highlights(Vec<String>),
-    Pointer { kind: Pointer, column: usize, x: f32, y: f32 },
+    Pointer {
+        kind: Pointer,
+        column: usize,
+        x: f32,
+        y: f32,
+    },
     /// A plain click: follows a link under it, if any.
-    Click { column: usize, x: f32, y: f32 },
+    Click {
+        column: usize,
+        x: f32,
+        y: f32,
+    },
     ClearSelection,
     /// Sentences to read aloud (`Event::Speech` answers with `request`):
     /// from a CFI, else section `section`'s start, else the current page.
-    Speech { request: u64, from: Option<String>, section: Option<usize> },
+    Speech {
+        request: u64,
+        from: Option<String>,
+        section: Option<usize>,
+    },
     /// The sentence being read (a range CFI), drawn under the text; the
     /// reader turns to it when it begins elsewhere. None when reading stops.
     Speaking(Option<String>),
     /// Find `query` in the book (`Event::Found` answers with `request`,
     /// section by section from `from`, wrapping round; a newer find or an
     /// empty query stops the last one).
-    Find { request: u64, query: String, from: usize },
+    Find {
+        request: u64,
+        query: String,
+        from: usize,
+    },
     /// Pages as pictures only (the reader couldn't match a text face).
     PicturesOnly,
     Close,
@@ -120,17 +145,31 @@ pub enum Event {
     Neighbor(Box<Spread>),
     Selection(Option<Selection>),
     /// New highlight rectangles for a spread already sent.
-    Highlights { place: Place, generation: u64, highlights: Vec<(String, Vec<(usize, Rect)>)> },
+    Highlights {
+        place: Place,
+        generation: u64,
+        highlights: Vec<(String, Vec<(usize, Rect)>)>,
+    },
     /// An external link was clicked.
     External(String),
     /// Something the reader shows differently from a browser (once each).
     Warning(String),
     /// Sentences to read aloud: section `section`'s, to its end; `next` is
     /// the following section in reading order, if any.
-    Speech { request: u64, section: usize, sentences: Vec<crate::speech::Spoken>, next: Option<usize> },
+    Speech {
+        request: u64,
+        section: usize,
+        sentences: Vec<crate::speech::Spoken>,
+        next: Option<usize>,
+    },
     /// Find's matches in section `section` (range CFIs and their spreads,
     /// in reading order); `done` after the last section.
-    Found { request: u64, section: usize, hits: Vec<(String, Place)>, done: bool },
+    Found {
+        request: u64,
+        section: usize,
+        hits: Vec<(String, Place)>,
+        done: bool,
+    },
 }
 
 /// A running book thread.
@@ -141,12 +180,12 @@ pub struct Worker {
 impl Worker {
     /// Starts the thread. `open` reads the package (off the caller's
     /// thread); `events` receives every answer.
-    pub fn spawn(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), String> + Send + 'static, events: impl Fn(Event) + Send + 'static) -> Worker {
+    pub fn spawn(
+        open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), String> + Send + 'static,
+        events: impl Fn(Event) + Send + 'static,
+    ) -> Worker {
         let (commands, receiver) = channel();
-        std::thread::Builder::new()
-            .name("epub-book".into())
-            .spawn(move || run(open, receiver, events))
-            .expect("book thread");
+        std::thread::Builder::new().name("epub-book".into()).spawn(move || run(open, receiver, events)).expect("book thread");
         Worker { commands }
     }
 
@@ -213,7 +252,11 @@ impl State {
     }
 }
 
-fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), String>, commands: Receiver<Command>, events: impl Fn(Event)) {
+fn run(
+    open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), String>,
+    commands: Receiver<Command>,
+    events: impl Fn(Event),
+) {
     let started = Instant::now();
     let Ok(first) = commands.recv() else { return };
     let Command::Open { position, layout, columns } = first else { return };
@@ -234,7 +277,22 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
     }));
     let mut book = Book::new(package, files, sizes, layout, columns);
     let current = position.as_deref().and_then(|position| book.resolve(&Target::parse(position))).unwrap_or_else(|| book.start());
-    let mut state = State { book, current, generation: 1, highlights: Vec::new(), selection: None, cache: Vec::new(), held: Vec::new(), forward: true, last_turn: 0, warned: Vec::new(), toc_href: None, current_cfi: String::new(), spoken: None, finding: None };
+    let mut state = State {
+        book,
+        current,
+        generation: 1,
+        highlights: Vec::new(),
+        selection: None,
+        cache: Vec::new(),
+        held: Vec::new(),
+        forward: true,
+        last_turn: 0,
+        warned: Vec::new(),
+        toc_href: None,
+        current_cfi: String::new(),
+        spoken: None,
+        finding: None,
+    };
     state.show(&events);
     // A command read while coalescing turns, handled next.
     let mut deferred: Option<Command> = None;
@@ -265,7 +323,9 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
                 state.cache.clear();
                 state.held.clear();
                 state.selection = None;
-                if let Some(place) = (!anchor.is_empty()).then(|| state.book.resolve(&Target::Cfi(epub::cfi::collapse_str(&anchor, false)))).flatten() {
+                if let Some(place) =
+                    (!anchor.is_empty()).then(|| state.book.resolve(&Target::Cfi(epub::cfi::collapse_str(&anchor, false)))).flatten()
+                {
                     state.current = place;
                 } else {
                     let section = state.current.section;
@@ -356,9 +416,15 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
                 state.redraw_marks(&events);
             }
             Command::Speech { request, from, section } => {
-                let from = from.or_else(|| section.is_none().then(|| epub::cfi::collapse_str(&state.current_cfi, false)).filter(|c| !c.is_empty()));
+                let from = from
+                    .or_else(|| section.is_none().then(|| epub::cfi::collapse_str(&state.current_cfi, false)).filter(|c| !c.is_empty()));
                 let section = match (&from, section) {
-                    (Some(cfi), _) => state.book.package.resolve_cfi(cfi).and_then(|(spine, _)| state.book.section_of(spine)).unwrap_or(state.current.section),
+                    (Some(cfi), _) => state
+                        .book
+                        .package
+                        .resolve_cfi(cfi)
+                        .and_then(|(spine, _)| state.book.section_of(spine))
+                        .unwrap_or(state.current.section),
                     (None, Some(section)) => section,
                     (None, None) => state.current.section,
                 };
@@ -368,7 +434,8 @@ fn run(open: impl FnOnce() -> Result<(Package, Arc<dyn BookFiles>, Vec<u64>), St
             }
             Command::Find { request, query, from } => {
                 let count = state.book.section_count();
-                state.finding = (!query.is_empty() && count > 0).then(|| (request, query, (0..count).map(|i| (from + i) % count).collect()));
+                state.finding =
+                    (!query.is_empty() && count > 0).then(|| (request, query, (0..count).map(|i| (from + i) % count).collect()));
             }
             Command::Speaking(spoken) => {
                 state.spoken = spoken;

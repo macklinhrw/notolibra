@@ -1,7 +1,7 @@
 //! Tessera's `tests/buffer.test.ts`, and a convergence property test with
 //! peers exchanging ops directly in random orders.
 
-use text_crdt::{Bias, Edit, History, Op, Patch, TextBuffer, map_offset, apply_patches};
+use text_crdt::{Bias, Edit, History, Op, Patch, TextBuffer, apply_patches, map_offset};
 
 /// A seeded random number generator (mulberry32), so a failure can be replayed.
 fn random_from(mut seed: u32) -> impl FnMut() -> f64 {

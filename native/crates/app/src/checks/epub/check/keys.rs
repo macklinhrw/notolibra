@@ -36,9 +36,32 @@ fn press(run: &Run, key: &str) {
         letter => {
             let ch = letter.chars().next().unwrap_or(' ');
             let code = match ch.to_ascii_lowercase() {
-                'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-                'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-                'k' => 40, 'n' => 45, 'm' => 46,
+                'a' => 0,
+                's' => 1,
+                'd' => 2,
+                'f' => 3,
+                'h' => 4,
+                'g' => 5,
+                'z' => 6,
+                'x' => 7,
+                'c' => 8,
+                'v' => 9,
+                'b' => 11,
+                'q' => 12,
+                'w' => 13,
+                'e' => 14,
+                'r' => 15,
+                'y' => 16,
+                't' => 17,
+                'o' => 31,
+                'u' => 32,
+                'i' => 34,
+                'p' => 35,
+                'l' => 37,
+                'j' => 38,
+                'k' => 40,
+                'n' => 45,
+                'm' => 46,
                 _ => 49,
             };
             let text = if flags == mac::SHIFT { ch.to_ascii_uppercase() } else { ch };
@@ -111,7 +134,9 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     let below = cursor(run, cx).0;
     check.ok(
         "keys: ↓ puts the cursor on the shelf's first item, → the next, ↓ the row below",
-        first == Some(Item::Folder("Books/Fiction".into())) && second == Some(Item::Folder("Books/Philosophy".into())) && below == Some(Item::Book(BOOK.into())),
+        first == Some(Item::Folder("Books/Fiction".into()))
+            && second == Some(Item::Folder("Books/Philosophy".into()))
+            && below == Some(Item::Book(BOOK.into())),
         format!("{first:?} {second:?} {below:?}"),
     );
     run.shot("keys-shelf");
@@ -141,7 +166,11 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     let left_rail = cursor(run, cx).1;
     check.ok(
         "keys: ⇥ moves to the folders, → unfolds one, ↵ opens a folder, Esc goes back to the shelf",
-        on_rail.1 && !folded.contains(&"Books/Fiction/0A-Current".to_owned()) && unfolded.contains(&"Books/Fiction/0A-Current".to_owned()) && went == View::Folder("Books/Fiction/0A-Current".into()) && !left_rail,
+        on_rail.1
+            && !folded.contains(&"Books/Fiction/0A-Current".to_owned())
+            && unfolded.contains(&"Books/Fiction/0A-Current".to_owned())
+            && went == View::Folder("Books/Fiction/0A-Current".into())
+            && !left_rail,
         format!("{on_rail:?} {folded:?} {unfolded:?} {went:?} {left_rail}"),
     );
 
@@ -174,7 +203,13 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     let jumped = run.until(cx, 3000, |r| r.current().is_some_and(|s| s.place.section != before.0 || s.info.start != before.3)).await;
     check.ok(
         "keys: ⇥ opens the contents with a cursor, ↓ moves it (not the page), → the next tab, ↵ goes to the chapter",
-        drawer == Some(SidebarTab::Contents) && at.is_some() && moved.is_some_and(|m| Some(m) > at) && still == before && tab == Some(SidebarTab::Bookmarks) && closed && jumped,
+        drawer == Some(SidebarTab::Contents)
+            && at.is_some()
+            && moved.is_some_and(|m| Some(m) > at)
+            && still == before
+            && tab == Some(SidebarTab::Bookmarks)
+            && closed
+            && jumped,
         format!("{drawer:?} {at:?} {moved:?} {still:?}/{before:?} {tab:?} {closed} {jumped}"),
     );
 
@@ -223,7 +258,11 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     run.shot("keys-hints");
     keys(run, cx, "escape").await;
     let gone = run.read(cx, |r, _| r.hints_for_test()).flatten().is_none();
-    check.ok("keys (Vim): f labels the reader's controls, Esc takes them away", hints.len() >= 4 && gone, format!("{} hints, gone {gone}", hints.len()));
+    check.ok(
+        "keys (Vim): f labels the reader's controls, Esc takes them away",
+        hints.len() >= 4 && gone,
+        format!("{} hints, gone {gone}", hints.len()),
+    );
 
     // ---- Vim mode: the library ----
     run.workspace_act(cx, |ws, window, cx| {

@@ -30,7 +30,9 @@ fn main() {
             Err(error) => fail(&format!("the build input isn't valid: {error}")),
         },
         "check" => match serde_json::from_str::<CheckInput>(&input) {
-            Ok(input) => serde_json::to_string(&serde_json::json!({ "problems": check_text(&input.note, &input.inbound), "link_fixes": web_note::reading::link_fixes(&input.note, &input.inbound) })),
+            Ok(input) => serde_json::to_string(
+                &serde_json::json!({ "problems": check_text(&input.note, &input.inbound), "link_fixes": web_note::reading::link_fixes(&input.note, &input.inbound) }),
+            ),
             Err(error) => fail(&format!("the check input isn't valid: {error}")),
         },
         _ => fail("usage: reading build|check < input.json (docs/learn-readings.md)"),

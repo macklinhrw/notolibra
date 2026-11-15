@@ -200,7 +200,10 @@ impl Fake {
             turns.push((turn.clone(), first.chars().take(60).collect()));
             save_history(&thread, turns);
         }
-        self.notify("turn/started", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }));
+        self.notify(
+            "turn/started",
+            json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }),
+        );
         if prompt.contains("FAIL") {
             return self.done(&thread, &turn, "failed");
         }
@@ -218,7 +221,10 @@ impl Fake {
             let error = json!({ "message": "You've hit your usage limit. Try again later.", "codexErrorInfo": "usageLimitExceeded", "additionalDetails": null, "misalignment": null });
             self.notify("error", json!({ "error": error, "willRetry": false, "threadId": thread, "turnId": turn }));
             self.state.lock().unwrap().active = None;
-            return self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }));
+            return self.notify(
+                "turn/completed",
+                json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }),
+            );
         }
         if prompt.contains("PAUSE") {
             sleep(1500);
@@ -269,7 +275,10 @@ impl Fake {
         // `IMAGE GEN`: Codex 0.166's `imageGeneration` item, saved to a file
         // (a 1×1 PNG in `FAKE_CODEX_HOME`, else the temp folder).
         if prompt.contains("IMAGE GEN") {
-            let folder = std::env::var_os("FAKE_CODEX_HOME").map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir).join("generated_images");
+            let folder = std::env::var_os("FAKE_CODEX_HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("generated_images");
             let _ = std::fs::create_dir_all(&folder);
             let saved = folder.join("fox.png");
             let _ = std::fs::write(&saved, PNG_1X1);
@@ -285,19 +294,28 @@ impl Fake {
                 "receiverThreadIds": [child], "prompt": "Check the links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": { child.clone(): { "status": "running", "message": null } } } }));
             self.notify("thread/started", json!({ "thread": { "id": child, "parentThreadId": thread, "agentNickname": "Darwin", "agentRole": "explorer", "preview": "", "ephemeral": false } }));
             let child_turn = format!("{child}-t1");
-            self.notify("turn/started", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }));
+            self.notify(
+                "turn/started",
+                json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }),
+            );
             let worker = self.clone();
             std::thread::spawn(move || {
                 sleep(1000);
                 worker.agent(&child, &child_turn, &format!("msg-{child}"), "Every link works.", 2);
-                worker.notify("turn/completed", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }));
+                worker.notify(
+                    "turn/completed",
+                    json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }),
+                );
             });
         }
         // `IGNORE STOP` streams for a minute and never takes `turn/interrupt`
         // (an agent that loses the stop): only ending the process ends it.
         if prompt.contains("IGNORE STOP") {
             let item = format!("msg-{turn}-a");
-            self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": "" } }));
+            self.notify(
+                "item/started",
+                json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": "" } }),
+            );
             for _ in 0..1200 {
                 sleep(50);
                 self.notify("item/agentMessage/delta", json!({ "threadId": thread, "turnId": turn, "itemId": item, "delta": ". " }));
@@ -350,11 +368,15 @@ impl Fake {
                 sent.push_str(word);
                 self.notify("item/agentMessage/delta", json!({ "threadId": thread, "turnId": turn, "itemId": item, "delta": word }));
             }
-            self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": sent } }));
+            self.notify(
+                "item/completed",
+                json!({ "threadId": thread, "turnId": turn, "item": { "type": "agentMessage", "id": item, "text": sent } }),
+            );
             let interrupted = self.active_flags().0;
             return self.done(&thread, &turn, if interrupted { "interrupted" } else { "completed" });
         }
-        let kinds: Vec<String> = full.match_indices("<context kind=\"").map(|(at, m)| full[at + m.len()..].split('"').next().unwrap_or("").to_owned()).collect();
+        let kinds: Vec<String> =
+            full.match_indices("<context kind=\"").map(|(at, m)| full[at + m.len()..].split('"').next().unwrap_or("").to_owned()).collect();
         let remembered = if prompt.contains("THREAD TURNS") {
             let state = self.state.lock().unwrap();
             let turns = state.history.get(&thread).cloned().unwrap_or_default();
@@ -380,19 +402,27 @@ impl Fake {
         if prompt.contains("SPAWN AGENT") {
             let child = format!("agent-{turn}");
             let call = format!("collab-{turn}");
-            let spawn = |status: &str, states: Value| json!({ "type": "collabAgentToolCall", "id": call, "tool": "spawnAgent", "status": status, "senderThreadId": thread,
-                "receiverThreadIds": [child], "prompt": "Check the garden notes for broken links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": states });
+            let spawn = |status: &str, states: Value| {
+                json!({ "type": "collabAgentToolCall", "id": call, "tool": "spawnAgent", "status": status, "senderThreadId": thread,
+                "receiverThreadIds": [child], "prompt": "Check the garden notes for broken links.", "model": "fake-model", "reasoningEffort": null, "agentsStates": states })
+            };
             self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": spawn("inProgress", json!({ child.clone(): { "status": "pendingInit", "message": null } })) }));
             self.notify("thread/started", json!({ "thread": { "id": child, "parentThreadId": thread, "agentNickname": "Darwin", "agentRole": "explorer", "preview": "", "ephemeral": false } }));
             let child_turn = format!("{child}-t1");
-            self.notify("turn/started", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }));
+            self.notify(
+                "turn/started",
+                json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "inProgress", "error": null } }),
+            );
             self.agent(&child, &child_turn, &format!("msg-{child}-1"), "Checking the garden notes for broken links.", 8);
             let read = json!({ "type": "commandExecution", "id": format!("read-{child}"), "command": "/bin/zsh -lc 'cat Ideas/Garden.md'", "cwd": "/vault", "status": "completed",
                 "commandActions": [{ "type": "read", "command": "cat Ideas/Garden.md", "name": "Garden.md", "path": "Ideas/Garden.md" }], "aggregatedOutput": "# Garden\n", "exitCode": 0 });
             self.notify("item/completed", json!({ "threadId": child, "turnId": child_turn, "item": read }));
             sleep(1500);
             self.agent(&child, &child_turn, &format!("msg-{child}-2"), "No broken links in Garden.md.", 8);
-            self.notify("turn/completed", json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }));
+            self.notify(
+                "turn/completed",
+                json!({ "threadId": child, "turn": { "id": child_turn, "items": [], "status": "completed", "error": null } }),
+            );
             self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": spawn("completed", json!({ child.clone(): { "status": "completed", "message": "No broken links in Garden.md." } })) }));
             self.agent(&thread, &turn, &format!("msg-{turn}-spawn"), "Darwin found no broken links.", 8);
         }
@@ -418,14 +448,29 @@ impl Fake {
             done["success"] = json!(success);
             self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": done }));
             self.log(json!({ "method": "tool-result", "tool": tool, "result": result }));
-            self.agent(&thread, &turn, &format!("msg-{turn}-{tool}{again}"), &format!("Tool {tool} {}.", if success { "answered" } else { "failed" }), 8);
+            self.agent(
+                &thread,
+                &turn,
+                &format!("msg-{turn}-{tool}{again}"),
+                &format!("Tool {tool} {}.", if success { "answered" } else { "failed" }),
+                8,
+            );
         }
         if prompt.contains("ASK ME") {
             let answer = self.request("item/tool/requestUserInput", json!({ "threadId": thread, "turnId": turn, "itemId": format!("ask-{turn}"), "isBlocking": true, "questions": [
                 { "id": "tone", "header": "Tone", "question": "Which tone should the summary take?", "isOther": true, "isSecret": false, "options": [{ "label": "Formal", "description": "For sharing" }, { "label": "Casual", "description": "For yourself" }] }] }));
             self.log(json!({ "method": "user-input-answer", "answer": answer }));
-            let chosen: Vec<String> = answer["answers"]["tone"]["answers"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
-            self.agent(&thread, &turn, &format!("msg-{turn}-ask"), &format!("You chose {}.", if chosen.is_empty() { "nothing".into() } else { chosen.join(" + ") }), 8);
+            let chosen: Vec<String> = answer["answers"]["tone"]["answers"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default();
+            self.agent(
+                &thread,
+                &turn,
+                &format!("msg-{turn}-ask"),
+                &format!("You chose {}.", if chosen.is_empty() { "nothing".into() } else { chosen.join(" + ") }),
+                8,
+            );
         }
         if prompt.contains("RUN COMMAND") {
             let item = json!({ "type": "commandExecution", "id": format!("cmd-{turn}"), "command": "/bin/zsh -lc 'ls Ideas'", "cwd": "/vault", "status": "inProgress",
@@ -443,12 +488,21 @@ impl Fake {
             if self.active_flags().0 {
                 return self.done(&thread, &turn, "interrupted");
             }
-            self.agent(&thread, &turn, &format!("msg-{turn}-b"), if accepted { "The folder contains Garden.md." } else { "You declined the command." }, 8);
+            self.agent(
+                &thread,
+                &turn,
+                &format!("msg-{turn}-b"),
+                if accepted { "The folder contains Garden.md." } else { "You declined the command." },
+                8,
+            );
         }
         if prompt.contains("WRITE FILE") {
             let item = json!({ "type": "fileChange", "id": format!("patch-{turn}"), "changes": [{ "path": "/vault/Ideas/Garden.md", "kind": { "type": "update", "move_path": null }, "diff": "@@\n-old line\n+new line\n" }], "status": "inProgress" });
             self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item }));
-            let answer = self.request("item/fileChange/requestApproval", json!({ "threadId": thread, "turnId": turn, "itemId": item["id"], "reason": "Update the garden note?" }));
+            let answer = self.request(
+                "item/fileChange/requestApproval",
+                json!({ "threadId": thread, "turnId": turn, "itemId": item["id"], "reason": "Update the garden note?" }),
+            );
             let mut done = item.clone();
             done["status"] = json!(if answer["decision"] == "accept" { "completed" } else { "declined" });
             self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": done }));
@@ -458,11 +512,20 @@ impl Fake {
                 "_meta": { "app_name": "Zen", "persist": ["session", "always"] }, "requestedSchema": { "type": "object", "properties": {}, "required": [] } }));
             self.log(json!({ "method": "elicitation-answer", "answer": answer }));
             let persist = answer["_meta"]["persist"].as_str().map(|p| format!(" {p}")).unwrap_or_default();
-            self.agent(&thread, &turn, &format!("msg-{turn}-app"), &format!("App answer: {}{persist}.", answer["action"].as_str().unwrap_or("none")), 8);
+            self.agent(
+                &thread,
+                &turn,
+                &format!("msg-{turn}-app"),
+                &format!("App answer: {}{persist}.", answer["action"].as_str().unwrap_or("none")),
+                8,
+            );
         }
         if prompt.contains("BLOCKS") {
             // A paragraph, a tight list and a long paragraph, word by word.
-            let text = format!("Intro paragraph one.\n\n- item one\n- item two\n\nA final paragraph {}ends here.", "that streams slowly ".repeat(12));
+            let text = format!(
+                "Intro paragraph one.\n\n- item one\n- item two\n\nA final paragraph {}ends here.",
+                "that streams slowly ".repeat(12)
+            );
             self.agent(&thread, &turn, &format!("msg-{turn}-blocks"), &text, 40);
             return self.done(&thread, &turn, "completed");
         }
@@ -473,7 +536,10 @@ impl Fake {
                     break;
                 }
                 sleep(25);
-                self.notify("item/agentMessage/delta", json!({ "threadId": thread, "turnId": turn, "itemId": format!("msg-{turn}-a"), "delta": ". " }));
+                self.notify(
+                    "item/agentMessage/delta",
+                    json!({ "threadId": thread, "turnId": turn, "itemId": format!("msg-{turn}-a"), "delta": ". " }),
+                );
             }
             let (interrupted, steered) = self.active_flags();
             if let Some(steered) = steered {
@@ -501,7 +567,10 @@ impl Fake {
         let error = json!({ "message": "Selected model is at capacity. Please try a different model.", "codexErrorInfo": "serverOverloaded", "additionalDetails": null });
         self.notify("error", json!({ "threadId": thread, "turnId": turn, "willRetry": false, "error": error }));
         self.state.lock().unwrap().active = None;
-        self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }));
+        self.notify(
+            "turn/completed",
+            json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "failed", "error": error } }),
+        );
     }
 
     /// The goal as Codex reports it, and its notification.
@@ -511,7 +580,10 @@ impl Fake {
 
     fn compaction(&self, thread: String, turn: String) {
         self.state.lock().unwrap().active = Some(Active { thread: thread.clone(), turn: turn.clone(), ..Default::default() });
-        self.notify("turn/started", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }));
+        self.notify(
+            "turn/started",
+            json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "inProgress", "error": null } }),
+        );
         let item = json!({ "type": "contextCompaction", "id": format!("compact-{turn}") });
         self.notify("item/started", json!({ "threadId": thread, "turnId": turn, "item": item }));
         // `turn/interrupt` stops it (a message sent past it).
@@ -527,12 +599,20 @@ impl Fake {
         self.notify("item/completed", json!({ "threadId": thread, "turnId": turn, "item": item }));
         self.state.lock().unwrap().tokens = 3000;
         self.notify("thread/tokenUsage/updated", json!({ "threadId": thread, "turnId": turn, "tokenUsage": { "total": { "totalTokens": 90000 }, "last": { "totalTokens": 3000 }, "modelContextWindow": 200000 } }));
-        self.notify("turn/completed", json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "completed", "error": null } }));
+        self.notify(
+            "turn/completed",
+            json!({ "threadId": thread, "turn": { "id": turn, "items": [], "status": "completed", "error": null } }),
+        );
     }
 }
 
 /// A 1×1 transparent PNG.
-const PNG_1X1: &[u8] = &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63, 0x64, 0x60, 0xF8, 0x5F, 0x0F, 0x00, 0x02, 0x87, 0x01, 0x80, 0xEB, 0x47, 0xBA, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82];
+const PNG_1X1: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0xDA, 0x63,
+    0x64, 0x60, 0xF8, 0x5F, 0x0F, 0x00, 0x02, 0x87, 0x01, 0x80, 0xEB, 0x47, 0xBA, 0x92, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44,
+    0xAE, 0x42, 0x60, 0x82,
+];
 
 /// `TOOL name {json}` calls in a prompt, in order.
 fn tool_calls(prompt: &str) -> Vec<(String, Value)> {
@@ -601,7 +681,9 @@ fn exec(args: &[String]) {
     if let Ok(path) = std::env::var("FAKE_CODEX_LOG")
         && let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path)
     {
-        let _ = file.write_all(format!("{}\n", json!({ "method": "exec", "args": args, "cwd": std::env::current_dir().ok(), "prompt": prompt })).as_bytes());
+        let _ = file.write_all(
+            format!("{}\n", json!({ "method": "exec", "args": args, "cwd": std::env::current_dir().ok(), "prompt": prompt })).as_bytes(),
+        );
     }
     if prompt.contains("TITLEDELAY") {
         std::thread::sleep(Duration::from_millis(3000));
@@ -610,12 +692,25 @@ fn exec(args: &[String]) {
         eprintln!("ERROR: the model is unavailable");
         std::process::exit(1);
     }
-    let title = prompt.rmatch_indices("TITLE[").find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned())).unwrap_or_default();
+    let title = prompt
+        .rmatch_indices("TITLE[")
+        .find_map(|(at, _)| prompt[at + 6..].find(']').map(|end| prompt[at + 6..at + 6 + end].to_owned()))
+        .unwrap_or_default();
     // A note-suggestion schema (one asking for `tags`): `TAGS[a,b]` and `RELATED[A|B]` too.
-    let schema = args.iter().position(|a| a == "--output-schema").and_then(|i| args.get(i + 1)).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let schema = args
+        .iter()
+        .position(|a| a == "--output-schema")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
     let answer = if schema.contains("\"tags\"") {
         let list = |marker: &str, split: char| -> Vec<String> {
-            let inside = prompt.rmatch_indices(marker).find_map(|(at, _)| prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())).unwrap_or_default();
+            let inside = prompt
+                .rmatch_indices(marker)
+                .find_map(|(at, _)| {
+                    prompt[at + marker.len()..].find(']').map(|end| prompt[at + marker.len()..at + marker.len() + end].to_owned())
+                })
+                .unwrap_or_default();
             inside.split(split).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect()
         };
         json!({ "title": title, "tags": list("TAGS[", ','), "related": list("RELATED[", '|') })
@@ -666,7 +761,9 @@ fn main() {
         let fail = |code: i64, message: String| fake.send(json!({ "id": id, "error": { "code": code, "message": message } }));
         match method.as_str() {
             // `FAKE_CODEX_VERSION` stands in for a newer CLI (Auto needs 0.164.0).
-            "initialize" => reply(json!({ "userAgent": format!("fake_codex/{} (test)", std::env::var("FAKE_CODEX_VERSION").unwrap_or_else(|_| "0.0.1".into())), "codexHome": "/tmp", "platformFamily": "unix", "platformOs": "macos" })),
+            "initialize" => reply(
+                json!({ "userAgent": format!("fake_codex/{} (test)", std::env::var("FAKE_CODEX_VERSION").unwrap_or_else(|_| "0.0.1".into())), "codexHome": "/tmp", "platformFamily": "unix", "platformOs": "macos" }),
+            ),
             "initialized" => {}
             "account/read" => reply(json!({ "account": { "type": "apiKey" }, "requiresOpenaiAuth": false })),
             "model/list" => reply(json!({ "nextCursor": null, "data": [
@@ -678,7 +775,9 @@ fn main() {
                 let thread = format!("thread-{}-{}", now_ms(), fake.next_id());
                 fake.log(json!({ "method": method, "params": params }));
                 take_lock(&thread);
-                reply(json!({ "thread": { "id": thread }, "model": params.get("model").cloned().unwrap_or(json!("fake-model")), "cwd": params["cwd"] }));
+                reply(
+                    json!({ "thread": { "id": thread }, "model": params.get("model").cloned().unwrap_or(json!("fake-model")), "cwd": params["cwd"] }),
+                );
             }
             // Goals (`thread/goal/*`), kept per thread in memory.
             "thread/goal/get" => {
@@ -689,10 +788,17 @@ fn main() {
                 fake.log(json!({ "method": method, "params": params }));
                 let thread = params["threadId"].as_str().unwrap_or("").to_owned();
                 let current = fake.state.lock().unwrap().goals.get(&thread).cloned();
-                let objective = params["objective"].as_str().map(str::to_owned).or_else(|| current.as_ref().and_then(|g| g["objective"].as_str().map(str::to_owned)));
+                let objective = params["objective"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .or_else(|| current.as_ref().and_then(|g| g["objective"].as_str().map(str::to_owned)));
                 match objective {
                     Some(objective) => {
-                        let status = params["status"].as_str().or_else(|| current.as_ref().and_then(|g| g["status"].as_str())).unwrap_or("active").to_owned();
+                        let status = params["status"]
+                            .as_str()
+                            .or_else(|| current.as_ref().and_then(|g| g["status"].as_str()))
+                            .unwrap_or("active")
+                            .to_owned();
                         let goal = fake.goal_value(&thread, &objective, &status);
                         fake.state.lock().unwrap().goals.insert(thread.clone(), goal.clone());
                         reply(json!({ "goal": goal }));
@@ -794,12 +900,16 @@ fn main() {
                 { "name": "brain", "description": "Works with the personal knowledge vault.", "path": "/skills/brain/SKILL.md", "scope": "user", "enabled": true, "interface": { "displayName": "Brain", "shortDescription": "Vault notes and wiki" } }] }] })),
             "account/rateLimits/read" => {
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-                reply(json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": now + 270 * 60 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080, "resetsAt": now + 2 * 86_400 }, "planType": "plus" }, "rateLimitResetCredits": { "availableCount": 1 } }))
+                reply(
+                    json!({ "rateLimits": { "limitId": "codex", "primary": { "usedPercent": 18, "windowDurationMins": 300, "resetsAt": now + 270 * 60 }, "secondary": { "usedPercent": 42, "windowDurationMins": 10080, "resetsAt": now + 2 * 86_400 }, "planType": "plus" }, "rateLimitResetCredits": { "availableCount": 1 } }),
+                )
             }
             // The Usage page's "Use reset" (T3's reset credits).
             "account/rateLimitResetCredit/consume" => {
                 fake.log(json!({ "method": method, "params": params }));
-                reply(json!({ "outcome": if params["idempotencyKey"].as_str().is_some_and(|k| !k.is_empty()) { "reset" } else { "noCredit" } }));
+                reply(
+                    json!({ "outcome": if params["idempotencyKey"].as_str().is_some_and(|k| !k.is_empty()) { "reset" } else { "noCredit" } }),
+                );
             }
             "thread/compact/start" => {
                 fake.log(json!({ "method": method, "params": params }));
@@ -810,7 +920,13 @@ fn main() {
                 std::thread::spawn(move || worker.compaction(thread, turn));
             }
             "turn/steer" => {
-                let prompt: Vec<String> = params["input"].as_array().cloned().unwrap_or_default().iter().map(|i| i["text"].as_str().unwrap_or("").to_owned()).collect();
+                let prompt: Vec<String> = params["input"]
+                    .as_array()
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|i| i["text"].as_str().unwrap_or("").to_owned())
+                    .collect();
                 let mut state = fake.state.lock().unwrap();
                 match state.active.as_mut().filter(|a| params["expectedTurnId"] == a.turn.as_str()) {
                     Some(active) => {

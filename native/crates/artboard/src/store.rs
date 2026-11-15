@@ -207,7 +207,11 @@ impl BoardStore {
         let Some(diff) = diff else { return HashSet::new() };
         let ids: HashSet<String> = diff.keys().cloned().collect();
         let entries = diff.iter().map(|(id, (before, after))| (id.clone(), if undo { before.clone() } else { after.clone() })).collect();
-        if undo { self.redo_stack.push(diff) } else { self.undo_stack.push(diff) }
+        if undo {
+            self.redo_stack.push(diff)
+        } else {
+            self.undo_stack.push(diff)
+        }
         self.write(entries, Source::User, false);
         ids
     }

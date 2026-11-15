@@ -37,8 +37,21 @@ fn journal_replays_over_the_snapshot_and_stops_at_a_torn_line() {
     let store = ThreadStore::open(&root, "/vault").unwrap();
     let mut record: ThreadRecord = serde_json::from_value(electron_thread("t1", "/vault")).unwrap();
     store.snapshot(&record).unwrap();
-    let message = ChatMessage { id: "assistant:m3".into(), role: Role::Assistant, text: "Str".into(), created_at: 5, turn_id: Some("turn-2".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None, files: None };
-    let entries = vec![JournalEntry::Message { message: message.clone() }, JournalEntry::Append { id: "assistant:m3".into(), text: "eam".into() }];
+    let message = ChatMessage {
+        id: "assistant:m3".into(),
+        role: Role::Assistant,
+        text: "Str".into(),
+        created_at: 5,
+        turn_id: Some("turn-2".into()),
+        streaming: Some(true),
+        steer: None,
+        context: None,
+        workspace: None,
+        images: None,
+        files: None,
+    };
+    let entries =
+        vec![JournalEntry::Message { message: message.clone() }, JournalEntry::Append { id: "assistant:m3".into(), text: "eam".into() }];
     store.append("t1", &entries, true).unwrap();
     for entry in &entries {
         chat_model::journal::apply(&mut record, entry);
@@ -66,7 +79,19 @@ fn appends_after_a_torn_line_or_a_stale_journal_survive_the_next_load() {
     let store = ThreadStore::open(&root, "/vault").unwrap();
     let mut record: ThreadRecord = serde_json::from_value(electron_thread("t1", "/vault")).unwrap();
     store.snapshot(&record).unwrap();
-    let message = |id: &str| ChatMessage { id: id.into(), role: Role::User, text: id.into(), created_at: 9, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
+    let message = |id: &str| ChatMessage {
+        id: id.into(),
+        role: Role::User,
+        text: id.into(),
+        created_at: 9,
+        turn_id: None,
+        streaming: None,
+        steer: None,
+        context: None,
+        workspace: None,
+        images: None,
+        files: None,
+    };
     let first = vec![JournalEntry::Message { message: message("u2") }];
     store.append("t1", &first, true).unwrap();
     // A crash tore the next line.
@@ -161,7 +186,10 @@ fn the_electron_import_is_lossless_idempotent_and_read_only() {
 
     let store = ThreadStore::open(&root.join("support"), &vault).unwrap();
     let report = import::import(&source, &store).unwrap();
-    assert_eq!((report.imported, report.existing, report.other_vault, report.unreadable.clone(), report.images, report.doubled), (2, 0, 1, vec!["broken.json".to_owned()], 1, 2));
+    assert_eq!(
+        (report.imported, report.existing, report.other_vault, report.unreadable.clone(), report.images, report.doubled),
+        (2, 0, 1, vec!["broken.json".to_owned()], 1, 2)
+    );
     let t1 = store.load("t1").unwrap();
     let mut expected: ThreadRecord = serde_json::from_value(electron_thread("t1", &vault)).unwrap();
     expected.drop_doubled_replies();
@@ -215,12 +243,29 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     let text = fs::read_to_string(vault_dir.join(&note.path)).unwrap();
     // The Unique Note properties lead the header, as `withNoteProperties` puts them.
     assert!(text.starts_with("---\ndate: \"2024-09-22\"\ntags: []\naliases: []\nrelated:\n  - \"[[2024-09-22]]\"\nchat: 3f1c2a9e-0000-4000-8000-000000000000\ncreated: "), "{text}");
-    assert!(text.contains("## You · ") && text.contains("Compare [[Ideas/Garden|Garden]]") && text.contains("> [!summary]- Codex worked through 1 step"), "{text}");
+    assert!(
+        text.contains("## You · ")
+            && text.contains("Compare [[Ideas/Garden|Garden]]")
+            && text.contains("> [!summary]- Codex worked through 1 step"),
+        "{text}"
+    );
     assert!(text.contains("*Attached an image: shot.png*"));
     record.meta.note = Some(note.clone());
 
     // The next turn appends.
-    let later = ChatMessage { id: "u2".into(), role: Role::User, text: "And then?".into(), created_at: note.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
+    let later = ChatMessage {
+        id: "u2".into(),
+        role: Role::User,
+        text: "And then?".into(),
+        created_at: note.through + 10,
+        turn_id: None,
+        streaming: None,
+        steer: None,
+        context: None,
+        workspace: None,
+        images: None,
+        files: None,
+    };
     record.messages.push(Arc::new(later));
     let next = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     let appended = fs::read_to_string(vault_dir.join(&next.path)).unwrap();
@@ -231,7 +276,19 @@ fn conversation_notes_append_follow_moves_and_come_back() {
     fs::create_dir_all(vault_dir.join("Archive")).unwrap();
     let moved = format!("Archive/{}", next.path.rsplit('/').next().unwrap());
     fs::rename(vault_dir.join(&next.path), vault_dir.join(&moved)).unwrap();
-    let more = ChatMessage { id: "u3".into(), role: Role::User, text: "Third".into(), created_at: next.through + 10, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None };
+    let more = ChatMessage {
+        id: "u3".into(),
+        role: Role::User,
+        text: "Third".into(),
+        created_at: next.through + 10,
+        turn_id: None,
+        streaming: None,
+        steer: None,
+        context: None,
+        workspace: None,
+        images: None,
+        files: None,
+    };
     record.messages.push(Arc::new(more));
     let followed = notes::write_note(&vault_dir, &record, &settings, &notes::ChatDirs::default()).unwrap();
     assert_eq!(followed.path, moved);
@@ -265,9 +322,11 @@ fn write_atomic_refuses_a_changed_file() {
 fn coverage_of_real_electron_chats() {
     let Some(dir) = std::env::var_os("NOTOLIBRA_ELECTRON_CHATS") else { return };
     let dir = PathBuf::from(dir);
-    let (mut files, mut decoded, mut lossless, mut messages, mut activities, mut turns, mut doubled, mut contexts, mut images) = (0, 0, 0, 0, 0, 0, 0, 0, 0);
+    let (mut files, mut decoded, mut lossless, mut messages, mut activities, mut turns, mut doubled, mut contexts, mut images) =
+        (0, 0, 0, 0, 0, 0, 0, 0, 0);
     let mut failures = Vec::new();
-    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    let mut names: Vec<_> =
+        fs::read_dir(&dir).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
     names.sort();
     let started = std::time::Instant::now();
     for path in names {
@@ -319,7 +378,8 @@ fn conversation_notes_embed_images_and_link_files_in_the_vault() {
     fs::write(&picture, b"\x89PNG picture").unwrap();
     let vault = vault_dir.to_string_lossy().into_owned();
     let mut thread = electron_thread("3f1c2a9e-0000-4000-8000-0000000000aa", &vault);
-    thread["messages"][0]["files"] = json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
+    thread["messages"][0]["files"] =
+        json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
     thread["messages"][2]["text"] = json!(format!("Here it is:\n\n![The book](<{}>)", picture.display()));
     let mut record: ThreadRecord = serde_json::from_value(thread).unwrap();
     record.meta.note = None;
@@ -361,7 +421,8 @@ fn notes_written_before_get_their_images_once() {
     fs::write(dirs.files.join("paper.pdf"), b"%PDF paper").unwrap();
     let vault = vault_dir.to_string_lossy().into_owned();
     let mut thread = electron_thread("3f1c2a9e-0000-4000-8000-0000000000bb", &vault);
-    thread["messages"][0]["files"] = json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
+    thread["messages"][0]["files"] =
+        json!([{ "id": "f1", "name": "Paper.pdf", "mime": "application/pdf", "size": 10, "file": "paper.pdf" }]);
     let mut record: ThreadRecord = serde_json::from_value(thread).unwrap();
     record.meta.note = None;
     let settings = notes::NoteSettings::read(&vault_dir);

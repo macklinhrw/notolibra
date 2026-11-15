@@ -124,7 +124,8 @@ impl ChatService {
     /// (Resume at reset, or snoozed) gets `LimitReset`; chats not in memory
     /// load first. Returns them.
     pub fn limit_sweep(&mut self, now: Millis) -> (Vec<ThreadId>, Update) {
-        let due: Vec<ThreadId> = self.summaries().into_iter().filter(|s| s.usage_limit.as_ref().is_some_and(|stop| stop.due(now))).map(|s| s.id).collect();
+        let due: Vec<ThreadId> =
+            self.summaries().into_iter().filter(|s| s.usage_limit.as_ref().is_some_and(|stop| stop.due(now))).map(|s| s.id).collect();
         let mut update = Update::default();
         for id in &due {
             if self.extras.after_load.get(id).is_some_and(|c| c.iter().any(|c| matches!(c, Command::LimitReset { .. }))) {
@@ -139,6 +140,11 @@ impl ChatService {
 
     /// The next reset a chat waits for (the app's timer sleeps until then).
     pub fn next_limit_reset(&self) -> Option<Millis> {
-        self.summaries().iter().filter_map(|s| s.usage_limit.as_ref()).filter(|stop| stop.resume || stop.snooze).filter_map(|stop| stop.resets_at).min()
+        self.summaries()
+            .iter()
+            .filter_map(|s| s.usage_limit.as_ref())
+            .filter(|stop| stop.resume || stop.snooze)
+            .filter_map(|stop| stop.resets_at)
+            .min()
     }
 }

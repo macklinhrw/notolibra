@@ -22,7 +22,9 @@ fn error(entries: &[ZipEntry]) -> String {
 #[test]
 fn reads_entries_and_their_sizes() {
     let text = "x".repeat(5000);
-    let archive = open(&[ZipEntry::new("mimetype", "application/epub+zip").stored(), container(), ZipEntry::new("OEBPS/a b.xhtml", text.clone())]).unwrap();
+    let archive =
+        open(&[ZipEntry::new("mimetype", "application/epub+zip").stored(), container(), ZipEntry::new("OEBPS/a b.xhtml", text.clone())])
+            .unwrap();
     assert_eq!(archive.read("OEBPS/a b.xhtml").unwrap().unwrap(), text.as_bytes());
     assert_eq!(archive.read("mimetype").unwrap().unwrap(), b"application/epub+zip");
     assert_eq!(archive.read("missing").unwrap(), None);
@@ -33,7 +35,8 @@ fn reads_entries_and_their_sizes() {
 
 #[test]
 fn rejects_what_validate_entries_rejects() {
-    let many: Vec<ZipEntry> = std::iter::once(container()).chain((0..10_000).map(|i| ZipEntry::new(&format!("f{i}"), "").stored())).collect();
+    let many: Vec<ZipEntry> =
+        std::iter::once(container()).chain((0..10_000).map(|i| ZipEntry::new(&format!("f{i}"), "").stored())).collect();
     assert_eq!(error(&many), "This book contains too many files (maximum 10,000).");
     assert_eq!(error(&[container(), ZipEntry::new("a", "x").flags(0x801)]), "This book is encrypted. Open a DRM-free EPUB copy.");
     for name in ["a", "/abs", "x/../y", "x\\y"] {
@@ -41,12 +44,17 @@ fn rejects_what_validate_entries_rejects() {
         entries.push(ZipEntry::new(name, "y"));
         assert_eq!(error(&entries), "This EPUB contains invalid archive paths.", "{name}");
     }
-    assert_eq!(error(&[container(), ZipEntry::new("big", "x").stored().declared(32 * 1024 * 1024 + 1)]), "This book is too large to unpack safely (32 MB per file, 256 MB total).");
-    let total: Vec<ZipEntry> = std::iter::once(container()).chain((0..9).map(|i| ZipEntry::new(&format!("f{i}"), "x").declared(30 * 1024 * 1024))).collect();
+    assert_eq!(
+        error(&[container(), ZipEntry::new("big", "x").stored().declared(32 * 1024 * 1024 + 1)]),
+        "This book is too large to unpack safely (32 MB per file, 256 MB total)."
+    );
+    let total: Vec<ZipEntry> =
+        std::iter::once(container()).chain((0..9).map(|i| ZipEntry::new(&format!("f{i}"), "x").declared(30 * 1024 * 1024))).collect();
     assert_eq!(error(&total), "This book is too large to unpack safely (32 MB per file, 256 MB total).");
     assert_eq!(error(&[ZipEntry::new("a", "x")]), "This file is not a valid EPUB. Its book manifest is missing.");
     // Exactly at the limits is fine.
-    let fine: Vec<ZipEntry> = std::iter::once(container()).chain((0..7).map(|i| ZipEntry::new(&format!("f{i}"), "x").declared(32 * 1024 * 1024))).collect();
+    let fine: Vec<ZipEntry> =
+        std::iter::once(container()).chain((0..7).map(|i| ZipEntry::new(&format!("f{i}"), "x").declared(32 * 1024 * 1024))).collect();
     assert!(open(&fine).is_ok());
 }
 
@@ -95,13 +103,18 @@ fn encryption(algorithm: &str, uri: &str) -> ZipEntry {
 fn opf(identifier: &str) -> ZipEntry {
     ZipEntry::new(
         "OEBPS/content.opf",
-        format!(r#"<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="id" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{identifier}</dc:identifier><dc:title>T</dc:title></metadata><manifest/><spine/></package>"#),
+        format!(
+            r#"<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="id" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{identifier}</dc:identifier><dc:title>T</dc:title></metadata><manifest/><spine/></package>"#
+        ),
     )
 }
 
 #[test]
 fn rejects_unknown_drm() {
-    assert_eq!(error(&[container(), encryption("http://www.w3.org/2001/04/xmlenc#aes128-cbc", "OEBPS/a.xhtml")]), "This book uses unsupported DRM. Open a DRM-free EPUB copy.");
+    assert_eq!(
+        error(&[container(), encryption("http://www.w3.org/2001/04/xmlenc#aes128-cbc", "OEBPS/a.xhtml")]),
+        "This book uses unsupported DRM. Open a DRM-free EPUB copy."
+    );
     let missing = ZipEntry::new("META-INF/encryption.xml", r#"<encryption xmlns:x="urn:x"><x:EncryptionMethod/></encryption>"#);
     assert_eq!(error(&[container(), missing]), "This book uses unsupported DRM. Open a DRM-free EPUB copy.");
 }
@@ -115,7 +128,14 @@ fn removes_idpf_font_obfuscation() {
     let font: Vec<u8> = (0..3000u32).map(|i| (i * 7 % 251) as u8).collect();
     let identifier = " urn:uuid:1234 \n abcd ";
     let key = Sha1::digest(b"urn:uuid:1234abcd").to_vec();
-    let archive = open(&[container(), opf(identifier), encryption("http://www.idpf.org/2008/embedding", "OEBPS/font.otf"), ZipEntry::new("OEBPS/font.otf", xor(&font, &key, 1040)), ZipEntry::new("OEBPS/plain.otf", font.clone())]).unwrap();
+    let archive = open(&[
+        container(),
+        opf(identifier),
+        encryption("http://www.idpf.org/2008/embedding", "OEBPS/font.otf"),
+        ZipEntry::new("OEBPS/font.otf", xor(&font, &key, 1040)),
+        ZipEntry::new("OEBPS/plain.otf", font.clone()),
+    ])
+    .unwrap();
     assert_eq!(archive.read("OEBPS/font.otf").unwrap().unwrap(), font);
     assert_ne!(archive.read_raw("OEBPS/font.otf").unwrap().unwrap(), font);
     assert_eq!(archive.read("OEBPS/plain.otf").unwrap().unwrap(), font);
@@ -126,7 +146,13 @@ fn removes_adobe_font_obfuscation() {
     let font: Vec<u8> = (0..2000u32).map(|i| (i % 256) as u8).collect();
     let uuid = "0123abcd-4567-89ab-cdef-0123456789ab";
     let key: Vec<u8> = (0..16).map(|i| u8::from_str_radix(&uuid.replace('-', "")[i * 2..i * 2 + 2], 16).unwrap()).collect();
-    let archive = open(&[container(), opf(&format!("urn:uuid:{uuid}")), encryption("http://ns.adobe.com/pdf/enc#RC", "OEBPS/f.ttf"), ZipEntry::new("OEBPS/f.ttf", xor(&font, &key, 1024))]).unwrap();
+    let archive = open(&[
+        container(),
+        opf(&format!("urn:uuid:{uuid}")),
+        encryption("http://ns.adobe.com/pdf/enc#RC", "OEBPS/f.ttf"),
+        ZipEntry::new("OEBPS/f.ttf", xor(&font, &key, 1024)),
+    ])
+    .unwrap();
     assert_eq!(archive.read("OEBPS/f.ttf").unwrap().unwrap(), font);
 }
 

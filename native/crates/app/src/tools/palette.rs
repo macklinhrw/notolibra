@@ -29,7 +29,27 @@ use gpui_kit::base::{Root, RootPlugin};
 use gpui_kit::*;
 
 pub use crate::board_commands::OpenBoardCommands;
-actions!(tools, [SearchNotes, SearchTabs, OpenCommands, RecentlyClosed, QuickOpen, NextKind, PreviousKind, OpenResult1, OpenResult2, OpenResult3, OpenResult4, OpenResult5, OpenResult6, OpenResult7, OpenResult8, OpenResult9]);
+actions!(
+    tools,
+    [
+        SearchNotes,
+        SearchTabs,
+        OpenCommands,
+        RecentlyClosed,
+        QuickOpen,
+        NextKind,
+        PreviousKind,
+        OpenResult1,
+        OpenResult2,
+        OpenResult3,
+        OpenResult4,
+        OpenResult5,
+        OpenResult6,
+        OpenResult7,
+        OpenResult8,
+        OpenResult9
+    ]
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -56,7 +76,13 @@ pub struct SearchPalette {
 }
 
 impl SearchPalette {
-    pub fn new(mode: Mode, search: Entity<LensSearch>, tabs: Entity<OpenTabsView>, commands: Entity<super::commands::CommandsView>, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        mode: Mode,
+        search: Entity<LensSearch>,
+        tabs: Entity<OpenTabsView>,
+        commands: Entity<super::commands::CommandsView>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let subscriptions = vec![
             cx.subscribe(&search, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())),
             cx.subscribe(&tabs, |_, _, event: &ToolEvent, cx| cx.emit(event.clone())),
@@ -76,7 +102,17 @@ impl SearchPalette {
         // Refine widens the panel: draw again as it changes.
         let mut subscriptions = subscriptions;
         subscriptions.push(cx.observe(&search, |_, _, cx| cx.notify()));
-        SearchPalette { mode, search, tabs, commands, focus_handle: cx.focus_handle(), opened: ui::motion::Clock::start(), alt_down: false, alt_alone: false, _subscriptions: subscriptions }
+        SearchPalette {
+            mode,
+            search,
+            tabs,
+            commands,
+            focus_handle: cx.focus_handle(),
+            opened: ui::motion::Clock::start(),
+            alt_down: false,
+            alt_alone: false,
+            _subscriptions: subscriptions,
+        }
     }
 
     /// Focuses the current mode's field.
@@ -244,7 +280,15 @@ impl Render for SearchPalette {
         // The rim contracting onto the panel's edge as it fades.
         let reach = 14. * (1. - settle);
         let rim = (settle < 1.).then(|| {
-            div().absolute().top(px(-reach)).left(px(-reach)).right(px(-reach)).bottom(px(-reach)).rounded(px(22. + reach)).border_1().border_color(c.foreground.opacity(look.a(0.22, 0.18) * (1. - settle)))
+            div()
+                .absolute()
+                .top(px(-reach))
+                .left(px(-reach))
+                .right(px(-reach))
+                .bottom(px(-reach))
+                .rounded(px(22. + reach))
+                .border_1()
+                .border_color(c.foreground.opacity(look.a(0.22, 0.18) * (1. - settle)))
         });
         let scrim = ui::modal_scrim(&c).opacity(look.a(0.45, 1.) * settle);
         // ⌥ held: the preview, larger than the panel, over it.
@@ -285,13 +329,22 @@ impl Render for SearchPalette {
             // The preview takes every click too: one outside it closes the
             // preview, not the palette, and none reaches the panel.
             .children(peek.map(|sheet| {
-                div().id("palette-peek-layer").absolute().inset_0().occlude().flex().justify_center().items_center().child(sheet).on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.set_peek(false, window, cx);
-                    }),
-                )
+                div()
+                    .id("palette-peek-layer")
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .child(sheet)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.set_peek(false, window, cx);
+                        }),
+                    )
             }))
     }
 }

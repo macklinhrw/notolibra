@@ -7,9 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{marked, run, show};
 use crate::commands::{copied, group_at, line_range_at};
-use crate::input::{
-    CompositionPhase, EditorCommand as K, compose, insert_text, paste, run_command,
-};
+use crate::input::{CompositionPhase, EditorCommand as K, compose, insert_text, paste, run_command};
 use crate::{CommandContext, Config, EditorState, FocusTarget, NoView, ViewHooks};
 
 fn live(doc: &str) -> EditorState {
@@ -17,13 +15,7 @@ fn live(doc: &str) -> EditorState {
 }
 
 fn source(doc: &str) -> EditorState {
-    marked(
-        doc,
-        Config {
-            live: false,
-            ..Config::default()
-        },
-    )
+    marked(doc, Config { live: false, ..Config::default() })
 }
 
 fn key(state: &mut EditorState, command: K) -> bool {
@@ -131,10 +123,7 @@ fn word_and_line_deletion_follow_macos_bindings() {
     assert_eq!(after("foo.bar‸", K::DeleteGroupBackward), "foo.‸");
     assert_eq!(after("‸foo bar", K::DeleteGroupForward), "‸ bar");
     assert_eq!(after("a\n‸b", K::DeleteGroupBackward), "a‸b");
-    assert_eq!(
-        after("one\nfoo bar‸", K::DeleteLineBoundaryBackward),
-        "one\n‸"
-    );
+    assert_eq!(after("one\nfoo bar‸", K::DeleteLineBoundaryBackward), "one\n‸");
     assert_eq!(after("one\n‸foo", K::DeleteLineBoundaryBackward), "one‸foo");
     assert_eq!(after("fo‸o bar\nx", K::DeleteLineBoundaryForward), "fo‸\nx");
     assert_eq!(after("ab‸\ncd", K::DeleteToLineEnd), "ab‸cd");
@@ -146,22 +135,10 @@ fn cursor_motion_by_grapheme_word_line_and_document() {
     assert_eq!(after("a‸é b", K::CharRight { extend: false }), "aé‸ b");
     assert_eq!(after("a‸\nb", K::CharRight { extend: false }), "a\n‸b");
     assert_eq!(after("a«bc»d", K::CharLeft { extend: false }), "a‸bcd");
-    assert_eq!(
-        after("‸foo bar", K::GroupRight { extend: false }),
-        "foo‸ bar"
-    );
-    assert_eq!(
-        after("foo‸ bar", K::GroupRight { extend: false }),
-        "foo bar‸"
-    );
-    assert_eq!(
-        after("foo‸\n bar", K::GroupRight { extend: false }),
-        "foo\n bar‸"
-    );
-    assert_eq!(
-        after("foo bar‸", K::GroupLeft { extend: false }),
-        "foo ‸bar"
-    );
+    assert_eq!(after("‸foo bar", K::GroupRight { extend: false }), "foo‸ bar");
+    assert_eq!(after("foo‸ bar", K::GroupRight { extend: false }), "foo bar‸");
+    assert_eq!(after("foo‸\n bar", K::GroupRight { extend: false }), "foo\n bar‸");
+    assert_eq!(after("foo bar‸", K::GroupLeft { extend: false }), "foo ‸bar");
     assert_eq!(after("a, b‸", K::GroupLeft { extend: false }), "a, ‸b");
     assert_eq!(after("  ab‸c", K::Home { extend: false }), "  ‸abc");
     assert_eq!(after("  ‸abc", K::Home { extend: false }), "‸  abc");
@@ -191,21 +168,14 @@ fn vertical_motion_falls_back_to_logical_columns() {
     key(&mut state, K::LineDown { extend: false });
     assert_eq!(show(&state), "abcdef\nx‸\nabcdefg");
     key(&mut state, K::LineDown { extend: false });
-    assert_eq!(
-        show(&state),
-        "abcdef\nx\nabc‸defg",
-        "the goal column is kept"
-    );
+    assert_eq!(show(&state), "abcdef\nx\nabc‸defg", "the goal column is kept");
     key(&mut state, K::LineDown { extend: false });
     assert_eq!(show(&state), "abcdef\nx\nabcdefg‸");
 }
 
 #[test]
 fn home_goes_to_list_text_and_extends_without_it() {
-    assert_eq!(
-        after("- [ ] ta‸sk", K::Home { extend: false }),
-        "- [ ] ‸task"
-    );
+    assert_eq!(after("- [ ] ta‸sk", K::Home { extend: false }), "- [ ] ‸task");
     assert_eq!(after("- ta‸sk", K::LineStart { extend: false }), "- ‸task");
     let mut state = live("- ta‸sk");
     key(&mut state, K::Home { extend: true });
@@ -343,32 +313,11 @@ fn list_enter_is_its_own_undo_step() {
 fn ime_composition_is_one_undo_step_without_pairing() {
     let (mut state, clock) = clocked("ab‸");
     let at = state.selection().main().head();
-    assert!(run(&mut state, |s| compose(
-        s,
-        at,
-        at,
-        "*",
-        None,
-        CompositionPhase::Start
-    )));
+    assert!(run(&mut state, |s| compose(s, at, at, "*", None, CompositionPhase::Start)));
     clock.tick(2_000);
-    assert!(run(&mut state, |s| compose(
-        s,
-        at,
-        at + 1,
-        "か",
-        None,
-        CompositionPhase::Update
-    )));
+    assert!(run(&mut state, |s| compose(s, at, at + 1, "か", None, CompositionPhase::Update)));
     clock.tick(2_000);
-    assert!(run(&mut state, |s| compose(
-        s,
-        at,
-        at + "か".len(),
-        "漢字",
-        Some((0, "漢字".len())),
-        CompositionPhase::Update
-    )));
+    assert!(run(&mut state, |s| compose(s, at, at + "か".len(), "漢字", Some((0, "漢字".len())), CompositionPhase::Update)));
     assert_eq!(show(&state), "ab«漢字»");
     key(&mut state, K::Undo);
     assert_eq!(show(&state), "ab‸");
@@ -380,10 +329,7 @@ fn ime_composition_is_one_undo_step_without_pairing() {
 fn enter_in_a_focused_item_stays_in_its_branch() {
     for (doc, expected) in [("- a‸\n  - child", "- a\n  - ‸\n  - child"), ("- a‸\n- b", "- a\n  - ‸\n- b")] {
         let mut state = live(doc);
-        let ctx = CommandContext {
-            focus: Some(FocusTarget { anchor: 0, to: 3 }),
-            ..CommandContext::default()
-        };
+        let ctx = CommandContext { focus: Some(FocusTarget { anchor: 0, to: 3 }), ..CommandContext::default() };
         let tr = run_command(&state, K::Enter, &ctx).unwrap();
         state.apply(tr);
         assert_eq!(show(&state), expected);
@@ -392,20 +338,8 @@ fn enter_in_a_focused_item_stays_in_its_branch() {
 
 #[test]
 fn read_only_documents_ignore_edits_but_allow_motion() {
-    let mut state = marked(
-        "a‸b",
-        Config {
-            read_only: true,
-            ..Config::default()
-        },
-    );
-    for command in [
-        K::Enter,
-        K::Backspace,
-        K::Delete,
-        K::Tab,
-        K::DeleteGroupBackward,
-    ] {
+    let mut state = marked("a‸b", Config { read_only: true, ..Config::default() });
+    for command in [K::Enter, K::Backspace, K::Delete, K::Tab, K::DeleteGroupBackward] {
         assert!(!key(&mut state, command), "{command:?}");
     }
     assert!(!run(&mut state, |s| insert_text(s, "x")));
@@ -418,11 +352,7 @@ struct HiddenRange(usize, usize);
 
 impl ViewHooks for HiddenRange {
     fn skip_atomic(&self, _state: &EditorState, pos: usize, forward: bool) -> usize {
-        if pos > self.0 && pos < self.1 {
-            if forward { self.1 } else { self.0 }
-        } else {
-            pos
-        }
+        if pos > self.0 && pos < self.1 { if forward { self.1 } else { self.0 } } else { pos }
     }
 }
 
@@ -432,25 +362,13 @@ fn atomic_ranges_are_skipped_by_hooks() {
     let ctx = CommandContext::with_view(&view);
     let mut state = live("a**‸b");
     // Deleting backward from after "**" (an atomic range 1..3) removes it whole.
-    assert!(run(&mut state, |s| run_command(
-        s,
-        K::CharLeft { extend: false },
-        &ctx
-    )));
+    assert!(run(&mut state, |s| run_command(s, K::CharLeft { extend: false }, &ctx)));
     assert_eq!(show(&state), "a‸**b");
     let mut state = live("a‸**b");
-    assert!(run(&mut state, |s| run_command(
-        s,
-        K::CharRight { extend: false },
-        &ctx
-    )));
+    assert!(run(&mut state, |s| run_command(s, K::CharRight { extend: false }, &ctx)));
     assert_eq!(show(&state), "a**‸b");
     let mut state = live("a**‸b");
-    assert!(run(&mut state, |s| run_command(
-        s,
-        K::DeleteCharBackward,
-        &ctx
-    )));
+    assert!(run(&mut state, |s| run_command(s, K::DeleteCharBackward, &ctx)));
     assert_eq!(show(&state), "a‸b");
     let _ = NoView;
 }
@@ -459,9 +377,7 @@ fn atomic_ranges_are_skipped_by_hooks() {
 fn platform_replacements_outside_the_selection_map_the_cursor() {
     // Autocorrect replacing an earlier word keeps the cursor after it.
     let mut state = live("teh cat‸");
-    assert!(run(&mut state, |s| crate::input::insert_text_in_range(
-        s, 0, 3, "the"
-    )));
+    assert!(run(&mut state, |s| crate::input::insert_text_in_range(s, 0, 3, "the")));
     assert_eq!(show(&state), "the cat‸");
 }
 
@@ -474,12 +390,18 @@ fn enter_in_front_matter_continues_the_yaml_list() {
     let doc = "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note‸\naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n";
     for mut state in [source(doc), live(doc)] {
         assert!(key(&mut state, K::Enter));
-        assert_eq!(state.text(), "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - \naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n");
+        assert_eq!(
+            state.text(),
+            "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - \naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n"
+        );
         typed(&mut state, "teaching");
         // Enter on the next, empty item clears it: the list ends.
         assert!(key(&mut state, K::Enter));
         assert!(key(&mut state, K::Enter));
-        assert_eq!(state.text(), "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - teaching\n\naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n");
+        assert_eq!(
+            state.text(),
+            "---\ndate: \"2026-10-24\"\ntags:\n  - unique-note\n  - teaching\n\naliases: []\nrelated:\n  - \"[[2026-10-24]]\"\n---\n\n# Heading\n"
+        );
     }
     // A key keeps its indentation; Tab indents rather than nesting a list.
     let mut state = source("---\nmeta:\n  name: x‸\n---\n");

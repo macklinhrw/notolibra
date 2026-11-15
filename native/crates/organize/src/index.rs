@@ -114,7 +114,17 @@ impl TaskIndex {
             })
             .collect();
         if !notes.iter().any(|(path, _)| *path == inbox) {
-            projects.insert(0, TaskProject { path: inbox.clone(), name: "Inbox".into(), folder: String::new(), inbox: true, sections: Vec::new(), exists: false });
+            projects.insert(
+                0,
+                TaskProject {
+                    path: inbox.clone(),
+                    name: "Inbox".into(),
+                    folder: String::new(),
+                    inbox: true,
+                    sections: Vec::new(),
+                    exists: false,
+                },
+            );
         }
         let tasks: Vec<Arc<TaskEntry>> = notes.iter().flat_map(|(_, note)| note.tasks.iter().cloned()).collect();
         let mut by_id = HashMap::new();
@@ -189,15 +199,28 @@ mod tests {
     fn indexes_projects_and_finds_tasks() {
         let index = TaskIndex::from_contents(
             "Tasks",
-            &[("Tasks/Home.md".into(), "- [ ] A 🆔 aaa111\n  - [ ] B\n".into()), ("Tasks/Work/Site.md".into(), "## Build\n- [ ] C\n".into())],
+            &[
+                ("Tasks/Home.md".into(), "- [ ] A 🆔 aaa111\n  - [ ] B\n".into()),
+                ("Tasks/Work/Site.md".into(), "## Build\n- [ ] C\n".into()),
+            ],
         );
-        assert_eq!(index.projects.iter().map(|p| (p.label(), p.exists)).collect::<Vec<_>>(), [("Inbox".into(), false), ("Home".into(), true), ("Work/Site".into(), true)]);
+        assert_eq!(
+            index.projects.iter().map(|p| (p.label(), p.exists)).collect::<Vec<_>>(),
+            [("Inbox".into(), false), ("Home".into(), true), ("Work/Site".into(), true)]
+        );
         assert_eq!(index.tasks.len(), 3);
         let a = index.by_id["aaa111"].clone();
         assert_eq!(index.children_of(&a).len(), 1);
-        assert_eq!(index.find(&TaskRef { path: "Tasks/Home.md".into(), line: 9, raw: "  - [ ] B".into(), id: None }).map(|t| t.title.clone()), Some("B".into()));
+        assert_eq!(
+            index.find(&TaskRef { path: "Tasks/Home.md".into(), line: 9, raw: "  - [ ] B".into(), id: None }).map(|t| t.title.clone()),
+            Some("B".into())
+        );
         assert_eq!(index.project_label(&index.tasks[2]), "Site / Build");
-        assert!(is_task_note("Tasks", "Tasks/Home.md") && !is_task_note("Tasks", "Tasks/Log/2026-10-05.md") && !is_task_note("Tasks", "Tasks/AGENTS.md"));
+        assert!(
+            is_task_note("Tasks", "Tasks/Home.md")
+                && !is_task_note("Tasks", "Tasks/Log/2026-10-05.md")
+                && !is_task_note("Tasks", "Tasks/AGENTS.md")
+        );
         assert_eq!(tasks_folder_of("/Areas/Tasks/"), "Areas/Tasks");
         let mut paths = vec!["Tasks/b.md".to_owned(), "Tasks/Inbox.md".to_owned(), "Tasks/a10.md".to_owned(), "Tasks/a2.md".to_owned()];
         sort_paths(&mut paths, "Tasks/Inbox.md");

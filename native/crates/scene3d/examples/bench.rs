@@ -22,10 +22,26 @@ fn main() {
     buffers.insert("quad", shapes::surface(40.0, 1, |_, _| 0.0, None));
     let lights = json!([{ "direction": [-0.5, 0.8, 0.6], "color": [0.85, 0.85, 0.85] }, { "direction": [0.6, 0.3, -0.4], "color": [0.2, 0.2, 0.25] }]);
     let scenes: Vec<(&str, f64, serde_json::Value)> = vec![
-        ("sphere, 49,728 triangles, front faces", 2.05, json!([{ "geometry": "sphere", "color": [0.38, 0.65, 0.98] }, { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.55], "matrix": shapes::translation(0.0, -1.0, 0.0) }])),
-        ("surface, 49,928 triangles, double-sided, vertex colours", 3.3, json!([{ "geometry": "surface", "vertexColors": true, "side": "double" }, { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.55], "matrix": shapes::translation(0.0, -1.0, 0.0) }])),
-        ("surface, 49,928 triangles, transparent (sorted)", 3.3, json!([{ "geometry": "surface", "vertexColors": true, "side": "double", "opacity": 0.6 }])),
-        ("surface, 49,928 triangles, wireframe (75,208 lines)", 3.3, json!([{ "geometry": "surface", "wireframe": true, "color": [0.6, 0.7, 0.9] }])),
+        (
+            "sphere, 49,728 triangles, front faces",
+            2.05,
+            json!([{ "geometry": "sphere", "color": [0.38, 0.65, 0.98] }, { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.55], "matrix": shapes::translation(0.0, -1.0, 0.0) }]),
+        ),
+        (
+            "surface, 49,928 triangles, double-sided, vertex colours",
+            3.3,
+            json!([{ "geometry": "surface", "vertexColors": true, "side": "double" }, { "geometry": "grid", "kind": "segments", "color": [0.5, 0.5, 0.55], "matrix": shapes::translation(0.0, -1.0, 0.0) }]),
+        ),
+        (
+            "surface, 49,928 triangles, transparent (sorted)",
+            3.3,
+            json!([{ "geometry": "surface", "vertexColors": true, "side": "double", "opacity": 0.6 }]),
+        ),
+        (
+            "surface, 49,928 triangles, wireframe (75,208 lines)",
+            3.3,
+            json!([{ "geometry": "surface", "wireframe": true, "color": [0.6, 0.7, 0.9] }]),
+        ),
         ("two triangles filling the picture", 3.0, json!([{ "geometry": "quad", "color": [0.4, 0.6, 0.9], "side": "double" }])),
     ];
     let mut renderer = Renderer::new();
@@ -64,7 +80,11 @@ fn main() {
             let eye = [distance * a.sin(), distance * 0.55, distance * a.cos()];
             let scene: Scene = serde_json::from_value(json!({ "w": w, "h": h, "view": shapes::look_at(eye, [0.0, 0.0, 0.0], [0.0, 1.0, 0.0]).to_vec(), "projection": shapes::perspective(45.0, aspect, 0.1, 100.0).to_vec(), "ambient": [0.3, 0.3, 0.33], "lights": lights, "objects": objects })).unwrap();
             let started = Instant::now();
-            let out = if frame % 2 == 0 { renderer.render_probed(&scene, w, h, quality, &[]) } else { renderer.render_probed(&scene, w, h, quality, &probes) };
+            let out = if frame % 2 == 0 {
+                renderer.render_probed(&scene, w, h, quality, &[])
+            } else {
+                renderer.render_probed(&scene, w, h, quality, &probes)
+            };
             let ms = started.elapsed().as_secs_f64() * 1000.0;
             std::hint::black_box(&out);
             if frame >= 4 {
@@ -73,6 +93,11 @@ fn main() {
         }
         plain.sort_by(|a, b| a.total_cmp(b));
         probed.sort_by(|a, b| a.total_cmp(b));
-        println!("{:>12}  median {:6.2} ms without, {:6.2} ms with 64 probes (the depth query)", format!("{quality:?}"), plain[plain.len() / 2], probed[probed.len() / 2]);
+        println!(
+            "{:>12}  median {:6.2} ms without, {:6.2} ms with 64 probes (the depth query)",
+            format!("{quality:?}"),
+            plain[plain.len() / 2],
+            probed[probed.len() / 2]
+        );
     }
 }

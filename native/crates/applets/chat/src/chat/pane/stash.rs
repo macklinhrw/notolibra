@@ -102,7 +102,8 @@ impl ChatPane {
                 }
             }
         }
-        let stashed = Stashed { id, records: self.records_for(&text), text, images, files: std::mem::take(&mut self.composing.files), at: now_ms() };
+        let stashed =
+            Stashed { id, records: self.records_for(&text), text, images, files: std::mem::take(&mut self.composing.files), at: now_ms() };
         let mut all = read_stash();
         all.insert(0, stashed);
         write_stash(&all);
@@ -121,7 +122,8 @@ impl ChatPane {
         self.stash_menu = None;
         self.add_records(stashed.records.clone());
         let dir = folder(&stashed.id);
-        let pictures: Vec<(String, Vec<u8>)> = stashed.images.iter().filter_map(|(name, file)| Some((name.clone(), std::fs::read(dir.join(file)).ok()?))).collect();
+        let pictures: Vec<(String, Vec<u8>)> =
+            stashed.images.iter().filter_map(|(name, file)| Some((name.clone(), std::fs::read(dir.join(file)).ok()?))).collect();
         if !pictures.is_empty() {
             self.add_images(pictures, cx);
         }
@@ -194,10 +196,17 @@ impl ChatPane {
                 ::ui::MenuRow::new(SharedString::from(format!("chat-stash-{index}")), stash_label(&stashed))
                     .icon("archive")
                     .active(index == menu.highlight)
-                    .hint(::ui::Button::new(SharedString::from(format!("chat-stash-drop-{index}"))).icon("x").ghost().xsmall().tooltip("Remove from the stash").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        cx.stop_propagation();
-                        this.drop_stashed(&drop, cx);
-                    })))
+                    .hint(
+                        ::ui::Button::new(SharedString::from(format!("chat-stash-drop-{index}")))
+                            .icon("x")
+                            .ghost()
+                            .xsmall()
+                            .tooltip("Remove from the stash")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.drop_stashed(&drop, cx);
+                            })),
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.restore_stashed(&id, cx))),
             );
         }

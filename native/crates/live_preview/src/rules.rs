@@ -11,8 +11,7 @@
 //! ids (`BlockReferenceWidget`), reminder chips. Their source shows as text.
 
 use crate::{
-    CodeLine, Decorations, DocContext, Guide, LineStyle, ListLine, Mark, MarkStyle, PreviewInput,
-    Replacement, SelectionRange, Widget,
+    CodeLine, Decorations, DocContext, Guide, LineStyle, ListLine, Mark, MarkStyle, PreviewInput, Replacement, SelectionRange, Widget,
 };
 use markdown::{Node, NodeKind, Tree};
 use std::collections::{BTreeMap, HashMap};
@@ -59,13 +58,7 @@ impl<'a> Builder<'a> {
     /// A caret at a boundary can enter hidden syntax; a non-empty selection
     /// only reveals spans it overlaps.
     fn active(&self, from: u32, to: u32) -> bool {
-        self.selections.iter().any(|s| {
-            if s.is_empty() {
-                s.from >= from && s.from <= to
-            } else {
-                s.from < to && s.to > from
-            }
-        })
+        self.selections.iter().any(|s| if s.is_empty() { s.from >= from && s.from <= to } else { s.from < to && s.to > from })
     }
 
     fn active_line(&self, from: u32, to: u32) -> bool {
@@ -199,17 +192,21 @@ pub fn block_lines(tree: &Tree, lines: &[Range<u32>], range: Range<usize>) -> Ra
 /// [`crate::line_ranges`]), which must be whole top-level blocks
 /// ([`block_lines`]): every decoration of those lines, exactly as for the
 /// whole text with the same `cx` ([`doc_context`]).
-pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, lines: &[Range<u32>], range: Range<usize>, cx: &DocContext) -> Decorations {
+pub fn preview_decorations_lines(
+    text: &str,
+    tree: &Tree,
+    input: &PreviewInput,
+    lines: &[Range<u32>],
+    range: Range<usize>,
+    cx: &DocContext,
+) -> Decorations {
     if tree.is_empty() || range.is_empty() {
         return Decorations::default();
     }
     let (span_from, span_to) = (lines[range.start].start, lines[range.end - 1].end);
     let selections: &[SelectionRange] = if input.focused { input.selection } else { &[] };
     let lines = Lines { ranges: lines, len: text.len() as u32 };
-    let active_lines = selections
-        .iter()
-        .map(|s| (lines.at(s.from).0, lines.at(s.to).1))
-        .collect();
+    let active_lines = selections.iter().map(|s| (lines.at(s.from).0, lines.at(s.to).1)).collect();
     let mut b = Builder {
         text,
         lines,
@@ -251,12 +248,7 @@ pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, 
                 continue;
             }
             let target = format!("brain-block-ref:{}", inner.split('|').next().unwrap_or_default());
-            b.replace(
-                from,
-                to,
-                Some(Widget::Embed { target, label: "Block reference".into(), wiki: true }),
-                false,
-            );
+            b.replace(from, to, Some(Widget::Embed { target, label: "Block reference".into(), wiki: true }), false);
             b.protected.push((from, to));
         }
         // `![[…]]` the parser didn't read as an image.
@@ -269,12 +261,7 @@ pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, 
                 continue;
             }
             let (target, label) = inner.split_once('|').unwrap_or((inner, ""));
-            b.replace(
-                from,
-                to,
-                Some(Widget::Embed { target: target.to_owned(), label: label.to_owned(), wiki: true }),
-                false,
-            );
+            b.replace(from, to, Some(Widget::Embed { target: target.to_owned(), label: label.to_owned(), wiki: true }), false);
             b.protected.push((from, to));
         }
     }
@@ -295,12 +282,7 @@ pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, 
         b.replace(
             from,
             to,
-            Some(Widget::Link {
-                from,
-                label: label.to_owned(),
-                target: format!("brain-note:{}", encode_uri_component(target)),
-                tag: None,
-            }),
+            Some(Widget::Link { from, label: label.to_owned(), target: format!("brain-note:{}", encode_uri_component(target)), tag: None }),
             false,
         );
     }
@@ -336,9 +318,9 @@ pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, 
 
     // Committed reminders read as chips; the caret on one shows its source.
     let reminders = match &cx.reminder_lines {
-        Some(literal) => note_model::reminders::extract_reminders_in(text, start, end, &|line_start| {
-            literal[b.lines.at(line_start as u32).2]
-        }),
+        Some(literal) => {
+            note_model::reminders::extract_reminders_in(text, start, end, &|line_start| literal[b.lines.at(line_start as u32).2])
+        }
         None => Vec::new(),
     };
     for reminder in reminders {
@@ -352,7 +334,12 @@ pub fn preview_decorations_lines(text: &str, tree: &Tree, input: &PreviewInput, 
             continue;
         }
         let has_repeat = reminder.recurrence.is_some();
-        b.replace(from, from + head, Some(Widget::Reminder { date: reminder.date, time: reminder.time, recurrence: reminder.recurrence }), false);
+        b.replace(
+            from,
+            from + head,
+            Some(Widget::Reminder { date: reminder.date, time: reminder.time, recurrence: reminder.recurrence }),
+            false,
+        );
         // The `🔁 rule` tail is hidden (the chip shows it), with the space before it.
         let repeat = if has_repeat { b.slice(from, to).rfind('🔁') } else { None };
         if let Some(repeat) = repeat.filter(|r| *r > 0) {
@@ -391,13 +378,7 @@ fn reading_reminder(b: &mut Builder, from: u32, head_end: u32, to: u32, date: St
 }
 
 /// One node of the tree walk. Returns whether to skip its children.
-fn visit(
-    b: &mut Builder,
-    node: Node,
-    frontmatter: u32,
-    input: &PreviewInput,
-    references: &HashMap<String, String>,
-) -> bool {
+fn visit(b: &mut Builder, node: Node, frontmatter: u32, input: &PreviewInput, references: &HashMap<String, String>) -> bool {
     use NodeKind::*;
     let (base_depth, focus_anchor) = (input.base_depth, input.focus_anchor);
     let (kind, from, to) = (node.kind(), node.from(), node.to());
@@ -415,11 +396,7 @@ fn visit(
             if kind == CodeBlock && b.slice(from, to).trim().is_empty() {
                 return true;
             }
-            let line_kind = if kind == Table {
-                CodeLine::TableSource
-            } else {
-                CodeLine::Code
-            };
+            let line_kind = if kind == Table { CodeLine::TableSource } else { CodeLine::Code };
             for pos in b.each_line(from, to) {
                 b.monospace(pos, line_kind);
             }
@@ -487,11 +464,7 @@ fn visit(
         let style = b.line_styles.entry(line_from).or_default();
         if style.list.is_none() {
             // `lp-list` without the ListItem's variables: CSS defaults.
-            style.list = Some(ListLine {
-                indent: 0.,
-                marker_width: 20.,
-                continuation: false,
-            });
+            style.list = Some(ListLine { indent: 0., marker_width: 20., continuation: false });
         }
         let rest = b.slice(to, line_to);
         let space = rest.bytes().take_while(|c| *c == b' ' || *c == b'\t').count() as u32;
@@ -501,11 +474,7 @@ fn visit(
             // Only the required separator belongs to the marker; extra spaces are editable text.
             let end = to + space.min(1);
             let marker = b.slice(from, to);
-            let number = marker
-                .bytes()
-                .next()
-                .is_some_and(|c| c.is_ascii_digit())
-                .then(|| marker.to_owned());
+            let number = marker.bytes().next().is_some_and(|c| c.is_ascii_digit()).then(|| marker.to_owned());
             b.replace(from, end, Some(Widget::Bullet { position: end, number }), true);
         }
     }
@@ -524,25 +493,11 @@ fn visit(
     if kind == Link || kind == Autolink {
         return link(b, node, references);
     }
-    if kind == URL
-        && !node
-            .parent()
-            .is_some_and(|p| matches!(p.kind(), Link | Autolink | Image | LinkReference))
-    {
+    if kind == URL && !node.parent().is_some_and(|p| matches!(p.kind(), Link | Autolink | Image | LinkReference)) {
         let target = b.slice(from, to);
         if starts_with_ignore_case(target, "http://") || starts_with_ignore_case(target, "https://") {
             let target = target.to_owned();
-            b.replace(
-                from,
-                to,
-                Some(Widget::Link {
-                    from,
-                    label: target.clone(),
-                    target,
-                    tag: None,
-                }),
-                false,
-            );
+            b.replace(from, to, Some(Widget::Link { from, label: target.clone(), target, tag: None }), false);
         }
         b.protected.push((from, to));
         return true;
@@ -590,11 +545,7 @@ fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<
         // In f64, as JavaScript computes it (3 * 9.6 + 4 is 32.8, not 32.800003).
         (marker_text.len() as f64 * 9.6 + 4.).max(20.) as f32
     };
-    let list = ListLine {
-        indent: depth as f32 * 30.,
-        marker_width: width,
-        continuation: false,
-    };
+    let list = ListLine { indent: depth as f32 * 30., marker_width: width, continuation: false };
     b.line_styles.entry(first_from).or_default().list = Some(list);
     let _ = first_to;
     // Outline guides belong to a parent's child region, not its siblings.
@@ -606,12 +557,7 @@ fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<
         let child_end = b.lines.at(children.to()).0;
         let mut pos = child_start;
         while pos <= child_end {
-            let guide = Guide {
-                x: depth as f32 * 30. + 7.5,
-                anchor: marker.from(),
-                first: pos == child_start,
-                last: pos == child_end,
-            };
+            let guide = Guide { x: depth as f32 * 30. + 7.5, anchor: marker.from(), first: pos == child_start, last: pos == child_end };
             b.line_styles.entry(pos).or_default().guides.push(guide);
             pos = b.lines.at(pos).1 + 1;
         }
@@ -622,15 +568,8 @@ fn list_item(b: &mut Builder, node: Node, base_depth: u32, focus_anchor: Option<
         while pos <= paragraph.to() {
             let (line_from, line_to, _) = b.lines.at(pos);
             if line_from != first_from {
-                b.line_styles.entry(line_from).or_default().list = Some(ListLine {
-                    continuation: true,
-                    ..list
-                });
-                let indent = b
-                    .slice(line_from, line_to)
-                    .bytes()
-                    .take_while(|c| *c == b' ' || *c == b'\t')
-                    .count() as u32;
+                b.line_styles.entry(line_from).or_default().list = Some(ListLine { continuation: true, ..list });
+                let indent = b.slice(line_from, line_to).bytes().take_while(|c| *c == b' ' || *c == b'\t').count() as u32;
                 b.replace(line_from, line_from + indent, None, true);
             }
             pos = line_to + 1;
@@ -657,10 +596,8 @@ fn link(b: &mut Builder, node: Node, references: &HashMap<String, String>) -> bo
     } else {
         b.slice(from + 1, marks.get(1).map(|m| m.from()).unwrap_or(to - 1)).to_owned()
     };
-    let reference_name = reference
-        .map(|r| b.slice(r.from() + 1, r.to() - 1).to_owned())
-        .filter(|name| !name.is_empty())
-        .unwrap_or_else(|| label.clone());
+    let reference_name =
+        reference.map(|r| b.slice(r.from() + 1, r.to() - 1).to_owned()).filter(|name| !name.is_empty()).unwrap_or_else(|| label.clone());
     let target = match url {
         Some(url) => Some(b.slice(url.from(), url.to()).to_owned()),
         None => references.get(&normalize_label(&reference_name)).cloned(),
@@ -672,17 +609,7 @@ fn link(b: &mut Builder, node: Node, references: &HashMap<String, String>) -> bo
     if node.is(Autolink) && !has_scheme(&target) {
         target = format!("mailto:{target}");
     }
-    b.replace(
-        from,
-        to,
-        Some(Widget::Link {
-            from,
-            label,
-            target,
-            tag: None,
-        }),
-        false,
-    );
+    b.replace(from, to, Some(Widget::Link { from, label, target, tag: None }), false);
     b.protected.push((from, to));
     true
 }
@@ -752,11 +679,7 @@ fn finish(b: Builder) -> Decorations {
     }
     let mut marks = b.marks;
     marks.sort_by_key(|m| (m.from, std::cmp::Reverse(m.to)));
-    Decorations {
-        lines: b.line_styles,
-        marks,
-        replacements: merged,
-    }
+    Decorations { lines: b.line_styles, marks, replacements: merged }
 }
 
 fn heading_level(kind: NodeKind) -> Option<u8> {
@@ -785,8 +708,7 @@ fn is_task_rest(rest: &str) -> bool {
 /// `/^\s*(`{3,}|~{3,})\s*$/`.
 fn is_fence_line(line: &str) -> bool {
     let trimmed = line.trim();
-    trimmed.len() >= 3
-        && (trimmed.bytes().all(|c| c == b'`') || trimmed.bytes().all(|c| c == b'~'))
+    trimmed.len() >= 3 && (trimmed.bytes().all(|c| c == b'`') || trimmed.bytes().all(|c| c == b'~'))
 }
 
 fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
@@ -882,10 +804,7 @@ fn wiki_links(text: &str, start: usize, end: usize) -> Vec<(u32, u32, &str)> {
             continue;
         }
         let inner_start = from + 2;
-        let inner_len = text[inner_start..]
-            .bytes()
-            .take_while(|c| *c != b']' && *c != b'\n')
-            .count();
+        let inner_len = text[inner_start..].bytes().take_while(|c| *c != b']' && *c != b'\n').count();
         let inner_end = inner_start + inner_len;
         if inner_len > 0 && text[inner_end..].starts_with("]]") {
             result.push((from as u32, (inner_end + 2) as u32, &text[inner_start..inner_end]));
@@ -910,10 +829,7 @@ fn block_references(text: &str, start: usize, end: usize) -> Vec<(u32, u32, &str
             continue;
         }
         let inner_start = from + 2;
-        let inner_len = text[inner_start..]
-            .bytes()
-            .take_while(|c| !matches!(c, b']' | b'\n' | b'|'))
-            .count();
+        let inner_len = text[inner_start..].bytes().take_while(|c| !matches!(c, b']' | b'\n' | b'|')).count();
         let inner_end = inner_start + inner_len;
         let inner = &text[inner_start..inner_end];
         let id = inner.bytes().rev().take_while(|c| c.is_ascii_alphanumeric() || *c == b'-').count();
@@ -975,13 +891,8 @@ fn page_name(value: &str) -> Option<String> {
     }
     if name.is_empty()
         || name.chars().count() > 240
-        || name
-            .chars()
-            .any(|c| matches!(c, '[' | ']' | '#' | '|' | '\\') || (c as u32) < 0x20 || c as u32 == 0x7f)
-        || name
-            .trim_start_matches('/')
-            .split('/')
-            .any(|part| part.is_empty() || part == "." || part == "..")
+        || name.chars().any(|c| matches!(c, '[' | ']' | '#' | '|' | '\\') || (c as u32) < 0x20 || c as u32 == 0x7f)
+        || name.trim_start_matches('/').split('/').any(|part| part.is_empty() || part == "." || part == "..")
     {
         return None;
     }
@@ -1005,15 +916,11 @@ fn inline_tags(text: &str, tree: &Tree, frontmatter: u32, start: usize, end: usi
     }
     static PATTERN: OnceLock<regex::Regex> = OnceLock::new();
     let pattern = PATTERN.get_or_init(|| {
-        regex::Regex::new(r"(?m)(?:^|[\s(\[{>*_~])#(\[\[[^\]\n]+\]\]|[\p{L}\p{M}\p{N}\p{S}\x{200D}_/-]+)")
-            .expect("tag pattern")
+        regex::Regex::new(r"(?m)(?:^|[\s(\[{>*_~])#(\[\[[^\]\n]+\]\]|[\p{L}\p{M}\p{N}\p{S}\x{200D}_/-]+)").expect("tag pattern")
     });
     let blocked = |kind: NodeKind| {
         use NodeKind::*;
-        matches!(
-            kind,
-            InlineCode | FencedCode | CodeBlock | Link | Image | Autolink | URL | HTMLBlock | HTMLTag | LinkReference
-        )
+        matches!(kind, InlineCode | FencedCode | CodeBlock | Link | Image | Autolink | URL | HTMLBlock | HTMLTag | LinkReference)
     };
     let mut result = Vec::new();
     // JS `matchAll` with a consumed leading character: matches don't overlap.
@@ -1033,9 +940,7 @@ fn inline_tags(text: &str, tree: &Tree, frontmatter: u32, start: usize, end: usi
         let excluded = std::iter::once(start).chain(start.ancestors()).any(|n| blocked(n.kind()));
         let line_start = text[..from as usize].rfind('\n').map(|i| i + 1).unwrap_or(0);
         let before = &text[line_start..from as usize];
-        let open_wiki = before
-            .rfind("[[")
-            .is_some_and(|i| !before[i + 2..].contains(']'));
+        let open_wiki = before.rfind("[[").is_some_and(|i| !before[i + 2..].contains(']'));
         if let Some(name) = page_name(&text[from as usize + 1..to as usize])
             && !excluded
             && !open_wiki
@@ -1151,16 +1056,10 @@ fn identified_blocks(text: &str, tree: &Tree, nodes: Range<usize>, start: usize,
                 let mut at = 0;
                 while let Some(found) = tail[at..].find('^') {
                     let start = at + found;
-                    let id_len = tail[start + 1..]
-                        .bytes()
-                        .take_while(|c| c.is_ascii_alphanumeric() || *c == b'-')
-                        .count();
+                    let id_len = tail[start + 1..].bytes().take_while(|c| c.is_ascii_alphanumeric() || *c == b'-').count();
                     if id_len > 0 {
                         let marker_from = node.from() + (tail_start + start) as u32;
-                        blocks.push(IdentifiedBlock {
-                            marker_from,
-                            marker_to: marker_from + 1 + id_len as u32,
-                        });
+                        blocks.push(IdentifiedBlock { marker_from, marker_to: marker_from + 1 + id_len as u32 });
                     }
                     at = start + 1 + id_len;
                 }

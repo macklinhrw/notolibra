@@ -84,7 +84,9 @@ impl Workspaces {
         let Some(items) = value.get("list").and_then(Value::as_array) else { return Self::default() };
         let mut list: Vec<WorkspaceEntry> = Vec::new();
         for item in items {
-            let (Some(id), Some(name)) = (item.get("id").and_then(Value::as_str), item.get("name").and_then(Value::as_str)) else { continue };
+            let (Some(id), Some(name)) = (item.get("id").and_then(Value::as_str), item.get("name").and_then(Value::as_str)) else {
+                continue;
+            };
             if !valid_id(id) || list.iter().any(|e| e.id == id) {
                 continue;
             }
@@ -100,7 +102,12 @@ impl Workspaces {
         if !list.iter().any(|e| e.id == DEFAULT_ID) {
             list.insert(0, WorkspaceEntry::default_entry());
         }
-        let active = value.get("active").and_then(Value::as_str).filter(|a| list.iter().any(|e| e.id == *a)).map(str::to_owned).unwrap_or_else(|| list[0].id.clone());
+        let active = value
+            .get("active")
+            .and_then(Value::as_str)
+            .filter(|a| list.iter().any(|e| e.id == *a))
+            .map(str::to_owned)
+            .unwrap_or_else(|| list[0].id.clone());
         Workspaces { list, active }
     }
 
@@ -163,7 +170,12 @@ impl Workspaces {
             return None;
         }
         let name = clean_name(name);
-        self.list.push(WorkspaceEntry { id: id.to_owned(), name: if name.is_empty() { "Workspace".into() } else { name }, icon: clean_icon(icon), source });
+        self.list.push(WorkspaceEntry {
+            id: id.to_owned(),
+            name: if name.is_empty() { "Workspace".into() } else { name },
+            icon: clean_icon(icon),
+            source,
+        });
         self.active = id.to_owned();
         Some(id.to_owned())
     }

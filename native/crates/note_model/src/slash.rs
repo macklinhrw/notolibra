@@ -12,7 +12,10 @@ pub enum CommandKind {
     Block(ReferenceKind),
     /// Replace the query with `insert`, the caret `cursor` bytes into it
     /// (the whole insertion when `None`).
-    Insert { insert: &'static str, cursor: Option<usize> },
+    Insert {
+        insert: &'static str,
+        cursor: Option<usize>,
+    },
     /// Ask the note pane to create a drawing or artboard and insert its embed.
     Drawing,
     Artboard,
@@ -40,17 +43,83 @@ pub struct EditorCommand {
 
 /// `editorCommands`, in order.
 pub const EDITOR_COMMANDS: &[EditorCommand] = &[
-    EditorCommand { id: "block-reference", label: "Block reference", description: "Link to a live passage", keywords: "link reference block", kind: CommandKind::Block(ReferenceKind::Reference) },
-    EditorCommand { id: "block-embed", label: "Block embed", description: "Show and edit a source branch", keywords: "embed transclude block", kind: CommandKind::Block(ReferenceKind::Embed) },
-    EditorCommand { id: "block-quote", label: "Quote from a block", description: "Independent text with a source link", keywords: "copy quote block", kind: CommandKind::Block(ReferenceKind::Quote) },
-    EditorCommand { id: "heading", label: "Heading", description: "Start a section", keywords: "heading title h2", kind: CommandKind::Insert { insert: "## ", cursor: None } },
-    EditorCommand { id: "task", label: "Task", description: "Add a checkbox", keywords: "todo checkbox task", kind: CommandKind::Insert { insert: "- [ ] ", cursor: None } },
-    EditorCommand { id: "code", label: "Code block", description: "Write a fenced code block", keywords: "code fenced", kind: CommandKind::Insert { insert: "```\n\n```", cursor: Some(4) } },
-    EditorCommand { id: "music", label: "Music", description: "Write sheet music here, as in Dorico", keywords: "music sheet notation score staff notes melody chords lilypond dorico engraving", kind: CommandKind::Score },
-    EditorCommand { id: "divider", label: "Divider", description: "Separate sections", keywords: "divider rule separator", kind: CommandKind::Insert { insert: "---\n", cursor: None } },
-    EditorCommand { id: "drawing", label: "Drawing", description: "Sketch on a new canvas, embedded here", keywords: "drawing sketch canvas whiteboard diagram tldraw excalidraw", kind: CommandKind::Drawing },
-    EditorCommand { id: "artboard", label: "Artboard", description: "Gather reference images on a new board, embedded here", keywords: "artboard reference board images moodboard pureref", kind: CommandKind::Artboard },
-    EditorCommand { id: "template", label: "Template", description: "Insert one of your templates", keywords: "template snippet boilerplate", kind: CommandKind::Template },
+    EditorCommand {
+        id: "block-reference",
+        label: "Block reference",
+        description: "Link to a live passage",
+        keywords: "link reference block",
+        kind: CommandKind::Block(ReferenceKind::Reference),
+    },
+    EditorCommand {
+        id: "block-embed",
+        label: "Block embed",
+        description: "Show and edit a source branch",
+        keywords: "embed transclude block",
+        kind: CommandKind::Block(ReferenceKind::Embed),
+    },
+    EditorCommand {
+        id: "block-quote",
+        label: "Quote from a block",
+        description: "Independent text with a source link",
+        keywords: "copy quote block",
+        kind: CommandKind::Block(ReferenceKind::Quote),
+    },
+    EditorCommand {
+        id: "heading",
+        label: "Heading",
+        description: "Start a section",
+        keywords: "heading title h2",
+        kind: CommandKind::Insert { insert: "## ", cursor: None },
+    },
+    EditorCommand {
+        id: "task",
+        label: "Task",
+        description: "Add a checkbox",
+        keywords: "todo checkbox task",
+        kind: CommandKind::Insert { insert: "- [ ] ", cursor: None },
+    },
+    EditorCommand {
+        id: "code",
+        label: "Code block",
+        description: "Write a fenced code block",
+        keywords: "code fenced",
+        kind: CommandKind::Insert { insert: "```\n\n```", cursor: Some(4) },
+    },
+    EditorCommand {
+        id: "music",
+        label: "Music",
+        description: "Write sheet music here, as in Dorico",
+        keywords: "music sheet notation score staff notes melody chords lilypond dorico engraving",
+        kind: CommandKind::Score,
+    },
+    EditorCommand {
+        id: "divider",
+        label: "Divider",
+        description: "Separate sections",
+        keywords: "divider rule separator",
+        kind: CommandKind::Insert { insert: "---\n", cursor: None },
+    },
+    EditorCommand {
+        id: "drawing",
+        label: "Drawing",
+        description: "Sketch on a new canvas, embedded here",
+        keywords: "drawing sketch canvas whiteboard diagram tldraw excalidraw",
+        kind: CommandKind::Drawing,
+    },
+    EditorCommand {
+        id: "artboard",
+        label: "Artboard",
+        description: "Gather reference images on a new board, embedded here",
+        keywords: "artboard reference board images moodboard pureref",
+        kind: CommandKind::Artboard,
+    },
+    EditorCommand {
+        id: "template",
+        label: "Template",
+        description: "Insert one of your templates",
+        keywords: "template snippet boilerplate",
+        kind: CommandKind::Template,
+    },
 ];
 
 /// `matchingCommands(query)`: every whitespace-separated term must occur in
@@ -145,6 +214,5 @@ mod tests {
         assert_eq!(ids("ref board"), vec!["artboard"]);
         assert_eq!(ids("music"), vec!["music"]);
         assert_eq!(ids("sheet"), vec!["music"]);
-
     }
 }

@@ -20,7 +20,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use ui::press::PressOutside as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::explainer::doc::{Block, Doc};
@@ -28,6 +27,7 @@ use learn::explainer::reading::{self as model, Outline, Placed, Progress};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ui::StyledExt as _;
+use ui::press::PressOutside as _;
 
 use super::view::Draw;
 use crate::learn::pane::LearnPane;
@@ -99,7 +99,8 @@ pub enum Font {
 }
 
 impl Font {
-    pub const ALL: [(Font, &'static str); 4] = [(Font::Note, "Note"), (Font::Charter, "Charter"), (Font::Iowan, "Iowan"), (Font::Sans, "Sans")];
+    pub const ALL: [(Font, &'static str); 4] =
+        [(Font::Note, "Note"), (Font::Charter, "Charter"), (Font::Iowan, "Iowan"), (Font::Sans, "Sans")];
     pub fn family(self, note: &SharedString) -> SharedString {
         match self {
             Font::Note => note.clone(),
@@ -146,7 +147,8 @@ fn file() -> Option<PathBuf> {
 }
 
 fn read_vault(vault: &Path) -> Map<String, Value> {
-    let all: Value = file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    let all: Value =
+        file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
     match all.get(vault.to_string_lossy().as_ref()) {
         Some(Value::Object(map)) => map.clone(),
         _ => Map::new(),
@@ -207,7 +209,10 @@ pub fn scan_library(vault: &Path) -> learn::library::Library {
     let records = load_records(vault);
     library.set_reading(|page| records.get(page).is_some_and(started));
     // Cards taught in an explainer's section are taught once it is read past.
-    library.set_explainer_progress(|page| records.get(page).map(|r| (r.furthest, r.read)), |page| std::fs::read_to_string(vault.join(page)).ok());
+    library.set_explainer_progress(
+        |page| records.get(page).map(|r| (r.furthest, r.read)),
+        |page| std::fs::read_to_string(vault.join(page)).ok(),
+    );
     library
 }
 
@@ -355,7 +360,13 @@ impl Element for Probe {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let id = self.child.request_layout(window, cx);
         let mut probes = self.probes.borrow_mut();
         if probes.ids.len() <= self.index {
@@ -365,7 +376,15 @@ impl Element for Probe {
         (id, ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         {
             let mut probes = self.probes.borrow_mut();
             if probes.placed.len() <= self.index {
@@ -376,7 +395,16 @@ impl Element for Probe {
         self.child.prepaint(window, cx);
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.child.paint(window, cx);
     }
 }
@@ -412,12 +440,26 @@ impl Element for Hold {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         self.probes.borrow_mut().ids.clear();
         (self.child.request_layout(window, cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let mut shift = px(0.);
         if let Some(a) = self.anchor.get() {
             let offset = self.scroll.offset();
@@ -445,7 +487,16 @@ impl Element for Hold {
         }
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         self.child.paint(window, cx);
     }
 }
@@ -601,7 +652,9 @@ impl LearnPane {
         // Begun: its skill's memories join the reviews.
         if started(&progress) {
             for data in &mut self.library.lessons {
-                if !data.reading.contains(&state.path) && (0..data.atoms.len()).any(|i| data.explainer_of(i).as_deref() == Some(state.path.as_str())) {
+                if !data.reading.contains(&state.path)
+                    && (0..data.atoms.len()).any(|i| data.explainer_of(i).as_deref() == Some(state.path.as_str()))
+                {
                     data.reading.insert(state.path.clone());
                 }
             }
@@ -751,21 +804,37 @@ impl LearnPane {
 
     /// The outline: the page's title, then its sections and subheads, the
     /// current one marked. Docked beside the page, or floating over it.
-    pub(in crate::learn) fn render_outline(&self, c: ui::Colors, docked: bool, position: Option<&Position>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(in crate::learn) fn render_outline(
+        &self,
+        c: ui::Colors,
+        docked: bool,
+        position: Option<&Position>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let state = self.explainer.as_ref()?;
         let outline = state.reader.outline.as_ref()?;
         let current = position.and_then(|p| p.current);
         let title = state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill());
         let mut list = div().id("learn-outline-list").flex_1().min_h_0().overflow_y_scroll().px_2().pb_3().flex().flex_col().gap_px();
         if outline.outline.entries.is_empty() {
-            list = list.child(div().px_2().py_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child("This page has no sections."));
+            list = list
+                .child(div().px_2().py_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child("This page has no sections."));
         }
         for (i, entry) in outline.outline.entries.iter().enumerate() {
             let here = current == Some(i);
             let ahead = current.is_none_or(|k| i > k);
-            let mut row = ui::ListItem::new(("learn-outline-entry", i), entry.title.clone()).indent((entry.level as usize).saturating_sub(1)).selected(here);
+            let mut row = ui::ListItem::new(("learn-outline-entry", i), entry.title.clone())
+                .indent((entry.level as usize).saturating_sub(1))
+                .selected(here);
             row = match entry.number {
-                Some(n) => row.prefix(div().w(px(14.)).text_style(ui::Type::Small).tabular_nums().text_color(if here { c.foreground } else { c.muted_foreground }).child(n.to_string())),
+                Some(n) => row.prefix(
+                    div()
+                        .w(px(14.))
+                        .text_style(ui::Type::Small)
+                        .tabular_nums()
+                        .text_color(if here { c.foreground } else { c.muted_foreground })
+                        .child(n.to_string()),
+                ),
                 None => row,
             };
             // Ahead of the reader, and the smallest heads: quieter.
@@ -819,29 +888,49 @@ impl LearnPane {
                 .top_0()
                 .bottom_0()
                 .left_0()
-                .child(ui::themed(c.floating_scope(), ui::floating_surface(&c).h_full().rounded_none().border_0().border_r_1().shadow_lg().child(panel)))
-                .close_on_press_outside("learn-explainer-outline", cx.listener(|this, _, _, cx| {
-                    this.outline_open = false;
-                    cx.notify();
-                }))
+                .child(ui::themed(
+                    c.floating_scope(),
+                    ui::floating_surface(&c).h_full().rounded_none().border_0().border_r_1().shadow_lg().child(panel),
+                ))
+                .close_on_press_outside(
+                    "learn-explainer-outline",
+                    cx.listener(|this, _, _, cx| {
+                        this.outline_open = false;
+                        cx.notify();
+                    }),
+                )
                 .into_any_element()
         })
     }
 
     /// The foot: a thin track of how far the page is read, the section, and
     /// the percent and minutes left, as the ebook reader's footer.
-    pub(in crate::learn) fn render_reading_foot(&self, c: ui::Colors, position: Option<&Position>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(in crate::learn) fn render_reading_foot(
+        &self,
+        c: ui::Colors,
+        position: Option<&Position>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let state = self.explainer.as_ref()?;
         let outline = state.reader.outline.as_ref()?;
         let fraction = position.map_or(0., |p| p.fraction);
-        let section = position.and_then(|p| p.current).and_then(|i| outline.outline.entries.iter().take(i + 1).rev().find(|e| e.level == 1)).map(|e| match e.number {
-            Some(n) => format!("{n} · {}", e.title),
-            None => e.title.clone(),
+        let section = position
+            .and_then(|p| p.current)
+            .and_then(|i| outline.outline.entries.iter().take(i + 1).rev().find(|e| e.level == 1))
+            .map(|e| match e.number {
+                Some(n) => format!("{n} · {}", e.title),
+                None => e.title.clone(),
+            });
+        let left = section.unwrap_or_else(|| {
+            state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill())
         });
-        let left = section.unwrap_or_else(|| state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill()));
         let right = position.map(|p| {
             let percent = (p.fraction * 100.).round() as i32;
-            if p.seconds_left < 1. && p.fraction >= 0.995 { format!("{percent}% · Done") } else { format!("{percent}% · {} left", crate::reading::duration(p.seconds_left as f64 / 60.)) }
+            if p.seconds_left < 1. && p.fraction >= 0.995 {
+                format!("{percent}% · Done")
+            } else {
+                format!("{percent}% · {} left", crate::reading::duration(p.seconds_left as f64 / 60.))
+            }
         });
         let track = state.reader.track.clone();
         let (line, done) = (c.border, c.muted_foreground);
@@ -866,29 +955,46 @@ impl LearnPane {
                         .w_full()
                         .cursor_pointer()
                         .when(!scrubbing, |d| d.opacity(0.).group_hover("learn-explainer-foot", |s| s.opacity(1.)))
-                        .child(canvas(move |bounds, _, _| track.set(bounds), move |bounds, _, window, _| crate::reading::paint_track(bounds, fraction, line, done, window)).size_full())
-                        .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            if let Some(state) = this.explainer.as_ref() {
-                                state.reader.scrubbing.set(true);
-                            }
-                            this.scrub_explainer(event.position.x, cx);
-                        }))
+                        .child(
+                            canvas(
+                                move |bounds, _, _| track.set(bounds),
+                                move |bounds, _, window, _| crate::reading::paint_track(bounds, fraction, line, done, window),
+                            )
+                            .size_full(),
+                        )
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                if let Some(state) = this.explainer.as_ref() {
+                                    state.reader.scrubbing.set(true);
+                                }
+                                this.scrub_explainer(event.position.x, cx);
+                            }),
+                        )
                         .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
-                            if this.explainer.as_ref().is_some_and(|s| s.reader.scrubbing.get()) && event.pressed_button == Some(MouseButton::Left) {
+                            if this.explainer.as_ref().is_some_and(|s| s.reader.scrubbing.get())
+                                && event.pressed_button == Some(MouseButton::Left)
+                            {
                                 this.scrub_explainer(event.position.x, cx);
                             }
                         }))
-                        .on_mouse_up(MouseButton::Left, cx.listener(|this, _, _, _| {
-                            if let Some(state) = this.explainer.as_ref() {
-                                state.reader.scrubbing.set(false);
-                            }
-                        }))
-                        .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _, _, _| {
-                            if let Some(state) = this.explainer.as_ref() {
-                                state.reader.scrubbing.set(false);
-                            }
-                        })),
+                        .on_mouse_up(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, _| {
+                                if let Some(state) = this.explainer.as_ref() {
+                                    state.reader.scrubbing.set(false);
+                                }
+                            }),
+                        )
+                        .on_mouse_up_out(
+                            MouseButton::Left,
+                            cx.listener(|this, _, _, _| {
+                                if let Some(state) = this.explainer.as_ref() {
+                                    state.reader.scrubbing.set(false);
+                                }
+                            }),
+                        ),
                 )
                 .child(
                     div()
@@ -908,11 +1014,20 @@ impl LearnPane {
     /// spacing, width and font, with Reset. It takes all input while open.
     pub(in crate::learn) fn render_reading_settings(&self, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let s = self.reading_settings;
-        let row = |label: &'static str, control: AnyElement| div().flex().flex_col().gap(px(8.)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(label)).child(control);
+        let row = |label: &'static str, control: AnyElement| {
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(label))
+                .child(control)
+        };
         let size = ui::Stepper::new("learn-reading-size", format!("{}px", s.size as i32))
             .ends(div().font_family("Charter").text_size(px(13.)).child("A"), div().font_family("Charter").text_size(px(19.)).child("A"))
             .when(s.size > MIN_SIZE, |st| st.on_decrement(cx.listener(|this, _, _, cx| this.change_reading_settings(|s| s.size -= 1., cx))))
-            .when(s.size < MAX_SIZE, |st| st.on_increment(cx.listener(|this, _, _, cx| this.change_reading_settings(|s| s.size += 1., cx))));
+            .when(s.size < MAX_SIZE, |st| {
+                st.on_increment(cx.listener(|this, _, _, cx| this.change_reading_settings(|s| s.size += 1., cx)))
+            });
         let spacing = ui::Segmented::new("learn-reading-line")
             .segments(["Tight", "Normal", "Loose"])
             .selected(LineSpacing::ALL.iter().position(|l| *l == s.line).unwrap_or(1))
@@ -931,7 +1046,8 @@ impl LearnPane {
             }));
         let note = crate::editor::theme::Theme::current(cx).body_family.clone();
         let fonts = div().flex().gap(px(6.)).children(Font::ALL.iter().map(|&(font, label)| {
-            let sample = div().text_size(px(22.)).line_height(relative(1.2)).text_color(c.foreground).font_family(font.family(&note)).child("Aa");
+            let sample =
+                div().text_size(px(22.)).line_height(relative(1.2)).text_color(c.foreground).font_family(font.family(&note)).child("Aa");
             ui::ChoiceTile::new(SharedString::from(format!("learn-reading-font-{label}")), label)
                 .preview(sample)
                 .selected(s.font == font)
@@ -960,25 +1076,41 @@ impl LearnPane {
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
-            .close_on_press_outside("learn-explainer-settings", cx.listener(|this, _, _, cx| {
-                if this.reading_settings_open {
-                    this.reading_settings_open = false;
-                    cx.notify();
-                }
-            }))
+            .close_on_press_outside(
+                "learn-explainer-settings",
+                cx.listener(|this, _, _, cx| {
+                    if this.reading_settings_open {
+                        this.reading_settings_open = false;
+                        cx.notify();
+                    }
+                }),
+            )
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
                     .child(div().text_style(ui::Type::Large).font_weight(FontWeight::SEMIBOLD).child("Reading settings"))
-                    .child(ui::Button::new("learn-reading-reset").label("Reset").icon("rotate-ccw").ghost().small().disabled(!changed).on_click(cx.listener(|this, _, _, cx| this.change_reading_settings(|s| *s = ReadingSettings::default(), cx)))),
+                    .child(
+                        ui::Button::new("learn-reading-reset")
+                            .label("Reset")
+                            .icon("rotate-ccw")
+                            .ghost()
+                            .small()
+                            .disabled(!changed)
+                            .on_click(cx.listener(|this, _, _, cx| this.change_reading_settings(|s| *s = ReadingSettings::default(), cx))),
+                    ),
             )
             .child(row("Text size", size.into_any_element()))
             .child(row("Line spacing", spacing.into_any_element()))
             .child(row("Width", width.into_any_element()))
             .child(row("Font", fonts.into_any_element()))
-            .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("For every explainer. Figures keep their own scale."))
+            .child(
+                div()
+                    .text_style(ui::Type::Caption)
+                    .text_color(c.muted_foreground)
+                    .child("For every explainer. Figures keep their own scale."),
+            )
             .into_any_element()
     }
 

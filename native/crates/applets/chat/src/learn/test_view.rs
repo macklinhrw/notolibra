@@ -8,9 +8,9 @@ use super::render::percent;
 use super::test_run::Answer;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use learn::question::{self, Grader, Kind, Question};
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
-use learn::question::{self, Grader, Kind, Question};
 
 /// The heights the embedded editors keep to.
 const THOUGHTS_HEIGHT: (f32, f32) = (76., 240.);
@@ -89,7 +89,15 @@ impl LearnPane {
     }
 
     /// An embedded note editor in its box, with a placeholder while empty.
-    pub(super) fn note_frame(id: impl Into<ElementId>, editor: &Entity<crate::editor::NoteEditor>, (min, max): (f32, f32), placeholder: &'static str, c: ui::Colors, window: &Window, cx: &mut App) -> Div {
+    pub(super) fn note_frame(
+        id: impl Into<ElementId>,
+        editor: &Entity<crate::editor::NoteEditor>,
+        (min, max): (f32, f32),
+        placeholder: &'static str,
+        c: ui::Colors,
+        window: &Window,
+        cx: &mut App,
+    ) -> Div {
         // It grows with its text, so a new line shouldn't scroll it first.
         if editor.read(cx).grows_to() != Some(px(max)) {
             editor.update(cx, |e, _| e.set_grows_to(px(max)));
@@ -107,14 +115,32 @@ impl LearnPane {
             .bg(c.background)
             .overflow_hidden()
             .child(div().id(id).h(px(height)).child(editor.clone()))
-            .when(empty, |d| d.child(div().absolute().top(px(10.)).left(px(12.)).right(px(12.)).text_size(px(14.5)).text_color(c.muted_foreground).child(placeholder)))
+            .when(empty, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(10.))
+                        .left(px(12.))
+                        .right(px(12.))
+                        .text_size(px(14.5))
+                        .text_color(c.muted_foreground)
+                        .child(placeholder),
+                )
+            })
     }
 
     /// The soft clock: the time left, then the time over in the warning colour.
     fn render_clock(&self, c: ui::Colors) -> Option<AnyElement> {
         let (time, spent) = self.shown_time()?;
-        let (text, over) = if spent <= time { (format!("{} left", question::clock(time - spent)), false) } else { (format!("{} over", question::clock(spent - time)), true) };
-        let tip = format!("A guide, not a limit: about {} for this question. Nothing moves on or locks when it runs out.", question::time_text(time));
+        let (text, over) = if spent <= time {
+            (format!("{} left", question::clock(time - spent)), false)
+        } else {
+            (format!("{} over", question::clock(spent - time)), true)
+        };
+        let tip = format!(
+            "A guide, not a limit: about {} for this question. Nothing moves on or locks when it runs out.",
+            question::time_text(time)
+        );
         Some(
             div()
                 .id("learn-question-clock")
@@ -139,15 +165,26 @@ impl LearnPane {
         let unanswered = self.unanswered(cx);
         let width = (self.content_width() - 48. - 48.).min(640. - 48.);
         // A placement numbers only the questions it has asked.
-        let shown_number = run.placement.as_ref().and_then(|p| p.asked.iter().position(|&i| i == run.index)).map_or(run.index + 1, |k| k + 1);
-        let kind = if test.recheck { "Re-check".to_owned() } else if test.is_review() { "Review".to_owned() } else { test.kind.label().to_owned() };
+        let shown_number =
+            run.placement.as_ref().and_then(|p| p.asked.iter().position(|&i| i == run.index)).map_or(run.index + 1, |k| k + 1);
+        let kind = if test.recheck {
+            "Re-check".to_owned()
+        } else if test.is_review() {
+            "Review".to_owned()
+        } else {
+            test.kind.label().to_owned()
+        };
         let status = if run.results {
             format!("{} · {kind} · results", test.title)
         } else if finished {
             format!("{} · reviewing question {} of {total}", test.title, run.index + 1)
         } else if run.placement.is_some() {
             // The title already says it's a placement ("Placement <lesson>").
-            if test.title.to_lowercase().contains("placement") { format!("{} · question {shown_number}", test.title) } else { format!("{} · placement · question {shown_number}", test.title) }
+            if test.title.to_lowercase().contains("placement") {
+                format!("{} · question {shown_number}", test.title)
+            } else {
+                format!("{} · placement · question {shown_number}", test.title)
+            }
         } else {
             format!("{} · question {} of {total}", test.title, run.index + 1)
         };
@@ -164,7 +201,11 @@ impl LearnPane {
                 ui::Button::new("learn-end-test")
                     .icon("arrow-left")
                     .ghost()
-                    .tooltip(if finished { "Back · Esc" } else { "Leave test · Esc: your answers are kept; you can change them until you finish" })
+                    .tooltip(if finished {
+                        "Back · Esc"
+                    } else {
+                        "Leave test · Esc: your answers are kept; you can change them until you finish"
+                    })
                     .on_click(cx.listener(|this, _, _, cx| this.end_test(cx))),
             )
             .child(div().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(status));
@@ -202,7 +243,21 @@ impl LearnPane {
                         strip = strip.child(members);
                     }
                     match g {
-                        Some(g) => frame = Some((g, div().flex().items_center().gap_1().px_1().py(px(2.)).rounded(ui::radius::LG).border_1().border_color(c.border).child(button))),
+                        Some(g) => {
+                            frame = Some((
+                                g,
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .px_1()
+                                    .py(px(2.))
+                                    .rounded(ui::radius::LG)
+                                    .border_1()
+                                    .border_color(c.border)
+                                    .child(button),
+                            ))
+                        }
                         None => strip = strip.child(button),
                     }
                 }
@@ -212,7 +267,14 @@ impl LearnPane {
             strip = strip.child(members);
         }
         if finished {
-            strip = strip.child(ui::Button::new("learn-question-results").label("Results").icon("target").selected(run.results).ghost().on_click(cx.listener(|this, _, _, cx| this.show_results(cx))));
+            strip = strip.child(
+                ui::Button::new("learn-question-results")
+                    .label("Results")
+                    .icon("target")
+                    .selected(run.results)
+                    .ghost()
+                    .on_click(cx.listener(|this, _, _, cx| this.show_results(cx))),
+            );
         }
         let card = ui::Card::new().w_full().max_w(px(640.)).p_6().flex().flex_col().gap_4().bg(super::render::card_fill(c));
         let content = if run.results {
@@ -221,61 +283,94 @@ impl LearnPane {
             let objective = test.objective_of(question).map(str::to_owned);
             let bloom = question.bloom.or_else(|| objective.as_deref().and_then(|o| data.atom_named(o)).and_then(|i| data.atoms[i].bloom));
             let answer = run.answers.get(run.index);
-            let mut card = card
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .when_some(objective, |d, o| d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(o)))
-                        .when_some(bloom, |d, b| d.child(ui::Badge::new(b.label())))
-                        .child(ui::Badge::new(format!("Difficulty {}/5", question.difficulty)))
-                        .children(self.render_clock(c))
-                        // Where the question comes from: a small link, out of the way (Macklin:
-                        // "tiny link to source attribution/note for each question; not distracting").
-                        .when_some(question.source.clone(), |d, source| {
-                            let target = learn::props::link_target(&source);
-                            let shown = if target.starts_with("http") { target.split('/').nth(2).unwrap_or("source").trim_start_matches("www.").to_owned() } else { learn::props::link_name(&source) };
-                            d.child(div().flex_1()).child(
-                                div()
-                                    .id("learn-question-source")
-                                    .flex()
-                                    .items_center()
-                                    .gap_1()
-                                    .max_w(px(220.))
-                                    .cursor_pointer()
-                                    .text_style(ui::Type::Caption)
-                                    .text_color(c.muted_foreground)
-                                    .hover(|s| s.text_color(c.foreground))
-                                    .child(ui::Icon::new("link").size_px(px(11.)).color(c.muted_foreground))
-                                    .child(div().min_w_0().truncate().child(shown))
-                                    .tooltip(ui::tip(format!("Source: {target}")))
-                                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(super::pane::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink { target: target.clone(), options: Default::default() })))),
-                            )
-                        }),
-                )
-                ;
+            let mut card = card.child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .when_some(objective, |d, o| d.child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(o)))
+                    .when_some(bloom, |d, b| d.child(ui::Badge::new(b.label())))
+                    .child(ui::Badge::new(format!("Difficulty {}/5", question.difficulty)))
+                    .children(self.render_clock(c))
+                    // Where the question comes from: a small link, out of the way (Macklin:
+                    // "tiny link to source attribution/note for each question; not distracting").
+                    .when_some(question.source.clone(), |d, source| {
+                        let target = learn::props::link_target(&source);
+                        let shown = if target.starts_with("http") {
+                            target.split('/').nth(2).unwrap_or("source").trim_start_matches("www.").to_owned()
+                        } else {
+                            learn::props::link_name(&source)
+                        };
+                        d.child(div().flex_1()).child(
+                            div()
+                                .id("learn-question-source")
+                                .flex()
+                                .items_center()
+                                .gap_1()
+                                .max_w(px(220.))
+                                .cursor_pointer()
+                                .text_style(ui::Type::Caption)
+                                .text_color(c.muted_foreground)
+                                .hover(|s| s.text_color(c.foreground))
+                                .child(ui::Icon::new("link").size_px(px(11.)).color(c.muted_foreground))
+                                .child(div().min_w_0().truncate().child(shown))
+                                .tooltip(ui::tip(format!("Source: {target}")))
+                                .on_click(cx.listener(move |_, _, _, cx| {
+                                    cx.emit(super::pane::LearnEvent::Chat(crate::chat::ChatEvent::OpenLink {
+                                        target: target.clone(),
+                                        options: Default::default(),
+                                    }))
+                                })),
+                        )
+                    }),
+            );
             // A re-check says what it aims at; a placement how far it is.
             if test.recheck && run.index == order.first().copied().unwrap_or(0) && !finished {
-                let aims = if test.targets.is_empty() { "A short re-check with new questions, after the repair.".to_owned() } else { format!("Aims at: {}", test.targets.join("; ")) };
-                card = card.child(div().flex().items_start().gap_2().px_3().py_2().rounded(ui::radius::MD).bg(c.surface_sunken).child(ui::Badge::new("Re-check").tone(ui::Tone::Accent)).child(div().flex_1().min_w_0().text_style(ui::Type::Small).text_color(c.muted_foreground).child(aims)));
+                let aims = if test.targets.is_empty() {
+                    "A short re-check with new questions, after the repair.".to_owned()
+                } else {
+                    format!("Aims at: {}", test.targets.join("; "))
+                };
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded(ui::radius::MD)
+                        .bg(c.surface_sunken)
+                        .child(ui::Badge::new("Re-check").tone(ui::Tone::Accent))
+                        .child(div().flex_1().min_w_0().text_style(ui::Type::Small).text_color(c.muted_foreground).child(aims)),
+                );
             }
             if let Some(p) = &run.placement {
                 let decided = p.plan.decided();
                 let line = match p.plan.stop {
                     Some(learn::placement::Stop::Time) => "Time's up: finish to see where you start.".to_owned(),
                     Some(_) => format!("Placed: {decided} of {} skills decided. Finish to see where you start.", p.plan.skills.len()),
-                    None => format!("Each question is chosen from your answers so far · {decided} of {} skills decided · one wrong answer never decides", p.plan.skills.len()),
+                    None => format!(
+                        "Each question is chosen from your answers so far · {decided} of {} skills decided · one wrong answer never decides",
+                        p.plan.skills.len()
+                    ),
                 };
-                card = card.child(div().flex().flex_col().gap_1p5().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line)).child(ui::Progress::new(decided as f32 / p.plan.skills.len().max(1) as f32).height(px(3.))));
+                card = card.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1p5()
+                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line))
+                        .child(ui::Progress::new(decided as f32 / p.plan.skills.len().max(1) as f32).height(px(3.))),
+                );
             }
             let stimulus = group_of(&test.questions, run.index).filter(|_| run.placement.is_none());
             let prompt = match &stimulus {
                 Some((members, shared)) => {
                     let numbers = format!("Questions {}–{}", members.first().map_or(0, |m| m + 1), members.last().map_or(0, |m| m + 1));
                     let first = members.first().copied().unwrap_or(run.index);
-                    let shared_text = if shared.is_empty() && run.index != first { test.questions[first].prompt.clone() } else { shared.clone() };
+                    let shared_text =
+                        if shared.is_empty() && run.index != first { test.questions[first].prompt.clone() } else { shared.clone() };
                     if !shared_text.is_empty() {
                         card = card.child(
                             div()
@@ -288,7 +383,14 @@ impl LearnPane {
                                 .border_1()
                                 .border_color(c.border)
                                 .bg(c.surface_sunken)
-                                .child(Self::caption(c, if shared.is_empty() { format!("{numbers} share this (from question {})", first + 1) } else { format!("{numbers} share this") }))
+                                .child(Self::caption(
+                                    c,
+                                    if shared.is_empty() {
+                                        format!("{numbers} share this (from question {})", first + 1)
+                                    } else {
+                                        format!("{numbers} share this")
+                                    },
+                                ))
                                 .child(self.text(format!("{}#group#{}", test.path, first), &shared_text, width - 34., cx)),
                         );
                     } else {
@@ -298,7 +400,8 @@ impl LearnPane {
                 }
                 None => question.prompt.clone(),
             };
-            let mut card = card.child(div().text_color(c.foreground).child(self.text(format!("{}#{}", test.path, run.index), &prompt, width, cx)));
+            let mut card =
+                card.child(div().text_color(c.foreground).child(self.text(format!("{}#{}", test.path, run.index), &prompt, width, cx)));
             card = match &question.kind {
                 Kind::MultipleChoice { options, correct } => {
                     let chosen = answer.and_then(|a| a.chosen);
@@ -310,9 +413,24 @@ impl LearnPane {
                             .flex()
                             .items_start()
                             .gap_2()
-                            .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(c.muted_foreground).child(format!("{letter}.")))
-                            .child(div().flex_1().min_w_0().child(self.markdown(format!("{}#{}#option{i}", test.path, run.index), option, width - 90., cx)));
-                        let mut row = ui::ChoiceRow::new(("learn-option", i), format!("{letter}. {option}")).content(content).shortcut(i + 1).selected(chosen == Some(i)).disabled(finished);
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c.muted_foreground)
+                                    .child(format!("{letter}.")),
+                            )
+                            .child(div().flex_1().min_w_0().child(self.markdown(
+                                format!("{}#{}#option{i}", test.path, run.index),
+                                option,
+                                width - 90.,
+                                cx,
+                            )));
+                        let mut row = ui::ChoiceRow::new(("learn-option", i), format!("{letter}. {option}"))
+                            .content(content)
+                            .shortcut(i + 1)
+                            .selected(chosen == Some(i))
+                            .disabled(finished);
                         if finished && i == *correct {
                             row = row.description("Correct answer");
                         } else if finished && chosen == Some(i) {
@@ -323,12 +441,27 @@ impl LearnPane {
                     card.child(list)
                 }
                 Kind::FreeResponse if !finished => match answer.and_then(|a| a.written.as_ref()) {
-                    Some(written) => card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your answer")).child(Self::note_frame("learn-answer-box", written, ANSWER_HEIGHT, "Write your answer. Markdown works: lists, `code`, $math$.", c, window, cx))),
+                    Some(written) => {
+                        card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your answer")).child(Self::note_frame(
+                            "learn-answer-box",
+                            written,
+                            ANSWER_HEIGHT,
+                            "Write your answer. Markdown works: lists, `code`, $math$.",
+                            c,
+                            window,
+                            cx,
+                        )))
+                    }
                     None => card,
                 },
                 Kind::Code { .. } if !finished => self.render_code_box(card, question, answer, c, cx),
                 Kind::FreeResponse | Kind::Code { .. } => card,
-                Kind::Unsupported(kind) => card.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("This question type ({kind}) isn't supported yet."))),
+                Kind::Unsupported(kind) => card.child(
+                    div()
+                        .text_style(ui::Type::Small)
+                        .text_color(c.muted_foreground)
+                        .child(format!("This question type ({kind}) isn't supported yet.")),
+                ),
             };
             if finished {
                 card = self.render_answer_review(card, question, run.index, c, width, window, cx);
@@ -336,39 +469,57 @@ impl LearnPane {
                 && let Some(answer) = answer
             {
                 let dont_know = answer.dont_know;
-                card = card.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_x_3()
-                        .gap_y_1()
-                        .child(
-                            ui::Button::new("learn-dont-know")
-                                .label("I don't know")
-                                .leading(ui::Icon::new("circle-question-mark"))
-                                .ghost()
-                                .selected(dont_know)
-                                .shortcut("D")
-                                .tooltip_with(ui::Tip::new(if dont_know { "Take back I don't know" } else { "I don't know" }).detail("Counts as answered and not known: no guessing needed, and it costs nothing a guess wouldn't"))
-                                .on_click(cx.listener(|this, _, _, cx| this.dont_know(cx))),
-                        )
-                        .when(dont_know, |d| {
-                            d.child(div().flex_1().min_w(px(200.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(match &question.kind {
-                                Kind::MultipleChoice { .. } => "Counted as not known. Choose an option to answer instead.",
-                                Kind::FreeResponse => "Counted as not known. Write an answer to replace it.",
-                                _ => "Counted as not known. Submit code to replace it.",
-                            }))
-                        }),
-                );
+                card =
+                    card.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x_3()
+                            .gap_y_1()
+                            .child(
+                                ui::Button::new("learn-dont-know")
+                                    .label("I don't know")
+                                    .leading(ui::Icon::new("circle-question-mark"))
+                                    .ghost()
+                                    .selected(dont_know)
+                                    .shortcut("D")
+                                    .tooltip_with(ui::Tip::new(if dont_know { "Take back I don't know" } else { "I don't know" }).detail(
+                                        "Counts as answered and not known: no guessing needed, and it costs nothing a guess wouldn't",
+                                    ))
+                                    .on_click(cx.listener(|this, _, _, cx| this.dont_know(cx))),
+                            )
+                            .when(dont_know, |d| {
+                                d.child(div().flex_1().min_w(px(200.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(
+                                    match &question.kind {
+                                        Kind::MultipleChoice { .. } => "Counted as not known. Choose an option to answer instead.",
+                                        Kind::FreeResponse => "Counted as not known. Write an answer to replace it.",
+                                        _ => "Counted as not known. Submit code to replace it.",
+                                    },
+                                ))
+                            }),
+                    );
                 card = card.child(
                     div()
                         .flex()
                         .flex_col()
                         .gap_1()
                         .child(Self::caption(c, "Your thinking"))
-                        .child(Self::note_frame("learn-thoughts-box", &answer.thoughts, THOUGHTS_HEIGHT, "How are you working it out? Your steps, guesses and doubts.", c, window, cx))
-                        .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("What you thought while solving it shows where an explanation needs to go next.")),
+                        .child(Self::note_frame(
+                            "learn-thoughts-box",
+                            &answer.thoughts,
+                            THOUGHTS_HEIGHT,
+                            "How are you working it out? Your steps, guesses and doubts.",
+                            c,
+                            window,
+                            cx,
+                        ))
+                        .child(
+                            div()
+                                .text_style(ui::Type::Caption)
+                                .text_color(c.muted_foreground)
+                                .child("What you thought while solving it shows where an explanation needs to go next."),
+                        ),
                 );
             }
             // Previous and Next; Finish on the last question once all are answered.
@@ -377,30 +528,63 @@ impl LearnPane {
             let checking = run.answers.iter().any(|a| a.checking);
             let placing = run.placement.is_some() && !finished;
             let forward = if placing && last {
-                ui::Button::new("learn-finish-test").label("Finish placement").primary().shortcut("Return").disabled(checking).tooltip("See where you start; the questions not asked stay unused").on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
+                ui::Button::new("learn-finish-test")
+                    .label("Finish placement")
+                    .primary()
+                    .shortcut("Return")
+                    .disabled(checking)
+                    .tooltip("See where you start; the questions not asked stay unused")
+                    .on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
             } else if placing {
-                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("The next question, chosen from your answers").shortcut("⌘↵")).disabled(!answer.is_some_and(|a| a.is_answered(question, cx))).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
+                let next = ui::Button::new("learn-next-question")
+                    .label("Next")
+                    .trailing_icon("chevron-right")
+                    .tooltip_with(ui::Tip::new("The next question, chosen from your answers").shortcut("⌘↵"))
+                    .disabled(!answer.is_some_and(|a| a.is_answered(question, cx)))
+                    .on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
                 if answer.is_some_and(|a| a.is_answered(question, cx)) { next.primary() } else { next.outline() }
             } else if last && finished {
-                ui::Button::new("learn-next-question").label("Results").primary().shortcut("Return").on_click(cx.listener(|this, _, _, cx| this.show_results(cx)))
+                ui::Button::new("learn-next-question")
+                    .label("Results")
+                    .primary()
+                    .shortcut("Return")
+                    .on_click(cx.listener(|this, _, _, cx| this.show_results(cx)))
             } else if last {
                 ui::Button::new("learn-finish-test")
-                    .label(if test.is_review() { "Finish review" } else if test.is_practice() { "Finish practice" } else { "Finish test" })
+                    .label(if test.is_review() {
+                        "Finish review"
+                    } else if test.is_practice() {
+                        "Finish practice"
+                    } else {
+                        "Finish test"
+                    })
                     .primary()
                     .shortcut("Return")
                     .disabled(unanswered > 0 || checking)
                     .tooltip("Your answers can't be changed after this")
                     .on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
             } else {
-                let next = ui::Button::new("learn-next-question").label("Next").trailing_icon("chevron-right").tooltip_with(ui::Tip::new("Next question").shortcut("⌘↵")).on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
+                let next = ui::Button::new("learn-next-question")
+                    .label("Next")
+                    .trailing_icon("chevron-right")
+                    .tooltip_with(ui::Tip::new("Next question").shortcut("⌘↵"))
+                    .on_click(cx.listener(|this, _, window, cx| this.step_question(1, window, cx)));
                 if answer.is_some_and(|a| a.is_answered(question, cx)) || finished { next.primary() } else { next.outline() }
             };
-            let hint = (!finished && last && unanswered > 0 && !placing).then(|| div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match unanswered {
-                1 => "1 question still needs an answer.".to_owned(),
-                n => format!("{n} questions still need an answer."),
-            }));
+            let hint = (!finished && last && unanswered > 0 && !placing).then(|| {
+                div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match unanswered {
+                    1 => "1 question still needs an answer.".to_owned(),
+                    n => format!("{n} questions still need an answer."),
+                })
+            });
             // A placement can stop early once something is answered.
-            let early = (placing && !last && unanswered == 0).then(|| ui::Button::new("learn-finish-early").label("Finish now").ghost().tooltip("Stop here: what you've answered places you").on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx))));
+            let early = (placing && !last && unanswered == 0).then(|| {
+                ui::Button::new("learn-finish-early")
+                    .label("Finish now")
+                    .ghost()
+                    .tooltip("Stop here: what you've answered places you")
+                    .on_click(cx.listener(|this, _, window, cx| this.finish_test(window, cx)))
+            });
             let first_shown = run.placement.as_ref().map_or(run.index == 0, |p| p.asked.first() == Some(&run.index));
             card = card.child(
                 div()
@@ -408,7 +592,15 @@ impl LearnPane {
                     .items_center()
                     .justify_between()
                     .gap_3()
-                    .child(ui::Button::new("learn-previous-question").label("Previous").icon("chevron-left").ghost().tooltip_with(ui::Tip::new("Previous question").shortcut("←")).disabled(first_shown).on_click(cx.listener(|this, _, window, cx| this.step_question(-1, window, cx))))
+                    .child(
+                        ui::Button::new("learn-previous-question")
+                            .label("Previous")
+                            .icon("chevron-left")
+                            .ghost()
+                            .tooltip_with(ui::Tip::new("Previous question").shortcut("←"))
+                            .disabled(first_shown)
+                            .on_click(cx.listener(|this, _, window, cx| this.step_question(-1, window, cx))),
+                    )
                     .child(div().flex().items_center().gap_3().children(hint).children(early).child(forward)),
             );
             card.children(self.render_notice(c)).into_any_element()
@@ -420,13 +612,33 @@ impl LearnPane {
             .flex()
             .flex_col()
             .child(bar)
-            .child(div().id("learn-test").flex_1().min_h_0().overflow_y_scrollbar().p_6().flex().flex_col().items_center().gap_4().child(div().w_full().max_w(px(640.)).child(strip)).child(content))
+            .child(
+                div()
+                    .id("learn-test")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scrollbar()
+                    .p_6()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_4()
+                    .child(div().w_full().max_w(px(640.)).child(strip))
+                    .child(content),
+            )
             .into_any_element()
     }
 
     /// A code question being answered: its file in the plain code editor,
     /// Open in Code, and Submit (which runs its check).
-    fn render_code_box(&self, card: ui::Card, question: &Question, answer: Option<&Answer>, c: ui::Colors, cx: &mut Context<Self>) -> ui::Card {
+    fn render_code_box(
+        &self,
+        card: ui::Card,
+        question: &Question,
+        answer: Option<&Answer>,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> ui::Card {
         let Kind::Code { file, check, language, .. } = &question.kind else { return card };
         let Some(answer) = answer else { return card };
         let Some(code) = &answer.code else {
@@ -463,18 +675,48 @@ impl LearnPane {
                         .items_center()
                         .gap_2()
                         .child(ui::Icon::new("code").size_px(px(13.)).color(c.muted_foreground))
-                        .child(div().min_w_0().truncate().font_family(crate::code::MONO).text_size(px(12.)).text_color(c.muted_foreground).child(file.clone()))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .font_family(crate::code::MONO)
+                                .text_size(px(12.))
+                                .text_color(c.muted_foreground)
+                                .child(file.clone()),
+                        )
                         .child(div().flex_1())
                         .child(ui::Badge::new(language.clone()))
-                        .child(ui::Button::new("learn-open-in-code").label("Open in Code").icon("external-link").ghost().tooltip("The same file in the Code applet, to run it or work on it there").on_click(cx.listener(|this, _, _, cx| this.open_question_file(cx)))),
+                        .child(
+                            ui::Button::new("learn-open-in-code")
+                                .label("Open in Code")
+                                .icon("external-link")
+                                .ghost()
+                                .tooltip("The same file in the Code applet, to run it or work on it there")
+                                .on_click(cx.listener(|this, _, _, cx| this.open_question_file(cx))),
+                        ),
                 )
-                .child(div().h(px(height)).rounded(ui::radius::MD).border_1().border_color(c.input).overflow_hidden().child(code.editor.clone()))
+                .child(
+                    div()
+                        .h(px(height))
+                        .rounded(ui::radius::MD)
+                        .border_1()
+                        .border_color(c.input)
+                        .overflow_hidden()
+                        .child(code.editor.clone()),
+                )
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(div().flex_1().min_w_0().text_style(ui::Type::Small).text_color(if edited { c.warning } else { c.muted_foreground }).child(state))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_style(ui::Type::Small)
+                                .text_color(if edited { c.warning } else { c.muted_foreground })
+                                .child(state),
+                        )
                         .child(
                             ui::Button::new("learn-submit-code")
                                 .label(if submitted.is_some() { "Submit again" } else { "Submit" })
@@ -499,7 +741,14 @@ impl LearnPane {
             .flex()
             .flex_col()
             .gap_1()
-            .child(Self::caption(c, if run.passed { "Check output (passed)".to_owned() } else { format!("Check output ({})", if run.status.is_empty() { "failed" } else { &run.status }) }))
+            .child(Self::caption(
+                c,
+                if run.passed {
+                    "Check output (passed)".to_owned()
+                } else {
+                    format!("Check output ({})", if run.status.is_empty() { "failed" } else { &run.status })
+                },
+            ))
             .child(
                 div()
                     .px_3()
@@ -518,27 +767,56 @@ impl LearnPane {
     /// A finished test's question reviewed: what was answered, the
     /// grade (or Grade it myself), the reference and solution, the tutor's
     /// review, and the thoughts last.
-    fn render_answer_review(&self, mut card: ui::Card, question: &Question, index: usize, c: ui::Colors, width: f32, window: &Window, cx: &mut Context<Self>) -> ui::Card {
+    fn render_answer_review(
+        &self,
+        mut card: ui::Card,
+        question: &Question,
+        index: usize,
+        c: ui::Colors,
+        width: f32,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> ui::Card {
         let Some(run) = &self.test_run else { return card };
         let Some((_, _, test)) = self.test_now() else { return card };
         let key = format!("{}#{}", test.path, index);
         let response = question.response.as_ref();
         let dont_know = response.is_some_and(|r| r.dont_know);
         if dont_know && !matches!(question.kind, Kind::MultipleChoice { .. }) {
-            card = card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your answer")).child(div().text_color(c.muted_foreground).child("You said you didn't know.")));
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(Self::caption(c, "Your answer"))
+                    .child(div().text_color(c.muted_foreground).child("You said you didn't know.")),
+            );
         }
         match &question.kind {
             _ if dont_know => {}
             Kind::FreeResponse => {
                 let answer = response.map(|r| r.answer.trim()).unwrap_or_default();
-                card = card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your answer")).child(if answer.is_empty() { div().text_color(c.muted_foreground).child("Not answered.").into_any_element() } else { self.text(format!("{key}#answer"), answer, width, cx).into_any_element() }));
+                card = card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your answer")).child(if answer.is_empty() {
+                    div().text_color(c.muted_foreground).child("Not answered.").into_any_element()
+                } else {
+                    self.text(format!("{key}#answer"), answer, width, cx).into_any_element()
+                }));
             }
             Kind::Code { language, .. } => {
                 let answer = response.map(|r| r.answer.clone()).unwrap_or_default();
-                card = card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your code, as submitted")).child(if answer.trim().is_empty() { div().text_color(c.muted_foreground).child("Not submitted.").into_any_element() } else { self.text(format!("{key}#code"), &question::fenced(&answer, language), width, cx).into_any_element() }));
+                card = card.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your code, as submitted")).child(
+                    if answer.trim().is_empty() {
+                        div().text_color(c.muted_foreground).child("Not submitted.").into_any_element()
+                    } else {
+                        self.text(format!("{key}#code"), &question::fenced(&answer, language), width, cx).into_any_element()
+                    },
+                ));
                 if let Some(run) = response.and_then(|r| r.check.clone()) {
                     card = if run.output.trim().is_empty() {
-                        card.child(Self::caption(c, if run.passed { "The check passed.".to_owned() } else { format!("The check failed ({}).", run.status) }))
+                        card.child(Self::caption(
+                            c,
+                            if run.passed { "The check passed.".to_owned() } else { format!("The check failed ({}).", run.status) },
+                        ))
                     } else {
                         card.child(Self::check_output(run, c))
                     };
@@ -553,18 +831,31 @@ impl LearnPane {
             (Kind::MultipleChoice { correct, .. }, _) => {
                 let chosen = response.and_then(|r| r.chosen);
                 let right = chosen == Some(*correct);
-                card = card.child(div().text_style(ui::Type::BodyStrong).text_color(if right { c.success } else { c.danger }).child(match chosen {
-                    _ if right => "Correct.".to_owned(),
-                    None if dont_know => format!("You didn't know: the answer is {}.", (b'A' + *correct as u8) as char),
-                    Some(_) => format!("Not quite: the answer is {}.", (b'A' + *correct as u8) as char),
-                    None => format!("Not answered: the answer is {}.", (b'A' + *correct as u8) as char),
-                }));
+                card = card.child(div().text_style(ui::Type::BodyStrong).text_color(if right { c.success } else { c.danger }).child(
+                    match chosen {
+                        _ if right => "Correct.".to_owned(),
+                        None if dont_know => format!("You didn't know: the answer is {}.", (b'A' + *correct as u8) as char),
+                        Some(_) => format!("Not quite: the answer is {}.", (b'A' + *correct as u8) as char),
+                        None => format!("Not answered: the answer is {}.", (b'A' + *correct as u8) as char),
+                    },
+                ));
             }
             (_, Some(_)) if dont_know => {
-                card = card.child(div().text_style(ui::Type::BodyStrong).text_color(c.muted_foreground).child("Not known · it counts as a wrong answer, with no guess rate"));
+                card = card.child(
+                    div()
+                        .text_style(ui::Type::BodyStrong)
+                        .text_color(c.muted_foreground)
+                        .child("Not known · it counts as a wrong answer, with no guess rate"),
+                );
             }
             (_, Some(g)) => {
-                let color = if g >= 0.999 { c.success } else if g <= 0.001 { c.danger } else { c.warning };
+                let color = if g >= 0.999 {
+                    c.success
+                } else if g <= 0.001 {
+                    c.danger
+                } else {
+                    c.warning
+                };
                 let disputed = response.map(|r| r.disputed.trim().to_owned()).filter(|d| !d.is_empty());
                 let open = run.disputing.as_ref().filter(|(i, _)| *i == index).map(|(_, e)| e.clone());
                 let can_dispute = graded_by == Some(Grader::Tutor) && disputed.is_none();
@@ -574,26 +865,62 @@ impl LearnPane {
                         .flex_wrap()
                         .items_center()
                         .gap_3()
-                        .child(div().flex_1().min_w(px(200.)).text_style(ui::Type::BodyStrong).text_color(color).child(format!("{} · {}{}", grade_words(g), graded_by.map(Grader::label).unwrap_or("graded"), if (0.001..0.999).contains(&g) { format!(" ({})", percent(g)) } else { String::new() })))
-                        .when(can_dispute, |d| d.child(ui::Button::new("learn-test-disagree").label("Disagree").ghost().selected(open.is_some()).tooltip("Tell the tutor why you think this grade is wrong").on_click(cx.listener(move |this, _, window, cx| this.start_test_dispute(index, window, cx))))),
+                        .child(div().flex_1().min_w(px(200.)).text_style(ui::Type::BodyStrong).text_color(color).child(format!(
+                            "{} · {}{}",
+                            grade_words(g),
+                            graded_by.map(Grader::label).unwrap_or("graded"),
+                            if (0.001..0.999).contains(&g) { format!(" ({})", percent(g)) } else { String::new() }
+                        )))
+                        .when(can_dispute, |d| {
+                            d.child(
+                                ui::Button::new("learn-test-disagree")
+                                    .label("Disagree")
+                                    .ghost()
+                                    .selected(open.is_some())
+                                    .tooltip("Tell the tutor why you think this grade is wrong")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_test_dispute(index, window, cx))),
+                            )
+                        }),
                 );
                 if let Some(reason) = disputed {
                     card = card.child(div().flex().items_start().gap_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(div().pt(px(2.)).child(ui::Icon::new("message-square-warning").size(ui::IconSize::Xs).color(c.muted_foreground))).child(div().flex_1().min_w_0().child(format!("You disagreed: “{reason}”. The tutor grades it again with your reason; if you still disagree, your own grade stands."))));
                 }
                 if let Some(editor) = open {
                     let empty = editor.read(cx).text().trim().is_empty();
-                    card = card.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .p_3()
-                            .rounded(ui::radius::MD)
-                            .bg(c.surface_sunken)
-                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Why is the grade wrong? Point to your answer, the rubric or the reference."))
-                            .child(Self::note_frame("learn-test-dispute-box", &editor, (64., 180.), "Your reason", c, window, cx))
-                            .child(div().flex().gap_2().child(ui::Button::new("learn-test-dispute-send").label("Send to the tutor").primary().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.send_test_dispute(cx)))).child(ui::Button::new("learn-test-dispute-cancel").label("Cancel").ghost().shortcut("Esc").on_click(cx.listener(move |this, _, window, cx| this.start_test_dispute(index, window, cx))))),
-                    );
+                    card =
+                        card.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap_2()
+                                .p_3()
+                                .rounded(ui::radius::MD)
+                                .bg(c.surface_sunken)
+                                .child(
+                                    div()
+                                        .text_style(ui::Type::Small)
+                                        .text_color(c.muted_foreground)
+                                        .child("Why is the grade wrong? Point to your answer, the rubric or the reference."),
+                                )
+                                .child(Self::note_frame("learn-test-dispute-box", &editor, (64., 180.), "Your reason", c, window, cx))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .gap_2()
+                                        .child(
+                                            ui::Button::new("learn-test-dispute-send")
+                                                .label("Send to the tutor")
+                                                .primary()
+                                                .disabled(empty)
+                                                .on_click(cx.listener(|this, _, _, cx| this.send_test_dispute(cx))),
+                                        )
+                                        .child(
+                                            ui::Button::new("learn-test-dispute-cancel").label("Cancel").ghost().shortcut("Esc").on_click(
+                                                cx.listener(move |this, _, window, cx| this.start_test_dispute(index, window, cx)),
+                                            ),
+                                        ),
+                                ),
+                        );
                 }
             }
             (_, None) if question.is_answered() => {
@@ -603,24 +930,60 @@ impl LearnPane {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(div().flex_1().text_style(ui::Type::Body).text_color(c.muted_foreground).child("Waiting for a grade: the lesson's tutor grades it, or you can."))
-                        .child(ui::Button::new("learn-grade-myself").label("Grade it myself").outline().selected(open).on_click(cx.listener(move |this, _, _, cx| this.toggle_self_grade(index, cx)))),
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_style(ui::Type::Body)
+                                .text_color(c.muted_foreground)
+                                .child("Waiting for a grade: the lesson's tutor grades it, or you can."),
+                        )
+                        .child(
+                            ui::Button::new("learn-grade-myself")
+                                .label("Grade it myself")
+                                .outline()
+                                .selected(open)
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_self_grade(index, cx))),
+                        ),
                 );
                 if open {
                     let mut panel = div().flex().flex_col().gap_2().p_3().rounded(ui::radius::MD).border_1().border_color(c.border);
                     if !question.answer.is_empty() {
-                        panel = panel.child(Self::caption(c, "Reference answer")).child(self.text(format!("{key}#reference-grading"), &question.answer, width - 32., cx));
+                        panel = panel.child(Self::caption(c, "Reference answer")).child(self.text(
+                            format!("{key}#reference-grading"),
+                            &question.answer,
+                            width - 32.,
+                            cx,
+                        ));
                     }
                     if !question.rubric.is_empty() {
-                        panel = panel.child(Self::caption(c, "Rubric")).child(self.text(format!("{key}#rubric"), &question.rubric, width - 32., cx));
+                        panel = panel.child(Self::caption(c, "Rubric")).child(self.text(
+                            format!("{key}#rubric"),
+                            &question.rubric,
+                            width - 32.,
+                            cx,
+                        ));
                     }
                     panel = panel.child(Self::caption(c, "Compare your answer with these. How did you do?")).child(
                         div()
                             .flex()
                             .gap_2()
-                            .child(ui::Button::new("learn-self-right").label("Right").icon("check").on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 1., cx))))
-                            .child(ui::Button::new("learn-self-partly").label("Partly").on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 0.5, cx))))
-                            .child(ui::Button::new("learn-self-wrong").label("Wrong").icon("x").on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 0., cx)))),
+                            .child(
+                                ui::Button::new("learn-self-right")
+                                    .label("Right")
+                                    .icon("check")
+                                    .on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 1., cx))),
+                            )
+                            .child(
+                                ui::Button::new("learn-self-partly")
+                                    .label("Partly")
+                                    .on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 0.5, cx))),
+                            )
+                            .child(
+                                ui::Button::new("learn-self-wrong")
+                                    .label("Wrong")
+                                    .icon("x")
+                                    .on_click(cx.listener(move |this, _, _, cx| this.self_grade(index, 0., cx))),
+                            ),
                     );
                     card = card.child(panel);
                 }
@@ -628,18 +991,47 @@ impl LearnPane {
             _ => {}
         }
         if let Some(r) = response.filter(|r| r.over > 0) {
-            card = card.child(Self::caption(c, format!("Took {} ({} over its time).", question::clock(r.seconds), question::clock(r.over))));
+            card =
+                card.child(Self::caption(c, format!("Took {} ({} over its time).", question::clock(r.seconds), question::clock(r.over))));
         }
         // Then, in order: the reference answer (once Grade it myself isn't
         // showing it) and the solution, the tutor's review (feedback and
         // explanation), and last, under a divider, the learner's thinking.
         let showing_reference = run.self_grading == Some(index) && grade.is_none();
         let card = card
-            .when(!question.answer.is_empty() && !showing_reference, |d| d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Reference answer")).child(self.text(format!("{key}#reference"), &question.answer, width, cx))))
-            .when(!question.solution.is_empty(), |d| d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Solution")).child(self.text(format!("{key}#solution"), &question.solution, width, cx))))
-            .when_some(response.map(|r| r.feedback.trim()).filter(|f| !f.is_empty()), |d, feedback| d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Feedback")).child(self.text(format!("{key}#feedback"), feedback, width, cx))))
+            .when(!question.answer.is_empty() && !showing_reference, |d| {
+                d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Reference answer")).child(self.text(
+                    format!("{key}#reference"),
+                    &question.answer,
+                    width,
+                    cx,
+                )))
+            })
+            .when(!question.solution.is_empty(), |d| {
+                d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Solution")).child(self.text(
+                    format!("{key}#solution"),
+                    &question.solution,
+                    width,
+                    cx,
+                )))
+            })
+            .when_some(response.map(|r| r.feedback.trim()).filter(|f| !f.is_empty()), |d, feedback| {
+                d.child(div().flex().flex_col().gap_1().child(Self::caption(c, "Feedback")).child(self.text(
+                    format!("{key}#feedback"),
+                    feedback,
+                    width,
+                    cx,
+                )))
+            })
             .when(!question.explanation.is_empty(), |d| d.child(self.text(format!("{key}#why"), &question.explanation, width, cx)));
-        card.when_some(response.map(|r| r.thoughts.trim()).filter(|t| !t.is_empty()), |d, thoughts| d.child(ui::separator(cx)).child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your thinking")).child(self.text(format!("{key}#thoughts"), thoughts, width, cx))))
+        card.when_some(response.map(|r| r.thoughts.trim()).filter(|t| !t.is_empty()), |d, thoughts| {
+            d.child(ui::separator(cx)).child(div().flex().flex_col().gap_1().child(Self::caption(c, "Your thinking")).child(self.text(
+                format!("{key}#thoughts"),
+                thoughts,
+                width,
+                cx,
+            )))
+        })
     }
 
     /// The results: the score and each skill's rating, or the answers still
@@ -670,15 +1062,38 @@ impl LearnPane {
                 Some((li, ti, t)) => (li, t.review_of.as_deref().and_then(|r| self.library.lessons[li].test_named(r)).unwrap_or(ti)),
                 None => (0, 0),
             };
-            let due = self.library.lessons.get(li).and_then(|d| d.tests.get(practice)).filter(|p| learn::practice::is_scheduled(p)).and_then(|p| p.memory.due);
+            let due = self
+                .library
+                .lessons
+                .get(li)
+                .and_then(|d| d.tests.get(practice))
+                .filter(|p| learn::practice::is_scheduled(p))
+                .and_then(|p| p.memory.due);
             let back = match due {
-                Some(due) if due > chrono::Utc::now() => format!(" The missed ones come back for review in {}: the course's Practice tab lists them.", learn::schedule::short_interval(due - chrono::Utc::now())),
+                Some(due) if due > chrono::Utc::now() => format!(
+                    " The missed ones come back for review in {}: the course's Practice tab lists them.",
+                    learn::schedule::short_interval(due - chrono::Utc::now())
+                ),
                 Some(_) => " The missed ones are due for review on the course's Practice tab.".to_owned(),
                 None => String::new(),
             };
             let tutor = if missed > 0 && !test.is_review() { " The tutor has your answers and will send corrections." } else { "" };
-            let line = format!("{} of {asked} right. Practice doesn't count toward mastery: the skill's check measures it.{back}{tutor}", asked - missed);
-            card = card.child(div().flex().items_start().gap_2().px_3().py_2p5().rounded(ui::radius::LG).bg(c.surface_sunken).child(div().pt(px(2.)).child(ui::Icon::new("pencil-line").size(ui::IconSize::Sm).color(c.accent))).child(div().flex_1().min_w_0().text_style(ui::Type::Body).child(line)));
+            let line = format!(
+                "{} of {asked} right. Practice doesn't count toward mastery: the skill's check measures it.{back}{tutor}",
+                asked - missed
+            );
+            card = card.child(
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .px_3()
+                    .py_2p5()
+                    .rounded(ui::radius::LG)
+                    .bg(c.surface_sunken)
+                    .child(div().pt(px(2.)).child(ui::Icon::new("pencil-line").size(ui::IconSize::Sm).color(c.accent)))
+                    .child(div().flex_1().min_w_0().text_style(ui::Type::Body).child(line)),
+            );
         }
         if test.is_practice() && !test.is_grading() {
             return card.child(self.results_actions(cx)).children(self.render_notice(c)).into_any_element();
@@ -689,14 +1104,29 @@ impl LearnPane {
             if let Some((li, _, _)) = self.test_now() {
                 let data = &self.library.lessons[li];
                 let skills: Vec<usize> = test.tests.iter().filter_map(|s| data.atom_named(s)).collect();
-                let aside: Vec<String> = skills.iter().filter(|&&s| data.is_set_aside(&self.scheduler, s, now)).map(|&s| data.atoms[s].title.clone()).collect();
+                let aside: Vec<String> =
+                    skills.iter().filter(|&&s| data.is_set_aside(&self.scheduler, s, now)).map(|&s| data.atoms[s].title.clone()).collect();
                 let start = data.current_skill(&self.scheduler, now).map(|s| data.atoms[s].title.clone());
                 let line = match (start, aside.is_empty()) {
-                    (Some(start), false) => format!("You start at {start}. Set aside as passed or placed: {}. Later work keeps measuring them.", aside.join(", ")),
+                    (Some(start), false) => format!(
+                        "You start at {start}. Set aside as passed or placed: {}. Later work keeps measuring them.",
+                        aside.join(", ")
+                    ),
                     (Some(start), true) => format!("You start at {start}: nothing was settled above it yet."),
                     (None, _) => "Every skill it asked about is passed or placed.".to_owned(),
                 };
-                card = card.child(div().flex().items_start().gap_2().px_3().py_2p5().rounded(ui::radius::LG).bg(c.surface_sunken).child(div().pt(px(2.)).child(ui::Icon::new("compass").size(ui::IconSize::Sm).color(c.accent))).child(div().flex_1().min_w_0().text_style(ui::Type::Body).child(line)));
+                card = card.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .px_3()
+                        .py_2p5()
+                        .rounded(ui::radius::LG)
+                        .bg(c.surface_sunken)
+                        .child(div().pt(px(2.)).child(ui::Icon::new("compass").size(ui::IconSize::Sm).color(c.accent)))
+                        .child(div().flex_1().min_w_0().text_style(ui::Type::Body).child(line)),
+                );
             }
         }
         if test.is_grading() {
@@ -711,14 +1141,20 @@ impl LearnPane {
                         .flex()
                         .items_center()
                         .gap_3()
-                        .child(div().flex_1().min_w_0().child(ui::ListItem::new(("learn-waiting", i), format!("Question {}", i + 1)).icon("clock").description(match q.kind {
-                            Kind::Code { .. } => "Code · waiting for a grade",
-                            _ => "Written answer · waiting for a grade",
-                        })))
-                        .child(ui::Button::new(("learn-grade-waiting", i)).label("Grade it myself").outline().on_click(cx.listener(move |this, _, window, cx| {
-                            this.go_to_question(i, window, cx);
-                            this.toggle_self_grade(i, cx);
-                        }))),
+                        .child(div().flex_1().min_w_0().child(
+                            ui::ListItem::new(("learn-waiting", i), format!("Question {}", i + 1)).icon("clock").description(
+                                match q.kind {
+                                    Kind::Code { .. } => "Code · waiting for a grade",
+                                    _ => "Written answer · waiting for a grade",
+                                },
+                            ),
+                        ))
+                        .child(ui::Button::new(("learn-grade-waiting", i)).label("Grade it myself").outline().on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.go_to_question(i, window, cx);
+                                this.toggle_self_grade(i, cx);
+                            },
+                        ))),
                 );
             }
         } else {
@@ -728,13 +1164,13 @@ impl LearnPane {
             }));
             for (index, (grade, next)) in grades.iter().enumerate() {
                 let right = learn::log::tally(grade.correct);
-                card = card.child(
-                    ui::ListItem::new(("learn-grade", index), grade.skill.clone()).icon("target").description(match (next.starts_with('\u{0}'), learn::grading::next_words(next)) {
+                card = card.child(ui::ListItem::new(("learn-grade", index), grade.skill.clone()).icon("target").description(
+                    match (next.starts_with('\u{0}'), learn::grading::next_words(next)) {
                         (true, Some(words)) => format!("{right} of {} right · {words}", grade.answered),
                         (_, None) => format!("{right} of {} right · rated {}", grade.answered, grade.rating.label()),
                         (false, Some(words)) => format!("{right} of {} right · rated {} · {words}", grade.answered, grade.rating.label()),
-                    }),
-                );
+                    },
+                ));
             }
         }
         card.child(self.results_actions(cx)).children(self.render_notice(c)).into_any_element()
@@ -745,7 +1181,18 @@ impl LearnPane {
         div()
             .flex()
             .gap_2()
-            .child(ui::Button::new("learn-review-answers").label("Review answers").outline().on_click(cx.listener(|this, _, window, cx| this.go_to_question(0, window, cx))))
-            .child(ui::Button::new("learn-test-done").label("Done").primary().shortcut("Return").on_click(cx.listener(|this, _, _, cx| this.end_test(cx))))
+            .child(
+                ui::Button::new("learn-review-answers")
+                    .label("Review answers")
+                    .outline()
+                    .on_click(cx.listener(|this, _, window, cx| this.go_to_question(0, window, cx))),
+            )
+            .child(
+                ui::Button::new("learn-test-done")
+                    .label("Done")
+                    .primary()
+                    .shortcut("Return")
+                    .on_click(cx.listener(|this, _, _, cx| this.end_test(cx))),
+            )
     }
 }

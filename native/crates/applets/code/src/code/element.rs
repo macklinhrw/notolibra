@@ -221,7 +221,13 @@ impl Element for CodeElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
@@ -235,14 +241,29 @@ impl Element for CodeElement {
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Prepainted {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Prepainted {
         let palette = Palette::current(cx);
         let focused = self.editor.read(cx).focus_handle.is_focused(window);
         // The font's metrics, measured as the view measures them ('x' × 100).
         let metrics = match self.editor.read(cx).metrics {
             Some(metrics) => metrics,
             None => {
-                let run = TextRun { len: 100, font: font(&palette.family, false), color: palette.text, background_color: None, underline: None, strikethrough: None };
+                let run = TextRun {
+                    len: 100,
+                    font: font(&palette.family, false),
+                    color: palette.text,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
                 let width = window.text_system().shape_line("x".repeat(100).into(), px(FONT_SIZE), &[run], None).width / 100.;
                 Metrics { font_size: px(FONT_SIZE), line_height: px(LINE_HEIGHT), char_width: width }
             }
@@ -266,7 +287,16 @@ impl Element for CodeElement {
         let (scroll, rope, tab, document, features, gutter, wrapping, indent_step) = {
             let editor = self.editor.read(cx);
             let indent = editor.indent(cx);
-            (editor.scroll, editor.rope().clone(), editor.tab_size(cx), editor.document.clone(), editor.features, editor.gutter(), editor.wrap_columns().is_some(), indent.size.max(1))
+            (
+                editor.scroll,
+                editor.rope().clone(),
+                editor.tab_size(cx),
+                editor.document.clone(),
+                editor.features,
+                editor.gutter(),
+                editor.wrap_columns().is_some(),
+                indent.size.max(1),
+            )
         };
         // Grown editors keep a margin above and below their rows.
         let pad = if features.grow { px(GROW_PADDING) } else { px(0.) };
@@ -296,7 +326,13 @@ impl Element for CodeElement {
         let decorations: Vec<(usize, usize, bool)> = if !features.language {
             Vec::new()
         } else {
-            document.read(cx).problems.iter().filter(|p| (p.unnecessary || p.deprecated) && p.end >= start && p.start <= end).map(|p| (p.start, p.end, p.deprecated)).collect()
+            document
+                .read(cx)
+                .problems
+                .iter()
+                .filter(|p| (p.unnecessary || p.deprecated) && p.end >= start && p.start <= end)
+                .map(|p| (p.start, p.end, p.deprecated))
+                .collect()
         };
 
         let mut rows = Vec::new();
@@ -342,7 +378,13 @@ impl Element for CodeElement {
                     at = from;
                 }
                 if to > at {
-                    spans.push(Span { start: at, end: to, color: palette.role(token.style.color), italic: token.style.italic, strike: false });
+                    spans.push(Span {
+                        start: at,
+                        end: to,
+                        color: palette.role(token.style.color),
+                        italic: token.style.italic,
+                        strike: false,
+                    });
                     at = to;
                 }
                 k += 1;
@@ -400,7 +442,14 @@ impl Element for CodeElement {
             if last_of_line && editor_folds.contains(&(line_start + text.len())) {
                 let after = origin.x + cw * (row.indent + display[seg_from..].chars().count() + 1) as f32;
                 let label = "⋯";
-                let run = TextRun { len: label.len(), font: font(&palette.family, false), color: palette.muted, background_color: None, underline: None, strikethrough: None };
+                let run = TextRun {
+                    len: label.len(),
+                    font: font(&palette.family, false),
+                    color: palette.muted,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
                 let shaped = window.text_system().shape_line(label.into(), metrics.font_size, &[run], None);
                 let pill = Bounds::new(point(after, y + px(3.)), size(cw * 3., lh - px(6.)));
                 pill_text.push((point(after + (pill.size.width - shaped.width) / 2., y), shaped));
@@ -423,7 +472,14 @@ impl Element for CodeElement {
             }
             let label = (row.line + 1).to_string();
             let color = if active.contains(&row.line) { palette.text } else { palette.muted.opacity(0.75) };
-            let run = TextRun { len: label.len(), font: font(&palette.family, false), color, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun {
+                len: label.len(),
+                font: font(&palette.family, false),
+                color,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
             let shaped = window.text_system().shape_line(label.into(), metrics.font_size, &[run], None);
             // Right-aligned, 16 px before the gutter's edge (the fold arrows' room).
             let x = bounds.left() + px(gutter - 16.) - shaped.width;
@@ -553,7 +609,11 @@ impl Element for CodeElement {
                 (problem.start, problem.end)
             } else {
                 let next = code_model::movement::char_right(&rope, problem.start);
-                if next > problem.start && rope.byte(problem.start) != b'\n' { (problem.start, next) } else { (code_model::movement::char_left(&rope, problem.start), problem.start) }
+                if next > problem.start && rope.byte(problem.start) != b'\n' {
+                    (problem.start, next)
+                } else {
+                    (code_model::movement::char_left(&rope, problem.start), problem.start)
+                }
             };
             for r in rect(from, to, false) {
                 squiggles.push((r, color, mark));
@@ -562,12 +622,17 @@ impl Element for CodeElement {
         // An editor showing these only while focused, unfocused: none of them.
         let quiet = features.focus_only && !focused;
         // Other places the word at the cursor (or the selected text) appears.
-        let occurrences = if quiet { Vec::new() } else {
+        let occurrences = if quiet {
+            Vec::new()
+        } else {
             let needle = if primary.is_empty() {
                 let word = code_model::movement::word_at(&rope, primary.head);
                 let text = rope.byte_slice(word.clone()).to_string();
                 (!text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$')).then_some((text, true))
-            } else if selections.len() == 1 && primary.end() - primary.start() <= 200 && rope.byte_to_line(primary.start()) == rope.byte_to_line(primary.end()) {
+            } else if selections.len() == 1
+                && primary.end() - primary.start() <= 200
+                && rope.byte_to_line(primary.start()) == rope.byte_to_line(primary.end())
+            {
                 let text = rope.byte_slice(primary.start()..primary.end()).to_string();
                 (!text.trim().is_empty()).then_some((text, false))
             } else {
@@ -579,7 +644,10 @@ impl Element for CodeElement {
                 let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
                 for (at, _) in window.match_indices(needle.as_str()).take(500) {
                     let (a, b) = (start + at, start + at + needle.len());
-                    if whole && (window[..at].chars().next_back().is_some_and(is_word) || window[at + needle.len()..].chars().next().is_some_and(is_word)) {
+                    if whole
+                        && (window[..at].chars().next_back().is_some_and(is_word)
+                            || window[at + needle.len()..].chars().next().is_some_and(is_word))
+                    {
                         continue;
                     }
                     if primary.is_empty() || a != primary.start() {
@@ -647,20 +715,30 @@ impl Element for CodeElement {
             }
         }
         let caret_color = if focused { palette.caret } else { palette.caret.opacity(0.35) };
-        let caret_color = if vim_cursor.is_some_and(|(_, _, shape)| shape == editor_core::vim::CursorShape::Block) { caret_color.opacity(if focused { 0.45 } else { 0.2 }) } else { caret_color };
+        let caret_color = if vim_cursor.is_some_and(|(_, _, shape)| shape == editor_core::vim::CursorShape::Block) {
+            caret_color.opacity(if focused { 0.45 } else { 0.2 })
+        } else {
+            caret_color
+        };
         // The scrollbar: a track with the problems, find matches and cursors
         // marked along the whole file, over a faint thumb that never hides them.
         let mut thumbs = Vec::new();
         let mut marks = Vec::new();
         let max = editor.max_scroll();
-        let track = (max.y > px(0.) && features.scrollbars).then(|| Bounds::new(point(bounds.right() - px(TRACK), bounds.top()), size(px(TRACK), height)));
+        let track = (max.y > px(0.) && features.scrollbars)
+            .then(|| Bounds::new(point(bounds.right() - px(TRACK), bounds.top()), size(px(TRACK), height)));
         if let Some(track) = track {
             // The thumb's scale: the whole scroll range is the track.
             let scale = f32::from(height) / f32::from(max.y + height);
             let y_of = |offset: usize| track.top() + lh * (map.row_of(&rope, offset) as f32 * scale);
             let mark_h = px(2.).max(lh * scale);
             let _ = row_count;
-            for problem in doc.problems.iter().filter(|p| features.language && matches!(p.severity, code_lsp::Severity::Error | code_lsp::Severity::Warning)).take(2000) {
+            for problem in doc
+                .problems
+                .iter()
+                .filter(|p| features.language && matches!(p.severity, code_lsp::Severity::Error | code_lsp::Severity::Warning))
+                .take(2000)
+            {
                 let color = if problem.severity == code_lsp::Severity::Error { palette.danger } else { palette.warning };
                 marks.push((Bounds::new(point(track.right() - px(5.), y_of(problem.start)), size(px(4.), mark_h)), color));
             }
@@ -673,7 +751,10 @@ impl Element for CodeElement {
             let total_h = max.y + height;
             let thumb = (height * (height / total_h)).max(px(24.));
             let top = bounds.top() + (height - thumb) * (scroll.y / max.y);
-            thumbs.push((Bounds::new(point(track.left() + px(1.), top + px(2.)), size(px(TRACK - 2.), thumb - px(4.))), palette.scrollbar.opacity(0.6)));
+            thumbs.push((
+                Bounds::new(point(track.left() + px(1.), top + px(2.)), size(px(TRACK - 2.), thumb - px(4.))),
+                palette.scrollbar.opacity(0.6),
+            ));
         }
         if max.x > px(0.) && features.scrollbars {
             let width = bounds.size.width - px(gutter) - px(TRACK);
@@ -689,17 +770,48 @@ impl Element for CodeElement {
             editor.widest = editor.widest.max(widest_now);
             editor.fold_pills = fold_pills.clone();
         });
-        Prepainted { hitbox, palette, metrics, rows, numbers, bands, guides, under, squiggles, composition, carets, caret_color, chevrons, fold_pills, pill_text, track, marks, thumbs }
+        Prepainted {
+            hitbox,
+            palette,
+            metrics,
+            rows,
+            numbers,
+            bands,
+            guides,
+            under,
+            squiggles,
+            composition,
+            carets,
+            caret_color,
+            chevrons,
+            fold_pills,
+            pill_text,
+            track,
+            marks,
+            thumbs,
+        }
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepainted: &mut Prepainted, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        prepainted: &mut Prepainted,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let focus_handle = self.editor.read(cx).focus_handle.clone();
         window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.editor.clone()), cx);
         let (gutter_width, grow) = {
             let editor = self.editor.read(cx);
             (editor.gutter(), editor.features.grow)
         };
-        let content = Bounds::new(point(bounds.left() + px(gutter_width), bounds.top()), size(bounds.size.width - px(gutter_width), bounds.size.height));
+        let content = Bounds::new(
+            point(bounds.left() + px(gutter_width), bounds.top()),
+            size(bounds.size.width - px(gutter_width), bounds.size.height),
+        );
         window.set_cursor_style(CursorStyle::IBeam, &prepainted.hitbox);
         let palette = prepainted.palette.clone();
         let lh = prepainted.metrics.line_height;
@@ -725,7 +837,14 @@ impl Element for CodeElement {
                     Mark::Dots => {
                         for i in 0..3 {
                             let at = point(rect.left() + px(1. + 3. * i as f32), rect.bottom() - px(2.5));
-                            window.paint_quad(quad(Bounds::new(at, size(px(1.6), px(1.6))), px(0.8), *color, px(0.), transparent_black(), Default::default()));
+                            window.paint_quad(quad(
+                                Bounds::new(at, size(px(1.6), px(1.6))),
+                                px(0.8),
+                                *color,
+                                px(0.),
+                                transparent_black(),
+                                Default::default(),
+                            ));
                         }
                     }
                 }
@@ -734,13 +853,21 @@ impl Element for CodeElement {
                 let _ = line.paint(*origin, lh, TextAlign::Left, None, window, cx);
             }
             for (pill, _) in &prepainted.fold_pills {
-                window.paint_quad(quad(*pill, px(4.), mix_srgb(palette.text, palette.surface, 0.1), px(0.), transparent_black(), Default::default()));
+                window.paint_quad(quad(
+                    *pill,
+                    px(4.),
+                    mix_srgb(palette.text, palette.surface, 0.1),
+                    px(0.),
+                    transparent_black(),
+                    Default::default(),
+                ));
             }
             for (origin, line) in &prepainted.pill_text {
                 let _ = line.paint(*origin, lh, TextAlign::Left, None, window, cx);
             }
             for rect in &prepainted.composition {
-                window.paint_quad(fill(Bounds::new(point(rect.left(), rect.bottom() - px(1.)), size(rect.size.width, px(1.))), palette.text));
+                window
+                    .paint_quad(fill(Bounds::new(point(rect.left(), rect.bottom() - px(1.)), size(rect.size.width, px(1.))), palette.text));
             }
             for caret in &prepainted.carets {
                 window.paint_quad(fill(*caret, prepainted.caret_color));
@@ -910,7 +1037,8 @@ impl CodeEditor {
             return Some(Axis::Vertical);
         }
         let max = self.max_scroll();
-        (max.x > px(0.) && position.y >= self.bounds.bottom() - px(12.) && position.x >= self.bounds.left() + px(self.gutter())).then_some(Axis::Horizontal)
+        (max.x > px(0.) && position.y >= self.bounds.bottom() - px(12.) && position.x >= self.bounds.left() + px(self.gutter()))
+            .then_some(Axis::Horizontal)
     }
 
     /// A press on a scrollbar: on the thumb it grabs it; on the track it
@@ -936,7 +1064,15 @@ impl CodeEditor {
         self.scroll_thumb_to(axis, along - grab, track_start, track_len, thumb_len, cx);
     }
 
-    fn scroll_thumb_to(&mut self, axis: Axis, thumb_start: Pixels, track_start: Pixels, track_len: Pixels, thumb_len: Pixels, cx: &mut Context<Self>) {
+    fn scroll_thumb_to(
+        &mut self,
+        axis: Axis,
+        thumb_start: Pixels,
+        track_start: Pixels,
+        track_len: Pixels,
+        thumb_len: Pixels,
+        cx: &mut Context<Self>,
+    ) {
         let max = self.max_scroll();
         let room = (track_len - thumb_len).max(px(1.));
         let fraction = ((thumb_start - track_start) / room).clamp(0., 1.);
@@ -961,7 +1097,8 @@ impl CodeEditor {
             Axis::Horizontal => {
                 let width = self.bounds.size.width - px(self.gutter()) - px(TRACK);
                 let thumb = (width * (width / (max.x + width))).max(px(24.));
-                let left = self.bounds.left() + px(self.gutter()) + (width - thumb) * if max.x > px(0.) { self.scroll.x / max.x } else { 0. };
+                let left =
+                    self.bounds.left() + px(self.gutter()) + (width - thumb) * if max.x > px(0.) { self.scroll.x / max.x } else { 0. };
                 (left, thumb, self.bounds.left() + px(self.gutter()), width, max.x)
             }
         }
@@ -983,7 +1120,10 @@ impl CodeEditor {
         if self.features.gutter() && event.position.x < self.bounds.left() + px(self.gutter()) {
             let index = self.row_at(event.position);
             let line = self.display().row(&rope, index).line;
-            if self.features.folding && event.position.x >= self.bounds.left() + px(self.gutter() - 16.) && (self.folded_at(line) || super::element::opens_block_pub(&rope, line, self.tab_size(cx))) {
+            if self.features.folding
+                && event.position.x >= self.bounds.left() + px(self.gutter() - 16.)
+                && (self.folded_at(line) || super::element::opens_block_pub(&rope, line, self.tab_size(cx)))
+            {
                 self.toggle_fold_at(line, cx);
                 return;
             }
@@ -1006,7 +1146,13 @@ impl CodeEditor {
         self.hover.hide();
         if event.modifiers.alt && event.modifiers.shift {
             let column = self.column_at(event.position);
-            self.drag = Some(Drag { unit: Unit::Char, first: offset..offset, others: Vec::new(), tail: offset, column: Some((self.row_at(event.position), column)) });
+            self.drag = Some(Drag {
+                unit: Unit::Char,
+                first: offset..offset,
+                others: Vec::new(),
+                tail: offset,
+                column: Some((self.row_at(event.position), column)),
+            });
             self.mouse_drag(event.position, event.modifiers, cx);
             return;
         }
@@ -1107,7 +1253,13 @@ impl CodeEditor {
                             return false;
                         }
                         let p = this.drag_position;
-                        let distance = if p.y < this.bounds.top() { p.y - this.bounds.top() } else if p.y > this.bounds.bottom() { p.y - this.bounds.bottom() } else { return false };
+                        let distance = if p.y < this.bounds.top() {
+                            p.y - this.bounds.top()
+                        } else if p.y > this.bounds.bottom() {
+                            p.y - this.bounds.bottom()
+                        } else {
+                            return false;
+                        };
                         let step = (f32::from(distance) / 3.).clamp(-60., 60.);
                         this.scroll_by(point(px(0.), px(step)), cx);
                         let clamped = point(p.x, p.y.clamp(this.bounds.top() + px(1.), this.bounds.bottom() - px(1.)));
@@ -1152,7 +1304,13 @@ fn byte_to_utf16(rope: &ropey::Rope, byte: usize) -> usize {
 }
 
 impl EntityInputHandler for CodeEditor {
-    fn text_for_range(&mut self, range: Range<usize>, adjusted: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: Range<usize>,
+        adjusted: &mut Option<Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         let rope = self.rope();
         let (start, end) = (utf16_to_byte(rope, range.start), utf16_to_byte(rope, range.end));
         *adjusted = Some(byte_to_utf16(rope, start)..byte_to_utf16(rope, end));
@@ -1162,7 +1320,10 @@ impl EntityInputHandler for CodeEditor {
     fn selected_text_range(&mut self, _: bool, _: &mut Window, _: &mut Context<Self>) -> Option<UTF16Selection> {
         let primary = self.primary();
         let rope = self.rope();
-        Some(UTF16Selection { range: byte_to_utf16(rope, primary.start())..byte_to_utf16(rope, primary.end()), reversed: primary.head < primary.tail })
+        Some(UTF16Selection {
+            range: byte_to_utf16(rope, primary.start())..byte_to_utf16(rope, primary.end()),
+            reversed: primary.head < primary.tail,
+        })
     }
 
     fn marked_text_range(&self, _: &mut Window, _: &mut Context<Self>) -> Option<Range<usize>> {
@@ -1196,7 +1357,18 @@ impl EntityInputHandler for CodeEditor {
                 // change at every cursor.
                 let (before, after) = (primary.head.saturating_sub(range.start), range.end.saturating_sub(primary.head));
                 let text = text.to_owned();
-                self.replace_each(|_, s| Some(super::editor::Change { start: s.head.saturating_sub(before), end: s.head + after, text: text.clone(), cursor: None, anchor: None }), cx);
+                self.replace_each(
+                    |_, s| {
+                        Some(super::editor::Change {
+                            start: s.head.saturating_sub(before),
+                            end: s.head + after,
+                            text: text.clone(),
+                            cursor: None,
+                            anchor: None,
+                        })
+                    },
+                    cx,
+                );
             }
             _ => {
                 let mut chars = text.chars();
@@ -1208,7 +1380,14 @@ impl EntityInputHandler for CodeEditor {
         }
     }
 
-    fn replace_and_mark_text_in_range(&mut self, range: Option<Range<usize>>, text: &str, selected: Option<Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<Range<usize>>,
+        text: &str,
+        selected: Option<Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.marked.is_none() && !crate::vim_mode::takes_text(self.vim.as_deref().filter(|_| crate::vim_mode::enabled(cx))) {
             return;
         }
@@ -1229,7 +1408,13 @@ impl EntityInputHandler for CodeEditor {
         cx.notify();
     }
 
-    fn bounds_for_range(&mut self, range: Range<usize>, _: Bounds<Pixels>, _: &mut Window, cx: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        range: Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let metrics = self.metrics?;
         let offset = utf16_to_byte(self.rope(), range.start);
         let (x, y) = self.offset_position(offset, cx);
@@ -1274,7 +1459,9 @@ fn popup(c: &::ui::Colors) -> Div {
 /// material: drawn over everything, never cut by what holds the editor (a
 /// notebook cell's card).
 fn float_at(widget: impl IntoElement, at: Point<Pixels>, anchor: Anchor) -> AnyElement {
-    deferred(anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(::ui::floating(widget, ::ui::radius::LG))).with_priority(1).into_any_element()
+    deferred(anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(::ui::floating(widget, ::ui::radius::LG)))
+        .with_priority(1)
+        .into_any_element()
 }
 
 impl Render for CodeEditor {
@@ -1285,7 +1472,9 @@ impl Render for CodeEditor {
         // Suggestions and the parameter hint belong to the focused editor: a
         // dialog or another pane taking focus closes them (the blur listener
         // alone can miss it).
-        if !self.focus_handle.is_focused(window) && (self.completion.session.is_some() || self.signature.active || self.signature.help.is_some()) {
+        if !self.focus_handle.is_focused(window)
+            && (self.completion.session.is_some() || self.signature.active || self.signature.help.is_some())
+        {
             self.completion.close();
             self.signature.close();
         }
@@ -1300,12 +1489,7 @@ impl Render for CodeEditor {
         if let Some(vim) = self.vim.as_deref() {
             context.set("vim_mode", crate::vim_mode::context_mode(vim.mode()));
         }
-        let root = div()
-            .id("code-editor")
-            .key_context(context)
-            .track_focus(&self.focus_handle)
-            .relative()
-            .overflow_hidden();
+        let root = div().id("code-editor").key_context(context).track_focus(&self.focus_handle).relative().overflow_hidden();
         // Grown: as tall as the text (the element says how tall), else the frame's size.
         let root = if self.features.grow { root.w_full() } else { root.size_full() };
         self.sync_vim(cx);
@@ -1337,7 +1521,8 @@ impl Render for CodeEditor {
                 // Below the line, or above it when there's more room there:
                 // measured in the window (a notebook cell is short, the
                 // window isn't), and never over the line being typed.
-                let (line_top, line_bottom) = (f32::from(self.bounds.top()) + y, f32::from(self.bounds.top()) + y + f32::from(metrics.line_height));
+                let (line_top, line_bottom) =
+                    (f32::from(self.bounds.top()) + y, f32::from(self.bounds.top()) + y + f32::from(metrics.line_height));
                 let viewport = f32::from(window.viewport_size().height);
                 let (room_below, room_above) = (viewport - line_bottom - 12., line_top - 12.);
                 let content = session.filtered.len() as f32 * 22. + 6.;
@@ -1389,13 +1574,36 @@ impl Render for CodeEditor {
                         )
                         // The name never shrinks (it's what's being chosen); the
                         // detail beside it gives way, cut short from its end.
-                        .child(div().flex_none().font_family(family.clone()).text_size(px(12.)).when(item.deprecated, |d| d.line_through().text_color(c[Var::Muted])).child(item.label.clone()))
-                        .children(item.detail.clone().map(|detail| div().flex_1().min_w_0().pl(px(14.)).flex().justify_end().child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(c[Var::Muted]).text_size(px(11.)).child(detail))))
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            let Some(item) = this.completion.session.as_ref().and_then(|s| s.items.get(item_index)).cloned() else { return };
-                            this.accept(item, version, cx);
+                        .child(
+                            div()
+                                .flex_none()
+                                .font_family(family.clone())
+                                .text_size(px(12.))
+                                .when(item.deprecated, |d| d.line_through().text_color(c[Var::Muted]))
+                                .child(item.label.clone()),
+                        )
+                        .children(item.detail.clone().map(|detail| {
+                            div().flex_1().min_w_0().pl(px(14.)).flex().justify_end().child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .text_color(c[Var::Muted])
+                                    .text_size(px(11.))
+                                    .child(detail),
+                            )
                         }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                let Some(item) = this.completion.session.as_ref().and_then(|s| s.items.get(item_index)).cloned() else {
+                                    return;
+                                };
+                                this.accept(item, version, cx);
+                            }),
+                        )
                 });
                 let drawn = self.completion.drawn.clone();
                 let widget = popup(::ui::colors(cx))
@@ -1421,11 +1629,27 @@ impl Render for CodeEditor {
                             let track = list_height - 6.;
                             let h = (track * list_height / content).max(20.);
                             let y = offset / (content - list_height) * (track - h);
-                            div().absolute().top(px(3. + y.clamp(0., track - h))).right(px(3.)).w(px(6.)).h(px(h)).rounded(px(3.)).bg(c[Var::Scrollbar])
+                            div()
+                                .absolute()
+                                .top(px(3. + y.clamp(0., track - h)))
+                                .right(px(3.))
+                                .w(px(6.))
+                                .h(px(h))
+                                .rounded(px(3.))
+                                .bg(c[Var::Scrollbar])
                         });
                         div()
                             .relative()
-                            .child(div().id("code-completion-list").track_scroll(&scroll).max_h(px(list_cap)).overflow_y_scroll().p(px(3.)).when(overflows, |d| d.pr(px(12.))).children(rows))
+                            .child(
+                                div()
+                                    .id("code-completion-list")
+                                    .track_scroll(&scroll)
+                                    .max_h(px(list_cap))
+                                    .overflow_y_scroll()
+                                    .p(px(3.))
+                                    .when(overflows, |d| d.pr(px(12.)))
+                                    .children(rows),
+                            )
                             .children(thumb)
                     });
                 let docs = doc.map(|doc| {
@@ -1438,10 +1662,21 @@ impl Render for CodeEditor {
                         .relative()
                         .child(canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                         .w(px(if side { 330. } else { (width * 0.94).min(480.) }))
-                        .child(div().id("code-completion-docs-body").track_scroll(&self.completion.docs_scroll).max_h(px(if side { 300f32.min(room).max(80.) } else { docs_height - 4. })).overflow_y_scroll().child(super::docs_view::doc_element("code-completion-doc", &doc, look, self.doc_actions(cx), cx)))
+                        .child(
+                            div()
+                                .id("code-completion-docs-body")
+                                .track_scroll(&self.completion.docs_scroll)
+                                .max_h(px(if side { 300f32.min(room).max(80.) } else { docs_height - 4. }))
+                                .overflow_y_scroll()
+                                .child(super::docs_view::doc_element("code-completion-doc", &doc, look, self.doc_actions(cx), cx)),
+                        )
                 });
                 // Held at the line's edge: above, the popup's bottom sits on the line's top.
-                let (at, corner) = if below { (point(self.bounds.left() + px(left), px(line_bottom + 2.)), Anchor::TopLeft) } else { (point(self.bounds.left() + px(left), px(line_top - 2.)), Anchor::BottomLeft) };
+                let (at, corner) = if below {
+                    (point(self.bounds.left() + px(left), px(line_bottom + 2.)), Anchor::TopLeft)
+                } else {
+                    (point(self.bounds.left() + px(left), px(line_top - 2.)), Anchor::BottomLeft)
+                };
                 root = root.child(match docs {
                     None => float_at(widget, at, corner),
                     Some(docs) => {
@@ -1453,7 +1688,9 @@ impl Render for CodeEditor {
                             .when(!side, |d| if below { d.flex_col() } else { d.flex_col_reverse() })
                             .child(::ui::floating(widget, ::ui::radius::LG))
                             .child(::ui::floating(docs, ::ui::radius::LG));
-                        deferred(anchored().anchor(corner).position(at).snap_to_window_with_margin(px(8.)).child(pair)).with_priority(1).into_any_element()
+                        deferred(anchored().anchor(corner).position(at).snap_to_window_with_margin(px(8.)).child(pair))
+                            .with_priority(1)
+                            .into_any_element()
                     }
                 });
             }
@@ -1475,22 +1712,43 @@ impl Render for CodeEditor {
             let parameter = label[a..b].to_owned();
             // Above the line when there's room in the window, else below;
             // its docs scroll within what's left, so it never covers the line.
-            let (line_top, line_bottom) = (f32::from(self.bounds.top()) + y, f32::from(self.bounds.top()) + y + f32::from(metrics.line_height));
+            let (line_top, line_bottom) =
+                (f32::from(self.bounds.top()) + y, f32::from(self.bounds.top()) + y + f32::from(metrics.line_height));
             let viewport = f32::from(window.viewport_size().height);
             let (room_below, room_above) = (viewport - line_bottom - 12., line_top - 12.);
             let above = room_above >= 160. || room_above >= room_below;
             let docs_cap = ((if above { room_above } else { room_below }) - 40.).clamp(40., 220.);
             let left = self.bounds.left() + px(x.min(width - 200.).max(0.));
-            let (at, corner) = if above { (point(left, px(line_top - 2.)), Anchor::BottomLeft) } else { (point(left, px(line_bottom + 2.)), Anchor::TopLeft) };
+            let (at, corner) = if above {
+                (point(left, px(line_top - 2.)), Anchor::BottomLeft)
+            } else {
+                (point(left, px(line_bottom + 2.)), Anchor::TopLeft)
+            };
             let drawn = self.signature.drawn.clone();
-            let mut widget = popup(::ui::colors(cx)).id("code-signature").occlude().overflow_hidden().relative().child(canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()).max_w(px((width * 0.94).min(560.))).flex().flex_col().child(div().px(px(10.)).py(px(6.)).child(line));
+            let mut widget = popup(::ui::colors(cx))
+                .id("code-signature")
+                .occlude()
+                .overflow_hidden()
+                .relative()
+                .child(canvas(move |b, _, _| drawn.set(Some(b)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .max_w(px((width * 0.94).min(560.)))
+                .flex()
+                .flex_col()
+                .child(div().px(px(10.)).py(px(6.)).child(line));
             // The active parameter's docs, then the function's (summary,
             // sections), scrolling past a height.
             if self.signature.parameter_doc.is_some() || self.signature.doc.is_some() {
                 let look = super::docs_view::DocLook { compact: true, signature: false, bare: false, large: false };
                 let actions = self.doc_actions(cx);
                 let ui_c = *::ui::colors(cx);
-                let mut docs = div().id("code-signature-docs").max_h(px(docs_cap)).overflow_y_scroll().border_t_1().border_color(ui_c.border).flex().flex_col();
+                let mut docs = div()
+                    .id("code-signature-docs")
+                    .max_h(px(docs_cap))
+                    .overflow_y_scroll()
+                    .border_t_1()
+                    .border_color(ui_c.border)
+                    .flex()
+                    .flex_col();
                 if let Some(doc) = &self.signature.parameter_doc {
                     docs = docs.child(
                         div()
@@ -1500,8 +1758,22 @@ impl Render for CodeEditor {
                             .px(px(14.))
                             .pt(px(9.))
                             .when(self.signature.doc.is_none(), |d| d.pb(px(10.)))
-                            .child(div().flex_none().font_family(family.clone()).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).text_color(c[Var::Accent]).child(parameter.clone()))
-                            .child(div().flex_1().min_w_0().child(super::docs_view::doc_element("code-signature-parameter", doc, super::docs_view::DocLook { bare: true, ..look }, actions.clone(), cx))),
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_family(family.clone())
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(c[Var::Accent])
+                                    .child(parameter.clone()),
+                            )
+                            .child(div().flex_1().min_w_0().child(super::docs_view::doc_element(
+                                "code-signature-parameter",
+                                doc,
+                                super::docs_view::DocLook { bare: true, ..look },
+                                actions.clone(),
+                                cx,
+                            ))),
                     );
                 }
                 if let Some(doc) = &self.signature.doc {
@@ -1523,8 +1795,11 @@ impl Render for CodeEditor {
             // The footer and the problems take their part of the room.
             let problems_h = self.hover.problems.len() as f32 * 44.;
             let footer_h = if self.hover.doc.is_some() { 36. } else { 0. };
-            let max_h = (if self.hover.doc.is_some() { 560. } else { 300. } as f32).min((if above { room_above } else { room_below }) - footer_h).max(problems_h.min(160.) + 80.);
-            let mut body = div().id("code-hover-body").track_scroll(&self.hover.scroll).max_h(px(max_h)).overflow_y_scroll().flex().flex_col();
+            let max_h = (if self.hover.doc.is_some() { 560. } else { 300. } as f32)
+                .min((if above { room_above } else { room_below }) - footer_h)
+                .max(problems_h.min(160.) + 80.);
+            let mut body =
+                div().id("code-hover-body").track_scroll(&self.hover.scroll).max_h(px(max_h)).overflow_y_scroll().flex().flex_col();
             for (i, problem) in self.hover.problems.iter().enumerate() {
                 let (icon, color) = match problem.severity {
                     code_lsp::Severity::Error => ("circle-alert", c[Var::Danger]),
@@ -1532,7 +1807,13 @@ impl Render for CodeEditor {
                     code_lsp::Severity::Info => ("info", c[Var::Accent]),
                     code_lsp::Severity::Hint => ("info", c[Var::NoteMuted]),
                 };
-                let message = super::docs_view::message_element(&format!("code-hover-problem-{i}"), &problem.message, ui_c.foreground, self.doc_actions(cx), cx);
+                let message = super::docs_view::message_element(
+                    &format!("code-hover-problem-{i}"),
+                    &problem.message,
+                    ui_c.foreground,
+                    self.doc_actions(cx),
+                    cx,
+                );
                 body = body.child(
                     div()
                         .flex()
@@ -1541,16 +1822,9 @@ impl Render for CodeEditor {
                         .py(px(7.))
                         .when(i > 0, |d| d.border_t_1().border_color(ui_c.border))
                         .child(div().flex_none().pt(px(2.)).child(::ui::Icon::new(icon).size_px(px(14.)).color(color)))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .gap(px(3.))
-                                .child(message)
-                                .children(problem.source.clone().map(|source| div().text_size(px(11.)).text_color(ui_c.muted_foreground).child(source))),
-                        ),
+                        .child(div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(message).children(
+                            problem.source.clone().map(|source| div().text_size(px(11.)).text_color(ui_c.muted_foreground).child(source)),
+                        )),
                 );
             }
             if let Some(doc) = &self.hover.doc {
@@ -1560,7 +1834,13 @@ impl Render for CodeEditor {
                         .child(super::docs_view::doc_element("code-hover-doc", doc, Default::default(), self.doc_actions(cx), cx)),
                 );
             } else if !self.hover.blocks.is_empty() {
-                let mut info = div().flex().flex_col().gap(px(6.)).px(px(10.)).py(px(8.)).when(!self.hover.problems.is_empty(), |d| d.border_t_1().border_color(ui_c.border));
+                let mut info = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .py(px(8.))
+                    .when(!self.hover.problems.is_empty(), |d| d.border_t_1().border_color(ui_c.border));
                 for block in &self.hover.blocks {
                     info = info.child(hover_block(block, &c, &family, ui_c));
                 }
@@ -1578,7 +1858,11 @@ impl Render for CodeEditor {
                 .child(body)
                 .children(footer);
             let left = self.bounds.left() + px(x.min(width - max_w - 8.).max(0.));
-            let (at, corner) = if above { (point(left, self.bounds.top() + px(y - 4.)), Anchor::BottomLeft) } else { (point(left, self.bounds.top() + px(y) + metrics.line_height + px(4.)), Anchor::TopLeft) };
+            let (at, corner) = if above {
+                (point(left, self.bounds.top() + px(y - 4.)), Anchor::BottomLeft)
+            } else {
+                (point(left, self.bounds.top() + px(y) + metrics.line_height + px(4.)), Anchor::TopLeft)
+            };
             root = root.child(float_at(widget, at, corner));
         }
         if let Some(bar) = &self.find.bar {
@@ -1598,18 +1882,15 @@ impl CodeEditor {
     /// the name (a C header).
     fn hover_footer(&self, doc: &hover_docs::Doc, offset: usize, cx: &mut Context<Self>) -> AnyElement {
         let ui_c = *::ui::colors(cx);
-        let mut row = div().flex().items_center().gap(px(4.)).px(px(8.)).py(px(5.)).border_t_1().border_color(ui_c.border).text_size(px(12.));
-        row = row.child(
-            ::ui::Button::new("code-hover-definition")
-                .label("Go to definition")
-                .ghost()
-                .xsmall()
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.hover.hide();
-                    this.go_to_definition(offset, cx);
-                    cx.notify();
-                })),
-        );
+        let mut row =
+            div().flex().items_center().gap(px(4.)).px(px(8.)).py(px(5.)).border_t_1().border_color(ui_c.border).text_size(px(12.));
+        row = row.child(::ui::Button::new("code-hover-definition").label("Go to definition").ghost().xsmall().on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.hover.hide();
+                this.go_to_definition(offset, cx);
+                cx.notify();
+            },
+        )));
         row = row.child(div().text_size(px(11.)).text_color(ui_c.muted_foreground).child("F12"));
         if let Some(link) = &doc.docs_link {
             let target = link.target.clone();
@@ -1625,7 +1906,16 @@ impl CodeEditor {
         }
         row = row.child(div().flex_1());
         if let Some(provided) = &doc.provided_by {
-            row = row.child(div().font_family(SharedString::from(crate::code::MONO)).text_size(px(11.)).text_color(ui_c.muted_foreground).bg(ui_c.foreground.opacity(0.06)).rounded(px(4.)).px(px(5.)).child(provided.clone()));
+            row = row.child(
+                div()
+                    .font_family(SharedString::from(crate::code::MONO))
+                    .text_size(px(11.))
+                    .text_color(ui_c.muted_foreground)
+                    .bg(ui_c.foreground.opacity(0.06))
+                    .rounded(px(4.))
+                    .px(px(5.))
+                    .child(provided.clone()),
+            );
         }
         // The whole doc in a large dialog.
         row = row.child(
@@ -1656,7 +1946,14 @@ fn hover_block(block: &HoverBlock, c: &crate::appearance::Colors, family: &Share
                 code_highlight::TokenClass::String => c[Var::SyntaxString],
                 code_highlight::TokenClass::Invalid => c[Var::Danger],
             };
-            let base = TextRun { len: 0, font: gpui_kit::font(family.clone()), color: c[Var::NoteText], background_color: None, underline: None, strikethrough: None };
+            let base = TextRun {
+                len: 0,
+                font: gpui_kit::font(family.clone()),
+                color: c[Var::NoteText],
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
             let mut runs = Vec::new();
             let mut at = 0;
             for (range, class) in highlights {
@@ -1684,14 +1981,23 @@ fn hover_block(block: &HoverBlock, c: &crate::appearance::Colors, family: &Share
                 .into_iter()
                 .map(|(range, style)| {
                     let style = match style {
-                        super::popups::InlineStyle::Code => HighlightStyle { background_color: Some(mix_srgb(ui_c.foreground, ui_c.surface, 0.1)), color: Some(c[Var::SyntaxName]), ..Default::default() },
-                        super::popups::InlineStyle::Bold => HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() },
+                        super::popups::InlineStyle::Code => HighlightStyle {
+                            background_color: Some(mix_srgb(ui_c.foreground, ui_c.surface, 0.1)),
+                            color: Some(c[Var::SyntaxName]),
+                            ..Default::default()
+                        },
+                        super::popups::InlineStyle::Bold => {
+                            HighlightStyle { font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() }
+                        }
                         super::popups::InlineStyle::Link => HighlightStyle { color: Some(c[Var::Accent]), ..Default::default() },
                     };
                     (range, style)
                 })
                 .collect();
-            div().text_color(ui_c.foreground).child(StyledText::new(SharedString::from(plain)).with_highlights(highlights)).into_any_element()
+            div()
+                .text_color(ui_c.foreground)
+                .child(StyledText::new(SharedString::from(plain)).with_highlights(highlights))
+                .into_any_element()
         }
     }
 }

@@ -167,11 +167,7 @@ pub fn open_call(text: &str, cursor: usize, language: &str) -> Option<usize> {
 /// The innermost of `pairs` opened before the cursor and closed at or after
 /// it. Pairs nest, so the shortest such pair is the innermost.
 fn innermost(pairs: &[(usize, usize)], cursor: usize) -> Option<(usize, usize)> {
-    pairs
-        .iter()
-        .copied()
-        .filter(|&(open, close)| open < cursor && cursor <= close)
-        .min_by_key(|&(open, close)| close - open)
+    pairs.iter().copied().filter(|&(open, close)| open < cursor && cursor <= close).min_by_key(|&(open, close)| close - open)
 }
 
 /// The innermost bracket pair the cursor is inside, as `(open, close)`

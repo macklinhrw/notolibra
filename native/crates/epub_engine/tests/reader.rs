@@ -28,7 +28,11 @@ impl Drop for Fixture {
 
 fn fixture() -> Fixture {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("epub-engine-test-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!(
+        "epub-engine-test-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("fixture.epub");
     epub_engine::fixture::write(&path).unwrap();
@@ -38,7 +42,11 @@ fn fixture() -> Fixture {
 /// A generated book of another kind (`fixture::write_kind`).
 fn fixture_kind(kind: &str) -> Fixture {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("epub-engine-test-{kind}-{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let dir = std::env::temp_dir().join(format!(
+        "epub-engine-test-{kind}-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{kind}.epub"));
     epub_engine::fixture::write_kind(&path, kind).unwrap();
@@ -108,7 +116,10 @@ fn fixed_layout_pages_pair_into_spreads() {
     let spreads = epub_engine::book::fixed_spreads(&book.package);
     let pairs: Vec<(Option<usize>, Option<usize>, Option<usize>)> = spreads.iter().map(|s| (s.left, s.right, s.center)).collect();
     // The first page alone on the right, a centred plate, pairs around it.
-    assert_eq!(pairs, vec![(None, Some(0), None), (Some(1), Some(2), None), (None, None, Some(3)), (Some(4), Some(5), None), (Some(6), None, None)]);
+    assert_eq!(
+        pairs,
+        vec![(None, Some(0), None), (Some(1), Some(2), None), (None, None, Some(3)), (Some(4), Some(5), None), (Some(6), None, None)]
+    );
     // Landscape: a turn shows the next spread.
     let mut place = book.canonical(book.start());
     let mut seen = vec![place.section];
@@ -149,7 +160,13 @@ fn fixed_layout_reads_right_to_left_and_one_page_in_portrait() {
 
 fn layout(width: f32, height: f32, bionic: bool) -> (Layout, Geometry) {
     let geometry = Geometry::new(width, height, 680., 1);
-    let colors = epub::preferences::ReaderColors { bg: "rgb(10 11 17)".into(), text: "rgb(218 218 218)".into(), link: "rgb(130 170 255)".into(), selection: "rgb(60 70 110)".into(), scheme: "dark".into() };
+    let colors = epub::preferences::ReaderColors {
+        bg: "rgb(10 11 17)".into(),
+        text: "rgb(218 218 218)".into(),
+        link: "rgb(130 170 255)".into(),
+        selection: "rgb(60 70 110)".into(),
+        scheme: "dark".into(),
+    };
     let prefs = epub::preferences::ReaderPreferences { bionic, ..Default::default() };
     let (before, after) = paginator_css(&geometry);
     let layout = Layout {
@@ -345,9 +362,12 @@ fn the_worker_renders_neighbours_ahead() {
     let (layout, geometry) = layout(900., 700., false);
     let (sender, events) = channel();
     let open_path = path.to_path_buf();
-    let worker = Worker::spawn(move || open(&open_path), move |event| {
-        let _ = sender.send(event);
-    });
+    let worker = Worker::spawn(
+        move || open(&open_path),
+        move |event| {
+            let _ = sender.send(event);
+        },
+    );
     worker.send(Command::Open { position: None, layout, columns: geometry.columns });
     let mut current = None;
     let mut neighbours = std::collections::HashSet::new();
@@ -399,7 +419,11 @@ fn text_leaves_the_picture_when_its_face_is_a_system_one() {
 
 /// Each spread's glyph count, rendered.
 fn glyph_counts(book: &mut Book, section: usize) -> Vec<usize> {
-    (0..book.spreads(section)).map(|spread| book.render(Place { section, spread }).iter().map(|page| page.text.iter().map(|run| run.glyphs.len()).sum::<usize>()).sum()).collect()
+    (0..book.spreads(section))
+        .map(|spread| {
+            book.render(Place { section, spread }).iter().map(|page| page.text.iter().map(|run| run.glyphs.len()).sum::<usize>()).sum()
+        })
+        .collect()
 }
 
 #[test]

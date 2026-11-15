@@ -37,7 +37,18 @@ pub struct Select {
 
 impl Select {
     pub fn new(id: impl Into<ElementId>) -> Select {
-        Select { id: id.into(), options: Vec::new(), selected: None, placeholder: "Choose…".into(), size: Size::Md, disabled: false, invalid: false, force: None, on_change: None, style: StyleRefinement::default() }
+        Select {
+            id: id.into(),
+            options: Vec::new(),
+            selected: None,
+            placeholder: "Choose…".into(),
+            size: Size::Md,
+            disabled: false,
+            invalid: false,
+            force: None,
+            on_change: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn options<S: Into<SharedString>>(mut self, options: impl IntoIterator<Item = S>) -> Select {
@@ -55,7 +66,6 @@ impl Select {
         self.placeholder = text.into();
         self
     }
-
 
     pub fn disabled(mut self, disabled: bool) -> Select {
         self.disabled = disabled;
@@ -89,7 +99,18 @@ impl RenderOnce for Select {
         let chosen = self.selected.and_then(|i| self.options.get(i).cloned());
         let placeholder = chosen.is_none();
         let label = chosen.unwrap_or(self.placeholder);
-        let mut trigger = Trigger { base: gpui_kit::base::Button::new(self.id.clone()), id: self.id, label, placeholder, size: self.size, disabled: self.disabled, invalid: self.invalid, open: false, force: self.force, style: StyleRefinement::default() };
+        let mut trigger = Trigger {
+            base: gpui_kit::base::Button::new(self.id.clone()),
+            id: self.id,
+            label,
+            placeholder,
+            size: self.size,
+            disabled: self.disabled,
+            invalid: self.invalid,
+            open: false,
+            force: self.force,
+            style: StyleRefinement::default(),
+        };
         trigger.style.refine(&self.style);
         let _ = cx;
         let options = self.options;
@@ -171,7 +192,8 @@ impl RenderOnce for Trigger {
         let c = *crate::colors(cx);
         let size = self.size;
         let focus = crate::components::focus::keyed(&self.id, window, cx);
-        let focused = !self.disabled && (self.force == Some(Interaction::FocusVisible) || crate::components::focus::visible(&focus, window));
+        let focused =
+            !self.disabled && (self.force == Some(Interaction::FocusVisible) || crate::components::focus::visible(&focus, window));
         let hovered = !self.disabled && (self.open || matches!(self.force, Some(Interaction::Hover | Interaction::Pressed)));
         let shell = |hovered| shell(&c, Shell { focused, invalid: self.invalid, hovered, filled: false });
         let look = shell(hovered);
@@ -180,7 +202,11 @@ impl RenderOnce for Trigger {
         let lifted = shell(true);
         let (hover_border, hover_fill) = (lifted.border, c.foreground.opacity(0.11));
         let pressed_fill = crate::theme::mix(c.surface, gpui_kit::black(), 0.24);
-        let look = ShellLook { fill: if hovered && !focused { hover_fill } else { look.fill }, border: if hovered && !focused && !self.invalid { hover_border } else { look.border }, ..look };
+        let look = ShellLook {
+            fill: if hovered && !focused { hover_fill } else { look.fill },
+            border: if hovered && !focused && !self.invalid { hover_border } else { look.border },
+            ..look
+        };
         let trigger = self
             .base
             .track_focus(&focus)
@@ -198,18 +224,36 @@ impl RenderOnce for Trigger {
             .border_1()
             .border_color(look.border)
             .bg(if self.force == Some(Interaction::Pressed) && !self.disabled { pressed_fill } else { look.fill })
-            .shadow(if self.force == Some(Interaction::Pressed) && !self.disabled { vec![BoxShadow { color: gpui_kit::black().opacity(0.42), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: true }] } else { look.shadow })
+            .shadow(if self.force == Some(Interaction::Pressed) && !self.disabled {
+                vec![BoxShadow {
+                    color: gpui_kit::black().opacity(0.42),
+                    offset: point(px(0.), px(1.)),
+                    blur_radius: px(1.),
+                    spread_radius: px(0.),
+                    inset: true,
+                }]
+            } else {
+                look.shadow
+            })
             .font_family(FONT)
             .text_style(size.text())
             .text_color(if self.placeholder { c.muted_foreground } else { c.foreground })
             .whitespace_nowrap()
             .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
-            .when(!self.disabled, |d| d.cursor_pointer().when(!focused, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill))).active(move |s| s.bg(pressed_fill)))
+            .when(!self.disabled, |d| {
+                d.cursor_pointer()
+                    .when(!focused, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
+                    .active(move |s| s.bg(pressed_fill))
+            })
             .child(div().flex_1().min_w_0().truncate().text_left().child(self.label))
-            .child(Icon::new("chevron-down").size(match size {
-                Size::Xs => IconSize::Xs,
-                _ => IconSize::Sm,
-            }).color(c.muted_foreground));
+            .child(
+                Icon::new("chevron-down")
+                    .size(match size {
+                        Size::Xs => IconSize::Xs,
+                        _ => IconSize::Sm,
+                    })
+                    .color(c.muted_foreground),
+            );
         gpui_kit::base::StyledExt::refine_style(trigger, &self.style)
     }
 }

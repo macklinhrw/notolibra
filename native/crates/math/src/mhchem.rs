@@ -62,13 +62,7 @@ fn is_js_space(c: char) -> bool {
     matches!(
         c,
         '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
     )
 }
 
@@ -102,11 +96,7 @@ impl M {
     fn s(&self) -> String {
         match self {
             M::S(s) => s.clone(),
-            M::A(v) => v
-                .iter()
-                .map(|x| x.clone().unwrap_or_default())
-                .collect::<Vec<_>>()
-                .join(","),
+            M::A(v) => v.iter().map(|x| x.clone().unwrap_or_default()).collect::<Vec<_>>().join(","),
         }
     }
     /// JS `m[i]` (a character when `m` is a string).
@@ -174,11 +164,7 @@ impl Buf {
     /// `for (p in buffer) if (p !== 'parenthesisLevel' && p !== 'beginsWithBond') delete buffer[p]`.
     fn clear_keep(&mut self) {
         let (paren, bond) = (self.paren, self.begins_with_bond);
-        *self = Buf {
-            paren,
-            begins_with_bond: bond,
-            ..Buf::default()
-        };
+        *self = Buf { paren, begins_with_bond: bond, ..Buf::default() };
     }
     /// `for (p in buffer) delete buffer[p]`.
     fn clear(&mut self) {
@@ -217,38 +203,13 @@ macro_rules! t {
 
 static CE: &Def = &[
     ("empty", &[("*", t!([("output", N)]))]),
-    (
-        "else",
-        &[("0|1|2", t!([("beginsWithBond=false", N)], "", true, true))],
-    ),
+    ("else", &[("0|1|2", t!([("beginsWithBond=false", N)], "", true, true))]),
     ("oxidation$", &[("0", t!([("oxidation-output", N)]))]),
-    (
-        "CMT",
-        &[
-            ("r", t!([("rdt=", N)], "rt")),
-            ("rd", t!([("rqt=", N)], "rdt")),
-        ],
-    ),
-    (
-        "arrowUpDown",
-        &[(
-            "0|1|2|as",
-            t!([("sb=false", N), ("output", N), ("operator", N)], "1"),
-        )],
-    ),
-    (
-        "uprightEntities",
-        &[("0|1|2", t!([("o=", N), ("output", N)], "1"))],
-    ),
+    ("CMT", &[("r", t!([("rdt=", N)], "rt")), ("rd", t!([("rqt=", N)], "rdt"))]),
+    ("arrowUpDown", &[("0|1|2|as", t!([("sb=false", N), ("output", N), ("operator", N)], "1"))]),
+    ("uprightEntities", &[("0|1|2", t!([("o=", N), ("output", N)], "1"))]),
     ("orbital", &[("0|1|2|3", t!([("o=", N)], "o"))]),
-    (
-        "->",
-        &[
-            ("0|1|2|3", t!([("r=", N)], "r")),
-            ("a|as", t!([("output", N), ("r=", N)], "r")),
-            ("*", t!([("output", N), ("r=", N)], "r")),
-        ],
-    ),
+    ("->", &[("0|1|2|3", t!([("r=", N)], "r")), ("a|as", t!([("output", N), ("r=", N)], "r")), ("*", t!([("output", N), ("r=", N)], "r"))]),
     (
         "+",
         &[
@@ -257,30 +218,12 @@ static CE: &Def = &[
             ("q", t!([("d=", N)], "qd")),
             ("qd|qD", t!([("d=", N)], "qd")),
             ("dq", t!([("output", N), ("d=", N)], "d")),
-            (
-                "3",
-                t!([("sb=false", N), ("output", N), ("operator", N)], "0"),
-            ),
+            ("3", t!([("sb=false", N), ("output", N), ("operator", N)], "0")),
         ],
     ),
     ("amount", &[("0|2", t!([("a=", N)], "a"))]),
-    (
-        "pm-operator",
-        &[(
-            "0|1|2|a|as",
-            t!(
-                [("sb=false", N), ("output", N), ("operator", Os("\\pm"))],
-                "0"
-            ),
-        )],
-    ),
-    (
-        "operator",
-        &[(
-            "0|1|2|a|as",
-            t!([("sb=false", N), ("output", N), ("operator", N)], "0"),
-        )],
-    ),
+    ("pm-operator", &[("0|1|2|a|as", t!([("sb=false", N), ("output", N), ("operator", Os("\\pm"))], "0"))]),
+    ("operator", &[("0|1|2|a|as", t!([("sb=false", N), ("output", N), ("operator", N)], "0"))]),
     (
         "-$",
         &[
@@ -292,31 +235,15 @@ static CE: &Def = &[
             ("qD|dq", t!([("output", N), ("bond", Os("-"))], "3")),
         ],
     ),
-    (
-        "-9",
-        &[("3|o", t!([("output", N), ("insert", Os("hyphen"))], "3"))],
-    ),
+    ("-9", &[("3|o", t!([("output", N), ("insert", Os("hyphen"))], "3"))]),
     (
         "- orbital overlap",
-        &[
-            ("o", t!([("output", N), ("insert", Os("hyphen"))], "2")),
-            ("d", t!([("output", N), ("insert", Os("hyphen"))], "2")),
-        ],
+        &[("o", t!([("output", N), ("insert", Os("hyphen"))], "2")), ("d", t!([("output", N), ("insert", Os("hyphen"))], "2"))],
     ),
     (
         "-",
         &[
-            (
-                "0|1|2",
-                t!(
-                    [
-                        ("output", Oi(1)),
-                        ("beginsWithBond=true", N),
-                        ("bond", Os("-"))
-                    ],
-                    "3"
-                ),
-            ),
+            ("0|1|2", t!([("output", Oi(1)), ("beginsWithBond=true", N), ("bond", Os("-"))], "3")),
             ("3", t!([("bond", Os("-"))])),
             ("a", t!([("output", N), ("insert", Os("hyphen"))], "2")),
             ("as", t!([("output", Oi(2)), ("bond", Os("-"))], "3")),
@@ -359,83 +286,33 @@ static CE: &Def = &[
     (
         "1st-level escape",
         &[
-            (
-                "1|2",
-                t!([("output", N), ("insert+p1", Os("1st-level escape"))]),
-            ),
-            (
-                "*",
-                t!([("output", N), ("insert+p1", Os("1st-level escape"))], "0"),
-            ),
+            ("1|2", t!([("output", N), ("insert+p1", Os("1st-level escape"))])),
+            ("*", t!([("output", N), ("insert+p1", Os("1st-level escape"))], "0")),
         ],
     ),
-    (
-        "[(...)]",
-        &[
-            ("r|rt", t!([("rd=", N)], "rd")),
-            ("rd|rdt", t!([("rq=", N)], "rdq")),
-        ],
-    ),
+    ("[(...)]", &[("r|rt", t!([("rd=", N)], "rd")), ("rd|rdt", t!([("rq=", N)], "rdq"))]),
     (
         "...",
         &[
-            (
-                "o|d|D|dq|qd|qD",
-                t!([("output", N), ("bond", Os("..."))], "3"),
-            ),
-            (
-                "*",
-                t!([("output", Oi(1)), ("insert", Os("ellipsis"))], "1"),
-            ),
+            ("o|d|D|dq|qd|qD", t!([("output", N), ("bond", Os("..."))], "3")),
+            ("*", t!([("output", Oi(1)), ("insert", Os("ellipsis"))], "1")),
         ],
     ),
-    (
-        ". |* ",
-        &[(
-            "*",
-            t!([("output", N), ("insert", Os("addition compound"))], "1"),
-        )],
-    ),
-    (
-        "state of aggregation $",
-        &[("*", t!([("output", N), ("state of aggregation", N)], "1"))],
-    ),
+    (". |* ", &[("*", t!([("output", N), ("insert", Os("addition compound"))], "1"))]),
+    ("state of aggregation $", &[("*", t!([("output", N), ("state of aggregation", N)], "1"))]),
     (
         "{[(",
         &[
-            (
-                "a|as|o",
-                t!([("o=", N), ("output", N), ("parenthesisLevel++", N)], "2"),
-            ),
-            (
-                "0|1|2|3",
-                t!([("o=", N), ("output", N), ("parenthesisLevel++", N)], "2"),
-            ),
-            (
-                "*",
-                t!(
-                    [
-                        ("output", N),
-                        ("o=", N),
-                        ("output", N),
-                        ("parenthesisLevel++", N)
-                    ],
-                    "2"
-                ),
-            ),
+            ("a|as|o", t!([("o=", N), ("output", N), ("parenthesisLevel++", N)], "2")),
+            ("0|1|2|3", t!([("o=", N), ("output", N), ("parenthesisLevel++", N)], "2")),
+            ("*", t!([("output", N), ("o=", N), ("output", N), ("parenthesisLevel++", N)], "2")),
         ],
     ),
     (
         ")]}",
         &[
-            (
-                "0|1|2|3|b|p|bp|o",
-                t!([("o=", N), ("parenthesisLevel--", N)], "o"),
-            ),
-            (
-                "a|as|d|D|q|qd|qD|dq",
-                t!([("output", N), ("o=", N), ("parenthesisLevel--", N)], "o"),
-            ),
+            ("0|1|2|3|b|p|bp|o", t!([("o=", N), ("parenthesisLevel--", N)], "o")),
+            ("a|as|d|D|q|qd|qD|dq", t!([("output", N), ("o=", N), ("parenthesisLevel--", N)], "o")),
         ],
     ),
     (", ", &[("*", t!([("output", N), ("comma", N)], "0"))]),
@@ -461,10 +338,7 @@ static CE: &Def = &[
             ("dq", t!([("output", N), ("d=", N)], "d")),
         ],
     ),
-    (
-        "_{(state of aggregation)}$",
-        &[("d|D|q|qd|qD|dq", t!([("output", N), ("q=", N)], "q"))],
-    ),
+    ("_{(state of aggregation)}$", &[("d|D|q|qd|qD|dq", t!([("output", N), ("q=", N)], "q"))]),
     (
         "_{(...)}|_($...$)|_9|_\\x{}{}|_\\x{}|_\\x",
         &[
@@ -475,28 +349,10 @@ static CE: &Def = &[
             ("q|qd|qD|dq", t!([("output", N), ("q=", N)], "q")),
         ],
     ),
-    (
-        "=<>",
-        &[(
-            "0|1|2|3|a|as|o|q|d|D|qd|qD|dq",
-            t!([("output", Oi(2)), ("bond", N)], "3"),
-        )],
-    ),
-    (
-        "#",
-        &[(
-            "0|1|2|3|a|as|o",
-            t!([("output", Oi(2)), ("bond", Os("#"))], "3"),
-        )],
-    ),
+    ("=<>", &[("0|1|2|3|a|as|o|q|d|D|qd|qD|dq", t!([("output", Oi(2)), ("bond", N)], "3"))]),
+    ("#", &[("0|1|2|3|a|as|o", t!([("output", Oi(2)), ("bond", Os("#"))], "3"))]),
     ("{}", &[("*", t!([("output", Oi(1))], "1"))]),
-    (
-        "{...}",
-        &[
-            ("0|1|2|3|a|as|b|p|bp", t!([("o=", N)], "o")),
-            ("o|d|D|q|qd|qD|dq", t!([("output", N), ("o=", N)], "o")),
-        ],
-    ),
+    ("{...}", &[("0|1|2|3|a|as|b|p|bp", t!([("o=", N)], "o")), ("o|d|D|q|qd|qD|dq", t!([("output", N), ("o=", N)], "o"))]),
     (
         "$...$",
         &[
@@ -506,53 +362,20 @@ static CE: &Def = &[
             ("q|d|D|qd|qD|dq", t!([("output", N), ("o=", N)], "o")),
         ],
     ),
-    (
-        "\\bond{(...)}",
-        &[("*", t!([("output", Oi(2)), ("bond", N)], "3"))],
-    ),
-    (
-        "\\frac{(...)}",
-        &[("*", t!([("output", Oi(1)), ("frac-output", N)], "3"))],
-    ),
-    (
-        "\\overset{(...)}",
-        &[("*", t!([("output", Oi(2)), ("overset-output", N)], "3"))],
-    ),
-    (
-        "\\underset{(...)}",
-        &[("*", t!([("output", Oi(2)), ("underset-output", N)], "3"))],
-    ),
-    (
-        "\\underbrace{(...)}",
-        &[("*", t!([("output", Oi(2)), ("underbrace-output", N)], "3"))],
-    ),
-    (
-        "\\color{(...)}{(...)}1|\\color(...){(...)}2",
-        &[("*", t!([("output", Oi(2)), ("color-output", N)], "3"))],
-    ),
-    (
-        "\\color{(...)}0",
-        &[("*", t!([("output", Oi(2)), ("color0-output", N)]))],
-    ),
-    (
-        "\\ce{(...)}",
-        &[("*", t!([("output", Oi(2)), ("ce", N)], "3"))],
-    ),
+    ("\\bond{(...)}", &[("*", t!([("output", Oi(2)), ("bond", N)], "3"))]),
+    ("\\frac{(...)}", &[("*", t!([("output", Oi(1)), ("frac-output", N)], "3"))]),
+    ("\\overset{(...)}", &[("*", t!([("output", Oi(2)), ("overset-output", N)], "3"))]),
+    ("\\underset{(...)}", &[("*", t!([("output", Oi(2)), ("underset-output", N)], "3"))]),
+    ("\\underbrace{(...)}", &[("*", t!([("output", Oi(2)), ("underbrace-output", N)], "3"))]),
+    ("\\color{(...)}{(...)}1|\\color(...){(...)}2", &[("*", t!([("output", Oi(2)), ("color-output", N)], "3"))]),
+    ("\\color{(...)}0", &[("*", t!([("output", Oi(2)), ("color0-output", N)]))]),
+    ("\\ce{(...)}", &[("*", t!([("output", Oi(2)), ("ce", N)], "3"))]),
     ("\\,", &[("*", t!([("output", Oi(1)), ("copy", N)], "1"))]),
     (
         "\\x{}{}|\\x{}|\\x",
-        &[
-            (
-                "0|1|2|3|a|as|b|p|bp|o|c0",
-                t!([("o=", N), ("output", N)], "3"),
-            ),
-            ("*", t!([("output", N), ("o=", N), ("output", N)], "3")),
-        ],
+        &[("0|1|2|3|a|as|b|p|bp|o|c0", t!([("o=", N), ("output", N)], "3")), ("*", t!([("output", N), ("o=", N), ("output", N)], "3"))],
     ),
-    (
-        "others",
-        &[("*", t!([("output", Oi(1)), ("copy", N)], "3"))],
-    ),
+    ("others", &[("*", t!([("output", Oi(1)), ("copy", N)], "3"))]),
     (
         "else2",
         &[
@@ -590,19 +413,13 @@ static TEXT: &Def = &[
     ("{...}", &[("*", t!([("text=", N)]))]),
     ("${(...)}$|$(...)$", &[("*", t!([("tex-math", N)]))]),
     ("\\greek", &[("*", t!([("output", N), ("rm", N)]))]),
-    (
-        "\\,|\\x{}{}|\\x{}|\\x",
-        &[("*", t!([("output", N), ("copy", N)]))],
-    ),
+    ("\\,|\\x{}{}|\\x{}|\\x", &[("*", t!([("output", N), ("copy", N)]))]),
     ("else", &[("*", t!([("text=", N)]))]),
 ];
 
 static PQ: &Def = &[
     ("empty", &[("*", t!([]))]),
-    (
-        "state of aggregation $",
-        &[("*", t!([("state of aggregation", N)]))],
-    ),
+    ("state of aggregation $", &[("*", t!([("state of aggregation", N)]))]),
     ("i$", &[("0", t!([], "!f", true, false))]),
     ("(KV letters),", &[("0", t!([("rm", N)], "0"))]),
     ("formula$", &[("0", t!([], "f", true, false))]),
@@ -613,14 +430,8 @@ static PQ: &Def = &[
     ("a-z", &[("f", t!([("tex-math", N)]))]),
     ("letters", &[("*", t!([("rm", N)]))]),
     ("-9.,9", &[("*", t!([("9,9", N)]))]),
-    (
-        ",",
-        &[("*", t!([("insert+p1", Os("comma enumeration S"))]))],
-    ),
-    (
-        "\\color{(...)}{(...)}1|\\color(...){(...)}2",
-        &[("*", t!([("color-output", N)]))],
-    ),
+    (",", &[("*", t!([("insert+p1", Os("comma enumeration S"))]))]),
+    ("\\color{(...)}{(...)}1|\\color(...){(...)}2", &[("*", t!([("color-output", N)]))]),
     ("\\color{(...)}0", &[("*", t!([("color0-output", N)]))]),
     ("\\ce{(...)}", &[("*", t!([("ce", N)]))]),
     ("\\,|\\x{}{}|\\x{}|\\x", &[("*", t!([("copy", N)]))]),
@@ -640,10 +451,7 @@ static BD: &Def = &[
     ("'", &[("*", t!([("insert", Os("prime"))]))]),
     ("${(...)}$|$(...)$", &[("*", t!([("tex-math", N)]))]),
     ("{(...)}", &[("*", t!([("text", N)]))]),
-    (
-        "\\color{(...)}{(...)}1|\\color(...){(...)}2",
-        &[("*", t!([("color-output", N)]))],
-    ),
+    ("\\color{(...)}{(...)}1|\\color(...){(...)}2", &[("*", t!([("color-output", N)]))]),
     ("\\color{(...)}0", &[("*", t!([("color0-output", N)]))]),
     ("\\ce{(...)}", &[("*", t!([("ce", N)]))]),
     ("\\,|\\x{}{}|\\x{}|\\x", &[("*", t!([("copy", N)]))]),
@@ -672,11 +480,7 @@ static TEX_MATH_TIGHT: &Def = &[
     ("else", &[("*", t!([("o=", N)]))]),
 ];
 
-static NINE_NINE: &Def = &[
-    ("empty", &[("*", t!([]))]),
-    (",", &[("*", t!([("comma", N)]))]),
-    ("else", &[("*", t!([("copy", N)]))]),
-];
+static NINE_NINE: &Def = &[("empty", &[("*", t!([]))]), (",", &[("*", t!([("comma", N)]))]), ("else", &[("*", t!([("copy", N)]))])];
 
 static PU: &Def = &[
     ("empty", &[("*", t!([("output", N)]))]),
@@ -685,21 +489,11 @@ static PU: &Def = &[
     ("(-)(9)^(-9)", &[("0", t!([("number^", N)], "a"))]),
     ("(-)(9.,9)(e)(99)", &[("0", t!([("enumber", N)], "a"))]),
     ("space", &[("0|a", t!([]))]),
-    (
-        "pm-operator",
-        &[("0|a", t!([("operator", Os("\\pm"))], "0"))],
-    ),
+    ("pm-operator", &[("0|a", t!([("operator", Os("\\pm"))], "0"))]),
     ("operator", &[("0|a", t!([("copy", N)], "0"))]),
     ("//", &[("d", t!([("o=", N)], "/"))]),
     ("/", &[("d", t!([("o=", N)], "/"))]),
-    (
-        "{...}|else",
-        &[
-            ("0|d", t!([("d=", N)], "d")),
-            ("a", t!([("space", N), ("d=", N)], "d")),
-            ("/|q", t!([("q=", N)], "q")),
-        ],
-    ),
+    ("{...}|else", &[("0|d", t!([("d=", N)], "d")), ("a", t!([("space", N), ("d=", N)], "d")), ("/|q", t!([("q=", N)], "q"))]),
 ];
 
 static PU_2: &Def = &[
@@ -708,18 +502,12 @@ static PU_2: &Def = &[
     ("\\x", &[("*", t!([("rm=", N)]))]),
     ("space", &[("*", t!([("output", N), ("space", N)], "0"))]),
     ("^{(...)}|^(-1)", &[("1", t!([("^(-1)", N)]))]),
-    (
-        "-9.,9",
-        &[("0", t!([("rm=", N)], "0")), ("1", t!([("^(-1)", N)], "0"))],
-    ),
+    ("-9.,9", &[("0", t!([("rm=", N)], "0")), ("1", t!([("^(-1)", N)], "0"))]),
     ("{...}|else", &[("*", t!([("rm=", N)], "1"))]),
 ];
 
 static PU_9_9: &Def = &[
-    (
-        "empty",
-        &[("0", t!([("output-0", N)])), ("o", t!([("output-o", N)]))],
-    ),
+    ("empty", &[("0", t!([("output-0", N)])), ("o", t!([("output-o", N)]))]),
     (",", &[("0", t!([("output-0", N), ("comma", N)], "o"))]),
     (".", &[("0", t!([("output-0", N), ("copy", N)], "o"))]),
     ("else", &[("*", t!([("text=", N)]))]),
@@ -733,11 +521,7 @@ struct Machine {
 /// JS own-property order: integer-like keys ascending first, then insertion order.
 fn js_order<T>(items: &'static [(&'static str, T)]) -> Vec<&'static (&'static str, T)> {
     let index = |k: &str| -> Option<u32> {
-        let canonical = k == "0"
-            || (!k.starts_with('0')
-                && !k.is_empty()
-                && k.len() < 10
-                && k.bytes().all(|b| b.is_ascii_digit()));
+        let canonical = k == "0" || (!k.starts_with('0') && !k.is_empty() && k.len() < 10 && k.bytes().all(|b| b.is_ascii_digit()));
         if canonical { k.parse().ok() } else { None }
     };
     let mut ints: Vec<_> = items.iter().filter(|(k, _)| index(k).is_some()).collect();
@@ -795,9 +579,7 @@ fn machine(name: &str) -> Option<&'static Machine> {
                 ("pu-2", PU_2),
                 ("pu-9,9", PU_9_9),
             ];
-            defs.into_iter()
-                .map(|(n, d)| (n, create_transitions(d)))
-                .collect()
+            defs.into_iter().map(|(n, d)| (n, create_transitions(d))).collect()
         })
         .get(name)
 }
@@ -807,8 +589,7 @@ fn go(input: &str, state_machine: &str) -> R<Vec<O>> {
     if input.is_empty() {
         return Ok(Vec::new());
     }
-    let mach = machine(state_machine)
-        .ok_or_else(|| "Cannot read properties of undefined (reading 'transitions')".to_string())?;
+    let mach = machine(state_machine).ok_or_else(|| "Cannot read properties of undefined (reading 'transitions')".to_string())?;
     let mut input: String = {
         let mut s = String::with_capacity(input.len());
         for c in input.chars() {
@@ -833,11 +614,7 @@ fn go(input: &str, state_machine: &str) -> R<Vec<O>> {
         } else {
             watchdog -= 1;
         }
-        let ts = mach
-            .trans
-            .get(state)
-            .or_else(|| mach.trans.get("*"))
-            .ok_or(BUG_U)?;
+        let ts = mach.trans.get(state).or_else(|| mach.trans.get("*")).ok_or(BUG_U)?;
         for &(pattern, task) in ts {
             let Some((m, len)) = match_(pattern, &input)? else {
                 continue;
@@ -927,11 +704,7 @@ fn find_observe_groups(
     let Some(l1) = beg_incl.at(input) else {
         return Ok(None);
     };
-    let end = if end_incl.truthy() {
-        end_incl
-    } else {
-        end_excl
-    };
+    let end = if end_incl.truthy() { end_incl } else { end_excl };
     let Some((e_begin, e_end)) = observe_end(input, l1, end)? else {
         return Ok(None);
     };
@@ -939,16 +712,11 @@ fn find_observe_groups(
     let Some((b2e, b2i, e2i, e2e)) = second else {
         return Ok(Some((M::S(match1.to_string()), l0 + e_end)));
     };
-    let Some((group2, l2)) = find_observe_groups(&input[e_end..], b2e, b2i, e2i, e2e, None, false)?
-    else {
+    let Some((group2, l2)) = find_observe_groups(&input[e_end..], b2e, b2i, e2i, e2e, None, false)? else {
         return Ok(None);
     };
     let group2 = group2.s();
-    let m = if combine {
-        M::S(format!("{match1}{group2}"))
-    } else {
-        M::A(vec![Some(match1.to_string()), Some(group2)])
-    };
+    let m = if combine { M::S(format!("{match1}{group2}")) } else { M::A(vec![Some(match1.to_string()), Some(group2)]) };
     Ok(Some((m, l0 + e_end + l2)))
 }
 
@@ -976,8 +744,7 @@ const GREEK_MACRO: &str = concat!(
 const NUM_GROUPS_E: &str = r"^(\+\-|\+\/\-|\+|\-|\\pm\s?)?([0-9]+(?:[,.][0-9]+)?|[0-9]*(?:\.[0-9]+))?(\((?:[0-9]+(?:[,.][0-9]+)?|[0-9]*(?:\.[0-9]+))\))?(?:([eE]|\s*(\*|x|\\times|×)\s*10\^)([+\-]?[0-9]+|\{[+\-]?[0-9]+\}))?";
 const NUM_GROUPS_POW: &str = r"^(\+\-|\+\/\-|\+|\-|\\pm\s?)?([0-9]+(?:[,.][0-9]+)?|[0-9]*(?:\.[0-9]+)?)\^([+\-]?[0-9]+|\{[+\-]?[0-9]+\})";
 const AMOUNT: &str = r"^(?:(?:(?:\([+\-]?[0-9]+\/[0-9]+\)|[+\-]?(?:[0-9]+|\$[a-z]\$|[a-z])\/[0-9]+|[+\-]?[0-9]+[.,][0-9]+|[+\-]?\.[0-9]+|[+\-]?[0-9]+)(?:[a-z](?=\s*[A-Z]))?)|[+\-]?[a-z](?=\s*[A-Z])|\+(?!\s))";
-const AMOUNT_MATH: &str =
-    r"^\$(?:\(?[+\-]?(?:[0-9]*[a-z]?[+\-])?[0-9]*[a-z](?:[+\-][0-9]*[a-z]?)?\)?|\+|-)\$$";
+const AMOUNT_MATH: &str = r"^\$(?:\(?[+\-]?(?:[0-9]*[a-z]?[+\-])?[0-9]*[a-z](?:[+\-][0-9]*[a-z]?)?\)?|\+|-)\$$";
 const MACRO_BRACE: P = P::R(r"^\\[a-zA-Z]+\{");
 const SECOND_BRACED: Option<(P, P, P, P)> = Some((P::S("{"), P::S(""), P::S(""), P::S("}")));
 const SECOND_INCL: Option<(P, P, P, P)> = Some((P::S(""), P::S("{"), P::S("}"), P::S("")));
@@ -986,8 +753,7 @@ const SECOND_INCL: Option<(P, P, P, P)> = Some((P::S(""), P::S("{"), P::S("}"), 
 fn match_(name: &str, s: &str) -> R<Option<(M, usize)>> {
     use P::S as L;
     let fog = |be, bi, ei, ee| find_observe_groups(s, be, bi, ei, ee, None, false);
-    let fog2 =
-        |be, bi, ei, ee, second, combine| find_observe_groups(s, be, bi, ei, ee, second, combine);
+    let fog2 = |be, bi, ei, ee, second, combine| find_observe_groups(s, be, bi, ei, ee, second, combine);
     let rx = |src: &'static str| rx_match(src, s);
     Ok(match name {
         "empty" => rx(r"^$"),
@@ -1031,16 +797,11 @@ fn match_(name: &str, s: &str) -> R<Option<(M, usize)>> {
         "-9.,9" => rx(r"^[+\-]?(?:[0-9]+(?:[,.][0-9]+)?|[0-9]*(?:\.[0-9]+))"),
         "-9.,9 no missing 0" => rx(r"^[+\-]?[0-9]+(?:[.,][0-9]+)?"),
         "(-)(9.,9)(e)(99)" | "(-)(9)^(-9)" => {
-            let src = if name == "(-)(9)^(-9)" {
-                NUM_GROUPS_POW
-            } else {
-                NUM_GROUPS_E
-            };
+            let src = if name == "(-)(9)^(-9)" { NUM_GROUPS_POW } else { NUM_GROUPS_E };
             match rx::re(src).exec(s) {
-                Some(c) if c[0].is_some_and(|x| !x.is_empty()) => Some((
-                    M::A(c[1..].iter().map(|x| x.map(String::from)).collect()),
-                    c[0].unwrap().len(),
-                )),
+                Some(c) if c[0].is_some_and(|x| !x.is_empty()) => {
+                    Some((M::A(c[1..].iter().map(|x| x.map(String::from)).collect()), c[0].unwrap().len()))
+                }
                 _ => None,
             }
         }
@@ -1048,9 +809,7 @@ fn match_(name: &str, s: &str) -> R<Option<(M, usize)>> {
             // (aq), (aq,$\infty$), (aq, sat) AND end of 'phrase'; OR crystal system ($o$) (\ca$c$)
             let a = fog(L(""), P::R(r"^\([a-z]{1,3}(?=[\),])"), L(")"), L(""))?;
             match a {
-                Some((m, l)) if rx::re(r"^($|[\s,;\)\]\}])").exec(&s[l..]).is_some() => {
-                    Some((m, l))
-                }
+                Some((m, l)) if rx::re(r"^($|[\s,;\)\]\}])").exec(&s[l..]).is_some() => Some((m, l)),
                 _ => rx(r"^(?:\((?:\\ca\s?)?\$[amothc]\$\))"),
             }
         }
@@ -1109,26 +868,10 @@ fn match_(name: &str, s: &str) -> R<Option<(M, usize)>> {
         "\\frac{(...)}" => fog2(L("\\frac{"), L(""), L(""), L("}"), SECOND_BRACED, false)?,
         "\\overset{(...)}" => fog2(L("\\overset{"), L(""), L(""), L("}"), SECOND_BRACED, false)?,
         "\\underset{(...)}" => fog2(L("\\underset{"), L(""), L(""), L("}"), SECOND_BRACED, false)?,
-        "\\underbrace{(...)}" => fog2(
-            L("\\underbrace{"),
-            L(""),
-            L(""),
-            L("}_"),
-            SECOND_BRACED,
-            false,
-        )?,
+        "\\underbrace{(...)}" => fog2(L("\\underbrace{"), L(""), L(""), L("}_"), SECOND_BRACED, false)?,
         "\\color{(...)}0" => fog(L("\\color{"), L(""), L(""), L("}"))?,
-        "\\color{(...)}{(...)}1" => {
-            fog2(L("\\color{"), L(""), L(""), L("}"), SECOND_BRACED, false)?
-        }
-        "\\color(...){(...)}2" => fog2(
-            L("\\color"),
-            L("\\"),
-            L(""),
-            P::R(r"^(?=\{)"),
-            SECOND_BRACED,
-            false,
-        )?,
+        "\\color{(...)}{(...)}1" => fog2(L("\\color{"), L(""), L(""), L("}"), SECOND_BRACED, false)?,
+        "\\color(...){(...)}2" => fog2(L("\\color"), L("\\"), L(""), P::R(r"^(?=\{)"), SECOND_BRACED, false)?,
         "\\ce{(...)}" => fog(L("\\ce{"), L(""), L(""), L("}"))?,
         "oxidation$" => rx(r"^(?:[+-][IVX]+|\\pm\s*0|\$\\pm\$\s*0)$"),
         "d-oxidation$" => rx(r"^(?:[+-]?\s?[IVX]+|\\pm\s*0|\$\\pm\$\s*0)$"),
@@ -1188,11 +931,7 @@ fn match_(name: &str, s: &str) -> R<Option<(M, usize)>> {
 
 /// `concatArray(output, m)` for an action returning a bare string.
 fn str_out(s: String) -> Vec<O> {
-    if s.is_empty() {
-        Vec::new()
-    } else {
-        vec![O::S(s)]
-    }
+    if s.is_empty() { Vec::new() } else { vec![O::S(s)] }
 }
 
 fn opt_or(option: Opt, m: &M) -> String {
@@ -1250,10 +989,7 @@ fn action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Vec<O>> {
         },
         "copy" => match m {
             M::S(s) => str_out(s.clone()),
-            M::A(v) => v
-                .iter()
-                .map(|x| O::S(x.clone().unwrap_or_default()))
-                .collect(),
+            M::A(v) => v.iter().map(|x| O::S(x.clone().unwrap_or_default())).collect(),
         },
         "rm" => vec![O::P("rm", m.s())],
         "text" => go(&m.s(), "text")?,
@@ -1266,10 +1002,7 @@ fn action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Vec<O>> {
         "tex-math" => go(&m.s(), "tex-math")?,
         "tex-math tight" => go(&m.s(), "tex-math tight")?,
         "bond" => vec![O::P("bond", opt_or(option, m))],
-        "color0-output" => vec![O::P(
-            "color0",
-            m.at(0).unwrap_or_else(|| "undefined".into()),
-        )],
+        "color0-output" => vec![O::P("color0", m.at(0).unwrap_or_else(|| "undefined".into()))],
         "ce" => go(&m.s(), "ce")?,
         "1/2" => {
             let mut ret = Vec::new();
@@ -1281,10 +1014,7 @@ fn action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Vec<O>> {
             let n = rx::re(r"^([0-9]+|\$[a-z]\$|[a-z])\/([0-9]+)(\$[a-z]\$|[a-z])?$")
                 .exec(&s)
                 .ok_or("Cannot read properties of null (reading '1')")?;
-            ret.push(O::Frac(
-                n[1].unwrap_or("").replace('$', ""),
-                n[2].unwrap_or("").to_string(),
-            ));
+            ret.push(O::Frac(n[1].unwrap_or("").replace('$', ""), n[2].unwrap_or("").to_string()));
             if let Some(n3) = n[3].filter(|x| !x.is_empty()) {
                 ret.push(O::P("tex-math", n3.replace('$', "")));
             }
@@ -1300,11 +1030,7 @@ fn machine_action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Op
     let none = Vec::new;
     Ok(Some(match (sm, name) {
         ("ce", "o after d") => {
-            let ret = if b
-                .d
-                .as_deref()
-                .is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit()))
-            {
+            let ret = if b.d.as_deref().is_some_and(|d| !d.is_empty() && d.bytes().all(|c| c.is_ascii_digit())) {
                 let tmp = b.d.take();
                 let ret = ce_output(b, N)?;
                 b.b = tmp;
@@ -1338,15 +1064,7 @@ fn machine_action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Op
             let c4 = match_("$one lowercase latin letter$ $", &o)?.is_some();
             let c1_whole = c1.as_ref().is_some_and(|(_, l)| *l == o.len());
             let hyphen_follows = m.s() == "-" && (c1_whole || c2 || c3 || c4);
-            if hyphen_follows
-                && !t(&b.a)
-                && !t(&b.b)
-                && !t(&b.p)
-                && !t(&b.d)
-                && !t(&b.q)
-                && c1.is_none()
-                && c3
-            {
+            if hyphen_follows && !t(&b.a) && !t(&b.b) && !t(&b.p) && !t(&b.d) && !t(&b.q) && c1.is_none() && c3 {
                 b.o = Some(format!("${o}$"));
             }
             let mut ret = Vec::new();
@@ -1425,10 +1143,7 @@ fn machine_action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Op
         ("ce" | "pq" | "bd", "color-output") => {
             let inner = if sm == "ce" { "ce" } else { sm };
             let color2 = go(&m.at(1).unwrap_or_default(), inner)?;
-            vec![O::Color(
-                m.at(0).unwrap_or_else(|| "undefined".into()),
-                color2,
-            )]
+            vec![O::Color(m.at(0).unwrap_or_else(|| "undefined".into()), color2)]
         }
         ("ce", "r=") => {
             b.r = Some(m.s());
@@ -1502,10 +1217,7 @@ fn machine_action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Op
                 }
             }
             if t(&m3) {
-                ret.push(O::S(format!(
-                    "10^{{{}}}",
-                    m.at(5).unwrap_or_else(|| "undefined".into())
-                )));
+                ret.push(O::S(format!("10^{{{}}}", m.at(5).unwrap_or_else(|| "undefined".into()))));
             }
             ret
         }
@@ -1513,10 +1225,7 @@ fn machine_action(sm: &str, name: &str, b: &mut Buf, m: &M, option: Opt) -> R<Op
             let mut ret = Vec::new();
             push_sign(&mut ret, m.at(0));
             ret.extend(go(&m.at(1).unwrap_or_default(), "pu-9,9")?);
-            ret.push(O::S(format!(
-                "^{{{}}}",
-                m.at(2).unwrap_or_else(|| "undefined".into())
-            )));
+            ret.push(O::S(format!("^{{{}}}", m.at(2).unwrap_or_else(|| "undefined".into()))));
             ret
         }
         ("pu", "space") => vec![O::T("pu-space-1")],
@@ -1615,10 +1324,7 @@ fn ce_output(b: &mut Buf, entity_follows: Opt) -> R<Vec<O>> {
                 b.o = b.a.take();
                 b.d = b.b.take();
                 b.q = b.p.take();
-            } else if t(&b.o)
-                && b.dtype == Some("kv")
-                && match_("d-oxidation$", opt_str(&b.d))?.is_some()
-            {
+            } else if t(&b.o) && b.dtype == Some("kv") && match_("d-oxidation$", opt_str(&b.d))?.is_some() {
                 b.dtype = Some("oxidation");
             } else if t(&b.o) && b.dtype == Some("kv") && !t(&b.q) {
                 b.dtype = None;
@@ -1629,14 +1335,7 @@ fn ce_output(b: &mut Buf, entity_follows: Opt) -> R<Vec<O>> {
                 p: go(opt_str(&b.p), "pq")?,
                 o: go(opt_str(&b.o), "o")?,
                 q: go(opt_str(&b.q), "pq")?,
-                d: go(
-                    opt_str(&b.d),
-                    if b.dtype == Some("oxidation") {
-                        "oxidation"
-                    } else {
-                        "bd"
-                    },
-                )?,
+                d: go(opt_str(&b.d), if b.dtype == Some("oxidation") { "oxidation" } else { "bd" })?,
                 dtype: b.dtype,
             };
             ret.push(O::Five(Box::new(five)));
@@ -1662,11 +1361,7 @@ fn ce_output(b: &mut Buf, entity_follows: Opt) -> R<Vec<O>> {
 fn degrees(s: &str) -> String {
     let mut s = s.to_string();
     for unit in ['C', 'F'] {
-        let pats = [
-            format!("\u{b0}{unit}"),
-            format!("^o{unit}"),
-            format!("^{{o}}{unit}"),
-        ];
+        let pats = [format!("\u{b0}{unit}"), format!("^o{unit}"), format!("^{{o}}{unit}")];
         let mut out = String::with_capacity(s.len());
         let mut i = 0;
         'scan: while i < s.len() {
@@ -1864,11 +1559,7 @@ fn tex2(x: &O) -> R<String> {
         }
         .to_string(),
         O::L(kind, p1) => {
-            let space = if *kind == "state of aggregation" {
-                "\\mskip2mu "
-            } else {
-                "\\mskip1mu "
-            };
+            let space = if *kind == "state of aggregation" { "\\mskip2mu " } else { "\\mskip1mu " };
             format!("{space}{}", inner(p1)?)
         }
         O::L2(kind, p1, p2) => {
@@ -1925,9 +1616,7 @@ fn bond(a: &str) -> R<&'static str> {
         "#" | "3" => "{\\equiv}",
         "~" => "{\\tripledash}",
         "~-" => r"{\mathrlap{\raisebox{-.1em}{$-$}}\raisebox{.1em}{$\tripledash$}}",
-        "~=" | "~--" => {
-            r"{\mathrlap{\raisebox{-.2em}{$-$}}\mathrlap{\raisebox{.2em}{$\tripledash$}}-}"
-        }
+        "~=" | "~--" => r"{\mathrlap{\raisebox{-.2em}{$-$}}\mathrlap{\raisebox{.2em}{$\tripledash$}}-}",
         "-~-" => r"{\mathrlap{\raisebox{-.2em}{$-$}}\mathrlap{\raisebox{.2em}{$-$}}\tripledash}",
         "..." => "{{\\cdot}{\\cdot}{\\cdot}}",
         "...." => "{{\\cdot}{\\cdot}{\\cdot}{\\cdot}}",
@@ -1998,25 +1687,14 @@ mod rx {
         thread_local! {
             static CACHE: RefCell<HashMap<&'static str, &'static Re>> = RefCell::new(HashMap::new());
         }
-        CACHE.with(|c| {
-            *c.borrow_mut()
-                .entry(src)
-                .or_insert_with(|| Box::leak(Box::new(compile(src))))
-        })
+        CACHE.with(|c| *c.borrow_mut().entry(src).or_insert_with(|| Box::leak(Box::new(compile(src)))))
     }
 
     fn compile(src: &str) -> Re {
-        let mut p = Parser {
-            c: src.chars().collect(),
-            i: 0,
-            groups: 0,
-        };
+        let mut p = Parser { c: src.chars().collect(), i: 0, groups: 0 };
         let node = p.alt();
         assert!(p.i == p.c.len(), "mhchem regex: trailing input in {src}");
-        Re {
-            node,
-            groups: p.groups,
-        }
+        Re { node, groups: p.groups }
     }
 
     struct Parser {
@@ -2046,11 +1724,7 @@ mod rx {
             while self.eat('|') {
                 v.push(self.cat());
             }
-            if v.len() == 1 {
-                v.pop().unwrap()
-            } else {
-                Node::Alt(v)
-            }
+            if v.len() == 1 { v.pop().unwrap() } else { Node::Alt(v) }
         }
         fn cat(&mut self) -> Node {
             let mut v = Vec::new();
@@ -2134,24 +1808,14 @@ mod rx {
             while self.peek().is_some_and(|c| c.is_ascii_digit()) {
                 self.i += 1;
             }
-            (self.i > start).then(|| {
-                self.c[start..self.i]
-                    .iter()
-                    .collect::<String>()
-                    .parse()
-                    .unwrap()
-            })
+            (self.i > start).then(|| self.c[start..self.i].iter().collect::<String>().parse().unwrap())
         }
         /// `{n}`, `{n,}`, `{n,m}`; anything else leaves `{` literal (Annex B).
         fn braces(&mut self) -> Option<(usize, usize)> {
             let save = self.i;
             self.i += 1;
             let r = self.number().and_then(|lo| {
-                let hi = if self.eat(',') {
-                    self.number().unwrap_or(usize::MAX)
-                } else {
-                    lo
-                };
+                let hi = if self.eat(',') { self.number().unwrap_or(usize::MAX) } else { lo };
                 self.eat('}').then_some((lo, hi))
             });
             if r.is_none() {
@@ -2205,15 +1869,11 @@ mod rx {
         match n {
             Node::Ch(c) => next == Some(*c) && k(pos + c.len_utf8(), caps),
             Node::Any => match next {
-                Some(c) if !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') => {
-                    k(pos + c.len_utf8(), caps)
-                }
+                Some(c) if !matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}') => k(pos + c.len_utf8(), caps),
                 _ => false,
             },
             Node::Set(negated, items) => match next {
-                Some(c) if items.iter().any(|it| item_matches(it, c)) != *negated => {
-                    k(pos + c.len_utf8(), caps)
-                }
+                Some(c) if items.iter().any(|it| item_matches(it, c)) != *negated => k(pos + c.len_utf8(), caps),
                 _ => false,
             },
             Node::Start => pos == 0 && k(pos, caps),
@@ -2273,16 +1933,7 @@ mod rx {
 
     /// Greedy repetition; an iteration matching empty after `min` fails (ES RepeatMatcher).
     #[allow(clippy::too_many_arguments)]
-    fn rep(
-        inner: &Node,
-        min: usize,
-        max: usize,
-        count: usize,
-        s: &str,
-        pos: usize,
-        caps: &mut Caps,
-        k: K,
-    ) -> bool {
+    fn rep(inner: &Node, min: usize, max: usize, count: usize, s: &str, pos: usize, caps: &mut Caps, k: K) -> bool {
         if count == 0 && matches!(inner, Node::Ch(_) | Node::Any | Node::Set(..)) {
             // Single-character body: collect the run, then backtrack from the longest.
             let mut ends = vec![pos];

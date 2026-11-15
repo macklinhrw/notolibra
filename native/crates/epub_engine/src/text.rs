@@ -72,7 +72,9 @@ fn describe(fonts: &mut FontContext, font: &FontData) -> Option<Arc<Face>> {
     let family = name(skrifa::string::StringId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| name(skrifa::string::StringId::FAMILY_NAME))?;
     // The same file and face as the system collection's family of that name.
     let info = fonts.collection.family_by_name(&family)?;
-    let system = info.fonts().iter().any(|candidate| candidate.index() == font.index && candidate.load(Some(&mut fonts.source_cache)).is_some_and(|blob| blob.id() == font.data.id()));
+    let system = info.fonts().iter().any(|candidate| {
+        candidate.index() == font.index && candidate.load(Some(&mut fonts.source_cache)).is_some_and(|blob| blob.id() == font.data.id())
+    });
     if !system {
         return None;
     }

@@ -44,7 +44,7 @@
 use chrono::Utc;
 use learn::assignment::{self, Assignment};
 use learn::atom::{ContentKind, Kind, Knowledge};
-use learn::library::{Library, LessonData};
+use learn::library::{LessonData, Library};
 use learn::props::{self, link_name, same_name};
 use learn::question;
 use learn::schedule::Scheduler;
@@ -75,7 +75,12 @@ fn main() {
 }
 
 fn lesson(library: &Library, title: &str) -> Result<LessonData, String> {
-    library.lessons.iter().find(|l| same_name(&l.lesson.title, title)).cloned().ok_or_else(|| format!("No lesson titled {title} under Learning/. Lessons: {}", library.lessons.iter().map(|l| l.lesson.title.as_str()).collect::<Vec<_>>().join(", ")))
+    library.lessons.iter().find(|l| same_name(&l.lesson.title, title)).cloned().ok_or_else(|| {
+        format!(
+            "No lesson titled {title} under Learning/. Lessons: {}",
+            library.lessons.iter().map(|l| l.lesson.title.as_str()).collect::<Vec<_>>().join(", ")
+        )
+    })
 }
 
 fn vault_link_exists(vault: &Path, folder: &str, source: &str) -> bool {
@@ -138,8 +143,24 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
     let skills: Vec<usize> = (0..data.atoms.len()).filter(|&i| data.atoms[i].kind == Kind::Skill).collect();
     let memories: Vec<usize> = (0..data.atoms.len()).filter(|&i| data.atoms[i].kind == Kind::Memory).collect();
     println!("# {} ({})", l.title, l.path);
-    println!("stage {} · threshold {} · {} skills · {} memories · {} tests · {} assignments · {} pools", l.stage.id(), l.mastery_threshold, skills.len(), memories.len(), data.tests.len(), data.assignments.len(), data.pools.len());
-    println!("grading: {}", l.grading.iter().map(|g| format!("{:?} {}{}", g.part, g.weight, if g.required { " required" } else { "" })).collect::<Vec<_>>().join(", "));
+    println!(
+        "stage {} · threshold {} · {} skills · {} memories · {} tests · {} assignments · {} pools",
+        l.stage.id(),
+        l.mastery_threshold,
+        skills.len(),
+        memories.len(),
+        data.tests.len(),
+        data.assignments.len(),
+        data.pools.len()
+    );
+    println!(
+        "grading: {}",
+        l.grading
+            .iter()
+            .map(|g| format!("{:?} {}{}", g.part, g.weight, if g.required { " required" } else { "" }))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     if l.grading.is_empty() {
         problems.push("The lesson note has no `grading:` breakdown.".into());
     }
@@ -256,8 +277,19 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
             None => problems.push(format!("{} has no question pool.", a.title)),
             Some(p) => {
                 let ready = p.questions.iter().filter(|q| q.is_ready()).count();
-                let written = p.questions.iter().filter(|q| q.is_ready() && !matches!(q.question.kind, question::Kind::MultipleChoice { .. })).count();
-                println!("pool {}: {} questions, {} ready ({} written or code), {} rejected", a.title, p.questions.len(), ready, written, p.questions.iter().filter(|q| q.rejected).count());
+                let written = p
+                    .questions
+                    .iter()
+                    .filter(|q| q.is_ready() && !matches!(q.question.kind, question::Kind::MultipleChoice { .. }))
+                    .count();
+                println!(
+                    "pool {}: {} questions, {} ready ({} written or code), {} rejected",
+                    a.title,
+                    p.questions.len(),
+                    ready,
+                    written,
+                    p.questions.iter().filter(|q| q.rejected).count()
+                );
                 if ready < 4 {
                     notes.push(format!("{}'s pool has only {ready} ready questions.", a.title));
                 }
@@ -273,12 +305,24 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
             let why = q2
                 .problem()
                 .or_else(|| q2.source.is_none().then(|| "no `source:`".to_owned()))
-                .or_else(|| (!q2.field("provenance").is_some_and(|v| pool::PROVENANCE.contains(&v))).then(|| "`provenance:` missing or unknown".to_owned()))
-                .or_else(|| (q2.field("provenance") == Some("adapted") && q2.field("adapted").is_none()).then(|| "adapted without `adapted:`".to_owned()))
+                .or_else(|| {
+                    (!q2.field("provenance").is_some_and(|v| pool::PROVENANCE.contains(&v)))
+                        .then(|| "`provenance:` missing or unknown".to_owned())
+                })
+                .or_else(|| {
+                    (q2.field("provenance") == Some("adapted") && q2.field("adapted").is_none())
+                        .then(|| "adapted without `adapted:`".to_owned())
+                })
                 .or_else(|| (q2.kind.graded_by_app() && q2.solution.trim().is_empty()).then(|| "no `### Solution`".to_owned()))
                 .or_else(|| q2.explanation.trim().is_empty().then(|| "no `### Explanation`".to_owned()))
-                .or_else(|| (!q2.kind.graded_by_app() && q2.rubric.trim().is_empty()).then(|| "a written or code question without a `### Rubric`".to_owned()))
-                .or_else(|| (!q2.objective.is_empty() && !same_name(&q2.objective, &p.objective)).then(|| format!("its objective is {}", q2.objective)));
+                .or_else(|| {
+                    (!q2.kind.graded_by_app() && q2.rubric.trim().is_empty())
+                        .then(|| "a written or code question without a `### Rubric`".to_owned())
+                })
+                .or_else(|| {
+                    (!q2.objective.is_empty() && !same_name(&q2.objective, &p.objective))
+                        .then(|| format!("its objective is {}", q2.objective))
+                });
             if let Some(why) = why {
                 problems.push(format!("{} {}: {why}", p.path, q.id));
             }
@@ -324,7 +368,12 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
         };
         let atom = &data.atoms[si];
         let Some(content) = test.after.as_deref().and_then(|a| atom.content_named(a)) else {
-            problems.push(format!("{}: `after: {}` isn't one of {}'s content items.", test.title, test.after.as_deref().unwrap_or("(none)"), atom.title));
+            problems.push(format!(
+                "{}: `after: {}` isn't one of {}'s content items.",
+                test.title,
+                test.after.as_deref().unwrap_or("(none)"),
+                atom.title
+            ));
             continue;
         };
         let others: Vec<usize> = data.practices_of(si).into_iter().filter(|&(_, o)| o != t).map(|(c, _)| c).collect();
@@ -336,11 +385,21 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
             let from = q.field("pool").and_then(|target| pool_question(&data, target));
             match from {
                 Some((_, pq)) if pq.practice => {}
-                Some((p, pq)) => problems.push(format!("{} {}: {}#{} isn't set aside for practices (`for: practice`).", test.title, q.heading, p.objective, pq.id)),
+                Some((p, pq)) => problems.push(format!(
+                    "{} {}: {}#{} isn't set aside for practices (`for: practice`).",
+                    test.title, q.heading, p.objective, pq.id
+                )),
                 None => problems.push(format!("{} {}: its `pool:` doesn't name a pool question.", test.title, q.heading)),
             }
         }
-        println!("practice {} · after {} \"{}\" · {} min · {:?}", test.title, content + 1, atom.content[content].key(), questions.iter().map(|q| q.time.unwrap_or(test_atom::DEFAULT_QUESTION_MINUTES * 60)).sum::<u32>().div_ceil(60), test.status);
+        println!(
+            "practice {} · after {} \"{}\" · {} min · {:?}",
+            test.title,
+            content + 1,
+            atom.content[content].key(),
+            questions.iter().map(|q| q.time.unwrap_or(test_atom::DEFAULT_QUESTION_MINUTES * 60)).sum::<u32>().div_ceil(60),
+            test.status
+        );
     }
     for p in &data.pools {
         for q in &p.questions {
@@ -358,7 +417,16 @@ fn check(vault: &Path, title: &str, run_checks: bool) -> Result<(), String> {
     // Assignments.
     for a in &data.assignments {
         let total: f32 = a.rubric.iter().map(|c| c.points).sum();
-        println!("assignment {} · {} parts · {} min · rubric {} criteria, {total} points · help {:?} · capstone {} · tests {}", a.title, a.parts.len(), a.minutes.unwrap_or(0), a.rubric.len(), a.help, a.capstone, a.tests.join(", "));
+        println!(
+            "assignment {} · {} parts · {} min · rubric {} criteria, {total} points · help {:?} · capstone {} · tests {}",
+            a.title,
+            a.parts.len(),
+            a.minutes.unwrap_or(0),
+            a.rubric.len(),
+            a.help,
+            a.capstone,
+            a.tests.join(", ")
+        );
         for p in assignment::problems(a) {
             problems.push(format!("{}: {p}", a.title));
         }
@@ -446,7 +514,10 @@ fn run_assignment_checks(hidden: &Path, a: &Assignment, problems: &mut Vec<Strin
     let _ = std::fs::remove_dir_all(&scratch);
     let starter = scratch.join("starter");
     let solved = scratch.join("solved");
-    if copy_dir(&hidden.join(assignment::STARTER), &starter).is_err() || copy_dir(&hidden.join(assignment::STARTER), &solved).is_err() || copy_dir(&hidden.join("reference"), &solved).is_err() {
+    if copy_dir(&hidden.join(assignment::STARTER), &starter).is_err()
+        || copy_dir(&hidden.join(assignment::STARTER), &solved).is_err()
+        || copy_dir(&hidden.join("reference"), &solved).is_err()
+    {
         problems.push(format!("{}: couldn't copy starter and reference to {}.", a.title, scratch.display()));
         return;
     }
@@ -455,12 +526,25 @@ fn run_assignment_checks(hidden: &Path, a: &Assignment, problems: &mut Vec<Strin
         let on_starter = code::run_check(check, &starter, code::CHECK_TIMEOUT);
         let on_reference = code::run_check(check, &solved, code::CHECK_TIMEOUT);
         let last = |s: &str| s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_owned();
-        println!("  part {} `{check}`: starter {} ({}) · reference {} ({})", p.number, if on_starter.passed { "PASSES" } else { "fails" }, last(&on_starter.output), if on_reference.passed { "passes" } else { "FAILS" }, last(&on_reference.output));
+        println!(
+            "  part {} `{check}`: starter {} ({}) · reference {} ({})",
+            p.number,
+            if on_starter.passed { "PASSES" } else { "fails" },
+            last(&on_starter.output),
+            if on_reference.passed { "passes" } else { "FAILS" },
+            last(&on_reference.output)
+        );
         if on_starter.passed {
             problems.push(format!("{}: part {}'s check passes on the starter.", a.title, p.number));
         }
         if !on_reference.passed {
-            problems.push(format!("{}: part {}'s check fails on the reference: {} {}", a.title, p.number, on_reference.status, on_reference.output.chars().take(600).collect::<String>()));
+            problems.push(format!(
+                "{}: part {}'s check fails on the reference: {} {}",
+                a.title,
+                p.number,
+                on_reference.status,
+                on_reference.output.chars().take(600).collect::<String>()
+            ));
         }
     }
 }
@@ -482,7 +566,8 @@ fn placement(vault: &Path, title: &str, rest: &[String]) -> Result<(), String> {
     for pick in &picks {
         let (objective, id) = pick.rsplit_once('#').ok_or_else(|| format!("{pick}: name a question as \"Objective#Q3\"."))?;
         let objective = link_name(objective);
-        let p = data.pools.iter().find(|p| same_name(&p.objective, &objective)).ok_or_else(|| format!("{objective} has no question pool."))?;
+        let p =
+            data.pools.iter().find(|p| same_name(&p.objective, &objective)).ok_or_else(|| format!("{objective} has no question pool."))?;
         let q = p.questions.iter().find(|q| q.id == id.trim()).ok_or_else(|| format!("{pick}: no such question in the pool."))?;
         if !q.is_ready() {
             return Err(format!("{pick} isn't ready (verified, not rejected, unused)."));
@@ -548,7 +633,10 @@ fn code_question_checks(vault: &Path, folder: &str, q: &question::Question) -> R
     }
     let name = Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     if dir.join(&name).exists() {
-        return Err(format!("{} exists already: the app writes the starter there when the question opens, and never overwrites a file", dir.join(&name).display()));
+        return Err(format!(
+            "{} exists already: the app writes the starter there when the question opens, and never overwrites a file",
+            dir.join(&name).display()
+        ));
     }
     let scratch = std::env::temp_dir().join(format!("lesson-tool-q-{}", std::process::id()));
     let last = |s: &str| s.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").to_owned();
@@ -574,7 +662,11 @@ fn run_check_cmd(vault: &Path, title: &str, pick: &str) -> Result<(), String> {
     let library = Library::scan(vault, Utc::now().date_naive());
     let data = lesson(&library, title)?;
     let (objective, id) = pick.rsplit_once('#').ok_or_else(|| format!("{pick}: name a question as \"Skill#Q3\"."))?;
-    let p = data.pools.iter().find(|p| same_name(&p.objective, &link_name(objective))).ok_or_else(|| format!("{objective} has no question pool."))?;
+    let p = data
+        .pools
+        .iter()
+        .find(|p| same_name(&p.objective, &link_name(objective)))
+        .ok_or_else(|| format!("{objective} has no question pool."))?;
     let q = p.questions.iter().find(|q| q.id == id.trim()).ok_or_else(|| format!("{pick}: no such question in the pool."))?;
     let line = code_question_checks(vault, &data.lesson.folder, &q.question)?;
     println!("{pick}: {line}");
@@ -614,7 +706,11 @@ fn points(vault: &Path, title: &str, only: Option<&str>) -> Result<(), String> {
             }
             let pool = data.pools.iter().find(|p| same_name(&p.objective, &atom.title));
             let (ready, all) = pool.map_or((0, 0), |p| (p.ready_practice(), p.questions.iter().filter(|q| q.practice).count()));
-            println!("### {} ({} min of content; practice questions {ready} ready / {all})", atom.title, atom.content.iter().map(|c| c.minutes.unwrap_or(learn::library::DEFAULT_STUDY_MINUTES)).sum::<u32>());
+            println!(
+                "### {} ({} min of content; practice questions {ready} ready / {all})",
+                atom.title,
+                atom.content.iter().map(|c| c.minutes.unwrap_or(learn::library::DEFAULT_STUDY_MINUTES)).sum::<u32>()
+            );
             for (ci, c) in atom.content.iter().enumerate() {
                 let study = learn::practice::study_before(atom, ci, &practiced);
                 let mark = match done.iter().find(|&&(c2, _)| c2 == ci) {
@@ -633,7 +729,9 @@ fn points(vault: &Path, title: &str, only: Option<&str>) -> Result<(), String> {
 fn add_questions(vault: &Path, title: &str, skill: &str, file: &Path) -> Result<(), String> {
     let library = Library::scan(vault, Utc::now().date_naive());
     let data = lesson(&library, title)?;
-    let ai = data.atom_named(&link_name(skill)).ok_or_else(|| format!("{skill} isn't an atom of this lesson; pools belong to its objectives (skill atoms)."))?;
+    let ai = data
+        .atom_named(&link_name(skill))
+        .ok_or_else(|| format!("{skill} isn't an atom of this lesson; pools belong to its objectives (skill atoms)."))?;
     let objective = data.atoms[ai].title.clone();
     let questions = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
     for q in question::sections(&questions) {
@@ -674,7 +772,11 @@ fn practice(vault: &Path, title: &str, rest: &[String]) -> Result<(), String> {
     let mut chosen: Vec<(&pool::Pool, &pool::PoolQuestion)> = Vec::new();
     for pick in &picks {
         let (objective, id) = pick.rsplit_once('#').ok_or_else(|| format!("{pick}: name a question as \"Skill#Q3\"."))?;
-        let p = data.pools.iter().find(|p| same_name(&p.objective, &link_name(objective))).ok_or_else(|| format!("{objective} has no question pool."))?;
+        let p = data
+            .pools
+            .iter()
+            .find(|p| same_name(&p.objective, &link_name(objective)))
+            .ok_or_else(|| format!("{objective} has no question pool."))?;
         let q = p.questions.iter().find(|q| q.id == id.trim()).ok_or_else(|| format!("{pick}: no such question in the pool."))?;
         if q.rejected {
             return Err(format!("{pick} was rejected by the verifier."));
@@ -764,7 +866,11 @@ fn queue(vault: &Path, title: &str) -> Result<(), String> {
             Item::Assignment(a) => format!("assignment {}", data.assignments[a].heading),
             Item::Study { skill, content } => format!("study {} · {}", data.atoms[skill].title, data.atoms[skill].content[content].label()),
         };
-        println!("  {what}{}{}", if q.new { " (new)" } else { "" }, if q.minutes > 0 { format!(" · {} min", q.minutes) } else { String::new() });
+        println!(
+            "  {what}{}{}",
+            if q.new { " (new)" } else { "" },
+            if q.minutes > 0 { format!(" · {} min", q.minutes) } else { String::new() }
+        );
     }
     println!("Skills in order (current: {}):", data.current_skill(&scheduler, now).map_or("none", |s| data.atoms[s].title.as_str()));
     for s in data.skill_order() {
@@ -780,7 +886,14 @@ fn queue(vault: &Path, title: &str) -> Result<(), String> {
         } else {
             "new"
         };
-        println!("  {state:8} est {:.2} low {:.2} items {:.1} reviewed {} · {}", m.estimate, m.low, m.items, !data.atoms[s].memory.is_new(), data.atoms[s].title);
+        println!(
+            "  {state:8} est {:.2} low {:.2} items {:.1} reviewed {} · {}",
+            m.estimate,
+            m.low,
+            m.items,
+            !data.atoms[s].memory.is_new(),
+            data.atoms[s].title
+        );
     }
     for (a, assignment) in data.assignments.iter().enumerate() {
         println!("assignment {} · ready {} · {:?}", assignment.heading, data.assignment_ready(&scheduler, a, now), assignment.status);
@@ -793,13 +906,42 @@ fn queue(vault: &Path, title: &str) -> Result<(), String> {
             match *e {
                 learn::library::Entry::Atom(ai) => {
                     let atom = &data.atoms[ai];
-                    let content: Vec<String> = atom.content.iter().enumerate().map(|(i, c)| format!("{}{}{}", if data.is_studied(ai, i) { "[x] " } else { "" }, c.label(), c.minutes.map(|m| format!(" ({m}m)")).unwrap_or_default())).collect();
-                    let state = if data.is_mastered(&scheduler, ai, now) { "mastered" } else if data.is_passed(&scheduler, ai, now) { "passed" } else if data.is_placed(ai) { "placed" } else if !atom.memory.is_new() { "reviewed" } else { "new" };
+                    let content: Vec<String> = atom
+                        .content
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| {
+                            format!(
+                                "{}{}{}",
+                                if data.is_studied(ai, i) { "[x] " } else { "" },
+                                c.label(),
+                                c.minutes.map(|m| format!(" ({m}m)")).unwrap_or_default()
+                            )
+                        })
+                        .collect();
+                    let state = if data.is_mastered(&scheduler, ai, now) {
+                        "mastered"
+                    } else if data.is_passed(&scheduler, ai, now) {
+                        "passed"
+                    } else if data.is_placed(ai) {
+                        "placed"
+                    } else if !atom.memory.is_new() {
+                        "reviewed"
+                    } else {
+                        "new"
+                    };
                     println!("  {:?} {} [{state}] {:.2} | {}", atom.kind, atom.title, data.measure(ai).estimate, content.join(" ; "));
                 }
                 learn::library::Entry::Assignment(a) => {
                     let x = &data.assignments[a];
-                    println!("  ASSIGNMENT {} ({} min, {} parts, {:?}, waits on {})", x.heading, x.minutes.unwrap_or(0), x.parts.len(), x.status, data.assignment_waits_on(&scheduler, a, now).len());
+                    println!(
+                        "  ASSIGNMENT {} ({} min, {} parts, {:?}, waits on {})",
+                        x.heading,
+                        x.minutes.unwrap_or(0),
+                        x.parts.len(),
+                        x.status,
+                        data.assignment_waits_on(&scheduler, a, now).len()
+                    );
                 }
             }
         }
@@ -821,19 +963,51 @@ fn time(vault: &Path, title: &str) -> Result<(), String> {
         }
         println!("{name}: {:.2} ms", start.elapsed().as_secs_f64() * 1000. / 20.);
     };
-    t("scan (every lesson)", &|| { Library::scan(vault, Utc::now().date_naive()); });
-    t("queue", &|| { library.queue(&scheduler, now, Some(li)); });
-    t("outline", &|| { data.outline(); });
-    t("current_skill", &|| { data.current_skill(&scheduler, now); });
-    t("grade", &|| { data.grade(&scheduler, now); });
-    t("progress", &|| { data.progress(&scheduler, now); });
-    t("next_step", &|| { data.next_step(&scheduler, now); });
-    t("units", &|| { data.units(&scheduler, now); });
-    t("memory_summary", &|| { data.memory_summary(&scheduler, now); });
-    t("card_groups_by_atom", &|| { data.card_groups_by_atom(&scheduler, now); });
-    t("measure x atoms", &|| { for i in 0..data.atoms.len() { data.measure(i); } });
-    t("is_mastered x atoms", &|| { for i in 0..data.atoms.len() { data.is_mastered(&scheduler, i, now); } });
-    t("waits_on x assignments", &|| { for a in 0..data.assignments.len() { data.assignment_waits_on(&scheduler, a, now); } });
+    t("scan (every lesson)", &|| {
+        Library::scan(vault, Utc::now().date_naive());
+    });
+    t("queue", &|| {
+        library.queue(&scheduler, now, Some(li));
+    });
+    t("outline", &|| {
+        data.outline();
+    });
+    t("current_skill", &|| {
+        data.current_skill(&scheduler, now);
+    });
+    t("grade", &|| {
+        data.grade(&scheduler, now);
+    });
+    t("progress", &|| {
+        data.progress(&scheduler, now);
+    });
+    t("next_step", &|| {
+        data.next_step(&scheduler, now);
+    });
+    t("units", &|| {
+        data.units(&scheduler, now);
+    });
+    t("memory_summary", &|| {
+        data.memory_summary(&scheduler, now);
+    });
+    t("card_groups_by_atom", &|| {
+        data.card_groups_by_atom(&scheduler, now);
+    });
+    t("measure x atoms", &|| {
+        for i in 0..data.atoms.len() {
+            data.measure(i);
+        }
+    });
+    t("is_mastered x atoms", &|| {
+        for i in 0..data.atoms.len() {
+            data.is_mastered(&scheduler, i, now);
+        }
+    });
+    t("waits_on x assignments", &|| {
+        for a in 0..data.assignments.len() {
+            data.assignment_waits_on(&scheduler, a, now);
+        }
+    });
     println!("measures cached: {} of {}", data.measures.len(), data.atoms.len());
     Ok(())
 }
@@ -843,7 +1017,10 @@ fn explainer(path: &Path) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         learn::explainer::install_runtime(parent).map_err(|e| e.to_string())?;
     }
-    let components = learn::explainer::uses_components(&html).then(|| path.parent().map(|p| p.join(learn::explainer::COMPONENTS_FILE))).flatten().and_then(|p| std::fs::read_to_string(p).ok());
+    let components = learn::explainer::uses_components(&html)
+        .then(|| path.parent().map(|p| p.join(learn::explainer::COMPONENTS_FILE)))
+        .flatten()
+        .and_then(|p| std::fs::read_to_string(p).ok());
     let problems = learn::explainer::check_with(&html, components.as_deref());
     if problems.is_empty() {
         println!("{}: no problems with the explainer format.", path.display());
@@ -859,7 +1036,18 @@ fn explainer(path: &Path) -> Result<(), String> {
 fn migrate_memories(vault: &Path, apply: bool) -> Result<(), String> {
     let today = chrono::Local::now().date_naive();
     let library = Library::scan(vault, today);
-    let key = |a: &learn::atom::Atom| (a.title.clone(), a.question.clone(), a.answer.clone(), a.requires.clone(), a.last_score.map(|s| (s * 1000.).round() as i64), a.memory.reps, a.memory.due.map(|d| d.timestamp()), a.memory.state.map(|s| (s.stability * 1000.).round() as i64));
+    let key = |a: &learn::atom::Atom| {
+        (
+            a.title.clone(),
+            a.question.clone(),
+            a.answer.clone(),
+            a.requires.clone(),
+            a.last_score.map(|s| (s * 1000.).round() as i64),
+            a.memory.reps,
+            a.memory.due.map(|d| d.timestamp()),
+            a.memory.state.map(|s| (s.stability * 1000.).round() as i64),
+        )
+    };
     let mut before: Vec<_> = library.lessons.iter().flat_map(|l| l.atoms.iter().filter(|a| a.kind == Kind::Memory).map(key)).collect();
     let read = |p: &str| std::fs::read_to_string(vault.join(p)).ok();
     let mut total = 0;
@@ -905,7 +1093,11 @@ fn migrate_memories(vault: &Path, apply: bool) -> Result<(), String> {
     before.sort();
     now.sort();
     if before != now {
-        return Err(format!("After migrating, the memories read differently: {} before, {} after. The archived notes are in each lesson's Archive/Memory.", before.len(), now.len()));
+        return Err(format!(
+            "After migrating, the memories read differently: {} before, {} after. The archived notes are in each lesson's Archive/Memory.",
+            before.len(),
+            now.len()
+        ));
     }
     println!("Migrated {total} memories; every one reads back with its title, question, answer, requirements and schedule.");
     Ok(())

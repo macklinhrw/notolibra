@@ -36,7 +36,10 @@ impl H {
             for effect in std::mem::take(&mut self.effects) {
                 match effect {
                     Effect::StartSession { id, .. } => {
-                        let outcome = self.engine.completed(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })));
+                        let outcome = self.engine.completed(
+                            id,
+                            EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })),
+                        );
                         self.effects.extend(outcome.effects);
                     }
                     Effect::Provider { thread, call: ProviderCall::SendTurn(input), id, .. } => {
@@ -68,22 +71,67 @@ impl H {
     }
 
     fn send(&mut self, thread: &str, text: &str) -> Vec<(String, String, bool)> {
-        self.command(Command::Send { thread: thread.into(), client_id: format!("u-{thread}-{text}"), text: text.into(), context: Vec::new(), workspace: None });
+        self.command(Command::Send {
+            thread: thread.into(),
+            client_id: format!("u-{thread}-{text}"),
+            text: text.into(),
+            context: Vec::new(),
+            workspace: None,
+        });
         self.run()
     }
 
     /// A turn of `thread` runs and ends with `text`.
     fn finish(&mut self, thread: &str, text: &str) {
-        let turn = self.engine.thread(thread).unwrap().record.running_turn().map(|t| t.id.clone()).unwrap_or_else(|| format!("turn-{}", self.turns));
-        self.ingest(thread, vec![RuntimeEvent::TurnStarted { turn: turn.clone() }, RuntimeEvent::Item { phase: Phase::Completed, turn: turn.clone(), item: reply(&format!("r-{turn}"), text) }, RuntimeEvent::TurnCompleted { turn, state: TurnState::Completed, error: None, anchor: None }]);
+        let turn = self
+            .engine
+            .thread(thread)
+            .unwrap()
+            .record
+            .running_turn()
+            .map(|t| t.id.clone())
+            .unwrap_or_else(|| format!("turn-{}", self.turns));
+        self.ingest(
+            thread,
+            vec![
+                RuntimeEvent::TurnStarted { turn: turn.clone() },
+                RuntimeEvent::Item { phase: Phase::Completed, turn: turn.clone(), item: reply(&format!("r-{turn}"), text) },
+                RuntimeEvent::TurnCompleted { turn, state: TurnState::Completed, error: None, anchor: None },
+            ],
+        );
     }
 
     /// The parent `p` starts chat `c` with `prompt`, in the background or waited on.
     fn delegate(&mut self, p: &str, c: &str, provider: ProviderId, background: bool) {
         self.chat(c, provider);
         let task = delegation::task_id(c);
-        self.command(Command::SetOrigin { thread: c.into(), delegated: Some(Some(DelegatedFrom { thread: p.into(), task: task.clone(), depth: 1, wake: background, reported: None, delivered: None })), scheduled: None });
-        self.command(Command::Delegated { thread: p.into(), agent: Box::new(Subagent { id: task, child: Some(c.into()), kind: TaskKind::Agent, title: "Research".into(), agent_type: Some(delegation::CHAT_AGENT.into()), status: SubagentStatus::Running, background, started_at: 1, depth: Some(1), ..Default::default() }) });
+        self.command(Command::SetOrigin {
+            thread: c.into(),
+            delegated: Some(Some(DelegatedFrom {
+                thread: p.into(),
+                task: task.clone(),
+                depth: 1,
+                wake: background,
+                reported: None,
+                delivered: None,
+            })),
+            scheduled: None,
+        });
+        self.command(Command::Delegated {
+            thread: p.into(),
+            agent: Box::new(Subagent {
+                id: task,
+                child: Some(c.into()),
+                kind: TaskKind::Agent,
+                title: "Research".into(),
+                agent_type: Some(delegation::CHAT_AGENT.into()),
+                status: SubagentStatus::Running,
+                background,
+                started_at: 1,
+                depth: Some(1),
+                ..Default::default()
+            }),
+        });
         self.send(c, "Find three sources");
     }
 
@@ -169,7 +217,13 @@ fn approvals_show_on_the_record_and_stop_stops_only_waited_chats() {
     h.send("p", "Two chats");
     h.delegate("p", "waited", ProviderId::Codex, false);
     h.delegate("p", "free", ProviderId::Codex, true);
-    h.ingest("waited", vec![RuntimeEvent::RequestOpened(PendingRequest { command: Some("rm -rf build".into()), ..PendingRequest::new("req-1", "turn-2", ApprovalKind::Command) })]);
+    h.ingest(
+        "waited",
+        vec![RuntimeEvent::RequestOpened(PendingRequest {
+            command: Some("rm -rf build".into()),
+            ..PendingRequest::new("req-1", "turn-2", ApprovalKind::Command)
+        })],
+    );
     h.settle("waited");
     let agent = h.agent("p", "waited");
     assert_eq!((agent.status, agent.progress.as_deref()), (SubagentStatus::Waiting, Some("Needs your approval")));
@@ -177,7 +231,10 @@ fn approvals_show_on_the_record_and_stop_stops_only_waited_chats() {
     assert_eq!(h.agent("p", "waited").status, SubagentStatus::Stopped);
     assert_eq!(h.agent("p", "free").status, SubagentStatus::Running);
     // The stopped chat's end wakes nobody: the parent asked for it.
-    h.ingest("waited", vec![RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Interrupted, error: None, anchor: None }]);
+    h.ingest(
+        "waited",
+        vec![RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Interrupted, error: None, anchor: None }],
+    );
     h.finish("p", "Stopped.");
     assert!(h.settle("waited").is_empty());
     // Stopping from the card: the chat stops, its record says so.
@@ -192,7 +249,11 @@ fn approvals_show_on_the_record_and_stop_stops_only_waited_chats() {
 fn origins_reach_the_list() {
     let mut h = H::new();
     h.chat("s", ProviderId::Codex);
-    h.command(Command::SetOrigin { thread: "s".into(), delegated: None, scheduled: Some(Some(ScheduledBy { id: "sch".into(), title: "Morning plan".into() })) });
+    h.command(Command::SetOrigin {
+        thread: "s".into(),
+        delegated: None,
+        scheduled: Some(Some(ScheduledBy { id: "sch".into(), title: "Morning plan".into() })),
+    });
     h.send("s", "Plan the day");
     let summary = h.engine.thread("s").unwrap().summary();
     assert_eq!(summary.origin.and_then(|o| o.schedule).as_deref(), Some("Morning plan"));

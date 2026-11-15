@@ -81,9 +81,7 @@ impl LayoutStore {
         };
         let layout = decode_layout(&value);
         // Sizing preferences use the same validated schema as the layout.
-        let intent = value
-            .get("sizingIntent")
-            .and_then(|intent| decode_layout(&json!({ "version": 1, "layout": intent })));
+        let intent = value.get("sizingIntent").and_then(|intent| decode_layout(&json!({ "version": 1, "layout": intent })));
         let split_origins = value
             .get("splitOrigins")
             .and_then(Value::as_object)

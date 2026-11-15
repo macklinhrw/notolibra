@@ -16,7 +16,8 @@ impl PaneWorkspace {
         let view = cx.new(|cx| ChatPane::new(vault, Some(workspace), &state, window, cx).expect("the chat store opens"));
         crate::host::register(crate::host::Host::new(super::WorkspaceHandle(cx.entity().downgrade())), window.window_handle());
         let pane = id.to_owned();
-        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &ChatEvent, window, cx| this.chat_event(&pane, event, window, cx));
+        let subscription =
+            cx.subscribe_in(&view, window, move |this, _, event: &ChatEvent, window, cx| this.chat_event(&pane, event, window, cx));
         (PaneContent::Chat(view), vec![subscription])
     }
 
@@ -45,7 +46,12 @@ impl PaneWorkspace {
 
     /// Whether a visible pane shows chat `thread` (notifications skip it).
     pub fn shows_chat(&self, thread: &str, cx: &App) -> bool {
-        self.layout.visible_groups().iter().filter_map(|g| g.active_view.as_deref()).filter_map(|id| self.chat_view(id)).any(|view| view.read(cx).thread_id() == Some(thread))
+        self.layout
+            .visible_groups()
+            .iter()
+            .filter_map(|g| g.active_view.as_deref())
+            .filter_map(|id| self.chat_view(id))
+            .any(|view| view.read(cx).thread_id() == Some(thread))
     }
 
     /// Brings chat `thread` up: the pane showing it, else the chat pane
@@ -107,7 +113,8 @@ impl PaneWorkspace {
 
     fn reveal_chat(&mut self, thread: &str, message: Option<String>, mark: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_chat(thread, window, cx);
-        let showing = self.ordered_panes().into_iter().filter_map(|id| self.chat_view(&id)).find(|v| v.read(cx).thread_id() == Some(thread));
+        let showing =
+            self.ordered_panes().into_iter().filter_map(|id| self.chat_view(&id)).find(|v| v.read(cx).thread_id() == Some(thread));
         match showing {
             Some(view) => view.update(cx, |view, cx| view.reveal(thread, message, mark, cx)),
             None => self.show_status("That chat isn't here any more.".to_owned(), cx),
@@ -173,7 +180,9 @@ impl PaneWorkspace {
             }
             ChatEvent::OpenNote(path) => {
                 let path = self.vault.join(path);
-                if let Some(id) = self.open_note(&path, Some(pane), LinkOptions { keep: true, ..Default::default() }, None, false, window, cx) {
+                if let Some(id) =
+                    self.open_note(&path, Some(pane), LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+                {
                     self.focus_pane(&id, window, cx);
                 }
             }
@@ -194,8 +203,12 @@ impl PaneWorkspace {
                 use crate::file_actions::LinkAction;
                 match action {
                     LinkAction::Open => self.open_chat_reference(target, LinkOptions::default(), pane, window, cx),
-                    LinkAction::OpenBeside => self.open_chat_reference(target, LinkOptions { side: true, ..Default::default() }, pane, window, cx),
-                    LinkAction::OpenInNewTab => self.open_chat_reference(target, LinkOptions { keep: true, ..Default::default() }, pane, window, cx),
+                    LinkAction::OpenBeside => {
+                        self.open_chat_reference(target, LinkOptions { side: true, ..Default::default() }, pane, window, cx)
+                    }
+                    LinkAction::OpenInNewTab => {
+                        self.open_chat_reference(target, LinkOptions { keep: true, ..Default::default() }, pane, window, cx)
+                    }
                     LinkAction::CopyLink => crate::app_clipboard::write_text(target.clone(), cx),
                     _ => {
                         let target = crate::chat::links::agent_target(target, &self.vault.clone());

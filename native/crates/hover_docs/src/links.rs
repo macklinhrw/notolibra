@@ -74,12 +74,16 @@ fn percent_decode(s: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 3 <= bytes.len() && bytes[i + 1].is_ascii_hexdigit() && bytes[i + 2].is_ascii_hexdigit()
-            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(b);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 3 <= bytes.len()
+            && bytes[i + 1].is_ascii_hexdigit()
+            && bytes[i + 2].is_ascii_hexdigit()
+            && let Ok(b) = u8::from_str_radix(&s[i + 1..i + 3], 16)
+        {
+            out.push(b);
+            i += 3;
+            continue;
+        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -167,8 +171,20 @@ mod tests {
         assert_eq!(target("file:///X.java#12"), Some(LinkTarget::File { path: "/X.java".into(), line: Some(12), column: None }));
         assert_eq!(target("file://localhost/x"), Some(LinkTarget::File { path: "/x".into(), line: None, column: None }));
         assert_eq!(target("file://elsewhere/x"), None);
-        assert_eq!(target("jdt://contents/java.base/java.lang/String.class"), Some(LinkTarget::Server("jdt://contents/java.base/java.lang/String.class".into())));
-        for dropped in ["command:_typescript.openJsDocLink?x", "data:text/html,hi", "javascript:alert(1)", "foo/bar.md", "`u32::checked_add`", "#anchor", "mailto:a@b.c", "https://"] {
+        assert_eq!(
+            target("jdt://contents/java.base/java.lang/String.class"),
+            Some(LinkTarget::Server("jdt://contents/java.base/java.lang/String.class".into()))
+        );
+        for dropped in [
+            "command:_typescript.openJsDocLink?x",
+            "data:text/html,hi",
+            "javascript:alert(1)",
+            "foo/bar.md",
+            "`u32::checked_add`",
+            "#anchor",
+            "mailto:a@b.c",
+            "https://",
+        ] {
             assert_eq!(target(dropped), None, "{dropped}");
         }
     }
@@ -184,12 +200,21 @@ mod tests {
     #[test]
     fn bare_urls() {
         let out = linkify(vec![Inline::Text("see https://example.com/docs. And (https://a.b/c_(d)).".into())]);
-        assert_eq!(out, vec![
-            Inline::Text("see ".into()),
-            Inline::Link(Link { text: vec![Inline::Text("https://example.com/docs".into())], target: LinkTarget::Web("https://example.com/docs".into()) }),
-            Inline::Text(". And (".into()),
-            Inline::Link(Link { text: vec![Inline::Text("https://a.b/c_(d)".into())], target: LinkTarget::Web("https://a.b/c_(d)".into()) }),
-            Inline::Text(").".into()),
-        ]);
+        assert_eq!(
+            out,
+            vec![
+                Inline::Text("see ".into()),
+                Inline::Link(Link {
+                    text: vec![Inline::Text("https://example.com/docs".into())],
+                    target: LinkTarget::Web("https://example.com/docs".into())
+                }),
+                Inline::Text(". And (".into()),
+                Inline::Link(Link {
+                    text: vec![Inline::Text("https://a.b/c_(d)".into())],
+                    target: LinkTarget::Web("https://a.b/c_(d)".into())
+                }),
+                Inline::Text(").".into()),
+            ]
+        );
     }
 }

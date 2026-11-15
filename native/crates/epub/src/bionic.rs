@@ -40,7 +40,8 @@ pub const INJECTED_TAG: &str = crate::cfi::INJECTED_TAG;
 
 /// `skipped`: elements whose text is not prose. Code keeps its exact
 /// glyphs; ruby annotations, formulas and drawings have their own layout.
-pub const SKIPPED_TAGS: &[&str] = &["code", "pre", "kbd", "samp", "tt", "var", "script", "style", "svg", "math", "rt", "rp", "textarea", INJECTED_TAG];
+pub const SKIPPED_TAGS: &[&str] =
+    &["code", "pre", "kbd", "samp", "tt", "var", "script", "style", "svg", "math", "rt", "rp", "textarea", INJECTED_TAG];
 
 /// `prefixLength[strength](n)`: emphasised letters for a word of `n`
 /// letters, never the whole word. Strong (the first half) is the studied
@@ -49,7 +50,11 @@ pub fn prefix_length(strength: Strength, n: usize) -> usize {
     let x = n as f64;
     match strength {
         Strength::Light => {
-            if n <= 3 { 0 } else { (x / 4.0).round().clamp(1.0, 3.0) as usize }
+            if n <= 3 {
+                0
+            } else {
+                (x / 4.0).round().clamp(1.0, 3.0) as usize
+            }
         }
         Strength::Medium => {
             if n <= 2 {
@@ -61,7 +66,11 @@ pub fn prefix_length(strength: Strength, n: usize) -> usize {
             }
         }
         Strength::Strong => {
-            if n <= 1 { 0 } else { (n - 1).min((x / 2.0).ceil() as usize) }
+            if n <= 1 {
+                0
+            } else {
+                (n - 1).min((x / 2.0).ceil() as usize)
+            }
         }
     }
 }
@@ -76,7 +85,11 @@ fn is_non_word(c: char) -> bool {
 fn is_not_word(token: &str) -> bool {
     let rest = token.trim_start_matches(is_non_word);
     let at = token.char_indices().any(|(i, c)| c == '@' && i > 0 && i + 1 < token.len());
-    token.bytes().any(|b| b.is_ascii_digit()) || rest.starts_with("http://") || rest.starts_with("https://") || rest.starts_with("www.") || at
+    token.bytes().any(|b| b.is_ascii_digit())
+        || rest.starts_with("http://")
+        || rest.starts_with("https://")
+        || rest.starts_with("www.")
+        || at
 }
 
 /// `/[\p{M}­]/u`
@@ -190,10 +203,14 @@ pub fn fixations_utf16(text: &str, strength: Strength) -> Vec<(usize, usize)> {
 /// shaping: `/^(zh|ja|ko|th|…|ti)(-|$)/i`.
 pub fn is_unspaced_language(lang: &str) -> bool {
     const LANGUAGES: &[&str] = &[
-        "zh", "ja", "ko", "th", "lo", "km", "my", "bo", "ar", "fa", "ur", "ps", "he", "yi", "syr", "dv", "hi", "mr", "ne", "sa", "bn", "as", "pa", "gu", "or", "ta", "te", "kn", "ml", "si", "am", "ti",
+        "zh", "ja", "ko", "th", "lo", "km", "my", "bo", "ar", "fa", "ur", "ps", "he", "yi", "syr", "dv", "hi", "mr", "ne", "sa", "bn",
+        "as", "pa", "gu", "or", "ta", "te", "kn", "ml", "si", "am", "ti",
     ];
     LANGUAGES.iter().any(|code| {
-        lang.len() >= code.len() && lang.is_char_boundary(code.len()) && lang[..code.len()].eq_ignore_ascii_case(code) && (lang.len() == code.len() || lang[code.len()..].starts_with('-'))
+        lang.len() >= code.len()
+            && lang.is_char_boundary(code.len())
+            && lang[..code.len()].eq_ignore_ascii_case(code)
+            && (lang.len() == code.len() || lang[code.len()..].starts_with('-'))
     })
 }
 
@@ -278,7 +295,8 @@ mod golden {
     /// (tests/data/bionic-golden.mjs).
     #[test]
     fn matches_bionic_ts() {
-        let cases: Vec<(String, String, Vec<(usize, usize)>)> = serde_json::from_str(include_str!("../tests/data/bionic-golden.json")).unwrap();
+        let cases: Vec<(String, String, Vec<(usize, usize)>)> =
+            serde_json::from_str(include_str!("../tests/data/bionic-golden.json")).unwrap();
         let mut failures = Vec::new();
         for (text, strength, expected) in &cases {
             let actual = fixations_utf16(text, Strength::from_id(strength).unwrap());

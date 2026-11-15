@@ -209,17 +209,14 @@ fn property_kind(name: &str, node: &Node) -> (PropertyKind, PropertyValue) {
     let plain = node.anchor.as_deref().is_none_or(str::is_empty) && node.tag.is_none();
     match &node.kind {
         Kind::Scalar { value, style }
-            if plain
-                && !(matches!(style, Style::BlockFolded | Style::BlockLiteral) && !node.comment.is_empty()) =>
+            if plain && !(matches!(style, Style::BlockFolded | Style::BlockLiteral) && !node.comment.is_empty()) =>
         {
             let (mut kind, mut result) = match value {
                 Value::Str(text) => {
                     (if is_date(text) { PropertyKind::Date } else { PropertyKind::Text }, PropertyValue::Text(text.clone()))
                 }
                 Value::Bool(value) => (PropertyKind::Checkbox, PropertyValue::Bool(*value)),
-                Value::Num(number)
-                    if number.is_finite() && (number.fract() != 0. || number.abs() <= 9_007_199_254_740_991.) =>
-                {
+                Value::Num(number) if number.is_finite() && (number.fract() != 0. || number.abs() <= 9_007_199_254_740_991.) => {
                     (PropertyKind::Number, PropertyValue::Number(*number))
                 }
                 Value::Null => (PropertyKind::Text, PropertyValue::Null),
@@ -361,8 +358,7 @@ pub fn update_property(content: &str, name: &str, value: &PropertyValue) -> Resu
         PropertyValue::List(items) if !items.is_empty() => Some(items),
         _ => None,
     };
-    let raw_is_block_list =
-        property.raw.starts_with('-') && property.raw[1..].chars().next().is_none_or(|c| c == ' ' || c == '\t');
+    let raw_is_block_list = property.raw.starts_with('-') && property.raw[1..].chars().next().is_none_or(|c| c == ' ' || c == '\t');
     if below && list_items.is_some() && raw_is_block_list {
         // A block list stays a block list, items aligned with its first one
         // (Obsidian's own style).
@@ -510,7 +506,8 @@ mod tests {
 
     #[test]
     fn recognizes_common_obsidian_types_and_separates_the_exact_body() {
-        let content = "---\ntype: lesson\ndate: 2026-09-17\ntags: [notes, notes/learning]\naliases:\nrating: 3\nfinished: false\n---\n\n# Body\n";
+        let content =
+            "---\ntype: lesson\ndate: 2026-09-17\ntags: [notes, notes/learning]\naliases:\nrating: 3\nfinished: false\n---\n\n# Body\n";
         let (properties, body_start) = valid(content);
         let kinds: Vec<_> = properties.iter().map(|p| p.kind).collect();
         use PropertyKind::*;
@@ -603,7 +600,16 @@ mod tests {
 
     #[test]
     fn numbers_print_as_javascript_does() {
-        for (n, s) in [(3., "3"), (-0.5, "-0.5"), (1e21, "1e+21"), (1e20, "100000000000000000000"), (1.5e-7, "1.5e-7"), (0.000001, "0.000001"), (123.456, "123.456"), (0.1 + 0.2, "0.30000000000000004")] {
+        for (n, s) in [
+            (3., "3"),
+            (-0.5, "-0.5"),
+            (1e21, "1e+21"),
+            (1e20, "100000000000000000000"),
+            (1.5e-7, "1.5e-7"),
+            (0.000001, "0.000001"),
+            (123.456, "123.456"),
+            (0.1 + 0.2, "0.30000000000000004"),
+        ] {
             assert_eq!(js_number(n), s);
         }
         assert_eq!(json_string("a\"b\\\n\u{1}"), "\"a\\\"b\\\\\\n\\u0001\"");

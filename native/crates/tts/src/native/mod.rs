@@ -230,7 +230,14 @@ impl Engine {
     }
 
     /// A sentence in pieces (`first` frames of 80 per second, then `chunk`).
-    pub fn stream(&mut self, ids: &[i32], speed: f32, first: usize, chunk: usize, mut each: impl FnMut(Vec<f32>) -> bool) -> Result<(), Error> {
+    pub fn stream(
+        &mut self,
+        ids: &[i32],
+        speed: f32,
+        first: usize,
+        chunk: usize,
+        mut each: impl FnMut(Vec<f32>) -> bool,
+    ) -> Result<(), Error> {
         let audio = self.synth(ids, speed)?;
         let mut at = 0;
         let mut size = first.max(1) * 300;

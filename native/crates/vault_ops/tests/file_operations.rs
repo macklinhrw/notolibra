@@ -283,8 +283,7 @@ fn history_keeps_fifty_operations() {
 /// A tiny matcher: `#` is any ASCII digit, everything else literal.
 fn regex_lite(pattern: &str) -> impl Fn(&str) -> bool + '_ {
     move |text: &str| {
-        text.len() == pattern.len()
-            && pattern.bytes().zip(text.bytes()).all(|(p, t)| if p == b'#' { t.is_ascii_digit() } else { p == t })
+        text.len() == pattern.len() && pattern.bytes().zip(text.bytes()).all(|(p, t)| if p == b'#' { t.is_ascii_digit() } else { p == t })
     }
 }
 

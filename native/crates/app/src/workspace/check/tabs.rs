@@ -72,10 +72,15 @@ pub(super) fn ready(ws: &PaneWorkspace, id: &str, cx: &App) -> bool {
 pub(super) fn practice_log(title: &str) -> String {
     let mut out = format!("# {title}\n\nPractice sessions, problems and what I learned.\n\n");
     for day in 1..=25 {
-        out += &format!("## Day {day}\n\n> [!note] Session notes\n> Worked through two problems; see [[Welcome]] and [[Practice]].\n> - Two pointers\n> - Sliding window\n\n");
+        out += &format!(
+            "## Day {day}\n\n> [!note] Session notes\n> Worked through two problems; see [[Welcome]] and [[Practice]].\n> - Two pointers\n> - Sliding window\n\n"
+        );
         out += "| Problem | Difficulty | Time | Result | Notes |\n| --- | --- | --- | --- | --- |\n";
         for row in 0..8 {
-            out += &format!("| Problem {day}-{row} | Medium | {} min | Solved | Uses [[Reference]] and `map` |\n", 5 + (day * 7 + row * 3) % 50);
+            out += &format!(
+                "| Problem {day}-{row} | Medium | {} min | Solved | Uses [[Reference]] and `map` |\n",
+                5 + (day * 7 + row * 3) % 50
+            );
         }
         out += "\n```python\ndef solve(nums):\n    seen = {}\n    for i, n in enumerate(nums):\n        if n in seen: return seen[n], i\n        seen[target - n] = i\n```\n\n";
         out += "- [ ] Review the edge cases\n- [x] Write the explanation **in my own words** with ==highlights==\n\n> [!tip] Pattern\n> When the array is sorted, try two pointers before a hash map.\n\n";
@@ -223,9 +228,11 @@ pub(super) async fn tab_switch(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
     }
     summary("cold", &cold);
     memory("with every tab shown once");
-    let late: Vec<String> = cold.iter().filter(|(_, s)| !s.active || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.swap)).collect();
+    let late: Vec<String> =
+        cold.iter().filter(|(_, s)| !s.active || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.swap)).collect();
     check.ok("a cold tab is shown within a frame", late.is_empty(), late.join(", "));
-    let blocked: Vec<String> = cold.iter().filter(|(_, s)| s.longest > LOADING_GAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.longest)).collect();
+    let blocked: Vec<String> =
+        cold.iter().filter(|(_, s)| s.longest > LOADING_GAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.longest)).collect();
     check.ok("a cold tab loads without blocking frames", blocked.is_empty(), blocked.join(", "));
 
     // Shown a moment ago: back and forth between the last two.
@@ -238,7 +245,11 @@ pub(super) async fn tab_switch(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
         warm.push((tab.clone(), s));
     }
     summary("warm", &warm);
-    let slow: Vec<String> = warm.iter().filter(|(_, s)| !s.ready_at_swap || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms{}", t.name, s.swap, if s.ready_at_swap { "" } else { " (contents later)" })).collect();
+    let slow: Vec<String> = warm
+        .iter()
+        .filter(|(_, s)| !s.ready_at_swap || s.swap > SWAP_MS)
+        .map(|(t, s)| format!("{} {:.1} ms{}", t.name, s.swap, if s.ready_at_swap { "" } else { " (contents later)" }))
+        .collect();
     check.ok("a recent tab shows its contents in the swap frame", slow.is_empty(), slow.join(", "));
 
     // Shown once, then hidden a while: nothing is unloaded meanwhile.
@@ -252,7 +263,11 @@ pub(super) async fn tab_switch(run: &Run, check: &mut Check, cx: &mut AsyncApp) 
         later.push((tab.clone(), s));
     }
     summary("after a while", &later);
-    let slow: Vec<String> = later.iter().filter(|(_, s)| !s.ready_at_swap || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms{}", t.name, s.swap, if s.ready_at_swap { "" } else { " (contents later)" })).collect();
+    let slow: Vec<String> = later
+        .iter()
+        .filter(|(_, s)| !s.ready_at_swap || s.swap > SWAP_MS)
+        .map(|(t, s)| format!("{} {:.1} ms{}", t.name, s.swap, if s.ready_at_swap { "" } else { " (contents later)" }))
+        .collect();
     check.ok("a tab hidden a while shows its contents in the swap frame", slow.is_empty(), slow.join(", "));
 
     // ⌃1 (the first tab), ⌃Tab (the next), ⌃⇧Tab (back, wrapping) and ⌃9
@@ -330,7 +345,8 @@ pub(super) fn footprint_mb() -> (f64, f64) {
         let mut stats = MallocStatistics::default();
         malloc_zone_statistics(std::ptr::null_mut(), &mut stats);
         let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-        let result = libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t);
+        let result =
+            libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t);
         let footprint = if result == 0 { info.ri_phys_footprint as f64 / 1_048_576. } else { 0. };
         (stats.size_in_use as f64 / 1_048_576., footprint)
     }
@@ -501,13 +517,21 @@ pub(super) async fn unload(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         })
         .map(|((name, mounted, _), _)| format!("{name} {}", if *mounted { "stayed" } else { "unloaded" }))
         .collect();
-    check.ok("hidden tabs unload after the setting's time; recent and unsaved ones stay", wrong.is_empty() && unloaded_count > 0, format!("{unloaded_count} unloaded; {}", wrong.join(", ")));
+    check.ok(
+        "hidden tabs unload after the setting's time; recent and unsaved ones stay",
+        wrong.is_empty() && unloaded_count > 0,
+        format!("{unloaded_count} unloaded; {}", wrong.join(", ")),
+    );
     let visible = run.read(cx, |ws, _| ws.contents.contains_key(&first));
     check.ok("the visible tab stays loaded", visible, "unloaded");
     let dimmed = state.iter().filter(|(_, _, dimmed)| *dimmed).count();
     check.ok("unloaded tabs are dimmed", dimmed == unloaded_count, format!("{dimmed} dimmed of {unloaded_count}"));
     let kept: Vec<String> = run.read(cx, |ws, _| {
-        views.iter().filter(|(id, weak)| ws.lifecycle.unloaded.contains(id) && weak.upgrade().is_some()).map(|(id, _)| ws.title(id).title.to_string()).collect()
+        views
+            .iter()
+            .filter(|(id, weak)| ws.lifecycle.unloaded.contains(id) && weak.upgrade().is_some())
+            .map(|(id, _)| ws.title(id).title.to_string())
+            .collect()
     });
     check.ok("an unloaded tab's view is released", kept.is_empty(), kept.join(", "));
     // Released views' memory goes back to the system within a moment.
@@ -545,18 +569,25 @@ pub(super) async fn unload(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     summary("unloaded", &swaps);
     memory("with the views loaded again");
     footprint_breakdown("reloaded");
-    let late: Vec<String> = swaps.iter().filter(|(_, s)| !s.active || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.swap)).collect();
+    let late: Vec<String> =
+        swaps.iter().filter(|(_, s)| !s.active || s.swap > SWAP_MS).map(|(t, s)| format!("{} {:.1} ms", t.name, s.swap)).collect();
     check.ok("an unloaded tab is shown within a frame", late.is_empty(), late.join(", "));
     check.ok("a reloaded view is where it was", misplaced.is_empty(), misplaced.join("; "));
-    let undimmed = run.read(cx, |ws, _| ws.lifecycle.unloaded.is_empty() || ws.lifecycle.unloaded.iter().all(|id| *id == recent.id || *id == dirty.id));
+    let undimmed = run
+        .read(cx, |ws, _| ws.lifecycle.unloaded.is_empty() || ws.lifecycle.unloaded.iter().all(|id| *id == recent.id || *id == dirty.id));
     check.ok("a reloaded tab is no longer dimmed", undimmed, "still dimmed");
 
     // Memory pressure: everything hidden and unloadable goes at once.
     run.act(cx, |ws, window, cx| ws.activate(&first, false, window, cx));
     run.settle(10, cx).await;
     let relieved = run.read_mut(cx, |ws, cx| ws.relieve_pressure(super::super::lifecycle::Pressure::Critical, cx));
-    let left: Vec<String> = run.read(cx, |ws, _| tabs.iter().filter(|t| ws.contents.contains_key(&t.id) && t.id != dirty.id).map(|t| t.name.clone()).collect());
-    check.ok("critical memory pressure unloads the hidden tabs", relieved > 0 && left.is_empty(), format!("{relieved} unloaded; left {left:?}"));
+    let left: Vec<String> =
+        run.read(cx, |ws, _| tabs.iter().filter(|t| ws.contents.contains_key(&t.id) && t.id != dirty.id).map(|t| t.name.clone()).collect());
+    check.ok(
+        "critical memory pressure unloads the hidden tabs",
+        relieved > 0 && left.is_empty(),
+        format!("{relieved} unloaded; left {left:?}"),
+    );
     // Never: nothing unloads, however long.
     run.act(cx, |ws, _, _| ws.lifecycle.minutes = Some(0));
     let none = run.read_mut(cx, |ws, cx| {

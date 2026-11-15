@@ -5,8 +5,8 @@
 
 use super::editor::CodeEditor;
 use code_model::Selection;
-use ui::{InputEscape, InputEvent, InputState};
 use gpui_kit::*;
+use ui::{InputEscape, InputEvent, InputState};
 
 const CONTEXT: &str = "CodeGoToLine";
 

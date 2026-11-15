@@ -36,7 +36,11 @@ impl Pulse {
 
 impl RenderOnce for Pulse {
     fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
-        div().flex().flex_none().child(self.child).with_animation(self.id, Animation::new(PERIOD).repeat().with_max_fps(4.), |d, delta| d.opacity(Pulse::opacity(delta)))
+        div()
+            .flex()
+            .flex_none()
+            .child(self.child)
+            .with_animation(self.id, Animation::new(PERIOD).repeat().with_max_fps(4.), |d, delta| d.opacity(Pulse::opacity(delta)))
     }
 }
 

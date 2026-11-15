@@ -19,7 +19,12 @@ pub const NEW_NOTE_TAG: &str = "unique-note";
 pub fn daily_note_link(daily: Option<&PeriodSettings>, day: NaiveDate) -> String {
     let format = daily.map(|rule| rule.format.trim()).filter(|format| !format.is_empty()).unwrap_or("YYYY-MM-DD");
     let formatted = moment::format_date(day, format);
-    let name = formatted.rsplit('/').next().filter(|name| !name.is_empty()).map(str::to_owned).unwrap_or_else(|| moment::format_date(day, "YYYY-MM-DD"));
+    let name = formatted
+        .rsplit('/')
+        .next()
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| moment::format_date(day, "YYYY-MM-DD"));
     format!("[[{name}]]")
 }
 
@@ -144,7 +149,12 @@ mod tests {
     #[test]
     fn lead_an_existing_header() {
         let periods = Periods::default();
-        let (content, _) = with_note_properties("---\nbook: \"[[Stoic.epub]]\"\nauthor: \"Seneca\"\n---\n## Letter I\n", now(), Some(periods.daily()), false);
+        let (content, _) = with_note_properties(
+            "---\nbook: \"[[Stoic.epub]]\"\nauthor: \"Seneca\"\n---\n## Letter I\n",
+            now(),
+            Some(periods.daily()),
+            false,
+        );
         assert_eq!(content, format!("{STANDARD}book: \"[[Stoic.epub]]\"\nauthor: \"Seneca\"\n---\n## Letter I\n"));
     }
 
@@ -152,7 +162,8 @@ mod tests {
     fn keep_what_a_template_set() {
         let periods = Periods::default();
         let daily = Some(periods.daily());
-        let template = "---\ndate: \"2026-09-24\"\ntags:\n  - unique-note\naliases: []\nrelated: \n- \"[[2026-09-24]]\"\n\n---\n# Thursday\n";
+        let template =
+            "---\ndate: \"2026-09-24\"\ntags:\n  - unique-note\naliases: []\nrelated: \n- \"[[2026-09-24]]\"\n\n---\n# Thursday\n";
         assert_eq!(
             props(&with_note_properties(template, now(), daily, false).0),
             vec![
@@ -180,8 +191,14 @@ mod tests {
         let periods = Periods::default();
         let daily = periods.daily().clone();
         assert_eq!(with_note_properties("---\nbroken: [\n---\nBody", now(), Some(&daily), false).0, "---\nbroken: [\n---\nBody");
-        assert_eq!(daily_note_link(Some(&PeriodSettings { format: "YYYY/MM/YYYY-MM-DD".into(), ..daily.clone() }), now()), "[[2026-09-26]]");
-        assert_eq!(daily_note_link(Some(&PeriodSettings { format: "dddd, D MMMM YYYY".into(), ..daily.clone() }), now()), "[[Saturday, 26 September 2026]]");
+        assert_eq!(
+            daily_note_link(Some(&PeriodSettings { format: "YYYY/MM/YYYY-MM-DD".into(), ..daily.clone() }), now()),
+            "[[2026-09-26]]"
+        );
+        assert_eq!(
+            daily_note_link(Some(&PeriodSettings { format: "dddd, D MMMM YYYY".into(), ..daily.clone() }), now()),
+            "[[Saturday, 26 September 2026]]"
+        );
         assert_eq!(daily_note_link(None, now()), "[[2026-09-26]]");
     }
 }

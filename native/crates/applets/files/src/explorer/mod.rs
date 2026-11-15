@@ -37,7 +37,6 @@ pub mod view;
 
 pub use view::trash_dialog;
 
-
 use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use std::collections::HashSet;
@@ -213,9 +212,8 @@ fn state_dirs(root: &Path) -> (Option<PathBuf>, PathBuf) {
         let dir = std::env::temp_dir().join(format!("notolibra-explorer-test-{}", std::process::id()));
         return (Some(dir.join(format!("{key}.json"))), journal);
     }
-    let state = std::env::var_os("HOME").map(|home| {
-        PathBuf::from(home).join("Library/Application Support/Notolibra/explorer").join(format!("{key}.json"))
-    });
+    let state = std::env::var_os("HOME")
+        .map(|home| PathBuf::from(home).join("Library/Application Support/Notolibra/explorer").join(format!("{key}.json")));
     (state, journal)
 }
 
@@ -234,7 +232,11 @@ pub fn operations(root: &Path) -> Arc<Mutex<FileOperations>> {
         // The checks never fill the real Trash.
         Some(dir) => Box::new(move |path: &Path| {
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let name = format!("{}-{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()), base_name(&path.to_string_lossy()));
+            let name = format!(
+                "{}-{}",
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos()),
+                base_name(&path.to_string_lossy())
+            );
             std::fs::rename(path, dir.join(name)).map_err(|e| e.to_string())
         }),
         None => Box::new(|path: &Path| crate::note_pane::trash(path)),
@@ -272,7 +274,13 @@ fn listing(root: &Path) -> Vec<vault_ops::Entry> {
         .entries()
         .map(|e| {
             let name = if !e.folder && is_markdown(&e.path) { e.name()[..e.name().len() - 3].to_owned() } else { e.name().to_owned() };
-            vault_ops::Entry { path: e.path.clone(), name, folder: e.folder, modified: e.stamp.modified_ms(), created: e.stamp.created_ms() }
+            vault_ops::Entry {
+                path: e.path.clone(),
+                name,
+                folder: e.folder,
+                modified: e.stamp.modified_ms(),
+                created: e.stamp.created_ms(),
+            }
         })
         .collect()
 }
@@ -389,7 +397,10 @@ impl Explorer {
         let bounds = self.tree_bounds.get();
         let offset = self.scroll.0.borrow().base_handle.offset().y;
         let index = self.rows.iter().position(|&i| self.tree.entries[i].path == path)?;
-        Some(point(bounds.left() + bounds.size.width / 2., bounds.top() + offset + px(view::ROW_HEIGHT * index as f32 + view::ROW_HEIGHT / 2.)))
+        Some(point(
+            bounds.left() + bounds.size.width / 2.,
+            bounds.top() + offset + px(view::ROW_HEIGHT * index as f32 + view::ROW_HEIGHT / 2.),
+        ))
     }
 
     pub fn root(&self) -> &Path {
@@ -581,7 +592,13 @@ impl Explorer {
         let index = match current {
             // With no cursor yet, Home (`gg`) and Down start at the top, End
             // and Up at the bottom (Home used to take the last row).
-            None => if delta > 0 || delta <= isize::MIN / 4 { 0 } else { visible.len() - 1 },
+            None => {
+                if delta > 0 || delta <= isize::MIN / 4 {
+                    0
+                } else {
+                    visible.len() - 1
+                }
+            }
             Some(i) => (i as isize).saturating_add(delta).clamp(0, visible.len() as isize - 1) as usize,
         };
         let path = visible[index].clone();
@@ -638,7 +655,8 @@ impl Explorer {
     /// Open selected files: each selected file in a kept tab in the
     /// background (`choose(file, { keep: true, background: true })`).
     pub fn open_selected(&mut self, cx: &mut Context<Self>) {
-        let files: Vec<String> = self.visible_paths().into_iter().filter(|p| self.selection.contains(p) && !self.tree.is_folder(p)).collect();
+        let files: Vec<String> =
+            self.visible_paths().into_iter().filter(|p| self.selection.contains(p) && !self.tree.is_folder(p)).collect();
         for file in files {
             cx.emit(ExplorerEvent::Open { path: self.root.join(&file), keep: true, background: true });
         }
@@ -811,7 +829,11 @@ impl Explorer {
                 self.scroll.scroll_to_item(index, ScrollStrategy::Center);
             }
         }
-        cx.emit(ExplorerEvent::FilesChanged(FilesChange { moved: outcome.moved.clone(), removed: outcome.removed.clone(), external: false }));
+        cx.emit(ExplorerEvent::FilesChanged(FilesChange {
+            moved: outcome.moved.clone(),
+            removed: outcome.removed.clone(),
+            external: false,
+        }));
         let notice = match (undo, kind) {
             (Some(true), _) => "File operation undone",
             (Some(false), _) => "File operation redone",
@@ -840,7 +862,13 @@ impl Explorer {
     /// The items an action on `path` covers: the selection when `path` is
     /// in it (right-clicking a selected row keeps the selection).
     fn targets(&self, path: &str) -> Vec<String> {
-        if !path.is_empty() && self.selection.iter().any(|p| p == path) { self.selection.clone() } else if path.is_empty() { Vec::new() } else { vec![path.to_owned()] }
+        if !path.is_empty() && self.selection.iter().any(|p| p == path) {
+            self.selection.clone()
+        } else if path.is_empty() {
+            Vec::new()
+        } else {
+            vec![path.to_owned()]
+        }
     }
 
     fn copy_files(&mut self, cut: bool, cx: &mut Context<Self>) {
@@ -1008,8 +1036,8 @@ impl Explorer {
         }
         self.drag.last = Some((position, bounds));
         let destination = self.destination_at(position, bounds);
-        let valid = paths.iter().all(|file| !within(&destination, file))
-            && (copy || paths.iter().any(|file| parent_of(file) != destination));
+        let valid =
+            paths.iter().all(|file| !within(&destination, file)) && (copy || paths.iter().any(|file| parent_of(file) != destination));
         let target = valid.then(|| destination.clone());
         if target != self.drag.target || copy != self.drag.copy {
             if self.drag.spring.as_ref().is_none_or(|(folder, _)| Some(folder) != target.as_ref()) {
@@ -1035,7 +1063,13 @@ impl Explorer {
         }
         let top = position.y - bounds.top();
         let bottom = bounds.bottom() - position.y;
-        let velocity = if top < px(EDGE) { -EDGE_STEP } else if bottom < px(EDGE) { EDGE_STEP } else { 0. };
+        let velocity = if top < px(EDGE) {
+            -EDGE_STEP
+        } else if bottom < px(EDGE) {
+            EDGE_STEP
+        } else {
+            0.
+        };
         self.drag.velocity = velocity;
         if velocity != 0. && self.drag.scroller.is_none() {
             self.drag.scroller = Some(cx.spawn(async move |this, cx| {
@@ -1178,7 +1212,8 @@ impl Switches {
 fn load_state(file: Option<&Path>) -> (HashSet<String>, SortOrder) {
     let Some(text) = file.and_then(|f| std::fs::read_to_string(f).ok()) else { return (HashSet::new(), SortOrder::default()) };
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else { return (HashSet::new(), SortOrder::default()) };
-    let expanded = value["expanded"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
+    let expanded =
+        value["expanded"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()).unwrap_or_default();
     let sort = value["sort"].as_str().and_then(SortOrder::from_key).unwrap_or_default();
     (expanded, sort)
 }

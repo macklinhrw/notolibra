@@ -41,7 +41,10 @@ impl RasterPool {
         let jobs = (0..threads.max(1))
             .map(|index| {
                 let (sender, receiver) = channel::<Job>();
-                std::thread::Builder::new().name(format!("epub-raster-{index}")).spawn(move || raster_thread(receiver)).expect("raster thread");
+                std::thread::Builder::new()
+                    .name(format!("epub-raster-{index}"))
+                    .spawn(move || raster_thread(receiver))
+                    .expect("raster thread");
                 sender
             })
             .collect();
@@ -61,7 +64,9 @@ impl RasterPool {
             .collect();
         replies
             .into_iter()
-            .map(|(receiver, width, height)| receiver.recv().unwrap_or(PageImage { width, height, bgra: vec![0; (width * height * 4) as usize] }))
+            .map(|(receiver, width, height)| {
+                receiver.recv().unwrap_or(PageImage { width, height, bgra: vec![0; (width * height * 4) as usize] })
+            })
             .collect()
     }
 }
@@ -171,7 +176,10 @@ mod tests {
     #[test]
     fn rasters_in_parallel() {
         let pool = RasterPool::new(2);
-        let images = pool.raster(vec![(solid(4, 4, peniko::Color::from_rgb8(255, 0, 0)), 4, 4), (solid(2, 2, peniko::Color::from_rgb8(0, 0, 255)), 2, 2)]);
+        let images = pool.raster(vec![
+            (solid(4, 4, peniko::Color::from_rgb8(255, 0, 0)), 4, 4),
+            (solid(2, 2, peniko::Color::from_rgb8(0, 0, 255)), 2, 2),
+        ]);
         assert_eq!(images[0].bgra[..4], [0, 0, 255, 255]);
         assert_eq!(images[1].bgra[..4], [255, 0, 0, 255]);
         assert_eq!((images[1].width, images[1].height), (2, 2));
@@ -181,7 +189,13 @@ mod tests {
     fn each_raster_starts_blank() {
         let pool = RasterPool::new(1);
         let mut half = Scene::new();
-        half.fill(peniko::Fill::NonZero, kurbo::Affine::IDENTITY, peniko::Color::from_rgb8(255, 0, 0), None, &kurbo::Rect::new(0., 0., 2., 4.));
+        half.fill(
+            peniko::Fill::NonZero,
+            kurbo::Affine::IDENTITY,
+            peniko::Color::from_rgb8(255, 0, 0),
+            None,
+            &kurbo::Rect::new(0., 0., 2., 4.),
+        );
         let _ = pool.raster(vec![(solid(4, 4, peniko::Color::from_rgb8(0, 0, 255)), 4, 4)]);
         let images = pool.raster(vec![(half, 4, 4)]);
         // The right half is empty, not the earlier blue.

@@ -19,9 +19,9 @@
 use super::BrowsingEvent;
 use super::star::{BookmarkEditor, EditorEvent};
 use crate::tool_panes::{ToolEvent, count, patch};
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
-use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
@@ -77,7 +77,11 @@ fn group(notes: Vec<BookmarkNote>, base: &str) -> BTreeMap<(u8, String), Vec<Boo
 impl BookmarksView {
     pub fn new(state: &Map<String, Value>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let query = state.get("query").and_then(Value::as_str).unwrap_or("").to_owned();
-        let collapsed: HashSet<String> = state.get("collapsed").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        let collapsed: HashSet<String> = state
+            .get("collapsed")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         let weak = cx.entity().downgrade();
         let field = cx.new(|cx| {
             ::ui::TextInput::sized("Search bookmarks", &query, 13., window, cx, move |text, _, cx| {
@@ -260,24 +264,34 @@ impl BookmarksView {
                             let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n3.path.clone())));
                         }))
                         .separator()
-                        .item(PopupMenuItem::new("Edit…").icon(::ui::menu::icon("pencil")).on_click(move |_, window, cx| open_editor(n4.clone(), window, cx)))
-                        .item(PopupMenuItem::new("Move to Trash").icon(::ui::menu::icon("trash")).on_click(move |_, window, cx| {
-                            let Some(root) = super::notes::root() else { return };
-                            let path = n5.path.clone();
-                            let trash = move |cx: &mut App| {
-                                let (root, path) = (root.clone(), path.clone());
-                                cx.background_executor()
-                                    .spawn(async move {
-                                        if let Err(error) = super::notes::trash(&root, vec![path]) {
-                                            log::warn!("bookmarks: {error}");
-                                        }
-                                    })
-                                    .detach();
-                            };
-                            let title = format!("Move “{}” to Trash?", n5.title);
-                            let detail = format!("{}\n\nThis un-stars {}. You can restore the note from the system Trash, or undo in Files.", n5.path, browser_data::url::strip_prefix(&n5.url));
-                            crate::explorer::trash_dialog(window, cx, title, detail, move |_, cx| trash(cx));
-                        }))
+                        .item(
+                            PopupMenuItem::new("Edit…")
+                                .icon(::ui::menu::icon("pencil"))
+                                .on_click(move |_, window, cx| open_editor(n4.clone(), window, cx)),
+                        )
+                        .item(PopupMenuItem::new("Move to Trash").icon(::ui::menu::icon("trash")).on_click(
+                            move |_, window, cx| {
+                                let Some(root) = super::notes::root() else { return };
+                                let path = n5.path.clone();
+                                let trash = move |cx: &mut App| {
+                                    let (root, path) = (root.clone(), path.clone());
+                                    cx.background_executor()
+                                        .spawn(async move {
+                                            if let Err(error) = super::notes::trash(&root, vec![path]) {
+                                                log::warn!("bookmarks: {error}");
+                                            }
+                                        })
+                                        .detach();
+                                };
+                                let title = format!("Move “{}” to Trash?", n5.title);
+                                let detail = format!(
+                                    "{}\n\nThis un-stars {}. You can restore the note from the system Trash, or undo in Files.",
+                                    n5.path,
+                                    browser_data::url::strip_prefix(&n5.url)
+                                );
+                                crate::explorer::trash_dialog(window, cx, title, detail, move |_, cx| trash(cx));
+                            },
+                        ))
                     })
                     .into_any_element()
             }
@@ -332,9 +346,7 @@ impl Render for BookmarksView {
         } else {
             let entity = cx.entity();
             uniform_list("bookmark-rows", self.rows.len(), move |range, _, cx| {
-                entity.update(cx, |this, cx| {
-                    range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()
-                })
+                entity.update(cx, |this, cx| range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>())
             })
             .track_scroll(&self.scroll)
             .size_full()

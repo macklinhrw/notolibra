@@ -19,7 +19,11 @@ pub(super) fn describe(dialog: &DialogInfo) -> String {
     let message = clip_line(&dialog.message, 300);
     let from = browser_data::url::host(&dialog.origin);
     let from = if from.is_empty() { String::new() } else { format!(" from {from}") };
-    let default = if dialog.kind == DialogKind::Prompt && !dialog.default_text.is_empty() { format!(" (its text: “{}”)", clip_line(&dialog.default_text, 100)) } else { String::new() };
+    let default = if dialog.kind == DialogKind::Prompt && !dialog.default_text.is_empty() {
+        format!(" (its text: “{}”)", clip_line(&dialog.default_text, 100))
+    } else {
+        String::new()
+    };
     format!("{kind} “{message}”{from}{default}")
 }
 
@@ -30,7 +34,10 @@ fn clip_line(text: &str, limit: usize) -> String {
 
 /// Why a script can't run while `dialog` waits.
 pub(super) fn paused(dialog: &DialogInfo) -> String {
-    format!("The page is paused by {}: it runs nothing (the app's reading included) until the dialog is answered. answer_dialog accepts or dismisses it.", describe(dialog))
+    format!(
+        "The page is paused by {}: it runs nothing (the app's reading included) until the dialog is answered. answer_dialog accepts or dismisses it.",
+        describe(dialog)
+    )
 }
 
 /// The web tabs of the chat's workspace with a dialog waiting: (tab id, dialog).
@@ -87,7 +94,11 @@ fn checked(tool: &'static Tool, call: Call, cx: &mut App) -> Task<ToolResult> {
             if acts(tool.name)
                 && let Some(dialog) = tab.pane.read(cx).pending_dialog()
             {
-                return Task::ready(ToolResult::failed(format!("Tab [{}] is waiting on {}. Its page is paused until the dialog is answered: answer_dialog accepts or dismisses it (ask the user when the choice is theirs).", tab.id, describe(&dialog))));
+                return Task::ready(ToolResult::failed(format!(
+                    "Tab [{}] is waiting on {}. Its page is paused until the dialog is answered: answer_dialog accepts or dismisses it (ask the user when the choice is theirs).",
+                    tab.id,
+                    describe(&dialog)
+                )));
             }
         }
     }
@@ -97,7 +108,11 @@ fn checked(tool: &'static Tool, call: Call, cx: &mut App) -> Task<ToolResult> {
         if result.text.contains("answer_dialog") {
             return result;
         }
-        let notes: Vec<String> = cx.update(|cx| waiting(&call, cx)).into_iter().map(|(id, dialog)| format!("A dialog is open in tab [{id}]: {} — answer_dialog accepts or dismisses it.", describe(&dialog))).collect();
+        let notes: Vec<String> = cx
+            .update(|cx| waiting(&call, cx))
+            .into_iter()
+            .map(|(id, dialog)| format!("A dialog is open in tab [{id}]: {} — answer_dialog accepts or dismisses it.", describe(&dialog)))
+            .collect();
         if !notes.is_empty() {
             result.text = format!("{}\n\n{}", result.text, notes.join("\n"));
         }
@@ -110,13 +125,20 @@ pub(super) fn answer_dialog(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(tab) => tab,
         Err(error) => return super::super::ready(Err(error)),
     };
-    let Some(accept) = call.args.get("accept").and_then(Value::as_bool) else { return super::super::ready(Err("Give `accept`: true to accept (OK), false to dismiss (Cancel).".into())) };
+    let Some(accept) = call.args.get("accept").and_then(Value::as_bool) else {
+        return super::super::ready(Err("Give `accept`: true to accept (OK), false to dismiss (Cancel).".into()));
+    };
     let text = call.args.get("text").and_then(Value::as_str).map(str::to_owned);
-    let Some((_, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return super::super::ready(Err("No window is open.".into())) };
+    let Some((_, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else {
+        return super::super::ready(Err("No window is open.".into()));
+    };
     let before = shown(&tab.pane, cx);
     let tabs_before = web_tab_ids(&call, cx);
     let pane = tab.pane.clone();
-    let answered = window.update(cx, |_, window, cx| pane.update(cx, |pane, cx| pane.answer_dialog(accept, text.as_deref(), window, cx))).ok().flatten();
+    let answered = window
+        .update(cx, |_, window, cx| pane.update(cx, |pane, cx| pane.answer_dialog(accept, text.as_deref(), window, cx)))
+        .ok()
+        .flatten();
     let Some(dialog) = answered else { return super::super::ready(Err(format!("No dialog is waiting in {}.", heading(&tab.id, &before)))) };
     cx.spawn(async move |cx: &mut AsyncApp| {
         let how = match (dialog.kind, accept) {
@@ -136,15 +158,23 @@ pub(super) fn tool() -> Tool {
         category: Category::Web,
         effect: Effect::Changes,
         description: "Answer the JavaScript dialog (alert, confirm or prompt) a web tab is waiting on, as its buttons would: `accept` true for OK, false for Cancel, with `text` as a prompt's answer. The page is paused until it is answered; other tools say when one is open. The dialog the user sees closes. Answer only as the user asked or clearly expects (a confirm may delete or send something).",
-        schema: || (json!({ "tab": tab_arg(), "accept": boolean("true: OK (accept); false: Cancel (dismiss)."), "text": string("A prompt's answer (default: its suggested text).") }), &["accept"]),
+        schema: || {
+            (
+                json!({ "tab": tab_arg(), "accept": boolean("true: OK (accept); false: Cancel (dismiss)."), "text": string("A prompt's answer (default: its suggested text).") }),
+                &["accept"],
+            )
+        },
         title: |args, now| {
             let accept = args.get("accept").and_then(Value::as_bool).unwrap_or(true);
-            format!("{} the page's dialog", match (now, accept) {
-                (true, true) => "Accepting",
-                (true, false) => "Dismissing",
-                (false, true) => "Accepted",
-                (false, false) => "Dismissed",
-            })
+            format!(
+                "{} the page's dialog",
+                match (now, accept) {
+                    (true, true) => "Accepting",
+                    (true, false) => "Dismissing",
+                    (false, true) => "Accepted",
+                    (false, false) => "Dismissed",
+                }
+            )
         },
         run: answer_dialog,
     }
@@ -157,7 +187,8 @@ mod tests {
 
     #[test]
     fn dialogs_read_well() {
-        let dialog = DialogInfo::for_test(DialogKind::Confirm, "Leave   site?\nChanges you made may not be saved.", "", "https://example.com");
+        let dialog =
+            DialogInfo::for_test(DialogKind::Confirm, "Leave   site?\nChanges you made may not be saved.", "", "https://example.com");
         assert_eq!(describe(&dialog), "a confirm “Leave site? Changes you made may not be saved.” from example.com");
         assert!(acts("press_key") && !acts("page_elements"));
     }

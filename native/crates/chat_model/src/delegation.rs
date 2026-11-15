@@ -197,7 +197,9 @@ pub fn wake_text(child: &str, title: &str, status: SubagentStatus, reply: Option
 /// knows it works for another chat (T3's rule: a child does the work
 /// itself and starts no chats unless its task says to).
 pub fn child_preface(parent_title: &str, parent: &str) -> String {
-    format!("(Started by the chat “{parent_title}” (brain-chat:{parent}); its agent reads your final reply. Do the work yourself: start no other chats unless this task asks you to.)")
+    format!(
+        "(Started by the chat “{parent_title}” (brain-chat:{parent}); its agent reads your final reply. Do the work yourself: start no other chats unless this task asks you to.)"
+    )
 }
 
 #[cfg(test)]
@@ -210,14 +212,27 @@ mod tests {
     }
 
     fn message(role: Role, text: &str, turn: Option<&str>) -> Arc<ChatMessage> {
-        Arc::new(ChatMessage { id: text.into(), role, text: text.into(), created_at: 1, turn_id: turn.map(str::to_owned), streaming: None, steer: None, context: None, workspace: None, images: None, files: None })
+        Arc::new(ChatMessage {
+            id: text.into(),
+            role,
+            text: text.into(),
+            created_at: 1,
+            turn_id: turn.map(str::to_owned),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        })
     }
 
     #[test]
     fn origins_are_kept_in_the_meta_and_name_the_row() {
         let mut meta = meta();
         assert_eq!(ChatOrigin::of(&meta), None);
-        let from = DelegatedFrom { thread: "p".into(), task: task_id("c"), depth: 1, wake: true, reported: None, delivered: Some("t1".into()) };
+        let from =
+            DelegatedFrom { thread: "p".into(), task: task_id("c"), depth: 1, wake: true, reported: None, delivered: Some("t1".into()) };
         meta.set_delegated_from(Some(from.clone()));
         meta.set_scheduled_by(Some(ScheduledBy { id: "s1".into(), title: "Morning".into() }));
         let stored: ThreadMeta = serde_json::from_value(serde_json::to_value(&meta).unwrap()).unwrap();
@@ -241,7 +256,17 @@ mod tests {
     #[test]
     fn the_final_reply_is_the_turns_last() {
         let meta = meta();
-        let record = ThreadRecord { meta, messages: vec![message(Role::User, "go", None), message(Role::Assistant, "first", Some("t1")), message(Role::Assistant, "second", Some("t1")), message(Role::User, "again", None)], activities: Vec::new(), turns: Vec::new() };
+        let record = ThreadRecord {
+            meta,
+            messages: vec![
+                message(Role::User, "go", None),
+                message(Role::Assistant, "first", Some("t1")),
+                message(Role::Assistant, "second", Some("t1")),
+                message(Role::User, "again", None),
+            ],
+            activities: Vec::new(),
+            turns: Vec::new(),
+        };
         assert_eq!(final_reply(&record, Some("t1")).as_deref(), Some("second"));
         assert_eq!(final_reply(&record, Some("t2")), None);
     }

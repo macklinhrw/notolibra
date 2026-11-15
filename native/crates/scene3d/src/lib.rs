@@ -231,8 +231,16 @@ impl Renderer {
             }
             let m = &o.matrix;
             for corner in 0..8 {
-                let p = [if corner & 1 == 0 { a[0] } else { b[0] }, if corner & 2 == 0 { a[1] } else { b[1] }, if corner & 4 == 0 { a[2] } else { b[2] }];
-                let w = [m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12], m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13], m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]];
+                let p = [
+                    if corner & 1 == 0 { a[0] } else { b[0] },
+                    if corner & 2 == 0 { a[1] } else { b[1] },
+                    if corner & 4 == 0 { a[2] } else { b[2] },
+                ];
+                let w = [
+                    m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+                    m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+                    m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14],
+                ];
                 let c: Vec<f64> = (0..4).map(|r| vp[r] * w[0] + vp[4 + r] * w[1] + vp[8 + r] * w[2] + vp[12 + r]).collect();
                 if !c.iter().all(|v| v.is_finite()) {
                     continue;
@@ -251,7 +259,14 @@ impl Renderer {
 
     /// Fetches the buffers `scene` names that aren't prepared (`fetch(id)`;
     /// `None`: there is no such buffer, and its objects are skipped), then draws.
-    pub fn render_with(&mut self, scene: &Scene, mut fetch: impl FnMut(&str) -> Option<Geometry>, width: u32, height: u32, quality: Quality) -> Image {
+    pub fn render_with(
+        &mut self,
+        scene: &Scene,
+        mut fetch: impl FnMut(&str) -> Option<Geometry>,
+        width: u32,
+        height: u32,
+        quality: Quality,
+    ) -> Image {
         for id in self.missing(scene) {
             if let Some(g) = fetch(&id) {
                 self.insert(&id, &g);

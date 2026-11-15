@@ -28,7 +28,15 @@ pub struct Callout {
 
 impl Callout {
     pub fn new(message: impl Into<SharedString>) -> Callout {
-        Callout { title: None, message: message.into(), tone: Tone::Accent, icon: None, actions: Vec::new(), flush: false, style: StyleRefinement::default() }
+        Callout {
+            title: None,
+            message: message.into(),
+            tone: Tone::Accent,
+            icon: None,
+            actions: Vec::new(),
+            flush: false,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// A bold first line.
@@ -90,7 +98,8 @@ impl RenderOnce for Callout {
         // stacks them under the text.
         let trailing = !titled && !self.actions.is_empty();
         let line = Type::Body.line_height();
-        let actions = (!self.actions.is_empty()).then(|| div().flex().flex_none().flex_wrap().items_center().gap(px(6.)).children(self.actions));
+        let actions =
+            (!self.actions.is_empty()).then(|| div().flex().flex_none().flex_wrap().items_center().gap(px(6.)).children(self.actions));
         let (stacked, trailing_actions) = if trailing { (None, actions) } else { (actions, None) };
         let callout = div()
             .flex()
@@ -118,7 +127,14 @@ impl RenderOnce for Callout {
                             .flex()
                             .flex_col()
                             .gap(px(2.))
-                            .when_some(self.title, |d, title| d.child(div().font_weight(FontWeight::SEMIBOLD).when(self.tone != Tone::Neutral, |d| d.text_color(crate::mix(color, c.foreground, 0.35))).child(title)))
+                            .when_some(self.title, |d, title| {
+                                d.child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .when(self.tone != Tone::Neutral, |d| d.text_color(crate::mix(color, c.foreground, 0.35)))
+                                        .child(title),
+                                )
+                            })
                             .child(div().when(titled, |d| d.text_color(c.muted_foreground)).child(self.message)),
                     )
                     .children(stacked),

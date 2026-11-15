@@ -384,11 +384,10 @@ mod tests {
         assert_eq!(item.children().count(), 2);
         assert_eq!(tree.node(3).next_sibling().map(|n| n.kind()), Some(NodeKind::Paragraph));
         assert_eq!(tree.node(4).prev_sibling().map(|n| n.kind()), Some(NodeKind::ListMark));
-        assert_eq!(tree.node(4).ancestors().map(|n| n.kind()).collect::<Vec<_>>(), [
-            NodeKind::ListItem,
-            NodeKind::BulletList,
-            NodeKind::Document
-        ]);
+        assert_eq!(
+            tree.node(4).ancestors().map(|n| n.kind()).collect::<Vec<_>>(),
+            [NodeKind::ListItem, NodeKind::BulletList, NodeKind::Document]
+        );
     }
 
     #[test]

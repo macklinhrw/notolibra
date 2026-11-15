@@ -83,7 +83,15 @@ pub fn test_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, te
 /// A skill's line after an occasion that covered it, `occasion` as written
 /// (`[[Quiz Limits]]`, `[[Rebuild micrograd]] attempt 2`): the questions'
 /// or criteria's grades added up, of how many.
-pub fn occasion_line(at: NaiveDateTime, skill: &str, rating: Rating, first: bool, occasion: &str, (correct, answered): (f32, usize), next: &str) -> String {
+pub fn occasion_line(
+    at: NaiveDateTime,
+    skill: &str,
+    rating: Rating,
+    first: bool,
+    occasion: &str,
+    (correct, answered): (f32, usize),
+    next: &str,
+) -> String {
     let correct = tally(correct);
     let mut out = format!("- {} · {} · {}", at.format("%Y-%m-%d %H:%M"), link(skill), rating.label());
     if first {
@@ -122,7 +130,9 @@ pub fn counts(log: &str, day: NaiveDate) -> (u32, u32) {
     let prefix = format!("- {}", day.format("%Y-%m-%d"));
     let (mut new, mut reviews) = (0, 0);
     for entry in log.lines().filter(|l| l.starts_with(&prefix)) {
-        if entry.split(" · ").any(|part| [UNKNOWN, KNOWN].contains(&part.trim()) || part.trim().starts_with(CREDITED)) || entry.split(" · ").nth(1).is_some_and(|p| p.trim() == SETTINGS) {
+        if entry.split(" · ").any(|part| [UNKNOWN, KNOWN].contains(&part.trim()) || part.trim().starts_with(CREDITED))
+            || entry.split(" · ").nth(1).is_some_and(|p| p.trim() == SETTINGS)
+        {
             continue;
         }
         if entry.split(" · ").any(|part| part.trim() == FIRST || part.trim() == LOOK) {

@@ -47,12 +47,16 @@ pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Lay
         by_name.entry(key(title)).or_insert(i);
     }
     let index = |name: &str| by_name.get(&key(name)).copied();
-    let requires: Vec<Vec<usize>> = items.iter().enumerate().map(|(i, (_, needs))| {
-        let mut r: Vec<usize> = needs.iter().filter_map(|name| index(name)).filter(|&j| j != i).collect();
-        r.sort_unstable();
-        r.dedup();
-        r
-    }).collect();
+    let requires: Vec<Vec<usize>> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (_, needs))| {
+            let mut r: Vec<usize> = needs.iter().filter_map(|name| index(name)).filter(|&j| j != i).collect();
+            r.sort_unstable();
+            r.dedup();
+            r
+        })
+        .collect();
     let edges: Vec<(usize, usize)> = requires.iter().enumerate().flat_map(|(to, from)| from.iter().map(move |&f| (f, to))).collect();
 
     // Depth: the longest chain of requirements below an atom.
@@ -98,7 +102,8 @@ pub fn layout_items(items: &[(String, Vec<String>)], sequence: &[String]) -> Lay
         };
         let weights: std::collections::HashMap<usize, f64> = here.iter().map(|&i| (i, weight(i))).collect();
         here.sort_by(|&a, &b| {
-            seq(a).cmp(&seq(b))
+            seq(a)
+                .cmp(&seq(b))
                 .then(weights[&a].partial_cmp(&weights[&b]).unwrap_or(std::cmp::Ordering::Equal))
                 .then_with(|| lower[a].cmp(&lower[b]))
         });
@@ -154,7 +159,12 @@ mod tests {
 
     #[test]
     fn columns_follow_requirements() {
-        let atoms = vec![atom("Chain and product", &["Chain rule", "Product rule"]), atom("Chain rule", &["Limits"]), atom("Product rule", &["Limits"]), atom("Limits", &[])];
+        let atoms = vec![
+            atom("Chain and product", &["Chain rule", "Product rule"]),
+            atom("Chain rule", &["Limits"]),
+            atom("Product rule", &["Limits"]),
+            atom("Limits", &[]),
+        ];
         let l = layout(&atoms, &["Limits".into(), "Product rule".into()]);
         let col = |i: usize| l.nodes[i].column;
         assert_eq!((col(3), col(1), col(2), col(0)), (0, 1, 1, 2));
@@ -167,7 +177,8 @@ mod tests {
     #[test]
     fn assignments_sit_right_of_the_skills_they_test() {
         let mut data = LessonData { atoms: vec![atom("Limits", &[]), atom("Chain rule", &["Limits"])], ..Default::default() };
-        let note = crate::assignment::tests::NOTE.replace("[\"[[Backward closures]]\", \"[[Topological sort]]\", \"[[MLP classes]]\"]", "[\"[[Chain rule]]\", \"[[Limits]]\"]");
+        let note = crate::assignment::tests::NOTE
+            .replace("[\"[[Backward closures]]\", \"[[Topological sort]]\", \"[[MLP classes]]\"]", "[\"[[Chain rule]]\", \"[[Limits]]\"]");
         data.assignments.push(crate::assignment::Assignment::parse("Learning/L/Atoms/Assignments/Chain rule.md", &note).unwrap());
         let (items, layout) = lesson_graph(&data);
         assert_eq!(items, [GraphItem::Atom(0), GraphItem::Atom(1), GraphItem::Assignment(0)]);

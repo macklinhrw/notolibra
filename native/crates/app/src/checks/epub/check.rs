@@ -96,7 +96,8 @@ struct Run {
 /// The process's physical footprint in MB (what Activity Monitor shows).
 fn footprint_mb() -> f64 {
     let mut info: libc::rusage_info_v4 = unsafe { std::mem::zeroed() };
-    let result = unsafe { libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t) };
+    let result =
+        unsafe { libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t) };
     if result == 0 { info.ri_phys_footprint as f64 / 1_048_576. } else { 0. }
 }
 
@@ -173,22 +174,44 @@ impl Run {
 
     fn mouse(&self, cx: &mut AsyncApp, position: Point<Pixels>, clicks: usize) {
         let _ = self.window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: clicks, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: clicks }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Modifiers::default(),
+                    click_count: clicks,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position,
+                    modifiers: Modifiers::default(),
+                    click_count: clicks,
+                }),
+                cx,
+            );
         });
         self.draw();
     }
 
     fn hover(&self, cx: &mut AsyncApp, position: Point<Pixels>) {
         let _ = self.window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
         });
         self.draw();
     }
 
     /// The page label (`n of m`) and position shown now.
     fn page(&self, cx: &mut AsyncApp) -> (usize, usize, usize, String) {
-        self.read(cx, |reader, _| reader.current().map(|s| (s.place.section, s.info.page, s.info.pages, s.info.start.clone()))).flatten().unwrap_or_default()
+        self.read(cx, |reader, _| reader.current().map(|s| (s.place.section, s.info.page, s.info.pages, s.info.start.clone())))
+            .flatten()
+            .unwrap_or_default()
     }
 
     async fn until(&self, cx: &mut AsyncApp, ms: u64, f: impl Fn(&crate::epub::EpubPane) -> bool) -> bool {
@@ -261,7 +284,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     };
     let _ = std::fs::create_dir_all(&run.dir);
     let mut check = Check { passed: 0, failed: Vec::new() };
-    let (width, height) = std::env::var("NOTOLIBRA_EPUB_SIZE").ok().and_then(|s| s.split_once('x').map(|(w, h)| (w.parse().unwrap_or(1600.), h.parse().unwrap_or(1000.)))).unwrap_or((1600., 1000.));
+    let (width, height) = std::env::var("NOTOLIBRA_EPUB_SIZE")
+        .ok()
+        .and_then(|s| s.split_once('x').map(|(w, h)| (w.parse().unwrap_or(1600.), h.parse().unwrap_or(1000.))))
+        .unwrap_or((1600., 1000.));
     crate::capture::mac::set_content_size(run.ns(), width, height);
     run.frames(300, cx).await;
     let memory_before = footprint_mb();
@@ -335,7 +361,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let first_page = opened.elapsed().as_secs_f64() * 1e3;
     check.ok("opens from Files", ready, run.read(cx, |r, _| r.error().map(str::to_owned)).flatten().unwrap_or_default());
     let engine_first = run.read(cx, |r, _| r.first_page_ms).flatten().unwrap_or(0.);
-    log::info!("epub: METRIC first page {first_page:.1} ms after the open request (engine reports {engine_first:.1} ms from the worker's start)");
+    log::info!(
+        "epub: METRIC first page {first_page:.1} ms after the open request (engine reports {engine_first:.1} ms from the worker's start)"
+    );
     // The reader's group fills the workspace, as in the Electron capture.
     run.workspace_act(cx, |ws, window, cx| {
         if let Some(group) = ws.active_group() {
@@ -391,7 +419,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     for index in 0..60 {
         let forward = index < 30;
         let before = run.page(cx);
-        let possible = run.read(cx, |reader, _| reader.current().is_some_and(|s| if forward { s.next.is_some() } else { s.previous.is_some() })).unwrap_or(false);
+        let possible = run
+            .read(cx, |reader, _| reader.current().is_some_and(|s| if forward { s.next.is_some() } else { s.previous.is_some() }))
+            .unwrap_or(false);
         if !possible {
             continue;
         }
@@ -433,7 +463,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         reader.set_sidebar(None, cx);
     });
     let chapter = run.until(cx, 5000, |reader| reader.current().is_some_and(|s| s.info.chapter == "The shape of a question")).await;
-    check.ok("contents go to a chapter", chapter, run.read(cx, |r, _| r.current().map(|s| s.info.chapter.clone())).flatten().unwrap_or_default());
+    check.ok(
+        "contents go to a chapter",
+        chapter,
+        run.read(cx, |r, _| r.current().map(|s| s.info.chapter.clone())).flatten().unwrap_or_default(),
+    );
     check.ok("the pane state remembers the drawer closed", run.read(cx, |r, _| r.sidebar().is_none()).unwrap_or(false), "open");
     run.act(cx, |reader, _, cx| reader.chapter(true, cx));
     let next = run.until(cx, 5000, |reader| reader.current().is_some_and(|s| s.info.chapter == "Keeping a reading practice")).await;
@@ -447,14 +481,23 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let layouts = run.read(cx, |r, _| r.layouts).unwrap_or(0);
     let started = Instant::now();
     run.act(cx, |reader, _, cx| reader.change_preferences(|p| p.size += 2, cx));
-    let relaid = run.until(cx, 5000, |reader| reader.layouts > layouts && reader.current().is_some_and(|s| s.generation == reader.generation)).await;
+    let relaid =
+        run.until(cx, 5000, |reader| reader.layouts > layouts && reader.current().is_some_and(|s| s.generation == reader.generation)).await;
     let relayout = started.elapsed().as_secs_f64() * 1e3;
-    log::info!("epub: METRIC relayout after a text size change {relayout:.1} ms (engine {:.1} ms)", run.read(cx, |r, _| r.last_render_ms).unwrap_or(0.));
+    log::info!(
+        "epub: METRIC relayout after a text size change {relayout:.1} ms (engine {:.1} ms)",
+        run.read(cx, |r, _| r.last_render_ms).unwrap_or(0.)
+    );
     check.ok("text size lays the book out again", relaid, "");
-    let saved = std::fs::read_to_string(crate::vaults::support_dir().unwrap_or(Path::new("/nonexistent")).join("epub-preferences.json")).unwrap_or_default();
+    let saved = std::fs::read_to_string(crate::vaults::support_dir().unwrap_or(Path::new("/nonexistent")).join("epub-preferences.json"))
+        .unwrap_or_default();
     check.ok("preferences are saved per vault", saved.contains("\"size\": 21") || saved.contains("\"size\":21"), &saved);
     let kept = run.page(cx).3;
-    check.ok("the passage stays after a relayout", epub::cfi::compare_str(&kept, &anchor) != std::cmp::Ordering::Greater || kept == anchor, format!("{anchor} → {kept}"));
+    check.ok(
+        "the passage stays after a relayout",
+        epub::cfi::compare_str(&kept, &anchor) != std::cmp::Ordering::Greater || kept == anchor,
+        format!("{anchor} → {kept}"),
+    );
     run.act(cx, |reader, _, cx| {
         reader.settings_open = true;
         reader.more_open = true;
@@ -484,8 +527,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         run.mouse(cx, at, 1);
         run.frames(100, cx).await;
         let _ = run.window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 2,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 2,
+                }),
+                cx,
+            );
         });
         let selected = run.until(cx, 3000, |reader| reader.selection().is_some_and(|s| !s.dragging)).await;
         let word = run.read(cx, |r, _| r.selection().map(|s| s.text.clone())).flatten().unwrap_or_default();
@@ -494,11 +554,32 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         run.shot("selection");
         run.act(cx, |reader, _, cx| reader.copy_quote(cx));
         let copied = clipboard();
-        check.ok("copy makes a quote with its link", copied.last().is_some_and(|q| q.starts_with("> ") && q.contains("[[Books/Attention.epub#cfi=epubcfi(")), format!("{copied:?}"));
+        check.ok(
+            "copy makes a quote with its link",
+            copied.last().is_some_and(|q| q.starts_with("> ") && q.contains("[[Books/Attention.epub#cfi=epubcfi(")),
+            format!("{copied:?}"),
+        );
         // Select again and highlight.
         let _ = run.window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 2,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 2,
+                }),
+                cx,
+            );
         });
         run.until(cx, 3000, |reader| reader.selection().is_some_and(|s| !s.dragging)).await;
         let cfi = run.read(cx, |r, _| r.selection().map(|s| s.cfi.clone())).flatten().unwrap_or_default();
@@ -506,14 +587,28 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         let note_path = "Reading/The Art of Paying Attention/The Art of Paying Attention.md";
         let written = run.until(cx, 5000, |_| run_file(&vault, note_path).is_some_and(|t| t.contains("color=yellow"))).await;
         let note = run_file(&vault, note_path).unwrap_or_default();
-        check.ok("the highlight is written to the book note in the books folder", written && note.contains("book: \"[[Books/Attention.epub]]\"") && note.contains(&format!("cfi={}", cfi.replace('[', "%5B").replace(']', "%5D").replace('^', "%5E"))), &note);
+        check.ok(
+            "the highlight is written to the book note in the books folder",
+            written
+                && note.contains("book: \"[[Books/Attention.epub]]\"")
+                && note.contains(&format!("cfi={}", cfi.replace('[', "%5B").replace(']', "%5D").replace('^', "%5E"))),
+            &note,
+        );
         check.ok("the note groups it under its chapter", note.contains("## The shape of a question"), &note);
-        let drawn = run.until(cx, 6000, |reader| reader.current().is_some_and(|s| s.highlights.iter().any(|(c, rects)| *c == cfi && !rects.is_empty()))).await;
+        let drawn = run
+            .until(cx, 6000, |reader| {
+                reader.current().is_some_and(|s| s.highlights.iter().any(|(c, rects)| *c == cfi && !rects.is_empty()))
+            })
+            .await;
         check.ok("the highlight is drawn from the note", drawn, &cfi);
         run.frames(300, cx).await;
         run.shot("highlight");
         // Recolour and comment through the editor.
-        let anchor = run.read(cx, |reader, _| reader.current().and_then(|s| s.highlights.iter().find(|(c, _)| *c == cfi).and_then(|(_, rects)| reader.anchor_of(rects)))).flatten();
+        let anchor = run
+            .read(cx, |reader, _| {
+                reader.current().and_then(|s| s.highlights.iter().find(|(c, _)| *c == cfi).and_then(|(_, rects)| reader.anchor_of(rects)))
+            })
+            .flatten();
         if let Some(anchor) = anchor {
             run.act(cx, |reader, _, cx| reader.open_editor(cfi.clone(), anchor, true, cx));
             run.frames(300, cx).await;
@@ -525,7 +620,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
                 }
                 reader.flush_comment(cx);
             });
-            let commented = run.until(cx, 5000, |_| run_file(&vault, note_path).is_some_and(|t| t.contains("  - A thought about this.") && t.contains("color=note"))).await;
+            let commented = run
+                .until(cx, 5000, |_| {
+                    run_file(&vault, note_path).is_some_and(|t| t.contains("  - A thought about this.") && t.contains("color=note"))
+                })
+                .await;
             run.shot("highlight-editor");
             check.ok("recolouring and a comment edit the note's item", commented, run_file(&vault, note_path).unwrap_or_default());
             run.act(cx, |reader, _, cx| reader.close_editor(cx));
@@ -541,7 +640,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let marks_path = "Reading/The Art of Paying Attention/The Art of Paying Attention - Bookmarks.md";
     let marked = run.until(cx, 5000, |_| run_file(&vault, marks_path).is_some_and(|t| t.contains("#bookmark=epubcfi("))).await;
     let marks = run_file(&vault, marks_path).unwrap_or_default();
-    check.ok("a bookmark goes to the bookmarks note beside it", marked && marks.contains("bookmarks: \"[[Books/Attention.epub]]\""), &marks);
+    check.ok(
+        "a bookmark goes to the bookmarks note beside it",
+        marked && marks.contains("bookmarks: \"[[Books/Attention.epub]]\""),
+        &marks,
+    );
     let filled = run.until(cx, 6000, |reader| !reader.marked().is_empty()).await;
     check.ok("the bookmark button shows the page is marked", filled, "");
     run.act(cx, |reader, _, cx| reader.set_sidebar(Some(crate::epub::SidebarTab::Bookmarks), cx));
@@ -562,11 +665,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         started = Instant::now();
         run.frames(16, cx).await;
     }
-    let settled = run.until(cx, 5000, |reader| reader.layouts > layouts && reader.current().is_some_and(|s| s.generation == reader.generation)).await;
-    log::info!("epub: METRIC relayout after resizing {:.1} ms after the last size change, 120 ms of it the settle delay (engine {:.1} ms); layouts {}", started.elapsed().as_secs_f64() * 1e3, run.read(cx, |r, _| r.last_render_ms).unwrap_or(0.), run.read(cx, |r, _| r.layouts).unwrap_or(0) - layouts);
-    check.ok("a resize lays out once, after it settles", settled && run.read(cx, |r, _| r.layouts).unwrap_or(0) == layouts + 1, format!("{} layouts", run.read(cx, |r, _| r.layouts).unwrap_or(0) - layouts));
+    let settled =
+        run.until(cx, 5000, |reader| reader.layouts > layouts && reader.current().is_some_and(|s| s.generation == reader.generation)).await;
+    log::info!(
+        "epub: METRIC relayout after resizing {:.1} ms after the last size change, 120 ms of it the settle delay (engine {:.1} ms); layouts {}",
+        started.elapsed().as_secs_f64() * 1e3,
+        run.read(cx, |r, _| r.last_render_ms).unwrap_or(0.),
+        run.read(cx, |r, _| r.layouts).unwrap_or(0) - layouts
+    );
+    check.ok(
+        "a resize lays out once, after it settles",
+        settled && run.read(cx, |r, _| r.layouts).unwrap_or(0) == layouts + 1,
+        format!("{} layouts", run.read(cx, |r, _| r.layouts).unwrap_or(0) - layouts),
+    );
     let kept = run.page(cx).3;
-    check.ok("the passage stays after a resize", !kept.is_empty() && epub::cfi::compare_str(&kept, &anchor) != std::cmp::Ordering::Greater, format!("{anchor} → {kept}"));
+    check.ok(
+        "the passage stays after a resize",
+        !kept.is_empty() && epub::cfi::compare_str(&kept, &anchor) != std::cmp::Ordering::Greater,
+        format!("{anchor} → {kept}"),
+    );
     crate::capture::mac::set_content_size(run.ns(), width, height);
     run.until(cx, 5000, |reader| reader.current().is_some_and(|s| s.generation == reader.generation)).await;
     run.frames(800, cx).await;
@@ -575,8 +692,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     let position = run.page(cx);
     run.frames(400, cx).await;
     let saved = crate::epub::store::position(&vault, BOOK);
-    check.ok("the position is saved", saved.as_ref().is_some_and(|p| p.cfi.starts_with("epubcfi(") && p.fraction > 0.), format!("{saved:?}"));
-    let id = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().find(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))).unwrap_or_default();
+    check.ok(
+        "the position is saved",
+        saved.as_ref().is_some_and(|p| p.cfi.starts_with("epubcfi(") && p.fraction > 0.),
+        format!("{saved:?}"),
+    );
+    let id = cx
+        .update(|cx| {
+            run.workspace.read(cx).ordered_panes().into_iter().find(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))
+        })
+        .unwrap_or_default();
     run.workspace_act(cx, |ws, window, cx| ws.close(&id, window, cx));
     run.frames(300, cx).await;
     check.ok("closing the tab ends the reader", run.reader(cx).is_none(), "still open");
@@ -585,11 +710,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
     });
     run.until(cx, 15000, |reader| reader.is_ready()).await;
     let reopened = run.page(cx);
-    check.ok("reopening shows the saved passage", reopened.0 == position.0 && reopened.1 == position.1, format!("{position:?} → {reopened:?}"));
+    check.ok(
+        "reopening shows the saved passage",
+        reopened.0 == position.0 && reopened.1 == position.1,
+        format!("{position:?} → {reopened:?}"),
+    );
     run.frames(1500, cx).await;
     run.shot("reopened");
     let memory_after = footprint_mb();
-    log::info!("epub: METRIC memory footprint {memory_before:.0} MB before opening, {memory_reading:.0} MB after reading, {memory_after:.0} MB at the end");
+    log::info!(
+        "epub: METRIC memory footprint {memory_before:.0} MB before opening, {memory_reading:.0} MB after reading, {memory_after:.0} MB at the end"
+    );
 
     // The Books library: the book with its metadata title, in Continue reading.
     run.workspace_act(cx, |ws, window, cx| {
@@ -613,12 +744,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
             break;
         }
     }
-    check.ok("the Books library lists the book, its title and progress, under Continue reading", listed, format!("{:?}", cx.update(|cx| run.workspace.read(cx).first_books().map(|b| (b.read(cx).cards(), b.read(cx).continue_reading())))));
+    check.ok(
+        "the Books library lists the book, its title and progress, under Continue reading",
+        listed,
+        format!("{:?}", cx.update(|cx| run.workspace.read(cx).first_books().map(|b| (b.read(cx).cards(), b.read(cx).continue_reading())))),
+    );
     run.frames(500, cx).await;
     run.shot("books");
 
     // A broken book shows a clear message.
-    let open_reader = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().find(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub")));
+    let open_reader = cx.update(|cx| {
+        run.workspace.read(cx).ordered_panes().into_iter().find(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))
+    });
     if let Some(id) = open_reader {
         run.workspace_act(cx, |ws, window, cx| ws.close(&id, window, cx));
     }
@@ -628,7 +765,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
         ws.open_note(&broken, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx);
     });
     let failed = run.until(cx, 5000, |reader| reader.path == "Books/Broken.epub" && reader.error().is_some()).await;
-    check.ok("a broken book says it can't be opened, with the reason", failed, run.read(cx, |r, _| r.error().map(str::to_owned)).flatten().unwrap_or_default());
+    check.ok(
+        "a broken book says it can't be opened, with the reason",
+        failed,
+        run.read(cx, |r, _| r.error().map(str::to_owned)).flatten().unwrap_or_default(),
+    );
     run.frames(300, cx).await;
     run.shot("broken");
 
@@ -645,7 +786,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
 /// directions. Each gets a picture (`<stem>-hard-<kind>.png`).
 /// Calls an app tool as a chat would, through the tools' host.
 async fn call_tool(run: &Run, name: &str, args: serde_json::Value, cx: &mut AsyncApp) -> crate::app_tools::ToolResult {
-    let call = crate::app_tools::Call { name: name.into(), args: crate::app_tools::Args::from_value(&args), vault: run.vault.clone(), chat: None };
+    let call =
+        crate::app_tools::Call { name: name.into(), args: crate::app_tools::Args::from_value(&args), vault: run.vault.clone(), chat: None };
     let started = Instant::now();
     let task = cx.update(|cx| crate::app_tools::host::run(call, cx));
     let result = task.await;
@@ -680,7 +822,9 @@ async fn reader_tools(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
 
     let here = call_tool(run, "read_book", json!({ "path": BOOK }), cx).await;
     let ok = here.success
-        && here.text.starts_with("BOOK Books/Attention.epub — “The Art of Paying Attention”, chapter 2 of 3: The shape of a question (where the reader is, ")
+        && here.text.starts_with(
+            "BOOK Books/Attention.epub — “The Art of Paying Attention”, chapter 2 of 3: The shape of a question (where the reader is, ",
+        )
         && here.text.contains("Cite the reader's passage as [[Books/Attention.epub#epubcfi(")
         && here.text.contains("\n\n⟦the reader’s page begins here⟧The shape of a question\n\nChapter 2 begins here.")
         && here.text.ends_with("[end of chapter; next is chapter 3: Keeping a reading practice]");
@@ -688,29 +832,61 @@ async fn reader_tools(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
 
     // The copy isn't open: chapters from its file, no position.
     let third = call_tool(run, "read_book", json!({ "path": "Books/Closed.epub", "chapter": 3 }), cx).await;
-    let ok = third.success && third.text.starts_with("BOOK Books/Closed.epub — “The Art of Paying Attention”, chapter 3 of 3: Keeping a reading practice. Characters 0–") && third.text.contains("\n\nKeeping a reading practice\n\nChapter 3 begins here.") && third.text.contains("- First item\n- Second item") && third.text.ends_with("Continue to chapter two\n[end of book]");
+    let ok = third.success
+        && third.text.starts_with(
+            "BOOK Books/Closed.epub — “The Art of Paying Attention”, chapter 3 of 3: Keeping a reading practice. Characters 0–",
+        )
+        && third.text.contains("\n\nKeeping a reading practice\n\nChapter 3 begins here.")
+        && third.text.contains("- First item\n- Second item")
+        && third.text.ends_with("Continue to chapter two\n[end of book]");
     check.ok("read_book reads a chapter of a closed book", ok, &third.text);
     let part = call_tool(run, "read_book", json!({ "path": "Books/Closed.epub", "chapter": 1, "offset": 5000 }), cx).await;
-    check.ok("read_book continues from an offset", part.success && part.text.contains(", chapter 1 of 3: Beginning with attention. Characters 5000–"), &part.text);
+    check.ok(
+        "read_book continues from an offset",
+        part.success && part.text.contains(", chapter 1 of 3: Beginning with attention. Characters 5000–"),
+        &part.text,
+    );
 
     let found = call_tool(run, "search_document", json!({ "path": "Attention.epub", "query": "begins HERE" }), cx).await;
     let ok = found.success && found.text.starts_with("3 matches for “begins HERE” in Books/Attention.epub; read around them with read_book:\n- chapter 1 (Beginning with attention): Beginning with attention Chapter 1 begins here.");
     check.ok("search_document finds a phrase in each chapter (by file name)", ok, &found.text);
 
     let wrong = call_tool(run, "read_book", json!({ "path": BOOK, "chapter": 9 }), cx).await;
-    check.ok("a chapter past the end says the range", !wrong.success && wrong.text == "Chapters run from 1 to 3; see document_outline.", &wrong.text);
+    check.ok(
+        "a chapter past the end says the range",
+        !wrong.success && wrong.text == "Chapters run from 1 to 3; see document_outline.",
+        &wrong.text,
+    );
     let _ = std::fs::remove_file(vault.join("Books/Closed.epub"));
 }
 
 async fn hard_books(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
     let close_readers = |cx: &mut AsyncApp| {
-        let open: Vec<_> = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub")).collect());
+        let open: Vec<_> = cx.update(|cx| {
+            run.workspace
+                .read(cx)
+                .ordered_panes()
+                .into_iter()
+                .filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))
+                .collect()
+        });
         for id in open {
             run.workspace_act(cx, |ws, window, cx| ws.close(&id, window, cx));
         }
     };
     let frames_of = |cx: &mut AsyncApp| -> Vec<(usize, f32, f32)> {
-        run.read(cx, |reader, _| reader.shown().map(|shown| (0..shown.images.len().max(shown.text.len())).map(|c| { let f = crate::epub::view::column_frame(shown, c); (c, f.x, f.width) }).collect())).flatten().unwrap_or_default()
+        run.read(cx, |reader, _| {
+            reader.shown().map(|shown| {
+                (0..shown.images.len().max(shown.text.len()))
+                    .map(|c| {
+                        let f = crate::epub::view::column_frame(shown, c);
+                        (c, f.x, f.width)
+                    })
+                    .collect()
+            })
+        })
+        .flatten()
+        .unwrap_or_default()
     };
     for kind in ["breaks", "rtl", "fixed", "fixed-rtl"] {
         close_readers(cx);
@@ -739,7 +915,8 @@ async fn hard_books(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
         run.hover(cx, centre);
         run.frames(1300, cx).await;
         run.shot(&format!("hard-{kind}"));
-        let place = |cx: &mut AsyncApp| run.read(cx, |r, _| r.current().map(|s| (s.place.section, s.place.spread, s.rtl, s.fixed.len()))).flatten();
+        let place =
+            |cx: &mut AsyncApp| run.read(cx, |r, _| r.current().map(|s| (s.place.section, s.place.spread, s.rtl, s.fixed.len()))).flatten();
         match kind {
             "breaks" => {
                 // Three chapters in one file, each starting a page: the
@@ -752,24 +929,48 @@ async fn hard_books(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
                 let frames = frames_of(cx);
                 let rtl = place(cx).is_some_and(|p| p.2);
                 check.ok("rtl: the section reads right to left", rtl, format!("{:?}", place(cx)));
-                check.ok("rtl: the first page of a spread is on the right", frames.len() < 2 || frames[0].1 > frames[1].1, format!("{frames:?}"));
+                check.ok(
+                    "rtl: the first page of a spread is on the right",
+                    frames.len() < 2 || frames[0].1 > frames[1].1,
+                    format!("{frames:?}"),
+                );
                 let before = place(cx);
                 run.key(124, "\u{f703}");
-                let turned = run.until(cx, 3000, |r| r.current().is_some_and(|s| Some((s.place.section, s.place.spread, s.rtl, s.fixed.len())) != before)).await;
-                check.ok("rtl: → turns to the next page, as in Electron", turned && place(cx).is_some_and(|p| p.1 == 1), format!("{before:?} → {:?}", place(cx)));
+                let turned = run
+                    .until(cx, 3000, |r| {
+                        r.current().is_some_and(|s| Some((s.place.section, s.place.spread, s.rtl, s.fixed.len())) != before)
+                    })
+                    .await;
+                check.ok(
+                    "rtl: → turns to the next page, as in Electron",
+                    turned && place(cx).is_some_and(|p| p.1 == 1),
+                    format!("{before:?} → {:?}", place(cx)),
+                );
                 run.frames(400, cx).await;
                 run.shot("hard-rtl-next");
             }
             "fixed" | "fixed-rtl" => {
                 let first = frames_of(cx);
                 let area = run.read(cx, |r, _| r.book_bounds.get().size.width).map(f32::from).unwrap_or(0.);
-                let alone_on = if kind == "fixed" { first.first().is_some_and(|f| f.1 >= area / 2. - 1.) } else { first.first().is_some_and(|f| f.1 + f.2 <= area / 2. + 1.) };
-                check.ok(&format!("{kind}: the first page is alone on its side of the spread"), first.len() == 1 && alone_on, format!("{first:?} in {area}"));
+                let alone_on = if kind == "fixed" {
+                    first.first().is_some_and(|f| f.1 >= area / 2. - 1.)
+                } else {
+                    first.first().is_some_and(|f| f.1 + f.2 <= area / 2. + 1.)
+                };
+                check.ok(
+                    &format!("{kind}: the first page is alone on its side of the spread"),
+                    first.len() == 1 && alone_on,
+                    format!("{first:?} in {area}"),
+                );
                 run.key(124, "\u{f703}");
                 let paired = run.until(cx, 3000, |r| r.current().is_some_and(|s| s.fixed.len() == 2)).await;
                 run.frames(600, cx).await;
                 let frames = frames_of(cx);
-                check.ok(&format!("{kind}: the next spread shows two pages side by side"), paired && frames.len() == 2 && (frames[0].1 + frames[0].2 - frames[1].1).abs() < 1., format!("{frames:?}"));
+                check.ok(
+                    &format!("{kind}: the next spread shows two pages side by side"),
+                    paired && frames.len() == 2 && (frames[0].1 + frames[0].2 - frames[1].1).abs() < 1.,
+                    format!("{frames:?}"),
+                );
                 let section = place(cx).map(|p| p.0);
                 // Its first page in reading order: the left one, or the right
                 // one reading right to left (both section 1).
@@ -793,7 +994,14 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
     let books = [("book", BOOK.to_owned()), ("large", "Books/large.epub".to_owned())];
     let _ = epub_engine::fixture::write_kind(&vault.join("Books/large.epub"), "large");
     for (label, relative) in books {
-        let open: Vec<_> = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub")).collect());
+        let open: Vec<_> = cx.update(|cx| {
+            run.workspace
+                .read(cx)
+                .ordered_panes()
+                .into_iter()
+                .filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))
+                .collect()
+        });
         for id in open {
             run.workspace_act(cx, |ws, window, cx| ws.close(&id, window, cx));
         }
@@ -838,7 +1046,13 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
             ("taps", 6, 700, true, true),
         ] {
             for index in 0..count {
-                let forward = if scenario == "held key back" { false } else if index < count / 2 || !forward_first { forward_first } else { !forward_first };
+                let forward = if scenario == "held key back" {
+                    false
+                } else if index < count / 2 || !forward_first {
+                    forward_first
+                } else {
+                    !forward_first
+                };
                 let Some((place, next, previous, _)) = state(cx) else { break };
                 let Some(target) = (if forward { next } else { previous }) else { continue };
                 let boundary = target.section != place.section;
@@ -848,11 +1062,33 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
                 if by_tap {
                     let position = run.row_point(cx, if forward { 0.9 } else { 0.1 }, 0.5);
                     let _ = run.window.update(cx, |_, window, cx| {
-                        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-                        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, modifiers: Modifiers::default(), click_count: 1 }), cx);
+                        window.dispatch_event(
+                            PlatformInput::MouseDown(MouseDownEvent {
+                                button: MouseButton::Left,
+                                position,
+                                modifiers: Modifiers::default(),
+                                click_count: 1,
+                                first_mouse: false,
+                            }),
+                            cx,
+                        );
+                        window.dispatch_event(
+                            PlatformInput::MouseUp(MouseUpEvent {
+                                button: MouseButton::Left,
+                                position,
+                                modifiers: Modifiers::default(),
+                                click_count: 1,
+                            }),
+                            cx,
+                        );
                     });
                 } else {
-                    crate::capture::mac::post_key_with(run.ns(), if forward { 124 } else { 123 }, if forward { "\u{f703}" } else { "\u{f702}" }, 0);
+                    crate::capture::mac::post_key_with(
+                        run.ns(),
+                        if forward { 124 } else { 123 },
+                        if forward { "\u{f703}" } else { "\u{f702}" },
+                        0,
+                    );
                 }
                 let mut frames = 0usize;
                 let mut incomplete = false;
@@ -880,8 +1116,12 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
                     }
                 }
                 let (ms, draw_ms) = shown_at.unwrap_or((3000., 0.));
-                let name = format!("{label} {scenario}{}{}", if forward { " →" } else { " ←" }, if boundary { " (chapter boundary)" } else { "" });
-                log::info!("epub: TURN {name}: {frames} frames, {ms:.1} ms (that frame drew in {draw_ms:.1} ms){}", if incomplete { ", an incomplete frame" } else { "" });
+                let name =
+                    format!("{label} {scenario}{}{}", if forward { " →" } else { " ←" }, if boundary { " (chapter boundary)" } else { "" });
+                log::info!(
+                    "epub: TURN {name}: {frames} frames, {ms:.1} ms (that frame drew in {draw_ms:.1} ms){}",
+                    if incomplete { ", an incomplete frame" } else { "" }
+                );
                 // Within a 120 Hz frame: shown at the first tick, drawn in it.
                 all.push((name, if draw_ms > 8.3 { frames + 1 } else { frames }, ms, incomplete));
                 // The rest of the gap before the next key.
@@ -936,7 +1176,11 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
         // back from the next section's first.
         for section in 1..4usize {
             for forward in [true, false] {
-                let target = if forward { epub_engine::book::Target::Section(section - 1, true) } else { epub_engine::book::Target::Section(section, false) };
+                let target = if forward {
+                    epub_engine::book::Target::Section(section - 1, true)
+                } else {
+                    epub_engine::book::Target::Section(section, false)
+                };
                 run.act(cx, |reader, _, cx| reader.go_to(target, cx));
                 run.frames(1200, cx).await;
                 let Some((place, next, previous, _)) = state(cx) else { continue };
@@ -945,7 +1189,12 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
                     continue;
                 }
                 let started = Instant::now();
-                crate::capture::mac::post_key_with(run.ns(), if forward { 124 } else { 123 }, if forward { "\u{f703}" } else { "\u{f702}" }, 0);
+                crate::capture::mac::post_key_with(
+                    run.ns(),
+                    if forward { 124 } else { 123 },
+                    if forward { "\u{f703}" } else { "\u{f702}" },
+                    0,
+                );
                 let mut frames = 0usize;
                 let mut shown_at = None;
                 while started.elapsed() < Duration::from_millis(3000) {
@@ -986,7 +1235,11 @@ async fn turn_latency(run: &Run, check: &mut Check, vault: &Path, cx: &mut Async
         for (name, frames, ms, incomplete) in &slow {
             log::info!("epub: SLOW {name}: {frames} frames, {ms:.1} ms{}", if *incomplete { ", incomplete frame" } else { "" });
         }
-        check.ok(&format!("{label}: every turn shows the complete page in the next frame"), slow.is_empty(), format!("{} slow", slow.len()));
+        check.ok(
+            &format!("{label}: every turn shows the complete page in the next frame"),
+            slow.is_empty(),
+            format!("{} slow", slow.len()),
+        );
     }
 }
 
@@ -1099,7 +1352,11 @@ async fn click_bursts(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             }
         }
     }
-    check.ok("click bursts end N spreads away, in order, complete", failures == 0 && total > 0, format!("{failures} of {total} bursts wrong"));
+    check.ok(
+        "click bursts end N spreads away, in order, complete",
+        failures == 0 && total > 0,
+        format!("{failures} of {total} bursts wrong"),
+    );
 }
 
 /// Clicks on the controls over the page (`NOTOLIBRA_EPUB_TEST=chrome`, and
@@ -1109,7 +1366,14 @@ async fn click_bursts(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 /// inside the settings popover turn nothing.
 async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncApp) {
     use crate::capture::mac::{MouseKind, send_mouse_clicks};
-    let open: Vec<_> = cx.update(|cx| run.workspace.read(cx).ordered_panes().into_iter().filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub")).collect());
+    let open: Vec<_> = cx.update(|cx| {
+        run.workspace
+            .read(cx)
+            .ordered_panes()
+            .into_iter()
+            .filter(|id| run.workspace.read(cx).pane(id).is_some_and(|p| p.kind == "epub"))
+            .collect()
+    });
     for id in open {
         run.workspace_act(cx, |ws, window, cx| ws.close(&id, window, cx));
     }
@@ -1134,7 +1398,8 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
     });
     run.act(cx, |reader, _, cx| reader.go_to(epub_engine::book::Target::Section(2, false), cx));
     run.frames(1500, cx).await;
-    let (area, columns) = run.read(cx, |r, _| (r.reading_bounds.get(), r.shown().map(|s| s.geometry.columns).unwrap_or(0))).unwrap_or_default();
+    let (area, columns) =
+        run.read(cx, |r, _| (r.reading_bounds.get(), r.shown().map(|s| s.geometry.columns).unwrap_or(0))).unwrap_or_default();
     log::info!("epub: chrome pane {:.0} × {:.0}, {columns} column(s)", f32::from(area.size.width), f32::from(area.size.height));
     check.ok("chrome: a portrait pane shows one column", columns == 1 && area.size.height > area.size.width, format!("{columns} columns"));
     let place = |cx: &mut AsyncApp| run.read(cx, |r, _| r.current().map(|s| (s.place, s.previous, s.next))).flatten();
@@ -1166,7 +1431,11 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
         run.frames(300, cx).await;
         let after = place(cx).map(|p| p.0);
         let wanted = if forward { next } else { previous };
-        check.ok(&format!("chrome: the {} arrow turns one page", if forward { "›" } else { "‹" }), after == wanted, format!("{before:?} → {after:?}, wanted {wanted:?}"));
+        check.ok(
+            &format!("chrome: the {} arrow turns one page", if forward { "›" } else { "‹" }),
+            after == wanted,
+            format!("{before:?} → {after:?}, wanted {wanted:?}"),
+        );
     }
     {
         reveal(cx).await;
@@ -1203,7 +1472,11 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
             "the contents button" => r.sidebar().is_some(),
             _ => !r.marked().is_empty(),
         });
-        check.ok(&format!("chrome: a click on {name} doesn’t turn the page, and works"), before == after && effect == Some(true), format!("{before:?} → {after:?}, effect {effect:?}"));
+        check.ok(
+            &format!("chrome: a click on {name} doesn’t turn the page, and works"),
+            before == after && effect == Some(true),
+            format!("{before:?} → {after:?}, effect {effect:?}"),
+        );
         match name {
             "Aa (reader settings)" => {
                 // Inside the open popover, away from its controls.
@@ -1212,7 +1485,11 @@ async fn chrome_checks(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asyn
                 run.frames(400, cx).await;
                 let after = place(cx).map(|p| p.0);
                 let still = run.read(cx, |r, _| r.settings_open).unwrap_or(false);
-                check.ok("chrome: a click inside the settings popover doesn’t turn the page", before == after && still, format!("{before:?} → {after:?}, open {still}"));
+                check.ok(
+                    "chrome: a click inside the settings popover doesn’t turn the page",
+                    before == after && still,
+                    format!("{before:?} → {after:?}, open {still}"),
+                );
                 run.act(cx, |reader, _, cx| {
                     reader.settings_open = false;
                     cx.notify();
@@ -1258,8 +1535,25 @@ async fn add_to_chat(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncA
         return;
     };
     let _ = run.window.update(cx, |_, window, cx| {
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 2 }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 2,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 2,
+            }),
+            cx,
+        );
     });
     run.until(cx, 3000, |reader| reader.selection().is_some_and(|s| !s.dragging)).await;
     let word = run.read(cx, |r, _| r.selection().map(|s| s.text.clone())).flatten().unwrap_or_default();
@@ -1329,7 +1623,8 @@ async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
     });
     let started = run.until(cx, 20000, |r| spoken(r).is_some()).await;
     let first = run.read(cx, |r, _| spoken(r)).flatten().unwrap_or_default();
-    let same_start = epub::cfi::compare_str(&epub::cfi::collapse_str(&first, false), &epub::cfi::collapse_str(&selection.cfi, false)) == std::cmp::Ordering::Equal;
+    let same_start = epub::cfi::compare_str(&epub::cfi::collapse_str(&first, false), &epub::cfi::collapse_str(&selection.cfi, false))
+        == std::cmp::Ordering::Equal;
     check.ok(
         "reading aloud starts at the selected word",
         started && same_start,
@@ -1345,7 +1640,11 @@ async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
     let (section, page, _, _) = run.page(cx);
     let turned = run.until(cx, 60000, |r| r.current().is_some_and(|s| (s.place.section, s.info.page) != (section, page))).await;
     let still_drawn = run.until(cx, 3000, spoken_drawn).await;
-    check.ok("the page turns as reading goes on, with the sentence drawn", turned && still_drawn, format!("from section {section} page {page}: {:?}", run.page(cx)));
+    check.ok(
+        "the page turns as reading goes on, with the sentence drawn",
+        turned && still_drawn,
+        format!("from section {section} page {page}: {:?}", run.page(cx)),
+    );
     // Pause holds the sentence; resume goes on.
     run.act(cx, |reader, _, cx| reader.toggle_reading_pause(cx));
     run.frames(100, cx).await;
@@ -1363,7 +1662,12 @@ async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
     let after = crate::epub::read_aloud::speed();
     check.ok("the speed button steps the speed", (before - 1.).abs() < 0.01 && (after - 1.2).abs() < 0.01, format!("{before} → {after}"));
     run.act(cx, |reader, _, cx| reader.stop_reading(cx));
-    let cleared = run.until(cx, 3000, |r| r.reading().is_none() && r.shown().is_some_and(|s| s.spread.highlights.iter().all(|(cfi, _)| !cfi.is_empty() && Some(cfi) != Some(&first)))).await;
+    let cleared = run
+        .until(cx, 3000, |r| {
+            r.reading().is_none()
+                && r.shown().is_some_and(|s| s.spread.highlights.iter().all(|(cfi, _)| !cfi.is_empty() && Some(cfi) != Some(&first)))
+        })
+        .await;
     run.frames(200, cx).await;
     run.shot("read-aloud-stopped");
     check.ok("stopping ends reading and its mark", cleared, "");
@@ -1377,4 +1681,3 @@ async fn read_aloud(run: &Run, check: &mut Check, vault: &Path, cx: &mut AsyncAp
     check.ok("reading goes on into the next section", next, format!("{:?}", run.page(cx)));
     run.act(cx, |reader, _, cx| reader.stop_reading(cx));
 }
-

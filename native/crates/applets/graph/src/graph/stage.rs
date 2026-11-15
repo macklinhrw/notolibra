@@ -184,7 +184,9 @@ impl GraphStage {
         // Vim mode: while node hints show, their letters come here first.
         let stage = cx.weak_entity();
         let focus_handle = cx.focus_handle();
-        crate::vim_mode::register(&focus_handle, move |keystroke, _, cx| stage.update(cx, |stage, cx| stage.hint_key(keystroke, cx)).unwrap_or(crate::vim_mode::EditorKey::Off));
+        crate::vim_mode::register(&focus_handle, move |keystroke, _, cx| {
+            stage.update(cx, |stage, cx| stage.hint_key(keystroke, cx)).unwrap_or(crate::vim_mode::EditorKey::Off)
+        });
         GraphStage {
             hints: None,
             key_scroll: Default::default(),
@@ -507,7 +509,9 @@ impl GraphStage {
         let mut edges_drawn = 0;
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             // Edges: one path of thin quads, 0.8 px.
-            let visible = |a: (f32, f32), b: (f32, f32)| !((a.0 < 0. && b.0 < 0.) || (a.1 < 0. && b.1 < 0.) || (a.0 > width && b.0 > width) || (a.1 > height && b.1 > height));
+            let visible = |a: (f32, f32), b: (f32, f32)| {
+                !((a.0 < 0. && b.0 < 0.) || (a.1 < 0. && b.1 < 0.) || (a.0 > width && b.0 > width) || (a.1 > height && b.1 > height))
+            };
             match &picture {
                 Some((image, image_bounds)) => {
                     let _ = window.paint_image(bounds, *image_bounds, Corners::default(), image.clone(), 0, false);
@@ -545,27 +549,29 @@ impl GraphStage {
         let dense = scale > 0.85;
         // One layer: every node shares a draw order, so thousands of quads
         // skip the scene's bounds tree (they draw in insertion order).
-        window.with_content_mask(Some(ContentMask { bounds }), |window| window.paint_layer(bounds, |window| {
-            for (i, node) in self.graph.nodes.iter().enumerate() {
-                let (sx, sy) = screen[i];
-                if sx < -20. || sy < -20. || sx > width + 20. || sy > height + 20. {
-                    continue;
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            window.paint_layer(bounds, |window| {
+                for (i, node) in self.graph.nodes.iter().enumerate() {
+                    let (sx, sy) = screen[i];
+                    if sx < -20. || sy < -20. || sx > width + 20. || sy > height + 20. {
+                        continue;
+                    }
+                    let lit = important(i);
+                    let color = if lit {
+                        colors.accent
+                    } else if node.tag {
+                        colors.tag
+                    } else {
+                        colors.node
+                    };
+                    let color = if hovered.is_some() && !lit { color.opacity(0.25) } else { color };
+                    let r = (node_radius(node.degree) * scale).max(2.);
+                    let rect = Bounds::new(point(px(sx + ox - r), px(sy + oy - r)), size(px(r * 2.), px(r * 2.)));
+                    window.paint_quad(fill(rect, color).corner_radii(if node.tag { px(0.) } else { px(r) }));
+                    nodes_drawn += 1;
                 }
-                let lit = important(i);
-                let color = if lit {
-                    colors.accent
-                } else if node.tag {
-                    colors.tag
-                } else {
-                    colors.node
-                };
-                let color = if hovered.is_some() && !lit { color.opacity(0.25) } else { color };
-                let r = (node_radius(node.degree) * scale).max(2.);
-                let rect = Bounds::new(point(px(sx + ox - r), px(sy + oy - r)), size(px(r * 2.), px(r * 2.)));
-                window.paint_quad(fill(rect, color).corner_radii(if node.tag { px(0.) } else { px(r) }));
-                nodes_drawn += 1;
-            }
-        }));
+            })
+        });
         // Label candidates: important nodes first, then by degree, on screen,
         // at most 180 (`labels.sort(...).slice(0, 180)`).
         let on_screen = |i: usize| {
@@ -598,41 +604,64 @@ impl GraphStage {
         let mut labels_drawn = 0;
         let font = Font { family: "Inter".into(), ..Font::default() };
         // Labels never overlap one another, so they share a layer too.
-        window.with_content_mask(Some(ContentMask { bounds }), |window| window.paint_layer(bounds, |window| {
-            for &i in &candidates {
-                let lit = important(i);
-                let shaped = self.labels.entry(i).or_insert_with(|| {
-                    let title = &self.graph.nodes[i].title;
-                    let text: String = if title.encode_utf16().count() > 48 { format!("{}…", title.chars().take(45).collect::<String>()) } else { title.clone() };
-                    let run = TextRun { len: text.len(), font: font.clone(), color: colors.text, background_color: None, underline: None, strikethrough: None };
-                    let line = window.text_system().shape_line(text.into(), px(LABEL_SIZE), &[run], None);
-                    let w = f32::from(line.width) + 8.;
-                    (line, w)
-                });
-                let w = shaped.1;
-                let r = (node_radius(self.graph.nodes[i].degree) * scale).max(2.);
-                let (sx, sy) = screen[i];
-                let lx = (sx).min(width - w / 2. - 4.).max(w / 2. + 4.);
-                let ly = (sy + r + 15.).min(height - 12.);
-                if occupied.iter().any(|&(x, y, ow)| (y - ly).abs() < 17. && (x - lx).abs() < (ow + w) / 2.) {
-                    continue;
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            window.paint_layer(bounds, |window| {
+                for &i in &candidates {
+                    let lit = important(i);
+                    let shaped = self.labels.entry(i).or_insert_with(|| {
+                        let title = &self.graph.nodes[i].title;
+                        let text: String = if title.encode_utf16().count() > 48 {
+                            format!("{}…", title.chars().take(45).collect::<String>())
+                        } else {
+                            title.clone()
+                        };
+                        let run = TextRun {
+                            len: text.len(),
+                            font: font.clone(),
+                            color: colors.text,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let line = window.text_system().shape_line(text.into(), px(LABEL_SIZE), &[run], None);
+                        let w = f32::from(line.width) + 8.;
+                        (line, w)
+                    });
+                    let w = shaped.1;
+                    let r = (node_radius(self.graph.nodes[i].degree) * scale).max(2.);
+                    let (sx, sy) = screen[i];
+                    let lx = (sx).min(width - w / 2. - 4.).max(w / 2. + 4.);
+                    let ly = (sy + r + 15.).min(height - 12.);
+                    if occupied.iter().any(|&(x, y, ow)| (y - ly).abs() < 17. && (x - lx).abs() < (ow + w) / 2.) {
+                        continue;
+                    }
+                    occupied.push((lx, ly, w));
+                    window.paint_quad(fill(
+                        Bounds::new(point(px(lx - w / 2. + ox), px(ly - 8. + oy)), size(px(w), px(16.))),
+                        colors.background,
+                    ));
+                    let line = &shaped.0;
+                    let text_color = if lit { colors.accent } else { colors.text };
+                    let origin = point(px(lx - w / 2. + 4. + ox), px(ly - 8. + oy));
+                    if text_color == colors.text {
+                        let _ = line.paint(origin, px(16.), TextAlign::Left, None, window, cx);
+                    } else {
+                        // An accent label: shaped again in that colour (cached by gpui).
+                        let run = TextRun {
+                            len: line.text.len(),
+                            font: font.clone(),
+                            color: text_color,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
+                        let accent = window.text_system().shape_line(line.text.clone(), px(LABEL_SIZE), &[run], None);
+                        let _ = accent.paint(origin, px(16.), TextAlign::Left, None, window, cx);
+                    }
+                    labels_drawn += 1;
                 }
-                occupied.push((lx, ly, w));
-                window.paint_quad(fill(Bounds::new(point(px(lx - w / 2. + ox), px(ly - 8. + oy)), size(px(w), px(16.))), colors.background));
-                let line = &shaped.0;
-                let text_color = if lit { colors.accent } else { colors.text };
-                let origin = point(px(lx - w / 2. + 4. + ox), px(ly - 8. + oy));
-                if text_color == colors.text {
-                    let _ = line.paint(origin, px(16.), TextAlign::Left, None, window, cx);
-                } else {
-                    // An accent label: shaped again in that colour (cached by gpui).
-                    let run = TextRun { len: line.text.len(), font: font.clone(), color: text_color, background_color: None, underline: None, strikethrough: None };
-                    let accent = window.text_system().shape_line(line.text.clone(), px(LABEL_SIZE), &[run], None);
-                    let _ = accent.paint(origin, px(16.), TextAlign::Left, None, window, cx);
-                }
-                labels_drawn += 1;
-            }
-        }));
+            })
+        });
         let cursor = if self.gesture.as_ref().is_some_and(|g| g.moved) {
             CursorStyle::ClosedHand
         } else if self.hover.is_some() {
@@ -653,7 +682,14 @@ impl GraphStage {
 
     /// The resting edge picture to draw this frame, with its bounds in the
     /// window, if one matches; otherwise asks for one once the layout rests.
-    fn edge_picture(&mut self, frame: &super::layout::Frame, hovered: bool, factor: f32, bounds: Bounds<Pixels>, cx: &mut Context<Self>) -> Option<(Arc<RenderImage>, Bounds<Pixels>)> {
+    fn edge_picture(
+        &mut self,
+        frame: &super::layout::Frame,
+        hovered: bool,
+        factor: f32,
+        bounds: Bounds<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Arc<RenderImage>, Bounds<Pixels>)> {
         let (width, height) = self.view_size();
         let key = CacheKey {
             version: self.version,
@@ -784,7 +820,8 @@ impl GraphStage {
 
     /// A node's layout position, for verification runs.
     pub fn node_position(&self, i: usize) -> Option<(f32, f32)> {
-        (self.positions.len() == self.graph.nodes.len() * 2 && i < self.graph.nodes.len()).then(|| (self.positions[i * 2], self.positions[i * 2 + 1]))
+        (self.positions.len() == self.graph.nodes.len() * 2 && i < self.graph.nodes.len())
+            .then(|| (self.positions[i * 2], self.positions[i * 2 + 1]))
     }
 
     pub fn origin(&self) -> Point<Pixels> {
@@ -816,9 +853,20 @@ impl Lines {
             return false;
         }
         let (nx, ny) = (-dy / length * width / 2., dx / length * width / 2.);
-        let corners = [(a.0 + nx, a.1 + ny), (b.0 + nx, b.1 + ny), (b.0 - nx, b.1 - ny), (a.0 + nx, a.1 + ny), (b.0 - nx, b.1 - ny), (a.0 - nx, a.1 - ny)];
+        let corners = [
+            (a.0 + nx, a.1 + ny),
+            (b.0 + nx, b.1 + ny),
+            (b.0 - nx, b.1 - ny),
+            (a.0 + nx, a.1 + ny),
+            (b.0 - nx, b.1 - ny),
+            (a.0 - nx, a.1 - ny),
+        ];
         for (x, y) in corners {
-            self.vertices.push(PathVertex { xy_position: point(px(x), px(y)), st_position: point(0., 1.), content_mask: ContentMask::default() });
+            self.vertices.push(PathVertex {
+                xy_position: point(px(x), px(y)),
+                st_position: point(0., 1.),
+                content_mask: ContentMask::default(),
+            });
         }
         self.min = (self.min.0.min(a.0.min(b.0) - width), self.min.1.min(a.1.min(b.1) - width));
         self.max = (self.max.0.max(a.0.max(b.0) + width), self.max.1.max(a.1.max(b.1) + width));
@@ -973,18 +1021,41 @@ impl Element for StageElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), state: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        state: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = state.take() else { return };
         let Some(stage) = self.stage.upgrade() else { return };
         stage.update(cx, |stage, cx| stage.paint(bounds, &hitbox, window, cx));

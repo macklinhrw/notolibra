@@ -37,8 +37,8 @@
 //!
 //! Each check logs `pdf: PASS` or `pdf: FAIL`, then a summary.
 
-use crate::pdf::{PdfPane, COPY_LOG};
 use crate::capture::mac;
+use crate::pdf::{COPY_LOG, PdfPane};
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
@@ -178,7 +178,14 @@ impl Run {
         let px_ = |v: Pixels| (f32::from(v) * scale).round() as i64;
         let file = self.dir.join(format!("{}-pdf-{name}.png", self.stem));
         let status = std::process::Command::new("sips")
-            .args(["-c", &px_(bounds.size.height).to_string(), &px_(bounds.size.width).to_string(), "--cropOffset", &px_(bounds.origin.y).to_string(), &px_(bounds.origin.x).to_string()])
+            .args([
+                "-c",
+                &px_(bounds.size.height).to_string(),
+                &px_(bounds.size.width).to_string(),
+                "--cropOffset",
+                &px_(bounds.origin.y).to_string(),
+                &px_(bounds.origin.x).to_string(),
+            ])
             .arg(&window)
             .arg("--out")
             .arg(&file)
@@ -280,7 +287,31 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     };
     let mut check = Check { passed: 0, failed: Vec::new() };
     let steps = std::env::var("NOTOLIBRA_PDF_TEST").unwrap_or_default();
-    let steps: Vec<&str> = if steps == "1" || steps == "all" { vec!["open", "zoom", "zoomjump", "pinchjump", "search", "select", "columns", "links", "notelink", "highlight", "noteprop", "balloons", "sidebar", "area", "modes", "vimzoom", "shots", "tools", "chat"] } else { steps.split(',').collect() };
+    let steps: Vec<&str> = if steps == "1" || steps == "all" {
+        vec![
+            "open",
+            "zoom",
+            "zoomjump",
+            "pinchjump",
+            "search",
+            "select",
+            "columns",
+            "links",
+            "notelink",
+            "highlight",
+            "noteprop",
+            "balloons",
+            "sidebar",
+            "area",
+            "modes",
+            "vimzoom",
+            "shots",
+            "tools",
+            "chat",
+        ]
+    } else {
+        steps.split(',').collect()
+    };
     for _ in 0..10 {
         run.draw();
         run.wait(50, cx).await;
@@ -322,7 +353,8 @@ async fn open_file(run: &Run, name: &str, cx: &mut AsyncApp) -> bool {
         ws.open_note(&path, None, Default::default(), None, false, window, cx);
     });
     let name = name.to_owned();
-    run.until(8000, cx, move |pdf| pdf.path() == name && ((pdf.is_ready() && pdf.timing.first_page.is_some()) || pdf.failure().is_some())).await
+    run.until(8000, cx, move |pdf| pdf.path() == name && ((pdf.is_ready() && pdf.timing.first_page.is_some()) || pdf.failure().is_some()))
+        .await
 }
 
 async fn open(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -341,7 +373,11 @@ async fn open(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     let at_two = run.until(3000, cx, |pdf| pdf.page() == 2).await;
     let after = run.act(cx, |ws, _, _| ws.active_pane()).flatten();
-    check.ok("a #page=2 link shows page 2 in the same pane", at_two && before == after, format!("page 2: {at_two}, same pane: {}", before == after));
+    check.ok(
+        "a #page=2 link shows page 2 in the same pane",
+        at_two && before == after,
+        format!("page 2: {at_two}, same pane: {}", before == after),
+    );
     // A broken file says so and offers to try again.
     open_file(run, "Broken.pdf", cx).await;
     let failed = run.until(3000, cx, |pdf| pdf.path() == "Broken.pdf" && pdf.failure().is_some()).await;
@@ -411,7 +447,15 @@ async fn zoom_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         for frame in 0..40 {
             if frame < 14 {
                 let phase = if frame == 13 { TouchPhase::Ended } else { TouchPhase::Moved };
-                run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: if frame == 13 { 0. } else { 0.05 }, modifiers: Modifiers::default(), phase }));
+                run.dispatch(
+                    cx,
+                    PlatformInput::Pinch(PinchEvent {
+                        position: center,
+                        delta: if frame == 13 { 0. } else { 0.05 },
+                        modifiers: Modifiers::default(),
+                        phase,
+                    }),
+                );
             }
             run.draw();
             let _ = mac::save_window_png(run.ns(), &dir.join(format!("pinch-{frame:02}.png")));
@@ -426,16 +470,30 @@ async fn zoom_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.until(400, cx, |pdf| pdf.render_idle()).await;
         let mut frame = 0;
         for gesture in 0..6 {
-            run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Started }));
+            run.dispatch(
+                cx,
+                PlatformInput::Pinch(PinchEvent {
+                    position: center,
+                    delta: 0.,
+                    modifiers: Modifiers::default(),
+                    phase: TouchPhase::Started,
+                }),
+            );
             for step in 0..10 {
                 let delta = if gesture % 2 == 0 { 0.012 } else { -0.012 } * if step % 3 == 2 { 0.5 } else { 1. };
-                run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta, modifiers: Modifiers::default(), phase: TouchPhase::Moved }));
+                run.dispatch(
+                    cx,
+                    PlatformInput::Pinch(PinchEvent { position: center, delta, modifiers: Modifiers::default(), phase: TouchPhase::Moved }),
+                );
                 run.draw();
                 let _ = mac::save_window_png(run.ns(), &dir.join(format!("osc-{frame:03}.png")));
                 frame += 1;
                 run.wait(10, cx).await;
             }
-            run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }));
+            run.dispatch(
+                cx,
+                PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }),
+            );
             for _ in 0..12 {
                 run.draw();
                 let _ = mac::save_window_png(run.ns(), &dir.join(format!("osc-{frame:03}.png")));
@@ -448,10 +506,16 @@ async fn zoom_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     for delta in [0.04f32, -0.03] {
         for _ in 0..12 {
-            run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta, modifiers: Modifiers::default(), phase: TouchPhase::Moved }));
+            run.dispatch(
+                cx,
+                PlatformInput::Pinch(PinchEvent { position: center, delta, modifiers: Modifiers::default(), phase: TouchPhase::Moved }),
+            );
             run.wait(8, cx).await;
         }
-        run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }));
+        run.dispatch(
+            cx,
+            PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }),
+        );
         run.until(400, cx, |_| false).await;
     }
     analyse("pinch", run.on_pdf(cx, |pdf, _, _| std::mem::take(&mut pdf.timing.view_trace)).unwrap_or_default());
@@ -471,12 +535,25 @@ async fn zoom_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             break;
         }
     }
-    check.ok("the zoom trace saves itself after a pinch", saved.contains("\"kind\":\"pinch\"") && saved.contains("\"kind\":\"frame\""), format!("{latest:?}: {} bytes", saved.len()));
-    check.ok("the zoom trace keeps the pinches and frames", parsed && kinds("pinch") >= 26 && kinds("frame") > 50, format!("{} pinches, {} frames, parsed {parsed}", kinds("pinch"), kinds("frame")));
+    check.ok(
+        "the zoom trace saves itself after a pinch",
+        saved.contains("\"kind\":\"pinch\"") && saved.contains("\"kind\":\"frame\""),
+        format!("{latest:?}: {} bytes", saved.len()),
+    );
+    check.ok(
+        "the zoom trace keeps the pinches and frames",
+        parsed && kinds("pinch") >= 26 && kinds("frame") > 50,
+        format!("{} pinches, {} frames, parsed {parsed}", kinds("pinch"), kinds("frame")),
+    );
     // Earlier zooms' tiles draw only down to the first that covers a page
     // (Macklin's traces of October 25 drew up to 567 images a frame, every
     // zoom cached stacked up).
-    let most = trace.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).filter_map(|v| v["images"].as_u64()).max().unwrap_or(0);
+    let most = trace
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter_map(|v| v["images"].as_u64())
+        .max()
+        .unwrap_or(0);
     check.ok("a pinch draws at most two zooms' tiles a page", most > 0 && most <= 64, format!("at most {most} images a frame"));
     for _ in 0..4 {
         run.key(27, "-", CMD);
@@ -543,13 +620,23 @@ async fn pinch_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let at = point(center.x + px(side * (width / 2. - 4.)), center.y);
         run.mouse(mac::MouseKind::Moved, f32::from(at.x), f32::from(at.y));
         run.on_pdf(cx, |pdf, _, _| pdf.timing.view_trace.clear());
-        let pinch = |phase: TouchPhase, delta: f32| PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers: Modifiers::default(), phase });
+        let pinch = |phase: TouchPhase, delta: f32| {
+            PlatformInput::Pinch(PinchEvent { position: at, delta, modifiers: Modifiers::default(), phase })
+        };
         run.dispatch(cx, pinch(TouchPhase::Started, 0.));
         for step in 0..24 {
             let delta = if step < 12 { 0.03 + step as f32 * 0.004 } else { -0.02 };
             run.dispatch(cx, pinch(TouchPhase::Moved, delta));
             if scrolling && step % 3 == 0 {
-                run.dispatch(cx, PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(1.5))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }));
+                run.dispatch(
+                    cx,
+                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(point(px(0.), px(1.5))),
+                        modifiers: Modifiers::default(),
+                        touch_phase: TouchPhase::Moved,
+                    }),
+                );
             }
             run.draw();
             run.wait(if pause && step == 8 { 260 } else { 8 }, cx).await;
@@ -563,11 +650,16 @@ async fn pinch_jump(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         // The view's centre in document position: the first frame's, then
         // the largest departure from it (scrolling moves it a little).
         let first = trace.first().map_or(0., |t| t.2);
-        let (worst, at_frame) = trace.iter().enumerate().map(|(i, t)| ((t.2 - first).abs(), i)).fold((0., 0), |a, b| if b.0 > a.0 { b } else { a });
+        let (worst, at_frame) =
+            trace.iter().enumerate().map(|(i, t)| ((t.2 - first).abs(), i)).fold((0., 0), |a, b| if b.0 > a.0 { b } else { a });
         let allowed = if scrolling { 0.08 } else { 0.02 };
         log::info!("pdf: pinch {name}: {} frames, worst drift {worst:.4} pages at frame {at_frame}", trace.len());
         if worst > allowed {
-            failures.push(format!("{name}: {worst:.3} pages at frame {at_frame} of {}: {:?}", trace.len(), &trace[at_frame.saturating_sub(2)..(at_frame + 3).min(trace.len())]));
+            failures.push(format!(
+                "{name}: {worst:.3} pages at frame {at_frame} of {}: {:?}",
+                trace.len(),
+                &trace[at_frame.saturating_sub(2)..(at_frame + 3).min(trace.len())]
+            ));
         }
     }
     for failure in &failures {
@@ -587,17 +679,34 @@ async fn note_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     open_file(run, "Reading.pdf", cx).await;
     run.on_pdf(cx, |pdf, _, cx| pdf.go(1, cx));
     run.until(2000, cx, |pdf| pdf.page() == 1 && pdf.has_text(0)).await;
-    let pdf_panes = |ws: &PaneWorkspace| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "pdf" && p.resource.as_deref() == Some("Reading.pdf"))).collect::<Vec<_>>();
+    let pdf_panes = |ws: &PaneWorkspace| {
+        ws.ordered_panes()
+            .into_iter()
+            .filter(|id| ws.pane(id).is_some_and(|p| p.kind == "pdf" && p.resource.as_deref() == Some("Reading.pdf")))
+            .collect::<Vec<_>>()
+    };
     let before = run.act(cx, |ws, _, _| pdf_panes(ws)).unwrap_or_default();
-    let note = run.act(cx, |ws, window, cx| {
-        let from = ws.active_pane();
-        let path = ws.vault().join("Annotations.md");
-        ws.open_note(&path, from.as_deref(), crate::host::LinkOptions { side: true, ..Default::default() }, None, false, window, cx)
-    }).flatten();
+    let note = run
+        .act(cx, |ws, window, cx| {
+            let from = ws.active_pane();
+            let path = ws.vault().join("Annotations.md");
+            ws.open_note(&path, from.as_deref(), crate::host::LinkOptions { side: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten();
     run.until(500, cx, |_| false).await;
-    let groups = run.act(cx, |ws, _, _| (ws.group_of_pane(note.as_deref().unwrap_or_default()), before.first().and_then(|id| ws.group_of_pane(id)))).unwrap_or_default();
-    check.ok("the note opens beside the PDF, in another group", note.is_some() && groups.0.is_some() && groups.0 != groups.1, format!("{groups:?}"));
-    let opened = run.act(cx, |ws, window, cx| ws.open_pdf("Reading.pdf", note.as_deref(), Default::default(), Some("page=2&selection=2,0,2,27"), false, window, cx)).flatten();
+    let groups = run
+        .act(cx, |ws, _, _| (ws.group_of_pane(note.as_deref().unwrap_or_default()), before.first().and_then(|id| ws.group_of_pane(id))))
+        .unwrap_or_default();
+    check.ok(
+        "the note opens beside the PDF, in another group",
+        note.is_some() && groups.0.is_some() && groups.0 != groups.1,
+        format!("{groups:?}"),
+    );
+    let opened = run
+        .act(cx, |ws, window, cx| {
+            ws.open_pdf("Reading.pdf", note.as_deref(), Default::default(), Some("page=2&selection=2,0,2,27"), false, window, cx)
+        })
+        .flatten();
     // Frames as the app draws them, nothing else asking for a redraw: the
     // pane's balloons show the jump by themselves.
     for _ in 0..25 {
@@ -608,9 +717,17 @@ async fn note_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("the jump shows in the page and history balloons without another event", drawn == (2, true), format!("{drawn:?}"));
     let shown = run.until(3000, cx, |pdf| pdf.page() == 2).await;
     let after = run.act(cx, |ws, _, _| pdf_panes(ws)).unwrap_or_default();
-    check.ok("a note's link goes to the passage in the open PDF, no new tab", shown && after == before && opened.as_ref() == before.first(), format!("before {before:?}, after {after:?}, opened {opened:?}"));
+    check.ok(
+        "a note's link goes to the passage in the open PDF, no new tab",
+        shown && after == before && opened.as_ref() == before.first(),
+        format!("before {before:?}, after {after:?}, opened {opened:?}"),
+    );
     let back = run.read_pdf(cx, |pdf| pdf.back_page()).flatten();
-    log::info!("pdf: note link: active {:?}, pdf panes {after:?}, read {:?}", run.act(cx, |ws, _, _| ws.active_pane()).flatten(), run.read_pdf(cx, |pdf| (pdf.path().to_owned(), pdf.page(), pdf.back_page())));
+    log::info!(
+        "pdf: note link: active {:?}, pdf panes {after:?}, read {:?}",
+        run.act(cx, |ws, _, _| ws.active_pane()).flatten(),
+        run.read_pdf(cx, |pdf| (pdf.path().to_owned(), pdf.page(), pdf.back_page()))
+    );
     check.ok("the PDF offers Back to page 1", back == Some(1), format!("{back:?}"));
     run.shot("note-link");
     run.act(cx, |ws, window, cx| {
@@ -632,7 +749,10 @@ async fn note_property(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     run.act(cx, |ws, window, cx| ws.open_file(&note, true, window, cx));
     let bounds = |run: &Run, cx: &mut AsyncApp| {
-        run.act(cx, |ws, _, cx| ws.active_pane().and_then(|id| ws.note_view(&id)).and_then(|n| n.read(cx).properties().read(cx).link_bounds_for_test("pdf"))).flatten()
+        run.act(cx, |ws, _, cx| {
+            ws.active_pane().and_then(|id| ws.note_view(&id)).and_then(|n| n.read(cx).properties().read(cx).link_bounds_for_test("pdf"))
+        })
+        .flatten()
     };
     let mut link = None;
     for _ in 0..300 {
@@ -648,14 +768,36 @@ async fn note_property(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some(b) = link {
         let at = point(b.origin.x + px(20.), b.origin.y + b.size.height / 2.);
         run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }));
-        run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
-        run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }));
+        run.dispatch(
+            cx,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+        );
+        run.dispatch(
+            cx,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+        );
     }
     let mut opened = false;
     for _ in 0..200 {
         run.draw();
         run.wait(15, cx).await;
-        opened = run.act(cx, |ws, _, _| ws.active_pane().and_then(|id| ws.pane(&id).map(|p| p.kind == "pdf" && p.resource.as_deref() == Some("Reading.pdf")))).flatten().unwrap_or(false);
+        opened = run
+            .act(cx, |ws, _, _| {
+                ws.active_pane().and_then(|id| ws.pane(&id).map(|p| p.kind == "pdf" && p.resource.as_deref() == Some("Reading.pdf")))
+            })
+            .flatten()
+            .unwrap_or(false);
         if opened {
             break;
         }
@@ -689,10 +831,16 @@ async fn zoom(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let center = run.read_pdf(cx, |pdf| pdf.reading_center()).unwrap_or(point(px(700.), px(500.)));
     run.mouse(mac::MouseKind::Moved, f32::from(center.x), f32::from(center.y));
     for _ in 0..10 {
-        run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: 0.03, modifiers: Modifiers::default(), phase: TouchPhase::Moved }));
+        run.dispatch(
+            cx,
+            PlatformInput::Pinch(PinchEvent { position: center, delta: 0.03, modifiers: Modifiers::default(), phase: TouchPhase::Moved }),
+        );
         run.wait(8, cx).await;
     }
-    run.dispatch(cx, PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }));
+    run.dispatch(
+        cx,
+        PlatformInput::Pinch(PinchEvent { position: center, delta: 0., modifiers: Modifiers::default(), phase: TouchPhase::Ended }),
+    );
     let pinched = run.until(3000, cx, |pdf| pdf.scale() > 1.6 && pdf.timing.zoom_started.is_none()).await;
     check.ok("a pinch zooms and redraws sharp", pinched, run.read_pdf(cx, |pdf| pdf.scale()).unwrap_or_default());
     let latencies = run.read_pdf(cx, |pdf| pdf.timing.zoom_latencies.clone()).unwrap_or_default();
@@ -761,7 +909,11 @@ async fn select(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The bar's Copy: the text alone.
     run.on_pdf(cx, |pdf, _, cx| pdf.copy_selection(cx));
     let copies = run.copies();
-    check.ok("the bar's Copy gives the text alone", copies.last().is_some_and(|c| c == "A useful passage on page 2."), format!("{copies:?}"));
+    check.ok(
+        "the bar's Copy gives the text alone",
+        copies.last().is_some_and(|c| c == "A useful passage on page 2."),
+        format!("{copies:?}"),
+    );
     // The menu's Copy quote with link, in the default format.
     run.on_pdf(cx, |pdf, _, cx| {
         let passages = pdf.passages().to_vec();
@@ -779,8 +931,25 @@ async fn select(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // The selection menu: right-click, then Escape.
     let menu_at = point(px(f32::from(from.x) + 40.), from.y);
     run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: menu_at, pressed_button: None, modifiers: Modifiers::default() }));
-    run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: menu_at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
-    run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: menu_at, modifiers: Modifiers::default(), click_count: 1 }));
+    run.dispatch(
+        cx,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Right,
+            position: menu_at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+    );
+    run.dispatch(
+        cx,
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Right,
+            position: menu_at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        }),
+    );
     let menu = run.until(500, cx, |pdf| pdf.menu_open()).await;
     run.until(200, cx, |_| false).await;
     run.shot("menu");
@@ -814,7 +983,8 @@ async fn columns(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.mouse(mac::MouseKind::Down, f32::from(from.x) + 0.5, f32::from(from.y));
     for step in 1..=12 {
         let t = step as f32 / 12.;
-        let (x, y) = (f32::from(from.x) + (f32::from(to.x) - f32::from(from.x)) * t, f32::from(from.y) + (f32::from(to.y) - f32::from(from.y)) * t);
+        let (x, y) =
+            (f32::from(from.x) + (f32::from(to.x) - f32::from(from.x)) * t, f32::from(from.y) + (f32::from(to.y) - f32::from(from.y)) * t);
         run.mouse(mac::MouseKind::Dragged, x, y);
         run.wait(8, cx).await;
     }
@@ -827,14 +997,21 @@ async fn columns(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.pane_shot("columns-selection", cx);
     run.mouse(mac::MouseKind::Up, f32::from(to.x), f32::from(to.y));
     run.until(300, cx, |_| false).await;
-    let inside = |p: &[crate::pdf::links::Passage]| p.len() == 1 && items.contains(&(p[0].selection[0] as usize)) && items.contains(&(p[0].selection[2] as usize));
+    let inside = |p: &[crate::pdf::links::Passage]| {
+        p.len() == 1 && items.contains(&(p[0].selection[0] as usize)) && items.contains(&(p[0].selection[2] as usize))
+    };
     check.ok(
         "a drag into the margin between two lines stays in its column",
         inside(&held),
-        format!("{:?} (column items {:?}…)", held.iter().map(|p| (p.selection, p.text.chars().take(60).collect::<String>())).collect::<Vec<_>>(), &items[..items.len().min(4)]),
+        format!(
+            "{:?} (column items {:?}…)",
+            held.iter().map(|p| (p.selection, p.text.chars().take(60).collect::<String>())).collect::<Vec<_>>(),
+            &items[..items.len().min(4)]
+        ),
     );
     // A note's highlight of the column's fourth to sixth lines.
-    let link = format!("[[/Columns.pdf#page=1&selection={},{},{},{}&color=Yellow|p.1]]", highlight[0], highlight[1], highlight[2], highlight[3]);
+    let link =
+        format!("[[/Columns.pdf#page=1&selection={},{},{},{}&color=Yellow|p.1]]", highlight[0], highlight[1], highlight[2], highlight[3]);
     run.act(cx, |ws, _, _| {
         let _ = std::fs::write(ws.vault().join("Columns notes.md"), format!("# Columns\n\n{link}\n"));
     });
@@ -874,18 +1051,50 @@ async fn add_to_chat(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             std::env::set_var("NOTOLIBRA_CHAT_STORE", run.dir.join("pdf-chat-store"));
         }
     }
-    run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: menu_at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
-    run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: menu_at, modifiers: Modifiers::default(), click_count: 1 }));
+    run.dispatch(
+        cx,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Right,
+            position: menu_at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+    );
+    run.dispatch(
+        cx,
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Right,
+            position: menu_at,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        }),
+    );
     let opened = run.until(500, cx, |pdf| pdf.menu_open()).await;
     // A frame for the menu to draw, so the press finds its row.
     run.until(200, cx, |_| false).await;
     run.shot("add-to-chat-menu");
     let row = point(menu_at.x + px(40.), menu_at.y + px(18.));
     run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: row, pressed_button: None, modifiers: Modifiers::default() }));
-    run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: row, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
-    run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: row, modifiers: Modifiers::default(), click_count: 1 }));
+    run.dispatch(
+        cx,
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: row,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        }),
+    );
+    run.dispatch(
+        cx,
+        PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: row, modifiers: Modifiers::default(), click_count: 1 }),
+    );
     run.until(800, cx, |_| false).await;
-    let records = run.act(cx, |ws, _, cx| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)).map(|chat| chat.read(cx).draft_records(cx))).flatten().unwrap_or_default();
+    let records = run
+        .act(cx, |ws, _, cx| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)).map(|chat| chat.read(cx).draft_records(cx)))
+        .flatten()
+        .unwrap_or_default();
     run.shot("add-to-chat");
     let chip = records.iter().find(|r| r.kind == "pdf-selection");
     check.ok(
@@ -916,13 +1125,21 @@ async fn add_to_chat(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.until(1500, cx, |_| false).await;
     let (records, images) = run
-        .act(cx, |ws, _, cx| ws.ordered_panes().into_iter().find_map(|id| ws.chat_view(&id)).map(|chat| (chat.read(cx).draft_records(cx), chat.read(cx).draft_images())))
+        .act(cx, |ws, _, cx| {
+            ws.ordered_panes()
+                .into_iter()
+                .find_map(|id| ws.chat_view(&id))
+                .map(|chat| (chat.read(cx).draft_records(cx), chat.read(cx).draft_images()))
+        })
         .flatten()
         .unwrap_or_default();
     let area = records.iter().find(|r| r.kind == "pdf-selection" && r.object("area").is_some());
     check.ok(
         "⌘L on a marked area sends its page, box and text",
-        marked && area.is_some_and(|a| a.text("text").is_some_and(|t| t.contains("useful passage")) && a.text("link").is_some_and(|l| l.contains("rect="))),
+        marked
+            && area.is_some_and(|a| {
+                a.text("text").is_some_and(|t| t.contains("useful passage")) && a.text("link").is_some_and(|l| l.contains("rect="))
+            }),
         format!("{area:?}"),
     );
     check.ok("…and a picture of the area", images.iter().any(|name| name == "Marked area.png"), format!("{images:?}"));
@@ -957,7 +1174,11 @@ async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("Back returns to page 1", returned, run.read_pdf(cx, |pdf| pdf.page()).unwrap_or_default());
     run.on_pdf(cx, |pdf, _, cx| pdf.go_forward(cx));
     let forward = run.until(1000, cx, |pdf| pdf.page() == 3 && pdf.back_page() == Some(1)).await;
-    check.ok("Forward goes to page 3 again", forward, run.read_pdf(cx, |pdf| (pdf.page(), pdf.back_page())).map(|v| format!("{v:?}")).unwrap_or_default());
+    check.ok(
+        "Forward goes to page 3 again",
+        forward,
+        run.read_pdf(cx, |pdf| (pdf.page(), pdf.back_page())).map(|v| format!("{v:?}")).unwrap_or_default(),
+    );
     run.on_pdf(cx, |pdf, _, cx| pdf.go(1, cx));
     run.until(1000, cx, |pdf| pdf.page() == 1).await;
     let Some(web) = text_point(run, cx, 0, 4, 4) else { return };
@@ -972,7 +1193,11 @@ async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.until(3000, cx, |pdf| pdf.outline_titles().first().map(String::as_str) == Some("Chapter two")).await;
     run.on_pdf(cx, |pdf, _, cx| pdf.follow_outline_for_test(0, cx));
     let fit = run.until(2000, cx, |pdf| pdf.page() == 2 && pdf.zoom_value() == "page-fit").await;
-    check.ok("the outline's Chapter two shows page 2 at Fit page", fit, format!("{:?}", run.read_pdf(cx, |pdf| (pdf.page(), pdf.zoom_value().to_owned()))));
+    check.ok(
+        "the outline's Chapter two shows page 2 at Fit page",
+        fit,
+        format!("{:?}", run.read_pdf(cx, |pdf| (pdf.page(), pdf.zoom_value().to_owned()))),
+    );
     run.on_pdf(cx, |pdf, _, cx| pdf.set_zoom("page-width", cx));
 }
 
@@ -994,7 +1219,11 @@ async fn highlight(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.until(3000, cx, |_| note.is_file()).await;
     run.on_pdf(cx, |pdf, _, cx| pdf.select_for_test(1, 2, 0, 27, cx));
     run.on_pdf(cx, |pdf, _, cx| pdf.highlight("Important", cx));
-    let painted = run.until(5000, cx, |pdf| pdf.highlight_locations(2).iter().any(|l| l.selection == Some([2, 0, 2, 27]) && l.color.as_deref() == Some("#bb61e5"))).await;
+    let painted = run
+        .until(5000, cx, |pdf| {
+            pdf.highlight_locations(2).iter().any(|l| l.selection == Some([2, 0, 2, 27]) && l.color.as_deref() == Some("#bb61e5"))
+        })
+        .await;
     let text = std::fs::read_to_string(&note).unwrap_or_default();
     check.ok(
         "a colour on the bar writes the highlight into the PDF's highlights note",
@@ -1022,15 +1251,29 @@ async fn highlight(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.draw();
         run.wait(15, cx).await;
     }
-    let editor = run.read_pdf(cx, |pdf| pdf.editor_location().is_some_and(|l| l.selection == Some([2, 0, 2, 27])) && pdf.floating_drawn() == Some("editor")).unwrap_or(false);
-    check.ok("a click on a highlight opens its editor without another event", editor, format!("{:?}", run.read_pdf(cx, |pdf| (pdf.editor_location(), pdf.floating_drawn()))));
+    let editor = run
+        .read_pdf(cx, |pdf| {
+            pdf.editor_location().is_some_and(|l| l.selection == Some([2, 0, 2, 27])) && pdf.floating_drawn() == Some("editor")
+        })
+        .unwrap_or(false);
+    check.ok(
+        "a click on a highlight opens its editor without another event",
+        editor,
+        format!("{:?}", run.read_pdf(cx, |pdf| (pdf.editor_location(), pdf.floating_drawn()))),
+    );
     run.until(200, cx, |_| false).await;
     run.shot("highlight-editor");
     run.on_pdf(cx, |pdf, _, cx| pdf.recolor("Note", cx));
-    let recoloured = run.until(3000, cx, |_| std::fs::read_to_string(&note).unwrap_or_default().contains("selection=2,0,2,27&color=Note|p.2")).await;
+    let recoloured =
+        run.until(3000, cx, |_| std::fs::read_to_string(&note).unwrap_or_default().contains("selection=2,0,2,27&color=Note|p.2")).await;
     check.ok("the editor recolours it in the note", recoloured, std::fs::read_to_string(&note).unwrap_or_default());
     run.on_pdf(cx, |pdf, _, cx| pdf.remove_highlight(cx));
-    let removed = run.until(3000, cx, |pdf| !std::fs::read_to_string(&note).unwrap_or_default().contains("A useful passage") && !pdf.highlight_locations(2).iter().any(|l| l.selection == Some([2, 0, 2, 27]) && l.color.as_deref() == Some("#086ddd"))).await;
+    let removed = run
+        .until(3000, cx, |pdf| {
+            !std::fs::read_to_string(&note).unwrap_or_default().contains("A useful passage")
+                && !pdf.highlight_locations(2).iter().any(|l| l.selection == Some([2, 0, 2, 27]) && l.color.as_deref() == Some("#086ddd"))
+        })
+        .await;
     check.ok("the editor removes it from the note and the page", removed, std::fs::read_to_string(&note).unwrap_or_default());
     // Reopen: the pane's state and the remaining highlight come back.
     run.act(cx, |ws, window, cx| {
@@ -1095,9 +1338,30 @@ async fn sidebar(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // two mid-drag, and the maximum between 365 and about 500 with it.
     let edge = run.read_pdf(cx, |pdf| pdf.sidebar_edge()).unwrap_or(point(px(0.), px(0.)));
     let (max, overlay) = run.read_pdf(cx, |pdf| (pdf.sidebar_max().round(), pdf.sidebar_overlaid)).unwrap_or_default();
-    let down = |x: f32, y: f32| PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: point(px(x), px(y)), modifiers: Modifiers::default(), click_count: 1, first_mouse: false });
-    let moved = |x: f32, y: f32| PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x), px(y)), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() });
-    let up = |x: f32, y: f32| PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: point(px(x), px(y)), modifiers: Modifiers::default(), click_count: 1 });
+    let down = |x: f32, y: f32| {
+        PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Left,
+            position: point(px(x), px(y)),
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            first_mouse: false,
+        })
+    };
+    let moved = |x: f32, y: f32| {
+        PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(x), px(y)),
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        })
+    };
+    let up = |x: f32, y: f32| {
+        PlatformInput::MouseUp(MouseUpEvent {
+            button: MouseButton::Left,
+            position: point(px(x), px(y)),
+            modifiers: Modifiers::default(),
+            click_count: 1,
+        })
+    };
     let (x, y) = (f32::from(edge.x), f32::from(edge.y));
     run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: edge, pressed_button: None, modifiers: Modifiers::default() }));
     run.dispatch(cx, down(x, y));
@@ -1205,7 +1469,10 @@ async fn vim_zoom(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.mouse(mac::MouseKind::Down, f32::from(center.x), f32::from(center.y));
     run.mouse(mac::MouseKind::Up, f32::from(center.x), f32::from(center.y));
     run.wait(100, cx).await;
-    let contexts = run.window.update(cx, |_, window, _| window.context_stack().iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(" > ")).unwrap_or_default();
+    let contexts = run
+        .window
+        .update(cx, |_, window, _| window.context_stack().iter().map(|c| format!("{c:?}")).collect::<Vec<_>>().join(" > "))
+        .unwrap_or_default();
     log::info!("pdf: after a click on the page, focus contexts: {contexts}");
     run.key(24, "+", SHIFT);
     let clicked_in = run.until(2000, cx, |pdf| (pdf.scale() - 0.55).abs() < 1e-9).await;
@@ -1240,7 +1507,11 @@ async fn modes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.on_pdf(cx, |pdf, _, cx| pdf.set_modes(ScrollMode::Vertical, SpreadMode::Odd, cx));
     run.until(2000, cx, |pdf| pdf.render_idle()).await;
     let spread = run.read_pdf(cx, |pdf| pdf.page_rects_for_test()).unwrap_or_default();
-    check.ok("odd spreads pair pages 1 and 2", spread.len() == 3 && spread[0].y == spread[1].y && spread[2].y > spread[0].y, format!("{spread:?}"));
+    check.ok(
+        "odd spreads pair pages 1 and 2",
+        spread.len() == 3 && spread[0].y == spread[1].y && spread[2].y > spread[0].y,
+        format!("{spread:?}"),
+    );
     run.shot("spreads");
     run.on_pdf(cx, |pdf, _, cx| {
         pdf.set_modes(ScrollMode::Vertical, SpreadMode::None, cx);
@@ -1263,7 +1534,8 @@ async fn tools(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     use serde_json::json;
     // Links.pdf is read as a closed file: earlier steps (`links`) may have left it open.
     run.act(cx, |ws, window, cx| {
-        let open: Vec<String> = ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.resource.as_deref() == Some("Links.pdf"))).collect();
+        let open: Vec<String> =
+            ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.resource.as_deref() == Some("Links.pdf"))).collect();
         for id in open {
             ws.close(&id, window, cx);
         }
@@ -1274,23 +1546,36 @@ async fn tools(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let page_two = "Reading and remembering - 2\nA useful passage on page 2.\nKnowledge grows through connections.\nCopy a quote and return to its source.";
 
     let state = call_tool(run, "reader_state", json!({}), cx).await;
-    let ok = state.success && state.text.contains("PDF Reading.pdf [on screen]\n  page 2 of 3, zoom") && state.text.contains("cite as [[Reading.pdf#page=2|Reading, page 2]]") && state.text.contains("page 2 text: “Reading and remembering - 2 A useful passage on page 2.");
+    let ok = state.success
+        && state.text.contains("PDF Reading.pdf [on screen]\n  page 2 of 3, zoom")
+        && state.text.contains("cite as [[Reading.pdf#page=2|Reading, page 2]]")
+        && state.text.contains("page 2 text: “Reading and remembering - 2 A useful passage on page 2.");
     check.ok("reader_state describes the open PDF", ok, &state.text);
 
     let read = call_tool(run, "read_pdf", json!({ "path": "Reading.pdf" }), cx).await;
-    let ok = read.success && read.text.starts_with("PDF Reading.pdf, 3 pages — the page open in the reader (2).") && read.text.contains(&format!("--- page 2 — cite as [[Reading.pdf#page=2]] ---\n{page_two}"));
+    let ok = read.success
+        && read.text.starts_with("PDF Reading.pdf, 3 pages — the page open in the reader (2).")
+        && read.text.contains(&format!("--- page 2 — cite as [[Reading.pdf#page=2]] ---\n{page_two}"));
     check.ok("read_pdf reads the reader's page", ok, &read.text);
 
     // Links.pdf isn't open: its text index and model are the file's.
     let closed = call_tool(run, "read_pdf", json!({ "path": "Links.pdf", "pages": "2-3" }), cx).await;
-    let ok = closed.success && closed.text.contains(page_two) && closed.text.contains("--- page 3 — cite as [[Links.pdf#page=3]] ---\nReading and remembering - 3") && !closed.text.contains("page 1 ");
+    let ok = closed.success
+        && closed.text.contains(page_two)
+        && closed.text.contains("--- page 3 — cite as [[Links.pdf#page=3]] ---\nReading and remembering - 3")
+        && !closed.text.contains("page 1 ");
     check.ok("read_pdf reads a closed PDF's pages", ok, &closed.text);
 
     let outline = call_tool(run, "document_outline", json!({ "path": "Reading.pdf" }), cx).await;
-    let ok = outline.success && outline.text == "PDF Reading.pdf\n3 pages; the reader is on page 2\n\nOutline (page numbers):\n- Chapter two — p. 2";
+    let ok = outline.success
+        && outline.text == "PDF Reading.pdf\n3 pages; the reader is on page 2\n\nOutline (page numbers):\n- Chapter two — p. 2";
     check.ok("document_outline lists the outline with pages", ok, &outline.text);
     let outline = call_tool(run, "document_outline", json!({ "path": "Links.pdf" }), cx).await;
-    check.ok("document_outline reads a closed PDF", outline.success && outline.text.ends_with("- Chapter two — p. 2") && outline.text.contains("3 pages\n"), &outline.text);
+    check.ok(
+        "document_outline reads a closed PDF",
+        outline.success && outline.text.ends_with("- Chapter two — p. 2") && outline.text.contains("3 pages\n"),
+        &outline.text,
+    );
 
     let found = call_tool(run, "search_document", json!({ "path": "Reading.pdf", "query": "USEFUL passage" }), cx).await;
     let ok = found.success && found.text.starts_with("3 matches for “USEFUL passage” in Reading.pdf (cite pages as [[Reading.pdf#page=N]]):\n- p. 1: Reading and remembering - 1 A useful passage on page 1.") && found.text.contains("\n- p. 3: ");
@@ -1305,11 +1590,17 @@ async fn tools(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let dark = decoded.enumerate_pixels().filter(|(_, y, p)| *y < decoded.height() / 4 && p.0.iter().all(|c| *c < 80)).count();
         Some((image.mime.clone(), decoded.width(), decoded.height(), dark))
     });
-    let ok = view.success && view.text.starts_with("PDF Reading.pdf, page 2 of 3, drawn 928 × 1200 px") && matches!(&picture, Some((mime, 928, 1200, dark)) if mime == "image/png" && *dark > 200);
+    let ok = view.success
+        && view.text.starts_with("PDF Reading.pdf, page 2 of 3, drawn 928 × 1200 px")
+        && matches!(&picture, Some((mime, 928, 1200, dark)) if mime == "image/png" && *dark > 200);
     check.ok("view_pdf_page returns the page as a PNG", ok, format!("{} {picture:?}", view.text));
 
     let missing = call_tool(run, "read_pdf", json!({ "path": "Missing.pdf" }), cx).await;
-    check.ok("a missing PDF is an answer with a hint", !missing.success && missing.text.starts_with("No PDF at \"Missing.pdf\""), &missing.text);
+    check.ok(
+        "a missing PDF is an answer with a hint",
+        !missing.success && missing.text.starts_with("No PDF at \"Missing.pdf\""),
+        &missing.text,
+    );
     let range = call_tool(run, "read_pdf", json!({ "path": "Reading.pdf", "pages": "4" }), cx).await;
     check.ok("pages outside the PDF say its range", !range.success && range.text == "Pages run from 1 to 3.", &range.text);
 }
@@ -1432,7 +1723,9 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let (first, done) = run.read_pdf(cx, |pdf| pdf.search_times()).unwrap_or_default();
         let total = run.read_pdf(cx, |pdf| pdf.search_counts().1).unwrap_or_default();
         let index = run.read_pdf(cx, |pdf| pdf.index_state()).flatten();
-        log::info!("pdf: perf: {label} search for {query:?}: first hit {first:?} ms, all {pages} pages {done:?} ms, {total} matches (finished {finished}); index {index:?}");
+        log::info!(
+            "pdf: perf: {label} search for {query:?}: first hit {first:?} ms, all {pages} pages {done:?} ms, {total} matches (finished {finished}); index {index:?}"
+        );
         run.on_pdf(cx, |pdf, window, cx| pdf.close_search(window, cx));
     };
     let peak = Peak::start();
@@ -1453,7 +1746,15 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     for frame in 0..frames {
         let velocity = 90. * (1. - frame as f32 / frames as f32).max(0.15);
         let tick = Instant::now();
-        run.dispatch(cx, PlatformInput::ScrollWheel(ScrollWheelEvent { position: center, delta: ScrollDelta::Pixels(point(px(0.), px(-velocity))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }));
+        run.dispatch(
+            cx,
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: center,
+                delta: ScrollDelta::Pixels(point(px(0.), px(-velocity))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            }),
+        );
         work.push(tick.elapsed().as_secs_f64() * 1000.);
         let now = Instant::now();
         intervals.push(now.duration_since(last).as_secs_f64() * 1000.);
@@ -1475,8 +1776,14 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (missing, stand_ins) = run.read_pdf(cx, |pdf| (pdf.blank_frames, pdf.stand_in_frames)).unwrap_or_default();
     let mut pane_work: Vec<f64> = run.read_pdf(cx, |pdf| pdf.timing.frames.iter().map(|f| f.1).collect()).unwrap_or_default();
     let (p50, p95, pmax) = if pane_work.is_empty() { Default::default() } else { stats(&mut pane_work) };
-    log::info!("pdf: perf: fling frame work p50 {w50:.2} / p95 {w95:.2} / max {wmax:.2} ms (the pane's own prepaint p50 {p50:.2} / p95 {p95:.2} / max {pmax:.2} ms over {} frames); intervals p50 {i50:.2} / p95 {i95:.2} / max {imax:.2} ms; load average {}", pane_work.len(), load_average());
-    log::info!("pdf: perf: of {frames} fling frames, {stand_ins} showed a stand-in somewhere (preview or earlier zoom), {missing} page draws had no bitmap at all");
+    log::info!(
+        "pdf: perf: fling frame work p50 {w50:.2} / p95 {w95:.2} / max {wmax:.2} ms (the pane's own prepaint p50 {p50:.2} / p95 {p95:.2} / max {pmax:.2} ms over {} frames); intervals p50 {i50:.2} / p95 {i95:.2} / max {imax:.2} ms; load average {}",
+        pane_work.len(),
+        load_average()
+    );
+    log::info!(
+        "pdf: perf: of {frames} fling frames, {stand_ins} showed a stand-in somewhere (preview or earlier zoom), {missing} page draws had no bitmap at all"
+    );
     let page = run.read_pdf(cx, |pdf| pdf.page()).unwrap_or_default();
     check.ok("the fling scrolled through pages", page > 5, page);
     run.until(3000, cx, |pdf| pdf.render_idle()).await;

@@ -15,8 +15,8 @@
 //! - **Files dropped** from Finder are added to the library.
 
 use super::{LibraryModel, LibraryView, ModelEvent};
-use crate::images::thumbs::{Thumb, service};
 use crate::images::GpuTextures;
+use crate::images::thumbs::{Thumb, service};
 use ::ui::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -159,7 +159,13 @@ impl LibraryGrid {
     /// Lays the cards out again if the items, layout, width or size changed.
     fn ensure_layout(&mut self, width: f64, cx: &App) {
         let view = &self.model.read(cx).controller.view;
-        let key = (Arc::as_ptr(&self.items) as usize, self.model.read(cx).controller.view_version, view.layout, width.round() as i64, view.size.round() as i64);
+        let key = (
+            Arc::as_ptr(&self.items) as usize,
+            self.model.read(cx).controller.view_version,
+            view.layout,
+            width.round() as i64,
+            view.size.round() as i64,
+        );
         if key.0 == self.layout_key.0 && key.2 == self.layout_key.2 && key.3 == self.layout_key.3 && key.4 == self.layout_key.4 {
             self.layout_key.1 = key.1;
             return;
@@ -208,7 +214,11 @@ impl LibraryGrid {
     fn sync_hover_video(&mut self, cx: &mut Context<Self>) {
         #[cfg(target_os = "macos")]
         {
-            let wanted = self.hover.filter(|_| !self.model_layout_list()).and_then(|i| self.items.get(i).map(|item| (i, item.clone()))).filter(|(_, item)| file_kind(&item.ext) == FileKind::Video);
+            let wanted = self
+                .hover
+                .filter(|_| !self.model_layout_list())
+                .and_then(|i| self.items.get(i).map(|item| (i, item.clone())))
+                .filter(|(_, item)| file_kind(&item.ext) == FileKind::Video);
             if self.hover_video.as_ref().map(|(i, _)| *i) == wanted.as_ref().map(|(i, _)| *i) {
                 return;
             }
@@ -397,7 +407,13 @@ impl LibraryGrid {
             }
             return true;
         }
-        let key = Key { key: dom_key(stroke), code: crate::artboard::canvas::key_code(&stroke.key).unwrap_or_default(), r#mod: m.platform || m.control, shift: m.shift, alt: m.alt };
+        let key = Key {
+            key: dom_key(stroke),
+            code: crate::artboard::canvas::key_code(&stroke.key).unwrap_or_default(),
+            r#mod: m.platform || m.control,
+            shift: m.shift,
+            alt: m.alt,
+        };
         let (scope, selected, readonly) = {
             let c = &self.model.read(cx).controller;
             (c.view.scope.clone(), !c.view.selection.is_empty(), c.readonly)
@@ -420,7 +436,12 @@ impl LibraryGrid {
                     && let Some(id) = self.id_at(index)
                 {
                     model.update(cx, |m, cx| m.act(cx, |c| c.select(&id, if extend { SelectMode::Extend } else { SelectMode::Replace })));
-                    if let Some(top) = library::grid::scroll_into_view(&self.layout, index, self.scroll - INSET, f64::from(self.bounds.size.height) - INSET * 2.) {
+                    if let Some(top) = library::grid::scroll_into_view(
+                        &self.layout,
+                        index,
+                        self.scroll - INSET,
+                        f64::from(self.bounds.size.height) - INSET * 2.,
+                    ) {
                         self.scroll = (top + INSET).max(0.);
                     }
                 }
@@ -441,7 +462,9 @@ impl LibraryGrid {
                 let show = !m.controller.view.show_filters;
                 m.act(cx, |c| c.set_view(ViewPatch { show_filters: Some(show), ..Default::default() }))
             }),
-            GridCommand::Layout(layout) => model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { layout: Some(layout), ..Default::default() }))),
+            GridCommand::Layout(layout) => {
+                model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { layout: Some(layout), ..Default::default() })))
+            }
             GridCommand::Scope(scope) => model.update(cx, |m, cx| m.act(cx, |c| c.set_view(super::scope_patch(scope)))),
             GridCommand::OpenViewer => model.update(cx, |m, cx| m.act(cx, |c| library::adding::open_viewer(c, None))),
             GridCommand::Trash => self.trash_selection(window, cx),
@@ -517,7 +540,13 @@ pub fn dom_key(stroke: &Keystroke) -> String {
 }
 
 /// The item context menu (`contextItems`) or the empty grid's.
-fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<LibraryView>, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn grid_menu(
+    menu: PopupMenu,
+    model: Entity<LibraryModel>,
+    view: WeakEntity<LibraryView>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let (ids, readonly, scope) = {
         let c = &model.read(cx).controller;
         (c.view.selection.clone(), c.readonly, c.view.scope.clone())
@@ -527,14 +556,14 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
         let (m1, m2, m3) = (model.clone(), view.clone(), model.clone());
         let mut menu = menu;
         if !readonly {
-            menu = menu
-                .item(row("Add files…", "plus").on_click(move |_, _, cx| m1.update(cx, |m, cx| m.choose_files(cx))))
-                .item(row("Add from address…", "link-2").on_click(move |_, window, cx| {
+            menu = menu.item(row("Add files…", "plus").on_click(move |_, _, cx| m1.update(cx, |m, cx| m.choose_files(cx)))).item(
+                row("Add from address…", "link-2").on_click(move |_, window, cx| {
                     let _ = m2.update(cx, |v, cx| {
                         let dialog = super::dialogs::Dialog::url_in(window, cx);
                         v.open_dialog(dialog, cx)
                     });
-                }));
+                }),
+            );
         }
         return menu.item(PopupMenuItem::new("Select all").on_click(move |_, _, cx| {
             m3.update(cx, |m, cx| {
@@ -546,7 +575,8 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
     let (items, folders) = {
         let c = &model.read(cx).controller;
         let items: Vec<Arc<LibraryItem>> = c.data.items.iter().filter(|i| ids.contains(&i.id)).cloned().collect();
-        let folders: Vec<(String, String, usize)> = library::sidebar::folder_picker(&c.data).into_iter().map(|(f, depth)| (f.id.clone(), f.name.clone(), depth)).collect();
+        let folders: Vec<(String, String, usize)> =
+            library::sidebar::folder_picker(&c.data).into_iter().map(|(f, depth)| (f.id.clone(), f.name.clone(), depth)).collect();
         (items, folders)
     };
     let one = (items.len() == 1).then(|| items[0].clone());
@@ -554,7 +584,9 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
     let mut menu = menu;
     let m = model.clone();
     let first = ids[0].clone();
-    menu = menu.item(row("Open", "eye").on_click(move |_, _, cx| m.update(cx, |m, cx| m.act(cx, |c| library::adding::open_viewer(c, Some(&first))))));
+    menu = menu.item(
+        row("Open", "eye").on_click(move |_, _, cx| m.update(cx, |m, cx| m.act(cx, |c| library::adding::open_viewer(c, Some(&first))))),
+    );
     if let Some(one) = &one {
         let (v1, v2) = (view.clone(), view.clone());
         let (p1, p2) = (item_path(&one.src), item_path(&one.src));
@@ -577,18 +609,25 @@ fn grid_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libr
     }
     if !readonly && !trashed {
         let (m1, ids1) = (model.clone(), ids.clone());
-        menu = menu.separator().submenu_with_icon(Some(::ui::menu::icon("folder-input")), "Add to folder", window, cx, move |menu, _, _| {
-            if folders.is_empty() {
-                return menu.label("No folders yet");
-            }
-            folders.iter().fold(menu, |menu, (id, name, depth)| {
-                let (m, ids, id) = (m1.clone(), ids1.clone(), id.clone());
-                menu.item(PopupMenuItem::new(format!("{}{name}", "   ".repeat(*depth))).on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.file(&ids, &id, false, None)))))
-            })
-        });
+        menu =
+            menu.separator().submenu_with_icon(Some(::ui::menu::icon("folder-input")), "Add to folder", window, cx, move |menu, _, _| {
+                if folders.is_empty() {
+                    return menu.label("No folders yet");
+                }
+                folders.iter().fold(menu, |menu, (id, name, depth)| {
+                    let (m, ids, id) = (m1.clone(), ids1.clone(), id.clone());
+                    menu.item(
+                        PopupMenuItem::new(format!("{}{name}", "   ".repeat(*depth)))
+                            .on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.file(&ids, &id, false, None)))),
+                    )
+                })
+            });
         if let Scope::Folder { id } = &scope {
             let (m, ids, id) = (model.clone(), ids.clone(), id.clone());
-            menu = menu.item(row("Remove from this folder", "minus").on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.unfile(&ids, &id)))));
+            menu = menu.item(
+                row("Remove from this folder", "minus")
+                    .on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.unfile(&ids, &id)))),
+            );
         }
         let (m2, ids2) = (model.clone(), ids.clone());
         menu = menu.submenu_with_icon(Some(::ui::menu::icon("star")), "Rating", window, cx, move |menu, _, _| {
@@ -646,10 +685,18 @@ impl Render for LibraryGrid {
             .track_focus(&self.focus)
             .size_full()
             .relative()
-            .on_action(cx.listener(|this, _: &GridLeft, window, cx| this.run(GridCommand::Move { direction: Direction::Left, extend: false }, window, cx)))
-            .on_action(cx.listener(|this, _: &GridRight, window, cx| this.run(GridCommand::Move { direction: Direction::Right, extend: false }, window, cx)))
-            .on_action(cx.listener(|this, _: &GridUp, window, cx| this.run(GridCommand::Move { direction: Direction::Up, extend: false }, window, cx)))
-            .on_action(cx.listener(|this, _: &GridDown, window, cx| this.run(GridCommand::Move { direction: Direction::Down, extend: false }, window, cx)))
+            .on_action(cx.listener(|this, _: &GridLeft, window, cx| {
+                this.run(GridCommand::Move { direction: Direction::Left, extend: false }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GridRight, window, cx| {
+                this.run(GridCommand::Move { direction: Direction::Right, extend: false }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GridUp, window, cx| {
+                this.run(GridCommand::Move { direction: Direction::Up, extend: false }, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &GridDown, window, cx| {
+                this.run(GridCommand::Move { direction: Direction::Down, extend: false }, window, cx)
+            }))
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                 if this.key_down(event, window, cx) {
                     cx.stop_propagation();
@@ -680,7 +727,11 @@ impl IntoElement for GridElement {
 /// The empty library's welcome (`EmptyLibrary`) or the empty view's line.
 fn empty_note(library_empty: bool, readonly: bool, filtered: bool) -> Option<&'static str> {
     if library_empty {
-        Some(if readonly { "Your library is empty" } else { "Your library is empty. Drop images and files here, paste them, or drag files in from Files. Everything you add is copied into a folder in your vault, ready to embed in notes." })
+        Some(if readonly {
+            "Your library is empty"
+        } else {
+            "Your library is empty. Drop images and files here, paste them, or drag files in from Files. Everything you add is copied into a folder in your vault, ready to embed in notes."
+        })
     } else if filtered {
         Some("Nothing here matches the search and filters.")
     } else {
@@ -700,14 +751,28 @@ impl Element for GridElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
         let grid = self.grid.upgrade()?;
         grid.update(cx, |grid, cx| {
             grid.bounds = bounds;
@@ -718,13 +783,24 @@ impl Element for GridElement {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), hitbox: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = hitbox.take() else { return };
         let Some(grid) = self.grid.upgrade() else { return };
         let started = Instant::now();
         GpuTextures::global(cx).collect(window);
         let colors = *::ui::colors(cx);
-        let more = window.with_content_mask(Some(ContentMask { bounds }), |window| grid.update(cx, |grid, cx| paint_grid(grid, bounds, &colors, window, cx)));
+        let more = window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            grid.update(cx, |grid, cx| paint_grid(grid, bounds, &colors, window, cx))
+        });
         service().tick();
         if more {
             window.request_animation_frame();
@@ -747,7 +823,9 @@ impl Element for GridElement {
             let (grid, hitbox) = (grid.clone(), hitbox.clone());
             move |event: &MouseMoveEvent, phase, window, cx| {
                 let pressed = event.pressed_button.is_some();
-                if (pressed && phase == DispatchPhase::Capture) || (!pressed && phase == DispatchPhase::Bubble && (hitbox.is_hovered(window) || grid.read(cx).hover.is_some())) {
+                if (pressed && phase == DispatchPhase::Capture)
+                    || (!pressed && phase == DispatchPhase::Bubble && (hitbox.is_hovered(window) || grid.read(cx).hover.is_some()))
+                {
                     grid.update(cx, |grid, cx| grid.mouse_move(event, cx));
                 }
             }
@@ -799,7 +877,16 @@ fn fitted(text: &str, size: f32, weight: FontWeight, color: Hsla, width: f32, wi
 }
 
 /// Draws a thumbnail into `rect`, covering it (cropped) or contained.
-fn paint_thumb(texture: &crate::images::Texture, size: (u32, u32), rect: Bounds<Pixels>, contain: bool, radius: Pixels, owner: u64, window: &mut Window, cx: &mut App) -> bool {
+fn paint_thumb(
+    texture: &crate::images::Texture,
+    size: (u32, u32),
+    rect: Bounds<Pixels>,
+    contain: bool,
+    radius: Pixels,
+    owner: u64,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     if !GpuTextures::global(cx).admit(texture, owner) {
         return false;
     }
@@ -807,7 +894,8 @@ fn paint_thumb(texture: &crate::images::Texture, size: (u32, u32), rect: Bounds<
     let (rw, rh) = (f32::from(rect.size.width), f32::from(rect.size.height));
     let scale = if contain { (rw / tw).min(rh / th) } else { (rw / tw).max(rh / th) };
     let (w, h) = (tw * scale, th * scale);
-    let image = Bounds { origin: point(rect.origin.x + px((rw - w) / 2.), rect.origin.y + px((rh - h) / 2.)), size: gpui_kit::size(px(w), px(h)) };
+    let image =
+        Bounds { origin: point(rect.origin.x + px((rw - w) / 2.), rect.origin.y + px((rh - h) / 2.)), size: gpui_kit::size(px(w), px(h)) };
     let clip = if contain { image } else { rect };
     let _ = window.paint_image(clip, image, Corners::all(radius), texture.0.clone(), 0, false);
     true
@@ -818,7 +906,13 @@ fn paint_thumb(texture: &crate::images::Texture, size: (u32, u32), rect: Bounds<
 fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Colors, window: &mut Window, cx: &mut App) -> bool {
     let (layout_kind, readonly, selection, filtered, library_empty) = {
         let c = &grid.model.read(cx).controller;
-        (c.view.layout, c.readonly, c.view.selection.clone(), !c.view.search.is_empty() || c.view.filters.active() > 0, c.data.items.is_empty())
+        (
+            c.view.layout,
+            c.readonly,
+            c.view.selection.clone(),
+            !c.view.search.is_empty() || c.view.filters.active() > 0,
+            c.data.items.is_empty(),
+        )
     };
     let selected: std::collections::HashSet<&str> = selection.iter().map(String::as_str).collect();
     let list = layout_kind == Layout::List;
@@ -838,13 +932,18 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
     }
     if list {
         // The sticky header row.
-        let header = Bounds { origin: point(bounds.origin.x, bounds.origin.y), size: gpui_kit::size(bounds.size.width, px(28. + INSET as f32)) };
+        let header =
+            Bounds { origin: point(bounds.origin.x, bounds.origin.y), size: gpui_kit::size(bounds.size.width, px(28. + INSET as f32)) };
         window.paint_quad(fill(header, colors.document));
         let mut x = bounds.origin.x + px(INSET as f32 + 8. + 44. + 10.);
         for (label, width) in [("Name", 0.), ("Type", 60.), ("Dimensions", 110.), ("Size", 80.), ("Rating", 70.), ("Added", 100.)] {
             let line = text_line(label, 11., FontWeight::NORMAL, colors.muted_foreground, window);
             let _ = line.paint(point(x, bounds.origin.y + px(INSET as f32 + 7.)), px(14.), TextAlign::Left, None, window, cx);
-            x += if width == 0. { px(((f64::from(bounds.size.width) - INSET * 2. - 8. * 2. - 44. - 440. - 60.) as f32).max(80.)) } else { px(width + 10.) };
+            x += if width == 0. {
+                px(((f64::from(bounds.size.width) - INSET * 2. - 8. * 2. - 44. - 440. - 60.) as f32).max(80.))
+            } else {
+                px(width + 10.)
+            };
         }
     }
     let label_height = grid.layout.label;
@@ -884,7 +983,13 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
                 (dims, 110., text),
                 (library::grid::format_bytes(item.size), 80., text),
                 (item.rating.map(|r| "★".repeat(r as usize)).unwrap_or_default(), 70., text),
-                (chrono::DateTime::from_timestamp_millis(item.added as i64).map(|d| d.with_timezone(&chrono::Local).format("%-m/%-d/%Y").to_string()).unwrap_or_default(), 100., text),
+                (
+                    chrono::DateTime::from_timestamp_millis(item.added as i64)
+                        .map(|d| d.with_timezone(&chrono::Local).format("%-m/%-d/%Y").to_string())
+                        .unwrap_or_default(),
+                    100.,
+                    text,
+                ),
             ];
             let mut cx_at = x + 8. + 44. + 10.;
             for (text, width, color) in cells {
@@ -904,10 +1009,26 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
             Thumb::Pending => more = true,
             Thumb::Failed => {
                 // `.library-missing`: a 26 px file-question icon over the kind, centred, 4 px apart.
-                let line = text_line(&if item.ext.is_empty() { "File".to_owned() } else { item.ext.to_uppercase() }, 11., FontWeight::NORMAL, colors.muted_foreground, window);
+                let line = text_line(
+                    &if item.ext.is_empty() { "File".to_owned() } else { item.ext.to_uppercase() },
+                    11.,
+                    FontWeight::NORMAL,
+                    colors.muted_foreground,
+                    window,
+                );
                 let top = thumb.origin.y + (thumb.size.height - px(26. + 4. + 14.)) / 2.;
-                let icon = Bounds { origin: point(thumb.origin.x + (thumb.size.width - px(26.)) / 2., top), size: gpui_kit::size(px(26.), px(26.)) };
-                let _ = window.paint_svg(icon, crate::icons::path("file-question-mark"), None, TransformationMatrix::unit(), colors.muted_foreground, cx);
+                let icon = Bounds {
+                    origin: point(thumb.origin.x + (thumb.size.width - px(26.)) / 2., top),
+                    size: gpui_kit::size(px(26.), px(26.)),
+                };
+                let _ = window.paint_svg(
+                    icon,
+                    crate::icons::path("file-question-mark"),
+                    None,
+                    TransformationMatrix::unit(),
+                    colors.muted_foreground,
+                    cx,
+                );
                 let at = point(thumb.origin.x + (thumb.size.width - line.width) / 2., top + px(30.));
                 let _ = line.paint(at, px(14.), TextAlign::Left, None, window, cx);
             }
@@ -928,7 +1049,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
                 let (fw, fh) = player.size().unwrap_or((tile.w, tile.h));
                 let scale = (tile.w / fw).max(tile.h / fh);
                 let (w, h) = (fw * scale, fh * scale);
-                let cover = Bounds { origin: crate::images::pt(x + (tile.w - w) / 2., y + (tile.h - h) / 2.), size: gpui_kit::size(px(w as f32), px(h as f32)) };
+                let cover = Bounds {
+                    origin: crate::images::pt(x + (tile.w - w) / 2., y + (tile.h - h) / 2.),
+                    size: gpui_kit::size(px(w as f32), px(h as f32)),
+                };
                 window.with_content_mask(Some(ContentMask { bounds: thumb }), |window| window.paint_surface(cover, frame));
             }
             more = true;
@@ -940,20 +1064,29 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
             }
         }
         if is_selected {
-            let ring = Bounds { origin: point(thumb.origin.x - px(2.5), thumb.origin.y - px(2.5)), size: gpui_kit::size(thumb.size.width + px(5.), thumb.size.height + px(5.)) };
+            let ring = Bounds {
+                origin: point(thumb.origin.x - px(2.5), thumb.origin.y - px(2.5)),
+                size: gpui_kit::size(thumb.size.width + px(5.), thumb.size.height + px(5.)),
+            };
             window.paint_quad(quad(ring, px(8.5), transparent_black(), px(2.5), colors.accent, BorderStyle::Solid));
         }
         // `.library-kind` and `.library-card-rating`.
         if kind != FileKind::Image {
             let label = item.duration.map(library::grid::format_duration).unwrap_or_else(|| item.ext.to_uppercase());
             let line = text_line(&label, 10., FontWeight::SEMIBOLD, gpui_kit::white(), window);
-            let badge = Bounds { origin: point(thumb.origin.x + px(6.), thumb.origin.y + thumb.size.height - px(21.)), size: gpui_kit::size(line.width + px(12.), px(15.)) };
+            let badge = Bounds {
+                origin: point(thumb.origin.x + px(6.), thumb.origin.y + thumb.size.height - px(21.)),
+                size: gpui_kit::size(line.width + px(12.), px(15.)),
+            };
             window.paint_quad(quad(badge, px(4.), hsla(0., 0., 0., 0.62), px(0.), transparent_black(), BorderStyle::Solid));
             let _ = line.paint(point(badge.origin.x + px(6.), badge.origin.y + px(1.)), px(13.), TextAlign::Left, None, window, cx);
         }
         if let Some(rating) = item.rating {
             let line = text_line(&"★".repeat(rating as usize), 10., FontWeight::NORMAL, hsla(43. / 360., 0.85, 0.66, 1.), window);
-            let badge = Bounds { origin: point(thumb.origin.x + thumb.size.width - line.width - px(16.), thumb.origin.y + thumb.size.height - px(20.)), size: gpui_kit::size(line.width + px(10.), px(14.)) };
+            let badge = Bounds {
+                origin: point(thumb.origin.x + thumb.size.width - line.width - px(16.), thumb.origin.y + thumb.size.height - px(20.)),
+                size: gpui_kit::size(line.width + px(10.), px(14.)),
+            };
             window.paint_quad(quad(badge, px(4.), hsla(0., 0., 0., 0.55), px(0.), transparent_black(), BorderStyle::Solid));
             let _ = line.paint(point(badge.origin.x + px(5.), badge.origin.y + px(1.)), px(12.), TextAlign::Left, None, window, cx);
         }
@@ -972,7 +1105,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
     if let Some(band) = &grid.band {
         let (x0, x1) = (band.start.0.min(band.end.0), band.start.0.max(band.end.0));
         let (y0, y1) = (band.start.1.min(band.end.1), band.start.1.max(band.end.1));
-        let rect = Bounds { origin: crate::images::pt(origin.0 + x0, origin.1 + y0), size: gpui_kit::size(px((x1 - x0) as f32), px((y1 - y0) as f32)) };
+        let rect = Bounds {
+            origin: crate::images::pt(origin.0 + x0, origin.1 + y0),
+            size: gpui_kit::size(px((x1 - x0) as f32), px((y1 - y0) as f32)),
+        };
         window.paint_quad(quad(rect, px(0.), colors.accent.opacity(0.12), px(1.), colors.accent, BorderStyle::Solid));
     }
     // A thin scrollbar while the content overflows.
@@ -981,7 +1117,10 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
         let track = height - 8.;
         let thumb_h = (track * height / content).max(24.);
         let top = 4. + (track - thumb_h) * grid.scroll / (content - height);
-        let bar = Bounds { origin: crate::images::pt(f64::from(bounds.origin.x + bounds.size.width) - 9., f64::from(bounds.origin.y) + top), size: gpui_kit::size(px(6.), px(thumb_h as f32)) };
+        let bar = Bounds {
+            origin: crate::images::pt(f64::from(bounds.origin.x + bounds.size.width) - 9., f64::from(bounds.origin.y) + top),
+            size: gpui_kit::size(px(6.), px(thumb_h as f32)),
+        };
         window.paint_quad(quad(bar, px(3.), colors.scrollbar, px(0.), transparent_black(), BorderStyle::Solid));
     }
     // Hold Z: the card under the pointer, magnified over the grid.
@@ -992,7 +1131,13 @@ fn paint_grid(grid: &mut LibraryGrid, bounds: Bounds<Pixels>, colors: &::ui::Col
         let (tw, th) = (size.0.max(1) as f32, size.1.max(1) as f32);
         let height_px = (width * th / tw).min(bounds.size.height - px(40.));
         let width = height_px * tw / th;
-        let frame = Bounds { origin: point(bounds.origin.x + (bounds.size.width - width) / 2. - px(4.), bounds.origin.y + (bounds.size.height - height_px) / 2. - px(4.)), size: gpui_kit::size(width + px(8.), height_px + px(8.)) };
+        let frame = Bounds {
+            origin: point(
+                bounds.origin.x + (bounds.size.width - width) / 2. - px(4.),
+                bounds.origin.y + (bounds.size.height - height_px) / 2. - px(4.),
+            ),
+            size: gpui_kit::size(width + px(8.), height_px + px(8.)),
+        };
         window.paint_quad(quad(frame, px(10.), colors.surface, px(0.), transparent_black(), BorderStyle::Solid));
         let inner = Bounds { origin: point(frame.origin.x + px(4.), frame.origin.y + px(4.)), size: gpui_kit::size(width, height_px) };
         more |= !paint_thumb(&texture, size, inner, true, px(7.), grid.owner, window, cx);

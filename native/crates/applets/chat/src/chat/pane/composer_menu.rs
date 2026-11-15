@@ -53,18 +53,44 @@ impl ChatPane {
             Some(r) if !r.messages.is_empty() && r.meta.provider_thread_id.is_some() => None,
             _ => Some("Start a conversation before compacting it.".to_owned()),
         };
-        let side = (!self.record(cx).is_some_and(|r| r.turns.iter().any(|t| t.state != TurnState::Running))).then(|| "A side chat starts from a finished reply.".to_owned());
+        let side = (!self.record(cx).is_some_and(|r| r.turns.iter().any(|t| t.state != TurnState::Running)))
+            .then(|| "A side chat starts from a finished reply.".to_owned());
         vec![
-            SlashCommand { name: "model", description: "Choose the model for this chat".into(), icon: "cpu", unavailable: (!ready).then(|| format!("Models appear once {agent} is ready.")) },
+            SlashCommand {
+                name: "model",
+                description: "Choose the model for this chat".into(),
+                icon: "cpu",
+                unavailable: (!ready).then(|| format!("Models appear once {agent} is ready.")),
+            },
             SlashCommand { name: "new", description: "Start a new chat".into(), icon: "message-square-plus", unavailable: None },
-            SlashCommand { name: "compact", description: "Summarize the conversation so far to free context".into(), icon: "minimize-2", unavailable: compact_unavailable },
+            SlashCommand {
+                name: "compact",
+                description: "Summarize the conversation so far to free context".into(),
+                icon: "minimize-2",
+                unavailable: compact_unavailable,
+            },
             SlashCommand { name: "usage", description: format!("Show your {agent} usage limits"), icon: "gauge", unavailable: None },
-            SlashCommand { name: "side", description: "Ask in a side chat, without adding to this one".into(), icon: "messages-square", unavailable: side.clone() },
-            SlashCommand { name: "btw", description: "Ask in a side chat, without adding to this one".into(), icon: "messages-square", unavailable: side },
+            SlashCommand {
+                name: "side",
+                description: "Ask in a side chat, without adding to this one".into(),
+                icon: "messages-square",
+                unavailable: side.clone(),
+            },
+            SlashCommand {
+                name: "btw",
+                description: "Ask in a side chat, without adding to this one".into(),
+                icon: "messages-square",
+                unavailable: side,
+            },
         ]
         .into_iter()
         // Goals are Codex's (`chat_model::goals`).
-        .chain((provider == ProviderId::Codex).then(|| SlashCommand { name: "goal", description: "Set a goal Codex works toward across turns".into(), icon: "target", unavailable: None }))
+        .chain((provider == ProviderId::Codex).then(|| SlashCommand {
+            name: "goal",
+            description: "Set a goal Codex works toward across turns".into(),
+            icon: "target",
+            unavailable: None,
+        }))
         .collect()
     }
 
@@ -123,7 +149,11 @@ impl ChatPane {
     pub fn prompt_history(&self, cx: &App) -> Vec<String> {
         let mut entries: Vec<String> = Vec::new();
         for message in self.record(cx).map(|r| r.messages.as_slice()).unwrap_or(&[]) {
-            if message.role == Role::User && message.typed_by_user() && !message.text.trim().is_empty() && entries.last() != Some(&message.text) {
+            if message.role == Role::User
+                && message.typed_by_user()
+                && !message.text.trim().is_empty()
+                && entries.last() != Some(&message.text)
+            {
                 entries.push(message.text.clone());
             }
         }
@@ -141,7 +171,9 @@ impl ChatPane {
         }
         let recall = match self.recall.clone() {
             Some(recall) => recall,
-            None if direction < 0 && value.trim().is_empty() && !entries.is_empty() => Recall { index: entries.len(), recalled: value.clone(), draft: value.clone() },
+            None if direction < 0 && value.trim().is_empty() && !entries.is_empty() => {
+                Recall { index: entries.len(), recalled: value.clone(), draft: value.clone() }
+            }
             None => return false,
         };
         let Some(index) = recall.index.checked_add_signed(direction) else { return true };

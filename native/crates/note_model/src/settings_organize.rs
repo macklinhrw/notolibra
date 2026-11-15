@@ -4,7 +4,7 @@
 //! the sync server's address. A child module of `settings`, so it reads the
 //! frontmatter's nodes as the other keys do.
 
-use super::{Kind, Node, Value, document_parts, read_settings, scalar, yaml_string, DEFAULT_BODY};
+use super::{DEFAULT_BODY, Kind, Node, Value, document_parts, read_settings, scalar, yaml_string};
 
 /// A named set of Pomodoro lengths, in minutes (`PomodoroProfile`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,8 +43,14 @@ pub fn validate(profiles: &[PomodoroProfile]) -> Result<(), String> {
         return Err("Pomodoro profile ids must be unique.".into());
     }
     for profile in profiles {
-        if profile.id.is_empty() || profile.id.len() > 40 || !profile.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-            return Err(format!("Pomodoro profile id {} must be lowercase letters, digits and hyphens.", crate::frontmatter::json_string(&profile.id)));
+        if profile.id.is_empty()
+            || profile.id.len() > 40
+            || !profile.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(format!(
+                "Pomodoro profile id {} must be lowercase letters, digits and hyphens.",
+                crate::frontmatter::json_string(&profile.id)
+            ));
         }
         if profile.name.trim().is_empty() || profile.name.chars().count() > NAME_LIMIT {
             return Err(format!("Each Pomodoro profile needs a name of up to {NAME_LIMIT} characters."));
@@ -79,7 +85,13 @@ pub(super) fn profiles(node: Option<&Node>) -> Result<Vec<PomodoroProfile>, Stri
             Some(Value::Num(_)) => Err(format!("Pomodoro {key} lengths must be whole minutes.")),
             _ => Err(message()),
         };
-        out.push(PomodoroProfile { id: text("id")?, name: text("name")?, focus: minutes("focus")?, short: minutes("short")?, long: minutes("long")? });
+        out.push(PomodoroProfile {
+            id: text("id")?,
+            name: text("name")?,
+            focus: minutes("focus")?,
+            short: minutes("short")?,
+            long: minutes("long")?,
+        });
     }
     validate(&out)?;
     Ok(out)
@@ -90,7 +102,11 @@ pub(super) fn all_day_time(node: Option<&Node>) -> Result<String, String> {
     let message = || "allDayReminderTime must be a time such as 09:00.".to_owned();
     let Some(Value::Str(value)) = scalar(node) else { return Err(message()) };
     let bytes = value.as_bytes();
-    let valid = bytes.len() == 5 && bytes[2] == b':' && value[..2].parse::<u32>().is_ok_and(|h| h < 24) && value[3..].parse::<u32>().is_ok_and(|m| m < 60) && value.bytes().enumerate().all(|(i, b)| i == 2 || b.is_ascii_digit());
+    let valid = bytes.len() == 5
+        && bytes[2] == b':'
+        && value[..2].parse::<u32>().is_ok_and(|h| h < 24)
+        && value[3..].parse::<u32>().is_ok_and(|m| m < 60)
+        && value.bytes().enumerate().all(|(i, b)| i == 2 || b.is_ascii_digit());
     if valid { Ok(value.clone()) } else { Err(message()) }
 }
 
@@ -103,12 +119,20 @@ pub fn check_sync_url(value: &str) -> Result<(), String> {
     let Some((scheme, rest)) = value.split_once("://") else { return Err("tasksSyncUrl must be a web address.".into()) };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let name = if host.starts_with('[') { host.split(']').next().map(|h| format!("{h}]")).unwrap_or_default() } else { host.split(':').next().unwrap_or_default().to_owned() };
+    let name = if host.starts_with('[') {
+        host.split(']').next().map(|h| format!("{h}]")).unwrap_or_default()
+    } else {
+        host.split(':').next().unwrap_or_default().to_owned()
+    };
     if name.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
         return Err("tasksSyncUrl must be a web address.".into());
     }
     let local = matches!(name.as_str(), "localhost" | "127.0.0.1" | "[::1]");
-    if scheme.eq_ignore_ascii_case("https") || (scheme.eq_ignore_ascii_case("http") && local) { Ok(()) } else { Err("tasksSyncUrl must use https.".into()) }
+    if scheme.eq_ignore_ascii_case("https") || (scheme.eq_ignore_ascii_case("http") && local) {
+        Ok(())
+    } else {
+        Err("tasksSyncUrl must use https.".into())
+    }
 }
 
 pub(super) fn sync_url(node: Option<&Node>) -> Result<String, String> {
@@ -155,7 +179,12 @@ pub fn set_pomodoro_profiles(text: &str, profiles: &[PomodoroProfile]) -> Result
                 None => format!("{yaml}{eol}{}", block.trim_end_matches(['\n', '\r'])),
             };
             let body = &text[parts.body..];
-            format!("{}{yaml}{}{}", &text[..parts.yaml.start], &text[parts.yaml.end..parts.body], if body.is_empty() { DEFAULT_BODY } else { body })
+            format!(
+                "{}{yaml}{}{}",
+                &text[..parts.yaml.start],
+                &text[parts.yaml.end..parts.body],
+                if body.is_empty() { DEFAULT_BODY } else { body }
+            )
         }
     };
     let read = read_settings(&out)?;
@@ -174,22 +203,53 @@ mod tests {
     #[test]
     fn reads_and_writes_the_organize_keys() {
         let defaults = Settings::default();
-        assert_eq!((defaults.pomodoro_profile.as_str(), defaults.pomodoro_long_break_every, defaults.pomodoro_pause_between, defaults.pomodoro_log, defaults.pomodoro_widget, defaults.pomodoro_folder.as_str()), ("classic", 4., false, true, true, "Pomodoro"));
+        assert_eq!(
+            (
+                defaults.pomodoro_profile.as_str(),
+                defaults.pomodoro_long_break_every,
+                defaults.pomodoro_pause_between,
+                defaults.pomodoro_log,
+                defaults.pomodoro_widget,
+                defaults.pomodoro_folder.as_str()
+            ),
+            ("classic", 4., false, true, true, "Pomodoro")
+        );
         assert_eq!(defaults.pomodoro_profiles, default_profiles());
-        assert!(defaults.system_notifications && defaults.task_notifications && defaults.notification_sound && defaults.tasks_log && !defaults.tasks_sync);
-        assert_eq!((defaults.notification_volume, defaults.all_day_reminder_time.as_str(), defaults.tasks_folder.as_str()), (60., "09:00", "Tasks"));
+        assert!(
+            defaults.system_notifications
+                && defaults.task_notifications
+                && defaults.notification_sound
+                && defaults.tasks_log
+                && !defaults.tasks_sync
+        );
+        assert_eq!(
+            (defaults.notification_volume, defaults.all_day_reminder_time.as_str(), defaults.tasks_folder.as_str()),
+            (60., "09:00", "Tasks")
+        );
         let text = "---\ntasksFolder: Areas/Tasks\npomodoroProfile: reading\npomodoroProfiles:\n  - id: reading\n    name: Reading\n    focus: 40\n    short: 8\n    long: 20\npomodoroLongBreakEvery: 3\npomodoroPauseBetween: true\nnotificationVolume: 35\nallDayReminderTime: \"08:30\"\ntasksSync: true\ntasksSyncUrl: https://life.example\n---\n";
         let read = read_settings(text).unwrap();
-        assert_eq!(read.pomodoro_profiles, vec![PomodoroProfile { id: "reading".into(), name: "Reading".into(), focus: 40, short: 8, long: 20 }]);
-        assert_eq!((read.pomodoro_long_break_every, read.pomodoro_pause_between, read.notification_volume, read.all_day_reminder_time.as_str()), (3., true, 35., "08:30"));
-        assert_eq!((read.tasks_folder.as_str(), read.tasks_sync, read.tasks_sync_url.as_str(), read.pomodoro_profile.as_str()), ("Areas/Tasks", true, "https://life.example", "reading"));
+        assert_eq!(
+            read.pomodoro_profiles,
+            vec![PomodoroProfile { id: "reading".into(), name: "Reading".into(), focus: 40, short: 8, long: 20 }]
+        );
+        assert_eq!(
+            (read.pomodoro_long_break_every, read.pomodoro_pause_between, read.notification_volume, read.all_day_reminder_time.as_str()),
+            (3., true, 35., "08:30")
+        );
+        assert_eq!(
+            (read.tasks_folder.as_str(), read.tasks_sync, read.tasks_sync_url.as_str(), read.pomodoro_profile.as_str()),
+            ("Areas/Tasks", true, "https://life.example", "reading")
+        );
         for (bad, needle) in [
             ("pomodoroProfiles: []", "between 1 and 20"),
             ("pomodoroProfiles:\n  - id: a\n    name: A\n    focus: 0\n    short: 5\n    long: 15", "focus lengths"),
             ("pomodoroProfiles:\n  - id: a\n    name: A\n    focus: 25\n    short: 2.5\n    long: 15", "whole minutes"),
             ("pomodoroProfiles:\n  - id: Bad id\n    name: A\n    focus: 25\n    short: 5\n    long: 15", "lowercase"),
             ("pomodoroProfiles:\n  - id: a\n    name: \" \"\n    focus: 25\n    short: 5\n    long: 15", "name of up to"),
-            ("pomodoroProfiles:\n  - id: a\n    name: A\n    focus: 25\n    short: 5\n    long: 15\n  - id: a\n    name: B\n    focus: 25\n    short: 5\n    long: 15", "unique"),
+            (
+                "pomodoroProfiles:\n  - id: a\n    name: A\n    focus: 25\n    short: 5\n    long: 15\n  - id: a\n    name: B\n    focus: 25\n    short: 5\n    long: 15",
+                "unique",
+            ),
             ("pomodoroLongBreakEvery: 1", "pomodoroLongBreakEvery must be between 2 and 8"),
             ("pomodoroLog: yes", "pomodoroLog must be true or false"),
             ("notificationVolume: 33", "in steps of 5"),
@@ -203,9 +263,15 @@ mod tests {
         assert!(read_settings("---\ntasksSyncUrl: http://localhost:8787\n---\n").is_ok());
         assert!(read_settings("---\ntasksSyncUrl: \"\"\n---\n").is_ok());
         // Writing profiles keeps the rest of the file.
-        let profiles = vec![PomodoroProfile { id: "classic".into(), name: "Classic".into(), focus: 30, short: 5, long: 15 }, PomodoroProfile { id: "profile-3".into(), name: "Profile 3".into(), focus: 25, short: 5, long: 15 }];
+        let profiles = vec![
+            PomodoroProfile { id: "classic".into(), name: "Classic".into(), focus: 30, short: 5, long: 15 },
+            PomodoroProfile { id: "profile-3".into(), name: "Profile 3".into(), focus: 25, short: 5, long: 15 },
+        ];
         let out = set_pomodoro_profiles("---\ntheme: gruvbox\n---\nBody\n", &profiles).unwrap();
-        assert_eq!(out, "---\ntheme: gruvbox\npomodoroProfiles:\n  - id: classic\n    name: Classic\n    focus: 30\n    short: 5\n    long: 15\n  - id: profile-3\n    name: Profile 3\n    focus: 25\n    short: 5\n    long: 15\n---\nBody\n");
+        assert_eq!(
+            out,
+            "---\ntheme: gruvbox\npomodoroProfiles:\n  - id: classic\n    name: Classic\n    focus: 30\n    short: 5\n    long: 15\n  - id: profile-3\n    name: Profile 3\n    focus: 25\n    short: 5\n    long: 15\n---\nBody\n"
+        );
         let again = set_pomodoro_profiles(&out.replace("---\nBody", "fontSize: 18\n---\nBody"), &profiles[..1]).unwrap();
         assert!(again.contains("    long: 15\nfontSize: 18\n---\nBody\n"), "{again}");
         assert_eq!(read_settings(&again).unwrap().pomodoro_profiles, profiles[..1]);

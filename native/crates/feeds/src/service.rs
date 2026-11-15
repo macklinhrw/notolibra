@@ -202,7 +202,20 @@ pub struct SearchResult {
 
 impl SearchResult {
     pub fn new(url: &str, title: &str, source: Source) -> SearchResult {
-        SearchResult { url: url.into(), title: title.into(), site: None, description: None, icon: None, subscribers: None, episodes: None, updated: None, dormant: false, podcast: false, page: false, source }
+        SearchResult {
+            url: url.into(),
+            title: title.into(),
+            site: None,
+            description: None,
+            icon: None,
+            subscribers: None,
+            episodes: None,
+            updated: None,
+            dormant: false,
+            podcast: false,
+            page: false,
+            source,
+        }
     }
 }
 
@@ -308,7 +321,9 @@ fn read(body: &str, url: &str, kind: Option<Kind>) -> Result<(ParsedFeed, Kind),
     }
     let links = parse::page_links(body, url);
     if links.is_empty() {
-        return Err(FeedFormatError(if kind == Some(Kind::Page) { "This page no longer lists any links to follow." } else { "This address is not a feed." }.into()));
+        return Err(FeedFormatError(
+            if kind == Some(Kind::Page) { "This page no longer lists any links to follow." } else { "This address is not a feed." }.into(),
+        ));
     }
     let title = parse::page_title(body);
     Ok((
@@ -316,7 +331,16 @@ fn read(body: &str, url: &str, kind: Option<Kind>) -> Result<(ParsedFeed, Kind),
             title: if title.is_empty() { parse::hostname(url) } else { title },
             link: Some(url.to_owned()),
             description: None,
-            items: links.into_iter().map(|link| FeedItem { id: link.link.clone(), title: link.title, link: Some(link.link), summary: String::new(), ..Default::default() }).collect(),
+            items: links
+                .into_iter()
+                .map(|link| FeedItem {
+                    id: link.link.clone(),
+                    title: link.title,
+                    link: Some(link.link),
+                    summary: String::new(),
+                    ..Default::default()
+                })
+                .collect(),
         },
         Kind::Page,
     ))
@@ -398,7 +422,11 @@ impl FeedService {
     /// note. Returns the feeds that are due a refresh.
     pub fn sync(&self, subscriptions: &[(String, String)]) -> Vec<String> {
         let mut state = self.state.lock().unwrap();
-        state.subscriptions = subscriptions.iter().filter(|(url, _)| url.to_ascii_lowercase().starts_with("http://") || url.to_ascii_lowercase().starts_with("https://")).cloned().collect();
+        state.subscriptions = subscriptions
+            .iter()
+            .filter(|(url, _)| url.to_ascii_lowercase().starts_with("http://") || url.to_ascii_lowercase().starts_with("https://"))
+            .cloned()
+            .collect();
         drop(state);
         self.stale()
     }
@@ -407,7 +435,12 @@ impl FeedService {
     pub fn stale(&self) -> Vec<String> {
         let now = self.now();
         let state = self.state.lock().unwrap();
-        state.subscriptions.iter().filter(|(url, _)| state.feeds.get(url).and_then(|f| f.checked).unwrap_or(0) < now - REFRESH_AFTER_MS).map(|(url, _)| url.clone()).collect()
+        state
+            .subscriptions
+            .iter()
+            .filter(|(url, _)| state.feeds.get(url).and_then(|f| f.checked).unwrap_or(0) < now - REFRESH_AFTER_MS)
+            .map(|(url, _)| url.clone())
+            .collect()
     }
 
     /// `refreshStale`.
@@ -423,7 +456,8 @@ impl FeedService {
     pub fn refresh(&self, urls: Option<&[String]>) {
         let wanted: Vec<String> = {
             let state = self.state.lock().unwrap();
-            let all: Vec<String> = urls.map(<[String]>::to_vec).unwrap_or_else(|| state.subscriptions.iter().map(|(u, _)| u.clone()).collect());
+            let all: Vec<String> =
+                urls.map(<[String]>::to_vec).unwrap_or_else(|| state.subscriptions.iter().map(|(u, _)| u.clone()).collect());
             let mut seen = HashSet::new();
             all.into_iter().filter(|u| seen.insert(u.clone())).collect()
         };
@@ -472,8 +506,26 @@ impl FeedService {
     fn update(&self, url: &str) {
         let previous = self.read_feed(url);
         let now = self.now();
-        let title = self.state.lock().unwrap().subscriptions.iter().find(|(u, _)| u == url).map(|(_, t)| t.clone()).unwrap_or_else(|| url.to_owned());
-        let mut next = previous.as_deref().cloned().unwrap_or(StoredFeed { url: url.into(), title, link: None, kind: None, etag: None, last_modified: None, checked: None, error: None, items: Vec::new() });
+        let title = self
+            .state
+            .lock()
+            .unwrap()
+            .subscriptions
+            .iter()
+            .find(|(u, _)| u == url)
+            .map(|(_, t)| t.clone())
+            .unwrap_or_else(|| url.to_owned());
+        let mut next = previous.as_deref().cloned().unwrap_or(StoredFeed {
+            url: url.into(),
+            title,
+            link: None,
+            kind: None,
+            etag: None,
+            last_modified: None,
+            checked: None,
+            error: None,
+            items: Vec::new(),
+        });
         next.checked = Some(now);
         let mut headers: Vec<(&str, &str)> = Vec::new();
         let (etag, modified) = (previous.as_ref().and_then(|p| p.etag.clone()), previous.as_ref().and_then(|p| p.last_modified.clone()));
@@ -545,7 +597,12 @@ impl FeedService {
         let keep = if kind == Kind::Page { KEEP_PER_PAGE } else { KEEP_PER_FEED };
         by_key.sort_by(|a, b| b.time().cmp(&a.time()));
         let starred = self.state.lock().unwrap().marks.starred.clone();
-        feed.items = by_key.into_iter().enumerate().filter(|(index, item)| *index < keep || starred.contains_key(&item.key)).map(|(_, item)| item).collect();
+        feed.items = by_key
+            .into_iter()
+            .enumerate()
+            .filter(|(index, item)| *index < keep || starred.contains_key(&item.key))
+            .map(|(_, item)| item)
+            .collect();
         if !parsed.title.is_empty() {
             feed.title = parsed.title;
         }
@@ -608,7 +665,11 @@ impl FeedService {
                 let stored = state.feeds.get(url);
                 FeedStatus {
                     url: url.clone(),
-                    title: if !title.is_empty() { title.clone() } else { stored.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| url.clone()) },
+                    title: if !title.is_empty() {
+                        title.clone()
+                    } else {
+                        stored.map(|s| s.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| url.clone())
+                    },
                     link: stored.and_then(|s| s.link.clone()),
                     checked: stored.and_then(|s| s.checked).filter(|c| *c != 0),
                     error: stored.and_then(|s| s.error.clone()).filter(|e| !e.is_empty()),
@@ -646,7 +707,11 @@ impl FeedService {
         let feed = self.read_feed(&url).ok_or_else(gone)?;
         let stored = feed.items.iter().find(|i| i.key == key).ok_or_else(gone)?;
         let marks = self.state.lock().unwrap().marks.clone();
-        Ok(Article { item: Self::view(&marks, stored, &url), content: stored.item.content.clone().filter(|c| !c.is_empty()), media: stored.item.audio.clone() })
+        Ok(Article {
+            item: Self::view(&marks, stored, &url),
+            content: stored.item.content.clone().filter(|c| !c.is_empty()),
+            media: stored.item.audio.clone(),
+        })
     }
 
     /// `mark`: read, starred and saved marks for `keys`.
@@ -693,7 +758,8 @@ impl FeedService {
     pub fn mark_all(&self, feeds: Option<&[String]>, before: i64) -> Vec<String> {
         let keys: Vec<String> = {
             let state = self.state.lock().unwrap();
-            let urls: Vec<String> = feeds.map(<[String]>::to_vec).unwrap_or_else(|| state.subscriptions.iter().map(|(u, _)| u.clone()).collect());
+            let urls: Vec<String> =
+                feeds.map(<[String]>::to_vec).unwrap_or_else(|| state.subscriptions.iter().map(|(u, _)| u.clone()).collect());
             urls.iter()
                 .flat_map(|url| state.feeds.get(url).map_or(&[][..], |f| &f.items[..]))
                 .filter(|item| !state.marks.read.contains_key(&item.key) && item.time() <= before)
@@ -758,7 +824,12 @@ impl FeedService {
         }
         if found.is_empty() && parse::page_links(&body, &address).len() >= 3 {
             let title = parse::page_title(&body);
-            found.push(Candidate { title: if title.is_empty() { parse::hostname(&address) } else { title }, url: address, page: true, updated: None });
+            found.push(Candidate {
+                title: if title.is_empty() { parse::hostname(&address) } else { title },
+                url: address,
+                page: true,
+                updated: None,
+            });
         }
         Ok(found)
     }
@@ -773,7 +844,8 @@ impl FeedService {
         let endpoints = &self.options.search;
         let encode = |pairs: &[(&str, &str)]| url::form_urlencoded::Serializer::new(String::new()).extend_pairs(pairs).finish();
         let feeds_url = format!("{}?{}", endpoints.feeds, encode(&[("query", words), ("count", "20"), ("locale", "en")]));
-        let podcasts_url = format!("{}?{}", endpoints.podcasts, encode(&[("media", "podcast"), ("entity", "podcast"), ("limit", "8"), ("term", words)]));
+        let podcasts_url =
+            format!("{}?{}", endpoints.podcasts, encode(&[("media", "podcast"), ("entity", "podcast"), ("limit", "8"), ("term", words)]));
         let json = |url: &str| -> Result<serde_json::Value, String> {
             let response = self.get(url, &[]).map_err(|e| e.to_string())?;
             if !response.ok() {
@@ -802,8 +874,12 @@ impl FeedService {
             results.push(result);
         };
         let number = |value: Option<&serde_json::Value>| value.and_then(serde_json::Value::as_f64).filter(|v| v.is_finite());
-        let string = |value: Option<&serde_json::Value>| value.and_then(serde_json::Value::as_str).map(js::trim).filter(|s| !s.is_empty()).map(str::to_owned);
-        let entries = |value: &Result<serde_json::Value, String>| -> Vec<serde_json::Value> { value.as_ref().ok().and_then(|v| v.get("results")).and_then(|r| r.as_array()).cloned().unwrap_or_default() };
+        let string = |value: Option<&serde_json::Value>| {
+            value.and_then(serde_json::Value::as_str).map(js::trim).filter(|s| !s.is_empty()).map(str::to_owned)
+        };
+        let entries = |value: &Result<serde_json::Value, String>| -> Vec<serde_json::Value> {
+            value.as_ref().ok().and_then(|v| v.get("results")).and_then(|r| r.as_array()).cloned().unwrap_or_default()
+        };
         for entry in entries(&feeds) {
             let Some(id) = string(entry.get("feedId")).filter(|id| id.starts_with("feed/")) else { continue };
             let url = id[5..].to_owned();
@@ -853,7 +929,11 @@ impl FeedService {
             link: parsed.link,
             page: kind == Kind::Page,
             updated,
-            items: items.into_iter().take(6).map(|i| PreviewItem { title: i.title, link: i.link, published: i.published.filter(|p| *p != 0) }).collect(),
+            items: items
+                .into_iter()
+                .take(6)
+                .map(|i| PreviewItem { title: i.title, link: i.link, published: i.published.filter(|p| *p != 0) })
+                .collect(),
         })
     }
 }

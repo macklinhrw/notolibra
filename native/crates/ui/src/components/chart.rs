@@ -53,7 +53,16 @@ pub fn nice_scale(peak: f64, count: usize) -> (f64, Vec<f64>) {
     let raw = peak / count as f64;
     let magnitude = 10f64.powf(raw.log10().floor());
     let normalized = raw / magnitude;
-    let step = magnitude * if normalized > 5. { 10. } else if normalized > 2. { 5. } else if normalized > 1. { 2. } else { 1. };
+    let step = magnitude
+        * if normalized > 5. {
+            10.
+        } else if normalized > 2. {
+            5.
+        } else if normalized > 1. {
+            2.
+        } else {
+            1.
+        };
     let max = (peak / step).ceil() * step;
     let mut ticks = Vec::new();
     let mut value = 0.;
@@ -127,7 +136,17 @@ pub struct AreaChart {
 
 impl AreaChart {
     pub fn new(id: impl Into<ElementId>, format: Format) -> AreaChart {
-        AreaChart { id: id.into(), series: Vec::new(), periods: Vec::new(), hover_labels: None, format, height: px(224.), hover: None, on_hover: None, total_label: "Total".into() }
+        AreaChart {
+            id: id.into(),
+            series: Vec::new(),
+            periods: Vec::new(),
+            hover_labels: None,
+            format,
+            height: px(224.),
+            hover: None,
+            on_hover: None,
+            total_label: "Total".into(),
+        }
     }
 
     pub fn series(mut self, series: Series) -> AreaChart {
@@ -176,7 +195,16 @@ impl RenderOnce for AreaChart {
         let format = self.format.clone();
         let axis = div().relative().w(px(AXIS_WIDTH)).h(self.height).flex_none().children(ticks.iter().map(|tick| {
             let label = if *tick == 0. { "0".to_owned() } else { format(*tick) };
-            div().absolute().right_0().top(px(y_of(*tick, height) - 8.)).text_style(Type::Caption).text_size(px(10.)).text_color(c.muted_foreground).tabular_nums().whitespace_nowrap().child(label)
+            div()
+                .absolute()
+                .right_0()
+                .top(px(y_of(*tick, height) - 8.))
+                .text_style(Type::Caption)
+                .text_size(px(10.))
+                .text_color(c.muted_foreground)
+                .tabular_nums()
+                .whitespace_nowrap()
+                .child(label)
         }));
 
         // Biggest series behind, so a small one stays visible on top.
@@ -200,7 +228,12 @@ impl RenderOnce for AreaChart {
                     let y = y_of(*tick, h).round().min(h - 1.);
                     window.paint_quad(fill(Bounds::new(at(0., y), size(bounds.size.width, px(1.))), grid));
                 }
-                let lines: Vec<(usize, Vec<[(f32, f32); 4]>)> = order.iter().map(|i| (*i, curve(&series[*i].values.iter().enumerate().map(|(k, v)| (k as f32 * step, y_of(*v, h))).collect::<Vec<_>>()))).collect();
+                let lines: Vec<(usize, Vec<[(f32, f32); 4]>)> = order
+                    .iter()
+                    .map(|i| {
+                        (*i, curve(&series[*i].values.iter().enumerate().map(|(k, v)| (k as f32 * step, y_of(*v, h))).collect::<Vec<_>>()))
+                    })
+                    .collect();
                 for (i, pieces) in &lines {
                     let Some(first) = pieces.first() else { continue };
                     let alpha = if series[*i].loading { 0.4 } else { 1. };
@@ -252,7 +285,15 @@ impl RenderOnce for AreaChart {
                     .items_center()
                     .justify_between()
                     .gap(px(12.))
-                    .child(div().flex().items_center().gap(px(6.)).text_color(c.muted_foreground).when_some(color, |d, color| d.child(div().size(px(8.)).rounded_full().bg(color))).child(label))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_color(c.muted_foreground)
+                            .when_some(color, |d, color| d.child(div().size(px(8.)).rounded_full().bg(color)))
+                            .child(label),
+                    )
                     .child(div().tabular_nums().text_color(if strong { c.foreground } else { c.muted_foreground }).child(value))
             };
             crate::components::floating_surface(&c)
@@ -268,8 +309,17 @@ impl RenderOnce for AreaChart {
                 .flex_col()
                 .gap(px(2.))
                 .child(div().text_color(c.muted_foreground).mb(px(2.)).child(label))
-                .children(self.series.iter().map(|s| row(s.label.clone(), (self.format)(s.values.get(i).copied().unwrap_or(0.)), Some(s.color), !s.loading)))
-                .child(div().mt(px(2.)).pt(px(4.)).border_t_1().border_color(c.floating_edge()).child(row(self.total_label.clone(), (self.format)(total), None, !partial)))
+                .children(
+                    self.series
+                        .iter()
+                        .map(|s| row(s.label.clone(), (self.format)(s.values.get(i).copied().unwrap_or(0.)), Some(s.color), !s.loading)),
+                )
+                .child(div().mt(px(2.)).pt(px(4.)).border_t_1().border_color(c.floating_edge()).child(row(
+                    self.total_label.clone(),
+                    (self.format)(total),
+                    None,
+                    !partial,
+                )))
         });
 
         let on_hover = self.on_hover.clone();
@@ -305,13 +355,21 @@ impl RenderOnce for AreaChart {
             });
 
         let pick = |i: usize| self.periods.get(i).cloned().unwrap_or_default();
-        let names = if self.periods.is_empty() { [SharedString::default(), SharedString::default(), SharedString::default()] } else { [pick(0), pick(self.periods.len() / 2), pick(self.periods.len() - 1)] };
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(div().flex().gap(px(8.)).child(axis).child(plot))
-            .child(div().flex().justify_between().pl(px(AXIS_WIDTH + 8.)).text_style(Type::Caption).text_size(px(10.)).text_color(c.muted_foreground).children(names.into_iter().map(|n| div().child(n.to_uppercase()))))
+        let names = if self.periods.is_empty() {
+            [SharedString::default(), SharedString::default(), SharedString::default()]
+        } else {
+            [pick(0), pick(self.periods.len() / 2), pick(self.periods.len() - 1)]
+        };
+        div().flex().flex_col().gap(px(4.)).child(div().flex().gap(px(8.)).child(axis).child(plot)).child(
+            div()
+                .flex()
+                .justify_between()
+                .pl(px(AXIS_WIDTH + 8.))
+                .text_style(Type::Caption)
+                .text_size(px(10.))
+                .text_color(c.muted_foreground)
+                .children(names.into_iter().map(|n| div().child(n.to_uppercase()))),
+        )
     }
 }
 
@@ -390,7 +448,13 @@ impl RenderOnce for ShareBar {
                 .tooltip(crate::components::tip(tip))
         }));
         let legend = div().flex().flex_wrap().gap_x(px(16.)).gap_y(px(4.)).text_style(Type::Small).children(parts.iter().map(|p| {
-            div().flex().items_center().gap(px(6.)).child(div().size(px(8.)).rounded(px(2.)).bg(p.color)).child(div().text_color(c.muted_foreground).child(p.label.clone())).child(div().tabular_nums().text_color(c.foreground).child(format(p.value)))
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .child(div().size(px(8.)).rounded(px(2.)).bg(p.color))
+                .child(div().text_color(c.muted_foreground).child(p.label.clone()))
+                .child(div().tabular_nums().text_color(c.foreground).child(format(p.value)))
         }));
         div()
             .flex()
@@ -398,7 +462,15 @@ impl RenderOnce for ShareBar {
             .w_full()
             .min_w_0()
             .gap(px(10.))
-            .child(div().flex().items_center().justify_between().gap(px(12.)).child(div().text_style(Type::BodyStrong).text_color(c.foreground).child(self.label)).children(self.aside))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(12.))
+                    .child(div().text_style(Type::BodyStrong).text_color(c.foreground).child(self.label))
+                    .children(self.aside),
+            )
             .child(bar)
             .child(legend)
             .into_any_element()
@@ -467,8 +539,20 @@ impl RenderOnce for LimitBar {
                     && w >= 6.
                 {
                     let x = (w * pace / 100.).clamp(3., w - 3.);
-                    window.paint_quad(fill(Bounds::new(point(bounds.left() + px(x - 3.), bounds.top()), size(px(6.), bounds.size.height)), gap));
-                    window.paint_quad(fill(Bounds::new(point(bounds.left() + px(x - 1.), bounds.top() + px(2.)), size(px(2.), bounds.size.height - px(4.))), c.foreground).corner_radii(px(1.)));
+                    window.paint_quad(fill(
+                        Bounds::new(point(bounds.left() + px(x - 3.), bounds.top()), size(px(6.), bounds.size.height)),
+                        gap,
+                    ));
+                    window.paint_quad(
+                        fill(
+                            Bounds::new(
+                                point(bounds.left() + px(x - 1.), bounds.top() + px(2.)),
+                                size(px(2.), bounds.size.height - px(4.)),
+                            ),
+                            c.foreground,
+                        )
+                        .corner_radii(px(1.)),
+                    );
                 }
             },
         )
@@ -476,7 +560,14 @@ impl RenderOnce for LimitBar {
         .top_0()
         .left_0()
         .size_full();
-        div().id(self.id).relative().h(px(24.)).w_full().min_w_0().child(bars).when_some(self.tip, |d, tip| d.tooltip(crate::components::tip(tip)))
+        div()
+            .id(self.id)
+            .relative()
+            .h(px(24.))
+            .w_full()
+            .min_w_0()
+            .child(bars)
+            .when_some(self.tip, |d, tip| d.tooltip(crate::components::tip(tip)))
     }
 }
 

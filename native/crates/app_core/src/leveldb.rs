@@ -336,7 +336,9 @@ fn block_entries(block: &[u8]) -> Vec<(Vec<u8>, Vec<u8>)> {
     let mut at = 0;
     let mut key: Vec<u8> = Vec::new();
     while at < end {
-        let (Some(shared), Some(unshared), Some(length)) = (varint(block, &mut at), varint(block, &mut at), varint(block, &mut at)) else { break };
+        let (Some(shared), Some(unshared), Some(length)) = (varint(block, &mut at), varint(block, &mut at), varint(block, &mut at)) else {
+            break;
+        };
         let (shared, unshared, length) = (shared as usize, unshared as usize, length as usize);
         if shared > key.len() {
             break;
@@ -363,7 +365,11 @@ fn table_lookup(file: &[u8], user_key: &[u8]) -> Vec<(u64, Option<Vec<u8>>)> {
         return out;
     }
     let mut at = 0;
-    let (Some(_), Some(_), Some(index_offset), Some(index_size)) = (varint(footer, &mut at), varint(footer, &mut at), varint(footer, &mut at), varint(footer, &mut at)) else { return out };
+    let (Some(_), Some(_), Some(index_offset), Some(index_size)) =
+        (varint(footer, &mut at), varint(footer, &mut at), varint(footer, &mut at), varint(footer, &mut at))
+    else {
+        return out;
+    };
     let Some(index) = read_block(file, index_offset as usize, index_size as usize) else { return out };
     for (_, handle) in block_entries(&index) {
         let mut h = 0;

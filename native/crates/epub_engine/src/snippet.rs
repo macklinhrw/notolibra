@@ -93,7 +93,10 @@ impl BookFiles for NoFiles {
 /// content's, up to `style.max_height`.
 pub fn render_html(html: &str, style: &SnippetStyle) -> Result<Snippet, String> {
     check(style)?;
-    let source = format!("<!DOCTYPE html><html><head><style>{DEFAULT_CSS}</style></head><body>{html}<style>{}</style></body></html>", escape_style(&style.css));
+    let source = format!(
+        "<!DOCTYPE html><html><head><style>{DEFAULT_CSS}</style></head><body>{html}<style>{}</style></body></html>",
+        escape_style(&style.css)
+    );
     render(&source, style, style.width)
 }
 
@@ -120,7 +123,13 @@ pub fn render_svg(svg: &str, style: &SnippetStyle) -> Result<Snippet, String> {
 }
 
 fn check(style: &SnippetStyle) -> Result<(), String> {
-    if !(style.width.is_finite() && style.width >= 1. && style.scale.is_finite() && style.scale > 0. && style.max_height.is_finite() && style.max_height > 0.) {
+    if !(style.width.is_finite()
+        && style.width >= 1.
+        && style.scale.is_finite()
+        && style.scale > 0.
+        && style.max_height.is_finite()
+        && style.max_height > 0.)
+    {
         return Err(format!("snippet: bad size {}×{} at {}", style.width, style.max_height, style.scale));
     }
     Ok(())
@@ -183,7 +192,16 @@ fn render(source: &str, style: &SnippetStyle, width: f32) -> Result<Snippet, Str
     renderer.render_to_vec(move |painter| anyrender::PaintScene::append_scene(painter, scene, kurbo::Affine::IDENTITY), &mut bgra);
     crate::paint::to_straight_bgra(&mut bgra);
 
-    Ok(Snippet { width: device_width, height: device_height, css_width: width, css_height, bgra, text: text_of(&doc), links: links_of(&doc, css_height), truncated })
+    Ok(Snippet {
+        width: device_width,
+        height: device_height,
+        css_width: width,
+        css_height,
+        bgra,
+        text: text_of(&doc),
+        links: links_of(&doc, css_height),
+        truncated,
+    })
 }
 
 /// The bottom of the laid-out content: the root's box, or whatever
@@ -287,7 +305,8 @@ fn text_of(doc: &BaseDocument) -> String {
         }
         if display == Display::TableCell {
             // Cells after the first in their row start with a tab.
-            let first = node.parent.is_none_or(|row| doc.tree()[row].children.iter().find(|&&child| doc.tree()[child].is_element()) == Some(&id));
+            let first =
+                node.parent.is_none_or(|row| doc.tree()[row].children.iter().find(|&&child| doc.tree()[child].is_element()) == Some(&id));
             let kept = out.trim_end_matches(' ').len();
             out.truncate(kept);
             if !first {
@@ -312,13 +331,16 @@ fn text_of(doc: &BaseDocument) -> String {
 /// Jupyter shows a viewBox-only drawing at its natural size), else 300×150,
 /// a replaced element's default.
 fn svg_facts(svg: &str) -> Result<(f32, f32, String), String> {
-    let document = usvg::roxmltree::Document::parse_with_options(svg, usvg::roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() }).map_err(|error| format!("snippet: SVG: {error}"))?;
+    let document =
+        usvg::roxmltree::Document::parse_with_options(svg, usvg::roxmltree::ParsingOptions { allow_dtd: true, ..Default::default() })
+            .map_err(|error| format!("snippet: SVG: {error}"))?;
     let root = document.root_element();
     if root.tag_name().name() != "svg" {
         return Err("snippet: not an SVG".to_owned());
     }
     let view_box = root.attribute("viewBox").and_then(|value| {
-        let numbers: Vec<f32> = value.split([' ', ',', '\t', '\n']).filter(|part| !part.is_empty()).filter_map(|part| part.parse().ok()).collect();
+        let numbers: Vec<f32> =
+            value.split([' ', ',', '\t', '\n']).filter(|part| !part.is_empty()).filter_map(|part| part.parse().ok()).collect();
         (numbers.len() == 4 && numbers[2] > 0. && numbers[3] > 0.).then(|| (numbers[2], numbers[3]))
     });
     let width = root.attribute("width").and_then(length);
@@ -337,7 +359,8 @@ fn svg_facts(svg: &str) -> Result<(f32, f32, String), String> {
     }
     let mut text = String::new();
     for node in root.descendants().filter(|node| node.is_element() && node.tag_name().name() == "text") {
-        let words: Vec<&str> = node.descendants().filter(|child| child.is_text()).filter_map(|child| child.text()).flat_map(str::split_whitespace).collect();
+        let words: Vec<&str> =
+            node.descendants().filter(|child| child.is_text()).filter_map(|child| child.text()).flat_map(str::split_whitespace).collect();
         if !words.is_empty() {
             if !text.is_empty() {
                 text.push('\n');
@@ -468,7 +491,8 @@ mod tests {
 
     #[test]
     fn snippet_scripts_never_run() {
-        let html = r#"<p id="x">before</p><script>document.getElementById("x").textContent = "after";</script><noscript>no script</noscript>"#;
+        let html =
+            r#"<p id="x">before</p><script>document.getElementById("x").textContent = "after";</script><noscript>no script</noscript>"#;
         let snippet = render_html(html, &style(200.)).unwrap();
         assert_eq!(snippet.text, "before");
     }
@@ -556,7 +580,7 @@ mod tests {
         };
         save("table.png", &render_html(&dataframe(8, 6), &style(700.)).unwrap());
         save("links.png", &render_html(r#"<h3>Heading</h3><p>Some <b>bold</b>, <i>italic</i> and <a href="https://example.com">a link</a>.</p><pre>code block</pre><ul><li>one</li><li>two</li></ul>"#, &style(400.)).unwrap());
- save("inline-svg.png", &render_html(&format!("<p>Inline:</p>{CIRCLE}"), &style(300.)).unwrap());
+        save("inline-svg.png", &render_html(&format!("<p>Inline:</p>{CIRCLE}"), &style(300.)).unwrap());
         save("circle.png", &render_svg(CIRCLE, &style(600.)).unwrap());
         save("circle-narrow.png", &render_svg(CIRCLE, &style(120.)).unwrap());
     }

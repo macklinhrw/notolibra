@@ -99,10 +99,20 @@ pub fn engrave_score(score: &model::Score, palette: &Palette, width: f32) -> Res
 }
 
 /// [`engrave_score`] at a Verovio scale (percent; [`SCALE`] in notes).
-pub fn engrave_score_at(score: &model::Score, palette: &Palette, width: f32, scale: f32) -> Result<(Engraving, geometry::Geometry), String> {
+pub fn engrave_score_at(
+    score: &model::Score,
+    palette: &Palette,
+    width: f32,
+    scale: f32,
+) -> Result<(Engraving, geometry::Geometry), String> {
     let header = score.header("title").is_some() || score.header("composer").is_some();
     let mei = mei::write(score);
-    let drawn = verovio::draw(verovio::Request { input: verovio::Input::Mei(mei), options: options_at(width, header, !score.groups.is_empty(), scale), max_pages: MAX_PAGES, midi: false })?;
+    let drawn = verovio::draw(verovio::Request {
+        input: verovio::Input::Mei(mei),
+        options: options_at(width, header, !score.groups.is_empty(), scale),
+        max_pages: MAX_PAGES,
+        midi: false,
+    })?;
     let engraving = stack(&drawn.pages, palette);
     let geometry = if drawn.pages.len() == 1 { geometry::Geometry::read(&engraving.svg) } else { geometry::Geometry::default() };
     Ok((engraving, geometry))
@@ -137,7 +147,9 @@ fn size_attr(svg: &str, name: &str) -> f32 {
 /// Recolours each page and stacks them in one SVG.
 fn stack(pages: &[String], palette: &Palette) -> Engraving {
     let colour = &palette.text;
-    let recolour = |page: &str| symbol_font(&plain_text_glyphs(&tidy_text(&page.replace("color=\"black\"", &format!("color=\"{colour}\" fill=\"{colour}\"")))));
+    let recolour = |page: &str| {
+        symbol_font(&plain_text_glyphs(&tidy_text(&page.replace("color=\"black\"", &format!("color=\"{colour}\" fill=\"{colour}\"")))))
+    };
     if pages.len() == 1 {
         let svg = recolour(&pages[0]);
         let (width, height) = (size_attr(&svg, "width"), size_attr(&svg, "height"));
@@ -155,7 +167,9 @@ fn stack(pages: &[String], palette: &Palette) -> Engraving {
         y += h + 16.;
     }
     let height = (y - 16.).max(0.);
-    let svg = format!("<svg width=\"{width}px\" height=\"{height}px\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{inner}</svg>");
+    let svg = format!(
+        "<svg width=\"{width}px\" height=\"{height}px\" version=\"1.1\" xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\">{inner}</svg>"
+    );
     Engraving { svg, width, height, pages: pages.len() }
 }
 
@@ -243,7 +257,11 @@ fn plain_text_glyphs(svg: &str) -> String {
 mod tests {
     #[test]
     fn text_glyphs() {
-        let svg = "<text><tspan font-size=\"405px\">Allegro </tspan><tspan font-family=\"Leipzig\" font-size=\"720px\">\u{ECA5}</tspan></text>";
-        assert_eq!(super::plain_text_glyphs(svg), "<text><tspan font-size=\"405px\">Allegro </tspan><tspan font-size=\"405px\">\u{2669}</tspan></text>");
+        let svg =
+            "<text><tspan font-size=\"405px\">Allegro </tspan><tspan font-family=\"Leipzig\" font-size=\"720px\">\u{ECA5}</tspan></text>";
+        assert_eq!(
+            super::plain_text_glyphs(svg),
+            "<text><tspan font-size=\"405px\">Allegro </tspan><tspan font-size=\"405px\">\u{2669}</tspan></text>"
+        );
     }
 }

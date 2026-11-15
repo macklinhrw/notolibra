@@ -30,9 +30,12 @@ pub fn set_other(render: Other) {
 pub fn service() -> &'static Previews {
     static SERVICE: OnceLock<Previews> = OnceLock::new();
     SERVICE.get_or_init(|| {
-        let dir = crate::vaults::support_dir().map(|dir| dir.join("drawing-previews")).unwrap_or_else(|| std::env::temp_dir().join("notolibra-drawing-previews"));
+        let dir = crate::vaults::support_dir()
+            .map(|dir| dir.join("drawing-previews"))
+            .unwrap_or_else(|| std::env::temp_dir().join("notolibra-drawing-previews"));
         // Artboards embed through the same previews (`preview.worker.ts`).
-        Previews::new(PreviewCache::new(dir), |drawing, src| load_image(&vault_of(drawing, src)?, src)).with_other(|path, content, tier| OTHER.get().and_then(|render| render(path, content, tier)))
+        Previews::new(PreviewCache::new(dir), |drawing, src| load_image(&vault_of(drawing, src)?, src))
+            .with_other(|path, content, tier| OTHER.get().and_then(|render| render(path, content, tier)))
     })
 }
 

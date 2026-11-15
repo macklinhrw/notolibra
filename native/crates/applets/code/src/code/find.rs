@@ -6,10 +6,10 @@
 
 use super::editor::CodeEditor;
 use editor_core::search::SearchQuery;
-use ui::{InputEscape, InputEvent, InputState};
 use gpui_kit::*;
 use std::time::Duration;
 use ui::StyledExt as _;
+use ui::{InputEscape, InputEvent, InputState};
 
 /// `findMatches`' limit.
 const LIMIT: usize = 10_000;
@@ -134,7 +134,11 @@ impl FindBar {
     }
 
     fn commit(&mut self, cx: &mut Context<Self>) {
-        let query = SearchQuery { search: self.find.read(cx).value().to_string(), replace: self.replace.read(cx).value().to_string(), ..self.query.clone() };
+        let query = SearchQuery {
+            search: self.find.read(cx).value().to_string(),
+            replace: self.replace.read(cx).value().to_string(),
+            ..self.query.clone()
+        };
         if query != self.query {
             self.query = query.clone();
             cx.emit(FindEvent::Query(query));
@@ -180,29 +184,67 @@ impl Render for FindBar {
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| entity.update(cx, |_, cx| cx.emit(event()))
         };
         // In the editor's font, as the code it finds.
-        let field = |state: &Entity<InputState>| ::ui::TextField::new(state).xsmall().input_text_size(px(12.5)).font_family(family.clone()).flex_1().min_w_0();
+        let field = |state: &Entity<InputState>| {
+            ::ui::TextField::new(state).xsmall().input_text_size(px(12.5)).font_family(family.clone()).flex_1().min_w_0()
+        };
         let button = |id: &'static str| ::ui::Button::new(id).quiet().xsmall();
         let toggles = [
-            ("find-case", "Aa", self.query.case_sensitive, (|q: &mut SearchQuery| &mut q.case_sensitive) as fn(&mut SearchQuery) -> &mut bool),
+            (
+                "find-case",
+                "Aa",
+                self.query.case_sensitive,
+                (|q: &mut SearchQuery| &mut q.case_sensitive) as fn(&mut SearchQuery) -> &mut bool,
+            ),
             ("find-word", "ab", self.query.whole_word, |q: &mut SearchQuery| &mut q.whole_word),
             ("find-regex", ".*", self.query.regexp, |q: &mut SearchQuery| &mut q.regexp),
         ];
         let row = || div().flex().gap(px(3.)).items_center();
         let mut find_row = row().child(
-            button("find-expand").icon(if self.replacing { "chevron-down" } else { "chevron-right" }).tooltip("Toggle replace").on_click(cx.listener(|this, _, window, cx| {
-                let on = !this.replacing;
-                this.set_replacing(on, window, cx);
-            })),
+            button("find-expand").icon(if self.replacing { "chevron-down" } else { "chevron-right" }).tooltip("Toggle replace").on_click(
+                cx.listener(|this, _, window, cx| {
+                    let on = !this.replacing;
+                    this.set_replacing(on, window, cx);
+                }),
+            ),
         );
         find_row = find_row.child(field(&self.find));
         for (id, label, pressed, toggle) in toggles {
-            find_row = find_row.child(button(id).label(label).selected(pressed).tab_stop(false).on_click(cx.listener(move |this, _, window, cx| this.toggle(toggle, window, cx))));
+            find_row = find_row.child(
+                button(id)
+                    .label(label)
+                    .selected(pressed)
+                    .tab_stop(false)
+                    .on_click(cx.listener(move |this, _, window, cx| this.toggle(toggle, window, cx))),
+            );
         }
         find_row = find_row
-            .child(div().flex_none().min_w(px(58.)).px(px(4.)).text_style(::ui::Type::Caption).tabular_nums().text_color(c.muted_foreground).text_center().whitespace_nowrap().child(self.count.clone()))
-            .child(button("find-previous").icon("arrow-up").tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")).on_click(emit(|| FindEvent::Step(false))))
-            .child(button("find-next").icon("arrow-down").tooltip_with(::ui::Tip::new("Next match").shortcut("↵")).on_click(emit(|| FindEvent::Step(true))))
-            .child(button("find-close").icon("x").tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(emit(|| FindEvent::Close)));
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(58.))
+                    .px(px(4.))
+                    .text_style(::ui::Type::Caption)
+                    .tabular_nums()
+                    .text_color(c.muted_foreground)
+                    .text_center()
+                    .whitespace_nowrap()
+                    .child(self.count.clone()),
+            )
+            .child(
+                button("find-previous")
+                    .icon("arrow-up")
+                    .tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵"))
+                    .on_click(emit(|| FindEvent::Step(false))),
+            )
+            .child(
+                button("find-next")
+                    .icon("arrow-down")
+                    .tooltip_with(::ui::Tip::new("Next match").shortcut("↵"))
+                    .on_click(emit(|| FindEvent::Step(true))),
+            )
+            .child(
+                button("find-close").icon("x").tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(emit(|| FindEvent::Close)),
+            );
         let mut bar = ::ui::floating_surface(&c)
             .id("code-find-bar")
             .key_context(CONTEXT)
@@ -226,7 +268,9 @@ impl Render for FindBar {
                     // Under the find field: the expand button's width.
                     .child(div().w(px(20.)).flex_none())
                     .child(field(&self.replace))
-                    .child(::ui::Button::new("find-replace").label("Replace").outline().xsmall().on_click(emit(|| FindEvent::ReplaceCurrent)))
+                    .child(
+                        ::ui::Button::new("find-replace").label("Replace").outline().xsmall().on_click(emit(|| FindEvent::ReplaceCurrent)),
+                    )
                     .child(::ui::Button::new("find-replace-all").label("All").outline().xsmall().on_click(emit(|| FindEvent::ReplaceAll))),
             );
         }
@@ -397,7 +441,11 @@ impl CodeEditor {
             at = found.to;
         }
         let edits = code_model::tidy_edits(&edits);
-        let selections = self.selections().iter().map(|s| code_model::Selection::cursor(code_model::map_offset(&edits, s.head, code_model::Bias::After))).collect();
+        let selections = self
+            .selections()
+            .iter()
+            .map(|s| code_model::Selection::cursor(code_model::map_offset(&edits, s.head, code_model::Bias::After)))
+            .collect();
         self.commit(edits, selections, true, cx);
         self.search(false, cx);
     }
@@ -408,7 +456,12 @@ impl CodeEditor {
             return Vec::new();
         }
         let first = self.find.matches.partition_point(|&(_, to)| to <= start);
-        self.find.matches[first..].iter().enumerate().take_while(|(_, (from, _))| *from < end).map(|(i, m)| (*m, Some(first + i) == self.find.current)).collect()
+        self.find.matches[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, (from, _))| *from < end)
+            .map(|(i, m)| (*m, Some(first + i) == self.find.current))
+            .collect()
     }
 
     /// The text changed under an open bar: search again after 120 ms.

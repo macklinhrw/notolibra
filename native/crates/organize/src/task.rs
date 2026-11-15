@@ -107,10 +107,7 @@ fn token_patterns() -> &'static [(Field, FancyRegex)] {
         let build = |pattern: String| FancyRegex::new(&pattern).expect("a valid token pattern");
         vec![
             (Field::Priority, build(format!("(🔺|⏫|🔼|🔽|⏬){vs}"))),
-            (
-                Field::Recurrence,
-                build(format!(r"🔁{vs}\s*([^{SIGNS}\n]*?)(?=\s*(?:[{SIGNS}]|\s#[^\s#]|\s\^[A-Za-z0-9_-]+\s*$|$))")),
-            ),
+            (Field::Recurrence, build(format!(r"🔁{vs}\s*([^{SIGNS}\n]*?)(?=\s*(?:[{SIGNS}]|\s#[^\s#]|\s\^[A-Za-z0-9_-]+\s*$|$))"))),
             (Field::Date, build(format!(r"📅{vs}\s*([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"))),
             (Field::Time, build(format!(r"⏰{vs}\s*([0-9]{{1,2}}:[0-9]{{2}})"))),
             (Field::Duration, build(format!(r"⏱{vs}\s*([0-9]+h(?:\s?[0-9]+m)?|[0-9]+m)"))),
@@ -154,18 +151,15 @@ pub fn parse_duration(value: &str) -> Option<u32> {
     if hours.is_none() && minutes.is_none() {
         return None;
     }
-    let total = hours.map_or(0, |h| h.parse::<u64>().unwrap_or(u64::MAX / 2)) * 60 + minutes.map_or(0, |m| m.parse::<u64>().unwrap_or(u64::MAX / 2));
+    let total = hours.map_or(0, |h| h.parse::<u64>().unwrap_or(u64::MAX / 2)) * 60
+        + minutes.map_or(0, |m| m.parse::<u64>().unwrap_or(u64::MAX / 2));
     (total > 0 && total <= 24 * 60).then_some(total as u32)
 }
 
 /// `formatDuration`: `1h30m`, `45m`.
 pub fn format_duration(minutes: u32) -> String {
     let (hours, rest) = (minutes / 60, minutes % 60);
-    if hours > 0 {
-        if rest > 0 { format!("{hours}h{rest}m") } else { format!("{hours}h") }
-    } else {
-        format!("{rest}m")
-    }
+    if hours > 0 { if rest > 0 { format!("{hours}h{rest}m") } else { format!("{hours}h") } } else { format!("{rest}m") }
 }
 
 fn valid_time(value: &str) -> Option<String> {
@@ -275,7 +269,8 @@ pub fn display_title(title: &str) -> String {
     if trimmed.is_empty() { title.to_owned() } else { trimmed.to_owned() }
 }
 
-const ORDER: [Field; 8] = [Field::Time, Field::Duration, Field::Block, Field::Priority, Field::Recurrence, Field::Date, Field::Done, Field::Id];
+const ORDER: [Field; 8] =
+    [Field::Time, Field::Duration, Field::Block, Field::Priority, Field::Recurrence, Field::Date, Field::Done, Field::Id];
 
 fn rank(field: Field) -> f32 {
     if field == Field::Other {
@@ -372,7 +367,8 @@ pub fn update_task_line(line: &str, patch: &TaskPatch) -> String {
             // Replace the first occurrence and drop duplicates, removing one adjacent space each.
             for (index, item) in existing.iter().enumerate().rev() {
                 let text = if index == 0 { replacement.clone().unwrap_or_default() } else { String::new() };
-                let from = if text.is_empty() && item.from > 0 && body.as_bytes()[item.from - 1] == b' ' { item.from - 1 } else { item.from };
+                let from =
+                    if text.is_empty() && item.from > 0 && body.as_bytes()[item.from - 1] == b' ' { item.from - 1 } else { item.from };
                 body = format!("{}{}{}", &body[..from], text, &body[item.to..]);
             }
         } else if let Some(replacement) = replacement {
@@ -465,7 +461,10 @@ mod tests {
     // tests/tasks.test.ts › task lines
     #[test]
     fn reads_fields_time_duration_and_labels() {
-        let task = parse_task_line("- [ ] Call [[Mom]] about #family plans #calls ⏫ 🔁 every week on Sunday 📅 2026-09-27 ⏰ 9:30 ⏱ 1h30m ^abc-1").unwrap();
+        let task = parse_task_line(
+            "- [ ] Call [[Mom]] about #family plans #calls ⏫ 🔁 every week on Sunday 📅 2026-09-27 ⏰ 9:30 ⏱ 1h30m ^abc-1",
+        )
+        .unwrap();
         assert!(!task.completed);
         assert_eq!(task.priority, 2);
         assert_eq!(task.recurrence.as_deref(), Some("every week on Sunday"));
@@ -476,7 +475,10 @@ mod tests {
         assert_eq!(task.labels, ["family", "calls"]);
         assert_eq!(display_title(&task.title), "Call [[Mom]] about #family plans");
         let done = parse_task_line("\t* [x] Done ✅ 2026-09-20").unwrap();
-        assert_eq!((done.indent.as_str(), done.marker.as_str(), done.completed, done.done.as_deref(), done.title.as_str(), done.priority), ("\t", "*", true, Some("2026-09-20"), "Done", 4));
+        assert_eq!(
+            (done.indent.as_str(), done.marker.as_str(), done.completed, done.done.as_deref(), done.title.as_str(), done.priority),
+            ("\t", "*", true, Some("2026-09-20"), "Done", 4)
+        );
         assert!(parse_task_line("- plain bullet").is_none());
         let issue = parse_task_line("- [ ] Issue #42 ➕ 2026-09-01").unwrap();
         assert_eq!((issue.title.as_str(), issue.labels.len()), ("Issue #42", 0));
@@ -485,26 +487,60 @@ mod tests {
     #[test]
     fn edits_fields_in_place() {
         let line = "  - [ ] Write **draft** 📅 2026-09-27 #writing ^id1";
-        assert_eq!(update_task_line(line, &TaskPatch { date: Some(Some("2026-09-28".into())), ..patch() }), "  - [ ] Write **draft** 📅 2026-09-28 #writing ^id1");
+        assert_eq!(
+            update_task_line(line, &TaskPatch { date: Some(Some("2026-09-28".into())), ..patch() }),
+            "  - [ ] Write **draft** 📅 2026-09-28 #writing ^id1"
+        );
         assert_eq!(update_task_line(line, &TaskPatch { date: Some(None), ..patch() }), "  - [ ] Write **draft** #writing ^id1");
         assert_eq!(
             update_task_line(line, &TaskPatch { time: Some(Some("14:00".into())), duration: Some(Some(45)), priority: Some(1), ..patch() }),
             "  - [ ] Write **draft** ⏰ 14:00 ⏱ 45m 🔺 📅 2026-09-27 #writing ^id1"
         );
-        assert_eq!(update_task_line("- [ ] Plan", &TaskPatch { date: Some(Some("2026-09-27".into())), time: Some(Some("08:30".into())), ..patch() }), "- [ ] Plan ⏰ 08:30 📅 2026-09-27");
+        assert_eq!(
+            update_task_line(
+                "- [ ] Plan",
+                &TaskPatch { date: Some(Some("2026-09-27".into())), time: Some(Some("08:30".into())), ..patch() }
+            ),
+            "- [ ] Plan ⏰ 08:30 📅 2026-09-27"
+        );
         assert_eq!(
             update_task_line(line, &TaskPatch { completed: Some(true), done: Some(Some("2026-09-26".into())), ..patch() }),
             "  - [x] Write **draft** 📅 2026-09-27 #writing ✅ 2026-09-26 ^id1"
         );
-        assert_eq!(update_task_line(line, &TaskPatch { title: Some("Edit draft".into()), ..patch() }), "  - [ ] Edit draft 📅 2026-09-27 ^id1");
+        assert_eq!(
+            update_task_line(line, &TaskPatch { title: Some("Edit draft".into()), ..patch() }),
+            "  - [ ] Edit draft 📅 2026-09-27 ^id1"
+        );
     }
 
     #[test]
     fn formats_new_tasks() {
-        let task = NewTask { title: "Buy milk".into(), labels: vec!["errands".into()], priority: 3, date: Some("2026-09-27".into()), time: Some("08:00".into()), duration: Some(15), recurrence: Some("every week".into()), ..NewTask::default() };
+        let task = NewTask {
+            title: "Buy milk".into(),
+            labels: vec!["errands".into()],
+            priority: 3,
+            date: Some("2026-09-27".into()),
+            time: Some("08:00".into()),
+            duration: Some(15),
+            recurrence: Some("every week".into()),
+            ..NewTask::default()
+        };
         assert_eq!(format_task_line(&task, ""), "- [ ] Buy milk #errands ⏰ 08:00 ⏱ 15m 🔼 🔁 every week 📅 2026-09-27");
-        let round = parse_task_line(&format_task_line(&NewTask { title: "Buy milk".into(), labels: vec!["errands".into()], priority: 1, recurrence: Some("every weekday".into()), ..NewTask::default() }, "")).unwrap();
-        assert_eq!((round.title.as_str(), round.priority, round.recurrence.as_deref(), round.labels.clone()), ("Buy milk #errands", 1, Some("every weekday"), vec!["errands".to_owned()]));
+        let round = parse_task_line(&format_task_line(
+            &NewTask {
+                title: "Buy milk".into(),
+                labels: vec!["errands".into()],
+                priority: 1,
+                recurrence: Some("every weekday".into()),
+                ..NewTask::default()
+            },
+            "",
+        ))
+        .unwrap();
+        assert_eq!(
+            (round.title.as_str(), round.priority, round.recurrence.as_deref(), round.labels.clone()),
+            ("Buy milk #errands", 1, Some("every weekday"), vec!["errands".to_owned()])
+        );
     }
 
     // tests/task-occurrences.test.ts › task ids
@@ -515,9 +551,30 @@ mod tests {
         assert_eq!(parse_task_line("- [ ] Migrated 🆔 schedule-task:42.a").unwrap().id.as_deref(), Some("schedule-task:42.a"));
         let blocked = parse_task_line("- [ ] Blocked ⛔ abc123,def456 🆔 xyz789").unwrap();
         assert_eq!((blocked.title.as_str(), blocked.id.as_deref()), ("Blocked", Some("xyz789")));
-        assert_eq!(update_task_line("- [ ] Plan 📅 2026-10-05", &TaskPatch { id: Some(Some("abc123".into())), ..patch() }), "- [ ] Plan 📅 2026-10-05 🆔 abc123");
-        assert_eq!(update_task_line("- [ ] Plan 🆔 abc123", &TaskPatch { completed: Some(true), done: Some(Some("2026-10-05".into())), ..patch() }), "- [x] Plan ✅ 2026-10-05 🆔 abc123");
-        assert_eq!(format_task_line(&NewTask { title: "New".into(), id: Some("abc123".into()), date: Some("2026-10-05".into()), priority: 4, ..NewTask::default() }, ""), "- [ ] New 📅 2026-10-05 🆔 abc123");
+        assert_eq!(
+            update_task_line("- [ ] Plan 📅 2026-10-05", &TaskPatch { id: Some(Some("abc123".into())), ..patch() }),
+            "- [ ] Plan 📅 2026-10-05 🆔 abc123"
+        );
+        assert_eq!(
+            update_task_line(
+                "- [ ] Plan 🆔 abc123",
+                &TaskPatch { completed: Some(true), done: Some(Some("2026-10-05".into())), ..patch() }
+            ),
+            "- [x] Plan ✅ 2026-10-05 🆔 abc123"
+        );
+        assert_eq!(
+            format_task_line(
+                &NewTask {
+                    title: "New".into(),
+                    id: Some("abc123".into()),
+                    date: Some("2026-10-05".into()),
+                    priority: 4,
+                    ..NewTask::default()
+                },
+                ""
+            ),
+            "- [ ] New 📅 2026-10-05 🆔 abc123"
+        );
     }
 
     // The placement field (🧱, November 5, 2026).
@@ -526,23 +583,45 @@ mod tests {
         let line = "- [ ] Network Delay Time #interview ⏱ 30m 🧱 ivprep 2026-11-05 ⏫ 📅 2026-11-05 🆔 net743";
         let task = parse_task_line(line).unwrap();
         assert_eq!(task.block, Some(BlockSlot::new("ivprep", "2026-11-05")));
-        assert_eq!((task.title.as_str(), task.duration, task.priority, task.date.as_deref(), task.id.as_deref()), ("Network Delay Time #interview", Some(30), 2, Some("2026-11-05"), Some("net743")));
+        assert_eq!(
+            (task.title.as_str(), task.duration, task.priority, task.date.as_deref(), task.id.as_deref()),
+            ("Network Delay Time #interview", Some(30), 2, Some("2026-11-05"), Some("net743"))
+        );
         // Written after ⏰/⏱, before the Tasks plugin's fields.
-        let placed = update_task_line("- [ ] Write up #graphs ⏱ 10m 🔼 📅 2026-11-05 🆔 wr1", &TaskPatch { block: Some(Some(BlockSlot::new("ivprep", "2026-11-05"))), ..patch() });
+        let placed = update_task_line(
+            "- [ ] Write up #graphs ⏱ 10m 🔼 📅 2026-11-05 🆔 wr1",
+            &TaskPatch { block: Some(Some(BlockSlot::new("ivprep", "2026-11-05"))), ..patch() },
+        );
         assert_eq!(placed, "- [ ] Write up #graphs ⏱ 10m 🧱 ivprep 2026-11-05 🔼 📅 2026-11-05 🆔 wr1");
-        assert_eq!(update_task_line("- [ ] Plain 📅 2026-11-05", &TaskPatch { block: Some(Some(BlockSlot::new("a1", "2026-11-05"))), ..patch() }), "- [ ] Plain 🧱 a1 2026-11-05 📅 2026-11-05");
+        assert_eq!(
+            update_task_line("- [ ] Plain 📅 2026-11-05", &TaskPatch { block: Some(Some(BlockSlot::new("a1", "2026-11-05"))), ..patch() }),
+            "- [ ] Plain 🧱 a1 2026-11-05 📅 2026-11-05"
+        );
         // Moved to another block in place, then removed; the rest of a hand-written line stays.
         let hand = "- [ ] Read  **chapter 3**  🧱 work3 2026-11-05 #reading ^blk";
-        assert_eq!(update_task_line(hand, &TaskPatch { block: Some(Some(BlockSlot::new("work4", "2026-11-06"))), ..patch() }), "- [ ] Read  **chapter 3**  🧱 work4 2026-11-06 #reading ^blk");
+        assert_eq!(
+            update_task_line(hand, &TaskPatch { block: Some(Some(BlockSlot::new("work4", "2026-11-06"))), ..patch() }),
+            "- [ ] Read  **chapter 3**  🧱 work4 2026-11-06 #reading ^blk"
+        );
         assert_eq!(update_task_line(hand, &TaskPatch { block: Some(None), ..patch() }), "- [ ] Read  **chapter 3**  #reading ^blk");
         // Other edits keep it.
         let done = update_task_line(line, &TaskPatch { completed: Some(true), done: Some(Some("2026-11-05".into())), ..patch() });
         assert_eq!(parse_task_line(&done).unwrap().block, Some(BlockSlot::new("ivprep", "2026-11-05")));
-        assert_eq!(parse_task_line(&update_task_line(line, &TaskPatch { title: Some("Dijkstra".into()), ..patch() })).unwrap().block, Some(BlockSlot::new("ivprep", "2026-11-05")));
+        assert_eq!(
+            parse_task_line(&update_task_line(line, &TaskPatch { title: Some("Dijkstra".into()), ..patch() })).unwrap().block,
+            Some(BlockSlot::new("ivprep", "2026-11-05"))
+        );
         // A recurrence's free text ends at it.
         assert_eq!(parse_task_line("- [ ] R 🔁 every day 🧱 a 2026-11-05").unwrap().recurrence.as_deref(), Some("every day"));
         // A new line round-trips.
-        let new = NewTask { title: "Fill".into(), block: Some(BlockSlot::new("r1", "2026-11-05")), date: Some("2026-11-05".into()), duration: Some(25), priority: 4, ..NewTask::default() };
+        let new = NewTask {
+            title: "Fill".into(),
+            block: Some(BlockSlot::new("r1", "2026-11-05")),
+            date: Some("2026-11-05".into()),
+            duration: Some(25),
+            priority: 4,
+            ..NewTask::default()
+        };
         assert_eq!(format_task_line(&new, ""), "- [ ] Fill ⏱ 25m 🧱 r1 2026-11-05 📅 2026-11-05");
         assert_eq!(parse_task_line(&format_task_line(&new, "")).unwrap().block, new.block);
         // A malformed one stays in the title rather than being dropped.

@@ -39,7 +39,8 @@ pub enum RuntimeMode {
 
 impl RuntimeMode {
     /// In order of how much the agent may do alone (T3's order).
-    pub const ALL: [RuntimeMode; 4] = [RuntimeMode::ApprovalRequired, RuntimeMode::AutoAcceptEdits, RuntimeMode::Auto, RuntimeMode::FullAccess];
+    pub const ALL: [RuntimeMode; 4] =
+        [RuntimeMode::ApprovalRequired, RuntimeMode::AutoAcceptEdits, RuntimeMode::Auto, RuntimeMode::FullAccess];
 
     /// `runtimeModes`' labels and descriptions.
     pub fn label(self) -> &'static str {
@@ -820,7 +821,8 @@ impl ThreadRecord {
     /// Its last reply was cut off by the app closing ([`ThreadRecord::recover`])
     /// and nothing has run since: it can pick up where it left off.
     pub fn closed_mid_reply(&self) -> bool {
-        !self.meta.status.busy() && self.turns.last().is_some_and(|t| t.state == TurnState::Interrupted && t.error.as_deref() == Some(RECOVERED_REASON))
+        !self.meta.status.busy()
+            && self.turns.last().is_some_and(|t| t.state == TurnState::Interrupted && t.error.as_deref() == Some(RECOVERED_REASON))
     }
 }
 
@@ -903,7 +905,9 @@ pub struct ChatApproval {
 
 impl ChatApproval {
     pub fn offered(&self) -> Vec<ApprovalDecision> {
-        self.choices.clone().unwrap_or_else(|| vec![ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::Accept])
+        self.choices
+            .clone()
+            .unwrap_or_else(|| vec![ApprovalDecision::Decline, ApprovalDecision::AcceptForSession, ApprovalDecision::Accept])
     }
 }
 
@@ -963,10 +967,11 @@ impl ThreadSummary {
         let completed_at = turn.filter(|t| t.state != TurnState::Running).and_then(|t| t.completed_at);
         let running_since = turn.filter(|t| t.state == TurnState::Running).map(|t| t.started_at);
         let last = thread.messages.iter().rev().next();
-        let mut preview: String = crate::lifecycle::preview_text(&crate::context::plain_prompt(last.map(|m| m.text.as_str()).unwrap_or("")))
-            .chars()
-            .take(120)
-            .collect();
+        let mut preview: String =
+            crate::lifecycle::preview_text(&crate::context::plain_prompt(last.map(|m| m.text.as_str()).unwrap_or("")))
+                .chars()
+                .take(120)
+                .collect();
         if preview.is_empty()
             && let Some(images) = last.and_then(|m| m.images.as_ref()).filter(|i| !i.is_empty())
         {

@@ -40,7 +40,12 @@ pub fn html_spacing(group: &ParseNode, options: &Options) -> Result<DomNode> {
             }
             Ok(ord)
         } else {
-            Ok(DomNode::Span(make_span(vec!["mspace", class], vec![DomNode::Symbol(mathsym(text, group.mode, options, vec![]))], Some(options), None)))
+            Ok(DomNode::Span(make_span(
+                vec!["mspace", class],
+                vec![DomNode::Symbol(mathsym(text, group.mode, options, vec![]))],
+                Some(options),
+                None,
+            )))
         }
     } else if text == "\\nobreak" || text == "\\allowbreak" {
         let class = if text == "\\nobreak" { "nobreak" } else { "allowbreak" };

@@ -63,7 +63,8 @@ impl RenderOnce for Card {
         // In a theme whose surface is its page colour (Tokyo Night), a card
         // takes a faint step of the text colour so it still reads as a
         // surface, not an outline.
-        let surface = if crate::tint::contrast(c.surface, c.background) < 1.05 { crate::mix(c.surface, c.foreground, 0.03) } else { c.surface };
+        let surface =
+            if crate::tint::contrast(c.surface, c.background) < 1.05 { crate::mix(c.surface, c.foreground, 0.03) } else { c.surface };
         let card = div()
             .flex()
             .flex_col()
@@ -76,8 +77,19 @@ impl RenderOnce for Card {
             .when(!self.sunken && !self.raised, |d| d.bg(surface).border_1().border_color(c.border))
             // Raised inline: a lighter fill, a lit rim and a short dark drop
             // (Elevation::Sm); the deep Md drop is for what floats over content.
-            .when(self.raised, |d| d.bg(crate::mix(surface, c.foreground, 0.05)).border_1().border_color(c.border).shadow({ let mut s = vec![bordered_rim(c, 0.09)]; s.extend(crate::Elevation::Sm.shadows()); s }))
-            .when(self.sunken, |d| d.bg(crate::mix(c.surface_sunken, hsla(0., 0., 0., 1.), 0.32)).border_1().border_color(c.foreground.opacity(0.09)).shadow(vec![inset_line(hsla(0., 0., 0., 0.4), 2.)]))
+            .when(self.raised, |d| {
+                d.bg(crate::mix(surface, c.foreground, 0.05)).border_1().border_color(c.border).shadow({
+                    let mut s = vec![bordered_rim(c, 0.09)];
+                    s.extend(crate::Elevation::Sm.shadows());
+                    s
+                })
+            })
+            .when(self.sunken, |d| {
+                d.bg(crate::mix(c.surface_sunken, hsla(0., 0., 0., 1.), 0.32))
+                    .border_1()
+                    .border_color(c.foreground.opacity(0.09))
+                    .shadow(vec![inset_line(hsla(0., 0., 0., 0.4), 2.)])
+            })
             .children(self.children);
         gpui_kit::base::StyledExt::refine_style(card, &self.style)
     }
@@ -118,7 +130,14 @@ pub struct SectionHeader {
 
 impl SectionHeader {
     pub fn new(title: impl Into<SharedString>) -> SectionHeader {
-        SectionHeader { title: title.into(), description: None, overline: false, page: false, actions: Vec::new(), style: StyleRefinement::default() }
+        SectionHeader {
+            title: title.into(),
+            description: None,
+            overline: false,
+            page: false,
+            actions: Vec::new(),
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn description(mut self, description: impl Into<SharedString>) -> SectionHeader {
@@ -166,7 +185,9 @@ impl RenderOnce for SectionHeader {
             .justify_between()
             .gap(px(12.))
             .font_family(FONT)
-            .child(div().flex().flex_col().gap(px(2.)).min_w_0().child(title).when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))))
+            .child(div().flex().flex_col().gap(px(2.)).min_w_0().child(title).when_some(self.description, |d, description| {
+                d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))
+            }))
             .when(!self.actions.is_empty(), |d| d.child(div().flex().flex_none().items_center().gap(px(4.)).children(self.actions)));
         gpui_kit::base::StyledExt::refine_style(header, &self.style)
     }
@@ -188,7 +209,15 @@ pub struct Field {
 
 impl Field {
     pub fn new(label: impl Into<SharedString>) -> Field {
-        Field { label: label.into(), help: None, error: None, required: false, inline: false, control: None, style: StyleRefinement::default() }
+        Field {
+            label: label.into(),
+            help: None,
+            error: None,
+            required: false,
+            inline: false,
+            control: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn help(mut self, help: impl Into<SharedString>) -> Field {
@@ -236,7 +265,16 @@ impl RenderOnce for Field {
             .child(self.label)
             .when(self.required, |d| d.child(div().text_color(c.danger).child("*")));
         let note = match (self.error, self.help) {
-            (Some(error), _) => Some(div().flex().items_center().gap(px(4.)).text_style(Type::Small).text_color(c.danger).child(Icon::new("circle-alert").size(crate::IconSize::Xs).color(c.danger)).child(error)),
+            (Some(error), _) => Some(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_style(Type::Small)
+                    .text_color(c.danger)
+                    .child(Icon::new("circle-alert").size(crate::IconSize::Xs).color(c.danger))
+                    .child(error),
+            ),
             (None, Some(help)) => Some(div().text_style(Type::Small).text_color(c.muted_foreground).child(help)),
             (None, None) => None,
         };
@@ -250,7 +288,14 @@ impl RenderOnce for Field {
                 .child(div().flex().flex_col().gap(px(2.)).min_w_0().flex_1().child(label).children(note))
                 .children(self.control.map(|control| div().flex_none().child(control)))
         } else {
-            div().flex().flex_col().gap(px(6.)).font_family(FONT).child(label).children(self.control.map(|control| div().mt(px(2.)).child(control))).children(note)
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .font_family(FONT)
+                .child(label)
+                .children(self.control.map(|control| div().mt(px(2.)).child(control)))
+                .children(note)
         };
         gpui_kit::base::StyledExt::refine_style(field, &self.style)
     }
@@ -270,7 +315,14 @@ pub struct EmptyState {
 
 impl EmptyState {
     pub fn new(title: impl Into<SharedString>) -> EmptyState {
-        EmptyState { icon: None, busy: false, title: title.into(), description: None, actions: Vec::new(), style: StyleRefinement::default() }
+        EmptyState {
+            icon: None,
+            busy: false,
+            title: title.into(),
+            description: None,
+            actions: Vec::new(),
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn icon(mut self, name: &'static str) -> EmptyState {
@@ -307,20 +359,33 @@ impl RenderOnce for EmptyState {
         let c = crate::colors(cx);
         // The picture: a raised tile (a step lighter, a hairline, a lit
         // rim, a dark drop), as T3 Code's Empty has it.
-        let glyph = |icon: &'static str| Icon::new(icon).size(crate::IconSize::Lg).color(crate::mix(c.muted_foreground, c.foreground, 0.65)).into_any_element();
-        let spinner = || crate::components::spinner::Spinner::new("empty-state-busy").size(crate::IconSize::Lg).color(crate::mix(c.muted_foreground, c.foreground, 0.65)).into_any_element();
+        let glyph = |icon: &'static str| {
+            Icon::new(icon).size(crate::IconSize::Lg).color(crate::mix(c.muted_foreground, c.foreground, 0.65)).into_any_element()
+        };
+        let spinner = || {
+            crate::components::spinner::Spinner::new("empty-state-busy")
+                .size(crate::IconSize::Lg)
+                .color(crate::mix(c.muted_foreground, c.foreground, 0.65))
+                .into_any_element()
+        };
         let tile = |picture: AnyElement| {
-            div().mb(px(16.)).child(div()
-                .size(px(36.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(radius::LG)
-                .bg(crate::mix(c.surface, c.foreground, 0.05))
-                .border_1()
-                .border_color(c.border)
-                .shadow({ let mut s = vec![bordered_rim(c, 0.1)]; s.extend(crate::Elevation::Md.shadows()); s })
-                .child(picture))
+            div().mb(px(16.)).child(
+                div()
+                    .size(px(36.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(radius::LG)
+                    .bg(crate::mix(c.surface, c.foreground, 0.05))
+                    .border_1()
+                    .border_color(c.border)
+                    .shadow({
+                        let mut s = vec![bordered_rim(c, 0.1)];
+                        s.extend(crate::Elevation::Md.shadows());
+                        s
+                    })
+                    .child(picture),
+            )
         };
         // The title a clear step above the description: in a theme whose text
         // and muted text are close (Tokyo Night), the title is lifted toward
@@ -341,7 +406,9 @@ impl RenderOnce for EmptyState {
             .when(self.busy, |d| d.child(tile(spinner())))
             .when_some(self.icon.filter(|_| !self.busy), |d, icon| d.child(tile(glyph(icon))))
             .child(div().text_style(Type::Heading).text_color(title_color).child(self.title))
-            .when_some(self.description, |d, description| d.child(div().mt(px(6.)).max_w(px(320.)).text_style(Type::Body).text_color(c.muted_foreground).child(description)))
+            .when_some(self.description, |d, description| {
+                d.child(div().mt(px(6.)).max_w(px(320.)).text_style(Type::Body).text_color(c.muted_foreground).child(description))
+            })
             .when(!self.actions.is_empty(), |d| d.child(div().mt(px(16.)).flex().gap(px(8.)).children(self.actions)));
         gpui_kit::base::StyledExt::refine_style(empty, &self.style)
     }

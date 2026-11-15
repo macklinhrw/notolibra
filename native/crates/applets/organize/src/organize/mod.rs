@@ -23,7 +23,7 @@
 pub mod agent;
 pub mod calendar;
 pub mod chime;
-pub use app_core::clock as clock;
+pub use app_core::clock;
 pub mod date_picker;
 pub mod details;
 pub use crate::task_notes as notes;
@@ -46,7 +46,12 @@ pub use service::{Organize, OrganizeEvent};
 use gpui_kit::*;
 
 /// The pane kinds hosted here, their tab icons and titles (`paneDefinition`, `toolTitles`).
-pub const KINDS: &[(&str, &str, &str)] = &[("tasks", "list-todo", "Tasks"), ("schedule", "calendar-clock", "Schedule"), ("pomodoro", "timer", "Pomodoro"), ("timer", "hourglass", "Timer")];
+pub const KINDS: &[(&str, &str, &str)] = &[
+    ("tasks", "list-todo", "Tasks"),
+    ("schedule", "calendar-clock", "Schedule"),
+    ("pomodoro", "timer", "Pomodoro"),
+    ("timer", "hourglass", "Timer"),
+];
 
 pub fn is_kind(kind: &str) -> bool {
     KINDS.iter().any(|(k, _, _)| *k == kind)
@@ -82,23 +87,55 @@ pub fn settings_rows(rows: &mut Vec<crate::settings_rows::Row>, settings: &note_
         let value = settings.boolean(id).unwrap_or_default();
         Row { id, category, title, description: description.into(), control: Control::Toggle { key: id, value } }
     };
-    let custom = |id: &'static str, category, title: &'static str, description: &'static str, block: bool| Row { id, category, title, description: description.into(), control: Control::Organize(id, block) };
-    let range = |key: &'static str, value: f32, min: f32, max: f32, step: f32, unit: &'static str, disabled: bool| Control::Range { key, value, min, max, step, unit, disabled };
+    let custom = |id: &'static str, category, title: &'static str, description: &'static str, block: bool| Row {
+        id,
+        category,
+        title,
+        description: description.into(),
+        control: Control::Organize(id, block),
+    };
+    let range = |key: &'static str, value: f32, min: f32, max: f32, step: f32, unit: &'static str, disabled: bool| Control::Range {
+        key,
+        value,
+        min,
+        max,
+        step,
+        unit,
+        disabled,
+    };
     use Category::{Notifications, Pomodoro, Tasks};
     rows.push(toggle("systemNotifications", Notifications, "System notifications", "Show a notification from your computer when a task or reminder comes due while Second Brain is open. The bell in the ribbon lists them either way."));
     rows.push(custom("notificationSound", Notifications, "Notification sound", "Play a soft chime from Second Brain when a task or reminder comes due, once however many arrive together. System notifications themselves stay silent.", false));
-    rows.push(Row { id: "notificationVolume", category: Notifications, title: "Notification volume", description: "How loud the chime is. Letting go of the slider plays it at the new volume.".into(), control: range("notificationVolume", settings.notification_volume, 0., 100., 5., "%", !settings.notification_sound) });
+    rows.push(Row {
+        id: "notificationVolume",
+        category: Notifications,
+        title: "Notification volume",
+        description: "How loud the chime is. Letting go of the slider plays it at the new volume.".into(),
+        control: range("notificationVolume", settings.notification_volume, 0., 100., 5., "%", !settings.notification_sound),
+    });
     rows.push(custom("notificationTest", Notifications, "Test system notifications", "Send a notification now. The first one asks macOS for permission; if nothing appears, allow Second Brain in System Settings → Notifications.", false));
     rows.push(toggle("taskNotifications", Notifications, "Notify for due tasks", "Tasks with a date notify when due, at their time or, without one, at the all-day time. Reminders written with @reminder always notify."));
     rows.push(toggle("tasksLog", Tasks, "Keep a completion log", "List what you complete each day, with the time and project, in one note per day in the Log folder of the tasks folder. Unchecking a task takes it off the list, and completions from Macklin Life appear once they sync."));
     rows.push(toggle("tasksSync", Tasks, "Sync with Macklin Life", "Keep tasks, routines, completions and skipped days in step with the Macklin Life app through its server. Your task notes stay the source of truth here; off, the Tasks applet works on its own."));
     rows.push(custom("tasksSyncServer", Tasks, "Sync server", "The Macklin Life server’s address and its sync token. The token is kept in Second Brain’s app data, readable only by your user account, and never in the vault.", false));
     rows.push(custom("pomodoroProfiles", Pomodoro, "Timer profiles", "Each profile sets how long focus sessions, breaks and long breaks last. Choose the one in use here or in the Pomodoro applet; a running session keeps its length, and the change applies from the next phase.", true));
-    rows.push(Row { id: "pomodoroLongBreakEvery", category: Pomodoro, title: "Long break after", description: "How many focus sessions come before a long break. After the long break the cycle starts again.".into(), control: range("pomodoroLongBreakEvery", settings.pomodoro_long_break_every, 2., 8., 1., " sessions", false) });
+    rows.push(Row {
+        id: "pomodoroLongBreakEvery",
+        category: Pomodoro,
+        title: "Long break after",
+        description: "How many focus sessions come before a long break. After the long break the cycle starts again.".into(),
+        control: range("pomodoroLongBreakEvery", settings.pomodoro_long_break_every, 2., 8., 1., " sessions", false),
+    });
     rows.push(toggle("pomodoroPauseBetween", Pomodoro, "Pause between sessions", "When a focus session or break ends, wait for you to press Start before the next one. Off, the timer runs from one to the next by itself."));
     rows.push(toggle("pomodoroLog", Pomodoro, "Keep a focus log", "Write each finished focus session, with its time and task, to one note per day in the Pomodoro folder (Notes & templates), linked to that day’s daily note. The Pomodoro applet’s Today and week come from this log."));
     rows.push(toggle("pomodoroWidget", Pomodoro, "Floating timer", "While a session runs, show a small timer over your notes that you can drag anywhere. It hides while the Pomodoro applet is on screen. The chime and system notifications follow Notifications."));
-    rows.push(custom("allDayReminderTime", Notifications, "All-day time", "When tasks without a time, and reminders given only a day (“@reminder tomorrow call the bank”), come due.", false));
+    rows.push(custom(
+        "allDayReminderTime",
+        Notifications,
+        "All-day time",
+        "When tasks without a time, and reminders given only a day (“@reminder tomorrow call the bank”), come due.",
+        false,
+    ));
 }
 
 /// An Organize pane's view, as the workspace holds it.

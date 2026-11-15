@@ -124,7 +124,8 @@ pub fn is_known(id: &str) -> bool {
 /// `defaultRibbon`'s visibility: the launcher tools added to the ribbon
 /// later default off.
 pub fn electron_default_visible(id: &str) -> bool {
-    !["recent-references", "bookmarks", "recent-history", "files", "calendar", "outline", "terminal", "timer", "piano", "code", "score"].contains(&id)
+    !["recent-references", "bookmarks", "recent-history", "files", "calendar", "outline", "terminal", "timer", "piano", "code", "score"]
+        .contains(&id)
 }
 
 /// `completeRibbon`, keeping unknown ids in place: duplicates after the
@@ -238,7 +239,25 @@ mod tests {
         assert_eq!(&ids(&default)[..30], DEFAULT.iter().map(|(id, _)| *id).collect::<Vec<_>>());
         assert_eq!(&default[30..], &layout(&[("piano", false), ("code", false), ("score", false)])[..]);
         let shown: Vec<&str> = default.iter().filter(|e| e.visible).map(|e| e.id.as_str()).collect();
-        assert_eq!(shown, ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "notifications", "workspaces", "settings"]);
+        assert_eq!(
+            shown,
+            [
+                "new-note",
+                "daily-note",
+                "search",
+                "launcher",
+                "activity",
+                "references",
+                "layout",
+                "chat",
+                "schedule",
+                "tasks",
+                "space",
+                "notifications",
+                "workspaces",
+                "settings"
+            ]
+        );
         // Every id once.
         let mut sorted = ids(&default);
         sorted.sort();

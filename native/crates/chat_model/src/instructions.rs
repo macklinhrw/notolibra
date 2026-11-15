@@ -39,7 +39,9 @@ pub fn learn_instructions(vault: &str, tools: Option<&str>) -> String {
     if let Some(tools) = tools.filter(|t| !t.is_empty()) {
         parts.push(tools.to_owned());
     }
-    parts.push("The learner can edit these files too. Change only what your task asks for, and preserve unrelated text and formatting.".into());
+    parts.push(
+        "The learner can edit these files too. Change only what your task asks for, and preserve unrelated text and formatting.".into(),
+    );
     parts.push("Links in Learn. The learner reads your replies in Learn, where a click on a [[wiki link]] opens what it names in Learn: a skill or memory atom on its lesson's page, a quiz or diagnostic to take (or its results once taken), the lesson itself, an explainer in the reader; any other note opens in a tab. So whenever a reply names an atom, a test, the lesson, an explainer or another file in the vault, write it as a wiki link to its file, by its vault-relative path (without .md for notes) and with its title as the label: [[Learning/Calculus/Atoms/Skills/Apply the chain rule|Apply the chain rule]], [[Learning/Calculus/Atoms/Quizzes/Quiz Apply the chain rule|the quiz]], [[Learning/Calculus/Content/Apply the chain rule.html|its explainer]]. Never write a path as code or bare text. Talk to the learner about skills, memories, quizzes and explainers, not about files, properties or tools: \"the skill [[…|Apply the chain rule]]\", never \"the atom file Atoms/Skills/….md\". Each message ends with a <reply_format> reminder of linking from the app: follow it without repeating, quoting or mentioning it.".into());
     parts.join("\n\n")
 }
@@ -77,7 +79,8 @@ pub fn strip_echoed_reminder(text: &str) -> Option<String> {
 }
 
 /// Codex needs some text with images (T3's ATTACHMENT_ONLY_BOOTSTRAP_PROMPT).
-pub const IMAGES_ONLY_PROMPT: &str = "[User attached one or more images without additional text. Respond using the conversation context and the attached images.]";
+pub const IMAGES_ONLY_PROMPT: &str =
+    "[User attached one or more images without additional text. Respond using the conversation context and the attached images.]";
 
 /// `titleFrom`: a new chat's title from its first message.
 pub fn title_from(text: &str) -> String {
@@ -182,7 +185,9 @@ pub fn title_conversation(messages: &[(bool, String)]) -> String {
         .iter()
         .enumerate()
         .filter(|(_, (_, text))| !text.trim().is_empty())
-        .map(|(index, (user, text))| (index, format!("{}:\n{}", if *user { "USER" } else { "ASSISTANT" }, limit_middle(text.trim(), TITLE_PART_BUDGET))))
+        .map(|(index, (user, text))| {
+            (index, format!("{}:\n{}", if *user { "USER" } else { "ASSISTANT" }, limit_middle(text.trim(), TITLE_PART_BUDGET)))
+        })
         .collect();
     let mut chosen: Vec<usize> = Vec::new();
     let mut used = 0;
@@ -213,7 +218,8 @@ pub fn title_conversation(messages: &[(bool, String)]) -> String {
 /// at most [`TITLE_LIMIT`] characters. `None` when nothing useful is left.
 pub fn sanitize_title(raw: &str) -> Option<String> {
     let raw = raw.trim();
-    let decoded = serde_json::from_str::<serde_json::Value>(raw).ok().and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_owned));
+    let decoded =
+        serde_json::from_str::<serde_json::Value>(raw).ok().and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_owned));
     let text = decoded.unwrap_or_else(|| raw.to_owned());
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let mut title = line.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -306,7 +312,12 @@ mod title_tests {
     #[test]
     fn title_prompts_carry_the_message_and_the_conversation() {
         let prompt = title_prompt("Plan my garden", 2, Some("Use British spelling."));
-        assert!(prompt.contains("Plan my garden") && prompt.contains("[2 attached images]") && prompt.contains("Use British spelling.") && prompt.contains("one key, title"));
+        assert!(
+            prompt.contains("Plan my garden")
+                && prompt.contains("[2 attached images]")
+                && prompt.contains("Use British spelling.")
+                && prompt.contains("one key, title")
+        );
         let long = "x".repeat(20_000);
         assert!(title_prompt(&long, 0, None).len() < 10_000);
         let mut messages = vec![(true, "First goal".to_owned())];
@@ -315,7 +326,12 @@ mod title_tests {
             messages.push((true, format!("Follow-up {i}")));
         }
         let conversation = title_conversation(&messages);
-        assert!(conversation.starts_with("[Some messages are left out]") && conversation.contains("USER:\nFirst goal") && conversation.contains("Follow-up 19") && conversation.contains("Answer 19"));
+        assert!(
+            conversation.starts_with("[Some messages are left out]")
+                && conversation.contains("USER:\nFirst goal")
+                && conversation.contains("Follow-up 19")
+                && conversation.contains("Answer 19")
+        );
         assert!(conversation.chars().count() <= 8_100);
         assert!(retitle_prompt("Old", &conversation, None).contains("titled \"Old\""));
     }

@@ -17,7 +17,13 @@ pub struct Progress {
 impl Progress {
     /// `value` from 0 to 1 (clamped).
     pub fn new(value: f32) -> Progress {
-        Progress { value: if value.is_nan() { 0. } else { value.clamp(0., 1.) }, tone: Tone::Accent, fill: None, height: px(4.), style: StyleRefinement::default() }
+        Progress {
+            value: if value.is_nan() { 0. } else { value.clamp(0., 1.) },
+            tone: Tone::Accent,
+            fill: None,
+            height: px(4.),
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn tone(mut self, tone: Tone) -> Progress {
@@ -76,7 +82,16 @@ pub struct ProgressRing {
 impl ProgressRing {
     /// `value` from 0 to 1, in a `diameter` px box.
     pub fn new(value: f32, diameter: f32) -> ProgressRing {
-        ProgressRing { value: if value.is_nan() { 0. } else { value.clamp(0., 1.) }, diameter, stroke: 4., inset: 2., color: None, track: None, round_caps: true, children: Vec::new() }
+        ProgressRing {
+            value: if value.is_nan() { 0. } else { value.clamp(0., 1.) },
+            diameter,
+            stroke: 4.,
+            inset: 2.,
+            color: None,
+            track: None,
+            round_caps: true,
+            children: Vec::new(),
+        }
     }
 
     pub fn stroke(mut self, width: f32) -> ProgressRing {
@@ -147,7 +162,9 @@ impl RenderOnce for ProgressRing {
                     for angle in [start, start + fraction * std::f32::consts::TAU].into_iter().filter(|_| caps) {
                         let c = at(angle);
                         let half = px(stroke / 2.);
-                        window.paint_quad(fill(Bounds::new(point(c.x - half, c.y - half), size(px(stroke), px(stroke))), color).corner_radii(half));
+                        window.paint_quad(
+                            fill(Bounds::new(point(c.x - half, c.y - half), size(px(stroke), px(stroke))), color).corner_radii(half),
+                        );
                     }
                 }
             },
@@ -189,7 +206,16 @@ impl RangeMeter {
     pub fn new(estimate: f32, low: f32, high: f32) -> RangeMeter {
         let clamp = |v: f32| if v.is_nan() { 0. } else { v.clamp(0., 1.) };
         let (low, high) = (clamp(low.min(high)), clamp(high.max(low)));
-        RangeMeter { estimate: clamp(estimate), low, high, marks: Vec::new(), tone: Tone::Accent, height: px(4.), labels: false, style: StyleRefinement::default() }
+        RangeMeter {
+            estimate: clamp(estimate),
+            low,
+            high,
+            marks: Vec::new(),
+            tone: Tone::Accent,
+            height: px(4.),
+            labels: false,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// A bar the measurement is judged against, at `value`, named `label`.
@@ -235,19 +261,61 @@ impl RenderOnce for RangeMeter {
             .w_full()
             .h(px(lane))
             .child(div().absolute().left_0().right_0().top(px(middle)).h(px(track)).rounded_full().bg(track_color(c)))
-            .child(div().absolute().top(px(middle)).left(relative(self.low)).w(relative((self.high - self.low).max(0.004))).h(px(track)).rounded_full().bg(fill.opacity(0.55)));
+            .child(
+                div()
+                    .absolute()
+                    .top(px(middle))
+                    .left(relative(self.low))
+                    .w(relative((self.high - self.low).max(0.004)))
+                    .h(px(track))
+                    .rounded_full()
+                    .bg(fill.opacity(0.55)),
+            );
         // The marks reach 3 px past the lane at both ends, over the band; the
         // estimate's dot sits on top with a ring of the surface around it, so
         // a mark it lands on still shows above and below it.
         for (value, _) in &self.marks {
-            meter = meter.child(div().absolute().top(px(-3.)).left(relative(*value)).ml(px(-0.75)).w(px(1.5)).h(px(lane + 6.)).rounded_full().bg(c.foreground.opacity(0.6)));
+            meter = meter.child(
+                div()
+                    .absolute()
+                    .top(px(-3.))
+                    .left(relative(*value))
+                    .ml(px(-0.75))
+                    .w(px(1.5))
+                    .h(px(lane + 6.))
+                    .rounded_full()
+                    .bg(c.foreground.opacity(0.6)),
+            );
         }
         let ring = px(2.);
-        meter = meter.child(div().absolute().top(px((lane - dot) / 2.) - ring).left(relative(self.estimate)).ml(px(-dot / 2.) - ring).size(px(dot) + ring * 2.).rounded_full().border(ring).border_color(c.surface).bg(fill));
+        meter = meter.child(
+            div()
+                .absolute()
+                .top(px((lane - dot) / 2.) - ring)
+                .left(relative(self.estimate))
+                .ml(px(-dot / 2.) - ring)
+                .size(px(dot) + ring * 2.)
+                .rounded_full()
+                .border(ring)
+                .border_color(c.surface)
+                .bg(fill),
+        );
         let labels = (self.labels && !self.marks.is_empty()).then(|| {
             let mut row = div().relative().w_full().h(px(15.));
             for (value, label) in &self.marks {
-                row = row.child(div().absolute().top_0().left(relative(*value)).ml(px(-40.)).w(px(80.)).flex().justify_center().text_style(crate::Type::Caption).text_color(c.muted_foreground).child(label.clone()));
+                row = row.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(*value))
+                        .ml(px(-40.))
+                        .w(px(80.))
+                        .flex()
+                        .justify_center()
+                        .text_style(crate::Type::Caption)
+                        .text_color(c.muted_foreground)
+                        .child(label.clone()),
+                );
             }
             row
         });
@@ -289,14 +357,25 @@ impl RenderOnce for StepMark {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = *crate::colors(cx);
         let size = px(16.);
-        let ring = |color: Hsla| div().flex_none().size(size).rounded_full().border(px(1.5)).border_color(color).flex().items_center().justify_center();
+        let ring = |color: Hsla| {
+            div().flex_none().size(size).rounded_full().border(px(1.5)).border_color(color).flex().items_center().justify_center()
+        };
         let check = |color: Hsla| crate::Icon::new("check").size(crate::IconSize::Xs).color(color);
         match self.step {
             Step::ToDo => ring(c.muted_foreground.opacity(0.6)),
             Step::Now => ring(c.accent).child(div().size(px(8.)).rounded_full().bg(c.accent)),
             // The left half filled, clipped to the circle (docs/design-system.md, Corners and shadows).
-            Step::Partly => div().relative().flex_none().size(size).rounded_clip(px(8.)).border(px(1.5)).border_color(c.warning).child(div().absolute().left_0().top_0().bottom_0().w(px(8.)).bg(c.warning)),
-            Step::Done => div().flex_none().size(size).rounded_full().bg(c.success).flex().items_center().justify_center().child(check(c.background)),
+            Step::Partly => div()
+                .relative()
+                .flex_none()
+                .size(size)
+                .rounded_clip(px(8.))
+                .border(px(1.5))
+                .border_color(c.warning)
+                .child(div().absolute().left_0().top_0().bottom_0().w(px(8.)).bg(c.warning)),
+            Step::Done => {
+                div().flex_none().size(size).rounded_full().bg(c.success).flex().items_center().justify_center().child(check(c.background))
+            }
             // Credited: the done check without the fill, on a fainter ring.
             Step::Credited => ring(c.success.opacity(0.9)).bg(c.success.opacity(0.18)).child(check(c.success)),
         }

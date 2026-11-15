@@ -189,7 +189,12 @@ impl Import {
         }
         if !self.shared.is_empty() {
             let shown: Vec<String> = self.shared.iter().take(15).map(|(h, d)| format!("{h} (in [[{}]])", deck_name(d))).collect();
-            out.push_str(&format!("\nShared with other courses or decks ({}, referenced, not copied): {}{}\n", self.shared.len(), shown.join(", "), if self.shared.len() > 15 { ", …" } else { "" }));
+            out.push_str(&format!(
+                "\nShared with other courses or decks ({}, referenced, not copied): {}{}\n",
+                self.shared.len(),
+                shown.join(", "),
+                if self.shared.len() > 15 { ", …" } else { "" }
+            ));
         }
         if let Some(l) = self.links {
             out.push_str(&format!("\nLinks through the pack: {} sure, {} uncertain, {} with no match", l.sure, l.uncertain, l.none));
@@ -200,11 +205,22 @@ impl Import {
         }
         if !self.needs_sense.is_empty() {
             let shown: Vec<String> = self.needs_sense.iter().take(15).map(|(_, _, h)| h.clone()).collect();
-            out.push_str(&format!("\nNeeds a sense ({}): {}{}\n", self.needs_sense.len(), shown.join(", "), if self.needs_sense.len() > 15 { ", …" } else { "" }));
+            out.push_str(&format!(
+                "\nNeeds a sense ({}): {}{}\n",
+                self.needs_sense.len(),
+                shown.join(", "),
+                if self.needs_sense.len() > 15 { ", …" } else { "" }
+            ));
         }
         if !self.repeats.is_empty() {
-            let shown: Vec<String> = self.repeats.iter().take(10).map(|(line, key, first)| format!("line {line} (\"{key}\", as line {first})")).collect();
-            out.push_str(&format!("\nRepeats in the same deck, skipped ({}): {}{}\n", self.repeats.len(), shown.join("; "), if self.repeats.len() > 10 { "; …" } else { "" }));
+            let shown: Vec<String> =
+                self.repeats.iter().take(10).map(|(line, key, first)| format!("line {line} (\"{key}\", as line {first})")).collect();
+            out.push_str(&format!(
+                "\nRepeats in the same deck, skipped ({}): {}{}\n",
+                self.repeats.len(),
+                shown.join("; "),
+                if self.repeats.len() > 10 { "; …" } else { "" }
+            ));
         }
         if !self.renamed.is_empty() {
             let shown: Vec<String> = self.renamed.iter().take(10).map(|(line, from, to)| format!("line {line}: {from} → {to}")).collect();
@@ -212,7 +228,12 @@ impl Import {
         }
         if !self.unreadable.is_empty() {
             let shown: Vec<String> = self.unreadable.iter().take(12).map(|(line, why)| format!("- line {line}: {why}")).collect();
-            out.push_str(&format!("\nRows not imported ({}):\n{}{}\n", self.unreadable.len(), shown.join("\n"), if self.unreadable.len() > 12 { format!("\n- … and {} more", self.unreadable.len() - 12) } else { String::new() }));
+            out.push_str(&format!(
+                "\nRows not imported ({}):\n{}{}\n",
+                self.unreadable.len(),
+                shown.join("\n"),
+                if self.unreadable.len() > 12 { format!("\n- … and {} more", self.unreadable.len() - 12) } else { String::new() }
+            ));
         }
         out
     }
@@ -283,7 +304,10 @@ pub fn set_field(card: &mut Card, key: &str, value: &str) {
         card.set_property(&lower, Some(note_model::frontmatter::json_string(value)));
         return;
     }
-    let short = !value.contains('\n') && value.chars().count() <= 80 && lower.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') && lower.chars().next().is_some_and(|c| c.is_ascii_lowercase());
+    let short = !value.contains('\n')
+        && value.chars().count() <= 80
+        && lower.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-')
+        && lower.chars().next().is_some_and(|c| c.is_ascii_lowercase());
     if short {
         card.set_property(&lower, Some(deck::property_value(value)));
     } else {
@@ -327,21 +351,34 @@ enum Becomes {
 /// through `linker` when the deck has a pack.
 pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault, linker: Option<&dyn Linker>) -> Result<Import, String> {
     let width = table.columns.len();
-    let in_range = |c: usize, what: &str| if c < width { Ok(()) } else { Err(format!("{what}: no column {}; the columns are {}.", c + 1, table.names())) };
+    let in_range = |c: usize, what: &str| {
+        if c < width { Ok(()) } else { Err(format!("{what}: no column {}; the columns are {}.", c + 1, table.names())) }
+    };
     in_range(mapping.heading, "The heading")?;
     for (name, c) in &mapping.fields {
         in_range(*c, name)?;
         if matches!(name.to_lowercase().as_str(), "id" | "requires" | "taught_in" | "senses" | "needs_sense" | "list_gloss" | "tags") {
-            return Err(format!("`{name}` is a card's own key, not a field: map it with its own argument (id_column, taught_in, tags_column, list_gloss)."));
+            return Err(format!(
+                "`{name}` is a card's own key, not a field: map it with its own argument (id_column, taught_in, tags_column, list_gloss)."
+            ));
         }
     }
-    for (c, what) in [(mapping.id, "id_column"), (mapping.unit, "unit_column"), (mapping.taught_in.column, "taught_in_column"), (mapping.tags, "tags_column"), (mapping.gloss, "list_gloss")] {
+    for (c, what) in [
+        (mapping.id, "id_column"),
+        (mapping.unit, "unit_column"),
+        (mapping.taught_in.column, "taught_in_column"),
+        (mapping.tags, "tags_column"),
+        (mapping.gloss, "list_gloss"),
+    ] {
         if let Some(c) = c {
             in_range(c, what)?;
         }
     }
     if mapping.unit.is_some() && !mapping.deck.contains("{unit}") {
-        return Err(format!("The deck's name \"{}\" needs `{{unit}}`, so each unit gets its own deck (\"Chapter {{unit}} terms\").", mapping.deck));
+        return Err(format!(
+            "The deck's name \"{}\" needs `{{unit}}`, so each unit gets its own deck (\"Chapter {{unit}} terms\").",
+            mapping.deck
+        ));
     }
     if mapping.deck.trim().is_empty() {
         return Err("Name the decks (`deck`: \"Chapter {unit} terms\").".into());
@@ -379,7 +416,10 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
         if let Some(p) = &place
             && crate::taught::Place::parse(p).is_none()
         {
-            import.unreadable.push((row.line, format!("taught_in \"{p}\" isn't a place ([[Book.pdf#page=74]], [[Explainer.html#section]], a video address with &t=)")));
+            import.unreadable.push((
+                row.line,
+                format!("taught_in \"{p}\" isn't a place ([[Book.pdf#page=74]], [[Explainer.html#section]], a video address with &t=)"),
+            ));
             continue;
         }
         if place.is_none() && settings.requires.is_empty() {
@@ -393,10 +433,17 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
                 deck_names.len() - 1
             }
         };
-        let fields = mapping.fields.iter().map(|(n, c)| (n.clone(), table.cell(row, *c).to_owned())).filter(|(_, v)| !v.is_empty()).collect();
+        let fields =
+            mapping.fields.iter().map(|(n, c)| (n.clone(), table.cell(row, *c).to_owned())).filter(|(_, v)| !v.is_empty()).collect();
         let mut tags: Vec<String> = table.tags.clone();
         if let Some(c) = mapping.tags {
-            tags.extend(table.cell(row, c).split(|ch: char| ch.is_whitespace() || ch == ',' || ch == ';').filter(|t| !t.is_empty()).map(str::to_owned));
+            tags.extend(
+                table
+                    .cell(row, c)
+                    .split(|ch: char| ch.is_whitespace() || ch == ',' || ch == ';')
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned),
+            );
         }
         tags.dedup();
         let gloss = mapping.gloss.map(|c| table.cell(row, c).split_whitespace().collect::<Vec<_>>().join(" ")).filter(|g| !g.is_empty());
@@ -408,12 +455,19 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
         .iter()
         .map(|name| {
             let existing = vault.decks.iter().find(|(p, _)| same_name(p.rsplit('/').next().unwrap_or(p).trim_end_matches(".md"), name));
-            DeckPlan { name: name.clone(), path: existing.map_or_else(|| format!("{decks_folder}/{name}.md"), |(p, _)| p.clone()), existed: existing.is_some(), text: existing.map(|(_, t)| t.clone()).unwrap_or_default(), ..Default::default() }
+            DeckPlan {
+                name: name.clone(),
+                path: existing.map_or_else(|| format!("{decks_folder}/{name}.md"), |(p, _)| p.clone()),
+                existed: existing.is_some(),
+                text: existing.map(|(_, t)| t.clone()).unwrap_or_default(),
+                ..Default::default()
+            }
         })
         .collect();
     let ours = |path: &str| plans.iter().any(|p| p.path == path);
     let elsewhere: HashMap<&str, &str> = vault.cards.iter().filter(|(_, d)| !ours(d)).map(|(id, d)| (id.as_str(), d.as_str())).collect();
-    let mut taken: Vec<String> = vault.titles.iter().filter(|(_, d)| d.as_deref().is_none_or(|d| !ours(d))).map(|(t, _)| t.to_lowercase()).collect();
+    let mut taken: Vec<String> =
+        vault.titles.iter().filter(|(_, d)| d.as_deref().is_none_or(|d| !ours(d))).map(|(t, _)| t.to_lowercase()).collect();
     let existing_cards: Vec<Option<Deck>> = plans.iter().map(|p| p.existed.then(|| Deck::parse(&p.path, &p.text)).flatten()).collect();
     // What each row becomes.
     let mut first: HashMap<String, (usize, usize)> = HashMap::new(); // key → (deck, line)
@@ -424,7 +478,10 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
         let (mut key, mut senses, mut fill, mut needs_sense, mut provisional) = (String::new(), Vec::new(), Vec::new(), false, false);
         if let Some(linker) = linker {
             let links = import.links.as_mut().expect("links counted with a linker");
-            let chosen = settings.chosen.iter().find(|c| same_name(&c.heading, &item.heading) && c.gloss.as_deref().map(key_text) == item.gloss.as_deref().map(key_text));
+            let chosen = settings
+                .chosen
+                .iter()
+                .find(|c| same_name(&c.heading, &item.heading) && c.gloss.as_deref().map(key_text) == item.gloss.as_deref().map(key_text));
             let link = match chosen {
                 Some(c) => {
                     links.chosen += 1;
@@ -446,7 +503,14 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
                     links.uncertain += 1;
                     (needs_sense, provisional) = (true, true);
                     key = deck::unique_id(&item.heading, &keys);
-                    import.pending.push(Pending { deck: plans[item.deck].path.clone(), id: key.clone(), heading: item.heading.clone(), line: item.line, reason, candidates });
+                    import.pending.push(Pending {
+                        deck: plans[item.deck].path.clone(),
+                        id: key.clone(),
+                        heading: item.heading.clone(),
+                        line: item.line,
+                        reason,
+                        candidates,
+                    });
                 }
                 Link::NoMatch => {
                     if chosen.is_none() {
@@ -465,7 +529,9 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
                 if deck == item.deck {
                     import.repeats.push((item.line, item.heading.clone(), line));
                     // A repeat's senses join the card's.
-                    if let Some(Becomes::Card { senses: s, .. }) = items.iter().position(|i| i.line == line).and_then(|at| becomes.get_mut(at)) {
+                    if let Some(Becomes::Card { senses: s, .. }) =
+                        items.iter().position(|i| i.line == line).and_then(|at| becomes.get_mut(at))
+                    {
                         for sense in senses {
                             if !s.iter().any(|x| x.key == sense.key) {
                                 s.push(sense);
@@ -577,7 +643,9 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
             let mut text = plan.text.clone();
             let before = Deck::parse(&plan.path, &text);
             let mut changes = Vec::new();
-            if before.as_ref().is_none_or(|d| !d.requires.iter().map(|r| r.to_lowercase()).eq(settings.requires.iter().map(|r| crate::props::link_name(r).to_lowercase()))) {
+            if before.as_ref().is_none_or(|d| {
+                !d.requires.iter().map(|r| r.to_lowercase()).eq(settings.requires.iter().map(|r| crate::props::link_name(r).to_lowercase()))
+            }) {
                 changes.push(("requires", PropertyValue::List(settings.requires.iter().map(|r| link(r)).collect())));
             }
             if before.as_ref().is_none_or(|d| d.fields != field_names) {
@@ -608,7 +676,8 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
         if !changes.is_empty() {
             text = props::set(&text, &changes)?;
         }
-        plan.kept = existing_cards[d].as_ref().map_or(0, |deck| deck.cards.iter().filter(|c| !updates[d].iter().any(|u| u.id == c.id)).count());
+        plan.kept =
+            existing_cards[d].as_ref().map_or(0, |deck| deck.cards.iter().filter(|c| !updates[d].iter().any(|u| u.id == c.id)).count());
         for card in &updates[d] {
             text = deck::with_card(&text, card);
         }
@@ -621,7 +690,11 @@ pub fn plan(table: &Table, mapping: &Mapping, settings: &Settings, vault: Vault,
         }
         plan.text = format!("{}\n", text.trim_end());
     }
-    import.sample = plans.first().and_then(|p| Deck::parse(&p.path, &p.text)).map(|d| d.cards.iter().take(SAMPLE).map(Card::section).collect()).unwrap_or_default();
+    import.sample = plans
+        .first()
+        .and_then(|p| Deck::parse(&p.path, &p.text))
+        .map(|d| d.cards.iter().take(SAMPLE).map(Card::section).collect())
+        .unwrap_or_default();
     import.decks = plans;
     Ok(import)
 }
@@ -635,11 +708,47 @@ mod tests {
 
     /// A made-up anatomy list: 30 bones, their chapter and page.
     pub(crate) fn bones() -> String {
-        let names = ["frontal", "parietal", "temporal", "occipital", "sphenoid", "ethmoid", "maxilla", "mandible", "zygomatic", "nasal", "clavicle", "scapula", "humerus", "radius", "ulna", "carpals", "metacarpals", "phalanges", "sternum", "ribs", "vertebrae", "sacrum", "coccyx", "pelvis", "femur", "patella", "tibia", "fibula", "tarsals", "metatarsals"];
+        let names = [
+            "frontal",
+            "parietal",
+            "temporal",
+            "occipital",
+            "sphenoid",
+            "ethmoid",
+            "maxilla",
+            "mandible",
+            "zygomatic",
+            "nasal",
+            "clavicle",
+            "scapula",
+            "humerus",
+            "radius",
+            "ulna",
+            "carpals",
+            "metacarpals",
+            "phalanges",
+            "sternum",
+            "ribs",
+            "vertebrae",
+            "sacrum",
+            "coccyx",
+            "pelvis",
+            "femur",
+            "patella",
+            "tibia",
+            "fibula",
+            "tarsals",
+            "metatarsals",
+        ];
         let mut out = String::from("Term,Chapter,Page,Region,Tags\n");
         for (i, n) in names.iter().enumerate() {
             let chapter = i / 10 + 1;
-            out.push_str(&format!("{n},{chapter},{},{},{}\n", 10 + i, ["skull", "upper limb", "trunk and leg"][chapter - 1], if i % 2 == 0 { "even" } else { "odd long-name" }));
+            out.push_str(&format!(
+                "{n},{chapter},{},{},{}\n",
+                10 + i,
+                ["skull", "upper limb", "trunk and leg"][chapter - 1],
+                if i % 2 == 0 { "even" } else { "odd long-name" }
+            ));
         }
         out
     }
@@ -657,7 +766,18 @@ mod tests {
     }
 
     fn settings() -> Settings {
-        Settings { lesson_title: "Anatomy".into(), lesson_folder: "Learning/Anatomy".into(), source: "Lists/Bones.csv".into(), reviews: vec![Review { name: "recall".into(), kind: ReviewKind::Flip, front: vec!["term".into()], back: vec!["region".into()] }], ..Default::default() }
+        Settings {
+            lesson_title: "Anatomy".into(),
+            lesson_folder: "Learning/Anatomy".into(),
+            source: "Lists/Bones.csv".into(),
+            reviews: vec![Review {
+                name: "recall".into(),
+                kind: ReviewKind::Flip,
+                front: vec!["term".into()],
+                back: vec!["region".into()],
+            }],
+            ..Default::default()
+        }
     }
 
     #[test]
@@ -713,7 +833,11 @@ mod tests {
         assert_eq!(once.files(), again.files());
         // Imported again over its own decks: every card updated in place, the notes unchanged.
         let decks = once.files();
-        let cards: Vec<(String, String)> = once.decks.iter().flat_map(|d| Deck::parse(&d.path, &d.text).unwrap().cards.into_iter().map(move |c| (c.id, d.path.clone()))).collect();
+        let cards: Vec<(String, String)> = once
+            .decks
+            .iter()
+            .flat_map(|d| Deck::parse(&d.path, &d.text).unwrap().cards.into_iter().map(move |c| (c.id, d.path.clone())))
+            .collect();
         let titles: Vec<(String, Option<String>)> = cards.iter().map(|(id, d)| (id.clone(), Some(d.clone()))).collect();
         let re = plan(&t, &mapping(&t), &settings(), Vault { decks: &decks, cards: &cards, titles: &titles }, None).unwrap();
         assert_eq!(re.files(), decks);
@@ -740,7 +864,11 @@ mod tests {
         assert!(one.card("skull").is_none(), "a reference, not a copy");
         assert_eq!((import.decks[0].repeated, import.decks[0].shared), (1, 1));
         let three = Deck::parse(&import.decks[2].path, &import.decks[2].text).unwrap();
-        assert!(three.card("sacrum").is_some_and(|c| c.heading == "sacrum (2)"), "{:?}", three.cards.iter().map(|c| &c.heading).collect::<Vec<_>>());
+        assert!(
+            three.card("sacrum").is_some_and(|c| c.heading == "sacrum (2)"),
+            "{:?}",
+            three.cards.iter().map(|c| &c.heading).collect::<Vec<_>>()
+        );
         assert_eq!(import.renamed, vec![(23, "sacrum".to_owned(), "sacrum (2)".to_owned())]);
         let report = import.report(false);
         assert!(report.contains("Shared with other courses or decks (1, referenced, not copied): skull (in [[Head]])"), "{report}");
@@ -750,7 +878,13 @@ mod tests {
     #[test]
     fn rows_without_a_heading_unit_or_place_are_reported() {
         let t = read("a.csv", "Term,Chapter,Page\n,1,3\nulna,,4\nradius,1,\nhand,1,x\ncarpal,1,5\n").unwrap();
-        let m = Mapping { heading: 0, unit: Some(1), taught_in: TaughtIn { column: Some(2), template: Some("[[B.pdf#page={}]]".into()) }, deck: "Chapter {unit}".into(), ..Default::default() };
+        let m = Mapping {
+            heading: 0,
+            unit: Some(1),
+            taught_in: TaughtIn { column: Some(2), template: Some("[[B.pdf#page={}]]".into()) },
+            deck: "Chapter {unit}".into(),
+            ..Default::default()
+        };
         let import = plan(&t, &m, &settings(), Vault::default(), None).unwrap();
         assert_eq!(import.cards(), 2, "{:?}", import.unreadable);
         let why: Vec<(usize, &str)> = import.unreadable.iter().map(|(l, w)| (*l, w.as_str())).collect();
@@ -766,9 +900,27 @@ mod tests {
 
     #[test]
     fn a_pack_links_rows_sure_uncertain_or_not_at_all() {
-        let pack = FakePack { entries: vec![("femur", "e-femur", vec!["thigh bone", "a cut of meat"]), ("ulna", "e-ulna-1", vec!["forearm bone"]), ("ulna", "e-ulna-2", vec!["a town"]), ("tibia", "e-tibia", vec!["shin bone"])] };
-        let t = read("a.csv", "Term,Chapter,Gloss\nfemur,1,the thigh bone\nulna,1,forearm bone\ntibia,1,\nstapes,1,ear bone\nfemur,2,a cut of meat\n").unwrap();
-        let m = Mapping { heading: 0, fields: vec![("term".into(), 0)], unit: Some(1), gloss: Some(2), deck: "Unit {unit}".into(), ..Default::default() };
+        let pack = FakePack {
+            entries: vec![
+                ("femur", "e-femur", vec!["thigh bone", "a cut of meat"]),
+                ("ulna", "e-ulna-1", vec!["forearm bone"]),
+                ("ulna", "e-ulna-2", vec!["a town"]),
+                ("tibia", "e-tibia", vec!["shin bone"]),
+            ],
+        };
+        let t = read(
+            "a.csv",
+            "Term,Chapter,Gloss\nfemur,1,the thigh bone\nulna,1,forearm bone\ntibia,1,\nstapes,1,ear bone\nfemur,2,a cut of meat\n",
+        )
+        .unwrap();
+        let m = Mapping {
+            heading: 0,
+            fields: vec![("term".into(), 0)],
+            unit: Some(1),
+            gloss: Some(2),
+            deck: "Unit {unit}".into(),
+            ..Default::default()
+        };
         let s = Settings { pack: Some("fake".into()), requires: vec!["Bones".into()], ..settings() };
         let import = plan(&t, &m, &s, Vault::default(), Some(&pack)).unwrap();
         assert_eq!(import.links, Some(Links { sure: 2, uncertain: 2, none: 1, chosen: 0 }));
@@ -778,7 +930,11 @@ mod tests {
         assert_eq!(femur.field("reading"), Some("e-femur-reading"), "the pack fills an empty field");
         assert_eq!(femur.field("list_gloss"), Some("the thigh bone"));
         assert!(!femur.needs_sense());
-        assert!(one.card("ulna").is_some_and(Card::needs_sense) && one.card("tibia").is_some_and(Card::needs_sense) && one.card("stapes").is_some_and(Card::needs_sense));
+        assert!(
+            one.card("ulna").is_some_and(Card::needs_sense)
+                && one.card("tibia").is_some_and(Card::needs_sense)
+                && one.card("stapes").is_some_and(Card::needs_sense)
+        );
         assert_eq!(import.pending.iter().map(|p| (p.id.as_str(), p.candidates.len())).collect::<Vec<_>>(), [("ulna", 2), ("tibia", 1)]);
         assert_eq!(one.pack.as_deref(), Some("fake"));
         // The second unit teaches the same entry in another sense: a reference adding it, placed.
@@ -787,9 +943,19 @@ mod tests {
         assert_eq!(two.references[0].id, "e-femur");
         assert!(two.references[0].field("senses").is_some_and(|s| s.contains("a cut of meat")));
         let report = import.report(true);
-        assert!(report.contains("Links through the pack: 2 sure, 2 uncertain, 1 with no match.") && report.contains("Needs a sense (3): ulna, tibia, stapes"), "{report}");
+        assert!(
+            report.contains("Links through the pack: 2 sure, 2 uncertain, 1 with no match.")
+                && report.contains("Needs a sense (3): ulna, tibia, stapes"),
+            "{report}"
+        );
         // A choice made before is used again.
-        let chosen = vec![crate::list::record::Choice { heading: "ulna".into(), gloss: Some("forearm bone".into()), entry: Some("e-ulna-1".into()), senses: vec!["0".into()], reason: "the bone".into() }];
+        let chosen = vec![crate::list::record::Choice {
+            heading: "ulna".into(),
+            gloss: Some("forearm bone".into()),
+            entry: Some("e-ulna-1".into()),
+            senses: vec!["0".into()],
+            reason: "the bone".into(),
+        }];
         let again = plan(&t, &m, &Settings { chosen, ..s }, Vault::default(), Some(&pack)).unwrap();
         let one = Deck::parse(&again.decks[0].path, &again.decks[0].text).unwrap();
         assert!(one.card("e-ulna-1").is_some_and(|c| !c.needs_sense()));

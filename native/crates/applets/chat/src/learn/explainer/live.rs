@@ -103,7 +103,12 @@ impl ExplainerPage {
         let Some(loaded) = self.loaded.as_mut() else { return };
         let Some(slot) = loaded.figures.get_mut(place) else { return };
         let Mounted::Frame(previous) = slot else { return };
-        let where_ = loaded.doc.figures.get(place).map(|s| s.id.as_ref().map_or_else(|| format!("figure {}", s.figure + 1), |id| format!("figure #{id}"))).unwrap_or_default();
+        let where_ = loaded
+            .doc
+            .figures
+            .get(place)
+            .map(|s| s.id.as_ref().map_or_else(|| format!("figure {}", s.figure + 1), |id| format!("figure #{id}")))
+            .unwrap_or_default();
         for problem in &frame.problems {
             // The browser lists problems once, as the page is built; later ones go to its console.
             ::log::warn!("learn: explainer {}: {where_}: {problem}", self.path);
@@ -235,7 +240,16 @@ impl LearnPane {
     pub fn figure_tip(&self, cx: &App) -> Option<AnyElement> {
         let (_, text, at) = self.explainer.as_ref()?.live.pointer.borrow().tip.clone()?;
         let bubble = ui::tooltip::bubble(&ui::Tip::new(text), cx);
-        Some(deferred(anchored().position(point(at.x + px(12.), at.y + px(16.))).snap_to_window_with_margin(px(8.)).child(ui::floating(bubble, ui::radius::MD))).with_priority(2).into_any_element())
+        Some(
+            deferred(
+                anchored()
+                    .position(point(at.x + px(12.), at.y + px(16.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(ui::floating(bubble, ui::radius::MD)),
+            )
+            .with_priority(2)
+            .into_any_element(),
+        )
     }
 
     /// From the render: sprites no longer drawn are let go, and a theme
@@ -278,7 +292,9 @@ impl LearnPane {
         let Some(loaded) = state.loaded.as_ref() else { return };
         let Some(engine) = loaded.engine.as_ref() else { return };
         engine.set_palette(&palette.host_json());
-        let frames: Vec<(usize, Frame)> = (0..loaded.figures.len()).filter_map(|place| engine.event(place, &json!({ "k": "redraw" })).map(|frame| (place, frame))).collect();
+        let frames: Vec<(usize, Frame)> = (0..loaded.figures.len())
+            .filter_map(|place| engine.event(place, &json!({ "k": "redraw" })).map(|frame| (place, frame)))
+            .collect();
         for (place, frame) in frames {
             state.apply(place, frame);
         }
@@ -388,7 +404,9 @@ impl LearnPane {
                         let (entity, control_id) = (cx.entity().downgrade(), id.clone());
                         let input = cx.new(|cx| {
                             ui::TextInput::sized(placeholder, value, 14., window, cx, move |text, _, cx| {
-                                let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, json!({ "k": "input", "control": control_id, "value": text }), cx));
+                                let _ = entity.update(cx, |pane, cx| {
+                                    pane.explainer_event(place, json!({ "k": "input", "control": control_id, "value": text }), cx)
+                                });
                             })
                         });
                         state.live.inputs.borrow_mut().insert(key, input);
@@ -429,7 +447,12 @@ impl LearnPane {
             for shape in shapes {
                 let children = shape.get("children").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
                 if shape.get("probe").is_some_and(Value::is_object) {
-                    let words = children.iter().find_map(|c| c.get("spans").and_then(Value::as_array).map(|spans| spans.iter().filter_map(|s| s.get("t").and_then(Value::as_str)).collect::<String>()).or_else(|| c.get("html").and_then(Value::as_str).map(str::to_owned)));
+                    let words = children.iter().find_map(|c| {
+                        c.get("spans")
+                            .and_then(Value::as_array)
+                            .map(|spans| spans.iter().filter_map(|s| s.get("t").and_then(Value::as_str)).collect::<String>())
+                            .or_else(|| c.get("html").and_then(Value::as_str).map(str::to_owned))
+                    });
                     out.push((words.unwrap_or_default(), shape.clone()));
                 }
                 walk(children, out);

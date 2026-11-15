@@ -18,7 +18,8 @@ impl PaneWorkspace {
         let state = self.layout.panels.get(id).map(|p| p.state.clone()).unwrap_or_default();
         let view = cx.new(|cx| FeedsPane::new(&state, window, cx));
         let pane = id.to_owned();
-        let subscription = cx.subscribe_in(&view, window, move |this, _, event: &FeedsEvent, window, cx| this.feeds_event(&pane, event, window, cx));
+        let subscription =
+            cx.subscribe_in(&view, window, move |this, _, event: &FeedsEvent, window, cx| this.feeds_event(&pane, event, window, cx));
         (PaneContent::Feeds(view), vec![subscription])
     }
 
@@ -51,7 +52,9 @@ impl PaneWorkspace {
                 this.open_code_after(path, &pane, window, cx);
             }
             // A link in an explainer drawn in Learn, resolved from the explainer's place.
-            LearnEvent::OpenLink { from, target } => this.open_link(from, target, crate::host::LinkOptions { keep: true, ..Default::default() }, Some(&pane), window, cx),
+            LearnEvent::OpenLink { from, target } => {
+                this.open_link(from, target, crate::host::LinkOptions { keep: true, ..Default::default() }, Some(&pane), window, cx)
+            }
             // A page in a new Learn tab, or a Learn pane beside this one.
             LearnEvent::OpenPage { path, beside } => {
                 this.open_learn_pane(path, Some(&pane), *beside, window, cx);
@@ -77,8 +80,19 @@ impl PaneWorkspace {
     /// a Learn link make another (November 2, 2026; Macklin, on an
     /// assignment's skills: "i want to be able to right click and open in
     /// new tab").
-    pub(super) fn open_learn_pane(&mut self, path: &str, from: Option<&str>, beside: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
-        let group = from.and_then(|f| self.layout.group_of(f)).map(|g| g.id.clone()).or_else(|| self.document_group(from)).or_else(|| self.active_group());
+    pub(super) fn open_learn_pane(
+        &mut self,
+        path: &str,
+        from: Option<&str>,
+        beside: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
+        let group = from
+            .and_then(|f| self.layout.group_of(f))
+            .map(|g| g.id.clone())
+            .or_else(|| self.document_group(from))
+            .or_else(|| self.active_group());
         if let Some(group) = &group
             && !self.show_group(group, cx)
         {

@@ -74,13 +74,26 @@ struct Trigger {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum MenuItem {
     Page(crate::chat::workspace_api::WebPageSource),
-    Terminal { terminal: String, title: String },
+    Terminal {
+        terminal: String,
+        title: String,
+    },
     /// `place`: where an open book's reader is, shown instead of the folder.
-    File { path: String, name: String, folder: String, open: bool, place: Option<String> },
+    File {
+        path: String,
+        name: String,
+        folder: String,
+        open: bool,
+        place: Option<String>,
+    },
     Command(super::composer_menu::SlashCommand),
     Skill(ChatSkill),
     /// Another chat (T3's thread mention): `detail` its preview.
-    Chat { thread: String, title: String, detail: String },
+    Chat {
+        thread: String,
+        title: String,
+        detail: String,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -197,7 +210,12 @@ fn trigger(text: &str, head: usize) -> Option<Trigger> {
 fn any_trigger(text: &str, head: usize) -> Option<Trigger> {
     use chat_model::skills::{TriggerKind as Kind, composer_trigger};
     trigger(text, head).or_else(|| {
-        composer_trigger(text, head).map(|t| Trigger { kind: if t.kind == Kind::Command { TriggerKind::Command } else { TriggerKind::Skill }, from: t.from, to: t.to, query: t.query })
+        composer_trigger(text, head).map(|t| Trigger {
+            kind: if t.kind == Kind::Command { TriggerKind::Command } else { TriggerKind::Skill },
+            from: t.from,
+            to: t.to,
+            query: t.query,
+        })
     })
 }
 
@@ -472,7 +490,8 @@ impl ChatPane {
             return;
         }
         self.place_books(&mut records, cx);
-        let links: Vec<String> = records.iter().map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r))).collect();
+        let links: Vec<String> =
+            records.iter().map(|r| chat_model::context::context_link(&r.kind, &r.id, &chat_model::context::record_label(r))).collect();
         self.capture_web_pages(&records, cx);
         self.composing.records.borrow_mut().extend(records.into_iter().map(|r| (r.id.clone(), r)));
         self.composer.update(cx, |editor, cx| {
@@ -492,12 +511,16 @@ impl ChatPane {
     /// the UI thread and land in the record while the chip is in the composer.
     fn place_books(&mut self, records: &mut [ContextRecord], cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace() else { return };
-        for record in records.iter_mut().filter(|r| r.kind == "document" && r.text("format") == Some("epub") && r.object("position").is_none()) {
+        for record in
+            records.iter_mut().filter(|r| r.kind == "document" && r.text("format") == Some("epub") && r.object("position").is_none())
+        {
             let path = record.text("path").unwrap_or("").to_owned();
             let Some((title, info)) = workspace.book_place(&path, cx) else { continue };
             records::place_in_book(record, &title, &info);
             let (id, vault, captures) = (record.id.clone(), self.vault.clone(), self.composing.records.clone());
-            let task = cx.background_spawn(async move { crate::chat::workspace_api::read_book_place(&vault, &path, &info.cfi, &info.start, &info.end) });
+            let task = cx.background_spawn(async move {
+                crate::chat::workspace_api::read_book_place(&vault, &path, &info.cfi, &info.start, &info.end)
+            });
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
                 let Some((number, chapters, offset, text)) = task.await else { return };
                 let _ = this.update(cx, |_, cx| {
@@ -517,7 +540,8 @@ impl ChatPane {
     fn capture_web_pages(&mut self, records: &[ContextRecord], cx: &mut Context<Self>) {
         let Some(workspace) = self.workspace() else { return };
         for record in records.iter().filter(|r| r.kind == "web-page" && r.object("capture").is_none()) {
-            let (id, tab, url) = (record.id.clone(), record.text("tab").unwrap_or("").to_owned(), record.text("url").unwrap_or("").to_owned());
+            let (id, tab, url) =
+                (record.id.clone(), record.text("tab").unwrap_or("").to_owned(), record.text("url").unwrap_or("").to_owned());
             let workspace = workspace.clone();
             let captures = self.composing.records.clone();
             cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
@@ -588,7 +612,14 @@ impl ChatPane {
                 let name = path.file_name()?.to_string_lossy().into_owned();
                 let size = std::fs::metadata(path).ok()?.len() as usize;
                 // Too large to read: named, and refused as such.
-                let bytes = if size > IMAGE_BYTES { std::fs::read(path).ok().map(|b| b[..16.min(b.len())].to_vec()).map(|mut b| { b.resize(size, 0); b }) } else { std::fs::read(path).ok() };
+                let bytes = if size > IMAGE_BYTES {
+                    std::fs::read(path).ok().map(|b| b[..16.min(b.len())].to_vec()).map(|mut b| {
+                        b.resize(size, 0);
+                        b
+                    })
+                } else {
+                    std::fs::read(path).ok()
+                };
                 Some((name, bytes?))
             })
             .collect();
@@ -613,7 +644,8 @@ impl ChatPane {
     }
 
     fn pick_images(&mut self, cx: &mut Context<Self>) {
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Attach".into()) });
+        let paths =
+            cx.prompt_for_paths(PathPromptOptions { files: true, directories: true, multiple: true, prompt: Some("Attach".into()) });
         cx.spawn(async move |this: WeakEntity<ChatPane>, cx: &mut AsyncApp| {
             if let Ok(Ok(Some(paths))) = paths.await {
                 let _ = this.update(cx, |this, cx| this.attach_paths(&paths, cx));
@@ -676,7 +708,12 @@ impl ChatPane {
 
     /// What goes with the message: the records its chips still reference,
     /// captured now, and its images, written to the chat's image folder.
-    pub(super) fn take_context(&mut self, thread: &str, text: &str, cx: &mut Context<Self>) -> Result<(Vec<ContextRecord>, Vec<ChatImage>), String> {
+    pub(super) fn take_context(
+        &mut self,
+        thread: &str,
+        text: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(Vec<ContextRecord>, Vec<ChatImage>), String> {
         let captured = self.capture_records(text, cx);
         let folder = self.hub.read(cx).service.store().images_dir(thread);
         let mut images = Vec::new();
@@ -686,7 +723,13 @@ impl ChatPane {
         for draft in &self.composing.images {
             let file = format!("{}.{}", draft.id, extension(draft.mime));
             std::fs::write(folder.join(&file), &*draft.bytes).map_err(|e| format!("{} could not be saved: {e}", draft.name))?;
-            images.push(ChatImage { id: draft.id.clone(), name: draft.name.clone(), mime: draft.mime.to_owned(), size: draft.bytes.len() as i64, file });
+            images.push(ChatImage {
+                id: draft.id.clone(),
+                name: draft.name.clone(),
+                mime: draft.mime.to_owned(),
+                size: draft.bytes.len() as i64,
+                file,
+            });
         }
         Ok((captured, images))
     }
@@ -713,7 +756,11 @@ impl ChatPane {
         };
         // A Tasks chip takes the schedule, the guide and the planning rules.
         for record in captured.iter_mut().filter(|r| r.kind == "tasks") {
-            let (from, to, project) = (record.text("from").unwrap_or("").to_owned(), record.text("to").unwrap_or("").to_owned(), record.text("project").map(str::to_owned));
+            let (from, to, project) = (
+                record.text("from").unwrap_or("").to_owned(),
+                record.text("to").unwrap_or("").to_owned(),
+                record.text("project").map(str::to_owned),
+            );
             let text = crate::organize::agent::describe(&from, &to, project.as_deref(), cx);
             crate::chat::records::capture_tasks(record, text);
         }
@@ -726,7 +773,8 @@ impl ChatPane {
         self.composing.records.borrow_mut().extend(records.iter().cloned().map(|r| (r.id.clone(), r)));
         if let Some(thread) = self.thread.clone() {
             let folder = self.hub.read(cx).service.store().images_dir(&thread);
-            let files = images.iter().filter_map(|image| Some((image.name.clone(), std::fs::read(folder.join(&image.file)).ok()?))).collect();
+            let files =
+                images.iter().filter_map(|image| Some((image.name.clone(), std::fs::read(folder.join(&image.file)).ok()?))).collect();
             self.add_images(files, cx);
         }
         if !text.is_empty() {
@@ -784,7 +832,8 @@ impl ChatPane {
             return None;
         }
         let mut strip = div().flex().flex_wrap().gap(px(8.)).px(px(12.)).pt(px(10.));
-        let items: Vec<::ui::LightboxItem> = self.composing.images.iter().map(|image| ::ui::LightboxItem::new(image.image.clone(), image.name.clone())).collect();
+        let items: Vec<::ui::LightboxItem> =
+            self.composing.images.iter().map(|image| ::ui::LightboxItem::new(image.image.clone(), image.name.clone())).collect();
         for (index, image) in self.composing.images.iter().enumerate() {
             let id = image.id.clone();
             let group = SharedString::from(format!("chat-draft-image-{}", image.id));
@@ -830,9 +879,18 @@ impl ChatPane {
                     ),
             );
         }
-        let error = self.composing.image_error.clone().map(|e| div().mx(px(14.)).mt(px(8.)).text_size(px(12.)).text_color(pal.danger).child(e));
+        let error =
+            self.composing.image_error.clone().map(|e| div().mx(px(14.)).mt(px(8.)).text_size(px(12.)).text_color(pal.danger).child(e));
         let files = self.draft_files_strip(pal, cx);
-        Some(div().flex().flex_col().when(!self.composing.images.is_empty(), |d| d.child(strip)).children(files).children(error).into_any_element())
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .when(!self.composing.images.is_empty(), |d| d.child(strip))
+                .children(files)
+                .children(error)
+                .into_any_element(),
+        )
     }
 
     /// The `@` menu over the composer (`.chat-mention-menu`).
@@ -846,26 +904,52 @@ impl ChatPane {
             (TriggerKind::Command, _) => "Commands and skills".to_owned(),
         };
         let key = |text: &'static str| ::ui::Kbd::new(text);
-        let mut list = div().id("chat-mention-list").flex().flex_col().px(px(4.)).pb(px(4.)).max_h(px(288.)).overflow_y_scroll().track_scroll(&self.composing.menu_scroll);
+        let mut list = div()
+            .id("chat-mention-list")
+            .flex()
+            .flex_col()
+            .px(px(4.))
+            .pb(px(4.))
+            .max_h(px(288.))
+            .overflow_y_scroll()
+            .track_scroll(&self.composing.menu_scroll);
         for (index, item) in self.composing.items.iter().enumerate() {
             let selected = index == self.composing.highlight;
             let mut token = None;
             let mut unavailable = false;
             let (icon, name, detail, open) = match item {
                 MenuItem::Page(page) => ("globe", page.title.clone(), page.url.clone(), true),
-                MenuItem::Terminal { title, .. } => ("square-terminal", title.clone(), "Recent output, captured when you send".to_owned(), true),
+                MenuItem::Terminal { title, .. } => {
+                    ("square-terminal", title.clone(), "Recent output, captured when you send".to_owned(), true)
+                }
                 MenuItem::File { path, name, folder, open, place } => {
                     let lower = path.to_ascii_lowercase();
-                    let icon = if lower.ends_with(".epub") { "book-open" } else if code_model::is_code_path(path) { "file-code" } else { "file-text" };
+                    let icon = if lower.ends_with(".epub") {
+                        "book-open"
+                    } else if code_model::is_code_path(path) {
+                        "file-code"
+                    } else {
+                        "file-text"
+                    };
                     (icon, name.clone(), place.clone().unwrap_or_else(|| folder.clone()), *open)
                 }
                 MenuItem::Command(command) => {
                     unavailable = command.unavailable.is_some();
-                    (command.icon, format!("/{}", command.name), command.unavailable.clone().unwrap_or_else(|| command.description.clone()), false)
+                    (
+                        command.icon,
+                        format!("/{}", command.name),
+                        command.unavailable.clone().unwrap_or_else(|| command.description.clone()),
+                        false,
+                    )
                 }
                 MenuItem::Skill(skill) => {
                     token = Some(format!("${}", skill.name));
-                    ("sparkles", chat_model::skills::skill_label(skill), skill.description.clone().unwrap_or_else(|| format!("${}", skill.name)), false)
+                    (
+                        "sparkles",
+                        chat_model::skills::skill_label(skill),
+                        skill.description.clone().unwrap_or_else(|| format!("${}", skill.name)),
+                        false,
+                    )
                 }
                 MenuItem::Chat { title, detail, .. } => ("message-square", title.clone(), detail.clone(), false),
             };
@@ -884,10 +968,31 @@ impl ChatPane {
                     .when(selected, |d| d.bg(pal.floating_selected()))
                     .when(unavailable, |d| d.opacity(0.55))
                     .child(::ui::Icon::new(icon).size(::ui::IconSize::Sm).color(pal.document_muted))
-                    .child(div().flex_none().max_w(px(220.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(pal.document_foreground).child(name))
-                    .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_style(::ui::Type::Small).text_color(pal.document_muted).child(detail))
+                    .child(
+                        div()
+                            .flex_none()
+                            .max_w(px(220.))
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_color(pal.document_foreground)
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .text_style(::ui::Type::Small)
+                            .text_color(pal.document_muted)
+                            .child(detail),
+                    )
                     .when(open, |d| d.child(div().flex_none().text_style(::ui::Type::Caption).text_color(pal.accent).child("Open")))
-                    .when_some(token, |d, token| d.child(div().flex_none().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted).child(token)))
+                    .when_some(token, |d, token| {
+                        d.child(div().flex_none().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted).child(token))
+                    })
                     .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                     .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                         if *hovered && this.composing.highlight != index {
@@ -935,7 +1040,11 @@ impl ChatPane {
                         .child(key("↑↓"))
                         .child(key("↵")),
                 )
-                .child(if self.composing.items.is_empty() { div().px(px(12.)).pt(px(8.)).pb(px(10.)).text_color(pal.document_muted).child(empty).into_any_element() } else { list.into_any_element() })
+                .child(if self.composing.items.is_empty() {
+                    div().px(px(12.)).pt(px(8.)).pb(px(10.)).text_color(pal.document_muted).child(empty).into_any_element()
+                } else {
+                    list.into_any_element()
+                })
                 .into_any_element(),
         )
     }
@@ -1012,7 +1121,6 @@ impl ChatPane {
                 .into_any_element(),
         )
     }
-
 }
 
 #[cfg(test)]

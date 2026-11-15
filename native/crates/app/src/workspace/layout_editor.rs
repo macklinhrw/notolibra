@@ -43,15 +43,15 @@
 //!   Show button in the bar. Meanwhile the ribbon's other buttons and the
 //!   floating Pomodoro timer stand down.
 
+use super::PaneWorkspace;
 use super::render::{CONTROLS_INSET, HEADER_HEIGHT, titlebar_press};
 use super::toggles::ToggleTargets;
-use super::PaneWorkspace;
 use gpui_kit::{prelude::FluentBuilder as _, *};
+use pane_layout::DockPlan;
 use pane_layout::geometry::{self, Bounds as LayoutBounds, Edge};
 use pane_layout::layout::Layout;
 use pane_layout::placement::{self, Drag, Placement};
 use pane_layout::sizing::{project_sizing, reconcile_sizing};
-use pane_layout::DockPlan;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -304,7 +304,12 @@ impl PaneWorkspace {
     }
 
     /// Runs one change and records it (when it changed anything).
-    fn editor_change(&mut self, window: &mut Window, cx: &mut Context<Self>, action: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> bool) -> bool {
+    fn editor_change(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        action: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> bool,
+    ) -> bool {
         let before = self.capture_arrangement();
         let done = action(self, window, cx);
         let after = self.capture_arrangement();
@@ -323,7 +328,11 @@ impl PaneWorkspace {
         let restored = snapshot.is_some_and(|snapshot| self.restore_arrangement(&snapshot, window, cx));
         let Some(editor) = &mut self.layout_editor else { return };
         if restored {
-            let (from, to) = if undo { (&mut editor.history.past, &mut editor.history.future) } else { (&mut editor.history.future, &mut editor.history.past) };
+            let (from, to) = if undo {
+                (&mut editor.history.past, &mut editor.history.future)
+            } else {
+                (&mut editor.history.future, &mut editor.history.past)
+            };
             from.pop();
             to.push(current);
         }
@@ -369,7 +378,11 @@ impl PaneWorkspace {
                 ws.commit_plan(plan, &source, &placement, None, window, cx);
                 true
             });
-        self.editor_message(if placed { format!("{label}. Layout updated.") } else { "That placement would leave a pane too small.".to_owned() });
+        self.editor_message(if placed {
+            format!("{label}. Layout updated.")
+        } else {
+            "That placement would leave a pane too small.".to_owned()
+        });
         self.editor_cancel(cx);
     }
 
@@ -445,16 +458,22 @@ impl PaneWorkspace {
         if tiles.is_empty() {
             return None;
         }
-        let listed = editor.lists.borrow().iter().find(|(id, bounds)| bounds.contains(&position) && tiles.iter().any(|t| &t.id == *id)).map(|(id, _)| id.clone());
+        let listed = editor
+            .lists
+            .borrow()
+            .iter()
+            .find(|(id, bounds)| bounds.contains(&position) && tiles.iter().any(|t| &t.id == *id))
+            .map(|(id, _)| id.clone());
         let placement = match listed {
             Some(listed) => (listed != source.group).then_some(Placement::Combine { group: listed, index: None })?,
             None => {
                 let origin = self.drag.origin();
                 let (x, y) = (f64::from(f32::from(position.x - origin.x)), f64::from(f32::from(position.y - origin.y)));
                 let rects: Vec<(String, LayoutBounds)> = tiles.iter().map(|t| (t.id.clone(), t.rect)).collect();
-                let (left, top, right, bottom) = rects.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |(l, t, r, b), (_, rect)| {
-                    (l.min(rect.x), t.min(rect.y), r.max(rect.x + rect.width), b.max(rect.y + rect.height))
-                });
+                let (left, top, right, bottom) =
+                    rects.iter().fold((f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY), |(l, t, r, b), (_, rect)| {
+                        (l.min(rect.x), t.min(rect.y), r.max(rect.x + rect.width), b.max(rect.y + rect.height))
+                    });
                 let area = LayoutBounds::new(left, top, right - left, bottom - top);
                 placement::placement_at(&rects, area, x, y, source)?
             }
@@ -618,7 +637,8 @@ impl PaneWorkspace {
             .into_iter()
             .flat_map(|tile| {
                 let group = tile.id.clone();
-                std::iter::once(Drag { group: group.clone(), panel: None }).chain(tile.tabs.into_iter().map(move |(id, _)| Drag { group: group.clone(), panel: Some(id) }))
+                std::iter::once(Drag { group: group.clone(), panel: None })
+                    .chain(tile.tabs.into_iter().map(move |(id, _)| Drag { group: group.clone(), panel: Some(id) }))
             })
             .collect();
         let Some(editor) = &mut self.layout_editor else { return };
@@ -626,7 +646,11 @@ impl PaneWorkspace {
             return;
         }
         let len = items.len() as isize;
-        let at = editor.focused.as_ref().and_then(|f| items.iter().position(|i| i == f)).map_or(if delta > 0 { -1 } else { len }, |i| i as isize);
+        let at = editor
+            .focused
+            .as_ref()
+            .and_then(|f| items.iter().position(|i| i == f))
+            .map_or(if delta > 0 { -1 } else { len }, |i| i as isize);
         editor.focused = Some(items[(at + delta).rem_euclid(len) as usize].clone());
         editor.keyboard = true;
         cx.notify();
@@ -666,7 +690,8 @@ impl PaneWorkspace {
     pub(super) fn render_layout_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
         self.editor_follow();
         let c = *ui::colors(cx);
-        let (pane_bg, sidebar, border, text, muted, hover, accent) = (c.surface, c.surface_sunken, c.border, c.foreground, c.muted_foreground, c.hover, c.accent);
+        let (pane_bg, sidebar, border, text, muted, hover, accent) =
+            (c.surface, c.surface_sunken, c.border, c.foreground, c.muted_foreground, c.hover, c.accent);
         let tiles = self.editor_tiles();
         let hidden: Vec<(String, String)> = self
             .layout
@@ -679,7 +704,8 @@ impl PaneWorkspace {
         let Some(editor) = &self.layout_editor else { return div().into_any_element() };
         let picked = editor.picked.clone();
         let focused = editor.keyboard.then(|| editor.focused.clone()).flatten();
-        let resizing = editor.gesture.as_ref().and_then(|g| g.resize.as_ref().filter(|_| g.moved).map(|r| (g.source.group.clone(), r.edge)));
+        let resizing =
+            editor.gesture.as_ref().and_then(|g| g.resize.as_ref().filter(|_| g.moved).map(|r| (g.source.group.clone(), r.edge)));
         // What a moving drag carries, and where the pointer is.
         let carried = editor.gesture.as_ref().filter(|g| g.moved && g.resize.is_none()).map(|g| (g.source.clone(), g.at));
         let (lists, chips) = (editor.lists.clone(), editor.chips.clone());
@@ -717,22 +743,61 @@ impl PaneWorkspace {
                 .border_1()
                 .cursor(CursorStyle::OpenHand)
                 .when(moving, |t| t.border_dashed().border_color(faint(accent, 0.6)))
-                .when(!moving, |t| t.border_color(faint(accent, if handle_pressed { 0.8 } else { 0.3 })).hover(move |s| s.border_color(faint(accent, 0.65))))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| this.editor_press(Drag { group: group.clone(), panel: None }, None, event, window, cx)));
+                .when(!moving, |t| {
+                    t.border_color(faint(accent, if handle_pressed { 0.8 } else { 0.3 }))
+                        .hover(move |s| s.border_color(faint(accent, 0.65)))
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                        this.editor_press(Drag { group: group.clone(), panel: None }, None, event, window, cx)
+                    }),
+                );
             if moving {
                 element = element.child(
-                    div().size_full().flex().items_center().justify_center().text_style(ui::Type::Small).text_color(muted).px(px(10.)).child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Moving {}…", tile.title))),
+                    div()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_style(ui::Type::Small)
+                        .text_color(muted)
+                        .px(px(10.))
+                        .child(
+                            div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Moving {}…", tile.title)),
+                        ),
                 );
             } else {
                 // The card: the pane's handle, then its first tabs.
                 let all = editor.expanded.contains(&tile.id)
-                    || tile.tabs.iter().skip(CHIPS).any(|(pane, _)| [&focused, &picked].iter().any(|item| item.as_ref().is_some_and(|i| i.panel.as_deref() == Some(pane.as_str()))));
+                    || tile.tabs.iter().skip(CHIPS).any(|(pane, _)| {
+                        [&focused, &picked].iter().any(|item| item.as_ref().is_some_and(|i| i.panel.as_deref() == Some(pane.as_str())))
+                    });
                 let shown = if all { tile.tabs.len() } else { tile.tabs.len().min(CHIPS) };
-                let mut list = div().relative().flex().flex_wrap().justify_center().gap(px(5.)).max_w_full().max_h(px64(rect.height * 0.45)).overflow_hidden();
+                let mut list = div()
+                    .relative()
+                    .flex()
+                    .flex_wrap()
+                    .justify_center()
+                    .gap(px(5.))
+                    .max_w_full()
+                    .max_h(px64(rect.height * 0.45))
+                    .overflow_hidden();
                 {
                     let lists = lists.clone();
                     let id = tile.id.clone();
-                    list = list.child(canvas(move |bounds, _, _| { lists.borrow_mut().insert(id.clone(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+                    list = list.child(
+                        canvas(
+                            move |bounds, _, _| {
+                                lists.borrow_mut().insert(id.clone(), bounds);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full(),
+                    );
                 }
                 for (pane, title) in tile.tabs.iter().take(shown) {
                     let pressed = picked.as_ref().is_some_and(|p| p.panel.as_deref() == Some(pane.as_str()));
@@ -761,14 +826,36 @@ impl PaneWorkspace {
                             .when(lifted, |c| c.opacity(0.35))
                             .hover(move |s| s.bg(hover))
                             .child(title.clone())
-                            .child(canvas(move |bounds, _, _| { chips.borrow_mut().insert(key.clone(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| this.editor_press(source.clone(), None, event, window, cx))),
+                            .child(
+                                canvas(
+                                    move |bounds, _, _| {
+                                        chips.borrow_mut().insert(key.clone(), bounds);
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size_full(),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    this.editor_press(source.clone(), None, event, window, cx)
+                                }),
+                            ),
                     );
                 }
                 if tile.tabs.len() > CHIPS {
                     let id = tile.id.clone();
                     let label = if shown < tile.tabs.len() { format!("+{}", tile.tabs.len() - shown) } else { "Fewer".to_owned() };
-                    list = list.child(ui::Button::new(SharedString::from(format!("layout-more-{}", tile.id))).label(label).quiet().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.editor_toggle_tabs(&id, cx))));
+                    list = list.child(
+                        ui::Button::new(SharedString::from(format!("layout-more-{}", tile.id)))
+                            .label(label)
+                            .quiet()
+                            .xsmall()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.editor_toggle_tabs(&id, cx))),
+                    );
                 }
                 let card = div()
                     .id(SharedString::from(format!("layout-handle-{}", tile.id)))
@@ -794,7 +881,15 @@ impl PaneWorkspace {
                             .min_w_0()
                             .child(ui::Icon::new("grip-vertical").size(ui::IconSize::Sm))
                             .child(ui::Icon::new(super::render::icon_name(&tile.kind)))
-                            .child(div().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_style(ui::Type::BodyStrong).child(tile.title.clone())),
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .text_style(ui::Type::BodyStrong)
+                                    .child(tile.title.clone()),
+                            ),
                     )
                     .child(div().text_style(ui::Type::Caption).text_color(muted).child(format!("{count} · drag to move")))
                     .child(list);
@@ -828,7 +923,12 @@ impl PaneWorkspace {
                                 .when(active, |b| b.bg(accent))
                                 .group_hover(SharedString::from(format!("layout-edge-{}-{edge:?}", tile.id)), move |s| s.bg(accent)),
                         )
-                        .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| this.editor_press(Drag { group: group.clone(), panel: None }, Some(edge), event, window, cx))),
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                this.editor_press(Drag { group: group.clone(), panel: None }, Some(edge), event, window, cx)
+                            }),
+                        ),
                 );
             }
             layer = layer.child(element);
@@ -851,18 +951,42 @@ impl PaneWorkspace {
                     .border_2()
                     .border_color(accent)
                     .rounded(px(10.))
-                    .child(ui::Badge::new(target.label.clone()).tone(ui::Tone::Accent).solid().max_w(px64((rect.width - 24.).max(0.))).h(px(26.)).px(px(12.)).rounded_full().text_size(ui::Type::Small.size()).font_weight(FontWeight::SEMIBOLD).overflow_hidden()),
+                    .child(
+                        ui::Badge::new(target.label.clone())
+                            .tone(ui::Tone::Accent)
+                            .solid()
+                            .max_w(px64((rect.width - 24.).max(0.)))
+                            .h(px(26.))
+                            .px(px(12.))
+                            .rounded_full()
+                            .text_size(ui::Type::Small.size())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .overflow_hidden(),
+                    ),
             );
             if let Some(displaced) = target.plan.displaced {
                 let rect = inset(displaced);
-                layer = layer.child(div().absolute().left(px64(rect.x)).top(px64(rect.y)).w(px64(rect.width)).h(px64(rect.height)).border_2().border_dashed().border_color(accent).rounded(px(10.)));
+                layer = layer.child(
+                    div()
+                        .absolute()
+                        .left(px64(rect.x))
+                        .top(px64(rect.y))
+                        .w(px64(rect.width))
+                        .h(px64(rect.height))
+                        .border_2()
+                        .border_dashed()
+                        .border_color(accent)
+                        .rounded(px(10.)),
+                );
             }
         }
 
         // What is being moved follows the pointer.
         if let Some((source, at)) = &carried {
             let (title, kind) = match &source.panel {
-                Some(pane) => (self.title(pane).title.to_string(), self.layout.panels.get(pane).map(|p| p.kind.clone()).unwrap_or_default()),
+                Some(pane) => {
+                    (self.title(pane).title.to_string(), self.layout.panels.get(pane).map(|p| p.kind.clone()).unwrap_or_default())
+                }
                 None => tiles.iter().find(|t| t.id == source.group).map(|t| (t.title.clone(), t.kind.clone())).unwrap_or_default(),
             };
             let at = *at - origin;
@@ -896,7 +1020,13 @@ impl PaneWorkspace {
         // Show buttons and Done at the right. Its empty part moves the window.
         let (can_undo, can_redo) = (!editor.history.past.is_empty(), !editor.history.future.is_empty());
         let history_button = |id: &'static str, icon: &'static str, tip: ui::Tip, enabled: bool, undo: bool| {
-            ui::Button::new(id).icon(icon).quiet().small().disabled(!enabled).tooltip_with(tip).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.editor_restore(undo, window, cx)))
+            ui::Button::new(id)
+                .icon(icon)
+                .quiet()
+                .small()
+                .disabled(!enabled)
+                .tooltip_with(tip)
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.editor_restore(undo, window, cx)))
         };
         let mut controls = div()
             .flex()
@@ -907,9 +1037,24 @@ impl PaneWorkspace {
             .child(history_button("layout-redo", "redo-2", ::ui::Tip::new("Redo layout change").shortcut("⇧⌘Z"), can_redo, false));
         for (group, title) in &hidden {
             let group = group.clone();
-            controls = controls.child(ui::Button::new(SharedString::from(format!("layout-show-{group}"))).tooltip(format!("Show {title}")).child(div().max_w(px(160.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Show {title}"))).icon("eye").ghost().small().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.editor_show(&group, window, cx))));
+            controls = controls.child(
+                ui::Button::new(SharedString::from(format!("layout-show-{group}")))
+                    .tooltip(format!("Show {title}"))
+                    .child(div().max_w(px(160.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(format!("Show {title}")))
+                    .icon("eye")
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.editor_show(&group, window, cx))),
+            );
         }
-        controls = controls.child(ui::vertical_separator(cx).mx(px(4.))).child(ui::Button::new("layout-done").label("Done").icon("check").primary().small().on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_layout_editor(window, cx))));
+        controls = controls.child(ui::vertical_separator(cx).mx(px(4.))).child(
+            ui::Button::new("layout-done")
+                .label("Done")
+                .icon("check")
+                .primary()
+                .small()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.finish_layout_editor(window, cx))),
+        );
         let bar = div()
             .id("layout-edit-bar")
             .absolute()
@@ -928,8 +1073,26 @@ impl PaneWorkspace {
             .text_style(ui::Type::Small)
             .cursor_default()
             .on_mouse_down(MouseButton::Left, titlebar_press)
-            .child(div().flex().flex_none().items_center().gap(px(7.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(div().size(px(7.)).rounded_full().bg(accent)).child("Edit layout"))
-            .child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_color(muted).child("Drag a pane’s card to move it, a tab to move the tab"))
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(7.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .whitespace_nowrap()
+                    .child(div().size(px(7.)).rounded_full().bg(accent))
+                    .child("Edit layout"),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_color(muted)
+                    .child("Drag a pane’s card to move it, a tab to move the tab"),
+            )
             .child(controls);
         layer = layer.child(bar);
 
@@ -963,7 +1126,14 @@ impl PaneWorkspace {
         } else {
             div().text_color(text).child(editor.message.clone())
         };
-        let note = ui::Panel::popover().flex_row().px(px(12.)).py(px(5.)).rounded(ui::radius::FULL).text_style(ui::Type::Caption).text_color(muted).child(note);
+        let note = ui::Panel::popover()
+            .flex_row()
+            .px(px(12.))
+            .py(px(5.))
+            .rounded(ui::radius::FULL)
+            .text_style(ui::Type::Caption)
+            .text_color(muted)
+            .child(note);
         layer = layer.child(
             div()
                 .id("layout-editor-note")
@@ -983,20 +1153,25 @@ impl PaneWorkspace {
         if editor.gesture.is_some() {
             let workspace = cx.entity();
             layer = layer.child(
-                canvas(|_, _, _| (), move |_, _, window, _| {
-                    let moved = workspace.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture {
-                            moved.update(cx, |this, cx| this.editor_pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), window, cx));
-                        }
-                    });
-                    let released = workspace.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            released.update(cx, |this, cx| this.editor_released(event.position, window, cx));
-                        }
-                    });
-                })
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        let moved = workspace.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture {
+                                moved.update(cx, |this, cx| {
+                                    this.editor_pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), window, cx)
+                                });
+                            }
+                        });
+                        let released = workspace.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                                released.update(cx, |this, cx| this.editor_released(event.position, window, cx));
+                            }
+                        });
+                    },
+                )
                 .absolute()
                 .size_0(),
             );
@@ -1009,7 +1184,10 @@ impl PaneWorkspace {
     /// Each tile's rectangle in window points.
     pub fn layout_tiles_for_test(&self) -> Vec<(String, Bounds<Pixels>)> {
         let origin = self.drag.origin();
-        self.editor_tiles().into_iter().map(|t| (t.id, Bounds::new(origin + point(px64(t.rect.x), px64(t.rect.y)), size(px64(t.rect.width), px64(t.rect.height))))).collect()
+        self.editor_tiles()
+            .into_iter()
+            .map(|t| (t.id, Bounds::new(origin + point(px64(t.rect.x), px64(t.rect.y)), size(px64(t.rect.width), px64(t.rect.height)))))
+            .collect()
     }
 
     /// A tab chip's painted rectangle in window points.
@@ -1020,7 +1198,12 @@ impl PaneWorkspace {
     /// The bar's message, the drop preview's label, and whether undo and redo are possible.
     pub fn layout_editor_for_test(&self) -> Option<(String, Option<String>, bool, bool)> {
         let editor = self.layout_editor.as_ref()?;
-        Some((editor.message.to_string(), editor.target.as_ref().map(|t| t.label.to_string()), !editor.history.past.is_empty(), !editor.history.future.is_empty()))
+        Some((
+            editor.message.to_string(),
+            editor.target.as_ref().map(|t| t.label.to_string()),
+            !editor.history.past.is_empty(),
+            !editor.history.future.is_empty(),
+        ))
     }
 
     /// What is picked up and what has keyboard focus.

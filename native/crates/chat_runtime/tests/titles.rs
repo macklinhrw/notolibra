@@ -62,7 +62,17 @@ fn titles_are_generated_name_the_note_and_regenerate() {
     assert!(exec["prompt"].as_str().unwrap().contains("help me sort out the garden beds"));
 
     // Claude: `claude -p` with a schema, haiku, no tools and no saved session.
-    command(&mut service, Command::Create { id: CLAUDE.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create {
+            id: CLAUDE.into(),
+            settings: SettingsPatch {
+                provider: Some(ProviderId::Claude),
+                model: Some(Some("claude-opus-5-5".into())),
+                ..Default::default()
+            },
+        },
+    );
     send_to(&mut service, CLAUDE, "u1", "what should I read next TITLE[“Reading list ideas.”]");
     wait(&mut service, "the Claude note", |s| noted(s, CLAUDE).is_some());
     assert_eq!(record(&service, CLAUDE).meta.title, "Reading list ideas");
@@ -72,7 +82,10 @@ fn titles_are_generated_name_the_note_and_regenerate() {
     for flag in ["-p", "--no-session-persistence", "--disable-slash-commands", "--strict-mcp-config", "--json-schema"] {
         assert!(args.iter().any(|a| a == flag), "{flag} in {args:?}");
     }
-    assert_eq!((arg_after(&args, "--model"), arg_after(&args, "--tools"), arg_after(&args, "--output-format")), (Some("haiku"), Some(""), Some("json")));
+    assert_eq!(
+        (arg_after(&args, "--model"), arg_after(&args, "--tools"), arg_after(&args, "--output-format")),
+        (Some("haiku"), Some(""), Some("json"))
+    );
     // Haiku at low effort by default (November 3, 2026: it thinks even for a one-shot answer).
     assert_eq!(arg_after(&args, "--effort"), Some(chat_model::text_generation::CLAUDE_TEXT_EFFORT), "{args:?}");
     // The chat's own session isn't the title run.
@@ -115,10 +128,14 @@ fn titles_are_generated_name_the_note_and_regenerate() {
     std::fs::write(vault.join(".second-brain/settings.md"), "---\nchatGeneratedTitles: true\n---\n").unwrap();
 
     // Settings → Text generation: the chosen model and effort, whatever the chat's provider.
-    let chosen = Arc::new(std::sync::Mutex::new(TextModel { provider: ProviderId::Codex, model: "fake-large".into(), effort: Some("high".into()) }));
+    let chosen =
+        Arc::new(std::sync::Mutex::new(TextModel { provider: ProviderId::Codex, model: "fake-large".into(), effort: Some("high".into()) }));
     let source = chosen.clone();
     service.set_text_model(Arc::new(move || source.lock().unwrap().clone()));
-    command(&mut service, Command::Create { id: CHOSEN_CODEX.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create { id: CHOSEN_CODEX.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } },
+    );
     send_to(&mut service, CHOSEN_CODEX, "u1", "a Claude chat titled by Codex TITLE[Chosen Codex]");
     wait(&mut service, "the chosen Codex title", |s| record(s, CHOSEN_CODEX).meta.title == "Chosen Codex");
     let exec = log_of(&root.join("codex.jsonl")).into_iter().filter(|e| e["method"] == "exec").last().unwrap();

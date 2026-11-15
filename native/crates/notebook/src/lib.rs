@@ -60,7 +60,16 @@ pub struct Cell {
 
 impl Cell {
     pub fn new(kind: CellKind, source: &str) -> Cell {
-        Cell { id: new_id(), kind, source: source.to_owned(), metadata: Map::new(), outputs: Vec::new(), execution_count: None, extra: Map::new(), stored_id: true }
+        Cell {
+            id: new_id(),
+            kind,
+            source: source.to_owned(),
+            metadata: Map::new(),
+            outputs: Vec::new(),
+            execution_count: None,
+            extra: Map::new(),
+            stored_id: true,
+        }
     }
 }
 
@@ -355,7 +364,9 @@ impl Notebook {
 /// message made a loop printing ten million lines lag the app and hang it
 /// (Macklin, November 3, 2026).
 pub fn append_output(outputs: &mut Vec<Value>, output: Value) {
-    let stream_name = |o: &Value| -> Option<String> { (o.get("output_type")?.as_str()? == "stream").then(|| o.get("name").and_then(Value::as_str).unwrap_or("stdout").to_owned()) };
+    let stream_name = |o: &Value| -> Option<String> {
+        (o.get("output_type")?.as_str()? == "stream").then(|| o.get("name").and_then(Value::as_str).unwrap_or("stdout").to_owned())
+    };
     if let Some(name) = stream_name(&output) {
         let text = output.get("text").map(|t| joined(Some(t))).unwrap_or_default();
         if let Some(last) = outputs.last_mut()
@@ -566,12 +577,16 @@ impl text_crdt::RecordFormat for NotebookFormat {
             .iter()
             .map(|cell| {
                 let Value::Object(object) = notebook.cell_value(cell) else { unreachable!() };
-                let mut fields: Vec<(String, String)> = object.into_iter().filter(|(k, _)| k != "id").map(|(k, v)| (k, to_jupyter_json(&v))).collect();
+                let mut fields: Vec<(String, String)> =
+                    object.into_iter().filter(|(k, _)| k != "id").map(|(k, v)| (k, to_jupyter_json(&v))).collect();
                 fields.sort();
                 text_crdt::Record { id: cell.id.clone(), fields }
             })
             .collect();
-        Some(text_crdt::Parts { texts: vec![("header".into(), to_jupyter_json(&Value::Object(header)))], lists: vec![("cells".into(), records)] })
+        Some(text_crdt::Parts {
+            texts: vec![("header".into(), to_jupyter_json(&Value::Object(header)))],
+            lists: vec![("cells".into(), records)],
+        })
     }
 
     fn write(&self, parts: &text_crdt::Parts) -> String {

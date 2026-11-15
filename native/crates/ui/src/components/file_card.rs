@@ -69,15 +69,35 @@ impl RenderOnce for FileCard {
             .pr(px(4.))
             .rounded(px(16.))
             .bg(self.fill.unwrap_or(c.surface))
-            .child(div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(radius::LG).bg(c.background.opacity(0.6)).child(Icon::new(&self.icon).size_px(px(18.)).color(c.muted_foreground)))
+            .child(
+                div()
+                    .size(px(36.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(radius::LG)
+                    .bg(c.background.opacity(0.6))
+                    .child(Icon::new(&self.icon).size_px(px(18.)).color(c.muted_foreground)),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().truncate().text_style(Type::Large).font_weight(CONTROL_WEIGHT).text_color(c.foreground).group_hover(group.clone(), |s| s.underline()).child(self.name))
-                    .when_some(self.detail, |d, detail| d.child(div().truncate().text_style(Type::Small).text_color(c.muted_foreground).child(detail))),
+                    .child(
+                        div()
+                            .truncate()
+                            .text_style(Type::Large)
+                            .font_weight(CONTROL_WEIGHT)
+                            .text_color(c.foreground)
+                            .group_hover(group.clone(), |s| s.underline())
+                            .child(self.name),
+                    )
+                    .when_some(self.detail, |d, detail| {
+                        d.child(div().truncate().text_style(Type::Small).text_color(c.muted_foreground).child(detail))
+                    }),
             )
             .when_some(self.on_click, |d, handler| d.cursor_pointer().on_click(move |event, window, cx| handler(event, window, cx)))
     }

@@ -79,7 +79,8 @@ pub fn find(name: &str) -> Option<&'static Preset> {
 mod tests {
     #[test]
     fn reads_a_preset_header() {
-        let text = b"22 serialization::archive 10 0 7 0 7 19 Miami Guitar Nights 12 Pigments 2.0 22 10 Starcadian 4 Lead 0 0 12 0 7 Ambient";
+        let text =
+            b"22 serialization::archive 10 0 7 0 7 19 Miami Guitar Nights 12 Pigments 2.0 22 10 Starcadian 4 Lead 0 0 12 0 7 Ambient";
         assert_eq!(super::header(text), Some(("Miami Guitar Nights".into(), "Lead".into())));
         assert_eq!(super::header(b"not a preset"), None);
     }

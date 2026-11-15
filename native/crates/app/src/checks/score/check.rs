@@ -36,7 +36,8 @@ pub fn scratch_vault() -> PathBuf {
     let _ = std::fs::write(vault.join("Scores/Tune.ly"), TUNE);
     let _ = std::fs::create_dir_all(vault.join("Piano"));
     // NOTOLIBRA_SCORE_RECORDING=<file>: a real recording instead.
-    let recording = std::env::var_os("NOTOLIBRA_SCORE_RECORDING").and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_else(|| RECORDING.into());
+    let recording =
+        std::env::var_os("NOTOLIBRA_SCORE_RECORDING").and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_else(|| RECORDING.into());
     let _ = std::fs::write(vault.join("Piano/Recording.md"), recording);
     vault
 }
@@ -51,9 +52,29 @@ fn letters(d: &Driver, text: &str) {
 
 fn click(d: &Driver, cx: &mut AsyncApp, at: Point<Pixels>) {
     let _ = d.window.update(cx, |_, window, cx| {
-        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
     });
     d.draw();
 }
@@ -89,13 +110,28 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(400, cx).await;
 
     // The note with the embed.
-    let note_id = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Music.md"), None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
+    let note_id = d
+        .act(cx, |ws, window, cx| {
+            ws.open_note(
+                &vault.join("Music.md"),
+                None,
+                crate::workspace::LinkOptions { keep: true, ..Default::default() },
+                None,
+                false,
+                window,
+                cx,
+            )
+        })
+        .flatten();
     let Some(note_id) = note_id else {
         d.ok("the note opens", false, "no pane");
         d.summary();
         return;
     };
-    let editor = d.until(4000, cx, |cx| d.read(cx, |ws, _| ws.note_view(&note_id)).is_some()).await.and_then(|_| d.read(cx, |ws, cx| ws.note_view(&note_id).map(|n| n.read(cx).editor())));
+    let editor = d
+        .until(4000, cx, |cx| d.read(cx, |ws, _| ws.note_view(&note_id)).is_some())
+        .await
+        .and_then(|_| d.read(cx, |ws, cx| ws.note_view(&note_id).map(|n| n.read(cx).editor())));
     let Some(editor) = editor else {
         d.ok("the note opens", false, "no editor");
         d.summary();
@@ -130,7 +166,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(126, "\u{f700}", ALT);
     d.frames(200, cx).await;
     let file = std::fs::read_to_string(vault.join(tune)).unwrap_or_default();
-    d.ok("⌥↑ raises the selected note a step", pitches(&view, cx).first().map(String::as_str) == Some("d''"), format!("{:?}", pitches(&view, cx)));
+    d.ok(
+        "⌥↑ raises the selected note a step",
+        pitches(&view, cx).first().map(String::as_str) == Some("d''"),
+        format!("{:?}", pitches(&view, cx)),
+    );
     d.ok("the file is written after the change", file.contains("d''4 d''") || file.starts_with("{ \\time 4/4 d''"), file.trim());
 
     // ⌘Z undoes it.
@@ -141,7 +181,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Space plays from the selection (on the silent engine hidden runs
     // use), the playhead moves on, and Space again stops.
     d.key(49, " ", 0);
-    let moved = d.until(3000, cx, |cx| look(&view, cx, |v, _| v.playhead_for_test().is_some_and(|p| p > score::frac::Frac::new(1, 4)))).await;
+    let moved =
+        d.until(3000, cx, |cx| look(&view, cx, |v, _| v.playhead_for_test().is_some_and(|p| p > score::frac::Frac::new(1, 4)))).await;
     d.ok("Space plays, and the playhead moves", moved.is_some(), format!("{:?}", look(&view, cx, |v, _| v.playhead_for_test())));
     d.key(49, " ", 0);
     d.frames(80, cx).await;
@@ -153,7 +194,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let _ = cx.update(|cx| view.update(cx, |v, cx| v.open_instruments(cx)));
     d.frames(80, cx).await;
     let rows = look(&view, cx, |v, _| v.instruments_for_test());
-    d.ok("the Instruments panel lists the staff, on the default", rows.as_ref().is_some_and(|r| r.len() == 1 && r[0].1.starts_with("Default") && !r[0].2), format!("{rows:?}"));
+    d.ok(
+        "the Instruments panel lists the staff, on the default",
+        rows.as_ref().is_some_and(|r| r.len() == 1 && r[0].1.starts_with("Default") && !r[0].2),
+        format!("{rows:?}"),
+    );
     d.key(36, "\r", 0);
     letters(&d, "violin");
     d.frames(120, cx).await;
@@ -182,7 +227,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         d.key(49, " ", 0);
         d.frames(30, cx).await;
         let waiting = look(&view, cx, |v, _| v.loading_for_test());
-        let played = d.until(90_000, cx, |cx| look(&view, cx, |v, _| v.playhead_for_test().is_some_and(|p| p > score::frac::Frac::new(1, 4)))).await;
+        let played =
+            d.until(90_000, cx, |cx| look(&view, cx, |v, _| v.playhead_for_test().is_some_and(|p| p > score::frac::Frac::new(1, 4)))).await;
         d.ok("with Ivory on, Play waits for it to load, then plays", played.is_some(), format!("waited for {waiting:?}, then {played:?}"));
         d.key(49, " ", 0);
         d.frames(80, cx).await;
@@ -199,7 +245,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.shot("input", None, cx).await;
     let now = pitches(&view, cx);
     // From c'' the nearest a is a' (Dorico's nearest octave); then b', g'.
-    d.ok("A–G write notes at the caret, nearest the last, over what was there", now == ["a'", "b'", "g'", "e''", "f''", "g''"], format!("{now:?}"));
+    d.ok(
+        "A–G write notes at the caret, nearest the last, over what was there",
+        now == ["a'", "b'", "g'", "e''", "f''", "g''"],
+        format!("{now:?}"),
+    );
     let file = std::fs::read_to_string(vault.join(tune)).unwrap_or_default();
     d.ok("the file has the written notes", file.contains("a'8 b' g'4 e'' f''"), file.trim());
     let caret_shown = look(&view, cx, |v, _| v.drawn());
@@ -252,7 +302,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.type_text(" h4");
     d.frames(300, cx).await;
     let problem = look(&view, cx, |v, _| v.source_for_test().flatten());
-    d.ok("LilyPond that doesn't read says why, and the music waits", problem.as_deref().is_some_and(|p| p.contains("\"h\"")) && pitches(&view, cx) == ["c''", "g''"], format!("{problem:?}"));
+    d.ok(
+        "LilyPond that doesn't read says why, and the music waits",
+        problem.as_deref().is_some_and(|p| p.contains("\"h\"")) && pitches(&view, cx) == ["c''", "g''"],
+        format!("{problem:?}"),
+    );
     let file = std::fs::read_to_string(vault.join(tune)).unwrap_or_default();
     // (The space typed first still read, and was saved as typed.)
     d.ok("and nothing unreadable is saved", file.trim_end() == "{ c''2 g'' }", format!("{file:?}"));
@@ -264,16 +318,27 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(100, cx).await;
 
     // The Score applet: the same file, with its toolbar.
-    let pane = d.act(cx, |ws, window, cx| ws.open_score(tune, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, false, window, cx)).flatten();
+    let pane = d
+        .act(cx, |ws, window, cx| {
+            ws.open_score(tune, None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, false, window, cx)
+        })
+        .flatten();
     let applet = match &pane {
-        Some(id) => d.until(4000, cx, |cx| d.read(cx, |ws, cx| ws.score(id).and_then(|p| p.read(cx).editor()).is_some_and(|e| e.read(cx).drawn()))).await.and_then(|_| d.read(cx, |ws, cx| ws.score(id).and_then(|p| p.read(cx).editor()))),
+        Some(id) => d
+            .until(4000, cx, |cx| d.read(cx, |ws, cx| ws.score(id).and_then(|p| p.read(cx).editor()).is_some_and(|e| e.read(cx).drawn())))
+            .await
+            .and_then(|_| d.read(cx, |ws, cx| ws.score(id).and_then(|p| p.read(cx).editor()))),
         None => None,
     };
     d.ok("a .ly file opens in the Score applet, engraved", applet.is_some(), format!("{pane:?}"));
     if let (Some(applet), Some(id)) = (applet, pane.clone()) {
         d.frames(300, cx).await;
         d.shot("applet", None, cx).await;
-        d.ok("it shows the music as saved", pitches(&applet, cx).starts_with(&["a'".into(), "b'".into(), "g'".into()]), format!("{:?}", pitches(&applet, cx)));
+        d.ok(
+            "it shows the music as saved",
+            pitches(&applet, cx).starts_with(&["a'".into(), "b'".into(), "g'".into()]),
+            format!("{:?}", pitches(&applet, cx)),
+        );
         d.with_window(cx, |window, cx| {
             let handle = applet.read(cx).focus_handle(cx);
             window.focus(&handle, cx);
@@ -293,7 +358,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
 
     // `/music` in the note: a new score, embedded, in note input.
-    let _ = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Music.md"), None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx));
+    let _ = d.act(cx, |ws, window, cx| {
+        ws.open_note(
+            &vault.join("Music.md"),
+            None,
+            crate::workspace::LinkOptions { keep: true, ..Default::default() },
+            None,
+            false,
+            window,
+            cx,
+        )
+    });
     d.frames(200, cx).await;
     let end = cx.update(|cx| editor.read(cx).text().len());
     let _ = d.window.update(cx, |_, window, cx| {
@@ -309,10 +384,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let made = d.until(4000, cx, |cx| cx.update(|cx| editor.read(cx).text().contains("![[Scores/Score "))).await;
     let text = cx.update(|cx| editor.read(cx).text().to_owned());
     d.ok("/music embeds a new score", made.is_some(), text.lines().last().unwrap_or(""));
-    let new_path = std::fs::read_dir(vault.join("Scores")).into_iter().flatten().flatten().map(|e| format!("Scores/{}", e.file_name().to_string_lossy())).find(|p| p.contains("Score "));
+    let new_path = std::fs::read_dir(vault.join("Scores"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| format!("Scores/{}", e.file_name().to_string_lossy()))
+        .find(|p| p.contains("Score "));
     d.ok("it makes the file in the Scores folder", new_path.is_some(), format!("{new_path:?}"));
     if let Some(new_path) = new_path {
-        let ready = d.until(4000, cx, |cx| cx.update(|cx| editor.read(cx).live_score_for_test(&new_path).is_some_and(|v| v.read(cx).drawn()))).await;
+        let ready = d
+            .until(4000, cx, |cx| cx.update(|cx| editor.read(cx).live_score_for_test(&new_path).is_some_and(|v| v.read(cx).drawn())))
+            .await;
         d.ok("the new score shows in the note", ready.is_some(), "");
         if let Some(fresh) = cx.update(|cx| editor.read(cx).live_score_for_test(&new_path)) {
             let input = look(&fresh, cx, |v, _| v.editing().caret.is_some());
@@ -326,16 +408,44 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         }
     }
     // A Piano recording's note: its notes as a roll that plays.
-    let recording_id = d.act(cx, |ws, window, cx| ws.open_note(&vault.join("Piano/Recording.md"), None, crate::workspace::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten();
+    let recording_id = d
+        .act(cx, |ws, window, cx| {
+            ws.open_note(
+                &vault.join("Piano/Recording.md"),
+                None,
+                crate::workspace::LinkOptions { keep: true, ..Default::default() },
+                None,
+                false,
+                window,
+                cx,
+            )
+        })
+        .flatten();
     let recording_editor = match recording_id {
-        Some(id) => d.until(4000, cx, |cx| d.read(cx, |ws, _| ws.note_view(&id)).is_some()).await.and_then(|_| d.read(cx, |ws, cx| ws.note_view(&id).map(|n| n.read(cx).editor()))),
+        Some(id) => d
+            .until(4000, cx, |cx| d.read(cx, |ws, _| ws.note_view(&id)).is_some())
+            .await
+            .and_then(|_| d.read(cx, |ws, cx| ws.note_view(&id).map(|n| n.read(cx).editor()))),
         None => None,
     };
     let roll = match &recording_editor {
-        Some(editor) => d.until(4000, cx, |cx| cx.update(|cx| editor.read(cx).roll_for_test().is_some())).await.and_then(|_| cx.update(|cx| editor.read(cx).roll_for_test())),
+        Some(editor) => d
+            .until(4000, cx, |cx| cx.update(|cx| editor.read(cx).roll_for_test().is_some()))
+            .await
+            .and_then(|_| cx.update(|cx| editor.read(cx).roll_for_test())),
         None => None,
     };
-    d.ok("a recording's notes show as a piano roll", roll.as_ref().is_some_and(|r| cx.update(|cx| r.read(cx).notes()) == piano::model::notes_in_note(&std::fs::read_to_string(vault.join("Piano/Recording.md")).unwrap_or_default()).iter().filter(|p| p.is_note()).count()), "");
+    d.ok(
+        "a recording's notes show as a piano roll",
+        roll.as_ref().is_some_and(|r| {
+            cx.update(|cx| r.read(cx).notes())
+                == piano::model::notes_in_note(&std::fs::read_to_string(vault.join("Piano/Recording.md")).unwrap_or_default())
+                    .iter()
+                    .filter(|p| p.is_note())
+                    .count()
+        }),
+        "",
+    );
     if let (Some(roll), Some(editor)) = (roll, recording_editor) {
         d.frames(200, cx).await;
         d.shot("roll", None, cx).await;

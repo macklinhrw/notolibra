@@ -65,7 +65,12 @@ impl Categories {
     }
 
     fn scaled(&self, by: f64) -> Categories {
-        Categories { input: self.input * by, cache_read: self.cache_read * by, cache_write: self.cache_write * by, output: self.output * by }
+        Categories {
+            input: self.input * by,
+            cache_read: self.cache_read * by,
+            cache_write: self.cache_write * by,
+            output: self.output * by,
+        }
     }
 
     pub fn add(&mut self, other: &Categories) {
@@ -225,7 +230,12 @@ fn read_rates(entry: &serde_json::Map<String, Value>, suffix: &str, standard: Op
             _ => input,
         })
     };
-    Some(Rates { input, output, cache_read: cache("cache_read_input_token_cost", |r| r.cache_read), cache_write: cache("cache_creation_input_token_cost", |r| r.cache_write) })
+    Some(Rates {
+        input,
+        output,
+        cache_read: cache("cache_read_input_token_cost", |r| r.cache_read),
+        cache_write: cache("cache_creation_input_token_cost", |r| r.cache_write),
+    })
 }
 
 fn fast_multiplier(entry: &serde_json::Map<String, Value>) -> Option<f64> {
@@ -236,7 +246,11 @@ fn fast_multiplier(entry: &serde_json::Map<String, Value>) -> Option<f64> {
 fn merge(a: &ModelRate, b: &ModelRate) -> Option<ModelRate> {
     let fast = a.fast.or(b.fast);
     let ultrafast = a.ultrafast.or(b.ultrafast);
-    (a.standard == b.standard && b.fast.or(fast) == fast && b.ultrafast.or(ultrafast) == ultrafast).then_some(ModelRate { standard: a.standard, fast, ultrafast })
+    (a.standard == b.standard && b.fast.or(fast) == fast && b.ultrafast.or(ultrafast) == ultrafast).then_some(ModelRate {
+        standard: a.standard,
+        fast,
+        ultrafast,
+    })
 }
 
 /// A record's price (`PricedUsage`).
@@ -313,7 +327,13 @@ mod tests {
             timestamp_ms: 0,
             model: model.into(),
             session_id: String::new(),
-            totals: Totals { uncached_input: 1_000_000, cached_input: 1_000_000, cache_creation: 1_000_000, output: 1_000_000, reasoning: 500_000 },
+            totals: Totals {
+                uncached_input: 1_000_000,
+                cached_input: 1_000_000,
+                cache_creation: 1_000_000,
+                output: 1_000_000,
+                reasoning: 500_000,
+            },
             reported_cost_usd: reported,
             speed,
             dedupe_key: None,
@@ -326,7 +346,12 @@ mod tests {
     }
 
     fn per_million(input: f64, output: f64, read: Option<f64>, write: Option<f64>) -> PriceOverride {
-        PriceOverride { input_cost_per_million_tokens: input, output_cost_per_million_tokens: output, cache_read_cost_per_million_tokens: read, cache_write_cost_per_million_tokens: write }
+        PriceOverride {
+            input_cost_per_million_tokens: input,
+            output_cost_per_million_tokens: output,
+            cache_read_cost_per_million_tokens: read,
+            cache_write_cost_per_million_tokens: write,
+        }
     }
 
     fn close(a: f64, b: f64) -> bool {
@@ -361,7 +386,10 @@ mod tests {
         assert_eq!((priced.cost_usd, priced.source), (0., CostSource::ModelPriced));
         for model in ["example-model[1m]", "vendor/example-model", "vendor/Example-model[1m]", "other/example-model[1m]"] {
             assert_eq!(price(&table, &custom, &record(model, None, Speed::Standard)).source, CostSource::Unpriced);
-            assert_eq!(price(&table, &custom, &record(model, Some(99.), Speed::Standard)), Priced { cost_usd: 99., source: CostSource::ProviderReported, categories: None, speed_premium_usd: 0. });
+            assert_eq!(
+                price(&table, &custom, &record(model, Some(99.), Speed::Standard)),
+                Priced { cost_usd: 99., source: CostSource::ProviderReported, categories: None, speed_premium_usd: 0. }
+            );
         }
     }
 
@@ -375,19 +403,27 @@ mod tests {
         let none = RateTable::default();
         let cost = |model: &str, speed, o: &RateTable| price(&table, o, &record(model, None, speed)).cost_usd;
         assert!(close(cost("claude-opus-5-5", Speed::Fast, &none), 2. * cost("claude-opus-5-5", Speed::Standard, &none)));
-        assert!(close(cache_savings(&table, &none, &record("claude-opus-5-5", None, Speed::Fast)), 2. * cache_savings(&table, &none, &record("claude-opus-5-5", None, Speed::Standard))));
+        assert!(close(
+            cache_savings(&table, &none, &record("claude-opus-5-5", None, Speed::Fast)),
+            2. * cache_savings(&table, &none, &record("claude-opus-5-5", None, Speed::Standard))
+        ));
         assert_eq!(cost("claude-fable-5-1", Speed::Fast, &none), cost("claude-fable-5-1", Speed::Standard, &none));
         assert_eq!(cost("claude-opus-5-5", Speed::Fast, &custom), cost("claude-opus-5-5", Speed::Standard, &custom));
     }
 
     #[test]
     fn splits_cost_by_category_and_prices_the_speed_premium() {
-        let table = RateTable::parse(&json!({ "claude-opus-5-5": with(rate(4e-6, Some(4e-7)), json!({ "cache_creation_input_token_cost": 5e-6, "provider_specific_entry": { "fast": 2 } })) }));
+        let table = RateTable::parse(
+            &json!({ "claude-opus-5-5": with(rate(4e-6, Some(4e-7)), json!({ "cache_creation_input_token_cost": 5e-6, "provider_specific_entry": { "fast": 2 } })) }),
+        );
         let none = RateTable::default();
         let check = |p: Priced, cost: f64, split: [f64; 4], premium: f64| {
             let c = p.categories.unwrap();
             assert!(close(p.cost_usd, cost) && close(p.speed_premium_usd, premium), "{p:?}");
-            assert!(close(c.input, split[0]) && close(c.cache_read, split[1]) && close(c.cache_write, split[2]) && close(c.output, split[3]), "{c:?}");
+            assert!(
+                close(c.input, split[0]) && close(c.cache_read, split[1]) && close(c.cache_write, split[2]) && close(c.output, split[3]),
+                "{c:?}"
+            );
         };
         let fast = price(&table, &none, &record("claude-opus-5-5", None, Speed::Fast));
         assert_eq!(fast.source, CostSource::ModelPriced);
@@ -413,7 +449,10 @@ mod tests {
         let standard = cost("gpt-6-astra", Speed::Standard);
         assert!(close(cost("gpt-6-astra", Speed::Fast), 2. * standard));
         assert!(close(cost("gpt-6-astra", Speed::Ultrafast), 6. * standard));
-        assert!(close(cache_savings(&table, &none, &record("gpt-6-astra", None, Speed::Ultrafast)), 6. * cache_savings(&table, &none, &record("gpt-6-astra", None, Speed::Standard))));
+        assert!(close(
+            cache_savings(&table, &none, &record("gpt-6-astra", None, Speed::Ultrafast)),
+            6. * cache_savings(&table, &none, &record("gpt-6-astra", None, Speed::Standard))
+        ));
         assert_eq!(cost("gpt-6-sol", Speed::Ultrafast), cost("gpt-6-sol", Speed::Standard));
     }
 
@@ -459,9 +498,13 @@ mod tests {
 
     #[test]
     fn a_bare_name_takes_the_makers_rate_over_a_reseller_markup() {
-        let table = RateTable::parse(&json!({ "kyma/gemini-4-argon": rate(5.4e-6, None), "gemini/gemini-4-argon": rate(2e-6, Some(1e-7)), "vertex_ai/gemini-4-argon": rate(2e-6, Some(1e-7)) }));
+        let table = RateTable::parse(
+            &json!({ "kyma/gemini-4-argon": rate(5.4e-6, None), "gemini/gemini-4-argon": rate(2e-6, Some(1e-7)), "vertex_ai/gemini-4-argon": rate(2e-6, Some(1e-7)) }),
+        );
         assert_eq!(table.lookup("gemini-4-argon"), table.lookup("gemini/gemini-4-argon"));
-        let table = RateTable::parse(&json!({ "openai/example-model": rate(1., None), "xai/example-model": rate(3., None), "kyma/example-model": rate(1., None) }));
+        let table = RateTable::parse(
+            &json!({ "openai/example-model": rate(1., None), "xai/example-model": rate(3., None), "kyma/example-model": rate(1., None) }),
+        );
         assert!(table.lookup("example-model").is_none());
     }
 }

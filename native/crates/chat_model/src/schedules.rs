@@ -20,7 +20,7 @@
 //!   reset ([`limited_until`]) and then runs.
 
 use crate::limits::AccountLimits;
-use crate::types::{Millis, RuntimeMode, ChatSettings};
+use crate::types::{ChatSettings, Millis, RuntimeMode};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use serde::{Deserialize, Serialize};
 
@@ -88,7 +88,9 @@ impl ScheduleKind {
         match self {
             ScheduleKind::Interval { every_ms } if *every_ms < MIN_INTERVAL_MS => Err("An interval is at least 1 minute.".into()),
             ScheduleKind::FixedTime { hour, minute, .. } if *hour > 23 || *minute > 59 => Err("The time is HH:MM, 00:00 to 23:59.".into()),
-            ScheduleKind::FixedTime { weekdays, .. } if weekdays.iter().any(|d| *d > 6) => Err("Weekdays are 0 (Sunday) to 6 (Saturday).".into()),
+            ScheduleKind::FixedTime { weekdays, .. } if weekdays.iter().any(|d| *d > 6) => {
+                Err("Weekdays are 0 (Sunday) to 6 (Saturday).".into())
+            }
             _ => Ok(()),
         }
     }
@@ -97,7 +99,10 @@ impl ScheduleKind {
     pub fn same_times(&self, other: &ScheduleKind) -> bool {
         match (self, other) {
             (ScheduleKind::Interval { every_ms: a }, ScheduleKind::Interval { every_ms: b }) => a == b,
-            (ScheduleKind::FixedTime { hour: h1, minute: m1, weekdays: w1 }, ScheduleKind::FixedTime { hour: h2, minute: m2, weekdays: w2 }) => h1 == h2 && m1 == m2 && normal_days(w1) == normal_days(w2),
+            (
+                ScheduleKind::FixedTime { hour: h1, minute: m1, weekdays: w1 },
+                ScheduleKind::FixedTime { hour: h2, minute: m2, weekdays: w2 },
+            ) => h1 == h2 && m1 == m2 && normal_days(w1) == normal_days(w2),
             (ScheduleKind::Once { at: a }, ScheduleKind::Once { at: b }) => a == b,
             _ => false,
         }
@@ -354,7 +359,10 @@ mod tests {
         let now = 1_000_000;
         let mut limits = AccountLimits::default();
         assert_eq!(limited_until(Some(&limits), now), None);
-        limits.windows = vec![LimitWindow { id: "five_hour".into(), used_percent: 100., minutes: Some(300), resets_at: Some(now + 5_000) }, LimitWindow { id: "seven_day".into(), used_percent: 40., minutes: Some(10_080), resets_at: Some(now + 90_000) }];
+        limits.windows = vec![
+            LimitWindow { id: "five_hour".into(), used_percent: 100., minutes: Some(300), resets_at: Some(now + 5_000) },
+            LimitWindow { id: "seven_day".into(), used_percent: 40., minutes: Some(10_080), resets_at: Some(now + 90_000) },
+        ];
         assert_eq!(limited_until(Some(&limits), now), Some(now + 5_000));
         // Reached with no full window: the soonest reset.
         limits.windows[0].used_percent = 50.;

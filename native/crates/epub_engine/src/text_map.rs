@@ -196,7 +196,8 @@ mod tests {
     use super::*;
 
     fn map(out: &str, texts: &[&str]) -> Vec<Vec<u32>> {
-        let items: Vec<Item> = texts.iter().enumerate().map(|(i, t)| Item::Text(Some(NodeId::from_u64(i as u64 + 1)), t.to_string())).collect();
+        let items: Vec<Item> =
+            texts.iter().enumerate().map(|(i, t)| Item::Text(Some(NodeId::from_u64(i as u64 + 1)), t.to_string())).collect();
         align(out, &items).nodes.into_iter().map(|n| n.units).collect()
     }
 

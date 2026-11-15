@@ -78,7 +78,11 @@ pub fn soundings(score: &Score) -> Vec<Sounding> {
     for (s, staff) in score.staves.iter().enumerate() {
         // Dynamics lines' levels, which a voice's own dynamics override
         // until the line's next.
-        let line: Vec<(Frac, u8)> = score.line_marks(s).into_iter().filter_map(|(t, p)| if let Post::Dynamic(name) = p { Some((t, velocity(name))) } else { None }).collect();
+        let line: Vec<(Frac, u8)> = score
+            .line_marks(s)
+            .into_iter()
+            .filter_map(|(t, p)| if let Post::Dynamic(name) = p { Some((t, velocity(name))) } else { None })
+            .collect();
         for voice in &staff.voices {
             let mut level = 72;
             let mut since = None;
@@ -112,7 +116,14 @@ pub fn soundings(score: &Score) -> Vec<Sounding> {
                                 earlier.end = start;
                             }
                         }
-                        out.push(Sounding { start, end: start + step, key: pitch.midi().clamp(0, 127) as u8, velocity: level, staff: s, short: true });
+                        out.push(Sounding {
+                            start,
+                            end: start + step,
+                            key: pitch.midi().clamp(0, 127) as u8,
+                            velocity: level,
+                            staff: s,
+                            short: true,
+                        });
                     }
                     continue;
                 }

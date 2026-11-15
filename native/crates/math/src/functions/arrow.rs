@@ -53,7 +53,11 @@ pub fn html(group: &ParseNode, options: &Options) -> Result<DomNode> {
                 options,
             )
         }
-        None => make_vlist(Position::IndividualShift, vec![VListChild::Elem(VListElem::shifted(upper, upper_shift)), VListChild::Elem(arrow)], options),
+        None => make_vlist(
+            Position::IndividualShift,
+            vec![VListChild::Elem(VListElem::shifted(upper, upper_shift)), VListChild::Elem(arrow)],
+            options,
+        ),
     };
     Ok(DomNode::Span(make_span(vec!["mrel", "x-arrow"], vec![DomNode::Span(vlist)], Some(options), None)))
 }
@@ -72,10 +76,31 @@ fn xarrow(p: &mut Parser, c: &Context, args: Vec<ParseNode>, opt: Vec<Option<Par
 pub fn define(r: &mut Registry) {
     r.def(
         &[
-            "\\xleftarrow", "\\xrightarrow", "\\xLeftarrow", "\\xRightarrow", "\\xleftrightarrow", "\\xLeftrightarrow", "\\xhookleftarrow",
-            "\\xhookrightarrow", "\\xmapsto", "\\xrightharpoondown", "\\xrightharpoonup", "\\xleftharpoondown", "\\xleftharpoonup",
-            "\\xrightleftharpoons", "\\xleftrightharpoons", "\\xlongequal", "\\xtwoheadrightarrow", "\\xtwoheadleftarrow", "\\xtofrom",
-            "\\xrightleftarrows", "\\xrightequilibrium", "\\xleftequilibrium", "\\\\cdrightarrow", "\\\\cdleftarrow", "\\\\cdlongequal",
+            "\\xleftarrow",
+            "\\xrightarrow",
+            "\\xLeftarrow",
+            "\\xRightarrow",
+            "\\xleftrightarrow",
+            "\\xLeftrightarrow",
+            "\\xhookleftarrow",
+            "\\xhookrightarrow",
+            "\\xmapsto",
+            "\\xrightharpoondown",
+            "\\xrightharpoonup",
+            "\\xleftharpoondown",
+            "\\xleftharpoonup",
+            "\\xrightleftharpoons",
+            "\\xleftrightharpoons",
+            "\\xlongequal",
+            "\\xtwoheadrightarrow",
+            "\\xtwoheadleftarrow",
+            "\\xtofrom",
+            "\\xrightleftarrows",
+            "\\xrightequilibrium",
+            "\\xleftequilibrium",
+            "\\\\cdrightarrow",
+            "\\\\cdleftarrow",
+            "\\\\cdlongequal",
         ],
         FunctionSpec::new(1, xarrow).opt(1),
     );

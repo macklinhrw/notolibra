@@ -57,7 +57,10 @@ pub enum Post {
     /// `\sustainOn` / `\sustainOff`: the sustain pedal down or up.
     SustainOn,
     SustainOff,
-    Text { above: bool, text: String },
+    Text {
+        above: bool,
+        text: String,
+    },
     SlurStart,
     SlurEnd,
     BeamStart,
@@ -123,30 +126,77 @@ pub enum ContextKind {
 pub enum Music {
     Sequential(Vec<Music>),
     /// `<< … >>`; `voices` when its parts are separated by `\\`.
-    Simultaneous { parts: Vec<Music>, voices: bool },
+    Simultaneous {
+        parts: Vec<Music>,
+        voices: bool,
+    },
     Note(Note),
-    Rest { kind: RestKind, duration: Duration, post: Vec<Post>, span: Range<usize> },
+    Rest {
+        kind: RestKind,
+        duration: Duration,
+        post: Vec<Post>,
+        span: Range<usize>,
+    },
     BarCheck,
-    Relative { start: Option<Pitch>, body: Box<Music> },
-    Fixed { start: Pitch, body: Box<Music> },
+    Relative {
+        start: Option<Pitch>,
+        body: Box<Music>,
+    },
+    Fixed {
+        start: Pitch,
+        body: Box<Music>,
+    },
     /// `\new Staff = "name" \with { instrumentName = "…" } { … }`: the
     /// context's name (voices are named for `\lyricsto`) and its settings.
-    Context { kind: ContextKind, name: Option<String>, with: Vec<(String, String)>, body: Box<Music> },
+    Context {
+        kind: ContextKind,
+        name: Option<String>,
+        with: Vec<(String, String)>,
+        body: Box<Music>,
+    },
     /// `\lyricmode { … }`: syllables, sung by `\lyricsto`.
     LyricsBlock(Vec<Syllable>),
     /// `\new Lyrics \lyricsto "voice" …`: syllables for a named voice.
-    LyricsTo { voice: String, lyrics: Box<Music> },
-    Repeat { volta: bool, times: u32, body: Box<Music>, alternatives: Vec<Music> },
-    Tuplet { num: i64, den: i64, body: Box<Music> },
+    LyricsTo {
+        voice: String,
+        lyrics: Box<Music>,
+    },
+    Repeat {
+        volta: bool,
+        times: u32,
+        body: Box<Music>,
+        alternatives: Vec<Music>,
+    },
+    Tuplet {
+        num: i64,
+        den: i64,
+        body: Box<Music>,
+    },
     /// `\grace`, `\acciaccatura`, `\appoggiatura` or `\slashedGrace` (the
     /// command's name) before its music: notes that take no time.
-    Grace { kind: &'static str, body: Box<Music> },
-    Lyrics { music: Box<Music>, verses: Vec<Vec<Syllable>> },
+    Grace {
+        kind: &'static str,
+        body: Box<Music>,
+    },
+    Lyrics {
+        music: Box<Music>,
+        verses: Vec<Vec<Syllable>>,
+    },
     Chords(Vec<ChordSymbol>),
-    Key { fifths: i32, mode: &'static str },
-    Time { count: u32, unit: u32 },
+    Key {
+        fifths: i32,
+        mode: &'static str,
+    },
+    Time {
+        count: u32,
+        unit: u32,
+    },
     Clef(&'static str),
-    Tempo { text: Option<String>, unit: Option<Duration>, bpm: Option<u32> },
+    Tempo {
+        text: Option<String>,
+        unit: Option<Duration>,
+        bpm: Option<u32>,
+    },
     Partial(Duration),
     Bar(String),
     Variable(String, Range<usize>),

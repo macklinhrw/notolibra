@@ -33,16 +33,34 @@ async fn frames(run: &Run, count: usize, cx: &mut AsyncApp) {
 /// synthetic events; README, File explorer check).
 fn click(run: &Run, at: Point<Pixels>, button: MouseButton, cx: &mut AsyncApp) {
     let _ = run.window.update(cx, |_, window, cx| {
-        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent { button, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+            cx,
+        );
     });
     run.draw();
 }
 
 fn hover(run: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     let _ = run.window.update(cx, |_, window, cx| {
-        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+            cx,
+        );
     });
     run.draw();
 }
@@ -170,7 +188,16 @@ pub(super) async fn icons(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         for category in Category::ALL {
             let _ = run.window.update(cx, |_, window, cx| dialog.update(cx, |d, cx| d.set_category(category, window, cx)));
             frames(run, 3, cx).await;
-            let slug: String = category.label().to_lowercase().chars().map(|c| if c.is_ascii_alphabetic() { c } else { '-' }).collect::<String>().split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+            let slug: String = category
+                .label()
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphabetic() { c } else { '-' })
+                .collect::<String>()
+                .split('-')
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("-");
             run.shot(&format!("settings-{slug}"));
         }
         for (query, name) in [("font", "settings-search"), ("zzzz", "settings-empty")] {

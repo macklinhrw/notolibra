@@ -126,7 +126,13 @@ impl Outline {
     /// before it, else the first heading.
     pub fn section(&self, position: usize) -> Option<usize> {
         let count = self.headings.partition_point(|h| h.from <= position);
-        if count > 0 { Some(count - 1) } else if self.headings.is_empty() { None } else { Some(0) }
+        if count > 0 {
+            Some(count - 1)
+        } else if self.headings.is_empty() {
+            None
+        } else {
+            Some(0)
+        }
     }
 
     /// How many headings have each level, 1–6 (the depth bar's tooltips).
@@ -252,7 +258,11 @@ mod tests {
         let outline = note_outline("# Course\n## **Japanese** [[Lesson|Practice]]\n### Recall\n## Other\n");
         let shown = |query: &str| {
             let filter = outline.matching(query);
-            outline.visible(filter.as_ref(), |_| true).into_iter().map(|(i, _)| heading_text(&outline.headings[i].title)).collect::<Vec<_>>()
+            outline
+                .visible(filter.as_ref(), |_| true)
+                .into_iter()
+                .map(|(i, _)| heading_text(&outline.headings[i].title))
+                .collect::<Vec<_>>()
         };
         assert_eq!(shown("japanese practice"), ["Course", "Japanese Practice", "Recall"]);
         assert_eq!(shown("recall"), ["Course", "Japanese Practice", "Recall"]);

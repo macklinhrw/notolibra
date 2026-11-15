@@ -78,10 +78,29 @@ pub fn default_math_snippets() -> Vec<MathSnippet> {
         MathSnippet { mode: SnippetMode::Text, ..math("dm", "\n$$\n$0\n$$", "Display equation", true) },
     ];
     let greek = [
-        ("a", "alpha"), ("b", "beta"), ("g", "gamma"), ("G", "Gamma"), ("d", "delta"), ("D", "Delta"),
-        ("e", "epsilon"), ("z", "zeta"), ("t", "theta"), ("T", "Theta"), ("i", "iota"), ("k", "kappa"),
-        ("l", "lambda"), ("s", "sigma"), ("S", "Sigma"), ("u", "upsilon"), ("o", "omega"), ("O", "Omega"),
-        ("p", "pi"), ("f", "phi"), ("m", "mu"), ("n", "nu"), ("r", "rho"),
+        ("a", "alpha"),
+        ("b", "beta"),
+        ("g", "gamma"),
+        ("G", "Gamma"),
+        ("d", "delta"),
+        ("D", "Delta"),
+        ("e", "epsilon"),
+        ("z", "zeta"),
+        ("t", "theta"),
+        ("T", "Theta"),
+        ("i", "iota"),
+        ("k", "kappa"),
+        ("l", "lambda"),
+        ("s", "sigma"),
+        ("S", "Sigma"),
+        ("u", "upsilon"),
+        ("o", "omega"),
+        ("O", "Omega"),
+        ("p", "pi"),
+        ("f", "phi"),
+        ("m", "mu"),
+        ("n", "nu"),
+        ("r", "rho"),
     ];
     list.extend(greek.iter().map(|(key, name)| math(&format!("@{key}"), &format!("\\{name} "), name, true)));
     list.extend([
@@ -113,9 +132,23 @@ pub fn default_math_snippets() -> Vec<MathSnippet> {
         math("ddt", "\\frac{d}{dt}", "Time derivative operator", true),
     ]);
     let symbols = [
-        ("ooo", "infty"), ("xx", "times"), ("**", "cdot"), ("+-", "pm"), ("-+", "mp"), ("!=", "neq"),
-        (">=", "geq"), ("<=", "leq"), ("===", "equiv"), ("->", "to"), ("=>", "implies"), ("!>", "mapsto"),
-        ("...", "dots"), ("del", "nabla"), ("inn", "in"), ("sub=", "subseteq"), ("sup=", "supseteq"),
+        ("ooo", "infty"),
+        ("xx", "times"),
+        ("**", "cdot"),
+        ("+-", "pm"),
+        ("-+", "mp"),
+        ("!=", "neq"),
+        (">=", "geq"),
+        ("<=", "leq"),
+        ("===", "equiv"),
+        ("->", "to"),
+        ("=>", "implies"),
+        ("!>", "mapsto"),
+        ("...", "dots"),
+        ("del", "nabla"),
+        ("inn", "in"),
+        ("sub=", "subseteq"),
+        ("sup=", "supseteq"),
     ];
     list.extend(symbols.iter().map(|(key, name)| math(key, &format!("\\{name} "), name, true)));
     for name in ["sin", "cos", "tan", "log", "ln", "exp", "det", "arcsin", "arccos", "arctan"] {
@@ -327,12 +360,7 @@ pub fn fraction_start(text: &str) -> Option<usize> {
         return Some(start);
     }
     // `[\p{L}\p{N}.]+$`
-    let start = text
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| c.is_alphanumeric() || *c == '.')
-        .last()
-        .map(|(i, _)| i)?;
+    let start = text.char_indices().rev().take_while(|(_, c)| c.is_alphanumeric() || *c == '.').last().map(|(i, _)| i)?;
     Some(start)
 }
 

@@ -23,13 +23,13 @@
 //! layout at the press, so each move is planned from the same start and the
 //! boundary stays under the pointer. Escape restores the start.
 
-use super::render::{HEADER_HEIGHT, to_pixels};
 use super::PaneWorkspace;
+use super::render::{HEADER_HEIGHT, to_pixels};
 use gpui_kit::*;
+use pane_layout::DockPlan;
 use pane_layout::geometry::{self, Bounds as LayoutBounds, Edge};
 use pane_layout::layout::Layout;
 use pane_layout::placement::{self, Drag, Placement};
-use pane_layout::DockPlan;
 
 /// Moving this far (points) turns a press into a drag.
 const THRESHOLD: f32 = 4.;
@@ -217,11 +217,25 @@ impl PaneWorkspace {
     }
 
     /// A press on a floating pane's edge or corner: it resizes.
-    pub(super) fn float_edge_pressed(&mut self, group: &str, edges: (bool, bool, bool, bool), event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn float_edge_pressed(
+        &mut self,
+        group: &str,
+        edges: (bool, bool, bool, bool),
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.press_float(group, Some(edges), event, window, cx);
     }
 
-    fn press_float(&mut self, group: &str, edges: Option<(bool, bool, bool, bool)>, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn press_float(
+        &mut self,
+        group: &str,
+        edges: Option<(bool, bool, bool, bool)>,
+        event: &MouseDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(from) = self.layout.floating(group).map(|f| f.bounds) else { return };
         // Maximized, it stays put; the press still makes it active.
         if self.is_maximized(group) {
@@ -248,7 +262,15 @@ impl PaneWorkspace {
         Some((point(px(x), px(y)), width))
     }
 
-    pub(super) fn divider_pressed(&mut self, group: &str, edge: Edge, key: &str, event: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn divider_pressed(
+        &mut self,
+        group: &str,
+        edge: Edge,
+        key: &str,
+        event: &MouseDownEvent,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.maximized.is_some() || geometry::resize_group_edge(&self.layout, group, edge, 0.).is_none() {
             return;
         }
@@ -259,7 +281,8 @@ impl PaneWorkspace {
     }
 
     fn pointer_moved(&mut self, position: Point<Pixels>, pressed: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if !pressed && (self.drag.pending.is_some() || self.drag.divider.is_some() || self.drag.tab.is_some() || self.drag.float.is_some()) {
+        if !pressed && (self.drag.pending.is_some() || self.drag.divider.is_some() || self.drag.tab.is_some() || self.drag.float.is_some())
+        {
             // The release never arrived (another app took the pointer).
             self.pointer_released(position, window, cx);
             return;
@@ -411,11 +434,16 @@ impl PaneWorkspace {
                 let active = self.layout.group(&group).and_then(|g| g.active_view.clone());
                 let mut planned: Vec<String> = views.iter().filter(|v| !(item.panel.is_some() && **v == pane)).cloned().collect();
                 planned.push(pane.clone());
-                let (left, right) = if self.layout.is_floating(&group) { (0., 0.) } else { self.header_insets(super::render::to_pixels(rect)) };
+                let (left, right) =
+                    if self.layout.is_floating(&group) { (0., 0.) } else { self.header_insets(super::render::to_pixels(rect)) };
                 let mut strip = self.strip(&group, &planned, active.as_deref(), rect.width as f32 - left - right, None, window);
                 strip.tabs.pop();
                 let pointer = (x - rect.x) as f32 - left + strip.scroll;
-                let k = if same && item.panel.is_some() && held { from } else { strip.tabs.iter().filter(|t| t.x + t.width / 2. < pointer).count() };
+                let k = if same && item.panel.is_some() && held {
+                    from
+                } else {
+                    strip.tabs.iter().filter(|t| t.x + t.width / 2. < pointer).count()
+                };
                 let index = if same && k >= from { k + 1 } else { k };
                 let unchanged = same && (index == from || index == from + 1);
                 let placement = Placement::Combine { group: group.clone(), index: Some(index) };

@@ -12,10 +12,11 @@ use crate::{Block, Doc, Entry, Inline, Section, SectionKind};
 pub(crate) fn gopls(doc: &mut Doc, mut blocks: Vec<Block>) -> Vec<Block> {
     if let Some(i) = blocks.iter().rposition(|b| !matches!(b, Block::Rule))
         && let Block::Paragraph(p) = &blocks[i]
-            && let [Inline::Link(link)] = trim(p.clone()).as_slice() {
-                doc.docs_link = Some(link.clone());
-                blocks.remove(i);
-            }
+        && let [Inline::Link(link)] = trim(p.clone()).as_slice()
+    {
+        doc.docs_link = Some(link.clone());
+        blocks.remove(i);
+    }
     let mut out: Vec<Block> = Vec::new();
     let mut example: Option<usize> = None;
     let mut lifting = false;
@@ -24,9 +25,10 @@ pub(crate) fn gopls(doc: &mut Doc, mut blocks: Vec<Block>) -> Vec<Block> {
             Block::Code(code) if lifting || out.last().is_some_and(ends_with_example_phrase) => {
                 if !lifting
                     && let Some(Block::Paragraph(p)) = out.pop()
-                        && let Some(p) = strip_example_phrase(p) {
-                            out.push(Block::Paragraph(p));
-                        }
+                    && let Some(p) = strip_example_phrase(p)
+                {
+                    out.push(Block::Paragraph(p));
+                }
                 let s = *example.get_or_insert_with(|| {
                     doc.sections.push(Section { kind: SectionKind::Example, entries: Vec::new(), blocks: Vec::new() });
                     doc.sections.len() - 1
@@ -75,13 +77,14 @@ fn strip_example_phrase(p: Vec<Inline>) -> Option<Vec<Inline>> {
 /// jdtls: the closing `Source: *Java 21 (module: java.base)*` → `provided_by`.
 pub(crate) fn jdtls(doc: &mut Doc, mut blocks: Vec<Block>) -> Vec<Block> {
     if let Some(i) = blocks.iter().rposition(|b| !matches!(b, Block::Rule))
-        && let Block::Paragraph(p) = &blocks[i] {
-            let text = plain(p);
-            if let Some(source) = text.trim().strip_prefix("Source:") {
-                doc.provided_by = Some(source.trim().to_string());
-                blocks.remove(i);
-            }
+        && let Block::Paragraph(p) = &blocks[i]
+    {
+        let text = plain(p);
+        if let Some(source) = text.trim().strip_prefix("Source:") {
+            doc.provided_by = Some(source.trim().to_string());
+            blocks.remove(i);
         }
+    }
     blocks
 }
 
@@ -110,7 +113,9 @@ fn substitutions(p: &[Inline]) -> Option<Vec<Entry>> {
     let mut entries = Vec::new();
     let mut i = 0;
     while i < p.len() {
-        let (Some(Inline::Code(name)), Some(Inline::Text(eq)), Some(Inline::Code(ty))) = (p.get(i), p.get(i + 1), p.get(i + 2)) else { return None };
+        let (Some(Inline::Code(name)), Some(Inline::Text(eq)), Some(Inline::Code(ty))) = (p.get(i), p.get(i + 1), p.get(i + 2)) else {
+            return None;
+        };
         if eq.trim() != "=" {
             return None;
         }

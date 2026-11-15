@@ -54,7 +54,13 @@ pub fn record<'a>(service: &'a ChatService, id: &str) -> &'a ThreadRecord {
 }
 
 pub fn send_to(service: &mut ChatService, thread: &str, client: &str, text: &str) {
-    let update = service.command(Command::Send { thread: thread.into(), client_id: client.into(), text: text.into(), context: Vec::new(), workspace: None });
+    let update = service.command(Command::Send {
+        thread: thread.into(),
+        client_id: client.into(),
+        text: text.into(),
+        context: Vec::new(),
+        workspace: None,
+    });
     assert!(update.errors.is_empty(), "{:?}", update.errors);
 }
 
@@ -73,7 +79,15 @@ pub fn idle_with(service: &ChatService, thread: &str, replies: usize) -> bool {
 }
 
 pub fn queued(id: &str, text: &str) -> QueuedMessage {
-    QueuedMessage { id: id.into(), text: text.into(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false }
+    QueuedMessage {
+        id: id.into(),
+        text: text.into(),
+        context: Vec::new(),
+        workspace: None,
+        images: Vec::new(),
+        files: Vec::new(),
+        compact: false,
+    }
 }
 
 pub fn log_of(path: &Path) -> Vec<serde_json::Value> {
@@ -82,5 +96,11 @@ pub fn log_of(path: &Path) -> Vec<serde_json::Value> {
 
 /// The note's `## You · ` headings.
 pub fn note_turns(service: &ChatService, thread: &str) -> usize {
-    record(service, thread).meta.note.as_ref().and_then(|n| std::fs::read_to_string(service.vault().join(&n.path)).ok()).map(|t| t.matches("## You · ").count()).unwrap_or(0)
+    record(service, thread)
+        .meta
+        .note
+        .as_ref()
+        .and_then(|n| std::fs::read_to_string(service.vault().join(&n.path)).ok())
+        .map(|t| t.matches("## You · ").count())
+        .unwrap_or(0)
 }

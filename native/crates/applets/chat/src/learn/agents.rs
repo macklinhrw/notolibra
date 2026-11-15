@@ -13,8 +13,8 @@
 //!   tell it, and scans when it doesn't know.
 
 use crate::chat::{ChatHub, Space};
-use chat_runtime::ChatService;
 use chat_model::{ChatSettings, Command, RuntimeMode};
+use chat_runtime::ChatService;
 use gpui_kit::*;
 use learn::lesson::Lesson;
 use learn::pipeline;
@@ -35,7 +35,13 @@ pub fn resume_closed(service: &mut ChatService) {
     log::info!("learn: resuming {} chat(s) the app closed on: {}", closed.len(), closed.join(", "));
     let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     for id in closed {
-        let command = Command::Send { thread: id.clone(), client_id: format!("resume:{id}:{at}"), text: crate::chat::resume_text(Space::Learn), context: Vec::new(), workspace: None };
+        let command = Command::Send {
+            thread: id.clone(),
+            client_id: format!("resume:{id}:{at}"),
+            text: crate::chat::resume_text(Space::Learn),
+            context: Vec::new(),
+            workspace: None,
+        };
         let _ = service.command_loaded(&id, command);
     }
 }
@@ -110,11 +116,18 @@ pub fn settings_for() -> ChatSettings {
 
 /// The app's first message to a new lesson's tutor.
 pub fn first_message(lesson: &Lesson) -> String {
-    let mut minutes = lesson.minutes_per_day.map(|m| format!("They have about {} a day.", learn::lesson::minutes_label(m))).unwrap_or_else(|| "They didn't say how much time they have a day.".into());
+    let mut minutes = lesson
+        .minutes_per_day
+        .map(|m| format!("They have about {} a day.", learn::lesson::minutes_label(m)))
+        .unwrap_or_else(|| "They didn't say how much time they have a day.".into());
     let start = lesson.created.unwrap_or_else(|| chrono::Local::now().date_naive());
     match lesson.finish_by {
         Some(finish) => {
-            minutes.push_str(&format!(" They want to be done by {} ({} from the start)", finish.format("%Y-%m-%d"), learn::lesson::span_label(start, finish)));
+            minutes.push_str(&format!(
+                " They want to be done by {} ({} from the start)",
+                finish.format("%Y-%m-%d"),
+                learn::lesson::span_label(start, finish)
+            ));
             match learn::lesson::total_minutes(learn::lesson::Pace { minutes: lesson.minutes_per_day, finish_by: Some(finish) }, start) {
                 Some(total) => minutes.push_str(&format!(", {} in all: size the lesson to fit.", learn::lesson::total_label(total))),
                 None => minutes.push('.'),
@@ -149,7 +162,12 @@ pub fn first_message(lesson: &Lesson) -> String {
 /// A skill's measure in words, for the tutor: "estimate 0.72 (low 0.55,
 /// high 0.86) · passed · needs more evidence · placed" (docs/learn-course-design.md,
 /// section 3).
-pub fn measure_words(data: &learn::library::LessonData, scheduler: &learn::schedule::Scheduler, ai: usize, now: chrono::DateTime<chrono::Utc>) -> String {
+pub fn measure_words(
+    data: &learn::library::LessonData,
+    scheduler: &learn::schedule::Scheduler,
+    ai: usize,
+    now: chrono::DateTime<chrono::Utc>,
+) -> String {
     let m = data.measure(ai);
     if !m.has_evidence() {
         return if data.is_skipped(ai) { "no evidence yet (skipped)".to_owned() } else { "no evidence yet".to_owned() };
@@ -240,14 +258,24 @@ pub fn practice_finished_message(data: &learn::library::LessonData, ti: usize) -
     }
     let skill = test.tests.first().map(|s| format!(" for [[{s}]]")).unwrap_or_default();
     let after = super::course_page::practice_after_label(data, ti).map(|a| format!(" right after \"{a}\"")).unwrap_or_default();
-    let mut body = format!("The learner finished the practice [[{}]]{skill}{after} ({} questions). A practice is practice: it doesn't count toward mastery, and a missed one comes back on its own review schedule.", test.title, test.questions.len());
+    let mut body = format!(
+        "The learner finished the practice [[{}]]{skill}{after} ({} questions). A practice is practice: it doesn't count toward mastery, and a missed one comes back on its own review schedule.",
+        test.title,
+        test.questions.len()
+    );
     let describe = |i: usize| -> String {
         let q = &test.questions[i];
         let r = q.response.as_ref();
         let how = if r.is_some_and(|r| r.dont_know) {
             "\"I don't know\"".to_owned()
         } else if let Some(check) = r.and_then(|r| r.check.as_ref()) {
-            if check.passed { "its check passed".to_owned() } else if check.status.is_empty() { "its check failed".to_owned() } else { format!("its check failed ({})", check.status) }
+            if check.passed {
+                "its check passed".to_owned()
+            } else if check.status.is_empty() {
+                "its check failed".to_owned()
+            } else {
+                format!("its check failed ({})", check.status)
+            }
         } else {
             match q.grade() {
                 Some(g) => format!("graded {}", learn::log::tally(g)),
@@ -257,16 +285,28 @@ pub fn practice_finished_message(data: &learn::library::LessonData, ti: usize) -
         format!("{} ({}, {how})", i + 1, q.kind.id())
     };
     if !missed.is_empty() {
-        body.push_str(&format!(" Missed: question{} {}.", if missed.len() == 1 { "" } else { "s" }, missed.iter().map(|&i| describe(i)).collect::<Vec<_>>().join("; ")));
+        body.push_str(&format!(
+            " Missed: question{} {}.",
+            if missed.len() == 1 { "" } else { "s" },
+            missed.iter().map(|&i| describe(i)).collect::<Vec<_>>().join("; ")
+        ));
     }
     if !waiting.is_empty() {
-        body.push_str(&format!(" Waiting for your grade: question{} {}.", if waiting.len() == 1 { "" } else { "s" }, waiting.iter().map(|&i| describe(i)).collect::<Vec<_>>().join("; ")));
+        body.push_str(&format!(
+            " Waiting for your grade: question{} {}.",
+            if waiting.len() == 1 { "" } else { "s" },
+            waiting.iter().map(|&i| describe(i)).collect::<Vec<_>>().join("; ")
+        ));
     }
     body.push_str("\nRead the answers, thoughts and check output with read_results, grade any answer waiting with grade_answers (with its state), then correct each miss in one short message: what their answer shows, then the fix, built on what they wrote (a worked step or a tiny example where it helps). Don't write a re-check for a practice alone; when a miss shows a gap or a misconception the skill's check should aim at, record it with record_decision.");
     Some(format!("<learn_event type=\"practice_finished\" summary=\"{}\">\n{body}\n</learn_event>", test.title.replace('"', "'")))
 }
 
-fn finished_message(test: &learn::test_atom::TestAtom, grades: &[(learn::test_atom::Grade, String)], data: Option<&learn::library::LessonData>) -> String {
+fn finished_message(
+    test: &learn::test_atom::TestAtom,
+    grades: &[(learn::test_atom::Grade, String)],
+    data: Option<&learn::library::LessonData>,
+) -> String {
     use learn::test_atom::TestKind;
     let waiting = test.waiting();
     let link = format!("[[{}]]", test.title);
@@ -298,7 +338,11 @@ fn finished_message(test: &learn::test_atom::TestAtom, grades: &[(learn::test_at
                     skills.push(i);
                 }
             }
-            let lines: Vec<String> = skills.iter().filter(|&&i| data.atoms[i].kind == learn::atom::Kind::Skill).map(|&i| format!("- [[{}]]: {}", data.atoms[i].title, measure_words(data, &scheduler, i, now))).collect();
+            let lines: Vec<String> = skills
+                .iter()
+                .filter(|&&i| data.atoms[i].kind == learn::atom::Kind::Skill)
+                .map(|&i| format!("- [[{}]]: {}", data.atoms[i].title, measure_words(data, &scheduler, i, now)))
+                .collect();
             if !lines.is_empty() {
                 body.push_str(&format!("\nEach skill's measure now:\n{}", lines.join("\n")));
             }
@@ -338,27 +382,58 @@ pub fn assignment_submitted_message(assignment: &learn::assignment::Assignment, 
     use learn::assignment::AttemptKind;
     let a = assignment;
     let Some(t) = a.attempts.get(attempt) else {
-        return format!("<learn_event type=\"assignment_submitted\" summary=\"{}\">\nThe learner handed in {}.\n</learn_event>", a.title.replace('"', "'"), assignment_link(a));
+        return format!(
+            "<learn_event type=\"assignment_submitted\" summary=\"{}\">\nThe learner handed in {}.\n</learn_event>",
+            a.title.replace('"', "'"),
+            assignment_link(a)
+        );
     };
     let kind = match t.kind {
         AttemptKind::First => String::new(),
         AttemptKind::Revision => " (a revision after feedback: it completes the assignment but counts as post-explanation)".to_owned(),
-        AttemptKind::Redo => format!(" (the cold redo{})", if t.parts.is_empty() { String::new() } else { format!(" of parts {}", t.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")) }),
+        AttemptKind::Redo => format!(
+            " (the cold redo{})",
+            if t.parts.is_empty() {
+                String::new()
+            } else {
+                format!(" of parts {}", t.parts.iter().map(usize::to_string).collect::<Vec<_>>().join(", "))
+            }
+        ),
     };
     let minutes = t.minutes.map(|m| format!(" after {m} minutes")).unwrap_or_default();
     let mut body = format!("The learner handed in attempt {}{kind} of {}{minutes}.", t.number, assignment_link(a));
     if t.checks.is_empty() {
         body.push_str(" No part's check ran.");
     } else {
-        let checks: Vec<String> = t.checks.iter().map(|(n, run)| format!("part {n} {}", if run.passed { "passed".to_owned() } else if run.status.is_empty() { "failed".to_owned() } else { format!("failed ({})", run.status) })).collect();
+        let checks: Vec<String> = t
+            .checks
+            .iter()
+            .map(|(n, run)| {
+                format!(
+                    "part {n} {}",
+                    if run.passed {
+                        "passed".to_owned()
+                    } else if run.status.is_empty() {
+                        "failed".to_owned()
+                    } else {
+                        format!("failed ({})", run.status)
+                    }
+                )
+            })
+            .collect();
         body.push_str(&format!(" Checks: {}.", checks.join(", ")));
     }
-    let helped: Vec<String> = t.help.iter().map(|h| format!("part {} ({})", h.part.map_or("?".to_owned(), |p| p.to_string()), h.label)).collect();
+    let helped: Vec<String> =
+        t.help.iter().map(|h| format!("part {} ({})", h.part.map_or("?".to_owned(), |p| p.to_string()), h.label)).collect();
     if !helped.is_empty() {
         body.push_str(&format!(" Help given: {}.", helped.join(", ")));
     }
     if !t.stuck.is_empty() {
-        body.push_str(&format!(" Stuck points on part{} {}.", if t.stuck.len() == 1 { "" } else { "s" }, t.stuck.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", ")));
+        body.push_str(&format!(
+            " Stuck points on part{} {}.",
+            if t.stuck.len() == 1 { "" } else { "s" },
+            t.stuck.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", ")
+        ));
     }
     if !t.self_critique.trim().is_empty() {
         body.push_str(" They wrote a self-critique against the exemplar.");
@@ -375,8 +450,22 @@ pub fn assignment_submitted_message(assignment: &learn::assignment::Assignment, 
 pub fn assignment_idle_message(assignment: &learn::assignment::Assignment, days: i64) -> String {
     let a = assignment;
     let left = a.parts_left();
-    let part = left.first().and_then(|&n| a.part(n)).map(|p| format!(" They are on part {} of {} ({}).", p.number, a.parts.len(), p.title)).unwrap_or_default();
-    let stuck = a.open_attempt().filter(|t| !t.stuck.is_empty()).map(|t| format!(" They wrote stuck points on part{} {}.", if t.stuck.len() == 1 { "" } else { "s" }, t.stuck.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", "))).unwrap_or_default();
+    let part = left
+        .first()
+        .and_then(|&n| a.part(n))
+        .map(|p| format!(" They are on part {} of {} ({}).", p.number, a.parts.len(), p.title))
+        .unwrap_or_default();
+    let stuck = a
+        .open_attempt()
+        .filter(|t| !t.stuck.is_empty())
+        .map(|t| {
+            format!(
+                " They wrote stuck points on part{} {}.",
+                if t.stuck.len() == 1 { "" } else { "s" },
+                t.stuck.iter().map(|(n, _)| n.to_string()).collect::<Vec<_>>().join(", ")
+            )
+        })
+        .unwrap_or_default();
     let body = format!(
         "{} was started, but its workspace hasn't changed in {days} days.{part}{stuck}\nCheck in once, gently, in a sentence or two: ask how it's going and whether something is blocking them. Offer help at the step they're on, set by its skills' estimates (a worked example early for a skill under the pass bar{}), or a smaller piece of the part. Don't press, grade or change the plan for idleness alone; if they say it's too big or not the right time, shorten or defer it with record_decision (`assign`).",
         assignment_link(a),
@@ -420,7 +509,18 @@ pub fn tell_tutor(vault: &Path, lesson: &Lesson, text: String, cx: &mut App) {
         // and the event (a finished placement) was lost: it queues instead.
         let busy = hub.service.engine().thread(&tutor).is_some_and(|t| t.record.meta.status.busy());
         let command = if busy {
-            Command::Queue { thread: tutor.clone(), item: chat_model::QueuedMessage { id, text, context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false } }
+            Command::Queue {
+                thread: tutor.clone(),
+                item: chat_model::QueuedMessage {
+                    id,
+                    text,
+                    context: Vec::new(),
+                    workspace: None,
+                    images: Vec::new(),
+                    files: Vec::new(),
+                    compact: false,
+                },
+            }
         } else {
             Command::Send { thread: tutor.clone(), client_id: id, text, context: Vec::new(), workspace: None }
         };
@@ -445,7 +545,10 @@ pub fn start_side_chat(vault: &Path, lesson: &Lesson, cx: &mut App) -> Result<St
     let patch = crate::chat::model_picker::ModelChoice::of(&settings).patch(settings.mode);
     let errors = hub.update(cx, |hub: &mut ChatHub, cx| {
         let mut errors = Vec::new();
-        for command in [Command::Create { id: id.clone(), settings: patch }, Command::SetRole { thread: id.clone(), role: Some(pipeline::TUTOR.to_owned()) }] {
+        for command in [
+            Command::Create { id: id.clone(), settings: patch },
+            Command::SetRole { thread: id.clone(), role: Some(pipeline::TUTOR.to_owned()) },
+        ] {
             errors.extend(hub.command(command, cx).errors.clone());
         }
         errors
@@ -469,7 +572,13 @@ pub fn start_tutor(vault: &Path, lesson: &Lesson, cx: &mut App) -> Result<String
         for command in [
             Command::Create { id: id.clone(), settings: patch },
             Command::SetRole { thread: id.clone(), role: Some(pipeline::TUTOR.to_owned()) },
-            Command::Send { thread: id.clone(), client_id: format!("learn:{id}"), text: first_message(lesson), context: Vec::new(), workspace: None },
+            Command::Send {
+                thread: id.clone(),
+                client_id: format!("learn:{id}"),
+                text: first_message(lesson),
+                context: Vec::new(),
+                workspace: None,
+            },
             // After the first message, which would otherwise title it.
             Command::Rename { thread: id.clone(), title: format!("Tutor · {}", lesson.title) },
         ] {
@@ -530,7 +639,11 @@ pub fn chat_used_last(vault: &Path, lesson: &str, chats: &[String], cx: &App) ->
     }
     let latest = crate::chat::hub_in_if_open(vault, Space::Learn, cx).and_then(|hub| {
         let summaries = hub.read(cx).service.summaries();
-        chats.iter().filter_map(|c| summaries.iter().find(|s| &s.id == c)).max_by_key(|s| s.last_activity_at.max(s.updated_at)).map(|s| s.id.clone())
+        chats
+            .iter()
+            .filter_map(|c| summaries.iter().find(|s| &s.id == c))
+            .max_by_key(|s| s.last_activity_at.max(s.updated_at))
+            .map(|s| s.id.clone())
     });
     latest.or_else(|| chats.first().cloned())
 }
@@ -568,7 +681,8 @@ fn skills_in_focus(data: &learn::library::LessonData, focus: &str) -> Vec<usize>
             // An explainer or a source: the skills whose content (or explainer) names it.
             let name = target.rsplit('/').next().unwrap_or(&target).to_owned();
             for i in 0..data.atoms.len() {
-                let named = data.atoms[i].content.iter().any(|c| c.is_source(&target) || c.is_source(&format!("[[{name}]]"))) || data.atoms[i].explainer.as_deref().is_some_and(|e| e == target || e.rsplit('/').next() == Some(name.as_str()));
+                let named = data.atoms[i].content.iter().any(|c| c.is_source(&target) || c.is_source(&format!("[[{name}]]")))
+                    || data.atoms[i].explainer.as_deref().is_some_and(|e| e == target || e.rsplit('/').next() == Some(name.as_str()));
                 if named {
                     add(i);
                 }
@@ -583,7 +697,12 @@ fn skills_in_focus(data: &learn::library::LessonData, focus: &str) -> Vec<usize>
 /// next step, what they're looking at in Learn (`focus`) and the measure of
 /// the skills it names, the assignment being worked on and its part, and
 /// what's next for them. The tools give the rest.
-pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler: &learn::schedule::Scheduler, focus: Option<&str>) -> Option<String> {
+pub fn lesson_context(
+    library: &learn::library::Library,
+    lesson: &str,
+    scheduler: &learn::schedule::Scheduler,
+    focus: Option<&str>,
+) -> Option<String> {
     use learn::library::Item;
     let li = library.lesson_at(lesson)?;
     let data = &library.lessons[li];
@@ -591,7 +710,11 @@ pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler
     let progress = data.progress(scheduler, now);
     let mut lines = vec![
         format!("learn lesson: [[{}|{}]]", data.lesson.path.trim_end_matches(".md"), data.lesson.title),
-        format!("lesson stage: {} ({})", data.lesson.stage.label(), data.lesson.stage_summary.clone().unwrap_or_else(|| data.lesson.stage.description().to_owned())),
+        format!(
+            "lesson stage: {} ({})",
+            data.lesson.stage.label(),
+            data.lesson.stage_summary.clone().unwrap_or_else(|| data.lesson.stage.description().to_owned())
+        ),
         format!("lesson progress: {} of {} atoms mastered, {} being learned", progress.mastered, progress.total, progress.learning),
     ];
     if let Some(step) = data.next_step(scheduler, now) {
@@ -600,7 +723,12 @@ pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler
     if let Some(focus) = focus.filter(|f| !f.is_empty()) {
         lines.push(format!("the learner is looking at: {focus}"));
         for ai in skills_in_focus(data, focus) {
-            lines.push(format!("measure of [[{}|{}]]: {}", data.atoms[ai].path.trim_end_matches(".md"), data.atoms[ai].title, measure_words(data, scheduler, ai, now)));
+            lines.push(format!(
+                "measure of [[{}|{}]]: {}",
+                data.atoms[ai].path.trim_end_matches(".md"),
+                data.atoms[ai].title,
+                measure_words(data, scheduler, ai, now)
+            ));
         }
     }
     for a in data.assignments.iter().filter(|a| a.in_progress()) {
@@ -621,14 +749,27 @@ pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler
         .take(4)
         .map(|q| match q.item {
             Item::Memory(ai) => format!("recall [[{}|{}]]", data.atoms[ai].path.trim_end_matches(".md"), data.atoms[ai].title),
-            Item::Skill(ai) if data.atoms[ai].memory.is_new() => format!("learn [[{}|{}]] (its explainer, then a quiz)", data.atoms[ai].path.trim_end_matches(".md"), data.atoms[ai].title),
+            Item::Skill(ai) if data.atoms[ai].memory.is_new() => {
+                format!("learn [[{}|{}]] (its explainer, then a quiz)", data.atoms[ai].path.trim_end_matches(".md"), data.atoms[ai].title)
+            }
             Item::Skill(ai) => format!("a new quiz on [[{}|{}]]", data.atoms[ai].path.trim_end_matches(".md"), data.atoms[ai].title),
             Item::Test(ti) => format!("take [[{}|{}]]", data.tests[ti].path.trim_end_matches(".md"), data.tests[ti].title),
-            Item::Assignment(ai) => format!("work on [[{}|{}]]", data.assignments[ai].path.trim_end_matches(".md"), data.assignments[ai].title),
-            Item::Study { skill, content } => format!("study for [[{}|{}]]: {}", data.atoms[skill].path.trim_end_matches(".md"), data.atoms[skill].title, data.atoms[skill].content[content].label()),
+            Item::Assignment(ai) => {
+                format!("work on [[{}|{}]]", data.assignments[ai].path.trim_end_matches(".md"), data.assignments[ai].title)
+            }
+            Item::Study { skill, content } => format!(
+                "study for [[{}|{}]]: {}",
+                data.atoms[skill].path.trim_end_matches(".md"),
+                data.atoms[skill].title,
+                data.atoms[skill].content[content].label()
+            ),
         })
         .collect();
-    lines.push(if next.is_empty() { "next for the learner: nothing queued today".to_owned() } else { format!("next for the learner: {}", next.join("; ")) });
+    lines.push(if next.is_empty() {
+        "next for the learner: nothing queued today".to_owned()
+    } else {
+        format!("next for the learner: {}", next.join("; "))
+    });
     let packs = learn::pack::ids_used(&data.decks, None);
     if !packs.is_empty() {
         lines.push(format!("lesson packs: {} (each pack's guide is in lesson_status)", packs.join(", ")));
@@ -638,7 +779,12 @@ pub fn lesson_context(library: &learn::library::Library, lesson: &str, scheduler
 
 /// A passage of an explainer, for Add to Tutor: a quote chip naming the
 /// explainer and where the passage is (its section, figure and kind of block).
-pub fn explainer_record(explainer: &str, title: &str, lesson: Option<(&str, &str)>, selected: &super::explainer::select::Selected) -> Option<chat_model::ContextRecord> {
+pub fn explainer_record(
+    explainer: &str,
+    title: &str,
+    lesson: Option<(&str, &str)>,
+    selected: &super::explainer::select::Selected,
+) -> Option<chat_model::ContextRecord> {
     let text = selected.text.trim();
     if text.is_empty() {
         return None;
@@ -668,7 +814,14 @@ pub fn explainer_record(explainer: &str, title: &str, lesson: Option<(&str, &str
 
 /// A passage selected in a test's question or review, or a review card,
 /// for Add to Tutor: a quote chip naming where it is (`learn/text_select.rs`).
-pub fn learn_selection_record(source: &str, path: &str, title: &str, place: &str, lesson: Option<(&str, &str)>, text: &str) -> Option<chat_model::ContextRecord> {
+pub fn learn_selection_record(
+    source: &str,
+    path: &str,
+    title: &str,
+    place: &str,
+    lesson: Option<(&str, &str)>,
+    text: &str,
+) -> Option<chat_model::ContextRecord> {
     let text = text.trim();
     if text.is_empty() {
         return None;

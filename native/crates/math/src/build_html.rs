@@ -159,7 +159,11 @@ pub fn build_expression(
                 continue;
             }
             let prev_type = class_of(&mut groups, &leaves, &prev, &prev_dummy_class);
-            let ty = if at_end { next_class.to_owned() } else { node_at(&mut groups, &leaves[i].path).classes().first().copied().unwrap_or("").to_owned() };
+            let ty = if at_end {
+                next_class.to_owned()
+            } else {
+                node_at(&mut groups, &leaves[i].path).classes().first().copied().unwrap_or("").to_owned()
+            };
             if prev_type == "mbin" && bin_right_canceller(&ty) {
                 match prev {
                     Prev::At(j) => node_at(&mut groups, &leaves[j].path).classes_mut().unwrap()[0] = "mord",

@@ -5,8 +5,8 @@
 //! clicks on the effort menu's choices and on the reset.
 
 use super::{Category, SettingsDialog, TextPart};
-use crate::text_models::TextFeature;
 use crate::checks::code::check::Driver;
+use crate::text_models::TextFeature;
 use gpui_kit::*;
 
 const RETURN: u16 = 36;

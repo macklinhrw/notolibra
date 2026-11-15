@@ -134,22 +134,44 @@ fn color_of(node: &ParseNode) -> Result<std::rc::Rc<str>> {
 fn colorbox(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     let color = color_of(&args[0])?;
     let body = args.into_iter().nth(1).unwrap();
-    Ok(ParseNode::new(p.mode, Kind::Enclose { label: c.func_name.clone(), body: Box::new(body), background_color: Some(color), border_color: None }))
+    Ok(ParseNode::new(
+        p.mode,
+        Kind::Enclose { label: c.func_name.clone(), body: Box::new(body), background_color: Some(color), border_color: None },
+    ))
 }
 
 fn fcolorbox(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     let border = color_of(&args[0])?;
     let background = color_of(&args[1])?;
     let body = args.into_iter().nth(2).unwrap();
-    Ok(ParseNode::new(p.mode, Kind::Enclose { label: c.func_name.clone(), body: Box::new(body), background_color: Some(background), border_color: Some(border) }))
+    Ok(ParseNode::new(
+        p.mode,
+        Kind::Enclose { label: c.func_name.clone(), body: Box::new(body), background_color: Some(background), border_color: Some(border) },
+    ))
 }
 
 fn fbox(p: &mut Parser, _: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
-    Ok(ParseNode::new(p.mode, Kind::Enclose { label: "\\fbox".into(), body: Box::new(args.into_iter().next().unwrap()), background_color: None, border_color: None }))
+    Ok(ParseNode::new(
+        p.mode,
+        Kind::Enclose {
+            label: "\\fbox".into(),
+            body: Box::new(args.into_iter().next().unwrap()),
+            background_color: None,
+            border_color: None,
+        },
+    ))
 }
 
 fn plain(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
-    Ok(ParseNode::new(p.mode, Kind::Enclose { label: c.func_name.clone(), body: Box::new(args.into_iter().next().unwrap()), background_color: None, border_color: None }))
+    Ok(ParseNode::new(
+        p.mode,
+        Kind::Enclose {
+            label: c.func_name.clone(),
+            body: Box::new(args.into_iter().next().unwrap()),
+            background_color: None,
+            border_color: None,
+        },
+    ))
 }
 
 pub fn define(r: &mut Registry) {

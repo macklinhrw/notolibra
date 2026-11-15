@@ -36,27 +36,32 @@ pub fn layout_day(items: &[TimedItem]) -> HashMap<String, ItemPlacement> {
     let mut sorted: Vec<&TimedItem> = items.iter().collect();
     // At the same start, moments (no length) come first.
     sorted.sort_by(|a, b| {
-        a.start
-            .cmp(&b.start)
-            .then((b.start == b.end).cmp(&(a.start == a.end)))
-            .then(b.end.cmp(&a.end))
-            .then(a.id.cmp(&b.id))
+        a.start.cmp(&b.start).then((b.start == b.end).cmp(&(a.start == a.end))).then(b.end.cmp(&a.end)).then(a.id.cmp(&b.id))
     });
     let mut placements = HashMap::new();
     let mut cluster: Vec<Placed> = Vec::new();
     let mut columns: Vec<i64> = Vec::new();
     let mut cluster_end = i64::MIN;
     let mut index = 0;
-    let finish = |cluster: &mut Vec<Placed>, columns: &mut Vec<i64>, cluster_end: &mut i64, index: &mut usize, placements: &mut HashMap<String, ItemPlacement>| {
+    let finish = |cluster: &mut Vec<Placed>,
+                  columns: &mut Vec<i64>,
+                  cluster_end: &mut i64,
+                  index: &mut usize,
+                  placements: &mut HashMap<String, ItemPlacement>| {
         for placed in cluster.iter() {
             let mut span = 1;
             // Widen while the next column is free for this item's whole interval.
             while placed.column + span < columns.len()
-                && !cluster.iter().any(|other| other.column == placed.column + span && other.item.start < placed.item.end && placed.item.start < other.item.end)
+                && !cluster.iter().any(|other| {
+                    other.column == placed.column + span && other.item.start < placed.item.end && placed.item.start < other.item.end
+                })
             {
                 span += 1;
             }
-            placements.insert(placed.item.id.clone(), ItemPlacement { column: placed.column, span, columns: columns.len(), cluster: *index, depth: placed.depth });
+            placements.insert(
+                placed.item.id.clone(),
+                ItemPlacement { column: placed.column, span, columns: columns.len(), cluster: *index, depth: placed.depth },
+            );
         }
         if !cluster.is_empty() {
             *index += 1;
@@ -114,7 +119,12 @@ impl CrowdedGroup {
 
 fn group_of(prefix: &str, list: &mut [&TimedItem]) -> CrowdedGroup {
     list.sort_by(|a, b| a.start.cmp(&b.start).then(a.id.cmp(&b.id)));
-    CrowdedGroup { key: format!("{prefix}:{}", list[0].id), ids: list.iter().map(|i| i.id.clone()).collect(), start: list[0].start, end: list.iter().map(|i| i.end).max().unwrap_or(list[0].end) }
+    CrowdedGroup {
+        key: format!("{prefix}:{}", list[0].id),
+        ids: list.iter().map(|i| i.id.clone()).collect(),
+        start: list[0].start,
+        end: list.iter().map(|i| i.end).max().unwrap_or(list[0].end),
+    }
 }
 
 /// `crowdedGroups`: clusters needing more columns than fit.
@@ -175,7 +185,13 @@ pub fn event_fit(height: f32, width: f32) -> EventFit {
     let lines = (((height - 4.) / EVENT_LINE).floor() as i64).max(1) as usize;
     let checkbox = width >= 60.;
     let marks = width >= 130.;
-    let time = if width >= 170. { TimeFit::Range } else if width >= 120. { TimeFit::Compact } else { TimeFit::Start };
+    let time = if width >= 170. {
+        TimeFit::Range
+    } else if width >= 120. {
+        TimeFit::Compact
+    } else {
+        TimeFit::Start
+    };
     if lines >= 2 && !(time == TimeFit::Start && lines == 2) {
         return EventFit { title_lines: lines - 1, time_line: true, time, checkbox, marks };
     }
@@ -193,7 +209,13 @@ pub fn hour_height(days: usize, zoom: f32) -> f32 {
 
 /// `sequenceGroups`: runs of three or more back-to-back blocks too short to
 /// hold a line of text become one card at their real times.
-pub fn sequence_groups(items: &[TimedItem], placements: &HashMap<String, ItemPlacement>, hour: f32, min_count: usize, gap: i64) -> Vec<CrowdedGroup> {
+pub fn sequence_groups(
+    items: &[TimedItem],
+    placements: &HashMap<String, ItemPlacement>,
+    hour: f32,
+    min_count: usize,
+    gap: i64,
+) -> Vec<CrowdedGroup> {
     let mut full: Vec<&TimedItem> = items.iter().filter(|i| placements.get(&i.id).map_or(1, |p| p.columns) == 1).collect();
     full.sort_by(|a, b| a.start.cmp(&b.start).then((a.end - a.start).cmp(&(b.end - b.start))).then(a.id.cmp(&b.id)));
     let short = |item: &TimedItem| ((item.end - item.start) as f32) * hour / 60. < MIN_EVENT_HEIGHT + 2.;
@@ -202,7 +224,12 @@ pub fn sequence_groups(items: &[TimedItem], placements: &HashMap<String, ItemPla
     let mut end = i64::MIN / 2;
     let emit = |run: &mut Vec<&TimedItem>, end: &mut i64, groups: &mut Vec<CrowdedGroup>| {
         if run.len() >= min_count {
-            groups.push(CrowdedGroup { key: format!("run:{}", run[0].id), ids: run.iter().map(|i| i.id.clone()).collect(), start: run[0].start, end: run.iter().map(|i| i.end).max().unwrap_or(0) });
+            groups.push(CrowdedGroup {
+                key: format!("run:{}", run[0].id),
+                ids: run.iter().map(|i| i.id.clone()).collect(),
+                start: run[0].start,
+                end: run.iter().map(|i| i.end).max().unwrap_or(0),
+            });
         }
         run.clear();
         *end = i64::MIN / 2;
@@ -283,7 +310,10 @@ mod tests {
         assert_eq!((fit.title_lines, fit.time_line, fit.time, fit.checkbox), (2, true, TimeFit::Start, true));
         let fit = event_fit(20., 150.);
         assert_eq!((fit.title_lines, fit.time_line, fit.time), (1, false, TimeFit::Start));
-        assert_eq!([hour_height(1, 1.), hour_height(3, 1.), hour_height(7, 1.), hour_height(7, 2.), hour_height(7, 9.)], [72., 68., 68., 136., 170.]);
+        assert_eq!(
+            [hour_height(1, 1.), hour_height(3, 1.), hour_height(7, 1.), hour_height(7, 2.), hour_height(7, 9.)],
+            [72., 68., 68., 136., 170.]
+        );
     }
 
     // tests/tasks.test.ts › calendar runs of short blocks
@@ -303,7 +333,10 @@ mod tests {
             item("pair-b", at(18, 50), at(18, 55)),
         ];
         let groups = sequence_groups(&items, &layout_day(&items), 72., 3, 5);
-        assert_eq!(groups.iter().map(|g| g.ids.clone()).collect::<Vec<_>>(), vec![vec!["shower", "cooldown", "floss", "brush", "sunscreen"]]);
+        assert_eq!(
+            groups.iter().map(|g| g.ids.clone()).collect::<Vec<_>>(),
+            vec![vec!["shower", "cooldown", "floss", "brush", "sunscreen"]]
+        );
         assert_eq!((groups[0].start, groups[0].end), (at(8, 5), at(8, 35)));
     }
 }

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kernel::{discover, DiscoverOptions, InterruptMode, Kernel, KernelEvent, KernelSpec, KernelStatus};
+use kernel::{DiscoverOptions, InterruptMode, Kernel, KernelEvent, KernelSpec, KernelStatus, discover};
 use serde_json::json;
 
 fn imports_ipykernel(python: &str) -> bool {
@@ -80,7 +80,9 @@ impl Harness {
 
     /// The events for request `id`, once it has replied.
     fn reply(&self, id: &str, timeout: Duration) -> Vec<KernelEvent> {
-        let events = self.wait_for(timeout, |events| events.iter().any(|event| matches!(event, KernelEvent::ExecuteReply { parent, .. } if parent == id)));
+        let events = self.wait_for(timeout, |events| {
+            events.iter().any(|event| matches!(event, KernelEvent::ExecuteReply { parent, .. } if parent == id))
+        });
         events.into_iter().filter(|event| parent_of(event) == Some(id)).collect()
     }
 
@@ -106,7 +108,16 @@ fn outputs(events: &[KernelEvent]) -> Vec<serde_json::Value> {
 }
 
 fn reply_status(events: &[KernelEvent]) -> (String, Option<i64>) {
-    events.iter().find_map(|event| if let KernelEvent::ExecuteReply { status, execution_count, .. } = event { Some((status.clone(), *execution_count)) } else { None }).unwrap()
+    events
+        .iter()
+        .find_map(|event| {
+            if let KernelEvent::ExecuteReply { status, execution_count, .. } = event {
+                Some((status.clone(), *execution_count))
+            } else {
+                None
+            }
+        })
+        .unwrap()
 }
 
 fn process_alive(pid: u32) -> bool {
@@ -142,7 +153,12 @@ fn stream_result_and_error() {
     let harness = Harness::start(&python_spec(&python));
 
     let events = harness.run("print('hello')");
-    assert_eq!(outputs(&events), [json!({"output_type": "stream", "name": "stdout", "text": "hello\n"})], "{:#?}", harness.wait_for(Duration::ZERO, |_| true));
+    assert_eq!(
+        outputs(&events),
+        [json!({"output_type": "stream", "name": "stdout", "text": "hello\n"})],
+        "{:#?}",
+        harness.wait_for(Duration::ZERO, |_| true)
+    );
     assert_eq!(reply_status(&events).0, "ok");
 
     let events = harness.run("1+1");
@@ -150,7 +166,10 @@ fn stream_result_and_error() {
     assert_eq!(status, "ok");
     let count = count.expect("execution count");
     assert!(events.contains(&KernelEvent::ExecuteInput { parent: parent_of(&events[0]).unwrap().into(), execution_count: count }));
-    assert_eq!(outputs(&events), [json!({"output_type": "execute_result", "execution_count": count, "data": {"text/plain": "2"}, "metadata": {}})]);
+    assert_eq!(
+        outputs(&events),
+        [json!({"output_type": "execute_result", "execution_count": count, "data": {"text/plain": "2"}, "metadata": {}})]
+    );
 
     let events = harness.run("1/0");
     assert_eq!(reply_status(&events).0, "error");
@@ -160,7 +179,11 @@ fn stream_result_and_error() {
     assert_eq!(error["evalue"], "division by zero");
     assert!(error["traceback"].as_array().is_some_and(|lines| !lines.is_empty()));
 
-    assert!(harness.wait_for(Duration::from_secs(5), |events| events.last() == Some(&KernelEvent::Status(KernelStatus::Idle))).contains(&KernelEvent::Status(KernelStatus::Starting)));
+    assert!(
+        harness
+            .wait_for(Duration::from_secs(5), |events| events.last() == Some(&KernelEvent::Status(KernelStatus::Idle)))
+            .contains(&KernelEvent::Status(KernelStatus::Starting))
+    );
 }
 
 #[test]
@@ -169,7 +192,8 @@ fn displays_and_updates() {
     let harness = Harness::start(&python_spec(&python));
 
     const PNG: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-    let events = harness.run(&format!("from IPython.display import display, Image\nimport base64\ndisplay(Image(data=base64.b64decode('{PNG}')))"));
+    let events =
+        harness.run(&format!("from IPython.display import display, Image\nimport base64\ndisplay(Image(data=base64.b64decode('{PNG}')))"));
     let output = &outputs(&events)[0];
     assert_eq!(output["output_type"], "display_data");
     assert_eq!(output["data"]["image/png"].as_str().map(str::trim), Some(PNG));
@@ -179,8 +203,14 @@ fn displays_and_updates() {
     let output = &outputs(&events)[0];
     let display_id = output["transient"]["display_id"].as_str().expect("display id").to_string();
     assert_eq!(output["data"]["text/plain"], "'a'");
-    let update = harness.wait_for(Duration::from_secs(5), |events| events.iter().any(|event| matches!(event, KernelEvent::UpdateDisplay { .. })));
-    let (id, output) = update.iter().find_map(|event| if let KernelEvent::UpdateDisplay { display_id, output } = event { Some((display_id.clone(), output.clone())) } else { None }).unwrap();
+    let update =
+        harness.wait_for(Duration::from_secs(5), |events| events.iter().any(|event| matches!(event, KernelEvent::UpdateDisplay { .. })));
+    let (id, output) = update
+        .iter()
+        .find_map(|event| {
+            if let KernelEvent::UpdateDisplay { display_id, output } = event { Some((display_id.clone(), output.clone())) } else { None }
+        })
+        .unwrap();
     assert_eq!(id, display_id);
     assert_eq!(output["data"]["text/plain"], "'b'");
 }
@@ -190,7 +220,9 @@ fn input_round_trip() {
     let python = need_python!();
     let harness = Harness::start(&python_spec(&python));
     let id = harness.kernel.execute("x = input('name? ')\nprint('got', x)");
-    harness.wait_for(Duration::from_secs(30), |events| events.contains(&KernelEvent::InputRequest { parent: id.clone(), prompt: "name? ".into(), password: false }));
+    harness.wait_for(Duration::from_secs(30), |events| {
+        events.contains(&KernelEvent::InputRequest { parent: id.clone(), prompt: "name? ".into(), password: false })
+    });
     harness.kernel.input_reply("Ada");
     let events = harness.reply(&id, Duration::from_secs(10));
     assert!(outputs(&events).contains(&json!({"output_type": "stream", "name": "stdout", "text": "got Ada\n"})), "{events:#?}");
@@ -201,7 +233,9 @@ fn interrupt_stops_a_sleep() {
     let python = need_python!();
     let harness = Harness::start(&python_spec(&python));
     let id = harness.kernel.execute("import time\ntime.sleep(30)");
-    harness.wait_for(Duration::from_secs(30), |events| events.iter().any(|event| matches!(event, KernelEvent::ExecuteInput { parent, .. } if *parent == id)));
+    harness.wait_for(Duration::from_secs(30), |events| {
+        events.iter().any(|event| matches!(event, KernelEvent::ExecuteInput { parent, .. } if *parent == id))
+    });
     std::thread::sleep(Duration::from_millis(200));
     let interrupted = Instant::now();
     harness.kernel.interrupt();
@@ -264,13 +298,23 @@ fn drop_kills_the_kernel() {
 #[test]
 fn failed_start_explains_itself() {
     let mut spec = python_spec("/bin/sh");
-    spec.argv = vec!["sh".into(), "-c".into(), "echo '/x/python: No module named ipykernel_launcher' >&2; exit 1".into(), "{connection_file}".into()];
+    spec.argv = vec![
+        "sh".into(),
+        "-c".into(),
+        "echo '/x/python: No module named ipykernel_launcher' >&2; exit 1".into(),
+        "{connection_file}".into(),
+    ];
     let events: Events = Arc::default();
     let sink = events.clone();
-    let kernel = Kernel::start(&spec, &std::env::temp_dir(), Some("/usr/bin:/bin"), Arc::new(move |event| {
-        sink.0.lock().unwrap().push(event);
-        sink.1.notify_all();
-    }))
+    let kernel = Kernel::start(
+        &spec,
+        &std::env::temp_dir(),
+        Some("/usr/bin:/bin"),
+        Arc::new(move |event| {
+            sink.0.lock().unwrap().push(event);
+            sink.1.notify_all();
+        }),
+    )
     .unwrap();
     let harness = Harness { kernel, events };
     let id = harness.kernel.execute("1");
@@ -282,7 +326,8 @@ fn failed_start_explains_itself() {
     let reply_at = events.iter().position(|event| matches!(event, KernelEvent::ExecuteReply { .. })).unwrap();
     assert!(problem_at < reply_at, "{events:#?}");
     assert!(events.contains(&KernelEvent::Status(KernelStatus::Dead)));
-    let problem = events.iter().find_map(|event| if let KernelEvent::Problem(problem) = event { Some(problem.clone()) } else { None }).unwrap();
+    let problem =
+        events.iter().find_map(|event| if let KernelEvent::Problem(problem) = event { Some(problem.clone()) } else { None }).unwrap();
     assert!(problem.contains("exited with code 1") && problem.contains("No module named ipykernel_launcher"), "{problem}");
 
     // And a program that doesn't exist fails to start at all.
@@ -304,7 +349,9 @@ fn comms_go_both_ways() {
     let (comm_id, buffers) = all
         .iter()
         .find_map(|e| match e {
-            KernelEvent::CommOpen { comm_id, target_name, data, buffers, .. } if target_name == "test.target" && data["a"] == 1 => Some((comm_id.clone(), buffers.clone())),
+            KernelEvent::CommOpen { comm_id, target_name, data, buffers, .. } if target_name == "test.target" && data["a"] == 1 => {
+                Some((comm_id.clone(), buffers.clone()))
+            }
             _ => None,
         })
         .expect("comm_open arrives");
@@ -314,8 +361,14 @@ fn comms_go_both_ways() {
     harness.kernel.comm_msg(&comm_id, json!({"method": "update", "state": {"value": 7}}), Vec::new());
     std::thread::sleep(Duration::from_millis(500));
     let events = harness.run("print(got)");
-    assert!(outputs(&events).contains(&json!({"output_type": "stream", "name": "stdout", "text": "[{'method': 'update', 'state': {'value': 7}}]\n"})), "{events:#?}");
+    assert!(
+        outputs(&events)
+            .contains(&json!({"output_type": "stream", "name": "stdout", "text": "[{'method': 'update', 'state': {'value': 7}}]\n"})),
+        "{events:#?}"
+    );
     // Closing reaches the app.
     harness.run("c.close()");
-    harness.wait_for(Duration::from_secs(10), |events| events.iter().any(|e| matches!(e, KernelEvent::CommClose { comm_id: id } if *id == comm_id)));
+    harness.wait_for(Duration::from_secs(10), |events| {
+        events.iter().any(|e| matches!(e, KernelEvent::CommClose { comm_id: id } if *id == comm_id))
+    });
 }

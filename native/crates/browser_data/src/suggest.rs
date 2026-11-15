@@ -133,7 +133,14 @@ mod tests {
     #[test]
     fn bookmarks_match_by_their_titles_and_tags_and_rank_unvisited() {
         let store = Store::in_memory().unwrap();
-        store.sync_bookmarks(&[BookmarkRef { url: "https://x.example/abc".into(), title: "Quarterly planning".into(), tags: vec!["work".into()], added: NOW }]).unwrap();
+        store
+            .sync_bookmarks(&[BookmarkRef {
+                url: "https://x.example/abc".into(),
+                title: "Quarterly planning".into(),
+                tags: vec!["work".into()],
+                added: NOW,
+            }])
+            .unwrap();
         let found = store.suggest("planning", 5).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].bookmarked);
@@ -160,7 +167,14 @@ mod tests {
                 transaction
                     .execute(
                         "INSERT INTO places (guid, url, title, host, visit_count, last_visit, frecency) VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
-                        rusqlite::params![format!("g{i}"), url, format!("Page number {i} about things"), format!("site{}.example", i % 997), NOW - i, (i % 1000) as f64],
+                        rusqlite::params![
+                            format!("g{i}"),
+                            url,
+                            format!("Page number {i} about things"),
+                            format!("site{}.example", i % 997),
+                            NOW - i,
+                            (i % 1000) as f64
+                        ],
                     )
                     .unwrap();
             }

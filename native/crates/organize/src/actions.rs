@@ -6,8 +6,8 @@
 //! occurrences in the completion ledger ([`TaskStore::data`]).
 
 use crate::document::{
-    LineChange, Placement, TaskRef, ToggleResult, add_section, parse_task_note, after_skip, changed_lines, delete_task, insert_block, insert_task, move_task, revert_lines, split_series, task_block, toggle_task,
-    update_task, with_id,
+    LineChange, Placement, TaskRef, ToggleResult, add_section, after_skip, changed_lines, delete_task, insert_block, insert_task,
+    move_task, parse_task_note, revert_lines, split_series, task_block, toggle_task, update_task, with_id,
 };
 use crate::history::{Direction, History, restore_rows};
 use crate::index::project_name;
@@ -97,7 +97,13 @@ impl TaskStore {
 
 /// `change`: edits a note, creating it on first use (a project or the
 /// inbox named in quick add or synced); records the edit in an open step.
-pub fn change(store: &mut TaskStore, notes: &mut dyn Notes, path: &str, edit: &mut dyn FnMut(&str) -> Result<String, String>, create: Option<&dyn Fn(String) -> Create>) -> Result<(), String> {
+pub fn change(
+    store: &mut TaskStore,
+    notes: &mut dyn Notes,
+    path: &str,
+    edit: &mut dyn FnMut(&str) -> Result<String, String>,
+    create: Option<&dyn Fn(String) -> Create>,
+) -> Result<(), String> {
     if let Some(content) = notes.read(path)? {
         let next = edit(&content)?;
         if next != content {
@@ -111,7 +117,8 @@ pub fn change(store: &mut TaskStore, notes: &mut dyn Notes, path: &str, edit: &m
         Some(create) => create(content),
         None => {
             let prefix = format!("{}/", store.folder);
-            let title = path.strip_prefix(&prefix).map_or_else(|| project_name(path), |rest| rest.strip_suffix(".md").unwrap_or(rest).to_owned());
+            let title =
+                path.strip_prefix(&prefix).map_or_else(|| project_name(path), |rest| rest.strip_suffix(".md").unwrap_or(rest).to_owned());
             Create::Tasks { title, content }
         }
     };
@@ -181,7 +188,12 @@ pub fn step_name(task: &TaskRef) -> String {
 }
 
 /// Runs `work` as one step of history (unless `history` is off).
-fn step<T>(store: &mut TaskStore, history: bool, label: String, work: impl FnOnce(&mut TaskStore) -> Result<T, String>) -> Result<T, String> {
+fn step<T>(
+    store: &mut TaskStore,
+    history: bool,
+    label: String,
+    work: impl FnOnce(&mut TaskStore) -> Result<T, String>,
+) -> Result<T, String> {
     if !history {
         return work(store);
     }
@@ -239,7 +251,11 @@ impl Actions<'_> {
             let done = result.ok_or("The task could not be changed.")?;
             let at = store.now_iso();
             store.update(|data| apply_toggle(data, &done, done.completed, &at));
-            Ok(Toggled { next: done.next.clone(), completed: done.completed, undo: CompletionUndo { path: task.path.clone(), changes, result: done } })
+            Ok(Toggled {
+                next: done.next.clone(),
+                completed: done.completed,
+                undo: CompletionUndo { path: task.path.clone(), changes, result: done },
+            })
         })
     }
 
@@ -258,7 +274,9 @@ impl Actions<'_> {
     pub fn update(&mut self, task: &TaskRef, patch: &TaskPatch, description: Option<&str>) -> Result<(), String> {
         let label = format!("change to {}", step_name(task));
         let notes = &mut *self.notes;
-        step(self.store, self.history, label, |store| change(store, notes, &task.path, &mut |c| update_task(&task.path, c, task, patch, description), None))
+        step(self.store, self.history, label, |store| {
+            change(store, notes, &task.path, &mut |c| update_task(&task.path, c, task, patch, description), None)
+        })
     }
 
     pub fn remove(&mut self, task: &TaskRef) -> Result<(), String> {
@@ -270,7 +288,9 @@ impl Actions<'_> {
     pub fn add(&mut self, project: &str, at: &Placement, task: &NewTask, description: &str) -> Result<(), String> {
         let label = format!("adding “{}”", display_title(&task.title));
         let notes = &mut *self.notes;
-        step(self.store, self.history, label, |store| change(store, notes, project, &mut |c| insert_task(project, c, at, task, description), None))
+        step(self.store, self.history, label, |store| {
+            change(store, notes, project, &mut |c| insert_task(project, c, at, task, description), None)
+        })
     }
 
     /// Moves a task and its subtree into another section, parent or project.
@@ -328,7 +348,12 @@ impl Actions<'_> {
     }
 
     /// Moves or retimes one occurrence only; `None` restores it to the rule.
-    pub fn reschedule(&mut self, task: &TaskRef, day: &str, moved: Option<(Option<String>, Option<String>, Option<u32>)>) -> Result<(), String> {
+    pub fn reschedule(
+        &mut self,
+        task: &TaskRef,
+        day: &str,
+        moved: Option<(Option<String>, Option<String>, Option<u32>)>,
+    ) -> Result<(), String> {
         let label = format!("moving {} on {day}", step_name(task));
         let notes = &mut *self.notes;
         step(self.store, self.history, label, |store| {
@@ -363,18 +388,45 @@ impl Actions<'_> {
         let notes = &mut *self.notes;
         step(self.store, self.history, label, |store| {
             let mut new_id = None;
-            change(store, notes, &task.path, &mut |c| split_series(&task.path, c, task, day, patch).map(|(content, id)| {
-                new_id = Some(id);
-                content
-            }), None)?;
+            change(
+                store,
+                notes,
+                &task.path,
+                &mut |c| {
+                    split_series(&task.path, c, task, day, patch).map(|(content, id)| {
+                        new_id = Some(id);
+                        content
+                    })
+                },
+                None,
+            )?;
             let Some(new_id) = new_id.filter(|id| Some(id) != task.id.as_ref()) else { return Ok(()) };
             for placed in placed {
-                change(store, notes, &placed.path, &mut |c| {
-                    let note = parse_task_note(&placed.path, c);
-                    let Some(entry) = note.tasks.iter().find(|t| placed.id.is_some() && t.id == placed.id).or_else(|| note.tasks.iter().find(|t| t.line == placed.line)) else { return Ok(c.to_owned()) };
-                    let Some(block) = entry.block.clone() else { return Ok(c.to_owned()) };
-                    update_task(&placed.path, c, &entry.reference(), &TaskPatch { block: Some(Some(BlockSlot { routine: new_id.clone(), ..block })), ..TaskPatch::default() }, None)
-                }, None)?;
+                change(
+                    store,
+                    notes,
+                    &placed.path,
+                    &mut |c| {
+                        let note = parse_task_note(&placed.path, c);
+                        let Some(entry) = note
+                            .tasks
+                            .iter()
+                            .find(|t| placed.id.is_some() && t.id == placed.id)
+                            .or_else(|| note.tasks.iter().find(|t| t.line == placed.line))
+                        else {
+                            return Ok(c.to_owned());
+                        };
+                        let Some(block) = entry.block.clone() else { return Ok(c.to_owned()) };
+                        update_task(
+                            &placed.path,
+                            c,
+                            &entry.reference(),
+                            &TaskPatch { block: Some(Some(BlockSlot { routine: new_id.clone(), ..block })), ..TaskPatch::default() },
+                            None,
+                        )
+                    },
+                    None,
+                )?;
             }
             Ok(())
         })
@@ -429,7 +481,9 @@ impl Actions<'_> {
             patch.time = Some(None);
         }
         let notes = &mut *self.notes;
-        step(self.store, self.history, label, |store| change(store, notes, &task.path, &mut |c| update_task(&task.path, c, task, &patch, None), None))
+        step(self.store, self.history, label, |store| {
+            change(store, notes, &task.path, &mut |c| update_task(&task.path, c, task, &patch, None), None)
+        })
     }
 
     /// `undoTaskChange`: undoes or redoes the vault's last task change; the
@@ -446,7 +500,11 @@ impl Actions<'_> {
                 let label = step.label.clone();
                 let path = note.path.clone();
                 self.store.history.put(direction, step);
-                return format!("{} has changed since, so the {label} can’t be {}.", project_name(&path), if undoing { "undone" } else { "redone" });
+                return format!(
+                    "{} has changed since, so the {label} can’t be {}.",
+                    project_name(&path),
+                    if undoing { "undone" } else { "redone" }
+                );
             }
         }
         for note in &step.notes {

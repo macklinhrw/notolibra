@@ -48,7 +48,8 @@ pub enum Step {
 pub const MIGRATIONS: &[Step] = &[
     // 0 → 1: places and visits, bookmarks, favicons, import provenance,
     // imported sessions, the change log and settings.
-    Step::Sql(r#"
+    Step::Sql(
+        r#"
     CREATE TABLE places (
         id INTEGER PRIMARY KEY,
         guid TEXT NOT NULL UNIQUE,
@@ -135,7 +136,8 @@ pub const MIGRATIONS: &[Step] = &[
     CREATE INDEX changes_seq ON changes(seq);
 
     CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-    "#),
+    "#,
+    ),
     // 1 → 2: bookmarks become notes.
     Step::Rust(bookmarks_become_notes),
 ];
@@ -184,7 +186,10 @@ pub const FILE_NAME: &str = "browser-data.sqlite";
 pub enum StoreError {
     Sqlite(rusqlite::Error),
     /// The database is from a newer app.
-    TooNew { found: i64, supported: i64 },
+    TooNew {
+        found: i64,
+        supported: i64,
+    },
     /// An entry that doesn't exist, or an operation it can't take.
     Invalid(String),
 }
@@ -296,7 +301,15 @@ impl Store {
             }
             None => None,
         };
-        Ok(Store { inner: Arc::new(Inner { connection: Mutex::new(connection), reader, settings: Mutex::new(settings), path, revision: AtomicU64::new(0) }) })
+        Ok(Store {
+            inner: Arc::new(Inner {
+                connection: Mutex::new(connection),
+                reader,
+                settings: Mutex::new(settings),
+                path,
+                revision: AtomicU64::new(0),
+            }),
+        })
     }
 
     /// The database file, unless it's in memory.
@@ -328,7 +341,8 @@ impl Store {
     /// Changes recorded after `seq`, oldest first, at most `limit`.
     pub fn changes_since(&self, seq: i64, limit: usize) -> Result<Vec<Change>> {
         let connection = self.lock();
-        let mut statement = connection.prepare_cached("SELECT entity, guid, seq, deleted FROM changes WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
+        let mut statement =
+            connection.prepare_cached("SELECT entity, guid, seq, deleted FROM changes WHERE seq > ?1 ORDER BY seq LIMIT ?2")?;
         let rows = statement.query_map(params![seq, limit as i64], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?, row.get::<_, bool>(3)?))
         })?;
@@ -348,7 +362,10 @@ impl Store {
     }
 
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
-        self.lock().execute("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value", params![key, value])?;
+        self.lock().execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
         self.inner.settings.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key.to_owned(), value.to_owned());
         Ok(())
     }
@@ -365,8 +382,14 @@ impl Store {
 
 /// Records a change to an entity in the log (inside the caller's transaction).
 pub(crate) fn record_change(connection: &Connection, entity: Entity, guid: &str, deleted: bool) -> rusqlite::Result<()> {
-    let seq: i64 = connection.query_row("SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'change-seq'), 0) + 1", [], |row| row.get(0))?;
-    connection.execute("INSERT INTO meta (key, value) VALUES ('change-seq', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [seq.to_string()])?;
+    let seq: i64 =
+        connection.query_row("SELECT COALESCE((SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'change-seq'), 0) + 1", [], |row| {
+            row.get(0)
+        })?;
+    connection.execute(
+        "INSERT INTO meta (key, value) VALUES ('change-seq', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        [seq.to_string()],
+    )?;
     connection.execute(
         "INSERT INTO changes (entity, guid, seq, deleted) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(entity, guid) DO UPDATE SET seq = excluded.seq, deleted = excluded.deleted",
@@ -456,7 +479,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join(FILE_NAME)).unwrap();
         assert!(store.inner.reader.is_some());
-        let visit = crate::history::Visit { url: "https://a.example/".into(), title: Some("A".into()), time: 1_792_000_000_000, transition: crate::history::Transition::Typed };
+        let visit = crate::history::Visit {
+            url: "https://a.example/".into(),
+            title: Some("A".into()),
+            time: 1_792_000_000_000,
+            transition: crate::history::Transition::Typed,
+        };
         store.record_visit(&visit).unwrap();
         assert_eq!(store.suggest("a.ex", 5).unwrap().len(), 1);
     }
@@ -487,7 +515,14 @@ mod tests {
         let store = Store::open(&path).unwrap();
         let x: i64 = store.lock().query_row("SELECT x FROM unrelated", [], |r| r.get(0)).unwrap();
         assert_eq!(x, 7);
-        let tables: i64 = store.lock().query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('places', 'visits', 'bookmark_index', 'changes')", [], |r| r.get(0)).unwrap();
+        let tables: i64 = store
+            .lock()
+            .query_row(
+                "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name IN ('places', 'visits', 'bookmark_index', 'changes')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
         assert_eq!(tables, 4);
     }
 

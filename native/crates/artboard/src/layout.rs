@@ -322,7 +322,11 @@ pub fn align_push(entries: &[Entry], side: Side, pad: f64) -> Moves {
     let cross = |r: &Rect| if horizontal { (r.y, r.h) } else { (r.x, r.w) };
     let mut order: Vec<&Entry> = entries.iter().collect();
     order.sort_by(|a, c| {
-        let key = if forward { start(&a.r#box) - start(&c.r#box) } else { start(&c.r#box) + length(&c.r#box) - start(&a.r#box) - length(&a.r#box) };
+        let key = if forward {
+            start(&a.r#box) - start(&c.r#box)
+        } else {
+            start(&c.r#box) + length(&c.r#box) - start(&a.r#box) - length(&a.r#box)
+        };
         cmp_f64(key, 0.).then_with(|| by_id(a, c))
     });
     let mut placed: Vec<Rect> = Vec::new();
@@ -330,7 +334,13 @@ pub fn align_push(entries: &[Entry], side: Side, pad: f64) -> Moves {
         let (c0, cl) = cross(&entry.r#box);
         let size = length(&entry.r#box);
         // `edge` is the near side for left/top and the far side for right/bottom.
-        let mut edge = if forward { if horizontal { b.x } else { b.y } } else if horizontal { b.x + b.w } else { b.y + b.h };
+        let mut edge = if forward {
+            if horizontal { b.x } else { b.y }
+        } else if horizontal {
+            b.x + b.w
+        } else {
+            b.y + b.h
+        };
         let mut scan = true;
         let mut guard = 0;
         while scan && guard < 10_000 {
@@ -368,7 +378,8 @@ pub fn distribute(entries: &[Entry], horizontal: bool, pad: f64) -> Moves {
         return moves;
     }
     let mut order: Vec<&Entry> = entries.iter().collect();
-    order.sort_by(|a, c| (if horizontal { cmp_f64(a.r#box.x, c.r#box.x) } else { cmp_f64(a.r#box.y, c.r#box.y) }).then_with(|| by_id(a, c)));
+    order
+        .sort_by(|a, c| (if horizontal { cmp_f64(a.r#box.x, c.r#box.x) } else { cmp_f64(a.r#box.y, c.r#box.y) }).then_with(|| by_id(a, c)));
     let mut reference = order[0];
     for entry in &order {
         if if horizontal { entry.r#box.w > reference.r#box.w } else { entry.r#box.h > reference.r#box.h } {
@@ -440,10 +451,12 @@ mod tests {
         a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 && a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6
     }
     fn placed(moves: &Moves, list: &[Entry]) -> Vec<Rect> {
-        list.iter().map(|e| {
-            let (dx, dy) = moves.get(&e.id).copied().unwrap_or((0., 0.));
-            Rect { x: e.r#box.x + dx, y: e.r#box.y + dy, ..e.r#box }
-        }).collect()
+        list.iter()
+            .map(|e| {
+                let (dx, dy) = moves.get(&e.id).copied().unwrap_or((0., 0.));
+                Rect { x: e.r#box.x + dx, y: e.r#box.y + dy, ..e.r#box }
+            })
+            .collect()
     }
     fn entries() -> Vec<Entry> {
         [[300., 200.], [120., 400.], [250., 250.], [80., 60.], [500., 120.], [90., 90.], [200., 310.], [150., 75.]]
@@ -489,7 +502,8 @@ mod tests {
         assert!(x(&moves, 1) < x(&moves, 0) && x(&moves, 0) < x(&moves, 2));
         let reversed = arrange(&list, SortKind::Name, 10., true, 10., &mut never);
         assert_eq!(x(&reversed, 2), 0.);
-        let squares: Vec<Entry> = entries()[..4].iter().map(|e| Entry { r#box: Rect { w: 100., h: 100., ..e.r#box }, ..e.clone() }).collect();
+        let squares: Vec<Entry> =
+            entries()[..4].iter().map(|e| Entry { r#box: Rect { w: 100., h: 100., ..e.r#box }, ..e.clone() }).collect();
         let rows = placed(&flow_rows(&squares, 1., 10.), &squares);
         let mut ys: Vec<f64> = rows.iter().map(|r| r.y).collect();
         ys.dedup();

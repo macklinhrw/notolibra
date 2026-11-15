@@ -42,8 +42,30 @@ fn maps_diagnostics_to_offsets_with_the_rule_code_in_the_source() {
     ];
     let list = diagnostics(&view, "Fake", &items);
     assert_eq!(list.len(), 3);
-    assert_eq!(list[0], Diagnostic { start: 6, end: 11, severity: Severity::Warning, message: "bad word".into(), source: Some("Fake (E1)".into()), unnecessary: false, deprecated: false });
-    assert_eq!(list[1], Diagnostic { start: 12, end: 18, severity: Severity::Error, message: "no severity".into(), source: Some("lint".into()), unnecessary: false, deprecated: false });
+    assert_eq!(
+        list[0],
+        Diagnostic {
+            start: 6,
+            end: 11,
+            severity: Severity::Warning,
+            message: "bad word".into(),
+            source: Some("Fake (E1)".into()),
+            unnecessary: false,
+            deprecated: false
+        }
+    );
+    assert_eq!(
+        list[1],
+        Diagnostic {
+            start: 12,
+            end: 18,
+            severity: Severity::Error,
+            message: "no severity".into(),
+            source: Some("lint".into()),
+            unnecessary: false,
+            deprecated: false
+        }
+    );
     assert_eq!(list[2].source.as_deref(), Some("Fake (2304)"));
 }
 
@@ -114,7 +136,8 @@ fn carries_completion_through_edits_made_while_it_was_asked() {
 
 #[test]
 fn caps_long_lists_keeping_matches_for_the_typed_word() {
-    let items: Vec<Value> = (0..2400).map(|i| json!({ "label": if i == 2399 { "worldly".to_owned() } else { format!("item{i}") } })).collect();
+    let items: Vec<Value> =
+        (0..2400).map(|i| json!({ "label": if i == 2399 { "worldly".to_owned() } else { format!("item{i}") } })).collect();
     let view = View::current(Rope::from_str(TEXT));
     let list = completion(&view, 8, &Value::Array(items)).unwrap();
     assert_eq!(list.items.len(), MAX_COMPLETIONS);
@@ -146,7 +169,10 @@ fn converts_signature_parameters_to_byte_offsets() {
     assert_eq!(help.parameters, vec![(2, 8), (10, 17)]);
     assert_eq!((help.active_parameter, help.overloads.as_deref()), (1, Some("2/2")));
     // Offsets as given, in UTF-16 units of the label.
-    let help = signature_help(&json!({ "signatures": [{ "label": "g(é, y)", "parameters": [{ "label": [2, 3] }, { "label": [5, 6] }] }], "activeParameter": 1 })).unwrap();
+    let help = signature_help(
+        &json!({ "signatures": [{ "label": "g(é, y)", "parameters": [{ "label": [2, 3] }, { "label": [5, 6] }] }], "activeParameter": 1 }),
+    )
+    .unwrap();
     assert_eq!(help.parameters, vec![(2, 4), (6, 7)]);
     assert_eq!((help.active_parameter, help.overloads), (1, None));
     assert!(signature_help(&json!({ "signatures": [] })).is_none());
@@ -165,7 +191,10 @@ fn resolves_definitions_from_location_and_location_link() {
 #[test]
 fn maps_formatting_edits() {
     let view = View::current(Rope::from_str(TEXT));
-    assert_eq!(formatting(&view, &json!([{ "range": range((1, 0), (1, 6)), "newText": "SECOND" }])), vec![Edit { start: 12, end: 18, text: "SECOND".into() }]);
+    assert_eq!(
+        formatting(&view, &json!([{ "range": range((1, 0), (1, 6)), "newText": "SECOND" }])),
+        vec![Edit { start: 12, end: 18, text: "SECOND".into() }]
+    );
     assert_eq!(formatting(&view, &Value::Null), vec![]);
 }
 

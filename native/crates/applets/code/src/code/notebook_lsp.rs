@@ -193,7 +193,13 @@ impl LanguageBridge for CellBridge {
         Some(Box::pin(languages.hover_reply(&path, at)))
     }
 
-    fn completion(&self, text: &Rope, version: u64, offset: usize, trigger: Trigger) -> Option<Answer<Option<Versioned<code_lsp::CompletionList>>>> {
+    fn completion(
+        &self,
+        text: &Rope,
+        version: u64,
+        offset: usize,
+        trigger: Trigger,
+    ) -> Option<Answer<Option<Versioned<code_lsp::CompletionList>>>> {
         let (languages, path, at) = self.joined.borrow_mut().place(&self.id, text, offset)?;
         let answer = languages.completion(&path, at, trigger);
         let (joined, id) = (self.joined.clone(), self.id.clone());
@@ -206,7 +212,11 @@ impl LanguageBridge for CellBridge {
             }
             let span = joined.span(&id)?.clone();
             let inside = |edit: &code_lsp::Edit| edit.start >= span.start && edit.end <= span.start + span.len;
-            let local = |edit: &code_lsp::Edit| code_lsp::Edit { start: edit.start - span.start, end: edit.end - span.start, text: edit.text.clone() };
+            let local = |edit: &code_lsp::Edit| code_lsp::Edit {
+                start: edit.start - span.start,
+                end: edit.end - span.start,
+                text: edit.text.clone(),
+            };
             let items = list
                 .value
                 .items
@@ -250,7 +260,9 @@ impl LanguageBridge for CellBridge {
 /// Problems about notebook habits, not mistakes: a cell's last value shown,
 /// `await` at the top level (IPython runs it), names IPython defines.
 pub fn is_notebook_noise(message: &str) -> bool {
-    message.contains("Expression value is unused") || message.contains("allowed only within async function") || message.contains("\"get_ipython\" is not defined")
+    message.contains("Expression value is unused")
+        || message.contains("allowed only within async function")
+        || message.contains("\"get_ipython\" is not defined")
 }
 
 #[cfg(test)]

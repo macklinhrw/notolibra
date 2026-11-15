@@ -43,7 +43,19 @@ pub struct Scene {
 
 impl Default for Scene {
     fn default() -> Self {
-        Scene { x: 0.0, y: 0.0, w: 0.0, h: 0.0, view: IDENTITY, projection: IDENTITY, background: None, ambient: [0.5; 3], ground: None, lights: Vec::new(), objects: Vec::new() }
+        Scene {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+            view: IDENTITY,
+            projection: IDENTITY,
+            background: None,
+            ambient: [0.5; 3],
+            ground: None,
+            lights: Vec::new(),
+            objects: Vec::new(),
+        }
     }
 }
 
@@ -252,7 +264,14 @@ fn floats_or_none<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<f32>>, D
 fn indices<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u32>>, D::Error> {
     let v = Option::<Vec<Option<f64>>>::deserialize(d)?;
     // An index that isn't a whole number in range names no vertex: its primitive is dropped.
-    Ok(v.map(|v| v.into_iter().map(|x| match x { Some(x) if x >= 0.0 && x < u32::MAX as f64 && x.fract() == 0.0 => x as u32, _ => u32::MAX }).collect()))
+    Ok(v.map(|v| {
+        v.into_iter()
+            .map(|x| match x {
+                Some(x) if x >= 0.0 && x < u32::MAX as f64 && x.fract() == 0.0 => x as u32,
+                _ => u32::MAX,
+            })
+            .collect()
+    }))
 }
 
 /// `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` as sRGB with straight alpha, 0–1.

@@ -195,7 +195,8 @@ fn save(store: &Path, text: &str) -> Result<String, String> {
 }
 
 fn load(store: &Path, hash: &str) -> Result<String, String> {
-    std::fs::read_to_string(snapshot_path(store, hash)).map_err(|_| format!("The snapshot {} isn't in the Learn store any more, so this can't be undone.", &hash[..hash.len().min(12)]))
+    std::fs::read_to_string(snapshot_path(store, hash))
+        .map_err(|_| format!("The snapshot {} isn't in the Learn store any more, so this can't be undone.", &hash[..hash.len().min(12)]))
 }
 
 /// A file's text, `None` when it doesn't exist.
@@ -257,7 +258,10 @@ pub fn problems(draft: &Draft) -> Vec<String> {
 
 /// A new log's text.
 fn new_log(lesson: &str) -> String {
-    format!("---\ntype: decision-log\nlesson: {}\n---\n# {lesson}: decisions\n", note_model::frontmatter::json_string(&format!("[[{lesson}]]")))
+    format!(
+        "---\ntype: decision-log\nlesson: {}\n---\n# {lesson}: decisions\n",
+        note_model::frontmatter::json_string(&format!("[[{lesson}]]"))
+    )
 }
 
 /// A decision's section.
@@ -291,7 +295,15 @@ fn section(id: &str, at: DateTime<Utc>, draft: &Draft, changes: &[Change]) -> St
 /// touch (before and after) in `store`, applies the edits and appends the
 /// decision to `Decisions.md`. One edit per file, inside the lesson's
 /// folder. Returns the decision and the vault paths written or removed.
-pub fn record(vault: &Path, store: &Path, lesson_folder: &str, lesson: &str, draft: &Draft, edits: &[Edit], at: DateTime<Utc>) -> Result<(Decision, Vec<String>), String> {
+pub fn record(
+    vault: &Path,
+    store: &Path,
+    lesson_folder: &str,
+    lesson: &str,
+    draft: &Draft,
+    edits: &[Edit],
+    at: DateTime<Utc>,
+) -> Result<(Decision, Vec<String>), String> {
     let problems = problems(draft);
     if !problems.is_empty() {
         return Err(problems.join("\n"));
@@ -319,7 +331,11 @@ pub fn record(vault: &Path, store: &Path, lesson_folder: &str, lesson: &str, dra
             EditText::Keep => before.clone(),
         };
         if matches!(e.text, EditText::Keep | EditText::Delete) && before.is_none() {
-            return Err(format!("{} doesn't exist, so it can't be {}.", e.path, if e.text == EditText::Delete { "removed" } else { "kept" }));
+            return Err(format!(
+                "{} doesn't exist, so it can't be {}.",
+                e.path,
+                if e.text == EditText::Delete { "removed" } else { "kept" }
+            ));
         }
         let before_hash = before.as_deref().map(|t| save(store, t)).transpose()?;
         let after_hash = after.as_deref().map(|t| save(store, t)).transpose()?;
@@ -435,7 +451,10 @@ pub fn parse(text: &str) -> Vec<Decision> {
         for (sub, text) in split(&section, "### ") {
             match sub.to_lowercase().as_str() {
                 "analysis" => d.analysis = text.trim().to_owned(),
-                "states" | "answer states" => d.states = text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.trim_start_matches("- ").to_owned()).collect(),
+                "states" | "answer states" => {
+                    d.states =
+                        text.lines().map(str::trim).filter(|l| !l.is_empty()).map(|l| l.trim_start_matches("- ").to_owned()).collect()
+                }
                 "moves" => d.plans = text.lines().filter_map(parse_plan).collect(),
                 "changes" => d.changes = text.lines().filter_map(parse_change).collect(),
                 _ => {}
@@ -641,7 +660,12 @@ mod tests {
     const LESSON: &str = "---\ntype: lesson\nsequence: [\"[[A]]\", \"[[B]]\"]\nstage: teaching\n---\n# M\n\nThe goal.\n";
 
     fn draft(moves: &[(&str, &str)]) -> Draft {
-        Draft { title: "After [[Quiz A]] (56%, not passed)".into(), analysis: "Paired indexing failed twice.".into(), states: vec!["Question 3 · misconception · \"rows first\"".into()], moves: moves.iter().map(|(m, p)| (m.to_string(), p.to_string())).collect() }
+        Draft {
+            title: "After [[Quiz A]] (56%, not passed)".into(),
+            analysis: "Paired indexing failed twice.".into(),
+            states: vec!["Question 3 · misconception · \"rows first\"".into()],
+            moves: moves.iter().map(|(m, p)| (m.to_string(), p.to_string())).collect(),
+        }
     }
 
     #[test]
@@ -667,11 +691,29 @@ mod tests {
         let reordered = LESSON.replace("[\"[[A]]\", \"[[B]]\"]", "[\"[[C]]\", \"[[B]]\", \"[[A]]\"]");
         let edits = vec![
             Edit { path: lesson.into(), text: EditText::Write(reordered.clone()), what: "the sequence".into() },
-            Edit { path: "Learning/M/Atoms/Skills/C.md".into(), text: EditText::Write("---\ntype: skill-atom\n---\n# C\n".into()), what: "created [[C]]".into() },
+            Edit {
+                path: "Learning/M/Atoms/Skills/C.md".into(),
+                text: EditText::Write("---\ntype: skill-atom\n---\n# C\n".into()),
+                what: "created [[C]]".into(),
+            },
             Edit { path: skill.into(), text: EditText::Delete, what: "retired [[A]] · dropped".into() },
             Edit { path: explainer.into(), text: EditText::Keep, what: "kept before its repair section".into() },
         ];
-        let (d, written) = record(&vault, &store, "Learning/M", "M", &draft(&[("reorder", "C first."), ("add_atom", "C is missing."), ("retire_atom", "A is known."), ("extend_explainer", "Repair A's page.")]), &edits, at("2026-11-03T18:40:12Z")).unwrap();
+        let (d, written) = record(
+            &vault,
+            &store,
+            "Learning/M",
+            "M",
+            &draft(&[
+                ("reorder", "C first."),
+                ("add_atom", "C is missing."),
+                ("retire_atom", "A is known."),
+                ("extend_explainer", "Repair A's page."),
+            ]),
+            &edits,
+            at("2026-11-03T18:40:12Z"),
+        )
+        .unwrap();
         assert!(d.id.starts_with("d-20261103-184012-") && d.undoable && !d.undone, "{d:?}");
         assert_eq!(d.moves, ["reorder", "add_atom", "retire_atom", "extend_explainer"]);
         assert_eq!(d.plans[0], ("reorder".to_owned(), "C first.".to_owned()));
@@ -693,7 +735,10 @@ mod tests {
         let undone = undo_report(&vault, &store, "Learning/M", &d.id).unwrap();
         // The sequence goes back; the summary added since stays.
         let lesson_now = std::fs::read_to_string(vault.join(lesson)).unwrap();
-        assert!(lesson_now.contains("sequence: [\"[[A]]\", \"[[B]]\"]") && lesson_now.contains("stage_summary: \"Re-checks\""), "{lesson_now}");
+        assert!(
+            lesson_now.contains("sequence: [\"[[A]]\", \"[[B]]\"]") && lesson_now.contains("stage_summary: \"Re-checks\""),
+            "{lesson_now}"
+        );
         assert!(!vault.join("Learning/M/Atoms/Skills/C.md").exists(), "made by it: removed");
         assert!(std::fs::read_to_string(vault.join(skill)).unwrap().contains("Old."), "removed by it: made again");
         assert_eq!(std::fs::read_to_string(vault.join(explainer)).unwrap(), "<p>v1</p>", "kept: restored");
@@ -710,10 +755,28 @@ mod tests {
         let lesson = "Learning/M/M.md";
         std::fs::write(vault.join(lesson), LESSON).unwrap();
         let first = LESSON.replace("[\"[[A]]\", \"[[B]]\"]", "[\"[[B]]\", \"[[A]]\"]");
-        let (d1, _) = record(&vault, &store, "Learning/M", "M", &draft(&[("reorder", "B first.")]), &[Edit { path: lesson.into(), text: EditText::Write(first.clone()), what: "the sequence".into() }], at("2026-11-03T10:00:00Z")).unwrap();
+        let (d1, _) = record(
+            &vault,
+            &store,
+            "Learning/M",
+            "M",
+            &draft(&[("reorder", "B first.")]),
+            &[Edit { path: lesson.into(), text: EditText::Write(first.clone()), what: "the sequence".into() }],
+            at("2026-11-03T10:00:00Z"),
+        )
+        .unwrap();
         // A second decision reorders again, and edits the goal.
         let second = first.replace("[\"[[B]]\", \"[[A]]\"]", "[\"[[B]]\"]").replace("The goal.", "The goal, narrowed.");
-        let (d2, _) = record(&vault, &store, "Learning/M", "M", &draft(&[("reorder", "A dropped.")]), &[Edit { path: lesson.into(), text: EditText::Write(second.clone()), what: "the sequence".into() }], at("2026-11-03T11:00:00Z")).unwrap();
+        let (d2, _) = record(
+            &vault,
+            &store,
+            "Learning/M",
+            "M",
+            &draft(&[("reorder", "A dropped.")]),
+            &[Edit { path: lesson.into(), text: EditText::Write(second.clone()), what: "the sequence".into() }],
+            at("2026-11-03T11:00:00Z"),
+        )
+        .unwrap();
         // Undoing the first: its sequence was changed since, so it stays.
         let undone = undo_report(&vault, &store, "Learning/M", &d1.id).unwrap();
         assert_eq!(std::fs::read_to_string(vault.join(lesson)).unwrap(), second);
@@ -725,7 +788,16 @@ mod tests {
         let log = std::fs::read_to_string(vault.join("Learning/M/Decisions.md")).unwrap();
         let all = parse(&log);
         assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), [d2.id.as_str(), d1.id.as_str()]);
-        let (d3, _) = record(&vault, &store, "Learning/M", "M", &draft(&[("reorder", "Back.")]), &[Edit { path: lesson.into(), text: EditText::Write(LESSON.into()), what: "the sequence".into() }], at("2026-11-03T12:00:00Z")).unwrap();
+        let (d3, _) = record(
+            &vault,
+            &store,
+            "Learning/M",
+            "M",
+            &draft(&[("reorder", "Back.")]),
+            &[Edit { path: lesson.into(), text: EditText::Write(LESSON.into()), what: "the sequence".into() }],
+            at("2026-11-03T12:00:00Z"),
+        )
+        .unwrap();
         let _ = std::fs::remove_dir_all(store.join(SNAPSHOTS));
         let log = std::fs::read_to_string(vault.join("Learning/M/Decisions.md")).unwrap();
         assert!(!parse_in(&log, &store)[0].undoable);
@@ -733,9 +805,15 @@ mod tests {
         // Refused: outside the folder, twice the same file, the log itself.
         let e = |p: &str| Edit { path: p.into(), text: EditText::Write("x".into()), what: "x".into() };
         let d = draft(&[("reorder", "x")]);
-        assert!(record(&vault, &store, "Learning/M", "M", &d, &[e("Learning/Other/x.md")], Utc::now()).unwrap_err().contains("inside the lesson's folder"));
+        assert!(
+            record(&vault, &store, "Learning/M", "M", &d, &[e("Learning/Other/x.md")], Utc::now())
+                .unwrap_err()
+                .contains("inside the lesson's folder")
+        );
         assert!(record(&vault, &store, "Learning/M", "M", &d, &[e(lesson), e(lesson)], Utc::now()).unwrap_err().contains("twice"));
-        assert!(record(&vault, &store, "Learning/M", "M", &d, &[e("Learning/M/Decisions.md")], Utc::now()).unwrap_err().contains("log itself"));
+        assert!(
+            record(&vault, &store, "Learning/M", "M", &d, &[e("Learning/M/Decisions.md")], Utc::now()).unwrap_err().contains("log itself")
+        );
     }
 
     #[test]
@@ -743,7 +821,10 @@ mod tests {
         let log = "---\ndate: \"2026-10-29\"\n---\n# Decisions\n\n## 2026-10-29 · Rebuild after the diagnostic\n\n### Analysis\n\nScore 52%.\n\n### Answer states\n\n| # | Skill | State |\n|---|---|---|\n| 1 | A | sound |\n\n### Moves\n\n- **retire_atom**: [[Estimate]] is known.\n- **requiz**: [[Neuron]] was a guess.\n- **continue, with the explainers aimed at the gap**: as planned.\n\n## 2026-10-29 · MLP skill now requires backward()\n\n**Move:** it gains a requirement.\n";
         let all = parse(log);
         assert_eq!(all.len(), 2);
-        assert_eq!((all[1].id.as_str(), all[1].when.as_str(), all[1].title.as_str()), ("legacy-1", "2026-10-29", "Rebuild after the diagnostic"));
+        assert_eq!(
+            (all[1].id.as_str(), all[1].when.as_str(), all[1].title.as_str()),
+            ("legacy-1", "2026-10-29", "Rebuild after the diagnostic")
+        );
         assert_eq!(all[1].moves, ["retire_atom", "requiz", "continue"]);
         assert!(!all[1].undoable && !all[0].undoable && all[0].moves.is_empty());
         assert_eq!(all[1].analysis, "Score 52%.");

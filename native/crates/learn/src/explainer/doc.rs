@@ -73,7 +73,11 @@ pub enum Inline {
     Italic(Inlines),
     Code(Inlines),
     Colour(Colour, Inlines),
-    Link { href: String, kind: LinkKind, inlines: Inlines },
+    Link {
+        href: String,
+        kind: LinkKind,
+        inlines: Inlines,
+    },
     /// Inline TeX (`$…$`), as written.
     Math(String),
     Sub(Inlines),
@@ -83,7 +87,10 @@ pub enum Inline {
     Strike(Inlines),
     Underline(Inlines),
     /// `<term-link>`: a term of the lesson's `Terminology.md`.
-    Term { term: String, inlines: Inlines },
+    Term {
+        term: String,
+        inlines: Inlines,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,38 +128,87 @@ pub enum AsideKind {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Block {
     /// A `section`; numbered when it's on the page's top level and has an `h2` (its title).
-    Section { id: Option<String>, number: Option<usize>, title: Inlines, blocks: Vec<Block> },
+    Section {
+        id: Option<String>,
+        number: Option<usize>,
+        title: Inlines,
+        blocks: Vec<Block>,
+    },
     /// `h3` and `h4` (and, outside their places, `h1` and `h2`).
-    Heading { level: u8, id: Option<String>, inlines: Inlines },
-    Paragraph { kind: ParagraphKind, inlines: Inlines },
+    Heading {
+        level: u8,
+        id: Option<String>,
+        inlines: Inlines,
+    },
+    Paragraph {
+        kind: ParagraphKind,
+        inlines: Inlines,
+    },
     /// `$$…$$` on its own, as written.
     DisplayMath(String),
     /// Each item's inline content is a paragraph; nested lists stay nested.
-    List { ordered: bool, items: Vec<Vec<Block>> },
+    List {
+        ordered: bool,
+        items: Vec<Vec<Block>>,
+    },
     /// `ul.checklist`: each item and its `data-minutes`.
-    Checklist { id: Option<String>, items: Vec<(Vec<Block>, Option<u32>)> },
+    Checklist {
+        id: Option<String>,
+        items: Vec<(Vec<Block>, Option<u32>)>,
+    },
     /// The `h4` is the title (a checkpoint has none).
-    Aside { kind: AsideKind, id: Option<String>, title: Option<Inlines>, blocks: Vec<Block> },
+    Aside {
+        kind: AsideKind,
+        id: Option<String>,
+        title: Option<Inlines>,
+        blocks: Vec<Block>,
+    },
     /// `div.columns`: one column per child (a card column is `[Block::Card]`).
     /// `widths` are relative (`data-widths`, else 1 each); with more columns
     /// than widths, the rest wrap to a new row, as a CSS grid does.
-    Columns { id: Option<String>, widths: Vec<f32>, columns: Vec<Vec<Block>> },
+    Columns {
+        id: Option<String>,
+        widths: Vec<f32>,
+        columns: Vec<Vec<Block>>,
+    },
     /// `div.grid`: equal cells, one per child, `columns` to a row
     /// (`data-columns`; fewer on a narrow pane), `gap` apart (`data-gap`).
-    Grid { id: Option<String>, columns: usize, gap: GridGap, cells: Vec<Vec<Block>> },
+    Grid {
+        id: Option<String>,
+        columns: usize,
+        gap: GridGap,
+        cells: Vec<Vec<Block>>,
+    },
     /// A `div.card` (alone, or as a column).
-    Card { id: Option<String>, blocks: Vec<Block> },
+    Card {
+        id: Option<String>,
+        blocks: Vec<Block>,
+    },
     Figure(Figure),
     Table(Table),
     Code(Code),
     /// `pre.mermaid`: a Mermaid definition, drawn as its diagram.
-    Diagram { id: Option<String>, source: String },
-    Details { id: Option<String>, open: bool, summary: Inlines, blocks: Vec<Block> },
+    Diagram {
+        id: Option<String>,
+        source: String,
+    },
+    Details {
+        id: Option<String>,
+        open: bool,
+        summary: Inlines,
+        blocks: Vec<Block>,
+    },
     Rule,
     Image(Image),
     /// `<quiz-link>`; `skill` is `None` for the skill the file is named for.
-    QuizLink { skill: Option<String>, inlines: Inlines },
-    StopWatch { id: Option<String>, laps: Vec<String> },
+    QuizLink {
+        skill: Option<String>,
+        inlines: Inlines,
+    },
+    StopWatch {
+        id: Option<String>,
+        laps: Vec<String>,
+    },
 }
 
 /// How far apart a `div.grid`'s cells are (`data-gap`).
@@ -285,8 +341,12 @@ impl Block {
     /// The block lists directly inside this block.
     pub fn children(&self) -> Vec<&[Block]> {
         match self {
-            Block::Section { blocks, .. } | Block::Aside { blocks, .. } | Block::Card { blocks, .. } | Block::Details { blocks, .. } => vec![blocks],
-            Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => items.iter().map(Vec::as_slice).collect(),
+            Block::Section { blocks, .. } | Block::Aside { blocks, .. } | Block::Card { blocks, .. } | Block::Details { blocks, .. } => {
+                vec![blocks]
+            }
+            Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => {
+                items.iter().map(Vec::as_slice).collect()
+            }
             Block::Checklist { items, .. } => items.iter().map(|(blocks, _)| blocks.as_slice()).collect(),
             Block::Figure(Figure { content: FigureContent::Blocks(blocks), .. }) => vec![blocks],
             _ => Vec::new(),
@@ -323,7 +383,15 @@ impl Inline {
     /// The inlines inside this one (bold, links, …); `None` for text, math and breaks.
     pub fn children(&self) -> Option<&Inlines> {
         match self {
-            Inline::Bold(c) | Inline::Italic(c) | Inline::Code(c) | Inline::Colour(_, c) | Inline::Sub(c) | Inline::Sup(c) | Inline::Kbd(c) | Inline::Strike(c) | Inline::Underline(c) => Some(c),
+            Inline::Bold(c)
+            | Inline::Italic(c)
+            | Inline::Code(c)
+            | Inline::Colour(_, c)
+            | Inline::Sub(c)
+            | Inline::Sup(c)
+            | Inline::Kbd(c)
+            | Inline::Strike(c)
+            | Inline::Underline(c) => Some(c),
             Inline::Link { inlines, .. } | Inline::Term { inlines, .. } => Some(inlines),
             Inline::Text(_) | Inline::Math(_) | Inline::Break => None,
         }
@@ -331,7 +399,15 @@ impl Inline {
 
     fn children_mut(&mut self) -> Option<&mut Inlines> {
         match self {
-            Inline::Bold(c) | Inline::Italic(c) | Inline::Code(c) | Inline::Colour(_, c) | Inline::Sub(c) | Inline::Sup(c) | Inline::Kbd(c) | Inline::Strike(c) | Inline::Underline(c) => Some(c),
+            Inline::Bold(c)
+            | Inline::Italic(c)
+            | Inline::Code(c)
+            | Inline::Colour(_, c)
+            | Inline::Sub(c)
+            | Inline::Sup(c)
+            | Inline::Kbd(c)
+            | Inline::Strike(c)
+            | Inline::Underline(c) => Some(c),
             Inline::Link { inlines, .. } | Inline::Term { inlines, .. } => Some(inlines),
             Inline::Text(_) | Inline::Math(_) | Inline::Break => None,
         }
@@ -419,7 +495,9 @@ pub fn parse(html: &str) -> Doc {
 /// ([`Doc::labels`]). Never fails.
 pub fn parse_fragment(html: &str, labels: &BTreeMap<String, String>) -> Vec<Block> {
     use html5ever::{QualName, local_name, namespace_url, ns};
-    let dom = html5ever::parse_fragment(RcDom::default(), Default::default(), QualName::new(None, ns!(html), local_name!("body")), Vec::new()).one(html);
+    let dom =
+        html5ever::parse_fragment(RcDom::default(), Default::default(), QualName::new(None, ns!(html), local_name!("body")), Vec::new())
+            .one(html);
     // The fragment's nodes are under the `html` element the parser makes.
     let root = find(&dom.document, "html").unwrap_or_else(|| dom.document.clone());
     let parser = Parser { labels: labels.clone(), ids: labels.keys().cloned().collect(), ..Parser::default() };
@@ -739,7 +817,10 @@ struct Figures {
     numbered: usize,
 }
 
-const SKIPPED: &[&str] = &["script", "style", "template", "svg", "noscript", "iframe", "object", "embed", "video", "audio", "canvas", "head", "title", "meta", "link", "button", "input", "select", "textarea"];
+const SKIPPED: &[&str] = &[
+    "script", "style", "template", "svg", "noscript", "iframe", "object", "embed", "video", "audio", "canvas", "head", "title", "meta",
+    "link", "button", "input", "select", "textarea",
+];
 
 /// Elements that make blocks (anything else is inline or a wrapper).
 fn is_block(tag: &str) -> bool {
@@ -829,7 +910,9 @@ fn block_inlines(block: &Block) -> Inlines {
         Block::Aside { title, blocks: b, .. } => join([title.clone().unwrap_or_default(), blocks(b)]),
         Block::Details { summary, blocks: b, .. } => join([summary.clone(), blocks(b)]),
         Block::Card { blocks: b, .. } => blocks(b),
-        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => join(items.iter().map(|i| blocks(i))),
+        Block::List { items, .. } | Block::Columns { columns: items, .. } | Block::Grid { cells: items, .. } => {
+            join(items.iter().map(|i| blocks(i)))
+        }
         Block::Checklist { items, .. } => join(items.iter().map(|(i, _)| blocks(i))),
         Block::Table(t) => table(t),
         Block::Code(c) => code(c),
@@ -950,7 +1033,17 @@ fn split_lines(inlines: Inlines) -> Vec<Inlines> {
                 }
             }
             Inline::Break => lines.push(Vec::new()),
-            mut wrapper @ (Inline::Bold(_) | Inline::Italic(_) | Inline::Code(_) | Inline::Colour(..) | Inline::Sub(_) | Inline::Sup(_) | Inline::Kbd(_) | Inline::Strike(_) | Inline::Underline(_) | Inline::Link { .. } | Inline::Term { .. }) => {
+            mut wrapper @ (Inline::Bold(_)
+            | Inline::Italic(_)
+            | Inline::Code(_)
+            | Inline::Colour(..)
+            | Inline::Sub(_)
+            | Inline::Sup(_)
+            | Inline::Kbd(_)
+            | Inline::Strike(_)
+            | Inline::Underline(_)
+            | Inline::Link { .. }
+            | Inline::Term { .. }) => {
                 let children = std::mem::take(wrapper.children_mut().unwrap());
                 for (i, segment) in split_lines(children).into_iter().enumerate() {
                     if i > 0 {
@@ -972,7 +1065,14 @@ fn split_lines(inlines: Inlines) -> Vec<Inlines> {
 impl Parser {
     /// Figures numbered and indexed in document order, their programs
     /// found, the page's scripts and every id collected.
-    fn figures_and_scripts(&mut self, node: &Handle, figure: Option<(usize, Option<usize>, Option<String>)>, count: &mut Figures, doc: &mut Doc, page: &mut Vec<String>) {
+    fn figures_and_scripts(
+        &mut self,
+        node: &Handle,
+        figure: Option<(usize, Option<usize>, Option<String>)>,
+        count: &mut Figures,
+        doc: &mut Doc,
+        page: &mut Vec<String>,
+    ) {
         for child in node.children.borrow().iter() {
             let Some(t) = tag(child) else { continue };
             if let Some(id) = id(child) {
@@ -1041,8 +1141,12 @@ impl Parser {
         let mut extras = Vec::new();
         for child in node.children.borrow().iter() {
             match tag(child) {
-                Some("p") if has_class(child, "kicker") && doc.kicker.is_none() => doc.kicker = Some(self.inline_content(child, Mode::default())),
-                Some("p") if has_class(child, "byline") && doc.byline.is_none() => doc.byline = Some(self.inline_content(child, Mode::default())),
+                Some("p") if has_class(child, "kicker") && doc.kicker.is_none() => {
+                    doc.kicker = Some(self.inline_content(child, Mode::default()))
+                }
+                Some("p") if has_class(child, "byline") && doc.byline.is_none() => {
+                    doc.byline = Some(self.inline_content(child, Mode::default()))
+                }
                 Some("h1") if doc.heading.is_none() => doc.heading = Some(self.inline_content(child, Mode::default())),
                 _ => self.piece(child, Mode::default(), &mut extras),
             }
@@ -1204,7 +1308,12 @@ impl Parser {
                 let h2 = first_child(node, "h2");
                 let title = h2.as_ref().map(|h| self.inline_content(h, mode)).unwrap_or_default();
                 let skip = |c: &Handle| h2.as_ref().is_some_and(|h| Rc::ptr_eq(h, c));
-                Block::Section { id: id(node), number: self.sections.get(&key(node)).copied(), title, blocks: self.blocks_of(node, ParagraphKind::Plain, mode, &skip) }
+                Block::Section {
+                    id: id(node),
+                    number: self.sections.get(&key(node)).copied(),
+                    title,
+                    blocks: self.blocks_of(node, ParagraphKind::Plain, mode, &skip),
+                }
             }
             "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                 let level = t[1..].parse::<u8>().unwrap_or(4).min(4);
@@ -1226,7 +1335,12 @@ impl Parser {
             "ul" if has_class(node, "checklist") => {
                 let items = element_children(node)
                     .filter(|c| tag(c) == Some("li"))
-                    .map(|li| (self.blocks_of(&li, ParagraphKind::Plain, mode, none), attr(&li, "data-minutes").and_then(|m| m.trim().parse().ok())))
+                    .map(|li| {
+                        (
+                            self.blocks_of(&li, ParagraphKind::Plain, mode, none),
+                            attr(&li, "data-minutes").and_then(|m| m.trim().parse().ok()),
+                        )
+                    })
                     .collect();
                 Block::Checklist { id: id(node), items }
             }
@@ -1288,7 +1402,11 @@ impl Parser {
                     }
                 }
                 // As many to a row as it asks for; else two or three, by how many there are.
-                let columns = attr(node, "data-columns").and_then(|c| c.trim().parse::<usize>().ok()).filter(|c| *c > 0).unwrap_or(if cells.len() == 2 || cells.len() == 4 { 2 } else { 3 }).min(12);
+                let columns = attr(node, "data-columns")
+                    .and_then(|c| c.trim().parse::<usize>().ok())
+                    .filter(|c| *c > 0)
+                    .unwrap_or(if cells.len() == 2 || cells.len() == 4 { 2 } else { 3 })
+                    .min(12);
                 let gap = match attr(node, "data-gap").as_deref().map(str::trim) {
                     Some("tight") => GridGap::Tight,
                     Some("loose") => GridGap::Loose,
@@ -1296,16 +1414,27 @@ impl Parser {
                 };
                 Block::Grid { id: id(node), columns, gap, cells }
             }
-            "div" if has_class(node, "card") => Block::Card { id: id(node), blocks: self.blocks_of(node, ParagraphKind::Plain, mode, none) },
+            "div" if has_class(node, "card") => {
+                Block::Card { id: id(node), blocks: self.blocks_of(node, ParagraphKind::Plain, mode, none) }
+            }
             "figure" => Block::Figure(self.figure(node, mode)),
             "table" => Block::Table(self.table(node, mode)),
             "pre" if has_class(node, "mermaid") => Block::Diagram { id: id(node), source: text_of(node).trim().to_owned() },
             "pre" => Block::Code(self.code(node)),
             "details" => {
                 let summary = first_child(node, "summary");
-                let text = summary.as_ref().map(|s| self.inline_content(s, mode)).filter(|s| !s.is_empty()).unwrap_or_else(|| vec![Inline::Text("Details".into())]);
+                let text = summary
+                    .as_ref()
+                    .map(|s| self.inline_content(s, mode))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| vec![Inline::Text("Details".into())]);
                 let skip = |c: &Handle| summary.as_ref().is_some_and(|s| Rc::ptr_eq(s, c));
-                Block::Details { id: id(node), open: attr(node, "open").is_some(), summary: text, blocks: self.blocks_of(node, ParagraphKind::Plain, mode, &skip) }
+                Block::Details {
+                    id: id(node),
+                    open: attr(node, "open").is_some(),
+                    summary: text,
+                    blocks: self.blocks_of(node, ParagraphKind::Plain, mode, &skip),
+                }
             }
             "hr" => Block::Rule,
             "img" => Block::Image(image(node)),
@@ -1318,7 +1447,13 @@ impl Parser {
             }
             "stop-watch" => Block::StopWatch {
                 id: id(node),
-                laps: attr(node, "laps").unwrap_or_default().split(';').map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect(),
+                laps: attr(node, "laps")
+                    .unwrap_or_default()
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .map(str::to_string)
+                    .collect(),
             },
             // A wrapper (a plain `div`, a `header` inside the page, `li` outside a list, …): its content.
             _ => return self.blocks_of(node, ParagraphKind::Plain, mode, none),
@@ -1336,10 +1471,14 @@ impl Parser {
         } else {
             match (parts.as_slice(), parts.first().and_then(tag)) {
                 ([only], Some("table")) => FigureContent::Table(self.table(only, mode)),
-                ([only], Some("pre")) if has_class(only, "mermaid") => FigureContent::Blocks(vec![Block::Diagram { id: id(only), source: text_of(only).trim().to_owned() }]),
+                ([only], Some("pre")) if has_class(only, "mermaid") => {
+                    FigureContent::Blocks(vec![Block::Diagram { id: id(only), source: text_of(only).trim().to_owned() }])
+                }
                 ([only], Some("pre")) => FigureContent::Code(self.code(only)),
                 ([only], Some("img")) => FigureContent::Image(image(only)),
-                _ => FigureContent::Blocks(self.blocks_of(node, ParagraphKind::Plain, mode, &|c| matches!(tag(c), Some("figcaption" | "script")))),
+                _ => FigureContent::Blocks(
+                    self.blocks_of(node, ParagraphKind::Plain, mode, &|c| matches!(tag(c), Some("figcaption" | "script"))),
+                ),
             }
         };
         Figure { id: id(node), index, number, small: has_class(node, "small"), wide: has_class(node, "wide"), content, caption }
@@ -1353,7 +1492,13 @@ impl Parser {
                     .filter(|c| matches!(tag(c), Some("th" | "td")))
                     .map(|cell| {
                         let span = |name: &str| attr(&cell, name).and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(1).max(1);
-                        Cell { header: tag(&cell) == Some("th"), colspan: span("colspan"), rowspan: span("rowspan"), colour: colour_of(&cell), inlines: self.inline_content(&cell, mode) }
+                        Cell {
+                            header: tag(&cell) == Some("th"),
+                            colspan: span("colspan"),
+                            rowspan: span("rowspan"),
+                            colour: colour_of(&cell),
+                            inlines: self.inline_content(&cell, mode),
+                        }
                     })
                     .collect();
                 rows.push(Row { head, current: has_class(&tr, "current"), cells });
@@ -1371,7 +1516,8 @@ impl Parser {
     }
 
     fn code(&self, pre: &Handle) -> Code {
-        let language = find(pre, "code").and_then(|code| classes(&code).iter().find_map(|c| c.strip_prefix("language-").map(str::to_string)));
+        let language =
+            find(pre, "code").and_then(|code| classes(&code).iter().find_map(|c| c.strip_prefix("language-").map(str::to_string)));
         let mut inlines = self.inlines(pre, Mode { code: true, pre: true, link: false });
         merge_texts(&mut inlines);
         let mut lines = split_lines(inlines);
@@ -1411,7 +1557,9 @@ fn has_scheme(href: &str) -> bool {
     }
     let Some(colon) = href.find(':') else { return false };
     let scheme = &href[..colon];
-    scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) && scheme.len() > 1
+    scheme.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        && scheme.len() > 1
 }
 
 #[cfg(test)]

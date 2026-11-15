@@ -27,15 +27,9 @@ pub mod pack;
 pub mod pitch;
 pub mod stroke;
 
-pub use kana::{
-    fold, hiragana_to_katakana, katakana_to_hiragana, mora_count, romaji_to_kana,
-    romaji_to_kana_typing, split_mora,
-};
+pub use kana::{fold, hiragana_to_katakana, katakana_to_hiragana, mora_count, romaji_to_kana, romaji_to_kana_typing, split_mora};
 pub use link::{Candidate, Decision, ListRow, Reason, SenseScore};
 pub use meta::Meta;
-pub use model::{
-    Character, Entry, Example, Gloss, KanaForm, KanjiForm, PitchAccent, PitchSource, STROKE_BOX,
-    Sense, Stroke,
-};
+pub use model::{Character, Entry, Example, Gloss, KanaForm, KanjiForm, PitchAccent, PitchSource, STROKE_BOX, Sense, Stroke};
 pub use pack::{Pack, default_path, support_dir};
 pub use pitch::{PitchPattern, pitch_levels, pitch_pattern};

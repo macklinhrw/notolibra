@@ -99,7 +99,12 @@ fn harness(name: &str, mut config: Value, idle: Option<Duration>) -> Harness {
 
 impl Harness {
     fn log(&self) -> Vec<Value> {
-        std::fs::read_to_string(&self.log_file).unwrap_or_default().lines().filter_map(|line| serde_json::from_str::<Value>(line).ok()).map(|entry| entry["in"].clone()).collect()
+        std::fs::read_to_string(&self.log_file)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .map(|entry| entry["in"].clone())
+            .collect()
     }
 
     fn received(&self, method: &str) -> Vec<Value> {
@@ -142,7 +147,12 @@ impl Harness {
     }
 
     fn states(&self) -> Vec<ServerState> {
-        self.events.lock().unwrap().iter().filter_map(|event| if let Event::State { state, .. } = event { Some(state.clone()) } else { None }).collect()
+        self.events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|event| if let Event::State { state, .. } = event { Some(state.clone()) } else { None })
+            .collect()
     }
 }
 
@@ -159,7 +169,11 @@ fn patch(start: usize, end: usize, text: &str) -> Patch {
 
 #[test]
 fn reports_starting_then_ready_and_gates_features_on_capabilities() {
-    let h = harness("caps", json!({ "capabilities": { "completionProvider": { "triggerCharacters": [".", ":"] }, "signatureHelpProvider": { "triggerCharacters": ["("], "retriggerCharacters": [","] } } }), None);
+    let h = harness(
+        "caps",
+        json!({ "capabilities": { "completionProvider": { "triggerCharacters": [".", ":"] }, "signatureHelpProvider": { "triggerCharacters": ["("], "retriggerCharacters": [","] } } }),
+        None,
+    );
     h.open("a.py", TEXT);
     let state = h.languages.state("a.py");
     assert_eq!((state.server.as_deref(), state.status, state.language_id.as_str()), (Some("Fake"), Status::Starting, "python"));
@@ -182,7 +196,10 @@ fn reports_starting_then_ready_and_gates_features_on_capabilities() {
 fn reports_no_server_for_other_languages() {
     let h = harness("none", json!({}), None);
     h.languages.open("x.txt", Path::new("/tmp/x.txt"), "plaintext", Rope::from_str(""));
-    assert_eq!(h.languages.state("x.txt"), ServerState { language_id: "plaintext".into(), server: None, status: Status::None, message: None });
+    assert_eq!(
+        h.languages.state("x.txt"),
+        ServerState { language_id: "plaintext".into(), server: None, status: Status::None, message: None }
+    );
     assert_eq!(h.states().len(), 1);
 }
 
@@ -192,7 +209,8 @@ fn answers_what_servers_ask_of_a_client() {
     h.open("a.py", TEXT);
     h.ready("a.py");
     let replies = h.until("client answers", || {
-        let replies: Vec<Value> = h.log().into_iter().filter(|m| m.get("id") == Some(&json!(9001)) || m.get("id") == Some(&json!(9002))).collect();
+        let replies: Vec<Value> =
+            h.log().into_iter().filter(|m| m.get("id") == Some(&json!(9001)) || m.get("id") == Some(&json!(9002))).collect();
         (replies.len() == 2).then_some(replies)
     });
     assert_eq!(replies[0]["result"], json!([null, null]));
@@ -212,7 +230,10 @@ fn sends_incremental_changes_when_the_server_supports_them() {
     h.languages.change("a.py", &[patch(6, 11, "there"), patch(0, 5, "bye\nbye")]);
     let change = h.until("didChange", || h.received("textDocument/didChange").into_iter().next());
     assert_eq!(change["textDocument"]["version"], json!(2));
-    assert_eq!(change["contentChanges"], json!([{ "range": range((0, 6), (0, 11)), "text": "there" }, { "range": range((0, 0), (0, 5)), "text": "bye\nbye" }]));
+    assert_eq!(
+        change["contentChanges"],
+        json!([{ "range": range((0, 6), (0, 11)), "text": "there" }, { "range": range((0, 0), (0, 5)), "text": "bye\nbye" }])
+    );
 }
 
 #[test]
@@ -244,20 +265,31 @@ fn includes_edits_made_before_ready_in_did_open_and_sends_did_save_and_did_close
 
 #[test]
 fn maps_pushed_diagnostics_to_offsets_with_the_rule_code_in_the_source() {
-    let h = harness("push", json!({ "push": [
+    let h = harness(
+        "push",
+        json!({ "push": [
         { "range": range((0, 6), (0, 11)), "severity": 2, "message": "bad word", "code": "E1" },
         { "range": range((1, 0), (1, 6)), "message": "no severity", "source": "lint" },
-    ] }), None);
+    ] }),
+        None,
+    );
     h.open("a.py", TEXT);
     let (path, list) = h.until("diagnostics", || h.diagnostics().into_iter().next());
     assert_eq!(path, "a.py");
-    assert_eq!((list[0].start, list[0].end, list[0].severity.name(), list[0].message.as_str(), list[0].source.as_deref()), (6, 11, "warning", "bad word", Some("Fake (E1)")));
+    assert_eq!(
+        (list[0].start, list[0].end, list[0].severity.name(), list[0].message.as_str(), list[0].source.as_deref()),
+        (6, 11, "warning", "bad word", Some("Fake (E1)"))
+    );
     assert_eq!((list[1].start, list[1].end, list[1].severity.name(), list[1].source.as_deref()), (12, 18, "error", Some("lint")));
 }
 
 #[test]
 fn pulls_diagnostics_after_changes_when_the_server_declares_support() {
-    let h = harness("pull", json!({ "capabilities": { "diagnosticProvider": {} }, "pull": [{ "range": range((0, 0), (0, 5)), "severity": 1, "message": "pulled" }] }), None);
+    let h = harness(
+        "pull",
+        json!({ "capabilities": { "diagnosticProvider": {} }, "pull": [{ "range": range((0, 0), (0, 5)), "severity": 1, "message": "pulled" }] }),
+        None,
+    );
     h.open("a.py", TEXT);
     h.ready("a.py");
     h.until("first pull", || (!h.diagnostics().is_empty()).then_some(()));
@@ -316,20 +348,27 @@ fn sends_the_trigger_and_carries_results_through_edits_made_in_flight() {
 
 #[test]
 fn converts_signatures_hover_definitions_and_formatting() {
-    let h = harness("features", json!({
-        "capabilities": { "signatureHelpProvider": {}, "hoverProvider": true, "definitionProvider": true, "documentFormattingProvider": true },
-        "signature": { "activeSignature": 1, "activeParameter": 1, "signatures": [
-            { "label": "f(a)", "parameters": [{ "label": "a" }] },
-            { "label": "f(a: int, ab: str)", "documentation": "Does f.", "parameters": [{ "label": "a: int" }, { "label": "ab: str" }] },
-        ] },
-        "hover": { "contents": [{ "language": "python", "value": "def f()" }, "plain", { "kind": "markdown", "value": "md" }] },
-        "definition": [{ "targetUri": "file:///tmp/other%20file.py", "targetRange": range((0, 0), (9, 0)), "targetSelectionRange": range((3, 4), (3, 5)) }],
-        "formatting": [{ "range": range((1, 0), (1, 6)), "newText": "SECOND" }],
-    }), None);
+    let h = harness(
+        "features",
+        json!({
+            "capabilities": { "signatureHelpProvider": {}, "hoverProvider": true, "definitionProvider": true, "documentFormattingProvider": true },
+            "signature": { "activeSignature": 1, "activeParameter": 1, "signatures": [
+                { "label": "f(a)", "parameters": [{ "label": "a" }] },
+                { "label": "f(a: int, ab: str)", "documentation": "Does f.", "parameters": [{ "label": "a: int" }, { "label": "ab: str" }] },
+            ] },
+            "hover": { "contents": [{ "language": "python", "value": "def f()" }, "plain", { "kind": "markdown", "value": "md" }] },
+            "definition": [{ "targetUri": "file:///tmp/other%20file.py", "targetRange": range((0, 0), (9, 0)), "targetSelectionRange": range((3, 4), (3, 5)) }],
+            "formatting": [{ "range": range((1, 0), (1, 6)), "newText": "SECOND" }],
+        }),
+        None,
+    );
     h.open("a.py", TEXT);
     h.ready("a.py");
     let help = block_on(h.languages.signature_help("a.py", 3)).unwrap();
-    assert_eq!((help.label.as_str(), help.parameters.clone(), help.active_parameter, help.overloads.as_deref()), ("f(a: int, ab: str)", vec![(2, 8), (10, 17)], 1, Some("2/2")));
+    assert_eq!(
+        (help.label.as_str(), help.parameters.clone(), help.active_parameter, help.overloads.as_deref()),
+        ("f(a: int, ab: str)", vec![(2, 8), (10, 17)], 1, Some("2/2"))
+    );
     assert_eq!(block_on(h.languages.hover("a.py", 1)).as_deref(), Some("```python\ndef f()\n```\n\nplain\n\nmd"));
     let target = block_on(h.languages.definition("a.py", 1)).unwrap();
     assert_eq!((target.absolute, target.line, target.character), (PathBuf::from("/tmp/other file.py"), 3, 4));
@@ -356,7 +395,8 @@ fn cancels_a_request_that_is_dropped() {
 
 #[test]
 fn restarts_after_a_crash_and_opens_the_documents_again() {
-    let h = harness("crash", json!({ "capabilities": { "hoverProvider": true }, "hover": { "contents": "ok" }, "crashOnHover": true }), None);
+    let h =
+        harness("crash", json!({ "capabilities": { "hoverProvider": true }, "hover": { "contents": "ok" }, "crashOnHover": true }), None);
     h.open("a.py", TEXT);
     h.ready("a.py");
     // The server dies answering this.
@@ -380,7 +420,13 @@ fn gives_up_after_repeated_crashes_and_says_why() {
         install: None,
         markers: vec![],
         resolve: Arc::new(|_: &Toolchain| {
-            Some(Launch { path: "sh".into(), command: "/bin/sh".into(), args: vec!["-c".into(), "echo 'boom: bad config' >&2; exit 2".into()], env: vec![], bundled: false })
+            Some(Launch {
+                path: "sh".into(),
+                command: "/bin/sh".into(),
+                args: vec!["-c".into(), "echo 'boom: bad config' >&2; exit 2".into()],
+                env: vec![],
+                bundled: false,
+            })
         }),
     };
     let mut options = Options::new(root.clone(), root.clone(), Arc::new(Toolchain::new(ToolchainOptions::default())), Arc::new(|_| {}));
@@ -454,7 +500,15 @@ fn starts_one_server_per_project_root_at_the_nearest_marker() {
 #[test]
 fn reports_the_install_hint_for_a_missing_server() {
     let root = scratch("missing");
-    let spec = ServerSpec { id: "pyright", name: "Fake", languages: &["python"], source: Source::System, install: Some("pip install fake"), markers: vec![], resolve: Arc::new(|_: &Toolchain| None) };
+    let spec = ServerSpec {
+        id: "pyright",
+        name: "Fake",
+        languages: &["python"],
+        source: Source::System,
+        install: Some("pip install fake"),
+        markers: vec![],
+        resolve: Arc::new(|_: &Toolchain| None),
+    };
     let mut options = Options::new(root.clone(), root.clone(), Arc::new(Toolchain::new(ToolchainOptions::default())), Arc::new(|_| {}));
     options.servers = vec![spec];
     let languages = LanguageServers::new(options);

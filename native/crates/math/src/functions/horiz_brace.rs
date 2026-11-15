@@ -57,7 +57,11 @@ fn build(group: &ParseNode, sup_sub: Option<DomNode>, options: &Options) -> Resu
 fn horiz_brace(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     Ok(ParseNode::new(
         p.mode,
-        Kind::HorizBrace { label: c.func_name.clone(), is_over: c.func_name.contains("\\over"), base: Box::new(args.into_iter().next().unwrap()) },
+        Kind::HorizBrace {
+            label: c.func_name.clone(),
+            is_over: c.func_name.contains("\\over"),
+            base: Box::new(args.into_iter().next().unwrap()),
+        },
     ))
 }
 

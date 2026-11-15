@@ -25,10 +25,25 @@ fn main() {
     let (package, files, sizes) = epub_engine::open(path).expect("open");
     let opened = started.elapsed();
     let geometry = Geometry::new(width, height, 680., columns);
-    let colors = epub::preferences::ReaderColors { bg: "rgb(10 11 17)".into(), text: "rgb(218 218 218)".into(), link: "rgb(130 170 255)".into(), selection: "rgb(60 70 110)".into(), scheme: "dark".into() };
+    let colors = epub::preferences::ReaderColors {
+        bg: "rgb(10 11 17)".into(),
+        text: "rgb(218 218 218)".into(),
+        link: "rgb(130 170 255)".into(),
+        selection: "rgb(60 70 110)".into(),
+        scheme: "dark".into(),
+    };
     let prefs = epub::preferences::ReaderPreferences::default();
     let (before, after) = paginator_css(&geometry);
-    let layout = Layout { column_width: geometry.column_width, column_height: geometry.container_height, scale: 2., before_css: before, after_css: format!("{}\n{after}", epub::preferences::book_styles(&colors, &prefs)), bionic: None, dark: true, container: (geometry.width, geometry.height) };
+    let layout = Layout {
+        column_width: geometry.column_width,
+        column_height: geometry.container_height,
+        scale: 2.,
+        before_css: before,
+        after_css: format!("{}\n{after}", epub::preferences::book_styles(&colors, &prefs)),
+        bionic: None,
+        dark: true,
+        container: (geometry.width, geometry.height),
+    };
     let mut book = Book::new(package, files, sizes, layout, geometry.columns);
     // Whole pages as pictures, to look at; `TEXT=1` measures the split.
     book.text = std::env::var("TEXT").is_ok();
@@ -41,9 +56,21 @@ fn main() {
     let rendered = t.elapsed();
     let info = book.info(start);
     for (i, page) in pages.iter().enumerate() {
-        println!("  column {i}: picture {}, {} text runs ({} glyphs)", page.picture.is_some(), page.text.len(), page.text.iter().map(|r| r.glyphs.len()).sum::<usize>());
+        println!(
+            "  column {i}: picture {}, {} text runs ({} glyphs)",
+            page.picture.is_some(),
+            page.text.len(),
+            page.text.iter().map(|r| r.glyphs.len()).sum::<usize>()
+        );
     }
-    println!("{}: open {:.1} ms, first section layout {:.1} ms ({spreads} spreads), first spread render {:.1} ms, total to first page {:.1} ms", path.display(), opened.as_secs_f64() * 1e3, laid.as_secs_f64() * 1e3, rendered.as_secs_f64() * 1e3, started.elapsed().as_secs_f64() * 1e3);
+    println!(
+        "{}: open {:.1} ms, first section layout {:.1} ms ({spreads} spreads), first spread render {:.1} ms, total to first page {:.1} ms",
+        path.display(),
+        opened.as_secs_f64() * 1e3,
+        laid.as_secs_f64() * 1e3,
+        rendered.as_secs_f64() * 1e3,
+        started.elapsed().as_secs_f64() * 1e3
+    );
     println!("  info: page {}/{}, fraction {:.4}, chapter {:?}, cfi {}", info.page, info.pages, info.fraction, info.chapter, info.cfi);
     println!("  opening: {}", info.opening);
     for (i, page) in pages.iter().filter_map(|p| p.picture.as_ref()).enumerate() {
@@ -60,7 +87,15 @@ fn main() {
         let info = book.info(next);
         times.push(t.elapsed().as_secs_f64() * 1e3);
         let back = book.resolve(&Target::Cfi(info.start.clone()));
-        println!("  spread {n}: {:?} page {}/{} {:.1} ms; start resolves to {:?}{}", next, info.page, info.pages, times.last().unwrap(), back, if back == Some(next) { String::new() } else { format!("  MISMATCH start {} cfi {}", info.start, info.cfi) });
+        println!(
+            "  spread {n}: {:?} page {}/{} {:.1} ms; start resolves to {:?}{}",
+            next,
+            info.page,
+            info.pages,
+            times.last().unwrap(),
+            back,
+            if back == Some(next) { String::new() } else { format!("  MISMATCH start {} cfi {}", info.start, info.cfi) }
+        );
         if n <= 2 {
             for (i, page) in pages.iter().filter_map(|p| p.picture.as_ref()).enumerate() {
                 let rgba = paint::over_color(page, [10, 11, 17]);
@@ -74,7 +109,9 @@ fn main() {
         let section: usize = section.parse().unwrap();
         let chapter = book.chapter(section).unwrap();
         println!("  section {section} pages {:?} content {}", chapter.pages, chapter.content_height);
-        for root in chapter.roots.iter().rev().take(3) { println!("   root lines {:?}", root.lines.last()); }
+        for root in chapter.roots.iter().rev().take(3) {
+            println!("   root lines {:?}", root.lines.last());
+        }
     }
     // Relayout cost: a new width.
     let g2 = Geometry::new(width - 100., height, 680., columns);

@@ -53,7 +53,13 @@ fn bare() -> (crate::vt::Vt, crate::input::KeyEncoder, crate::input::MouseEncode
     (crate::vt::Vt::new(80, 24, 100, Arc::default()), crate::input::KeyEncoder::new(), crate::input::MouseEncoder::new())
 }
 
-fn key(vt: &crate::vt::Vt, keys: &mut crate::input::KeyEncoder, name: &str, text: Option<&str>, modifiers: input::Modifiers) -> Option<Vec<u8>> {
+fn key(
+    vt: &crate::vt::Vt,
+    keys: &mut crate::input::KeyEncoder,
+    name: &str,
+    text: Option<&str>,
+    modifiers: input::Modifiers,
+) -> Option<Vec<u8>> {
     keys.encode(vt.raw, vt.kitty_flags(), &input::Key { key: name, text, modifiers, action: input::KeyAction::Press })
 }
 
@@ -152,7 +158,18 @@ fn history_comes_back_in_a_new_terminal_with_its_colours() {
     assert_eq!(row.runs[0].text, "red");
     assert_eq!(row.runs[0].color, XTERM_ANSI[1]);
     let amber = row.runs.iter().find(|run| run.text == "amber").unwrap();
-    assert!(amber.bold && amber.color == Palette { foreground: XTERM_ANSI[7], background: XTERM_ANSI[0], cursor: XTERM_ANSI[7], cursor_text: XTERM_ANSI[0], ansi: XTERM_ANSI }.indexed(208));
+    assert!(
+        amber.bold
+            && amber.color
+                == Palette {
+                    foreground: XTERM_ANSI[7],
+                    background: XTERM_ANSI[0],
+                    cursor: XTERM_ANSI[7],
+                    cursor_text: XTERM_ANSI[0],
+                    ansi: XTERM_ANSI
+                }
+                .indexed(208)
+    );
     assert_eq!(row.fills.len(), 1, "{:?}", row.fills);
     assert_eq!((row.fills[0].column, row.fills[0].cells, row.fills[0].color), (10, 4, XTERM_ANSI[4]));
 }
@@ -274,7 +291,10 @@ fn kitty_keyboard_protocol_when_a_program_enables_it() {
     let dir = scratch("kitty");
     let terminal = shell(&dir, Arc::default());
     terminal.write(b"printf '\\033[>1u'; echo kitty-on\r".to_vec());
-    until("kitty on", || contains(&terminal, "kitty-on") && terminal.key_bytes(&input::Key { key: "enter", modifiers: shift, ..Default::default() }) == Some(b"\x1b[13;2u".to_vec()));
+    until("kitty on", || {
+        contains(&terminal, "kitty-on")
+            && terminal.key_bytes(&input::Key { key: "enter", modifiers: shift, ..Default::default() }) == Some(b"\x1b[13;2u".to_vec())
+    });
 }
 
 #[test]
@@ -363,7 +383,13 @@ fn osc_colour_queries_answer_from_the_theme() {
     let effects: Arc<crate::vt::Effects> = Arc::default();
     *effects.replies.lock().unwrap() = Some((1, sender));
     let mut vt = crate::vt::Vt::new(80, 24, 100, effects);
-    let palette = Palette { foreground: Rgb { r: 0x11, g: 0x22, b: 0x33 }, background: Rgb { r: 0xfe, g: 0xfd, b: 0xfc }, cursor: Rgb { r: 1, g: 2, b: 3 }, cursor_text: Rgb::default(), ansi: XTERM_ANSI };
+    let palette = Palette {
+        foreground: Rgb { r: 0x11, g: 0x22, b: 0x33 },
+        background: Rgb { r: 0xfe, g: 0xfd, b: 0xfc },
+        cursor: Rgb { r: 1, g: 2, b: 3 },
+        cursor_text: Rgb::default(),
+        ansi: XTERM_ANSI,
+    };
     vt.set_palette(&palette);
     vt.write(b"\x1b]10;?\x07\x1b]11;?\x07\x1b]4;1;?\x07");
     let answers: Vec<String> = replies.try_iter().map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).collect();
@@ -391,11 +417,31 @@ fn bindings_match_the_vendored_library() {
         ($($t:ident),*) => { $(assert_eq!(std::mem::size_of::<$t>(), size(stringify!($t)), stringify!($t));)* };
     }
     same!(
-        GhosttyString, GhosttyBuffer, GhosttyColorRgb, GhosttyPoint, GhosttyPointCoordinate, GhosttyGridRef, GhosttySelection,
-        GhosttyTerminalSelectWordOptions, GhosttyTerminalSelectLineOptions, GhosttyTerminalSelectionFormatOptions, GhosttyStyleColor, GhosttyStyle,
-        GhosttyRenderStateRowSelection, GhosttyRenderStateCursor, GhosttyRenderStateColors, GhosttyTerminalScrollViewport, GhosttyTerminalScrollbar,
-        GhosttyTerminalModeConfig, GhosttySizeReportSize, GhosttyFormatterScreenExtra, GhosttyFormatterTerminalExtra, GhosttyFormatterTerminalOptions,
-        GhosttyMouseEncoderSize, GhosttyMousePosition, GhosttyWriter
+        GhosttyString,
+        GhosttyBuffer,
+        GhosttyColorRgb,
+        GhosttyPoint,
+        GhosttyPointCoordinate,
+        GhosttyGridRef,
+        GhosttySelection,
+        GhosttyTerminalSelectWordOptions,
+        GhosttyTerminalSelectLineOptions,
+        GhosttyTerminalSelectionFormatOptions,
+        GhosttyStyleColor,
+        GhosttyStyle,
+        GhosttyRenderStateRowSelection,
+        GhosttyRenderStateCursor,
+        GhosttyRenderStateColors,
+        GhosttyTerminalScrollViewport,
+        GhosttyTerminalScrollbar,
+        GhosttyTerminalModeConfig,
+        GhosttySizeReportSize,
+        GhosttyFormatterScreenExtra,
+        GhosttyFormatterTerminalExtra,
+        GhosttyFormatterTerminalOptions,
+        GhosttyMouseEncoderSize,
+        GhosttyMousePosition,
+        GhosttyWriter
     );
     // Some of the enum values bound by hand.
     let value = |ty: &str, name: &str| -> i64 {

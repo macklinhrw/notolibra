@@ -49,7 +49,9 @@ fn day_name(day: &str, today: &str) -> String {
         0 => "Today".into(),
         1 => "Tomorrow".into(),
         -1 => "Yesterday".into(),
-        _ => note_model::calendar::parse_day(day).map(|d| note_model::calendar::WEEKDAY_NAMES[note_model::calendar::weekday(d) as usize].to_owned()).unwrap_or_else(|| day.to_owned()),
+        _ => note_model::calendar::parse_day(day)
+            .map(|d| note_model::calendar::WEEKDAY_NAMES[note_model::calendar::weekday(d) as usize].to_owned())
+            .unwrap_or_else(|| day.to_owned()),
     }
 }
 
@@ -65,7 +67,12 @@ impl TasksPane {
         let (tasks, ledger) = self.organize.update(cx, |o, _| (o.index.tasks.clone(), o.ledger()));
         let today = clock::today();
         let now = clock::minutes_now();
-        occurrences_in(&tasks, ledger.as_ref(), &today, &today).iter().filter(|o| o.date == today && !o.skipped && !o.done).filter_map(blocks::span).map(|(s, e)| (e - s.max(now)).max(0)).sum()
+        occurrences_in(&tasks, ledger.as_ref(), &today, &today)
+            .iter()
+            .filter(|o| o.date == today && !o.skipped && !o.done)
+            .filter_map(blocks::span)
+            .map(|(s, e)| (e - s.max(now)).max(0))
+            .sum()
     }
 
     /// Completed's items: each day's header, its done rows (as filtered),
@@ -76,7 +83,11 @@ impl TasksPane {
         let mut days = completed_days(index, data, ledger);
         // The last week's missed routines, on days with nothing done too.
         let week = occurrences_in(&index.tasks, ledger, &add_days(&today, -6), &today);
-        let mut missed: Vec<(String, Vec<Occurrence>)> = (0..7).map(|i| add_days(&today, -i)).map(|day| (day.clone(), model::missed(&week, &day, &today, now))).filter(|(_, m)| !m.is_empty()).collect();
+        let mut missed: Vec<(String, Vec<Occurrence>)> = (0..7)
+            .map(|i| add_days(&today, -i))
+            .map(|day| (day.clone(), model::missed(&week, &day, &today, now)))
+            .filter(|(_, m)| !m.is_empty())
+            .collect();
         if self.done_filter == DoneFilter::Tasks {
             missed.clear();
         }
@@ -180,11 +191,21 @@ impl TasksPane {
             .cursor_pointer()
             .text_size(px(12.5))
             .hover(move |s| s.bg(pal.list_hover.opacity(0.45)))
-            .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.muted_foreground))
+            .child(
+                ::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.muted_foreground),
+            )
             .child(div().font_weight(FontWeight::SEMIBOLD).child("Routines"))
             .child(div().min_w_0().truncate().text_color(pal.muted_foreground).child(parts.join(" · ")))
             .child(div().flex_1())
-            .when(day <= today.as_str() && fold.blocks > 0, |d| d.child(div().flex_none().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("{} of {} done", fold.done, fold.blocks))))
+            .when(day <= today.as_str() && fold.blocks > 0, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.))
+                        .text_color(pal.muted_foreground)
+                        .child(format!("{} of {} done", fold.done, fold.blocks)),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.routines_open.remove(&key) {
                     this.routines_open.insert(key.clone());
@@ -196,18 +217,31 @@ impl TasksPane {
     }
 
     /// One routine of an opened fold: its time, label, title, and what's placed in it.
-    pub(super) fn render_routine_row(&mut self, o: &Occurrence, index: &TaskIndex, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_routine_row(
+        &mut self,
+        o: &Occurrence,
+        index: &TaskIndex,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let item = o.clone();
         let (open, day) = (o.task.reference(), o.day.clone());
         let label = blocks::label_of(&o.task, index);
         let color = (label != blocks::NO_LABEL).then(|| pieces::label_color(&label, &pal));
         let span = blocks::span(o).map(|(s, e)| pieces::range(s, e)).unwrap_or_else(|| "any time".into());
         let placed = blocks::slot_of(o).map(|slot| blocks::placed_in(&index.tasks, &slot)).unwrap_or_default();
-        let note = if placed.is_empty() { if blocks::is_block(o) { "empty".to_owned() } else { String::new() } } else { format!("{} task{}", placed.len(), if placed.len() == 1 { "" } else { "s" }) };
+        let note = if placed.is_empty() {
+            if blocks::is_block(o) { "empty".to_owned() } else { String::new() }
+        } else {
+            format!("{} task{}", placed.len(), if placed.len() == 1 { "" } else { "s" })
+        };
         let selected = self.selected(cx).is_some_and(|(k, d)| k == o.task.key() && d.as_deref() == Some(o.day.as_str()));
-        let check = ui::checkbox(SharedString::from(format!("routine-check-{}", o.key)), o.done, o.task.priority, 15., pal).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))).into_any_element();
+        let check = ui::checkbox(SharedString::from(format!("routine-check-{}", o.key)), o.done, o.task.priority, 15., pal)
+            .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx)))
+            .into_any_element();
         let title = div().child(display_title(&o.task.title)).into_any_element();
-        let meta = pieces::RowMeta { when: Some((span, pal.muted_foreground)), length: (!note.is_empty()).then_some(note), ..Default::default() };
+        let meta =
+            pieces::RowMeta { when: Some((span, pal.muted_foreground)), length: (!note.is_empty()).then_some(note), ..Default::default() };
         pieces::task_line(SharedString::from(format!("routine-row-{}", o.key)), check, color, title, meta, o.done, &pal)
             .ml(px(22.))
             .min_h(px(28.))
@@ -287,7 +321,17 @@ impl TasksPane {
                     .child(div().size(px(10.)).rounded(px(3.)).flex_none().bg(color))
                     .child(div().min_w_0().truncate().child(parts.join(" · ")))
                     .child(div().flex_1())
-                    .when(!mine.is_empty(), |d| d.child(div().w(px(160.)).flex_none().child(::ui::Progress::new(share).color(color))).child(div().flex_none().w(px(36.)).text_right().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("{:.0}%", share * 100.)))),
+                    .when(!mine.is_empty(), |d| {
+                        d.child(div().w(px(160.)).flex_none().child(::ui::Progress::new(share).color(color))).child(
+                            div()
+                                .flex_none()
+                                .w(px(36.))
+                                .text_right()
+                                .text_size(px(12.))
+                                .text_color(pal.muted_foreground)
+                                .child(format!("{:.0}%", share * 100.)),
+                        )
+                    }),
             )
             .child(add)
             .into_any_element()
@@ -315,7 +359,16 @@ impl TasksPane {
             .child(div().min_w_0().truncate().when(group.overdue, |d| d.text_color(pal.danger)).child(group.title.clone()))
             .child(div().flex_1())
             .child(div().text_size(px(12.)).font_weight(FontWeight::NORMAL).text_color(pal.muted_foreground).child(right))
-            .when(group.reschedule, |d| d.child(::ui::Button::new("reschedule-overdue").label("Reschedule to today").link().xsmall().ml(px(10.)).on_click(cx.listener(|this, _, _, cx| this.reschedule_overdue(cx)))));
+            .when(group.reschedule, |d| {
+                d.child(
+                    ::ui::Button::new("reschedule-overdue")
+                        .label("Reschedule to today")
+                        .link()
+                        .xsmall()
+                        .ml(px(10.))
+                        .on_click(cx.listener(|this, _, _, cx| this.reschedule_overdue(cx))),
+                )
+            });
         match group.drop {
             Some(drop) => self.drop_target(title, drop, cx).into_any_element(),
             None => title.into_any_element(),
@@ -351,7 +404,14 @@ impl TasksPane {
         }
         let bar = (minutes > 0).then(|| pieces::label_bar(&done, &pal));
         let _ = cx;
-        pieces::day_header(day_name(day, &today), sub.join(" · "), bar, if minutes > 0 { pieces::minutes_label(minutes as i64) } else { String::new() }, &pal).into_any_element()
+        pieces::day_header(
+            day_name(day, &today),
+            sub.join(" · "),
+            bar,
+            if minutes > 0 { pieces::minutes_label(minutes as i64) } else { String::new() },
+            &pal,
+        )
+        .into_any_element()
     }
 
     /// A routine that ended unchecked: its time, an open ring, "missed".
@@ -360,13 +420,24 @@ impl TasksPane {
         let (open, day) = (o.task.reference(), o.day.clone());
         let label = blocks::label_of(&o.task, index);
         let color = (label != blocks::NO_LABEL).then(|| pieces::label_color(&label, &pal));
-        let check = ui::checkbox(SharedString::from(format!("missed-check-{}", o.key)), false, o.task.priority, 16., pal).tooltip("Check it off for that day").on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))).into_any_element();
+        let check = ui::checkbox(SharedString::from(format!("missed-check-{}", o.key)), false, o.task.priority, 16., pal)
+            .tooltip("Check it off for that day")
+            .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx)))
+            .into_any_element();
         let title = div().text_color(pal.muted_foreground).child(display_title(&o.task.title)).into_any_element();
         let meta = pieces::RowMeta { length: Some("missed".into()), ..Default::default() };
         div()
             .flex()
             .items_center()
-            .child(div().w(px(46.)).flex_none().text_size(px(11.5)).tabular_nums().text_color(pal.muted_foreground).child(o.time.as_deref().map(|t| pieces::clock(organize::layout::minutes_of(t))).unwrap_or_default()))
+            .child(
+                div()
+                    .w(px(46.))
+                    .flex_none()
+                    .text_size(px(11.5))
+                    .tabular_nums()
+                    .text_color(pal.muted_foreground)
+                    .child(o.time.as_deref().map(|t| pieces::clock(organize::layout::minutes_of(t))).unwrap_or_default()),
+            )
             .child(
                 pieces::task_line(SharedString::from(format!("missed-{}", o.key)), check, color, title, meta, false, &pal)
                     .flex_1()
@@ -395,10 +466,21 @@ impl TasksPane {
     }
 
     /// Today's open to-dos not yet in a block, as cards to drag onto one.
-    pub(super) fn unplaced_list(&mut self, index: &TaskIndex, ledger: &dyn Ledger, today: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn unplaced_list(
+        &mut self,
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        today: &str,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let unplaced = blocks::unplaced(index, ledger, today);
         if unplaced.is_empty() {
-            return div().text_size(px(12.)).text_color(pal.muted_foreground).child("Every task for today is in a block.").into_any_element();
+            return div()
+                .text_size(px(12.))
+                .text_color(pal.muted_foreground)
+                .child("Every task for today is in a block.")
+                .into_any_element();
         }
         div()
             .flex()
@@ -413,10 +495,16 @@ impl TasksPane {
                     (_, Some(m)) => (pieces::minutes_label(m as i64), pal.muted_foreground),
                     _ => (String::new(), pal.muted_foreground),
                 };
-                pieces::drag_card(SharedString::from(format!("today-unplaced-{}", task.key())), pieces::task_color(task, &pal), display_title(&task.title), right, &pal)
-                    .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task, window, cx)))
-                    .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx))
-                    .into_any_element()
+                pieces::drag_card(
+                    SharedString::from(format!("today-unplaced-{}", task.key())),
+                    pieces::task_color(task, &pal),
+                    display_title(&task.title),
+                    right,
+                    &pal,
+                )
+                .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task, window, cx)))
+                .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx))
+                .into_any_element()
             }))
             .into_any_element()
     }
@@ -432,14 +520,28 @@ impl TasksPane {
         let monday = crate::appearance::settings(cx).calendar_monday;
         let sections: Vec<AnyElement> = match self.view.clone() {
             View::Today => return None,
-            View::Inbox | View::Label(_) => vec![pieces::panel_section("Not yet placed", "drag onto a block", self.unplaced_list(&index, ledger.as_ref(), &today, pal, cx), &pal).into_any_element()],
+            View::Inbox | View::Label(_) => vec![
+                pieces::panel_section(
+                    "Not yet placed",
+                    "drag onto a block",
+                    self.unplaced_list(&index, ledger.as_ref(), &today, pal, cx),
+                    &pal,
+                )
+                .into_any_element(),
+            ],
             View::Upcoming => {
                 let plans = model::day_plans(&index.tasks, &index, ledger.as_ref(), &today, 14, &today, now);
                 let last = plans.len().saturating_sub(1);
                 let columns = plans.iter().enumerate().map(|(i, p)| ::ui::Column {
                     value: p.planned as f32 / 60.,
                     target: None,
-                    label: if i == 0 { organize::format::short_weekday(&p.day).into() } else if i == last { long_day(&p.day).split(", ").last().unwrap_or("").to_owned().into() } else { SharedString::default() },
+                    label: if i == 0 {
+                        organize::format::short_weekday(&p.day).into()
+                    } else if i == last {
+                        long_day(&p.day).split(", ").last().unwrap_or("").to_owned().into()
+                    } else {
+                        SharedString::default()
+                    },
                     strong: i == 0,
                 });
                 let week = occurrences_in(&index.tasks, ledger.as_ref(), &today, &add_days(&week_start(&today, monday), 6));
@@ -453,12 +555,37 @@ impl TasksPane {
                         .child(pieces::label_dot(pieces::label_color(&p.label, &pal)))
                         .child(div().min_w_0().truncate().child(p.label.clone()))
                         .child(div().flex_1())
-                        .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("{} of {} blocks", p.with_tasks, p.blocks)))
+                        .child(
+                            div()
+                                .text_size(px(12.))
+                                .text_color(pal.muted_foreground)
+                                .child(format!("{} of {} blocks", p.with_tasks, p.blocks)),
+                        )
                 }));
                 vec![
-                    pieces::panel_section("Next 14 days", "planned hours", ::ui::ColumnBars::new(columns).color(pal.accent).height(px(52.)), &pal).into_any_element(),
-                    pieces::panel_section("Placed tasks", "this week", placed_rows.when(placed.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No labelled blocks this week."))), &pal).into_any_element(),
-                    pieces::panel_section("Not yet placed", "drag onto a block", self.unplaced_list(&index, ledger.as_ref(), &today, pal, cx), &pal).into_any_element(),
+                    pieces::panel_section(
+                        "Next 14 days",
+                        "planned hours",
+                        ::ui::ColumnBars::new(columns).color(pal.accent).height(px(52.)),
+                        &pal,
+                    )
+                    .into_any_element(),
+                    pieces::panel_section(
+                        "Placed tasks",
+                        "this week",
+                        placed_rows.when(placed.is_empty(), |d| {
+                            d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No labelled blocks this week."))
+                        }),
+                        &pal,
+                    )
+                    .into_any_element(),
+                    pieces::panel_section(
+                        "Not yet placed",
+                        "drag onto a block",
+                        self.unplaced_list(&index, ledger.as_ref(), &today, pal, cx),
+                        &pal,
+                    )
+                    .into_any_element(),
                 ]
             }
             View::Project(path) => self.project_side(&path, &index, &today, monday, pal, cx),
@@ -468,10 +595,23 @@ impl TasksPane {
         Some(div().flex().flex_col().gap(px(22.)).p(px(16.)).children(sections).into_any_element())
     }
 
-    fn project_side(&mut self, path: &str, index: &TaskIndex, today: &str, monday: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn project_side(
+        &mut self,
+        path: &str,
+        index: &TaskIndex,
+        today: &str,
+        monday: bool,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let week = week_start(today, monday);
         let days = model::project_week(index, path, &week);
-        let columns = days.iter().map(|d| ::ui::Column { value: d.done as f32 / 60., target: Some(d.placed as f32 / 60.), label: organize::format::narrow_weekday(&d.day).into(), strong: true });
+        let columns = days.iter().map(|d| ::ui::Column {
+            value: d.done as f32 / 60.,
+            target: Some(d.placed as f32 / 60.),
+            label: organize::format::narrow_weekday(&d.day).into(),
+            strong: true,
+        });
         let color = project_color(index, path, &pal);
         // Notes that link to the project note.
         let vault = self.organize.read(cx).vault.clone();
@@ -492,19 +632,34 @@ impl TasksPane {
                     .border_color(pal.border)
                     .cursor_pointer()
                     .child(div().text_size(px(12.5)).text_color(pal.link).truncate().child(g.title.clone()))
-                    .when(!preview.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).line_clamp(2).child(preview)))
-                    .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| cx.emit(PaneEvent::Open { path: target.clone(), offset: None, options: LinkOptions::from_modifiers(event.modifiers()) })))
+                    .when(!preview.is_empty(), |d| {
+                        d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).line_clamp(2).child(preview))
+                    })
+                    .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                        cx.emit(PaneEvent::Open {
+                            path: target.clone(),
+                            offset: None,
+                            options: LinkOptions::from_modifiers(event.modifiers()),
+                        })
+                    }))
                     .into_any_element()
             })
             .collect();
         let fills = model::filling_from(index, path);
         let fill_text: AnyElement = if fills.is_empty() {
-            div().text_size(px(12.)).text_color(pal.muted_foreground).child("No routine fills from this project. A routine fills from a project named like its label or title.").into_any_element()
+            div()
+                .text_size(px(12.))
+                .text_color(pal.muted_foreground)
+                .child("No routine fills from this project. A routine fills from a project named like its label or title.")
+                .into_any_element()
         } else {
             let ledger = self.organize.update(cx, |o, _| o.ledger());
             let occurrences = occurrences_in(&fills, ledger.as_ref(), &week, &add_days(&week, 6));
             let blocks_now: Vec<&Occurrence> = occurrences.iter().filter(|o| !o.skipped).collect();
-            let with = blocks_now.iter().filter(|o| blocks::slot_of(o).is_some_and(|s| index.tasks.iter().any(|t| t.block.as_ref() == Some(&s)))).count();
+            let with = blocks_now
+                .iter()
+                .filter(|o| blocks::slot_of(o).is_some_and(|s| index.tasks.iter().any(|t| t.block.as_ref() == Some(&s))))
+                .count();
             let rule = fills.first().and_then(|t| t.recurrence.clone()).unwrap_or_default();
             div()
                 .flex()
@@ -516,14 +671,32 @@ impl TasksPane {
                 .into_any_element()
         };
         vec![
-            pieces::panel_section("Hours this week", "done · placed", ::ui::ColumnBars::new(columns).color(color).height(px(44.)), &pal).into_any_element(),
-            pieces::panel_section("Linked from", "", div().flex().flex_col().children(links).when(groups.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No notes link here yet."))), &pal).into_any_element(),
+            pieces::panel_section("Hours this week", "done · placed", ::ui::ColumnBars::new(columns).color(color).height(px(44.)), &pal)
+                .into_any_element(),
+            pieces::panel_section(
+                "Linked from",
+                "",
+                div().flex().flex_col().children(links).when(groups.is_empty(), |d| {
+                    d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No notes link here yet."))
+                }),
+                &pal,
+            )
+            .into_any_element(),
             pieces::panel_section("Blocks that fill from it", "", fill_text, &pal).into_any_element(),
         ]
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn completed_side(&mut self, index: &TaskIndex, ledger: &dyn Ledger, today: &str, now: i64, monday: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn completed_side(
+        &mut self,
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        today: &str,
+        now: i64,
+        monday: bool,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let streaks = model::streaks(&index.tasks, ledger, today, 14);
         let rows = div().flex().flex_col().gap(px(7.)).children(streaks.iter().take(12).map(|s| {
             let color = pieces::label_color(&s.label, &pal);
@@ -541,7 +714,9 @@ impl TasksPane {
                 .text_size(px(12.))
                 .child(div().w(px(70.)).flex_none().truncate().child(s.name.clone()))
                 .child(div().flex_1().min_w_0().child(::ui::Squares::new(squares).color(color).size(px(9.))))
-                .child(div().flex_none().w(px(36.)).text_right().tabular_nums().text_color(pal.muted_foreground).child(format!("{done}/{of}")))
+                .child(
+                    div().flex_none().w(px(36.)).text_right().tabular_nums().text_color(pal.muted_foreground).child(format!("{done}/{of}")),
+                )
         }));
         let week = week_start(today, monday);
         let occurrences = occurrences_in(&index.tasks, ledger, &week, &add_days(&week, 6));
@@ -560,7 +735,9 @@ impl TasksPane {
                 .cursor_pointer()
                 .child(div().text_color(pal.link).truncate().child(log_path.trim_end_matches(".md").to_owned()))
                 .child(div().text_color(pal.muted_foreground).child("· written as you go"))
-                .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| cx.emit(PaneEvent::Open { path: path.clone(), offset: None, options: LinkOptions::from_modifiers(event.modifiers()) })))
+                .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                    cx.emit(PaneEvent::Open { path: path.clone(), offset: None, options: LinkOptions::from_modifiers(event.modifiers()) })
+                }))
                 .into_any_element()
         } else {
             div()
@@ -570,11 +747,30 @@ impl TasksPane {
                 .text_size(px(12.))
                 .text_color(pal.muted_foreground)
                 .child("Keep a completion log is off.")
-                .child(::ui::Button::new("completed-log-settings").label("Turn it on in Settings").outline().xsmall().self_start().on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Settings("tasks")))))
+                .child(
+                    ::ui::Button::new("completed-log-settings")
+                        .label("Turn it on in Settings")
+                        .outline()
+                        .xsmall()
+                        .self_start()
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(PaneEvent::Settings("tasks")))),
+                )
                 .into_any_element()
         };
         vec![
-            pieces::panel_section("Routines", "last 14 days", rows.child(div().mt(px(4.)).text_size(px(11.5)).text_color(pal.muted_foreground).child("A half square: some of the day's blocks done.")), &pal).into_any_element(),
+            pieces::panel_section(
+                "Routines",
+                "last 14 days",
+                rows.child(
+                    div()
+                        .mt(px(4.))
+                        .text_size(px(11.5))
+                        .text_color(pal.muted_foreground)
+                        .child("A half square: some of the day's blocks done."),
+                ),
+                &pal,
+            )
+            .into_any_element(),
             pieces::panel_section("This week", "done · planned", pieces::label_time_rows(&times, &pal), &pal).into_any_element(),
             pieces::panel_section("Log notes", "", log, &pal).into_any_element(),
         ]
@@ -583,13 +779,23 @@ impl TasksPane {
     /// Week, 3 days and Day: the days' time by label, Not yet placed and
     /// undated tasks. Month: the day clicked, as Today lists it.
     #[allow(clippy::too_many_arguments)]
-    fn calendar_side(&mut self, index: &TaskIndex, ledger: &dyn Ledger, today: &str, now: i64, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn calendar_side(
+        &mut self,
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        today: &str,
+        now: i64,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let (mode, days, chosen) = {
             let calendar = self.calendar.read(cx);
             (calendar.mode_for_test().0, calendar.days_shown(cx), calendar.selected_day.clone())
         };
         if mode == CalendarMode::Month {
-            let day = chosen.filter(|d| days.contains(d)).unwrap_or_else(|| if days.iter().any(|d| d == today) { today.to_owned() } else { days.get(7).cloned().unwrap_or_default() });
+            let day = chosen.filter(|d| days.contains(d)).unwrap_or_else(|| {
+                if days.iter().any(|d| d == today) { today.to_owned() } else { days.get(7).cloned().unwrap_or_default() }
+            });
             return self.month_day_side(&day, index, ledger, today, now, pal, cx);
         }
         let (first, last) = (days.first().cloned().unwrap_or_default(), days.last().cloned().unwrap_or_default());
@@ -600,19 +806,40 @@ impl TasksPane {
             CalendarMode::Three => "These days".to_owned(),
             _ => day_name(&first, today),
         };
-        let undated: Vec<Arc<TaskEntry>> = index.tasks.iter().filter(|t| !t.completed && t.date.is_none() && t.parent.is_none() && t.block.is_none()).take(12).cloned().collect();
+        let undated: Vec<Arc<TaskEntry>> = index
+            .tasks
+            .iter()
+            .filter(|t| !t.completed && t.date.is_none() && t.parent.is_none() && t.block.is_none())
+            .take(12)
+            .cloned()
+            .collect();
         let undated_list = div().flex().flex_col().gap(px(3.)).children(undated.iter().map(|task| {
             let dragged = DraggedTask { task: task.reference(), title: display_title(&task.title) };
             let open_task = task.reference();
             let right = (task.duration.map(|m| pieces::minutes_label(m as i64)).unwrap_or_default(), pal.muted_foreground);
-            pieces::drag_card(SharedString::from(format!("undated-{}", task.key())), pieces::task_color(task, &pal), display_title(&task.title), right, &pal)
-                .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task, window, cx)))
-                .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx))
-                .into_any_element()
+            pieces::drag_card(
+                SharedString::from(format!("undated-{}", task.key())),
+                pieces::task_color(task, &pal),
+                display_title(&task.title),
+                right,
+                &pal,
+            )
+            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open_task, window, cx)))
+            .on_drag(dragged, |dragged, _, _, cx| drag_chip(dragged, cx))
+            .into_any_element()
         }));
         let mut out = vec![
-            pieces::panel_section(title, "done · planned", pieces::label_time_rows(&times, &pal).when(times.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No timed routines on these days."))), &pal).into_any_element(),
-            pieces::panel_section("Not yet placed", "drag onto a block", self.unplaced_list(index, ledger, today, pal, cx), &pal).into_any_element(),
+            pieces::panel_section(
+                title,
+                "done · planned",
+                pieces::label_time_rows(&times, &pal).when(times.is_empty(), |d| {
+                    d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("No timed routines on these days."))
+                }),
+                &pal,
+            )
+            .into_any_element(),
+            pieces::panel_section("Not yet placed", "drag onto a block", self.unplaced_list(index, ledger, today, pal, cx), &pal)
+                .into_any_element(),
         ];
         if !undated.is_empty() {
             out.push(pieces::panel_section("No date", "drag onto a day", undated_list, &pal).into_any_element());
@@ -621,7 +848,16 @@ impl TasksPane {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn month_day_side(&mut self, day: &str, index: &TaskIndex, ledger: &dyn Ledger, today: &str, now: i64, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn month_day_side(
+        &mut self,
+        day: &str,
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        today: &str,
+        now: i64,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let occurrences: Vec<Occurrence> = occurrences_in(&index.tasks, ledger, day, day).into_iter().filter(|o| o.date == day).collect();
         let plan = model::day_plan(&occurrences, index, day, today, now);
         let lines = today::lines(&occurrences, day, None);
@@ -633,12 +869,21 @@ impl TasksPane {
                     let right = if o.done {
                         "done".to_owned()
                     } else if blocks::is_block(o) {
-                        if placed.is_empty() { "empty".into() } else { format!("{} task{}", placed.len(), if placed.len() == 1 { "" } else { "s" }) }
+                        if placed.is_empty() {
+                            "empty".into()
+                        } else {
+                            format!("{} task{}", placed.len(), if placed.len() == 1 { "" } else { "s" })
+                        }
                     } else {
                         String::new()
                     };
                     let label = blocks::label_of(&o.task, index);
-                    (display_title(&o.task.title), right, (label != blocks::NO_LABEL).then(|| pieces::label_color(&label, &pal)), Some((o.task.reference(), o.recurring.then(|| o.day.clone()))))
+                    (
+                        display_title(&o.task.title),
+                        right,
+                        (label != blocks::NO_LABEL).then(|| pieces::label_color(&label, &pal)),
+                        Some((o.task.reference(), o.recurring.then(|| o.day.clone()))),
+                    )
                 }
                 today::Kind::Run(items) => {
                     let section = items.first().and_then(|o| o.task.section.clone()).unwrap_or_else(|| "Steps".into());
@@ -658,11 +903,21 @@ impl TasksPane {
                     .rounded(px(5.))
                     .text_size(px(12.5))
                     .when(open.is_some(), |d| d.cursor_pointer().hover(move |s| s.bg(pal.hover)))
-                    .child(div().w(px(40.)).flex_none().text_size(px(11.5)).tabular_nums().text_color(pal.muted_foreground).child(pieces::clock(line.start)))
+                    .child(
+                        div()
+                            .w(px(40.))
+                            .flex_none()
+                            .text_size(px(11.5))
+                            .tabular_nums()
+                            .text_color(pal.muted_foreground)
+                            .child(pieces::clock(line.start)),
+                    )
                     .child(pieces::label_dot(color.unwrap_or(pal.muted_foreground)))
                     .child(div().flex_1().min_w_0().truncate().child(title))
                     .child(div().flex_none().text_size(px(11.5)).text_color(pal.muted_foreground).child(right))
-                    .when_some(open, |d, (task, day)| d.on_click(cx.listener(move |this, _, window, cx| this.open_details(&task, day.clone(), window, cx))))
+                    .when_some(open, |d, (task, day)| {
+                        d.on_click(cx.listener(move |this, _, window, cx| this.open_details(&task, day.clone(), window, cx)))
+                    })
                     .into_any_element(),
             );
         }
@@ -670,18 +925,44 @@ impl TasksPane {
         let due_rows = div().flex().flex_col().children(due.iter().map(|o| {
             let item = o.clone();
             let open = o.task.reference();
-            let check = ui::checkbox(SharedString::from(format!("month-due-check-{}", o.key)), o.done, o.task.priority, 15., pal).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))).into_any_element();
+            let check = ui::checkbox(SharedString::from(format!("month-due-check-{}", o.key)), o.done, o.task.priority, 15., pal)
+                .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx)))
+                .into_any_element();
             let meta = pieces::RowMeta { project: Some(index.project_label(&o.task)), ..Default::default() };
-            pieces::task_line(SharedString::from(format!("month-due-{}", o.key)), check, pieces::task_color(&o.task, &pal), div().child(display_title(&o.task.title)).into_any_element(), meta, o.done, &pal)
-                .px(px(4.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(pal.hover))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open, window, cx)))
-                .into_any_element()
+            pieces::task_line(
+                SharedString::from(format!("month-due-{}", o.key)),
+                check,
+                pieces::task_color(&o.task, &pal),
+                div().child(display_title(&o.task.title)).into_any_element(),
+                meta,
+                o.done,
+                &pal,
+            )
+            .px(px(4.))
+            .cursor_pointer()
+            .hover(move |s| s.bg(pal.hover))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_task(&open, window, cx)))
+            .into_any_element()
         }));
         let open_day = day.to_owned();
-        let heading = format!("{}, {}", note_model::calendar::parse_day(day).map(|d| note_model::calendar::WEEKDAY_NAMES[note_model::calendar::weekday(d) as usize]).unwrap_or(""), long_day(day).split(", ").last().unwrap_or(""));
-        let mut out = vec![pieces::panel_section(heading, if plan.planned > 0 { format!("{} planned", pieces::hours_label(plan.planned)) } else { String::new() }, div().flex().flex_col().children(rows).when(lines.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("Nothing timed on this day."))), &pal).into_any_element()];
+        let heading = format!(
+            "{}, {}",
+            note_model::calendar::parse_day(day)
+                .map(|d| note_model::calendar::WEEKDAY_NAMES[note_model::calendar::weekday(d) as usize])
+                .unwrap_or(""),
+            long_day(day).split(", ").last().unwrap_or("")
+        );
+        let mut out = vec![
+            pieces::panel_section(
+                heading,
+                if plan.planned > 0 { format!("{} planned", pieces::hours_label(plan.planned)) } else { String::new() },
+                div().flex().flex_col().children(rows).when(lines.is_empty(), |d| {
+                    d.child(div().text_size(px(12.)).text_color(pal.muted_foreground).child("Nothing timed on this day."))
+                }),
+                &pal,
+            )
+            .into_any_element(),
+        ];
         if !due.is_empty() {
             out.push(pieces::panel_section("Due that day", "", due_rows, &pal).into_any_element());
         }

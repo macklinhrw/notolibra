@@ -15,9 +15,9 @@
 
 use crate::checks::chat::check::*;
 #[allow(unused_imports)]
-use gpui_kit::*;
-#[allow(unused_imports)]
 use chat_model::Role;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 /// A finished Codex chat long enough to scroll.
 pub const LONG: &str = "4e570000-0000-4000-8000-000000000001";
@@ -29,14 +29,41 @@ pub fn restore_thread(vault: &str) -> ThreadRecord {
     for n in 0..40 {
         let turn = format!("restore-turn-{n}");
         let at = at + n as i64 * 10_000;
-        let message = |id: String, role: Role, text: String, created_at: i64| Arc::new(ChatMessage { id, role, text, created_at, turn_id: Some(turn.clone()), streaming: None, steer: None, context: None, workspace: None, images: None, files: None });
+        let message = |id: String, role: Role, text: String, created_at: i64| {
+            Arc::new(ChatMessage {
+                id,
+                role,
+                text,
+                created_at,
+                turn_id: Some(turn.clone()),
+                streaming: None,
+                steer: None,
+                context: None,
+                workspace: None,
+                images: None,
+                files: None,
+            })
+        };
         messages.push(message(format!("restore-u-{n}"), Role::User, format!("Question {n} about the garden."), at));
-        let reply = (0..6).map(|p| format!("Answer {n}, paragraph {p}: the beds are watered at dawn and the paths are kept clear of weeds.")).collect::<Vec<_>>().join("\n\n");
+        let reply = (0..6)
+            .map(|p| format!("Answer {n}, paragraph {p}: the beds are watered at dawn and the paths are kept clear of weeds."))
+            .collect::<Vec<_>>()
+            .join("\n\n");
         messages.push(message(format!("assistant:restore-a-{n}"), Role::Assistant, reply, at + 2000));
-        turns.push(ChatTurn { id: turn, started_at: at, completed_at: Some(at + 3000), state: TurnState::Completed, error: None, kind: None, anchor: None });
+        turns.push(ChatTurn {
+            id: turn,
+            started_at: at,
+            completed_at: Some(at + 3000),
+            state: TurnState::Completed,
+            error: None,
+            kind: None,
+            anchor: None,
+        });
     }
-    let meta: ThreadMeta = serde_json::from_value(json!({ "id": LONG, "vault": vault, "title": "A long garden chat", "createdAt": at, "updatedAt": at + 400_000,
-        "settings": { "mode": "approval-required", "provider": "codex" }, "status": "idle", "linksMigrated": true }))
+    let meta: ThreadMeta = serde_json::from_value(
+        json!({ "id": LONG, "vault": vault, "title": "A long garden chat", "createdAt": at, "updatedAt": at + 400_000,
+        "settings": { "mode": "approval-required", "provider": "codex" }, "status": "idle", "linksMigrated": true }),
+    )
     .unwrap();
     ThreadRecord { meta, messages, activities: Vec::new(), turns }
 }
@@ -93,19 +120,35 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
     let at_end = place(pane, cx).2 && cx.update(|cx| pane.read(cx).at_end());
     show(r, pane, Some(LONG), cx).await;
     let back = place(pane, cx);
-    r.d.ok("switching back, the chat opens at the row and offset it was left at", at_end && back.0 == 12 && (back.1 - 30.).abs() < 1. && !back.2 && !cx.update(|cx| pane.read(cx).at_end()), format!("{back:?}"));
-    let replied = r.d.until(8000, cx, |cx| thread(pane, &other, cx).is_some_and(|t| !t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant))).await.is_some();
+    r.d.ok(
+        "switching back, the chat opens at the row and offset it was left at",
+        at_end && back.0 == 12 && (back.1 - 30.).abs() < 1. && !back.2 && !cx.update(|cx| pane.read(cx).at_end()),
+        format!("{back:?}"),
+    );
+    let replied =
+        r.d.until(8000, cx, |cx| {
+            thread(pane, &other, cx).is_some_and(|t| !t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant))
+        })
+        .await
+        .is_some();
     show(r, pane, Some(&other), cx).await;
     let tail = place(pane, cx);
     let rows = cx.update(|cx| pane.read(cx).row_count());
-    r.d.ok("a chat left at its end that got a reply meanwhile opens at its end, still following", replied && tail.2 && cx.update(|cx| pane.read(cx).at_end()), format!("{tail:?} of {rows} rows"));
+    r.d.ok(
+        "a chat left at its end that got a reply meanwhile opens at its end, still following",
+        replied && tail.2 && cx.update(|cx| pane.read(cx).at_end()),
+        format!("{tail:?} of {rows} rows"),
+    );
 
     // ---- the workspace state goes with each message ----
     let prompt = codex_prompts(r).into_iter().rfind(|p| p.contains("hello from the other chat")).unwrap_or_default();
     let stored = thread(pane, &other, cx).and_then(|t| t.messages.iter().find(|m| m.role == Role::User).and_then(|m| m.workspace.clone()));
     r.d.ok(
         "Codex gets <workspace_state>: the vault, where notes go, the open note on screen",
-        prompt.contains("<workspace_state>\nvault: Vault (") && prompt.contains("new notes default to: ") && prompt.contains("- note: Ideas/Garden.md [on screen]") && stored.as_deref().is_some_and(|s| s.contains("Ideas/Garden.md")),
+        prompt.contains("<workspace_state>\nvault: Vault (")
+            && prompt.contains("new notes default to: ")
+            && prompt.contains("- note: Ideas/Garden.md [on screen]")
+            && stored.as_deref().is_some_and(|s| s.contains("Ideas/Garden.md")),
         &prompt,
     );
     pane.update(cx, |pane, cx| pane.set_share_workspace(false, cx));
@@ -125,7 +168,11 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
     let unloaded = thread(pane, LONG, cx).is_none();
     show(r, pane, Some(LONG), cx).await;
     let reloaded = place(pane, cx);
-    r.d.ok("a chat unloaded from memory reopens where it was left", unloaded && reloaded.0 == 20 && (reloaded.1 - 12.).abs() < 1. && !reloaded.2, format!("unloaded {unloaded}, {reloaded:?}"));
+    r.d.ok(
+        "a chat unloaded from memory reopens where it was left",
+        unloaded && reloaded.0 == 20 && (reloaded.1 - 12.).abs() < 1. && !reloaded.2,
+        format!("unloaded {unloaded}, {reloaded:?}"),
+    );
 
     // ---- draft pictures stay with their chat ----
     pane.update(cx, |pane, cx| {
@@ -140,7 +187,11 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
     let elsewhere = cx.update(|cx| pane.read(cx).draft_images());
     show(r, pane, Some(LONG), cx).await;
     let returned = cx.update(|cx| pane.read(cx).draft_images());
-    r.d.ok("another chat's draft has none; back in the chat, both are there", elsewhere.is_empty() && returned == ["small.png", "big.png"], format!("{elsewhere:?} {returned:?}"));
+    r.d.ok(
+        "another chat's draft has none; back in the chat, both are there",
+        elsewhere.is_empty() && returned == ["small.png", "big.png"],
+        format!("{elsewhere:?} {returned:?}"),
+    );
 
     // ---- restart: the runtime and the pane come back ----
     let Some(pane_id) = r.d.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.chat_view(id).is_some_and(|v| v == *pane))) else {
@@ -166,9 +217,17 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
     r.d.frames(300, cx).await;
     r.d.ok("the pane from before the restart is gone", old_pane.upgrade().is_none(), "still alive");
     let restarted = place(pane, cx);
-    r.d.ok("after a restart the chat reopens where it was left", cx.update(|cx| pane.read(cx).thread_id() == Some(LONG)) && restarted.0 == 20 && (restarted.1 - 12.).abs() < 1. && !restarted.2, format!("{restarted:?}"));
+    r.d.ok(
+        "after a restart the chat reopens where it was left",
+        cx.update(|cx| pane.read(cx).thread_id() == Some(LONG)) && restarted.0 == 20 && (restarted.1 - 12.).abs() < 1. && !restarted.2,
+        format!("{restarted:?}"),
+    );
     let (text, images) = (r.composer_text(pane, cx), cx.update(|cx| pane.read(cx).draft_images()));
-    r.d.ok("its draft comes back with the picture kept; the one past 4 MB doesn't", text == "a draft with pictures" && images == ["small.png"], format!("{text:?} {images:?}"));
+    r.d.ok(
+        "its draft comes back with the picture kept; the one past 4 MB doesn't",
+        text == "a draft with pictures" && images == ["small.png"],
+        format!("{text:?} {images:?}"),
+    );
     let shares = cx.update(|cx| pane.read(cx).shares_workspace());
     r.d.ok("the pane's Share what's open stays off", !shares, format!("{shares}"));
     pane.update(cx, |pane, cx| pane.set_share_workspace(true, cx));
@@ -184,10 +243,17 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
     r.d.ok("an unchanged draft isn't written again", before.is_some() && modified() == before, format!("{before:?} → {:?}", modified()));
     r.d.key(36, "\r", 0);
     r.d.frames(50, cx).await;
-    r.d.until(8000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.messages.last().is_some_and(|m| m.role == Role::Assistant) && t.messages.len() > 80)).await;
+    r.d.until(8000, cx, |cx| {
+        r.record(pane, cx)
+            .is_some_and(|t| !t.meta.status.busy() && t.messages.last().is_some_and(|m| m.role == Role::Assistant) && t.messages.len() > 80)
+    })
+    .await;
     r.d.frames(600, cx).await;
     let record = r.record(pane, cx);
-    let sent = record.as_ref().and_then(|t| t.messages.iter().rfind(|m| m.role == Role::User)).map(|m| (m.text.clone(), m.images.as_ref().map_or(0, Vec::len), m.workspace.is_some()));
+    let sent = record
+        .as_ref()
+        .and_then(|t| t.messages.iter().rfind(|m| m.role == Role::User))
+        .map(|m| (m.text.clone(), m.images.as_ref().map_or(0, Vec::len), m.workspace.is_some()));
     let drafts = std::fs::read_to_string(store.join("chat-drafts.json")).unwrap_or_default();
     r.d.ok(
         "sent, the draft goes with its picture and the workspace state, and its files are removed",
@@ -204,16 +270,31 @@ pub async fn restore_steps(r: &mut Run, first: Entity<ChatPane>, cx: &mut AsyncA
 async fn claude_workspace(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) {
     let log = scratch_dir().join("claude.jsonl");
     let messages = || -> Vec<String> {
-        std::fs::read_to_string(&log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == "message").map(|e| e["text"].as_str().unwrap_or("").to_owned()).collect()
+        std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e["type"] == "message")
+            .map(|e| e["text"].as_str().unwrap_or("").to_owned())
+            .collect()
     };
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     r.d.until(5000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready)).await;
     show(r, pane, None, cx).await;
-    pane.update(cx, |pane, cx| pane.configure_for_test(SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() }, cx));
+    pane.update(cx, |pane, cx| {
+        pane.configure_for_test(
+            SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-sonnet-5-5".into())), ..Default::default() },
+            cx,
+        )
+    });
     r.send(pane, "hello claude", cx).await;
     r.d.until(8000, cx, |_| messages().iter().any(|m| m.starts_with("hello claude"))).await;
     let text = messages().into_iter().find(|m| m.starts_with("hello claude")).unwrap_or_default();
-    r.d.ok("Claude gets <workspace_state> too", text.contains("<workspace_state>\nvault: Vault (") && text.contains("Ideas/Garden.md"), &text);
+    r.d.ok(
+        "Claude gets <workspace_state> too",
+        text.contains("<workspace_state>\nvault: Vault (") && text.contains("Ideas/Garden.md"),
+        &text,
+    );
     r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy())).await;
     pane.update(cx, |pane, cx| pane.set_share_workspace(false, cx));
     r.send(pane, "quiet claude", cx).await;

@@ -328,13 +328,27 @@ pub fn plan(registry: &Registry, mode: Mode, user: &user::UserKeymap) -> Vec<Pla
     for global in [true, false] {
         for action in &registry.actions {
             for bind in action.binds.iter().filter(|b| b.layer.bound_in(mode) && b.context.is_none() == global) {
-                out.push(Planned { keys: bind.keys.to_owned(), action: Some(action.action.to_owned()), context: bind.context.map(str::to_owned), id: Some(action.id), from_user: false, vim_layer: bind.layer == Layer::Vim });
+                out.push(Planned {
+                    keys: bind.keys.to_owned(),
+                    action: Some(action.action.to_owned()),
+                    context: bind.context.map(str::to_owned),
+                    id: Some(action.id),
+                    from_user: false,
+                    vim_layer: bind.layer == Layer::Vim,
+                });
             }
         }
     }
     for release in &registry.releases {
         for keys in release.keys {
-            out.push(Planned { keys: (*keys).to_owned(), action: None, context: Some(release.context.to_owned()), id: None, from_user: false, vim_layer: false });
+            out.push(Planned {
+                keys: (*keys).to_owned(),
+                action: None,
+                context: Some(release.context.to_owned()),
+                id: None,
+                from_user: false,
+                vim_layer: false,
+            });
         }
     }
     for section in user.sections.iter().filter(|s| s.mode.is_none_or(|m| m == mode)) {
@@ -348,7 +362,8 @@ pub fn plan(registry: &Registry, mode: Mode, user: &user::UserKeymap) -> Vec<Pla
             };
             // A Vim-mode section's plain keys are the Vim layer's, scoped as
             // the defaults' are; its ⌘ keys are gpui's, as in both modes.
-            let vim_layer = section.mode == Some(Mode::Vim) && !keys::normalize(keys).split(' ').any(|s| s.split('-').rev().skip(1).any(|m| m == "cmd"));
+            let vim_layer = section.mode == Some(Mode::Vim)
+                && !keys::normalize(keys).split(' ').any(|s| s.split('-').rev().skip(1).any(|m| m == "cmd"));
             out.push(Planned { keys: keys.clone(), action, context: section.context.clone(), id, from_user: true, vim_layer });
         }
     }
@@ -473,7 +488,13 @@ pub fn install(cx: &mut App) {
         (planned, shown_keys, table)
     };
     let mut vim_keys: HashMap<&'static str, Vec<String>> = HashMap::new();
-    for p in planned.iter().filter(|p| p.vim_layer && p.action.is_some()).rev().filter(|p| p.from_user).chain(planned.iter().filter(|p| p.vim_layer && p.action.is_some() && !p.from_user)) {
+    for p in planned
+        .iter()
+        .filter(|p| p.vim_layer && p.action.is_some())
+        .rev()
+        .filter(|p| p.from_user)
+        .chain(planned.iter().filter(|p| p.vim_layer && p.action.is_some() && !p.from_user))
+    {
         if let Some(id) = p.id {
             vim_keys.entry(id).or_default().push(p.keys.clone());
         }
@@ -504,7 +525,13 @@ pub fn install(cx: &mut App) {
             Err(error) => log::error!("keymap: {}: {error}", p.keys),
         }
     }
-    let kept: Vec<KeyBinding> = cx.key_bindings().borrow().bindings().filter(|b| !matches!(b.meta(), Some(KeyBindingMetaIndex(USER_META | DEFAULT_META)))).cloned().collect();
+    let kept: Vec<KeyBinding> = cx
+        .key_bindings()
+        .borrow()
+        .bindings()
+        .filter(|b| !matches!(b.meta(), Some(KeyBindingMetaIndex(USER_META | DEFAULT_META))))
+        .cloned()
+        .collect();
     cx.clear_key_bindings();
     cx.bind_keys(kept.into_iter().chain(bindings));
     let state = cx.global_mut::<Keymap>();
@@ -594,7 +621,11 @@ pub fn vim_table(cx: &App) -> Rc<crate::vim_layer::Table> {
 /// `keys` (one of `id`'s) as shown: Vim's way (`⌃W h`, `g T`, `Space w v`)
 /// when it is one of the action's Vim keys, otherwise macOS's (`⇧⌘K`).
 pub fn label_of(id: &str, keys: &str, cx: &App) -> String {
-    let vim = registry(cx).and_then(|r| r.get(id).map(|a| a.binds.iter().any(|b| b.layer == Layer::Vim && self::keys::normalize(b.keys) == self::keys::normalize(keys)))).unwrap_or(false)
+    let vim = registry(cx)
+        .and_then(|r| {
+            r.get(id).map(|a| a.binds.iter().any(|b| b.layer == Layer::Vim && self::keys::normalize(b.keys) == self::keys::normalize(keys)))
+        })
+        .unwrap_or(false)
         || cx.try_global::<Keymap>().is_some_and(|k| k.vim_keys.get(id).is_some_and(|v| v.iter().any(|v| v == keys)));
     if vim { crate::vim_layer::keys_label(keys) } else { self::keys::label(keys) }
 }
@@ -622,10 +653,13 @@ pub fn listed(action: &Action, mode: Mode, cx: &App) -> Vec<String> {
     if mode == self::mode(cx) {
         let bound = keys_of(action.id, cx);
         // Vim's recorded keys show before they bind, and a view's own keys always.
-        let recorded = action.binds.iter().filter(|b| (b.layer == Layer::Vim && mode == Mode::Vim && !VIM_LAYER_BOUND) || b.layer == Layer::Display).map(|b| b.keys.to_owned());
+        let recorded = action
+            .binds
+            .iter()
+            .filter(|b| (b.layer == Layer::Vim && mode == Mode::Vim && !VIM_LAYER_BOUND) || b.layer == Layer::Display)
+            .map(|b| b.keys.to_owned());
         return bound.into_iter().chain(recorded).collect();
     }
     let mut seen = HashSet::new();
     action.binds.iter().filter(|b| b.layer.listed_in(mode)).map(|b| b.keys.to_owned()).filter(|k| seen.insert(keys::normalize(k))).collect()
 }
-

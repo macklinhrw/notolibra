@@ -197,7 +197,11 @@ fn a_flood_of_stream_output_keeps_its_start_and_end_and_counts_the_rest() {
     assert_eq!(outputs.len(), 1);
     let text = outputs[0]["text"].as_str().unwrap();
     assert!(text.starts_with("line 0\nline 1\n"));
-    assert!(text.contains("line 999\n[… 15,000 lines not kept …]\nline 16000\n"), "{}", &text[text.find("[…").unwrap() - 20..text.find("[…").unwrap() + 60]);
+    assert!(
+        text.contains("line 999\n[… 15,000 lines not kept …]\nline 16000\n"),
+        "{}",
+        &text[text.find("[…").unwrap() - 20..text.find("[…").unwrap() + 60]
+    );
     assert!(text.ends_with("line 19999\n"));
     assert_eq!(text.matches('\n').count(), STREAM_HEAD_LINES + STREAM_TAIL_LINES + 1);
     // Progress bars still overwrite their line.
@@ -217,4 +221,3 @@ fn appending_many_chunks_stays_fast() {
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     assert!(outputs[0]["text"].as_str().unwrap().len() <= STREAM_HEAD_BYTES + STREAM_TAIL_BYTES + 64);
 }
-

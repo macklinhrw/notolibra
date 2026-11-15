@@ -5,10 +5,8 @@ use crate::style::Style;
 use std::rc::Rc;
 
 /// `sizeStyleMap`: for each size, its [text, script, scriptscript] sizes.
-const SIZE_STYLE_MAP: [[usize; 3]; 11] = [
-    [1, 1, 1], [2, 1, 1], [3, 1, 1], [4, 2, 1], [5, 2, 1], [6, 3, 1],
-    [7, 4, 2], [8, 6, 3], [9, 7, 6], [10, 8, 7], [11, 10, 9],
-];
+const SIZE_STYLE_MAP: [[usize; 3]; 11] =
+    [[1, 1, 1], [2, 1, 1], [3, 1, 1], [4, 2, 1], [5, 2, 1], [6, 3, 1], [7, 4, 2], [8, 6, 3], [9, 7, 6], [10, 8, 7], [11, 10, 9]];
 
 /// `sizeMultipliers`.
 pub const SIZE_MULTIPLIERS: [f64; 11] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.44, 1.728, 2.074, 2.488];
@@ -19,8 +17,17 @@ fn size_at_style(size: usize, style: Style) -> usize {
 
 /// `sizingClasses` names: `["katex-sizing", "reset-sizeN", "sizeM"]`.
 pub const RESET_SIZE: [&str; 11] = [
-    "reset-size1", "reset-size2", "reset-size3", "reset-size4", "reset-size5", "reset-size6",
-    "reset-size7", "reset-size8", "reset-size9", "reset-size10", "reset-size11",
+    "reset-size1",
+    "reset-size2",
+    "reset-size3",
+    "reset-size4",
+    "reset-size5",
+    "reset-size6",
+    "reset-size7",
+    "reset-size8",
+    "reset-size9",
+    "reset-size10",
+    "reset-size11",
 ];
 pub const SIZE: [&str; 11] = ["size1", "size2", "size3", "size4", "size5", "size6", "size7", "size8", "size9", "size10", "size11"];
 
@@ -165,11 +172,7 @@ impl Options {
 
     /// `baseSizingClasses`.
     pub fn base_sizing_classes(&self) -> Vec<&'static str> {
-        if self.size != Self::BASESIZE {
-            vec!["katex-sizing", RESET_SIZE[self.size - 1], SIZE[Self::BASESIZE - 1]]
-        } else {
-            vec![]
-        }
+        if self.size != Self::BASESIZE { vec!["katex-sizing", RESET_SIZE[self.size - 1], SIZE[Self::BASESIZE - 1]] } else { vec![] }
     }
 
     pub fn font_metrics(&self) -> &'static FontMetrics {

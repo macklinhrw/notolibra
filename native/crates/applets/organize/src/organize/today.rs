@@ -89,7 +89,12 @@ pub(super) fn lines(day: &[Occurrence], today: &str, proposal: Option<&Proposal>
         let Some((start, end)) = blocks::span(o) else { continue };
         match proposal.and_then(|p| p.change_for(&o.key)).filter(|c| c.included) {
             Some(change) => {
-                out.push(Line { start, end, kind: Kind::Was { title: display_title(&o.task.title), change: change.clone() }, badge: Some(change.number) });
+                out.push(Line {
+                    start,
+                    end,
+                    kind: Kind::Was { title: display_title(&o.task.title), change: change.clone() },
+                    badge: Some(change.number),
+                });
                 if let Some(next) = change.now.as_ref().filter(|n| n.date == today)
                     && let (Some(s), Some(e)) = (next.start, next.end())
                 {
@@ -118,12 +123,22 @@ pub(super) fn lines(day: &[Occurrence], today: &str, proposal: Option<&Proposal>
     let mut i = 0;
     while i < timed.len() {
         let mut j = i;
-        while j + 1 < timed.len() && short(&timed[j]) && short(&timed[j + 1]) && timed[j + 1].0 - timed[j].1 <= 5 && timed[j + 1].0 >= timed[j].0 {
+        while j + 1 < timed.len()
+            && short(&timed[j])
+            && short(&timed[j + 1])
+            && timed[j + 1].0 - timed[j].1 <= 5
+            && timed[j + 1].0 >= timed[j].0
+        {
             j += 1;
         }
         if short(&timed[i]) && j - i + 1 >= 3 {
             let items: Vec<Occurrence> = timed[i..=j].iter().map(|t| t.2.clone()).collect();
-            out.push(Line { start: timed[i].0, end: timed[i..=j].iter().map(|t| t.1).max().unwrap_or(timed[j].1), kind: Kind::Run(items), badge: None });
+            out.push(Line {
+                start: timed[i].0,
+                end: timed[i..=j].iter().map(|t| t.1).max().unwrap_or(timed[j].1),
+                kind: Kind::Run(items),
+                badge: None,
+            });
             i = j + 1;
             continue;
         }
@@ -211,13 +226,20 @@ impl Render for FocusReadout {
         let now = clock::now_ms();
         let progress = pomo::progress_of(&state, &config, now) as f32;
         let left = pomo::clock(pomo::remaining_of(&state, &config, now));
-        let label = if state.status == Status::Paused { format!("{} · paused", state.phase.name()) } else { state.phase.name().to_owned() };
+        let label =
+            if state.status == Status::Paused { format!("{} · paused", state.phase.name()) } else { state.phase.name().to_owned() };
         div()
             .flex()
             .items_center()
             .gap(px(10.))
             .child(::ui::ProgressRing::new(progress, 32.).stroke(4.).track(pal.border).color(pal.warning))
-            .child(div().flex().flex_col().child(div().font_weight(FontWeight::SEMIBOLD).tabular_nums().child(left)).child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(label)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).tabular_nums().child(left))
+                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(label)),
+            )
     }
 }
 
@@ -285,7 +307,11 @@ impl TasksPane {
     /// **+15 m**: this day's occurrence runs 15 minutes longer.
     fn extend(&mut self, occurrence: &Occurrence, cx: &mut Context<Self>) {
         let task = occurrence.task.reference();
-        let moved = ((occurrence.date != occurrence.day).then(|| occurrence.date.clone()), occurrence.time.clone(), Some(occurrence.duration.unwrap_or(blocks::FALLBACK_LENGTH) + 15));
+        let moved = (
+            (occurrence.date != occurrence.day).then(|| occurrence.date.clone()),
+            occurrence.time.clone(),
+            Some(occurrence.duration.unwrap_or(blocks::FALLBACK_LENGTH) + 15),
+        );
         let day = occurrence.day.clone();
         if let Err(error) = self.organize.update(cx, |o, cx| o.act(true, cx, |a| a.reschedule(&task, &day, Some(moved)))) {
             self.fail(error, cx);
@@ -324,10 +350,22 @@ impl TasksPane {
                 .bg(pal.accent_soft)
                 .border_1()
                 .border_color(::ui::mix(pal.document, pal.accent, 0.35))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(format!("{total} proposed change{}", if total == 1 { "" } else { "s" })))
-                .child(div().min_w_0().truncate().text_color(pal.muted_foreground).child(if on == total { "from chat · nothing changed yet".to_owned() } else { format!("from chat · {} left out · nothing changed yet", total - on) }))
+                .child(
+                    div().font_weight(FontWeight::SEMIBOLD).child(format!("{total} proposed change{}", if total == 1 { "" } else { "s" })),
+                )
+                .child(div().min_w_0().truncate().text_color(pal.muted_foreground).child(if on == total {
+                    "from chat · nothing changed yet".to_owned()
+                } else {
+                    format!("from chat · {} left out · nothing changed yet", total - on)
+                }))
                 .child(div().flex_1())
-                .child(::ui::Button::new("proposal-banner-discard").label("Discard").ghost().small().on_click(cx.listener(|this, _, _, cx| this.discard_proposal(cx))))
+                .child(
+                    ::ui::Button::new("proposal-banner-discard")
+                        .label("Discard")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| this.discard_proposal(cx))),
+                )
                 .child(
                     ::ui::Button::new("proposal-banner-apply")
                         .label(format!("Apply {on}"))
@@ -356,12 +394,19 @@ impl TasksPane {
     }
 
     /// Today's main area: the banner, the timeline and the rail.
-    pub(super) fn render_today(&mut self, header: AnyElement, pal: ::ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_today(
+        &mut self,
+        header: AnyElement,
+        pal: ::ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.tick_today(cx);
         let (index, ledger, proposal) = self.organize.update(cx, |o, _| (o.index.clone(), o.ledger(), o.pending_proposal().cloned()));
         let today = clock::today();
         let now = clock::minutes_now();
-        let day: Vec<Occurrence> = occurrences_in(&index.tasks, ledger.as_ref(), &today, &today).into_iter().filter(|o| o.date == today).collect();
+        let day: Vec<Occurrence> =
+            occurrences_in(&index.tasks, ledger.as_ref(), &today, &today).into_iter().filter(|o| o.date == today).collect();
         let timeline = lines(&day, &today, proposal.as_ref());
         let nav = self.nav_shown() && !self.narrow();
         let measured = self.today.width.get();
@@ -375,7 +420,8 @@ impl TasksPane {
             children.push(div().px(px(16.)).child(self.render_group_title(g, pal, cx)).into_any_element());
             let tasks = self.groups[g].tasks.clone();
             for task in &tasks {
-                children.push(div().px(px(16.)).child(self.render_row(g, task, 0, None, &today, &index, pal, window, cx)).into_any_element());
+                children
+                    .push(div().px(px(16.)).child(self.render_row(g, task, 0, None, &today, &index, pal, window, cx)).into_any_element());
             }
             children.push(div().h(px(14.)).into_any_element());
         }
@@ -383,9 +429,23 @@ impl TasksPane {
         let untimed: Vec<Occurrence> = day.iter().filter(|o| o.time.is_none() && !o.skipped && o.task.block.is_none()).cloned().collect();
         let today_group = self.groups.iter().position(|g| g.key == "today").unwrap_or(0);
         if !untimed.is_empty() {
-            children.push(div().px(px(16.)).pb(px(2.)).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child("Any time today").into_any_element());
+            children.push(
+                div()
+                    .px(px(16.))
+                    .pb(px(2.))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal.muted_foreground)
+                    .child("Any time today")
+                    .into_any_element(),
+            );
             for o in &untimed {
-                children.push(div().px(px(16.)).child(self.render_row(today_group, &o.task.clone(), 0, Some(o.clone()), &today, &index, pal, window, cx)).into_any_element());
+                children.push(
+                    div()
+                        .px(px(16.))
+                        .child(self.render_row(today_group, &o.task.clone(), 0, Some(o.clone()), &today, &index, pal, window, cx))
+                        .into_any_element(),
+                );
             }
             children.push(div().h(px(10.)).into_any_element());
         }
@@ -395,7 +455,15 @@ impl TasksPane {
             children.push(self.render_skipped(&skipped, &today, pal, cx));
         }
         if timeline.is_empty() && untimed.is_empty() && index.ready {
-            children.push(div().px(px(32.)).py(px(8.)).text_size(px(12.)).text_color(pal.muted_foreground).child("Nothing planned for today.").into_any_element());
+            children.push(
+                div()
+                    .px(px(32.))
+                    .py(px(8.))
+                    .text_size(px(12.))
+                    .text_color(pal.muted_foreground)
+                    .child("Nothing planned for today.")
+                    .into_any_element(),
+            );
         }
         // The timeline.
         let mut now_key: Option<String> = None;
@@ -410,7 +478,9 @@ impl TasksPane {
             }
             let body = self.render_line(line, phase, now, &index, ledger.as_ref(), proposal.as_ref(), pal, cx);
             let dot = match phase {
-                _ if matches!(line.kind, Kind::Was { .. } | Kind::New { .. }) => div().size(px(10.)).rounded_full().border_2().border_dashed().border_color(pal.accent),
+                _ if matches!(line.kind, Kind::Was { .. } | Kind::New { .. }) => {
+                    div().size(px(10.)).rounded_full().border_2().border_dashed().border_color(pal.accent)
+                }
                 Phase::Past => div().size(px(10.)).rounded_full().bg(pal.border).border_2().border_color(pal.border),
                 Phase::Now => div().size(px(10.)).rounded_full().bg(pal.warning).border_2().border_color(pal.warning),
                 Phase::Next => div().size(px(10.)).rounded_full().bg(pal.document).border_2().border_color(pal.input),
@@ -427,7 +497,11 @@ impl TasksPane {
                         .flex_none()
                         .text_right()
                         .pr(px(12.))
-                        .pt(px(if matches!(line.kind, Kind::Block(_) | Kind::Run(_) | Kind::New { .. }) && phase != Phase::Past { 10. } else { 5. }))
+                        .pt(px(if matches!(line.kind, Kind::Block(_) | Kind::Run(_) | Kind::New { .. }) && phase != Phase::Past {
+                            10.
+                        } else {
+                            5.
+                        }))
                         .text_size(px(11.5))
                         .tabular_nums()
                         .text_color(if is_now { pal.warning } else { pal.muted_foreground })
@@ -438,8 +512,22 @@ impl TasksPane {
                         .w(px(18.))
                         .flex_none()
                         .relative()
-                        .child(div().absolute().left(px(8.)).top_0().bottom_0().w(px(2.)).bg(if phase == Phase::Past { pal.input } else { pal.border }))
-                        .child(div().absolute().left(px(4.)).top(px(if matches!(line.kind, Kind::Block(_) | Kind::Run(_) | Kind::New { .. }) && phase != Phase::Past { 14. } else { 9. })).child(dot)),
+                        .child(div().absolute().left(px(8.)).top_0().bottom_0().w(px(2.)).bg(if phase == Phase::Past {
+                            pal.input
+                        } else {
+                            pal.border
+                        }))
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(4.))
+                                .top(px(if matches!(line.kind, Kind::Block(_) | Kind::Run(_) | Kind::New { .. }) && phase != Phase::Past {
+                                    14.
+                                } else {
+                                    9.
+                                }))
+                                .child(dot),
+                        ),
                 )
                 .child(div().flex_1().min_w_0().pl(px(10.)).pt(px(3.)).pb(px(5.)).child(body))
                 .when(Some(i) == mark, |d| d.child(::ui::measure(self.today.now_row.clone())));
@@ -477,9 +565,21 @@ impl TasksPane {
             div().flex_1().min_h_0().flex().child(scroll).into_any_element()
         } else if let Some(details) = self.details.clone() {
             // A selected task's details take the rail's place.
-            div().flex_1().min_h_0().flex().child(scroll).child(pieces::panel("today-rail", &pal).w(px(pieces::PANEL_WIDTH + 30.)).overflow_hidden().child(details)).into_any_element()
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(scroll)
+                .child(pieces::panel("today-rail", &pal).w(px(pieces::PANEL_WIDTH + 30.)).overflow_hidden().child(details))
+                .into_any_element()
         } else {
-            div().flex_1().min_h_0().flex().child(scroll).child(pieces::panel("today-rail", &pal).w(px(320.)).children(rail)).into_any_element()
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .child(scroll)
+                .child(pieces::panel("today-rail", &pal).w(px(320.)).children(rail))
+                .into_any_element()
         };
         // Lays out again when Today's measured width disagrees with the layout drawn.
         let (cell, weak) = (self.today.width.clone(), cx.entity().downgrade());
@@ -498,7 +598,18 @@ impl TasksPane {
         )
         .absolute()
         .size_full();
-        div().relative().flex_1().min_w_0().min_h_0().flex().flex_col().child(measure).child(header).children(banner).child(body).into_any_element()
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(measure)
+            .child(header)
+            .children(banner)
+            .child(body)
+            .into_any_element()
     }
 
     fn render_skipped(&mut self, skipped: &[Occurrence], today: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
@@ -531,24 +642,59 @@ impl TasksPane {
                         .text_color(pal.muted_foreground)
                         .child(div().flex_1().min_w_0().truncate().line_through().child(display_title(&o.task.title)))
                         .child(div().text_size(px(12.)).child(span))
-                        .child(::ui::Button::new(SharedString::from(format!("restore-{}", o.key))).label("Restore").quiet().xsmall().on_click(cx.listener(move |this, _, _, cx| {
-                            let task = item.task.reference();
-                            let day = item.day.clone();
-                            if let Err(error) = this.organize.update(cx, |o, cx| o.act(true, cx, |a| a.skip(&task, &day, false))) {
-                                this.fail(error, cx);
-                            }
-                        }))),
+                        .child(
+                            ::ui::Button::new(SharedString::from(format!("restore-{}", o.key))).label("Restore").quiet().xsmall().on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    let task = item.task.reference();
+                                    let day = item.day.clone();
+                                    if let Err(error) = this.organize.update(cx, |o, cx| o.act(true, cx, |a| a.skip(&task, &day, false))) {
+                                        this.fail(error, cx);
+                                    }
+                                }),
+                            ),
+                        ),
                 );
             }
             let day = today.to_owned();
-            out = out.child(div().pl(px(8.)).child(::ui::Button::new("today-reset-day").label("Reset day to routine").quiet().xsmall().on_click(cx.listener(move |this, _, _, cx| this.reset_day(&day, cx)))));
+            out = out.child(
+                div().pl(px(8.)).child(
+                    ::ui::Button::new("today-reset-day")
+                        .label("Reset day to routine")
+                        .quiet()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, _, cx| this.reset_day(&day, cx))),
+                ),
+            );
         }
         out.into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_line(&mut self, line: &Line, phase: Phase, now: i64, index: &TaskIndex, ledger: &dyn Ledger, proposal: Option<&Proposal>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
-        let badge = |n: usize| div().flex_none().size(px(18.)).rounded_full().flex().items_center().justify_center().text_size(px(11.)).font_weight(FontWeight::BOLD).bg(pal.accent).text_color(pal.background).child(n.to_string());
+    fn render_line(
+        &mut self,
+        line: &Line,
+        phase: Phase,
+        now: i64,
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        proposal: Option<&Proposal>,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let badge = |n: usize| {
+            div()
+                .flex_none()
+                .size(px(18.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(11.))
+                .font_weight(FontWeight::BOLD)
+                .bg(pal.accent)
+                .text_color(pal.background)
+                .child(n.to_string())
+        };
         match &line.kind {
             Kind::Was { title, change } => div()
                 .flex()
@@ -563,7 +709,12 @@ impl TasksPane {
                 .text_size(px(12.5))
                 .text_color(pal.muted_foreground)
                 .child(badge(change.number))
-                .child(div().min_w_0().truncate().child(format!("{title} · was {}", change.was.as_ref().map(|s| s.short()).unwrap_or_default())))
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .child(format!("{title} · was {}", change.was.as_ref().map(|s| s.short()).unwrap_or_default())),
+                )
                 .child(div().flex_1())
                 .child(div().text_size(px(12.)).child(change.note.clone()))
                 .into_any_element(),
@@ -597,7 +748,16 @@ impl TasksPane {
 
     /// A finished block, or a timed one-off: one line.
     #[allow(clippy::too_many_arguments)]
-    fn render_folded(&mut self, o: &Occurrence, line: &Line, phase: Phase, placed: Option<&[Arc<TaskEntry>]>, index: &TaskIndex, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_folded(
+        &mut self,
+        o: &Occurrence,
+        line: &Line,
+        phase: Phase,
+        placed: Option<&[Arc<TaskEntry>]>,
+        index: &TaskIndex,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let label = blocks::label_of(&o.task, index);
         let color = label_color(&label, &pal);
         let item = o.clone();
@@ -617,9 +777,20 @@ impl TasksPane {
             .text_color(if past { pal.muted_foreground } else { pal.foreground })
             .hover(|s| s.bg(pal.hover))
             .cursor_pointer()
-            .child(ui::checkbox(SharedString::from(format!("today-check-{}", o.key)), o.done, o.task.priority, 15., pal).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))))
+            .child(
+                ui::checkbox(SharedString::from(format!("today-check-{}", o.key)), o.done, o.task.priority, 15., pal)
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))),
+            )
             .when(placed.is_some(), |d| d.child(div().size(px(8.)).rounded(px(3.)).flex_none().bg(color)))
-            .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(if past { pal.foreground.opacity(0.8) } else { pal.foreground }).max_w(px(260.)).truncate().child(display_title(&o.task.title)))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(if past { pal.foreground.opacity(0.8) } else { pal.foreground })
+                    .max_w(px(260.))
+                    .truncate()
+                    .child(display_title(&o.task.title)),
+            )
             .child(div().flex_none().text_color(pal.muted_foreground).child(range(line.start, line.end)))
             .child(div().flex_1())
             .children(summary.map(|s| div().min_w_0().truncate().text_size(px(12.)).text_color(pal.muted_foreground).child(s)))
@@ -628,14 +799,21 @@ impl TasksPane {
     }
 
     fn render_run(&mut self, items: &[Occurrence], line: &Line, phase: Phase, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
-        let section = items.first().and_then(|o| o.task.section.clone()).filter(|s| items.iter().all(|o| o.task.section.as_deref() == Some(s.as_str())));
+        let section = items
+            .first()
+            .and_then(|o| o.task.section.clone())
+            .filter(|s| items.iter().all(|o| o.task.section.as_deref() == Some(s.as_str())));
         let done = items.iter().filter(|o| o.done).count();
         let title = section.unwrap_or_else(|| format!("{} steps", items.len()));
         let chips: Vec<AnyElement> = items
             .iter()
             .map(|o| {
                 let item = o.clone();
-                let text = format!("{} {}", display_title(&o.task.title), o.time.as_deref().map(|t| clock(organize::layout::minutes_of(t))).unwrap_or_default());
+                let text = format!(
+                    "{} {}",
+                    display_title(&o.task.title),
+                    o.time.as_deref().map(|t| clock(organize::layout::minutes_of(t))).unwrap_or_default()
+                );
                 ::ui::Chip::new(SharedString::from(format!("today-step-{}", o.key)), text)
                     .when(o.done, |c| c.icon("check").selected(true))
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_occurrence(&item, cx)))
@@ -656,7 +834,11 @@ impl TasksPane {
                     .gap(px(8.))
                     .child(div().font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child(title))
                     .child(div().flex_1())
-                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("{} · {done} of {}", range(line.start, line.end), items.len()))),
+                    .child(div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!(
+                        "{} · {done} of {}",
+                        range(line.start, line.end),
+                        items.len()
+                    ))),
             )
             .child(div().mt(px(7.)).flex().flex_wrap().gap(px(4.)).children(chips))
             .into_any_element()
@@ -664,7 +846,19 @@ impl TasksPane {
 
     /// The current block (open), a coming one, or an empty one (dashed).
     #[allow(clippy::too_many_arguments)]
-    fn render_block(&mut self, o: &Occurrence, line: &Line, phase: Phase, now: i64, placed: &[Arc<TaskEntry>], index: &TaskIndex, _ledger: &dyn Ledger, proposal: Option<&Proposal>, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_block(
+        &mut self,
+        o: &Occurrence,
+        line: &Line,
+        phase: Phase,
+        now: i64,
+        placed: &[Arc<TaskEntry>],
+        index: &TaskIndex,
+        _ledger: &dyn Ledger,
+        proposal: Option<&Proposal>,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let label = blocks::label_of(&o.task, index);
         let color = label_color(&label, &pal);
         let is_now = phase == Phase::Now;
@@ -672,7 +866,9 @@ impl TasksPane {
         let slot = blocks::slot_of(o).unwrap_or_default();
         // Rows the proposal places here.
         let proposed: Vec<&Change> = proposal
-            .map(|p| p.changes.iter().filter(|c| c.included && matches!(&c.action, Action::Place { slot: Some(s), .. } if *s == slot)).collect())
+            .map(|p| {
+                p.changes.iter().filter(|c| c.included && matches!(&c.action, Action::Place { slot: Some(s), .. } if *s == slot)).collect()
+            })
             .unwrap_or_default();
         let empty = placed.is_empty() && proposed.is_empty();
         let over = blocks::over_by(length, placed);
@@ -693,7 +889,11 @@ impl TasksPane {
             .flex()
             .items_center()
             .gap(px(8.))
-            .child(ui::checkbox(SharedString::from(format!("today-block-check-{}", o.key)), o.done, o.task.priority, 15., pal).tooltip("Done for today").on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))))
+            .child(
+                ui::checkbox(SharedString::from(format!("today-block-check-{}", o.key)), o.done, o.task.priority, 15., pal)
+                    .tooltip("Done for today")
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle_occurrence(&item, cx))),
+            )
             .child(div().size(px(8.)).rounded(px(3.)).flex_none().bg(color))
             .child(
                 div()
@@ -708,19 +908,47 @@ impl TasksPane {
                     .on_click(cx.listener(move |this, _, window, cx| this.open_details(&open_task, open_day.clone(), window, cx))),
             )
             .when(is_now, |d| d.child(::ui::Badge::new("Now").tone(::ui::Tone::Warning)))
-            .when_some(line.badge, |d, n| d.child(div().flex_none().size(px(18.)).rounded_full().flex().items_center().justify_center().text_size(px(11.)).font_weight(FontWeight::BOLD).bg(pal.accent).text_color(pal.background).child(n.to_string())))
+            .when_some(line.badge, |d, n| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .size(px(18.))
+                        .rounded_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::BOLD)
+                        .bg(pal.accent)
+                        .text_color(pal.background)
+                        .child(n.to_string()),
+                )
+            })
             .child(div().flex_1())
-            .child(div().min_w_0().truncate().text_size(px(12.)).text_color(if over.is_some() && !is_now { pal.warning } else { pal.muted_foreground }).child(match over {
-                Some(over) if !is_now => format!("{right} · {} over", minutes_label(over as i64)),
-                _ => right,
-            }));
+            .child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(if over.is_some() && !is_now { pal.warning } else { pal.muted_foreground })
+                    .child(match over {
+                        Some(over) if !is_now => format!("{right} · {} over", minutes_label(over as i64)),
+                        _ => right,
+                    }),
+            );
         let mut card = div()
             .id(SharedString::from(format!("today-block-{}", o.key)))
             .rounded(px(8.))
             .px(px(if is_now { 16. } else { 12. }))
             .py(px(if is_now { 13. } else { 10. }))
             .child(heading);
-        let tone = if is_now { pieces::BlockTone::Current } else if empty { pieces::BlockTone::Empty } else { pieces::BlockTone::Normal };
+        let tone = if is_now {
+            pieces::BlockTone::Current
+        } else if empty {
+            pieces::BlockTone::Empty
+        } else {
+            pieces::BlockTone::Normal
+        };
         let (fill, edge, dashed, _) = pieces::block_fill(tone, (label != blocks::NO_LABEL).then_some(color), &pal);
         card = card.bg(fill).border_1().border_color(edge).when(dashed, |d| d.border_dashed());
         if is_now {
@@ -747,7 +975,20 @@ impl TasksPane {
                         .border_dashed()
                         .border_color(pal.accent)
                         .text_color(pal.muted_foreground)
-                        .child(div().flex_none().size(px(18.)).rounded_full().flex().items_center().justify_center().text_size(px(11.)).font_weight(FontWeight::BOLD).bg(pal.accent).text_color(pal.background).child(change.number.to_string()))
+                        .child(
+                            div()
+                                .flex_none()
+                                .size(px(18.))
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_size(px(11.))
+                                .font_weight(FontWeight::BOLD)
+                                .bg(pal.accent)
+                                .text_color(pal.background)
+                                .child(change.number.to_string()),
+                        )
                         .child(div().min_w_0().truncate().child(change.title.clone()))
                         .child(div().flex_1())
                         .child(div().text_size(px(11.5)).child("proposed")),
@@ -765,7 +1006,11 @@ impl TasksPane {
                     .gap(px(10.))
                     .text_size(px(12.5))
                     .text_color(pal.muted_foreground)
-                    .child(div().flex_1().min_w_0().child(if source.is_some() { "Nothing planned. Drop tasks here, or fill from the project." } else { "Nothing planned. Drop tasks here." }))
+                    .child(div().flex_1().min_w_0().child(if source.is_some() {
+                        "Nothing planned. Drop tasks here, or fill from the project."
+                    } else {
+                        "Nothing planned. Drop tasks here."
+                    }))
                     .children(source.map(|source| {
                         ::ui::Button::new(SharedString::from(format!("today-fill-{}", o.key)))
                             .label(format!("Fill from {}", source.name))
@@ -787,7 +1032,9 @@ impl TasksPane {
                     let to = target.clone();
                     ::ui::Chip::new(SharedString::from(format!("today-link-{}-{target}", o.key)), format!("[[{target}]]"))
                         .colors(pal.link_soft, pal.link)
-                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.follow(&task, &format!("wiki:{to}"), event.modifiers(), cx)))
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                            this.follow(&task, &format!("wiki:{to}"), event.modifiers(), cx)
+                        }))
                         .into_any_element()
                 })
                 .collect();
@@ -814,11 +1061,32 @@ impl TasksPane {
                     .children(focus.map(|f| f.into_any_element()))
                     .child(div().flex_1())
                     .when(state.status != Status::Idle, |d| {
-                        d.child(::ui::Button::new("today-focus-pause").label(if running { "Pause" } else { "Resume" }).outline().small().on_click(cx.listener(|this, _, _, cx| {
-                            this.organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, settings, now| if state.status == Status::Running { pomo::pause(state, now) } else { pomo::start(state, settings, now) }));
-                        })))
+                        d.child(
+                            ::ui::Button::new("today-focus-pause")
+                                .label(if running { "Pause" } else { "Resume" })
+                                .outline()
+                                .small()
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.organize.update(cx, |o, cx| {
+                                        o.pomodoro_change(cx, |state, settings, now| {
+                                            if state.status == Status::Running {
+                                                pomo::pause(state, now)
+                                            } else {
+                                                pomo::start(state, settings, now)
+                                            }
+                                        })
+                                    });
+                                })),
+                        )
                     })
-                    .child(::ui::Button::new("today-extend").label("+15 m").outline().small().tooltip("This block runs 15 minutes longer today only (⌘Z undoes it)").on_click(cx.listener(move |this, _, _, cx| this.extend(&item, cx)))),
+                    .child(
+                        ::ui::Button::new("today-extend")
+                            .label("+15 m")
+                            .outline()
+                            .small()
+                            .tooltip("This block runs 15 minutes longer today only (⌘Z undoes it)")
+                            .on_click(cx.listener(move |this, _, _, cx| this.extend(&item, cx))),
+                    ),
             );
         }
         card.drag_over::<DraggedTask>(move |style, _, _, _| style.bg(pal.drop_target))
@@ -850,8 +1118,16 @@ impl TasksPane {
             .rounded(px(5.))
             .text_color(if task.completed { pal.muted_foreground } else { pal.foreground })
             .hover(|s| s.bg(pal.foreground.opacity(0.05)))
-            .child(ui::checkbox(SharedString::from(format!("today-placed-check-{}", task.key())), task.completed, task.priority, 15., pal).on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle(&item, None, cx))))
-            .child(div().flex_1().min_w_0().when(task.completed, |d| d.line_through()).child(ui::task_text(SharedString::from(format!("today-placed-text-{}", task.key())), &display_title(&task.title), pal, Some(on_link))))
+            .child(
+                ui::checkbox(SharedString::from(format!("today-placed-check-{}", task.key())), task.completed, task.priority, 15., pal)
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| this.toggle(&item, None, cx))),
+            )
+            .child(div().flex_1().min_w_0().when(task.completed, |d| d.line_through()).child(ui::task_text(
+                SharedString::from(format!("today-placed-text-{}", task.key())),
+                &display_title(&task.title),
+                pal,
+                Some(on_link),
+            )))
             .child(
                 div()
                     .flex_none()
@@ -882,7 +1158,17 @@ impl TasksPane {
 
     /// The rail: time by label, tasks not yet placed, the daily note.
     #[allow(clippy::too_many_arguments)]
-    fn render_rail(&mut self, day: &[Occurrence], index: &TaskIndex, ledger: &dyn Ledger, today: &str, now: i64, stacked: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_rail(
+        &mut self,
+        day: &[Occurrence],
+        index: &TaskIndex,
+        ledger: &dyn Ledger,
+        today: &str,
+        now: i64,
+        stacked: bool,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let times = blocks::label_times(day, index, today, now);
         let budget = pieces::label_time_rows(&times, &pal);
         let place = self.unplaced_list(index, ledger, today, pal, cx);
@@ -900,7 +1186,13 @@ impl TasksPane {
             .cursor_pointer()
             .hover(|s| s.border_color(pal.input))
             .child(div().text_color(pal.link).child(format!("[[{today}]]")))
-            .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| cx.emit(PaneEvent::Link { from: note_from.clone(), target: format!("[[{day_note}]]"), options: LinkOptions::from_modifiers(event.modifiers()) })));
+            .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                cx.emit(PaneEvent::Link {
+                    from: note_from.clone(),
+                    target: format!("[[{day_note}]]"),
+                    options: LinkOptions::from_modifiers(event.modifiers()),
+                })
+            }));
         div()
             .flex()
             .flex_col()
@@ -919,13 +1211,16 @@ impl TasksPane {
         let (index, ledger, proposal) = self.organize.update(cx, |o, _| (o.index.clone(), o.ledger(), o.pending_proposal().cloned()));
         let today = clock::today();
         let now = clock::minutes_now();
-        let day: Vec<Occurrence> = occurrences_in(&index.tasks, ledger.as_ref(), &today, &today).into_iter().filter(|o| o.date == today).collect();
+        let day: Vec<Occurrence> =
+            occurrences_in(&index.tasks, ledger.as_ref(), &today, &today).into_iter().filter(|o| o.date == today).collect();
         let mut out = Vec::new();
         for line in lines(&day, &today, proposal.as_ref()) {
             let phase = phase_of(line.start, line.end, now);
             let at = range(line.start, line.end);
             out.push(match &line.kind {
-                Kind::Was { title, change } => format!("was #{} {title} {}", change.number, change.was.as_ref().map(|s| s.short()).unwrap_or_default()),
+                Kind::Was { title, change } => {
+                    format!("was #{} {title} {}", change.number, change.was.as_ref().map(|s| s.short()).unwrap_or_default())
+                }
                 Kind::New { change } => format!("new #{} {} {at}", change.number, change.title),
                 Kind::Run(items) => format!("run {} steps {at}", items.len()),
                 Kind::Timed(o) => format!("{:?} timed {} {at}", phase, display_title(&o.task.title)),
@@ -940,7 +1235,8 @@ impl TasksPane {
                             None => "empty".into(),
                         }
                     } else {
-                        let over = blocks::over_by((line.end - line.start) as u32, &placed).map(|m| format!(" · {m} m over")).unwrap_or_default();
+                        let over =
+                            blocks::over_by((line.end - line.start) as u32, &placed).map(|m| format!(" · {m} m over")).unwrap_or_default();
                         format!("{}{over}", placed.iter().map(|t| display_title(&t.title)).collect::<Vec<_>>().join(", "))
                     };
                     format!("{phase:?} block{badge} {} {at} · {what}", display_title(&o.task.title))
@@ -968,7 +1264,9 @@ impl TasksPane {
     pub fn extend_for_test(&mut self, routine: &str, cx: &mut Context<Self>) {
         let (tasks, ledger) = self.organize.update(cx, |o, _| (o.index.tasks.clone(), o.ledger()));
         let today = clock::today();
-        if let Some(o) = occurrences_in(&tasks, ledger.as_ref(), &today, &today).into_iter().find(|o| display_title(&o.task.title) == routine) {
+        if let Some(o) =
+            occurrences_in(&tasks, ledger.as_ref(), &today, &today).into_iter().find(|o| display_title(&o.task.title) == routine)
+        {
             self.extend(&o, cx);
         }
     }
@@ -977,7 +1275,9 @@ impl TasksPane {
     pub fn fill_for_test(&mut self, routine: &str, cx: &mut Context<Self>) {
         let (tasks, ledger) = self.organize.update(cx, |o, _| (o.index.tasks.clone(), o.ledger()));
         let today = clock::today();
-        if let Some(o) = occurrences_in(&tasks, ledger.as_ref(), &today, &today).into_iter().find(|o| display_title(&o.task.title) == routine) {
+        if let Some(o) =
+            occurrences_in(&tasks, ledger.as_ref(), &today, &today).into_iter().find(|o| display_title(&o.task.title) == routine)
+        {
             self.fill_block(&o, cx);
         }
     }

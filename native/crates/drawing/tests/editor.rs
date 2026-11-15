@@ -12,12 +12,40 @@ use std::f64::consts::PI;
 
 fn base(id: &str, index: &str, x: f64, y: f64, kind: ShapeKind) -> Shape {
     Shape {
-        id: id.into(), index: index.into(), x, y, rotation: 0.0, opacity: 1.0, color: DrawColor::Black, size: DrawSize::M, fill: DrawFill::None, dash: DrawDash::Draw,
-        locked: false, groups: vec![], frame: None, page: None, link: None, kind,
+        id: id.into(),
+        index: index.into(),
+        x,
+        y,
+        rotation: 0.0,
+        opacity: 1.0,
+        color: DrawColor::Black,
+        size: DrawSize::M,
+        fill: DrawFill::None,
+        dash: DrawDash::Draw,
+        locked: false,
+        groups: vec![],
+        frame: None,
+        page: None,
+        link: None,
+        kind,
     }
 }
 fn geo(id: &str, index: &str, x: f64, y: f64, w: f64, h: f64) -> Shape {
-    base(id, index, x, y, ShapeKind::Geo { geo: GeoKind::Rectangle, w, h, label: String::new(), font: DrawFont::Draw, align: TextAlign::Middle, vertical_align: TextAlign::Middle })
+    base(
+        id,
+        index,
+        x,
+        y,
+        ShapeKind::Geo {
+            geo: GeoKind::Rectangle,
+            w,
+            h,
+            label: String::new(),
+            font: DrawFont::Draw,
+            align: TextAlign::Middle,
+            vertical_align: TextAlign::Middle,
+        },
+    )
 }
 fn labelled(shape: Shape, text: &str) -> Shape {
     let mut shape = shape;
@@ -27,11 +55,23 @@ fn labelled(shape: Shape, text: &str) -> Shape {
     shape
 }
 fn ink() -> Shape {
-    base("ink", "a1", 10.0, 10.0, ShapeKind::Draw { points: vec![0.0, 0.0, 0.5, 50.0, 0.0, 0.5, 100.0, 20.0, 0.5], pen: false, closed: false })
+    base(
+        "ink",
+        "a1",
+        10.0,
+        10.0,
+        ShapeKind::Draw { points: vec![0.0, 0.0, 0.5, 50.0, 0.0, 0.5, 100.0, 20.0, 0.5], pen: false, closed: false },
+    )
 }
 fn text_shape(id: &str, text: &str) -> Shape {
     let (w, h) = measure_text_shape(text, family(DrawFont::Sans), font_pixels(DrawSize::M, 1.0), None);
-    base(id, "a0", 100.0, 100.0, ShapeKind::Text { text: text.into(), w, h, font: DrawFont::Sans, align: TextAlign::Start, auto_size: true, scale: 1.0 })
+    base(
+        id,
+        "a0",
+        100.0,
+        100.0,
+        ShapeKind::Text { text: text.into(), w, h, font: DrawFont::Sans, align: TextAlign::Start, auto_size: true, scale: 1.0 },
+    )
 }
 fn p(x: f64, y: f64) -> Point {
     Point::new(x, y)
@@ -78,7 +118,8 @@ fn resizes_by_baking_scale_into_geometry_including_flips_and_rotated_shapes() {
     let from = geometry_bounds(&ink);
     let scaled = resize_shape(&ink, from, Rect::new(from.x, from.y, from.w * 2.0, from.h * 2.0), None);
     assert_eq!(geometry_bounds(&scaled), Rect::new(10.0, 10.0, 200.0, 40.0));
-    let flipped = resize_shape(&geo("r", "a0", 0.0, 0.0, 100.0, 50.0), Rect::new(0.0, 0.0, 100.0, 50.0), Rect::new(100.0, 0.0, -100.0, 50.0), None);
+    let flipped =
+        resize_shape(&geo("r", "a0", 0.0, 0.0, 100.0, 50.0), Rect::new(0.0, 0.0, 100.0, 50.0), Rect::new(100.0, 0.0, -100.0, 50.0), None);
     assert_eq!(geometry_bounds(&flipped), Rect::new(0.0, 0.0, 100.0, 50.0));
     let stretched = scale_local(&Shape { rotation: 0.3, ..geo("r", "a0", 0.0, 0.0, 100.0, 50.0) }, 2.0, 1.0, Point::default(), None);
     assert!(matches!(stretched.kind, ShapeKind::Geo { w: 200.0, h: 50.0, .. }) && stretched.rotation == 0.3);
@@ -382,7 +423,9 @@ fn applies_styles_to_the_selection_as_one_step() {
     let all: Vec<String> = shapes(&editor).iter().map(|s| s.id.clone()).collect();
     editor.select(&all);
     // Type-specific controls show only when every selected shape uses them.
-    assert!(editor.ui().styles.contains(&drawing::editor::StyleKey::Color) && !editor.ui().styles.contains(&drawing::editor::StyleKey::Geo));
+    assert!(
+        editor.ui().styles.contains(&drawing::editor::StyleKey::Color) && !editor.ui().styles.contains(&drawing::editor::StyleKey::Geo)
+    );
     editor.set_style(StylePatch { color: Some(DrawColor::Red), end_head: Some(Arrowhead::Dot), ..Default::default() });
     assert!(shapes(&editor).iter().all(|s| s.color == DrawColor::Red));
     assert!(shapes(&editor).iter().any(|s| matches!(s.kind, ShapeKind::Arrow { end_head: Arrowhead::Dot, .. })));
@@ -468,7 +511,10 @@ fn follows_links_from_the_badge_and_pastes_urls_as_linked_text() {
     editor.pointer_down(input(214.0, 102.0));
     assert_eq!(follows(&mut editor), ["brain-note:Project%20plan"]);
     editor.pointer_down(PointerInput { modifier: true, ..input(214.0, 102.0) });
-    assert_eq!(editor.take_requests(), [Request::Follow { target: "brain-note:Project%20plan".into(), keep: true, background: true, side: false }]);
+    assert_eq!(
+        editor.take_requests(),
+        [Request::Follow { target: "brain-note:Project%20plan".into(), keep: true, background: true, side: false }]
+    );
     editor.select(Vec::<String>::new());
     editor.paste("https://tldraw.dev");
     let text = shapes(&editor).into_iter().find(|s| s.type_name() == "text").unwrap();
@@ -524,7 +570,9 @@ fn drags_connector_handles_inserts_and_removes_vertices() {
     assert_eq!(handles.iter().map(|(h, _)| *h).collect::<Vec<_>>(), [Handle::Point(0), Handle::Point(1), Handle::Insert(0)]);
     assert_eq!(handles[2].1, p(200.0, 100.0));
     drag(&mut editor, (200.0, 100.0), (200.0, 200.0));
-    assert!(matches!(&editor.store().get(&line).unwrap().kind, ShapeKind::Line { points, .. } if points == &[0.0, 0.0, 100.0, 100.0, 200.0, 0.0]));
+    assert!(
+        matches!(&editor.store().get(&line).unwrap().kind, ShapeKind::Line { points, .. } if points == &[0.0, 0.0, 100.0, 100.0, 200.0, 0.0])
+    );
     editor.double_click(p(200.0, 200.0));
     assert!(matches!(&editor.store().get(&line).unwrap().kind, ShapeKind::Line { points, .. } if points.len() == 4));
     // Arrows bend through their middle handle.
@@ -553,7 +601,11 @@ fn resizes_with_corner_handles_and_sets_text_wrap_width_from_the_sides() {
     editor.select(["t"]);
     let ShapeKind::Text { w, .. } = editor.store().get("t").unwrap().kind else { panic!() };
     let right = text.x + w;
-    let middle = text.y + match text.kind { ShapeKind::Text { h, .. } => h / 2.0, _ => 0.0 };
+    let middle = text.y
+        + match text.kind {
+            ShapeKind::Text { h, .. } => h / 2.0,
+            _ => 0.0,
+        };
     drag(&mut editor, (right, middle), (right - w / 2.0, middle));
     let ShapeKind::Text { w: narrow, h, auto_size, scale, .. } = editor.store().get("t").unwrap().kind else { panic!() };
     assert!(narrow < w && !auto_size && scale == 1.0, "{narrow} {w}");
@@ -625,7 +677,15 @@ fn measure_bounds_and_strokes() {
     use std::time::Instant;
     let stroke: Vec<f64> = (0..300).flat_map(|i| [i as f64, (i as f64 * 0.1).sin() * 30.0, 0.5]).collect();
     let shapes: Vec<Shape> = (0..10_000)
-        .map(|i| base(&format!("s{i}"), &format!("a{i:05}"), (i % 100) as f64 * 50.0, (i / 100) as f64 * 50.0, ShapeKind::Draw { points: stroke.clone(), pen: false, closed: false }))
+        .map(|i| {
+            base(
+                &format!("s{i}"),
+                &format!("a{i:05}"),
+                (i % 100) as f64 * 50.0,
+                (i / 100) as f64 * 50.0,
+                ShapeKind::Draw { points: stroke.clone(), pen: false, closed: false },
+            )
+        })
         .collect();
     let started = Instant::now();
     for shape in &shapes {
@@ -675,7 +735,8 @@ fn a_dragged_corner_resizes_after_a_move() {
         editor.pointer_move(at(200.0 + i as f64 * 8.0, 160.0 + i as f64 * 4.0, 1000.0 + i as f64 * 8.0));
     }
     editor.pointer_up(at(280.0, 200.0, 1100.0));
-    let corner = editor.handles().into_iter().find(|(h, _)| matches!(h, drawing::editor::Handle::Corner(drawing::editor::Corner::Se))).unwrap().1;
+    let corner =
+        editor.handles().into_iter().find(|(h, _)| matches!(h, drawing::editor::Handle::Corner(drawing::editor::Corner::Se))).unwrap().1;
     editor.pointer_down(at(corner.x, corner.y, 2000.0));
     for i in 1..=8 {
         editor.pointer_move(at(corner.x + i as f64 * 7.5, corner.y + i as f64 * 3.75, 2000.0 + i as f64 * 8.0));

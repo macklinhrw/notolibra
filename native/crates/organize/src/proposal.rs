@@ -144,9 +144,14 @@ pub struct Proposal {
 /// What became of a proposal.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Outcome {
-    Applied { count: usize },
+    Applied {
+        count: usize,
+    },
     /// Some rows were left out: their numbers and titles.
-    Partly { applied: usize, left_out: Vec<(usize, String)> },
+    Partly {
+        applied: usize,
+        left_out: Vec<(usize, String)>,
+    },
     Discarded,
     Failed(String),
 }
@@ -155,7 +160,9 @@ impl Outcome {
     /// What the chat reads at its next message.
     pub fn describe(&self, id: &str) -> String {
         match self {
-            Outcome::Applied { count } => format!("The user applied all {count} of your proposed task change{} ({id}).", if *count == 1 { "" } else { "s" }),
+            Outcome::Applied { count } => {
+                format!("The user applied all {count} of your proposed task change{} ({id}).", if *count == 1 { "" } else { "s" })
+            }
             Outcome::Partly { applied, left_out } => format!(
                 "The user applied {applied} of your proposed task changes ({id}) and left out {}.",
                 left_out.iter().map(|(n, t)| format!("#{n} {t}")).collect::<Vec<_>>().join(", ")
@@ -210,7 +217,17 @@ impl Proposal {
             return known.number;
         }
         let number = self.changes.iter().map(|c| c.number).max().unwrap_or(0) + 1;
-        self.changes.push(Change { number, key: row.key, title: row.title, was: row.was, now: row.now, note: row.note, occurrence: row.occurrence, included: true, action: row.action });
+        self.changes.push(Change {
+            number,
+            key: row.key,
+            title: row.title,
+            was: row.was,
+            now: row.now,
+            note: row.note,
+            occurrence: row.occurrence,
+            included: true,
+            action: row.action,
+        });
         number
     }
 
@@ -257,7 +274,10 @@ pub fn apply(actions: &mut Actions, proposal: &Proposal) -> Outcome {
     match result {
         Err(error) => Outcome::Failed(error),
         Ok(()) if rows.len() == proposal.changes.len() => Outcome::Applied { count: rows.len() },
-        Ok(()) => Outcome::Partly { applied: rows.len(), left_out: proposal.changes.iter().filter(|c| !c.included).map(|c| (c.number, c.title.clone())).collect() },
+        Ok(()) => Outcome::Partly {
+            applied: rows.len(),
+            left_out: proposal.changes.iter().filter(|c| !c.included).map(|c| (c.number, c.title.clone())).collect(),
+        },
     }
 }
 
@@ -311,7 +331,8 @@ mod tests {
         let mut actions = Actions { store: &mut store, notes: &mut notes, today: DAY.into(), history: true };
         actions.split(&routine, "2026-11-06", &TaskPatch { time: Some(Some("17:00".into())), ..TaskPatch::default() }, &placed).unwrap();
         let after = parse_task_note(PATH, &notes.files[PATH]);
-        let copy = after.tasks.iter().find(|t| t.title.starts_with("Interview prep 3") && t.id.as_deref() != Some("iv3")).expect("the new series");
+        let copy =
+            after.tasks.iter().find(|t| t.title.starts_with("Interview prep 3") && t.id.as_deref() != Some("iv3")).expect("the new series");
         let block = |id: &str| after.tasks.iter().find(|t| t.id.as_deref() == Some(id)).unwrap().block.clone().unwrap();
         assert_eq!(block("a1").routine, "iv3", "today stays with the old series");
         assert_eq!(block("a2").routine, copy.id.clone().unwrap(), "tomorrow follows the new one");
@@ -325,14 +346,28 @@ mod tests {
     fn a_proposal_survives_saving() {
         let mut saved = proposal();
         // A patch that clears a field (`Some(None)`) stays apart from one that leaves it alone.
-        saved.add(New { key: "upd:wr".into(), title: "Write up".into(), was: None, now: None, note: String::new(), occurrence: None, action: Action::Update { task: task("wr"), patch: TaskPatch { time: Some(None), duration: Some(Some(20)), ..TaskPatch::default() }, notes: None } });
+        saved.add(New {
+            key: "upd:wr".into(),
+            title: "Write up".into(),
+            was: None,
+            now: None,
+            note: String::new(),
+            occurrence: None,
+            action: Action::Update {
+                task: task("wr"),
+                patch: TaskPatch { time: Some(None), duration: Some(Some(20)), ..TaskPatch::default() },
+                notes: None,
+            },
+        });
         saved.set_included(2, false);
         let text = serde_json::to_string(&saved).unwrap();
         let back: Proposal = serde_json::from_str(&text).unwrap();
         assert_eq!(back, saved);
         let Action::Update { patch, .. } = &back.changes.last().unwrap().action else { panic!() };
         assert_eq!((patch.time.clone(), patch.date.clone(), patch.duration), (Some(None), None, Some(Some(20))));
-        let outcome: Outcome = serde_json::from_str(&serde_json::to_string(&Outcome::Partly { applied: 2, left_out: vec![(2, "iv3".into())] }).unwrap()).unwrap();
+        let outcome: Outcome =
+            serde_json::from_str(&serde_json::to_string(&Outcome::Partly { applied: 2, left_out: vec![(2, "iv3".into())] }).unwrap())
+                .unwrap();
         assert_eq!(outcome, Outcome::Partly { applied: 2, left_out: vec![(2, "iv3".into())] });
     }
 
@@ -341,7 +376,18 @@ mod tests {
         assert_eq!(proposal.add(retime("iv2", "15:20", 90)), 1);
         assert_eq!(proposal.add(retime("iv3", "16:50", 30)), 2);
         let slot = BlockSlot::new("iv3", DAY);
-        assert_eq!(proposal.add(New { key: "place:wr".into(), title: "Write up".into(), was: None, now: None, note: "into Interview prep 3".into(), occurrence: None, action: Action::Place { task: task("wr"), slot: Some(slot), recurring: false } }), 3);
+        assert_eq!(
+            proposal.add(New {
+                key: "place:wr".into(),
+                title: "Write up".into(),
+                was: None,
+                now: None,
+                note: "into Interview prep 3".into(),
+                occurrence: None,
+                action: Action::Place { task: task("wr"), slot: Some(slot), recurring: false }
+            }),
+            3
+        );
         // The same occurrence again replaces its row, keeping its number.
         assert_eq!(proposal.add(retime("iv3", "16:50", 25)), 2);
         assert_eq!(proposal.changes.len(), 3);
@@ -386,7 +432,15 @@ mod tests {
         let (mut store, mut notes) = setup();
         let mut proposal = proposal();
         let gone = TaskRef { path: PATH.into(), line: 9, raw: "- [ ] Not there".into(), id: None };
-        proposal.add(New { key: "update:gone".into(), title: "Gone".into(), was: None, now: None, note: String::new(), occurrence: None, action: Action::Update { task: gone, patch: TaskPatch { duration: Some(Some(5)), ..TaskPatch::default() }, notes: None } });
+        proposal.add(New {
+            key: "update:gone".into(),
+            title: "Gone".into(),
+            was: None,
+            now: None,
+            note: String::new(),
+            occurrence: None,
+            action: Action::Update { task: gone, patch: TaskPatch { duration: Some(Some(5)), ..TaskPatch::default() }, notes: None },
+        });
         let mut actions = Actions { store: &mut store, notes: &mut notes, today: DAY.into(), history: true };
         let outcome = apply(&mut actions, &proposal);
         assert!(matches!(&outcome, Outcome::Failed(e) if e.starts_with("#4 Gone")), "{outcome:?}");

@@ -293,10 +293,24 @@ fn origin_marks(summary: &ThreadSummary, pal: ::ui::Colors) -> Vec<AnyElement> {
     let mut marks = Vec::new();
     if let Some(schedule) = &origin.schedule {
         let tip = format!("Scheduled: “{schedule}”");
-        marks.push(div().id(SharedString::from(format!("chat-list-scheduled-{}", summary.id))).flex_none().child(::ui::Icon::new("calendar-clock").size_px(px(12.)).color(pal.muted_foreground)).tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx)).into_any_element());
+        marks.push(
+            div()
+                .id(SharedString::from(format!("chat-list-scheduled-{}", summary.id)))
+                .flex_none()
+                .child(::ui::Icon::new("calendar-clock").size_px(px(12.)).color(pal.muted_foreground))
+                .tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx))
+                .into_any_element(),
+        );
     }
     if origin.parent.is_some() {
-        marks.push(div().id(SharedString::from(format!("chat-list-started-{}", summary.id))).flex_none().child(::ui::Icon::new("corner-down-right").size_px(px(12.)).color(pal.muted_foreground)).tooltip(|window, cx| ::ui::Tip::new("Started by another chat's agent").build(window, cx)).into_any_element());
+        marks.push(
+            div()
+                .id(SharedString::from(format!("chat-list-started-{}", summary.id)))
+                .flex_none()
+                .child(::ui::Icon::new("corner-down-right").size_px(px(12.)).color(pal.muted_foreground))
+                .tooltip(|window, cx| ::ui::Tip::new("Started by another chat's agent").build(window, cx))
+                .into_any_element(),
+        );
     }
     marks
 }
@@ -426,7 +440,15 @@ impl ChatPane {
         let settled = self.chats.settled_open || searching;
         let (rest, working) = if searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
         let working = working.into_iter().filter(|_| self.chats.working_open);
-        groups.pinned.iter().cloned().chain(rest).chain(working).chain(groups.settled.iter().filter(|_| settled).cloned()).map(|s| s.id).collect()
+        groups
+            .pinned
+            .iter()
+            .cloned()
+            .chain(rest)
+            .chain(working)
+            .chain(groups.settled.iter().filter(|_| settled).cloned())
+            .map(|s| s.id)
+            .collect()
     }
 
     /// The active chats, and those at work when Settings → Chat folds them
@@ -481,7 +503,15 @@ impl ChatPane {
         let now = now_ms();
         let groups = self.chat_groups(cx);
         let titles = |list: &[ThreadSummary]| list.iter().map(|s| s.title.clone()).collect::<Vec<_>>();
-        let statuses = groups.pinned.iter().chain(&groups.active).filter_map(|s| status(s, self.chats.visited.get(&s.id).copied(), self.shown_read(&s.id), now).map(|(label, _)| format!("{}: {label}", s.title))).collect();
+        let statuses = groups
+            .pinned
+            .iter()
+            .chain(&groups.active)
+            .filter_map(|s| {
+                status(s, self.chats.visited.get(&s.id).copied(), self.shown_read(&s.id), now)
+                    .map(|(label, _)| format!("{}: {label}", s.title))
+            })
+            .collect();
         (titles(&groups.pinned), titles(&groups.active), titles(&groups.settled), statuses)
     }
 
@@ -725,7 +755,13 @@ impl ChatPane {
         let height = f32::from(self.chats.viewport.get().size.height);
         let offset = -f32::from(self.chats.scroll.offset().y);
         let row = CARD + 2. * BAND;
-        let next = if top < offset { top } else if top + row > offset + height { top + row - height } else { return };
+        let next = if top < offset {
+            top
+        } else if top + row > offset + height {
+            top + row - height
+        } else {
+            return;
+        };
         let x = self.chats.scroll.offset().x;
         self.chats.scroll.set_offset(point(x, px(-next.max(0.))));
     }
@@ -755,7 +791,8 @@ impl ChatPane {
     pub(super) fn run_pending(&mut self, cx: &mut Context<Self>) {
         let ready: Vec<(String, Command)> = {
             let engine = self.hub.read(cx).service.engine();
-            let (ready, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.chats.pending).into_iter().partition(|(id, _)| engine.thread(id).is_some());
+            let (ready, waiting): (Vec<_>, Vec<_>) =
+                std::mem::take(&mut self.chats.pending).into_iter().partition(|(id, _)| engine.thread(id).is_some());
             self.chats.pending = waiting;
             ready
         };
@@ -780,7 +817,10 @@ impl ChatPane {
     /// Delete chat, after asking; its conversation note stays.
     pub(super) fn delete_chat(&mut self, id: String, title: String, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.entity().downgrade();
-        let question = ::ui::Confirm::new("chat-delete", format!("Delete “{title}”?")).description("The chat leaves the list. Its conversation note stays in the vault.").confirm("Delete chat").danger();
+        let question = ::ui::Confirm::new("chat-delete", format!("Delete “{title}”?"))
+            .description("The chat leaves the list. Its conversation note stays in the vault.")
+            .confirm("Delete chat")
+            .danger();
         ::ui::confirm(window, cx, question, move |_, cx| {
             let id = id.clone();
             let _ = pane.update(cx, |this, cx| this.list_command(&id.clone(), Command::Delete { thread: id }, cx));
@@ -793,7 +833,14 @@ impl ChatPane {
     }
 
     /// Rename, in the list's row or the header's title (T3 `f9dd7216c`).
-    pub(super) fn start_rename_at(&mut self, id: String, title: String, at: super::chat_actions::RenameAt, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn start_rename_at(
+        &mut self,
+        id: String,
+        title: String,
+        at: super::chat_actions::RenameAt,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let input = cx.new(|cx| ::ui::TextInput::sized("Chat name", &title, 14., window, cx, |_, _, _| {}));
         let pane = cx.entity().downgrade();
         let target = id.clone();
@@ -826,7 +873,11 @@ impl ChatPane {
 
     /// The header's rename field, while the shown chat is renamed there.
     pub(super) fn header_rename(&self) -> Option<Entity<::ui::TextInput>> {
-        self.chats.renaming.as_ref().filter(|(id, _, at)| *at == super::chat_actions::RenameAt::Header && self.thread.as_deref() == Some(id.as_str())).map(|(_, input, _)| input.clone())
+        self.chats
+            .renaming
+            .as_ref()
+            .filter(|(id, _, at)| *at == super::chat_actions::RenameAt::Header && self.thread.as_deref() == Some(id.as_str()))
+            .map(|(_, input, _)| input.clone())
     }
 
     /// The chat being renamed and where (for the checks).
@@ -915,7 +966,8 @@ impl ChatPane {
         }
         let searching = !self.chats.query.trim().is_empty();
         // Chats at work fold into Working below the rest (T3), unless a drag or a search is under way.
-        let (rest, working) = if dragging || searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
+        let (rest, working) =
+            if dragging || searching { (groups.active.clone(), Vec::new()) } else { self.split_working(&groups.active, cx) };
         section(&mut entries, Section::Active, without(&rest));
         if !working.is_empty() {
             let open = self.chats.working_open;
@@ -952,7 +1004,8 @@ impl ChatPane {
         if section == Section::Settled {
             return Some((Section::Settled, 0));
         }
-        let above = placed.iter().filter(|(e, y)| matches!(e, Entry::Card(_, s) if *s == section) && y + (CARD + 2. * BAND) / 2. < centre).count();
+        let above =
+            placed.iter().filter(|(e, y)| matches!(e, Entry::Card(_, s) if *s == section) && y + (CARD + 2. * BAND) / 2. < centre).count();
         Some((section, above))
     }
 
@@ -965,7 +1018,15 @@ impl ChatPane {
             let origin = self.chats.press.as_ref().filter(|(p, _)| *p == id).map(|(_, at)| *at).unwrap_or(position);
             let row_top = self.chats.shown.get(&format!("row:{id}")).copied().unwrap_or(0.) + BAND;
             let content = f32::from(origin.y - self.chats.viewport.get().top() - self.chats.scroll.offset().y);
-            self.chats.drag = Some(ListDrag { id, origin, grab: content - row_top + BAND, pointer: f32::from(origin.y), moved: false, target: None, dropped: None });
+            self.chats.drag = Some(ListDrag {
+                id,
+                origin,
+                grab: content - row_top + BAND,
+                pointer: f32::from(origin.y),
+                moved: false,
+                target: None,
+                dropped: None,
+            });
         }
         let Some(drag) = self.chats.drag.as_mut().filter(|d| d.dropped.is_none()) else { return };
         drag.pointer = f32::from(position.y);
@@ -982,7 +1043,8 @@ impl ChatPane {
         if self.thread.as_deref() == Some(id) {
             return;
         }
-        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "Chat".into());
+        let title =
+            self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "Chat".into());
         let record = self.chat_record(id, &title, cx);
         self.insert_records(vec![record], window, cx);
     }
@@ -1022,7 +1084,8 @@ impl ChatPane {
         // Messages across chats (`chat_search`), below the chats the query names.
         let query = self.chats.query.clone();
         self.sync_message_search(&query, cx);
-        let listed_ids: std::collections::HashSet<String> = groups.pinned.iter().chain(&groups.active).chain(&groups.settled).map(|s| s.id.clone()).collect();
+        let listed_ids: std::collections::HashSet<String> =
+            groups.pinned.iter().chain(&groups.active).chain(&groups.settled).map(|s| s.id.clone()).collect();
         let messages = self.message_hits_shown(&listed_ids);
         let viewport = self.chats.viewport.get();
         let viewport_height = f32::from(viewport.size.height);
@@ -1039,7 +1102,13 @@ impl ChatPane {
             if drag.dropped.is_none() {
                 // Near the list's top or foot, it scrolls (dnd-kit's autoscroll).
                 let (top, bottom) = (f32::from(viewport.top()), f32::from(viewport.bottom()));
-                let step = if drag.pointer < top + 32. { 8. } else if drag.pointer > bottom - 32. { -8. } else { 0. };
+                let step = if drag.pointer < top + 32. {
+                    8.
+                } else if drag.pointer > bottom - 32. {
+                    -8.
+                } else {
+                    0.
+                };
                 if step != 0. {
                     let offset = self.chats.scroll.offset();
                     self.chats.scroll.set_offset(point(offset.x, (offset.y + px(step)).min(px(0.))));
@@ -1067,7 +1136,9 @@ impl ChatPane {
                 Entry::Slim(summary) => self.render_settled_row(summary, pal, cx),
                 Entry::Label(section) => self.drag_label(*section, target.is_some_and(|(s, _)| s == *section), pal),
                 Entry::Hint(section) => self.drop_hint(*section, pal),
-                Entry::Shelf(count, open) => self.shelf_header(*count, *open, dragging, target.is_some_and(|(s, _)| s == Section::Settled), pal, cx),
+                Entry::Shelf(count, open) => {
+                    self.shelf_header(*count, *open, dragging, target.is_some_and(|(s, _)| s == Section::Settled), pal, cx)
+                }
                 Entry::Working(count, open) => self.working_header(*count, *open, pal, cx),
                 Entry::Slot => div().into_any_element(),
             };
@@ -1085,7 +1156,8 @@ impl ChatPane {
             let verb = from.and_then(|from| lifecycle::drop_verb(from, section));
             let y = match drag.dropped {
                 None => {
-                    let y = (drag.pointer - f32::from(viewport.top()) - scroll_y - drag.grab).clamp(0., (full_height - CARD - 2. * BAND).max(0.));
+                    let y = (drag.pointer - f32::from(viewport.top()) - scroll_y - drag.grab)
+                        .clamp(0., (full_height - CARD - 2. * BAND).max(0.));
                     self.chats.shown.insert(key.clone(), y);
                     self.chats.slides.remove(&key);
                     y
@@ -1177,11 +1249,34 @@ impl ChatPane {
                             .child(super::probe::probe("chat-list-search")),
                     )
                     // Scheduled chats (`schedules_dialog`).
-                    .child(div().relative().child(::ui::Button::new("chat-list-schedules").icon("calendar-clock").ghost().small().w(px(28.)).h(px(28.)).tooltip("Scheduled chats").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_schedules(window, cx)))).child(super::probe::probe("chat-list-schedules")))
-                    .child(::ui::Button::new("chat-list-new").icon("square-pen").ghost().small().w(px(28.)).h(px(28.)).tooltip("New chat").on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.chats.drawer_open = false;
-                        this.new_chat(window, cx);
-                    }))),
+                    .child(
+                        div()
+                            .relative()
+                            .child(
+                                ::ui::Button::new("chat-list-schedules")
+                                    .icon("calendar-clock")
+                                    .ghost()
+                                    .small()
+                                    .w(px(28.))
+                                    .h(px(28.))
+                                    .tooltip("Scheduled chats")
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_schedules(window, cx))),
+                            )
+                            .child(super::probe::probe("chat-list-schedules")),
+                    )
+                    .child(
+                        ::ui::Button::new("chat-list-new")
+                            .icon("square-pen")
+                            .ghost()
+                            .small()
+                            .w(px(28.))
+                            .h(px(28.))
+                            .tooltip("New chat")
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                this.chats.drawer_open = false;
+                                this.new_chat(window, cx);
+                            })),
+                    ),
             )
             .child(list)
             .into_any_element()
@@ -1190,7 +1285,8 @@ impl ChatPane {
     /// A section's label while a chat is dragged: its name and a rule,
     /// in the accent colour when the chat would land in it.
     fn drag_label(&self, section: Section, target: bool, pal: ::ui::Colors) -> AnyElement {
-        let (text, line) = if target { (pal.primary, pal.primary.opacity(0.5)) } else { (pal.foreground.opacity(0.8), pal.foreground.opacity(0.25)) };
+        let (text, line) =
+            if target { (pal.primary, pal.primary.opacity(0.5)) } else { (pal.foreground.opacity(0.8), pal.foreground.opacity(0.25)) };
         div()
             .h(px(LABEL))
             .px(px(8.))
@@ -1234,7 +1330,15 @@ impl ChatPane {
 
     /// The Settled shelf's header (T3's `CollapsibleSectionHeader`): its
     /// name with the count while folded, a rule and a chevron.
-    fn shelf_header(&self, count: usize, open: bool, dragging: bool, target: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn shelf_header(
+        &self,
+        count: usize,
+        open: bool,
+        dragging: bool,
+        target: bool,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let (text, line) = if target {
             (pal.primary, pal.primary.opacity(0.5))
         } else if dragging {
@@ -1280,10 +1384,29 @@ impl ChatPane {
                 };
                 // T3's 16 px status icons; a working chat's breathes (`ui::Pulse`).
                 let mark = ::ui::Icon::new(icon).size(::ui::IconSize::Md).color(color);
-                let mark = if tone == ::ui::Tone::Accent { ::ui::Pulse::new(SharedString::from(format!("chat-list-pulse-{}", summary.id)), mark).into_any_element() } else { mark.into_any_element() };
-                div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).tabular_nums().text_color(color).child(mark).child(label).into_any_element()
+                let mark = if tone == ::ui::Tone::Accent {
+                    ::ui::Pulse::new(SharedString::from(format!("chat-list-pulse-{}", summary.id)), mark).into_any_element()
+                } else {
+                    mark.into_any_element()
+                };
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .text_style(::ui::Type::Small)
+                    .font_weight(FontWeight::MEDIUM)
+                    .tabular_nums()
+                    .text_color(color)
+                    .child(mark)
+                    .child(label)
+                    .into_any_element()
             }
-            None => div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.muted_foreground).child(lifecycle::short_time(summary.last_activity_at, now)).into_any_element(),
+            None => div()
+                .text_style(::ui::Type::Small)
+                .tabular_nums()
+                .text_color(pal.muted_foreground)
+                .child(lifecycle::short_time(summary.last_activity_at, now))
+                .into_any_element(),
         }
     }
 
@@ -1316,15 +1439,37 @@ impl ChatPane {
     /// A pinned or active chat (T3's card, 78 px): the agent's mark and
     /// name, a pin and the status or time; the title; the latest message.
     /// `lifted` draws the dragged chat, with what dropping it here does.
-    fn render_chat_card(&self, summary: &ThreadSummary, section: Section, lifted: Option<Option<DropVerb>>, pal: ::ui::Colors, now: Millis, cx: &mut Context<Self>) -> AnyElement {
+    fn render_chat_card(
+        &self,
+        summary: &ThreadSummary,
+        section: Section,
+        lifted: Option<Option<DropVerb>>,
+        pal: ::ui::Colors,
+        now: Millis,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let id = summary.id.clone();
         let shown = self.thread.as_deref() == Some(id.as_str());
         let is_lifted = lifted.is_some();
         let hovered = !is_lifted && self.chats.drag.is_none() && self.chats.hovered.as_deref() == Some(id.as_str());
-        let renaming = self.chats.renaming.as_ref().filter(|(r, _, at)| *r == id && *at == super::chat_actions::RenameAt::List).map(|(_, input, _)| input.clone());
+        let renaming = self
+            .chats
+            .renaming
+            .as_ref()
+            .filter(|(r, _, at)| *r == id && *at == super::chat_actions::RenameAt::List)
+            .map(|(_, input, _)| input.clone());
         let title: AnyElement = match renaming {
             Some(input) => ::ui::TextField::input(&input).xsmall().w_full().into_any_element(),
-            None => div().w_full().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child(summary.title.clone()).into_any_element(),
+            None => div()
+                .w_full()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .text_style(::ui::Type::Large)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(pal.foreground)
+                .child(summary.title.clone())
+                .into_any_element(),
         };
         // Hovering swaps the status for Settle in the line's flow: the name gives way.
         let hint = self.chats.hint_ids.iter().position(|h| *h == id);
@@ -1364,7 +1509,14 @@ impl ChatPane {
             gpui_kit::transparent_black()
         };
         // Settle and the status cross-fade as the pointer comes and goes (120 ms).
-        let end = div().flex().items_center().child(end).with_animation(SharedString::from(format!("chat-list-end-{id}-{hovered}")), Animation::new(::ui::motion::FAST), |d, t| d.opacity(t)).into_any_element();
+        let end = div()
+            .flex()
+            .items_center()
+            .child(end)
+            .with_animation(SharedString::from(format!("chat-list-end-{id}-{hovered}")), Animation::new(::ui::motion::FAST), |d, t| {
+                d.opacity(t)
+            })
+            .into_any_element();
         let preview = if summary.preview.is_empty() { "No messages yet".to_owned() } else { summary.preview.clone() };
         let card = div()
             .id(SharedString::from(if is_lifted { format!("chat-list-lifted-{id}") } else { format!("chat-list-{id}") }))
@@ -1386,23 +1538,62 @@ impl ChatPane {
                     .h(px(20.))
                     .min_w_0()
                     .child(super::model_picker::provider_icon(agent, 14., pal.muted_foreground))
-                    .when(summary.lifecycle.pinned_at.is_some() && section == Section::Pinned, |d| d.child(::ui::Icon::new("pin").size_px(px(12.)).color(pal.muted_foreground)))
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(agent.name()))
+                    .when(summary.lifecycle.pinned_at.is_some() && section == Section::Pinned, |d| {
+                        d.child(::ui::Icon::new("pin").size_px(px(12.)).color(pal.muted_foreground))
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .text_style(::ui::Type::Small)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal.muted_foreground)
+                            .child(agent.name()),
+                    )
                     .children(origin_marks(summary, pal))
                     .child(div().flex_none().flex().items_center().h(px(20.)).child(end)),
             )
-            .child(div().mt(px(4.)).h(px(20.)).flex().items_center().gap(px(6.)).min_w_0().when(drafted, |d| d.child(div().flex_none().child(::ui::Icon::new("square-pen").size(::ui::IconSize::Xs).color(pal.warning)))).child(title))
-            .child(div().mt(px(2.)).h(px(16.)).whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(preview));
+            .child(
+                div()
+                    .mt(px(4.))
+                    .h(px(20.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .min_w_0()
+                    .when(drafted, |d| {
+                        d.child(div().flex_none().child(::ui::Icon::new("square-pen").size(::ui::IconSize::Xs).color(pal.warning)))
+                    })
+                    .child(title),
+            )
+            .child(
+                div()
+                    .mt(px(2.))
+                    .h(px(16.))
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_style(::ui::Type::Small)
+                    .text_color(pal.muted_foreground)
+                    .child(preview),
+            );
         let band = div().py(px(BAND));
         if is_lifted {
             return band.child(card).into_any_element();
         }
-        let (open_id, rename_id, rename_title, press_id, hover_id) = (id.clone(), id.clone(), summary.title.clone(), id.clone(), id.clone());
+        let (open_id, rename_id, rename_title, press_id, hover_id) =
+            (id.clone(), id.clone(), summary.title.clone(), id.clone(), id.clone());
         let _ = open_id;
         band.child(
             card.child(self.row_measure(&id))
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.hover_row(&hover_id, *hovered, cx)))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.chats.press = Some((press_id.clone(), event.position))))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, event: &MouseDownEvent, _, _| this.chats.press = Some((press_id.clone(), event.position))),
+                )
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     if event.click_count() >= 2 {
                         this.start_rename(rename_id.clone(), rename_title.clone(), window, cx);
@@ -1475,12 +1666,29 @@ impl ChatPane {
             .when(shown, |d| d.bg(pal.foreground.opacity(0.11)))
             .when(!shown && hovered, |d| d.bg(pal.foreground.opacity(0.08)))
             .when(self.chats.cursor.as_deref() == Some(id.as_str()), |d| d.border_1().border_color(pal.ring))
-            .child(div().flex_none().opacity(if hovered || shown { 1. } else { 0.4 }).child(super::model_picker::provider_icon(summary.provider, 14., pal.muted_foreground)))
-            .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Large).text_color(if hovered || shown { pal.foreground } else { pal.muted_foreground }).child(summary.title.clone()))
+            .child(div().flex_none().opacity(if hovered || shown { 1. } else { 0.4 }).child(super::model_picker::provider_icon(
+                summary.provider,
+                14.,
+                pal.muted_foreground,
+            )))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .whitespace_nowrap()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .text_style(::ui::Type::Large)
+                    .text_color(if hovered || shown { pal.foreground } else { pal.muted_foreground })
+                    .child(summary.title.clone()),
+            )
             .child(div().flex_none().flex().items_center().child(end))
             .child(self.row_measure(&id))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.hover_row(&hover_id, *hovered, cx)))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, _, _| this.chats.press = Some((press_id.clone(), event.position))))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, _| this.chats.press = Some((press_id.clone(), event.position))),
+            )
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.choose_chat(open_id.clone(), window, cx)))
             .on_drag(ChatDrag { id: id.clone() }, |_, _, _, cx| cx.new(|_| NoGhost))
             .context_menu(self.chat_menu(summary, true, cx))
@@ -1509,7 +1717,12 @@ impl ChatPane {
     }
 
     /// The row's right-click menu: the chat's actions (`chat_actions`).
-    fn chat_menu(&self, summary: &ThreadSummary, _settled: bool, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
+    fn chat_menu(
+        &self,
+        summary: &ThreadSummary,
+        _settled: bool,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
         let pane = cx.entity().downgrade();
         let id = summary.id.clone();
         move |mut menu, _, cx| {
@@ -1520,9 +1733,11 @@ impl ChatPane {
                     menu = menu.separator();
                 }
                 let (pane, id, action) = (pane.clone(), id.clone(), row.action);
-                menu = menu.item(PopupMenuItem::new(row.label).icon(::ui::menu::icon(row.icon)).disabled(row.disabled).on_click(move |_, window, cx| {
-                    let _ = pane.update(cx, |this, cx| this.run_chat_action(&id, action, window, cx));
-                }));
+                menu = menu.item(PopupMenuItem::new(row.label).icon(::ui::menu::icon(row.icon)).disabled(row.disabled).on_click(
+                    move |_, window, cx| {
+                        let _ = pane.update(cx, |this, cx| this.run_chat_action(&id, action, window, cx));
+                    },
+                ));
             }
             menu
         }

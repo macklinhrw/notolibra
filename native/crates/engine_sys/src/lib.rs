@@ -112,8 +112,7 @@ pub const NE_TERMINATE_NOW: ne_terminate_reply = 1;
 pub const NE_TERMINATE_LATER: ne_terminate_reply = 2;
 pub type ne_terminate_fn = Option<unsafe extern "C" fn(user_data: *mut c_void, reply: ne_terminate_reply)>;
 
-pub type ne_profile_open_fn =
-    Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, profile: *mut ne_profile)>;
+pub type ne_profile_open_fn = Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, profile: *mut ne_profile)>;
 
 #[repr(C)]
 pub struct ne_tab_config {
@@ -137,15 +136,13 @@ pub const NE_EVAL_APP_FEATURE: ne_eval_reason = 0;
 pub const NE_EVAL_USER_REQUEST: ne_eval_reason = 1;
 pub const NE_EVAL_TEST: ne_eval_reason = 2;
 
-pub type ne_eval_fn =
-    Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, result_json: *const c_char)>;
+pub type ne_eval_fn = Option<unsafe extern "C" fn(user_data: *mut c_void, status: ne_status, result_json: *const c_char)>;
 
 pub type ne_world = c_int;
 pub const NE_WORLD_MAIN: ne_world = 0;
 pub const NE_WORLD_APP: ne_world = 1;
 
-pub type ne_frame_fn =
-    Option<unsafe extern "C" fn(user_data: *mut c_void, frame: ne_frame_id, url: ne_string_view, is_main: bool)>;
+pub type ne_frame_fn = Option<unsafe extern "C" fn(user_data: *mut c_void, frame: ne_frame_id, url: ne_string_view, is_main: bool)>;
 
 pub type ne_surface_kind = c_int;
 pub const NE_SURFACE_IOSURFACE: ne_surface_kind = 1;
@@ -172,9 +169,7 @@ pub struct ne_presenter {
     pub on_frame: Option<unsafe extern "C" fn(user_data: *mut c_void, frame: *const ne_frame)>,
     pub on_first_paint: Option<unsafe extern "C" fn(user_data: *mut c_void, background_color_argb: u32)>,
     pub on_cursor: Option<unsafe extern "C" fn(user_data: *mut c_void, cursor_kind: i32)>,
-    pub on_scroll: Option<
-        unsafe extern "C" fn(user_data: *mut c_void, x: f64, y: f64, content_width: f64, content_height: f64),
-    >,
+    pub on_scroll: Option<unsafe extern "C" fn(user_data: *mut c_void, x: f64, y: f64, content_width: f64, content_height: f64)>,
     pub on_background_color: Option<unsafe extern "C" fn(user_data: *mut c_void, background_color_argb: u32)>,
     pub on_text_input_state: Option<unsafe extern "C" fn(user_data: *mut c_void, kind: i32, flags: u32)>,
     pub on_ime_cancel: Option<unsafe extern "C" fn(user_data: *mut c_void)>,
@@ -461,9 +456,8 @@ pub struct ne_ui_delegate {
             can_go_forward: bool,
         ),
     >,
-    pub on_find_result: Option<
-        unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, ordinal: i32, match_count: i32, final_update: bool),
-    >,
+    pub on_find_result:
+        Option<unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, ordinal: i32, match_count: i32, final_update: bool)>,
     pub on_console_message: Option<
         unsafe extern "C" fn(
             user_data: *mut c_void,
@@ -476,14 +470,7 @@ pub struct ne_ui_delegate {
         ) -> bool,
     >,
     pub on_load_event: Option<
-        unsafe extern "C" fn(
-            user_data: *mut c_void,
-            tab: *mut ne_tab,
-            frame: ne_frame_id,
-            is_main: bool,
-            kind: i32,
-            url: ne_string_view,
-        ),
+        unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, frame: ne_frame_id, is_main: bool, kind: i32, url: ne_string_view),
     >,
     pub on_download_updated: Option<
         unsafe extern "C" fn(
@@ -495,9 +482,8 @@ pub struct ne_ui_delegate {
             path: ne_string_view,
         ),
     >,
-    pub on_favicon: Option<
-        unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, icon_url: ne_string_view, png: *const u8, png_size: usize),
-    >,
+    pub on_favicon:
+        Option<unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, icon_url: ne_string_view, png: *const u8, png_size: usize)>,
     /// The main frame's renderer went away (`NE_RENDERER_*`).
     pub on_renderer_gone: Option<unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, reason: i32)>,
     pub on_pdf: Option<unsafe extern "C" fn(user_data: *mut c_void, tab: *mut ne_tab, event: *const ne_pdf_event)>,
@@ -800,10 +786,7 @@ impl Api {
             // SAFETY: resolved from the engine; takes no arguments.
             let version = unsafe { (api.ne_api_version)() };
             if version != NE_API_VERSION {
-                return Err(format!(
-                    "{} has API version {version}; this app needs {NE_API_VERSION}",
-                    framework.display()
-                ));
+                return Err(format!("{} has API version {version}; this app needs {NE_API_VERSION}", framework.display()));
             }
             Ok(api)
         })
@@ -859,16 +842,97 @@ mod tests {
         check!(ne_app_config { size, api_version, framework_dir, user_data_dir, locale, keychain_service, argc, argv, pdf_directory });
         check!(ne_tab_config { size, url, background, background_color_argb, surface_color_argb });
         check!(ne_frame { size, frame_id, kind, surface, pixel_width, pixel_height, scale_factor, content_rect, capture_time_us });
-        check!(ne_presenter { size, user_data, on_frame, on_first_paint, on_cursor, on_scroll, on_background_color, on_text_input_state, on_ime_cancel, on_tooltip });
-        check!(ne_input_event { size, kind, modifiers, x, y, button, click_count, delta_x, delta_y, precise, phase, native_key_code, text, momentum_phase, unmodified_text, flags });
+        check!(ne_presenter {
+            size,
+            user_data,
+            on_frame,
+            on_first_paint,
+            on_cursor,
+            on_scroll,
+            on_background_color,
+            on_text_input_state,
+            on_ime_cancel,
+            on_tooltip
+        });
+        check!(ne_input_event {
+            size,
+            kind,
+            modifiers,
+            x,
+            y,
+            button,
+            click_count,
+            delta_x,
+            delta_y,
+            precise,
+            phase,
+            native_key_code,
+            text,
+            momentum_phase,
+            unmodified_text,
+            flags
+        });
         check!(ne_menu_item { command_id, label, enabled, checked, submenu_index, kind, tooltip });
-        check!(ne_ui_request { size, id, kind, tab, origin, message, detail, anchor, items, item_count, selected_index, multiple, url, src_url, new_tab, disposition, file_mode, media_type, is_editable, can_proceed, total_bytes, download_id, mime_type });
-        check!(ne_ui_delegate { size, user_data, on_request, on_cancel, on_navigation_state, on_find_result, on_console_message, on_load_event, on_download_updated, on_favicon, on_renderer_gone, on_pdf });
+        check!(ne_ui_request {
+            size,
+            id,
+            kind,
+            tab,
+            origin,
+            message,
+            detail,
+            anchor,
+            items,
+            item_count,
+            selected_index,
+            multiple,
+            url,
+            src_url,
+            new_tab,
+            disposition,
+            file_mode,
+            media_type,
+            is_editable,
+            can_proceed,
+            total_bytes,
+            download_id,
+            mime_type
+        });
+        check!(ne_ui_delegate {
+            size,
+            user_data,
+            on_request,
+            on_cancel,
+            on_navigation_state,
+            on_find_result,
+            on_console_message,
+            on_load_event,
+            on_download_updated,
+            on_favicon,
+            on_renderer_gone,
+            on_pdf
+        });
         check!(ne_pdf_event { size, kind, pdf_id, state, received_bytes, total_bytes, url, path, file_name });
         check!(ne_request_info { size, tab_id, url, initiator, resource_type, method });
         check!(ne_filter_response { size, mime_type, body, body_size });
         check!(ne_ui_response { size, accept, text, secret, command_id, paths, path_count, remember });
-        check!(ne_cookie { size, name, value, domain, path, creation_us, expiry_us, last_access_us, last_update_us, secure, http_only, same_site, source_scheme, partition_site, partition_cross_site_ancestor });
+        check!(ne_cookie {
+            size,
+            name,
+            value,
+            domain,
+            path,
+            creation_us,
+            expiry_us,
+            last_access_us,
+            last_update_us,
+            secure,
+            http_only,
+            same_site,
+            source_scheme,
+            partition_site,
+            partition_cross_site_ancestor
+        });
         check!(ne_cookie_import_result { size, added, updated, unchanged, kept_newer, expired, invalid, refused });
         check!(ne_utf16_view { data, length });
         check!(ne_storage_item { key, value });
@@ -877,11 +941,7 @@ mod tests {
         program.push_str("return 0;\n}\n");
         std::fs::write(&source, program).unwrap();
         let binary = dir.join("layout");
-        let status = std::process::Command::new("cc")
-            .args(["-std=c11", "-I", header, "-o"])
-            .arg(&binary)
-            .arg(&source)
-            .status();
+        let status = std::process::Command::new("cc").args(["-std=c11", "-I", header, "-o"]).arg(&binary).arg(&source).status();
         let Ok(status) = status else {
             eprintln!("no C compiler; layout not checked");
             return;

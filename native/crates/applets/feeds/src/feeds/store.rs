@@ -119,7 +119,8 @@ impl Feeds {
         let key = vault_index::canonical(&vault).to_string_lossy().into_owned();
         let directory = service::vault_directory(&support, &key);
         let open = cx.background_executor().spawn(async move {
-            let net: Arc<dyn ::feeds::net::Net> = Arc::new(Ureq::new(&format!("Notolibra/{} (+feed reader)", env!("CARGO_PKG_VERSION")), ::feeds::net::TIMEOUT));
+            let net: Arc<dyn ::feeds::net::Net> =
+                Arc::new(Ureq::new(&format!("Notolibra/{} (+feed reader)", env!("CARGO_PKG_VERSION")), ::feeds::net::TIMEOUT));
             let emit = wake.clone();
             FeedService::open(service::Options {
                 directory,
@@ -166,7 +167,18 @@ impl Feeds {
                 }
             }),
         ];
-        let mut feeds = Feeds { vault, service: None, path, exists: false, ready: false, parsed: Arc::default(), generation: 0, signature: None, _tasks: vec![listen, opened, timer], _subscriptions: subscriptions };
+        let mut feeds = Feeds {
+            vault,
+            service: None,
+            path,
+            exists: false,
+            ready: false,
+            parsed: Arc::default(),
+            generation: 0,
+            signature: None,
+            _tasks: vec![listen, opened, timer],
+            _subscriptions: subscriptions,
+        };
         feeds.reload(cx);
         feeds
     }
@@ -221,8 +233,15 @@ impl Feeds {
             None => {
                 let folder = subscriptions::folder_of(&crate::appearance::settings(cx).feeds_folder);
                 let now = chrono::Local::now().naive_local();
-                let created = crate::kind_notes::create(&self.vault, &folder, "Subscriptions", &edit("# Subscriptions\n"), now, crate::kind_notes::Taken::Refuse)
-                    .map_err(|e| if e.contains("already exists") { "The Subscriptions note could not be created.".to_owned() } else { e })?;
+                let created = crate::kind_notes::create(
+                    &self.vault,
+                    &folder,
+                    "Subscriptions",
+                    &edit("# Subscriptions\n"),
+                    now,
+                    crate::kind_notes::Taken::Refuse,
+                )
+                .map_err(|e| if e.contains("already exists") { "The Subscriptions note could not be created.".to_owned() } else { e })?;
                 crate::index::of(&self.vault).touched([created.path]);
             }
             Some(text) => {
@@ -242,7 +261,12 @@ impl Feeds {
     /// Follows feeds (`add`), each in its folder.
     pub fn add(&mut self, feeds: &[(String, String, String)], cx: &mut Context<Self>) -> Result<(), String> {
         let feeds = feeds.to_vec();
-        self.edit(move |content| feeds.iter().fold(content.to_owned(), |next, (title, url, folder)| subscriptions::add(&next, title, url, folder)), cx)
+        self.edit(
+            move |content| {
+                feeds.iter().fold(content.to_owned(), |next, (title, url, folder)| subscriptions::add(&next, title, url, folder))
+            },
+            cx,
+        )
     }
 
     pub fn remove(&mut self, url: &str, cx: &mut Context<Self>) -> Result<(), String> {

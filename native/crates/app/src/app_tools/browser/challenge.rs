@@ -65,7 +65,9 @@ fn is_check(seen: &Seen) -> bool {
         let text = text.to_lowercase();
         PHRASES.iter().any(|p| text.contains(p))
     };
-    seen.challenge || says(&seen.title) || (seen.length < 1500 && (says(&seen.text) || (seen.captcha && seen.text.to_lowercase().contains("captcha"))))
+    seen.challenge
+        || says(&seen.title)
+        || (seen.length < 1500 && (says(&seen.text) || (seen.captcha && seen.text.to_lowercase().contains("captcha"))))
 }
 
 async fn look(tab: &WebTab, cx: &mut AsyncApp) -> Option<Seen> {
@@ -84,7 +86,12 @@ pub(super) async fn note(tab: &WebTab, cx: &mut AsyncApp) -> String {
     while started.elapsed() < limit {
         cx.background_executor().timer(POLL).await;
         match look(tab, cx).await {
-            Some(now) if !is_check(&now) => return format!("\nThe site showed a bot check ({title}); it cleared by itself after {:.0} s.", started.elapsed().as_secs_f32().max(1.)),
+            Some(now) if !is_check(&now) => {
+                return format!(
+                    "\nThe site showed a bot check ({title}); it cleared by itself after {:.0} s.",
+                    started.elapsed().as_secs_f32().max(1.)
+                );
+            }
             _ => {}
         }
     }

@@ -10,7 +10,9 @@
 use gpui_kit::component::input::Input;
 /// The field's state and events, for features that own a [`TextField`]:
 /// its text, focus, Enter and Escape.
-pub use gpui_kit::component::input::{Escape as InputEscape, IndentInline as InputTab, InputEvent, InputState, SelectAll as InputSelectAll};
+pub use gpui_kit::component::input::{
+    Escape as InputEscape, IndentInline as InputTab, InputEvent, InputState, SelectAll as InputSelectAll,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -53,9 +55,21 @@ impl TextField {
     }
 
     fn from_source(source: Source) -> TextField {
-        TextField { source, size: Size::Md, leading: None, trailing: None, invalid: false, disabled: false, cleanable: false, bare: false, filled: false, text_px: None, force: None, style: StyleRefinement::default() }
+        TextField {
+            source,
+            size: Size::Md,
+            leading: None,
+            trailing: None,
+            invalid: false,
+            disabled: false,
+            cleanable: false,
+            bare: false,
+            filled: false,
+            text_px: None,
+            force: None,
+            style: StyleRefinement::default(),
+        }
     }
-
 
     /// The Lucide icon `name` before the text.
     pub fn leading_icon(mut self, name: &str) -> TextField {
@@ -147,20 +161,37 @@ impl RenderOnce for TextField {
             .h(size.height())
             .px(if size == Size::Xs { px(5.) } else { size.padding_x() - px(2.) })
             .rounded(size.radius())
-            .when(!self.bare, |d| d.border_1().border_color(if self.disabled { look.border.opacity(0.6) } else { look.border }).when(!self.disabled, |d| d.bg(look.fill).shadow(look.shadow.clone())))
+            .when(!self.bare, |d| {
+                d.border_1()
+                    .border_color(if self.disabled { look.border.opacity(0.6) } else { look.border })
+                    .when(!self.disabled, |d| d.bg(look.fill).shadow(look.shadow.clone()))
+            })
             .font_family(FONT)
             .text_style(size.text())
             .text_color(c.foreground)
             .when(!focused && !self.disabled && !self.bare, |d| d.hover(move |s| s.border_color(hover_border).bg(hover_fill)))
-            .children(self.leading.map(|leading| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(leading)))
+            .children(
+                self.leading.map(|leading| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(leading)),
+            )
             .child(match self.source {
-                Source::State(state) => Input::new(&state).appearance(false).cleanable(self.cleanable).disabled(self.disabled).flex_1().min_w_0().text_size(text_px).p_0().into_any_element(),
+                Source::State(state) => Input::new(&state)
+                    .appearance(false)
+                    .cleanable(self.cleanable)
+                    .disabled(self.disabled)
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(text_px)
+                    .p_0()
+                    .into_any_element(),
                 Source::View(view) => {
                     view.update(cx, |input, _| input.set_text_size(text_px));
                     view.into_any_element()
                 }
             })
-            .children(self.trailing.map(|trailing| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(trailing)));
+            .children(
+                self.trailing
+                    .map(|trailing| div().flex_none().flex().items_center().when(self.disabled, |d| d.opacity(0.5)).child(trailing)),
+            );
         gpui_kit::base::StyledExt::refine_style(frame, &self.style)
     }
 }
@@ -193,8 +224,20 @@ pub(crate) struct ShellLook {
 /// an invalid value is a quiet danger edge at rest that strengthens on
 /// focus. Hover lifts the edge a step.
 pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
-    let inset = |color: Hsla, y: f32, spread: f32| BoxShadow { color, offset: point(px(0.), px(y)), blur_radius: px(0.), spread_radius: px(spread), inset: true };
-    let drop = BoxShadow { color: gpui_kit::black().opacity(0.14), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false };
+    let inset = |color: Hsla, y: f32, spread: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(y)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+        inset: true,
+    };
+    let drop = BoxShadow {
+        color: gpui_kit::black().opacity(0.14),
+        offset: point(px(0.), px(1.)),
+        blur_radius: px(2.),
+        spread_radius: px(0.),
+        inset: false,
+    };
     let rim = inset(c.foreground.opacity(0.05), 1., 0.);
     let alpha_for = crate::components::checkbox::alpha_for;
     // Pass 2 (November 4, 2026): edges are sized by measured contrast on
@@ -205,7 +248,11 @@ pub(crate) fn shell(c: &crate::theme::Colors, state: Shell) -> ShellLook {
     let wash = if crate::tint::relative_luminance(c.ring.opacity(1.)) > 0.35 { 0.12 } else { 0.2 };
     match state {
         Shell { invalid: true, focused, .. } => ShellLook {
-            border: if focused { crate::components::checkbox::danger_edge(c) } else { alpha_for(crate::components::checkbox::danger_edge(c), c.surface, if state.hovered { 0.8 } else { 0.66 }, 3.) },
+            border: if focused {
+                crate::components::checkbox::danger_edge(c)
+            } else {
+                alpha_for(crate::components::checkbox::danger_edge(c), c.surface, if state.hovered { 0.8 } else { 0.66 }, 3.)
+            },
             fill: c.foreground.opacity(if state.hovered && !focused { 0.06 } else { 0.03 }),
             shadow: if focused { vec![inset(crate::components::checkbox::danger_edge(c).opacity(0.22), 0., 3.)] } else { vec![drop, rim] },
         },

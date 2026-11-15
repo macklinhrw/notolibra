@@ -115,12 +115,23 @@ impl Render for DownloadsPanel {
                 .items_center()
                 .gap(px(10.))
                 .py(px(6.))
-                .child(::ui::Icon::new(if running { "download" } else { "file-text" }).size_px(px(icons::PANE)).color(if running { accent } else { muted }))
+                .child(::ui::Icon::new(if running { "download" } else { "file-text" }).size_px(px(icons::PANE)).color(if running {
+                    accent
+                } else {
+                    muted
+                }))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .child(div().truncate().text_size(px(13.)).line_height(px(18.)).text_color(if failed { muted } else { text }).child(download.file_name.clone()))
+                        .child(
+                            div()
+                                .truncate()
+                                .text_size(px(13.))
+                                .line_height(px(18.))
+                                .text_color(if failed { muted } else { text })
+                                .child(download.file_name.clone()),
+                        )
                         .child(div().truncate().text_size(px(11.5)).line_height(px(16.)).text_color(muted).child(status_label(download))),
                 )
                 .when(running && id < browser_engine::APP_DOWNLOAD_IDS, |row| {
@@ -130,7 +141,10 @@ impl Render for DownloadsPanel {
                     }))
                 })
                 .when(download.state == DownloadState::Complete, |row| {
-                    row.child(action(format!("download-reveal-{id}").into(), "folder-open", "Show in Finder").on_click(move |_, _, _| reveal(&path)))
+                    row.child(
+                        action(format!("download-reveal-{id}").into(), "folder-open", "Show in Finder")
+                            .on_click(move |_, _, _| reveal(&path)),
+                    )
                 })
         });
         div()
@@ -144,7 +158,14 @@ impl Render for DownloadsPanel {
                     .items_center()
                     .justify_between()
                     .pb(px(4.))
-                    .child(div().text_size(px(14.)).line_height(px(14. * 1.4)).font_weight(FontWeight::MEDIUM).text_color(text).child("Downloads"))
+                    .child(
+                        div()
+                            .text_size(px(14.))
+                            .line_height(px(14. * 1.4))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(text)
+                            .child("Downloads"),
+                    )
                     .when(finished, |header| {
                         header.child(
                             div()
@@ -164,7 +185,9 @@ impl Render for DownloadsPanel {
                         )
                     }),
             )
-            .when(downloads.is_empty(), |list| list.child(div().py(px(6.)).text_size(px(12.)).text_color(muted).child("Nothing downloaded yet.")))
+            .when(downloads.is_empty(), |list| {
+                list.child(div().py(px(6.)).text_size(px(12.)).text_color(muted).child("Nothing downloaded yet."))
+            })
             .children(rows)
     }
 }

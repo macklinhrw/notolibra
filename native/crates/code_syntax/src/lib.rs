@@ -145,7 +145,8 @@ pub struct Grammar {
 }
 
 /// The ids `grammars.ts` has a grammar for, in its order.
-pub const LANGUAGES: [&str; 13] = ["typescript", "tsx", "javascript", "python", "java", "c", "cpp", "go", "rust", "json", "css", "html", "bash"];
+pub const LANGUAGES: [&str; 13] =
+    ["typescript", "tsx", "javascript", "python", "java", "c", "cpp", "go", "rust", "json", "css", "html", "bash"];
 
 /// Go's query lists its catch-all `@variable` last, which hides functions;
 /// `grammars.ts` appends these.

@@ -93,8 +93,11 @@ pub fn note_selection(path: &str, content: &str, from: usize, to: usize) -> Opti
     if text.is_empty() {
         return None;
     }
-    let range = json!({ "from": from, "to": to, "lineStart": line_at(content, from), "lineEnd": line_at(content, from.max(to.saturating_sub(1))) });
-    Some(record(json!({ "kind": "note-selection", "id": new_id("note-selection"), "path": path, "title": file_title(path), "text": text, "range": range })))
+    let range =
+        json!({ "from": from, "to": to, "lineStart": line_at(content, from), "lineEnd": line_at(content, from.max(to.saturating_sub(1))) });
+    Some(record(
+        json!({ "kind": "note-selection", "id": new_id("note-selection"), "path": path, "title": file_title(path), "text": text, "range": range }),
+    ))
 }
 
 /// `pdfSelections`: one record per page of the selection.
@@ -134,8 +137,11 @@ pub fn epub_selection(path: &str, book: &str, cfi: &str, chapter: &str, text: &s
     let label = if !chapter.is_empty() { chapter.to_owned() } else { title.clone() };
     let encoded = encode_cfi(cfi);
     let label = label.replace(['[', ']', '|', '\n', '\r'], " ");
-    let link = format!("[[{}#cfi={encoded}&color=yellow|{}]]", path.replace('|', "%7C"), label.split_whitespace().collect::<Vec<_>>().join(" "));
-    Some(record(json!({ "kind": "epub-selection", "id": new_id("epub-selection"), "path": path, "title": title, "text": text, "chapter": chapter, "cfi": cfi, "link": link })))
+    let link =
+        format!("[[{}#cfi={encoded}&color=yellow|{}]]", path.replace('|', "%7C"), label.split_whitespace().collect::<Vec<_>>().join(" "));
+    Some(record(
+        json!({ "kind": "epub-selection", "id": new_id("epub-selection"), "path": path, "title": title, "text": text, "chapter": chapter, "cfi": cfi, "link": link }),
+    ))
 }
 
 /// `encodeCfi`: `encodeURIComponent` with `/`, `!`, `,` and `:` kept readable.
@@ -143,7 +149,21 @@ fn encode_cfi(cfi: &str) -> String {
     let mut out = String::new();
     for byte in cfi.bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' | b'/' | b',' | b':' => out.push(byte as char),
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'-'
+            | b'_'
+            | b'.'
+            | b'!'
+            | b'~'
+            | b'*'
+            | b'\''
+            | b'('
+            | b')'
+            | b'/'
+            | b','
+            | b':' => out.push(byte as char),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }
@@ -157,7 +177,9 @@ pub fn code_selection(path: &str, text: &str, line_start: usize, line_end: usize
         return None;
     }
     let title = path.rsplit('/').next().unwrap_or(path);
-    Some(record(json!({ "kind": "code-selection", "id": new_id("code-selection"), "path": path, "title": title, "language": language(path), "text": text, "lineStart": line_start, "lineEnd": line_end })))
+    Some(record(
+        json!({ "kind": "code-selection", "id": new_id("code-selection"), "path": path, "title": title, "language": language(path), "text": text, "lineStart": line_start, "lineEnd": line_end }),
+    ))
 }
 
 /// Lines selected in a terminal, counted from the top of its scrollback.
@@ -166,7 +188,9 @@ pub fn terminal_selection(terminal: &str, title: &str, text: &str, line_start: u
     if text.is_empty() {
         return None;
     }
-    Some(record(json!({ "kind": "terminal-selection", "id": new_id("terminal-selection"), "terminal": terminal, "title": title, "text": text, "lineStart": line_start, "lineEnd": line_end })))
+    Some(record(
+        json!({ "kind": "terminal-selection", "id": new_id("terminal-selection"), "terminal": terminal, "title": title, "text": text, "lineStart": line_start, "lineEnd": line_end }),
+    ))
 }
 
 /// A sha256 of the note's bytes, as its revision.
@@ -191,7 +215,10 @@ pub fn capture_note(record: &mut ContextRecord, content: Option<(String, bool)>)
     match content {
         Some((content, unsaved)) => {
             let (shown, truncated) = cut(&content, MAX_CAPTURE);
-            record.fields.insert("capture".into(), json!({ "revision": revision(&content), "content": shown, "truncated": truncated, "unsaved": unsaved }));
+            record.fields.insert(
+                "capture".into(),
+                json!({ "revision": revision(&content), "content": shown, "truncated": truncated, "unsaved": unsaved }),
+            );
         }
         None => {
             record.fields.insert("missing".into(), json!(true));
@@ -204,7 +231,10 @@ pub fn capture_code(record: &mut ContextRecord, content: Option<(String, bool)>)
     match content {
         Some((content, unsaved)) => {
             let (shown, truncated) = cut(&content, MAX_CAPTURE);
-            record.fields.insert("capture".into(), json!({ "content": shown, "lines": content.split('\n').count(), "truncated": truncated, "unsaved": unsaved }));
+            record.fields.insert(
+                "capture".into(),
+                json!({ "content": shown, "lines": content.split('\n').count(), "truncated": truncated, "unsaved": unsaved }),
+            );
         }
         None => {
             record.fields.insert("missing".into(), json!(true));

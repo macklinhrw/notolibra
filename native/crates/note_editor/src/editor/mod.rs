@@ -3,15 +3,15 @@
 pub mod block_chooser;
 pub mod blocks;
 pub mod cell_editor;
-pub mod embed_ui;
 pub mod collapse_till;
 pub mod completion;
 pub mod diagram;
+pub mod embed_ui;
 pub mod layout;
 pub mod line_ops;
+pub mod math;
 pub mod math_completion;
 pub mod math_preview;
-pub mod math;
 pub mod media;
 pub mod model;
 mod paste_image;

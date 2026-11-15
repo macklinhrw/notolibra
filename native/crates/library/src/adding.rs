@@ -18,8 +18,13 @@ fn duplicate_key(size: f64, w: Option<f64>, h: Option<f64>, ext: &str) -> String
 /// Adds found files as new items (with `url` for a downloaded address);
 /// returns the new ids and the notice to show.
 pub fn add_found(controller: &mut LibraryController, found: &[AddedFile], url: Option<&str>) -> (Vec<String>, String) {
-    let known: HashSet<String> =
-        controller.data.items.iter().filter(|item| item.deleted.is_none()).map(|item| duplicate_key(item.size, item.w, item.h, &item.ext)).collect();
+    let known: HashSet<String> = controller
+        .data
+        .items
+        .iter()
+        .filter(|item| item.deleted.is_none())
+        .map(|item| duplicate_key(item.size, item.w, item.h, &item.ext))
+        .collect();
     let now = controller.now();
     let folder = match &controller.view.scope {
         Scope::Folder { id } => Some(id.clone()),
@@ -31,7 +36,8 @@ pub fn add_found(controller: &mut LibraryController, found: &[AddedFile], url: O
         if known.contains(&duplicate_key(file.size, file.w, file.h, &file.ext)) {
             duplicates += 1;
         }
-        let mut item = LibraryItem::new(new_id("i"), format!("[[{}]]", file.path), file.name.clone(), file.ext.clone(), file.size, now + i as f64);
+        let mut item =
+            LibraryItem::new(new_id("i"), format!("[[{}]]", file.path), file.name.clone(), file.ext.clone(), file.size, now + i as f64);
         if let (Some(w), Some(h)) = (file.w.filter(|w| *w != 0.), file.h.filter(|h| *h != 0.)) {
             item.w = Some(w);
             item.h = Some(h);
@@ -79,7 +85,8 @@ pub fn merge_import(controller: &mut LibraryController, imported: &LibraryData) 
         remap.insert(id.to_owned(), next.clone());
         next
     };
-    let mut folders: Vec<_> = imported.folders.iter().map(|folder| crate::model::LibraryFolder { id: fresh(&folder.id, &mut remap), ..folder.clone() }).collect();
+    let mut folders: Vec<_> =
+        imported.folders.iter().map(|folder| crate::model::LibraryFolder { id: fresh(&folder.id, &mut remap), ..folder.clone() }).collect();
     for folder in &mut folders {
         if let Some(parent) = &folder.parent {
             folder.parent = Some(remap.get(parent).cloned().unwrap_or_else(|| parent.clone()));
@@ -105,8 +112,13 @@ pub fn merge_import(controller: &mut LibraryController, imported: &LibraryData) 
             next
         })
         .collect();
-    let groups: Vec<_> = imported.tag_groups.iter().map(|group| crate::model::TagGroup { id: fresh(&group.id, &mut remap), ..group.clone() }).collect();
-    let quick: Vec<_> = imported.quick_access.iter().map(|entry| crate::model::Shortcut { id: remap.get(&entry.id).cloned().unwrap_or_else(|| entry.id.clone()), ..entry.clone() }).collect();
+    let groups: Vec<_> =
+        imported.tag_groups.iter().map(|group| crate::model::TagGroup { id: fresh(&group.id, &mut remap), ..group.clone() }).collect();
+    let quick: Vec<_> = imported
+        .quick_access
+        .iter()
+        .map(|entry| crate::model::Shortcut { id: remap.get(&entry.id).cloned().unwrap_or_else(|| entry.id.clone()), ..entry.clone() })
+        .collect();
     let starred = imported.starred_tags.clone();
     controller.edit("Import Eagle library", move |data| {
         data.folders = Arc::new(data.folders.iter().cloned().chain(folders).collect());

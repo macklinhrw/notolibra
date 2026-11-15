@@ -33,7 +33,17 @@ pub struct Disclosure {
 
 impl Disclosure {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Disclosure {
-        Disclosure { id: id.into(), label: label.into(), open: false, detail: None, on_toggle: None, heading: false, disabled: false, force: None, style: StyleRefinement::default() }
+        Disclosure {
+            id: id.into(),
+            label: label.into(),
+            open: false,
+            detail: None,
+            on_toggle: None,
+            heading: false,
+            disabled: false,
+            force: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// A section's heading (a page's Properties, a panel's group): the
@@ -110,17 +120,26 @@ impl RenderOnce for Disclosure {
             .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             .when(!self.disabled, |d| d.cursor_pointer().hover(move |s| s.text_color(c.foreground).bg(c.hover)))
             .when(ringed, |d| d.relative().child(crate::components::focus::inset_ring(radius::MD, c.ring, c.background)))
-            .child(Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(if self.heading { IconSize::Md } else { IconSize::Sm }).color(chevron).when(!self.disabled, |i| i.group_hover(group.clone(), c.foreground)))
-            // The label and its count share a baseline.
             .child(
-                div()
-                    .flex()
-                    .items_baseline()
-                    .gap(px(6.))
-                    .child(self.label)
-                    .when_some(self.detail, |d, detail| d.child(div().text_style(Type::Small).line_height(text.line_height()).font_weight(FontWeight::NORMAL).text_color(c.muted_foreground).child(detail))),
+                Icon::new(if open { "chevron-down" } else { "chevron-right" })
+                    .size(if self.heading { IconSize::Md } else { IconSize::Sm })
+                    .color(chevron)
+                    .when(!self.disabled, |i| i.group_hover(group.clone(), c.foreground)),
             )
-            .when_some(self.on_toggle.filter(|_| !self.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&!open, window, cx)));
+            // The label and its count share a baseline.
+            .child(div().flex().items_baseline().gap(px(6.)).child(self.label).when_some(self.detail, |d, detail| {
+                d.child(
+                    div()
+                        .text_style(Type::Small)
+                        .line_height(text.line_height())
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(c.muted_foreground)
+                        .child(detail),
+                )
+            }))
+            .when_some(self.on_toggle.filter(|_| !self.disabled), |d, handler| {
+                d.on_click(move |_, window, cx| handler(&!open, window, cx))
+            });
         gpui_kit::base::StyledExt::refine_style(row, &self.style)
     }
 }

@@ -88,7 +88,10 @@ pub fn replace_log_entries(content: &str, lines: &[String]) -> String {
 pub fn log_lines(rows: &[&Row], zone: Zone, describe: impl Fn(&Row) -> Option<LogEntry>) -> Vec<String> {
     let mut sorted: Vec<&Row> = rows.to_vec();
     sorted.sort_by(|a, b| {
-        str_field(a, "completed_at").unwrap_or_default().cmp(str_field(b, "completed_at").unwrap_or_default()).then_with(|| str_field(a, "id").unwrap_or_default().cmp(str_field(b, "id").unwrap_or_default()))
+        str_field(a, "completed_at")
+            .unwrap_or_default()
+            .cmp(str_field(b, "completed_at").unwrap_or_default())
+            .then_with(|| str_field(a, "id").unwrap_or_default().cmp(str_field(b, "id").unwrap_or_default()))
     });
     sorted
         .into_iter()
@@ -108,7 +111,11 @@ pub fn signatures(data: &TaskData, zone: Zone) -> BTreeMap<String, String> {
             continue;
         }
         let (day, _) = completed_at(row, zone);
-        days.entry(day).or_default().push(format!("{}@{}", str_field(row, "id").unwrap_or_default(), str_field(row, "completed_at").unwrap_or_default()));
+        days.entry(day).or_default().push(format!(
+            "{}@{}",
+            str_field(row, "id").unwrap_or_default(),
+            str_field(row, "completed_at").unwrap_or_default()
+        ));
     }
     days.into_iter()
         .map(|(day, mut list)| {
@@ -122,7 +129,12 @@ pub fn signatures(data: &TaskData, zone: Zone) -> BTreeMap<String, String> {
 /// `describe`): a task's title and project from its note, else the hub's
 /// row; a repeating task's line names its occurrence when another day's.
 pub fn day_lines(data: &TaskData, index: &TaskIndex, day: &str, zone: Zone) -> Vec<String> {
-    let rows: Vec<&Row> = data.completions.values().filter_map(Value::as_object).filter(|row| is_live(Some(row)) && completed_at(row, zone).0 == day).collect();
+    let rows: Vec<&Row> = data
+        .completions
+        .values()
+        .filter_map(Value::as_object)
+        .filter(|row| is_live(Some(row)) && completed_at(row, zone).0 == day)
+        .collect();
     log_lines(&rows, zone, |row| {
         let id = str_field(row, "task_id")?;
         let task = index.by_id.get(id);
@@ -155,15 +167,29 @@ mod tests {
         let rows: Vec<&Row> = data.completions.values().filter_map(Value::as_object).collect();
         let lines = log_lines(&rows, zone, |row| {
             Some(if str_field(row, "task_id") == Some("a") {
-                LogEntry { title: "Shower #care".into(), project: Some("Weekdays".into()), occurrence: str_field(row, "occurrence_date").map(str::to_owned), ..LogEntry::default() }
+                LogEntry {
+                    title: "Shower #care".into(),
+                    project: Some("Weekdays".into()),
+                    occurrence: str_field(row, "occurrence_date").map(str::to_owned),
+                    ..LogEntry::default()
+                }
             } else {
                 LogEntry { title: "Call bank".into(), project: Some("Inbox".into()), ..LogEntry::default() }
             })
         });
         assert_eq!(lines, ["- ✅ 07:31 Shower · Weekdays · for 2026-10-04", "- ✅ 09:02 Call bank · Inbox"]);
         let note = "---\ndate: x\n---\n# Tasks · Monday\n\n- ✅ 06:00 Old\n\nThoughts.\n";
-        assert_eq!(replace_log_entries(note, &lines), "---\ndate: x\n---\n# Tasks · Monday\n\n- ✅ 07:31 Shower · Weekdays · for 2026-10-04\n- ✅ 09:02 Call bank · Inbox\n\nThoughts.\n");
-        assert_eq!(replace_log_entries("# Tasks\n", &[format_log_entry(&LogEntry { time: "10:00".into(), title: "One".into(), ..LogEntry::default() })]), "# Tasks\n\n- ✅ 10:00 One\n");
+        assert_eq!(
+            replace_log_entries(note, &lines),
+            "---\ndate: x\n---\n# Tasks · Monday\n\n- ✅ 07:31 Shower · Weekdays · for 2026-10-04\n- ✅ 09:02 Call bank · Inbox\n\nThoughts.\n"
+        );
+        assert_eq!(
+            replace_log_entries(
+                "# Tasks\n",
+                &[format_log_entry(&LogEntry { time: "10:00".into(), title: "One".into(), ..LogEntry::default() })]
+            ),
+            "# Tasks\n\n- ✅ 10:00 One\n"
+        );
         assert_eq!(replace_log_entries(note, &[]), "---\ndate: x\n---\n# Tasks · Monday\n\n\nThoughts.\n");
         assert_eq!(task_log_title("2026-10-03"), "# Tasks · Saturday, October 3, 2026");
     }

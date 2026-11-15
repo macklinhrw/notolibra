@@ -335,7 +335,16 @@ impl Measure {
         static NONE: std::sync::OnceLock<Measure> = std::sync::OnceLock::new();
         NONE.get_or_init(|| {
             let prior = estimate(std::iter::empty());
-            Measure { estimate: prior.mean as f32, low: prior.low as f32, high: prior.high as f32, items: 0., inferred: 0., occasions: Vec::new(), direct_failed: false, newest_direct: None }
+            Measure {
+                estimate: prior.mean as f32,
+                low: prior.low as f32,
+                high: prior.high as f32,
+                items: 0.,
+                inferred: 0.,
+                occasions: Vec::new(),
+                direct_failed: false,
+                newest_direct: None,
+            }
         })
         .clone()
     }
@@ -370,7 +379,16 @@ impl Measure {
             return Measure { occasions: counted, newest_direct, ..Measure::none() };
         }
         let e = estimate(&kept);
-        Measure { estimate: e.mean as f32, low: e.low as f32, high: e.high as f32, items: total as f32, inferred: inferred as f32, occasions: counted, direct_failed: direct_failed.unwrap_or(false), newest_direct }
+        Measure {
+            estimate: e.mean as f32,
+            low: e.low as f32,
+            high: e.high as f32,
+            items: total as f32,
+            inferred: inferred as f32,
+            occasions: counted,
+            direct_failed: direct_failed.unwrap_or(false),
+            newest_direct,
+        }
     }
 
     /// Any evidence at all in the measure.
@@ -405,7 +423,11 @@ impl Measure {
     /// with an estimate at the pass bar or more, not passed, and no newer
     /// direct evidence that failed.
     pub fn placed(&self) -> bool {
-        self.has_evidence() && self.inferred > self.items * PLACED_SHARE && self.estimate >= PASS_BAR - EPSILON && !self.passed() && !self.direct_failed
+        self.has_evidence()
+            && self.inferred > self.items * PLACED_SHARE
+            && self.estimate >= PASS_BAR - EPSILON
+            && !self.passed()
+            && !self.direct_failed
     }
 }
 
@@ -477,7 +499,14 @@ mod tests {
 
     #[test]
     fn the_bars_error_rates() {
-        let table = [(0.6, 0.0271, 0.4032), (0.7, 0.1268, 0.7216), (0.8, 0.3980, 0.9389), (0.85, 0.6042, 0.9832), (0.9, 0.8159, 0.9978), (0.95, 0.9638, 0.9999)];
+        let table = [
+            (0.6, 0.0271, 0.4032),
+            (0.7, 0.1268, 0.7216),
+            (0.8, 0.3980, 0.9389),
+            (0.85, 0.6042, 0.9832),
+            (0.9, 0.8159, 0.9978),
+            (0.95, 0.9638, 0.9999),
+        ];
         for (rate, mastered, passed) in table {
             let (m, p) = (judged(rate, 15, MASTERY_BAR), judged(rate, 15, PASS_BAR));
             assert!(close(m, mastered) && close(p, passed), "{rate}: {m:.3} {p:.3}");
@@ -486,7 +515,14 @@ mod tests {
 
     #[test]
     fn right_answers_needed() {
-        let table = [(3, None, Some(3)), (5, None, Some(4)), (7, Some(7), Some(6)), (10, Some(10), Some(7)), (12, Some(11), Some(9)), (15, Some(13), Some(10))];
+        let table = [
+            (3, None, Some(3)),
+            (5, None, Some(4)),
+            (7, Some(7), Some(6)),
+            (10, Some(10), Some(7)),
+            (12, Some(11), Some(9)),
+            (15, Some(13), Some(10)),
+        ];
         for (n, mastered, passed) in table {
             assert_eq!((needed(n, MASTERY_BAR), needed(n, PASS_BAR)), (mastered, passed), "n = {n}");
         }
@@ -510,7 +546,14 @@ mod tests {
             ("a failed quiz, the assignment, a re-check", vec![failed_quiz.clone(), assignment(6, 0), clean()], 0.79, 0.681, true, false),
             ("a failed quiz, three re-checks", vec![failed_quiz.clone(), clean(), clean(), clean()], 0.89, 0.826, true, true),
             ("a long clean record, one wrong", vec![clean(), clean(), clean(), clean(), wrong(1)], 0.92, 0.867, true, true),
-            ("a long clean record, two wrong of four", vec![clean(), clean(), clean(), clean(), [right(2), wrong(2)].concat()], 0.88, 0.815, true, true),
+            (
+                "a long clean record, two wrong of four",
+                vec![clean(), clean(), clean(), clean(), [right(2), wrong(2)].concat()],
+                0.88,
+                0.815,
+                true,
+                true,
+            ),
         ];
         for (name, occasions, mean, low, passed, mastered) in cases {
             let m = measure(&occasions);
@@ -522,7 +565,12 @@ mod tests {
     #[test]
     fn placement_credit() {
         // The script prints these to two places; these are its unrounded values.
-        let table = [(2, 0.6668, 0.4475, 0.6002, 0.342), (4, 0.7502, 0.585, 0.6668, 0.4475), (6, 0.8002, 0.669, 0.7145, 0.5255), (8, 0.8335, 0.725, 0.7502, 0.585)];
+        let table = [
+            (2, 0.6668, 0.4475, 0.6002, 0.342),
+            (4, 0.7502, 0.585, 0.6668, 0.4475),
+            (6, 0.8002, 0.669, 0.7145, 0.5255),
+            (8, 0.8335, 0.725, 0.7502, 0.585),
+        ];
         for (k, half_mean, half_low, quarter_mean, quarter_low) in table {
             let half = estimate(&written(k, 1., 0.5));
             let quarter = estimate(&written(k, 1., 0.25));

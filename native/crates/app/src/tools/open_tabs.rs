@@ -159,9 +159,17 @@ impl Scope {
 #[derive(Clone, Debug, PartialEq)]
 pub enum TabLine {
     /// A workspace's heading (All workspaces).
-    Workspace { name: String, mark: String, current: bool, count: usize },
+    Workspace {
+        name: String,
+        mark: String,
+        current: bool,
+        count: usize,
+    },
     /// A pane's heading.
-    Pane { pane: usize, count: usize },
+    Pane {
+        pane: usize,
+        count: usize,
+    },
     Tab(OpenTab),
     /// The workspaces whose tabs aren't known yet.
     NotLoaded(Vec<String>),
@@ -219,10 +227,16 @@ pub fn arrange_tabs(list: &TabList, query: &str, scope: Scope) -> Vec<TabLine> {
         if tabs.is_empty() {
             continue;
         }
-        lines.push(TabLine::Workspace { name: workspace.name.clone(), mark: workspace.mark.clone(), current: workspace.current, count: tabs.len() });
+        lines.push(TabLine::Workspace {
+            name: workspace.name.clone(),
+            mark: workspace.mark.clone(),
+            current: workspace.current,
+            count: tabs.len(),
+        });
         by_pane(&tabs, workspace.current.then_some(from).flatten(), &mut lines);
     }
-    let waiting: Vec<String> = list.workspaces.iter().filter(|w| !w.loaded).map(|w| format!("{} {}", w.mark, w.name).trim().to_owned()).collect();
+    let waiting: Vec<String> =
+        list.workspaces.iter().filter(|w| !w.loaded).map(|w| format!("{} {}", w.mark, w.name).trim().to_owned()).collect();
     if !waiting.is_empty() {
         lines.push(TabLine::NotLoaded(waiting));
     }
@@ -273,7 +287,9 @@ fn kind_look(kind: &str) -> (&'static str, Tint) {
 fn tab_row(look: &Look, index: usize, tab: &OpenTab, needle: &str, selected: bool, shortcut: Option<String>) -> Stateful<Div> {
     let (icon, tint) = kind_look(&tab.kind);
     let mut spec = chrome::RowSpec::new(icon, Some(tint), tab.title.clone());
-    spec.image = (tab.kind == "browser").then(|| tab.favicon.clone().or_else(|| tab.path.as_deref().and_then(crate::browsing::stored_page_icon))).flatten();
+    spec.image = (tab.kind == "browser")
+        .then(|| tab.favicon.clone().or_else(|| tab.path.as_deref().and_then(crate::browsing::stored_page_icon)))
+        .flatten();
     spec.ranges = find_all(&tab.title, needle);
     spec.place = match tab.path.as_deref() {
         Some(url) if tab.kind == "browser" => chrome::web_place(url),
@@ -399,7 +415,12 @@ impl OpenTabsView {
         let previous = self.selected_tab().map(|t| (t.workspace.clone(), t.id.clone()));
         self.lines = arrange_tabs(&self.list, &self.query, self.scope);
         let rows = self.rows();
-        let keep = (!reset).then(|| previous.and_then(|(w, p)| rows.iter().copied().find(|&i| self.lines[i].tab().is_some_and(|t| t.workspace == w && t.id == p)))).flatten();
+        let keep = (!reset)
+            .then(|| {
+                previous
+                    .and_then(|(w, p)| rows.iter().copied().find(|&i| self.lines[i].tab().is_some_and(|t| t.workspace == w && t.id == p)))
+            })
+            .flatten();
         self.selected = keep.or_else(|| rows.first().copied()).unwrap_or(0);
         self.place(true);
         if reset {
@@ -477,7 +498,14 @@ impl OpenTabsView {
     /// Shows the next tab's preview once its data is there (or it needs none).
     fn swap_preview(&mut self) {
         let previews = &self.previews;
-        self.pane.step(|tab| !matches!(tab.kind.as_str(), "note" | "browser") || tab.path.is_none() || previews.contains_key(&(tab.workspace.clone(), tab.id.clone())), |_| false);
+        self.pane.step(
+            |tab| {
+                !matches!(tab.kind.as_str(), "note" | "browser")
+                    || tab.path.is_none()
+                    || previews.contains_key(&(tab.workspace.clone(), tab.id.clone()))
+            },
+            |_| false,
+        );
     }
 
     fn show_preview(&mut self, cx: &mut Context<Self>) {
@@ -563,12 +591,35 @@ impl OpenTabsView {
                     .gap(px(10.))
                     .px(px(10.))
                     .pb(px(4.))
-                    .child(div().size(px(26.)).flex_none().flex().items_center().justify_center().rounded(ui::radius::LG).bg(look.mini).text_size(px(14.)).child(emoji.clone()))
-                    .child(div().flex_1().min_w_0().font_weight(FontWeight::SEMIBOLD).text_color(look.fg).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name.clone()))
+                    .child(
+                        div()
+                            .size(px(26.))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded(ui::radius::LG)
+                            .bg(look.mini)
+                            .text_size(px(14.))
+                            .child(emoji.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(look.fg)
+                            .whitespace_nowrap()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(name.clone()),
+                    )
                     .when(*current, |d| d.child(ui::Badge::new("Current").tone(ui::Tone::Accent)))
                     .child(div().font_family(ui::MONO).text_size(px(11.)).text_color(look.faint).child(count.to_string()))
                     .into_any_element(),
-                TabLine::Pane { pane, count } => chrome::divider_header(look, &format!("Pane {pane}"), Some(count.to_string()), PANE_HEIGHT).into_any_element(),
+                TabLine::Pane { pane, count } => {
+                    chrome::divider_header(look, &format!("Pane {pane}"), Some(count.to_string()), PANE_HEIGHT).into_any_element()
+                }
                 TabLine::NotLoaded(names) => div()
                     .h(px(TAB_HEIGHT))
                     .flex()
@@ -578,22 +629,25 @@ impl OpenTabsView {
                     .text_size(px(12.))
                     .text_color(look.faint)
                     .child(ui::Icon::new("clock-3").color(look.faint))
-                    .child(div().min_w_0().line_clamp(2).child(format!("Not loaded yet: {}. Their tabs show once they're prepared.", names.join(", "))))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .line_clamp(2)
+                            .child(format!("Not loaded yet: {}. Their tabs show once they're prepared.", names.join(", "))),
+                    )
                     .into_any_element(),
-                TabLine::Tab(tab) => {
-                    tab_row(look, index, tab, &needle, index == self.selected, shortcut(index))
-                        .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                            if *hovered {
-                                this.select(index, cx);
-                            }
-                        }))
-                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                TabLine::Tab(tab) => tab_row(look, index, tab, &needle, index == self.selected, shortcut(index))
+                    .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                        if *hovered {
                             this.select(index, cx);
-                            this.activate_selected(cx);
-                        }))
-                        .into_any_element()
-                }
+                        }
+                    }))
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.select(index, cx);
+                        this.activate_selected(cx);
+                    }))
+                    .into_any_element(),
             };
             children.push(element);
         }
@@ -615,7 +669,8 @@ impl OpenTabsView {
 
     fn render_preview(&self, look: &Look, tab: &OpenTab, cx: &App) -> AnyElement {
         let workspace = self.list.workspaces.iter().find(|w| w.id == tab.workspace);
-        let crumbs = vec![workspace.map(|w| format!("{} {}", w.mark, w.name).trim().to_owned()).unwrap_or_default(), format!("Pane {}", tab.pane)];
+        let crumbs =
+            vec![workspace.map(|w| format!("{} {}", w.mark, w.name).trim().to_owned()).unwrap_or_default(), format!("Pane {}", tab.pane)];
         let mut chips = vec![match tab.kind.as_str() {
             "note" => "note".to_owned(),
             "browser" => "web page".to_owned(),
@@ -643,7 +698,15 @@ impl OpenTabsView {
                     div()
                         .mt(px(10.))
                         .when(!note.missing, |d| d.child(self.docs.element(&key, note, None, self.preview_width.get(), cx)))
-                        .when(note.cut.1, |d| d.child(div().my(px(6.)).text_style(ui::Type::Small).text_color(look.faint).child("More of the note below · ↵ shows the tab")))
+                        .when(note.cut.1, |d| {
+                            d.child(
+                                div()
+                                    .my(px(6.))
+                                    .text_style(ui::Type::Small)
+                                    .text_color(look.faint)
+                                    .child("More of the note below · ↵ shows the tab"),
+                            )
+                        })
                         .into_any_element(),
                 )
             }
@@ -656,7 +719,16 @@ impl OpenTabsView {
                         chips.push(format!("last {}", ago(*at as f64)));
                     }
                 }
-                tab.path.clone().map(|url| div().mt(px(14.)).font_family(ui::MONO).text_size(px(12.)).text_color(look.hue(hue::WEB)).line_clamp(3).child(url).into_any_element())
+                tab.path.clone().map(|url| {
+                    div()
+                        .mt(px(14.))
+                        .font_family(ui::MONO)
+                        .text_size(px(12.))
+                        .text_color(look.hue(hue::WEB))
+                        .line_clamp(3)
+                        .child(url)
+                        .into_any_element()
+                })
             }
             _ => None,
         };
@@ -665,10 +737,22 @@ impl OpenTabsView {
             parts.push(p.rsplit('/').next().unwrap_or(p).to_owned());
             parts.join(" / ")
         });
-        let action = if workspace.is_some_and(|w| !w.current) { "Enter switches to this workspace and shows the tab." } else if tab.hidden { "Enter shows its pane and the tab." } else { "Enter switches to the tab." };
+        let action = if workspace.is_some_and(|w| !w.current) {
+            "Enter switches to this workspace and shows the tab."
+        } else if tab.hidden {
+            "Enter shows its pane and the tab."
+        } else {
+            "Enter switches to the tab."
+        };
         div()
             .child(chrome::crumb(look, &crumbs))
-            .child(chrome::sheet(look).child(chrome::title(look, tab.title.clone())).child(chrome::meta_chips(look, &chips)).children(path.map(|p| div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child(p))).children(body))
+            .child(
+                chrome::sheet(look)
+                    .child(chrome::title(look, tab.title.clone()))
+                    .child(chrome::meta_chips(look, &chips))
+                    .children(path.map(|p| div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child(p)))
+                    .children(body),
+            )
             .child(div().mt(px(10.)).text_size(px(12.)).text_color(look.faint).child(action))
             .into_any_element()
     }
@@ -709,7 +793,8 @@ impl OpenTabsView {
         let opacities = self.pane.opacities();
         let shown = self.pane.shown().cloned().map(|t| self.render_preview(look, &t, cx));
         let fading = self.pane.fading().cloned().filter(|_| opacities.1 > 0.).map(|t| self.render_preview(look, &t, cx));
-        chrome::preview_layers("tabs-preview", look, &self.pane.scroll, self.pane.fading_scroll(), opacities, shown, fading).into_any_element()
+        chrome::preview_layers("tabs-preview", look, &self.pane.scroll, self.pane.fading_scroll(), opacities, shown, fading)
+            .into_any_element()
     }
 
     /// Whether the held preview is still settling (its data loading, a
@@ -729,15 +814,17 @@ impl OpenTabsView {
         let look = Look::of(ui::colors(cx));
         let pane = self.preview_pane(&look, width - 36. - 32., cx);
         let page = height - 120.;
-        let sheet = chrome::peek_sheet(&look, &self.peek_focus, width, height, pane).on_key_down(cx.listener(move |this, event: &KeyDownEvent, window, cx| {
-            cx.stop_propagation();
-            if event.keystroke.key == "escape" {
-                this.set_peek(false, window, cx);
-                return;
-            }
-            chrome::peek_key(&this.pane.scroll, &event.keystroke.key, page);
-            cx.notify();
-        }));
+        let sheet = chrome::peek_sheet(&look, &self.peek_focus, width, height, pane).on_key_down(cx.listener(
+            move |this, event: &KeyDownEvent, window, cx| {
+                cx.stop_propagation();
+                if event.keystroke.key == "escape" {
+                    this.set_peek(false, window, cx);
+                    return;
+                }
+                chrome::peek_key(&this.pane.scroll, &event.keystroke.key, page);
+                cx.notify();
+            },
+        ));
         Some(sheet.into_any_element())
     }
 }
@@ -802,7 +889,14 @@ impl Render for OpenTabsView {
             .font_family(ui::FONT)
             .text_style(ui::Type::Body)
             .child(chrome::header(&look, None, &self.field, div().flex().items_center().gap(px(6.)).child(scope).child(toggle)))
-            .child(div().flex().flex_1().min_h_0().child(div().relative().flex_1().min_w_0().h_full().child(self.render_list(&look, cx))).children(preview))
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_h_0()
+                    .child(div().relative().flex_1().min_w_0().h_full().child(self.render_list(&look, cx)))
+                    .children(preview),
+            )
             .child(footer)
     }
 }
@@ -813,7 +907,20 @@ mod tests {
     use super::{OpenTab, Scope, TabLine, TabList, WorkspaceInfo, arrange_tabs, match_open_tabs};
 
     fn tab(id: &str, title: &str, viewed: u64, path: Option<&str>) -> OpenTab {
-        OpenTab { id: id.into(), workspace: "default".into(), title: title.into(), path: path.map(str::to_owned), kind: "note".into(), pane: 1, hidden: false, active: false, unloaded: false, viewed, dirty: false, favicon: None }
+        OpenTab {
+            id: id.into(),
+            workspace: "default".into(),
+            title: title.into(),
+            path: path.map(str::to_owned),
+            kind: "note".into(),
+            pane: 1,
+            hidden: false,
+            active: false,
+            unloaded: false,
+            viewed,
+            dirty: false,
+            favicon: None,
+        }
     }
 
     fn ids(tabs: Vec<OpenTab>) -> Vec<String> {
@@ -832,7 +939,12 @@ mod tests {
 
     #[test]
     fn prefers_exact_and_prefix_titles_over_paths_with_terms_and_abbreviations() {
-        let tabs = vec![tab("a", "Planning", 1, Some("Work/Planning.md")), tab("b", "Plan", 0, None), tab("c", "Other", 4, Some("Plan/Other.md")), tab("d", "Project launch notes", 3, None)];
+        let tabs = vec![
+            tab("a", "Planning", 1, Some("Work/Planning.md")),
+            tab("b", "Plan", 0, None),
+            tab("c", "Other", 4, Some("Plan/Other.md")),
+            tab("d", "Project launch notes", 3, None),
+        ];
         assert_eq!(ids(match_open_tabs(&tabs, "plan")), ["b", "a", "c", "d"]);
         assert_eq!(match_open_tabs(&tabs, "work planning")[0].id, "a");
         assert_eq!(match_open_tabs(&tabs, "pln")[0].id, "d");
@@ -861,7 +973,12 @@ mod tests {
                 in_space("b", "p4", "Beta draft", 1, 4),
                 in_space("c", "p1", "Gamma", 1, 0),
             ],
-            workspaces: vec![space("a", "Alpha", false, true), space("b", "Beta", true, true), space("c", "Gamma", false, true), space("d", "Delta", false, false)],
+            workspaces: vec![
+                space("a", "Alpha", false, true),
+                space("b", "Beta", true, true),
+                space("c", "Gamma", false, true),
+                space("d", "Delta", false, false),
+            ],
         }
     }
 
@@ -883,9 +1000,20 @@ mod tests {
         assert_eq!(
             shape(&lines),
             [
-                "# Beta* 3", "## 1 2", "b/p4", "b/p1", "## 2 1", "b/p3", // the shown workspace first; panes in order, recency within
-                "# Alpha 2", "## 1 1", "a/p1", "## 2 1", "a/p2", //
-                "# Gamma 1", "## 1 1", "c/p1", //
+                "# Beta* 3",
+                "## 1 2",
+                "b/p4",
+                "b/p1",
+                "## 2 1",
+                "b/p3", // the shown workspace first; panes in order, recency within
+                "# Alpha 2",
+                "## 1 1",
+                "a/p1",
+                "## 2 1",
+                "a/p2", //
+                "# Gamma 1",
+                "## 1 1",
+                "c/p1", //
                 "waiting D Delta",
             ]
         );

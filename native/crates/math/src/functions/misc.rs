@@ -12,7 +12,9 @@ use crate::error::{ParseError, Result};
 use crate::lexer::Token;
 use crate::macro_expander::{MacroDef, MacroExpansion};
 use crate::options::Options;
-use crate::parse_node::{Kind, Mode, OpBase, OpNode, ParseNode, StyleStr, assert_character_group, assert_symbol, is_character_box, ordargument, wrong_type};
+use crate::parse_node::{
+    Kind, Mode, OpBase, OpNode, ParseNode, StyleStr, assert_character_group, assert_symbol, is_character_box, ordargument, wrong_type,
+};
 use crate::parser::{ArgsSpec, Parser};
 use crate::symbols::Group;
 use crate::units::{Measurement, calculate_size};
@@ -166,7 +168,11 @@ fn def(p: &mut Parser, c: &Context, _: Vec<ParseNode>, _: Vec<Option<ParseNode>>
         tokens.reverse();
     }
     let global = global_map(&c.func_name) == Some(c.func_name.as_str());
-    p.gullet.macros.set(&name, Some(MacroDef::Tokens(Rc::new(MacroExpansion { tokens, num_args, delimiters: Some(delimiters), unexpandable: false }))), global);
+    p.gullet.macros.set(
+        &name,
+        Some(MacroDef::Tokens(Rc::new(MacroExpansion { tokens, num_args, delimiters: Some(delimiters), unexpandable: false }))),
+        global,
+    );
     Ok(internal(p))
 }
 
@@ -357,7 +363,12 @@ fn mathchoice(p: &mut Parser, _: &Context, args: Vec<ParseNode>, _: Vec<Option<P
     let mut a = args.into_iter().map(ordargument);
     Ok(ParseNode::new(
         p.mode,
-        Kind::MathChoice { display: a.next().unwrap(), text: a.next().unwrap(), script: a.next().unwrap(), scriptscript: a.next().unwrap() },
+        Kind::MathChoice {
+            display: a.next().unwrap(),
+            text: a.next().unwrap(),
+            script: a.next().unwrap(),
+            scriptscript: a.next().unwrap(),
+        },
     ))
 }
 
@@ -589,8 +600,19 @@ pub fn sizing_group(value: &[ParseNode], options: &Options, base: &Options) -> R
     Ok(DomNode::Fragment(make_fragment(inner)))
 }
 
-const SIZE_FUNCS: [&str; 11] =
-    ["\\tiny", "\\sixptsize", "\\scriptsize", "\\footnotesize", "\\small", "\\normalsize", "\\large", "\\Large", "\\LARGE", "\\huge", "\\Huge"];
+const SIZE_FUNCS: [&str; 11] = [
+    "\\tiny",
+    "\\sixptsize",
+    "\\scriptsize",
+    "\\footnotesize",
+    "\\small",
+    "\\normalsize",
+    "\\large",
+    "\\Large",
+    "\\LARGE",
+    "\\huge",
+    "\\Huge",
+];
 
 fn sizing(p: &mut Parser, c: &Context, _: Vec<ParseNode>, _: Vec<Option<ParseNode>>) -> Result<ParseNode> {
     let body = p.parse_expression(false, c.break_on_token_text)?;
@@ -737,7 +759,13 @@ fn begin_end(p: &mut Parser, c: &Context, args: Vec<ParseNode>, _: Vec<Option<Pa
         let Some(env) = crate::environments::get(&env_name) else {
             return Err(ParseError::at(format!("No such environment: {env_name}"), name_group.loc));
         };
-        let spec = ArgsSpec { num_args: env.num_args, num_optional_args: env.num_optional_args, arg_types: env.arg_types, primitive: false, is_sqrt: false };
+        let spec = ArgsSpec {
+            num_args: env.num_args,
+            num_optional_args: env.num_optional_args,
+            arg_types: env.arg_types,
+            primitive: false,
+            is_sqrt: false,
+        };
         let (args, opt_args) = p.parse_arguments(&format!("\\begin{{{env_name}}}"), &spec)?;
         let context = crate::environments::EnvContext { mode: p.mode, env_name: env_name.clone() };
         let result = (env.handler)(p, &context, args, opt_args)?;
@@ -764,7 +792,10 @@ pub fn define(r: &mut Registry) {
     r.def(&["\\hbox"], FunctionSpec::new(1, hbox).args(&[ArgType::Text]).in_text().primitive());
     r.def(&["\\href"], FunctionSpec::new(2, untrusted).args(&[ArgType::Url, ArgType::Original]).in_text());
     r.def(&["\\url"], FunctionSpec::new(1, untrusted).args(&[ArgType::Url]).in_text());
-    r.def(&["\\htmlClass", "\\htmlId", "\\htmlStyle", "\\htmlData"], FunctionSpec::new(2, html_extension).args(&[ArgType::Raw, ArgType::Original]).in_text());
+    r.def(
+        &["\\htmlClass", "\\htmlId", "\\htmlStyle", "\\htmlData"],
+        FunctionSpec::new(2, html_extension).args(&[ArgType::Raw, ArgType::Original]).in_text(),
+    );
     r.def(&["\\html@mathml"], FunctionSpec::new(2, htmlmathml).in_argument().in_text());
     let mut graphics = FunctionSpec::new(1, includegraphics).opt(1).args(&[ArgType::Raw, ArgType::Url]);
     graphics.allowed_in_text = false;
@@ -774,7 +805,10 @@ pub fn define(r: &mut Registry) {
     r.def(&["\\(", "$"], FunctionSpec::new(0, math_shift).in_text().not_in_math());
     r.def(&["\\)", "\\]"], FunctionSpec::new(0, mismatched).in_text().not_in_math());
     r.def(&["\\mathchoice"], FunctionSpec::new(4, mathchoice).primitive());
-    r.def(&["\\mathord", "\\mathbin", "\\mathrel", "\\mathopen", "\\mathclose", "\\mathpunct", "\\mathinner"], FunctionSpec::new(1, mclass).primitive());
+    r.def(
+        &["\\mathord", "\\mathbin", "\\mathrel", "\\mathopen", "\\mathclose", "\\mathpunct", "\\mathinner"],
+        FunctionSpec::new(1, mclass).primitive(),
+    );
     r.def(&["\\@binrel"], FunctionSpec::new(2, binrel));
     r.def(&["\\stackrel", "\\overset", "\\underset"], FunctionSpec::new(2, stackrel));
     r.def(&["\\overline"], FunctionSpec::new(1, overline));
@@ -796,4 +830,3 @@ pub fn define(r: &mut Registry) {
     r.def(&["\\@char"], FunctionSpec::new(1, at_char).in_text());
     r.def(&["\\begin", "\\end"], FunctionSpec::new(1, begin_end).args(&[ArgType::Text]));
 }
-

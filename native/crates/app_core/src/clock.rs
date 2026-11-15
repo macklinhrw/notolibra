@@ -69,4 +69,3 @@ pub fn short_day(time: i64) -> String {
     let t = local(time);
     format!("{} {}", t.format("%b"), t.format("%-d"))
 }
-

@@ -52,7 +52,15 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { display_mode: false, leqno: false, fleqn: false, error_color: "#e5ad70".into(), min_rule_thickness: 0.0, max_size: 20.0, max_expand: 500 }
+        Settings {
+            display_mode: false,
+            leqno: false,
+            fleqn: false,
+            error_color: "#e5ad70".into(),
+            min_rule_thickness: 0.0,
+            max_size: 20.0,
+            max_expand: 500,
+        }
     }
 }
 
@@ -94,7 +102,12 @@ pub fn render_to_string(source: &str, settings: &Settings) -> Result<String, Par
         Err(e) if e.internal => Err(e),
         Err(e) => {
             // `renderError`.
-            let mut span = build_common::make_span(vec!["katex-error"], vec![dom::DomNode::Symbol(dom::SymbolNode::new(source, 0.0, 0.0, 0.0, 0.0, 0.0, vec![]))], None, None);
+            let mut span = build_common::make_span(
+                vec!["katex-error"],
+                vec![dom::DomNode::Symbol(dom::SymbolNode::new(source, 0.0, 0.0, 0.0, 0.0, 0.0, vec![]))],
+                None,
+                None,
+            );
             span.set_attribute("title", e.to_string());
             span.set_attribute("style", format!("color:{}", settings.error_color));
             Ok(dom::DomNode::Span(span).markup())

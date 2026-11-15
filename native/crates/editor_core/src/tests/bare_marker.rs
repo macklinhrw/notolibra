@@ -46,10 +46,7 @@ fn every_character_after_a_bare_marker_gets_the_separator() {
             typed(&mut state, &c.to_string());
             let text = state.text().to_string();
             let line = &text[line_start..];
-            assert!(
-                line.starts_with(&format!("{bare} {c}")),
-                "{marker:?} then {c:?} gave {text:?}"
-            );
+            assert!(line.starts_with(&format!("{bare} {c}")), "{marker:?} then {c:?} gave {text:?}");
             assert!(state.selection().main().head() > marker.len() + 1, "{marker:?} then {c:?}: caret");
             let tr = undo(&state).expect("undo");
             state.apply(tr);

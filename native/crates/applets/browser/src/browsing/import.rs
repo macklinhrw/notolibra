@@ -74,7 +74,11 @@ pub fn import_at_launch(verification_run: bool) {
     let kinds: Vec<DataKind> = if matches!(value.as_str(), "1" | "all") {
         vec![DataKind::Cookies, DataKind::SiteStorage]
     } else {
-        value.split(',').filter_map(|id| DataKind::ALL.into_iter().find(|kind| kind.id() == id.trim())).filter(|kind| matches!(kind, DataKind::Cookies | DataKind::SiteStorage)).collect()
+        value
+            .split(',')
+            .filter_map(|id| DataKind::ALL.into_iter().find(|kind| kind.id() == id.trim()))
+            .filter(|kind| matches!(kind, DataKind::Cookies | DataKind::SiteStorage))
+            .collect()
     };
     if kinds.is_empty() {
         log::error!("import from Zen: NOTOLIBRA_IMPORT_ZEN={value} names nothing to import (cookies, site-storage)");

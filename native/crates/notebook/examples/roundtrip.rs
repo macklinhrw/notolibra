@@ -15,7 +15,11 @@ fn main() {
                 } else {
                     let at = written.bytes().zip(text.bytes()).position(|(a, b)| a != b).unwrap_or(written.len().min(text.len()));
                     let from = at.saturating_sub(60);
-                    println!("DIFFERS {path} at byte {at}:\n  file:    {:?}\n  written: {:?}", &text[from..(at + 60).min(text.len())], &written[from..(at + 60).min(written.len())]);
+                    println!(
+                        "DIFFERS {path} at byte {at}:\n  file:    {:?}\n  written: {:?}",
+                        &text[from..(at + 60).min(text.len())],
+                        &written[from..(at + 60).min(written.len())]
+                    );
                 }
             }
             Err(error) => println!("UNREADABLE {path}: {error}"),

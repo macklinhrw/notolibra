@@ -55,7 +55,12 @@ pub fn host_ms() -> f64 {
 }
 
 fn device_name(source: &Source) -> String {
-    source.display_name().or_else(|| source.name()).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "MIDI device".into())
+    source
+        .display_name()
+        .or_else(|| source.name())
+        .map(|n| n.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "MIDI device".into())
 }
 
 struct Connections {
@@ -103,8 +108,13 @@ impl MidiInput {
         let slot: Arc<OnceLock<Arc<Mutex<Connections>>>> = Arc::default();
         let (notified, notify_devices) = (slot.clone(), devices.clone());
         let client = Client::new_with_notifications(name, move |notification: &Notification| {
-            if matches!(notification, Notification::SetupChanged | Notification::ObjectAdded(_) | Notification::ObjectRemoved(_) | Notification::PropertyChanged(_))
-                && let Some(connections) = notified.get()
+            if matches!(
+                notification,
+                Notification::SetupChanged
+                    | Notification::ObjectAdded(_)
+                    | Notification::ObjectRemoved(_)
+                    | Notification::PropertyChanged(_)
+            ) && let Some(connections) = notified.get()
             {
                 reconnect(connections, &notify_devices);
             }
@@ -204,7 +214,10 @@ mod tests {
             assert!(at >= before - 1. && at <= host_ms() + 1., "stamped on the host clock");
             got.push(event);
         }
-        assert_eq!(got, [MidiEvent::On { note: 60, velocity: 90 }, MidiEvent::On { note: 64, velocity: 80 }, MidiEvent::Pedal { down: true }]);
+        assert_eq!(
+            got,
+            [MidiEvent::On { note: 60, velocity: 90 }, MidiEvent::On { note: 64, velocity: 80 }, MidiEvent::Pedal { down: true }]
+        );
         drop(keyboard);
         let mut gone = false;
         for _ in 0..50 {

@@ -148,7 +148,11 @@ impl LearnPane {
                 (i, editor, text)
             })
             .collect();
-        let framing = self.read_note(skill).ok().and_then(|text| learn::props::Props::read(&text).text("framing").map(str::to_owned)).filter(|f| !f.trim().is_empty());
+        let framing = self
+            .read_note(skill)
+            .ok()
+            .and_then(|text| learn::props::Props::read(&text).text("framing").map(str::to_owned))
+            .filter(|f| !f.trim().is_empty());
         let practiced = data.practice_now(ai).and_then(|t| atom.content_named(data.tests[t].after.as_deref()?));
         let item = practiced.or_else(|| data.next_content(ai)).unwrap_or(0);
         self.study = Some(StudyRun { skill: skill.to_owned(), item, before, framing, _observers: observers });
@@ -164,7 +168,9 @@ impl LearnPane {
 
     /// Focuses the prediction box of content item `i`.
     pub(super) fn focus_prediction(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(editor) = self.study.as_ref().and_then(|r| r.before.iter().find(|(k, _, _)| *k == i).map(|(_, e, _)| e.clone())) else { return };
+        let Some(editor) = self.study.as_ref().and_then(|r| r.before.iter().find(|(k, _, _)| *k == i).map(|(_, e, _)| e.clone())) else {
+            return;
+        };
         if let Some(run) = &mut self.study {
             run.item = i;
         }
@@ -184,12 +190,19 @@ impl LearnPane {
         let Some((li, ai)) = self.study_now() else { return };
         let Some(run) = &self.study else { return };
         let atom = &self.library.lessons[li].atoms[ai];
-        let changed: Vec<(usize, String)> = run.before.iter().map(|(i, e, saved)| (*i, e.read(cx).text().trim().to_owned(), saved.trim().to_owned())).filter(|(_, now, saved)| now != saved).map(|(i, now, _)| (i, now)).collect();
+        let changed: Vec<(usize, String)> = run
+            .before
+            .iter()
+            .map(|(i, e, saved)| (*i, e.read(cx).text().trim().to_owned(), saved.trim().to_owned()))
+            .filter(|(_, now, saved)| now != saved)
+            .map(|(i, now, _)| (i, now))
+            .collect();
         if changed.is_empty() {
             return;
         }
         let path = atom.path.clone();
-        let sources: Vec<(usize, String, String)> = changed.into_iter().filter_map(|(i, text)| atom.content.get(i).map(|c| (i, c.key(), text))).collect();
+        let sources: Vec<(usize, String, String)> =
+            changed.into_iter().filter_map(|(i, text)| atom.content.get(i).map(|c| (i, c.key(), text))).collect();
         match self.read_note(&path) {
             Ok(mut text) => {
                 for (_, source, prediction) in &sources {
@@ -245,7 +258,9 @@ impl LearnPane {
             }
         } else {
             match item.range.as_deref().and_then(start_seconds) {
-                Some(seconds) if matches!(item.kind, ContentKind::Video | ContentKind::Audio | ContentKind::CodeAlong) => at_time(source, seconds),
+                Some(seconds) if matches!(item.kind, ContentKind::Video | ContentKind::Audio | ContentKind::CodeAlong) => {
+                    at_time(source, seconds)
+                }
                 _ => source.to_owned(),
             }
         };
@@ -295,7 +310,14 @@ impl LearnPane {
             text.push_str(&format!("\nHow: {how}"));
         }
         text.push_str("\nThis is where I'm blocked.");
-        let record = super::agents::learn_selection_record("study", &atom.path, &atom.title, &place, Some((&data.lesson.path, &data.lesson.title)), &text);
+        let record = super::agents::learn_selection_record(
+            "study",
+            &atom.path,
+            &atom.title,
+            &place,
+            Some((&data.lesson.path, &data.lesson.title)),
+            &text,
+        );
         let lesson = data.lesson.path.clone();
         self.add_to_tutor(Some(lesson), record.into_iter().collect(), cx);
     }
@@ -346,7 +368,15 @@ impl LearnPane {
     /// The Study section of a skill's page: its content in the note's
     /// order, each prediction where it goes and each practice after its
     /// item. None when the skill has no content.
-    pub(super) fn study_section(&self, li: usize, ai: usize, width: f32, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn study_section(
+        &self,
+        li: usize,
+        ai: usize,
+        width: f32,
+        c: ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let run = self.study.as_ref().filter(|r| self.find_atom(&r.skill) == Some((li, ai)))?;
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
@@ -355,7 +385,11 @@ impl LearnPane {
         }
         let minutes: u32 = atom.content.iter().map(|c| c.minutes.unwrap_or(learn::library::DEFAULT_STUDY_MINUTES)).sum();
         let studied = (0..atom.content.len()).filter(|&i| data.is_studied(ai, i)).count();
-        let line = if studied == atom.content.len() { format!("All {} done", count(atom.content.len(), "item", "items")) } else { format!("{studied} of {} done · about {}", count(atom.content.len(), "item", "items"), learn::lesson::minutes_label(minutes)) };
+        let line = if studied == atom.content.len() {
+            format!("All {} done", count(atom.content.len(), "item", "items"))
+        } else {
+            format!("{studied} of {} done · about {}", count(atom.content.len(), "item", "items"), learn::lesson::minutes_label(minutes))
+        };
         let first_contact = match atom.knowledge {
             Some(Knowledge::Concept) => Some("A concept: try it first, then the source builds on what you tried."),
             Some(Knowledge::Procedure) => Some("A procedure: a worked example first, then your own attempt."),
@@ -367,7 +401,9 @@ impl LearnPane {
             let prediction = run.before.iter().find(|(k, _, _)| *k == i).map(|(_, e, saved)| (e.clone(), saved.clone()));
             let block = |list: Div, window: &mut Window, cx: &mut Context<Self>| -> Div {
                 match (&prediction, &item.before) {
-                    (Some((editor, saved)), Some(prompt)) => list.child(self.prediction_block(i, prompt, editor, saved, first, width, c, window, cx)),
+                    (Some((editor, saved)), Some(prompt)) => {
+                        list.child(self.prediction_block(i, prompt, editor, saved, first, width, c, window, cx))
+                    }
                     _ => list,
                 }
             };
@@ -388,10 +424,25 @@ impl LearnPane {
 
     /// A prediction or attempt: its prompt and the note editor.
     #[allow(clippy::too_many_arguments)]
-    fn prediction_block(&self, i: usize, prompt: &str, editor: &Entity<NoteEditor>, saved: &str, first: bool, width: f32, c: ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> Div {
+    fn prediction_block(
+        &self,
+        i: usize,
+        prompt: &str,
+        editor: &Entity<NoteEditor>,
+        saved: &str,
+        first: bool,
+        width: f32,
+        c: ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let now = editor.read(cx).text().trim().to_owned();
         let unsaved = now != saved.trim();
-        let (title, hint) = if first { ("Before you start", "Write what you think, even a guess. The explanation that follows builds on it.") } else { ("Now try it yourself", "After the worked example: your own attempt, in your words.") };
+        let (title, hint) = if first {
+            ("Before you start", "Write what you think, even a guess. The explanation that follows builds on it.")
+        } else {
+            ("Now try it yourself", "After the worked example: your own attempt, in your words.")
+        };
         div()
             .flex()
             .flex_col()
@@ -400,7 +451,14 @@ impl LearnPane {
             .rounded(ui::radius::LG)
             .border_1()
             .border_color(c.accent.opacity(0.35))
-            .child(div().flex().items_center().gap_2().child(ui::Icon::new("lightbulb").size(ui::IconSize::Sm).color(c.accent)).child(div().text_style(ui::Type::BodyStrong).child(title)))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(ui::Icon::new("lightbulb").size(ui::IconSize::Sm).color(c.accent))
+                    .child(div().text_style(ui::Type::BodyStrong).child(title)),
+            )
             .child(div().text_color(c.foreground).child(self.markdown(format!("before#{i}"), prompt, width - 34., cx)))
             .child(Self::note_frame(("learn-before-box", i), editor, BEFORE_HEIGHT, "Your prediction…", c, window, cx))
             .child(
@@ -408,20 +466,40 @@ impl LearnPane {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(if unsaved { hint.to_owned() } else if now.is_empty() { hint.to_owned() } else { "Saved in the skill's note.".to_owned() }))
-                    .child(ui::Button::new(("learn-before-save", i)).label("Save").outline().disabled(!unsaved).on_click(cx.listener(|this, _, _, cx| {
-                        this.keep_predictions(cx);
-                        cx.notify();
-                    }))),
+                    .child(div().flex_1().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(if unsaved {
+                        hint.to_owned()
+                    } else if now.is_empty() {
+                        hint.to_owned()
+                    } else {
+                        "Saved in the skill's note.".to_owned()
+                    }))
+                    .child(ui::Button::new(("learn-before-save", i)).label("Save").outline().disabled(!unsaved).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.keep_predictions(cx);
+                            cx.notify();
+                        },
+                    ))),
             )
     }
 
     /// One content item: its kind, source, range, minutes, and its actions.
     #[allow(clippy::too_many_arguments)]
-    fn content_block(&self, li: usize, ai: usize, i: usize, item: &Content, focused: bool, c: ui::Colors, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn content_block(
+        &self,
+        li: usize,
+        ai: usize,
+        i: usize,
+        item: &Content,
+        focused: bool,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let data = &self.library.lessons[li];
         let studied = data.is_studied(ai, i);
-        let reading = (item.kind == ContentKind::Explainer).then(|| data.content_path(ai, i)).flatten().map(|page| self.reading_records.get(&page).cloned().unwrap_or_default());
+        let reading = (item.kind == ContentKind::Explainer)
+            .then(|| data.content_path(ai, i))
+            .flatten()
+            .map(|page| self.reading_records.get(&page).cloned().unwrap_or_default());
         let mut meta = vec![kind_label(item.kind).to_owned()];
         if let Some(range) = &item.range {
             meta.push(range.clone());
@@ -439,7 +517,9 @@ impl LearnPane {
             Some(("Done".to_owned(), ui::Tone::Success))
         } else {
             reading.as_ref().and_then(|r| match r.status() {
-                learn::explainer::reading::Status::Reading(f) => Some((format!("Reading · {}", super::render::percent(f)), ui::Tone::Accent)),
+                learn::explainer::reading::Status::Reading(f) => {
+                    Some((format!("Reading · {}", super::render::percent(f)), ui::Tone::Accent))
+                }
                 _ => None,
             })
         };
@@ -464,7 +544,21 @@ impl LearnPane {
                     .flex()
                     .items_start()
                     .gap_3()
-                    .child(div().flex_none().size(px(32.)).rounded(ui::radius::MD).flex().items_center().justify_center().bg(if studied { c.success.opacity(0.14) } else { c.accent.opacity(0.12) }).child(ui::Icon::new(if studied { "check" } else { kind_icon(item.kind) }).size(ui::IconSize::Md).color(if studied { c.success } else { c.accent })))
+                    .child(
+                        div()
+                            .flex_none()
+                            .size(px(32.))
+                            .rounded(ui::radius::MD)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(if studied { c.success.opacity(0.14) } else { c.accent.opacity(0.12) })
+                            .child(
+                                ui::Icon::new(if studied { "check" } else { kind_icon(item.kind) })
+                                    .size(ui::IconSize::Md)
+                                    .color(if studied { c.success } else { c.accent }),
+                            ),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -485,16 +579,43 @@ impl LearnPane {
                     .gap_2()
                     .child({
                         let source = item.source.trim().trim_start_matches("[[").trim_end_matches("]]").to_owned();
-                        let button = ui::Button::new(("learn-study-open", i)).label(open_label).leading(ui::Icon::new("external-link")).tooltip_with(ui::Tip::new(match item.kind {
-                            ContentKind::Video => "Opens in the app's browser at its start time",
-                            ContentKind::Explainer => "Opens in Learn's reader",
-                            _ => "Opens at its place where the reader can",
-                        }).detail(source).shortcut("Return")).on_click(cx.listener(move |this, _, _, cx| this.open_content(i, cx)));
+                        let button = ui::Button::new(("learn-study-open", i))
+                            .label(open_label)
+                            .leading(ui::Icon::new("external-link"))
+                            .tooltip_with(
+                                ui::Tip::new(match item.kind {
+                                    ContentKind::Video => "Opens in the app's browser at its start time",
+                                    ContentKind::Explainer => "Opens in Learn's reader",
+                                    _ => "Opens at its place where the reader can",
+                                })
+                                .detail(source)
+                                .shortcut("Return"),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_content(i, cx)));
                         if focused && !studied { button.primary() } else { button.outline() }
                     })
-                    .child(ui::Button::new(("learn-study-done", i)).label(if studied { "Done" } else { "Mark done" }).leading(ui::Icon::new("check")).ghost().disabled(studied).tooltip_with(ui::Tip::new("Mark it studied").detail("Studying isn't evidence: the check measures the skill").shortcut("D")).on_click(cx.listener(move |this, _, _, cx| this.mark_content_done(i, cx))))
+                    .child(
+                        ui::Button::new(("learn-study-done", i))
+                            .label(if studied { "Done" } else { "Mark done" })
+                            .leading(ui::Icon::new("check"))
+                            .ghost()
+                            .disabled(studied)
+                            .tooltip_with(
+                                ui::Tip::new("Mark it studied")
+                                    .detail("Studying isn't evidence: the check measures the skill")
+                                    .shortcut("D"),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| this.mark_content_done(i, cx))),
+                    )
                     .child(div().flex_1())
-                    .child(ui::Button::new(("learn-study-blocks", i)).label("Mark what blocks you").leading(ui::Icon::new("message-circle-question-mark")).ghost().tooltip_with(ui::Tip::new("Send this item to the tutor, and say what didn't make sense").shortcut("B")).on_click(cx.listener(move |this, _, _, cx| this.mark_blocking(i, cx)))),
+                    .child(
+                        ui::Button::new(("learn-study-blocks", i))
+                            .label("Mark what blocks you")
+                            .leading(ui::Icon::new("message-circle-question-mark"))
+                            .ghost()
+                            .tooltip_with(ui::Tip::new("Send this item to the tutor, and say what didn't make sense").shortcut("B"))
+                            .on_click(cx.listener(move |this, _, _, cx| this.mark_blocking(i, cx))),
+                    ),
             )
     }
 
@@ -507,18 +628,45 @@ impl LearnPane {
             let test = &data.tests[t];
             let path = test.path.clone();
             let started = test.status == learn::test_atom::Status::Started;
-            let label = if started { "Continue" } else if test.recheck { "Take the re-check" } else if test.kind == learn::test_atom::TestKind::Placement { "Take the placement" } else { "Take the check" };
-            let button = ui::Button::new("learn-skill-test").label(label).leading(ui::Icon::new("clipboard-check")).tooltip_with(ui::Tip::new(format!("{} · about {} min", test.title, test.minutes())).shortcut("Q")).on_click(cx.listener(move |this, _, window, cx| {
-                this.keep_predictions(cx);
-                this.start_test(&path, window, cx);
-            }));
-            let meta = format!("{} · about {} min · {}", count(test.questions.len(), "question", "questions"), test.minutes(), if started { "started" } else if all_done { "it measures the skill; studying doesn't" } else { "take it once you've studied, or now to test out" });
+            let label = if started {
+                "Continue"
+            } else if test.recheck {
+                "Take the re-check"
+            } else if test.kind == learn::test_atom::TestKind::Placement {
+                "Take the placement"
+            } else {
+                "Take the check"
+            };
+            let button = ui::Button::new("learn-skill-test")
+                .label(label)
+                .leading(ui::Icon::new("clipboard-check"))
+                .tooltip_with(ui::Tip::new(format!("{} · about {} min", test.title, test.minutes())).shortcut("Q"))
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.keep_predictions(cx);
+                    this.start_test(&path, window, cx);
+                }));
+            let meta = format!(
+                "{} · about {} min · {}",
+                count(test.questions.len(), "question", "questions"),
+                test.minutes(),
+                if started {
+                    "started"
+                } else if all_done {
+                    "it measures the skill; studying doesn't"
+                } else {
+                    "take it once you've studied, or now to test out"
+                }
+            );
             ("clipboard-check", test.title.clone(), meta, Some(if all_done || started { button.primary() } else { button.outline() }))
         } else if let Some(t) = data.grading_test_of(ai) {
             ("hourglass", data.tests[t].title.clone(), "Waiting for grades: yours from its results, or the tutor's.".to_owned(), None)
         } else {
             let path = data.atoms[ai].path.clone();
-            let button = ui::Button::new("learn-study-ask-check").label("Ask for a check").leading(ui::Icon::new("messages-square")).outline().on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, "its page, asking for a check", false, cx)));
+            let button = ui::Button::new("learn-study-ask-check")
+                .label("Ask for a check")
+                .leading(ui::Icon::new("messages-square"))
+                .outline()
+                .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, "its page, asking for a check", false, cx)));
             ("clipboard", "No check yet".to_owned(), "The tutor writes one from the question pool.".to_owned(), Some(button))
         };
         let row = div()
@@ -530,8 +678,27 @@ impl LearnPane {
             .rounded(ui::radius::LG)
             .border_1()
             .border_color(c.border)
-            .child(div().flex_none().size(px(32.)).rounded(ui::radius::MD).flex().items_center().justify_center().bg(c.accent.opacity(0.12)).child(ui::Icon::new(icon).size(ui::IconSize::Md).color(c.accent)))
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(div().text_style(ui::Type::BodyStrong).child(title)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta)))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(32.))
+                    .rounded(ui::radius::MD)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .bg(c.accent.opacity(0.12))
+                    .child(ui::Icon::new(icon).size(ui::IconSize::Md).color(c.accent)),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(div().text_style(ui::Type::BodyStrong).child(title))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta)),
+            )
             .children(button);
         super::assignment_view::section("Check", String::new(), row.into_any_element(), c).into_any_element()
     }

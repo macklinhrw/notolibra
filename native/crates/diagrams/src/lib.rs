@@ -76,9 +76,7 @@ pub fn render_svg(source: &str, palette: &Palette) -> Result<String, String> {
             "activationBorderColor": palette.border,
         }
     }));
-    let renderer = Renderer::new()
-        .with_engine(Engine::new().with_site_config(config))
-        .with_parse_options(ParseOptions::strict());
+    let renderer = Renderer::new().with_engine(Engine::new().with_site_config(config)).with_parse_options(ParseOptions::strict());
     let request = SvgRequest {
         options: SvgRenderOptions { diagram_id: Some("note-diagram".into()), ..Default::default() },
         pipeline: Some(SvgPipeline::resvg_safe()),

@@ -32,16 +32,9 @@ pub fn ring(radius: Pixels, color: Hsla) -> Div {
 /// included, and never reaches past the element or over its neighbours.
 /// Add it as a child; the element is its containing block.
 pub fn inset_ring(radius: Pixels, color: Hsla, gap: Hsla) -> Div {
-    div()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .bottom_0()
-        .rounded(radius)
-        .border_2()
-        .border_color(color)
-        .child(div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap))
+    div().absolute().top_0().left_0().right_0().bottom_0().rounded(radius).border_2().border_color(color).child(
+        div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap),
+    )
 }
 
 /// [`inset_ring`] for an element with a 1 px border (a button): the caller
@@ -58,7 +51,17 @@ pub fn ring_within_border(radius: Pixels, color: Hsla, gap: Hsla) -> Div {
         .rounded(crate::radius::inside(radius, px(1.)))
         .border_1()
         .border_color(color)
-        .child(div().absolute().top_0().left_0().right_0().bottom_0().rounded(crate::radius::inside(radius, px(2.))).border_1().border_color(gap))
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .rounded(crate::radius::inside(radius, px(2.)))
+                .border_1()
+                .border_color(gap),
+        )
 }
 
 /// The id of `id`'s part `name`.

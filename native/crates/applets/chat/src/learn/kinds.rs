@@ -172,23 +172,41 @@ pub fn kind(id: &str) -> Option<Arc<dyn ReviewKind>> {
 /// The renderers for a pack's decks.
 pub fn renderers(pack: Option<&str>) -> Vec<Arc<dyn FieldRenderer>> {
     let Some(pack) = pack else { return Vec::new() };
-    registry().read().unwrap_or_else(|e| e.into_inner()).renderers.iter().filter(|r| r.pack().eq_ignore_ascii_case(pack.trim())).cloned().collect()
+    registry()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .renderers
+        .iter()
+        .filter(|r| r.pack().eq_ignore_ascii_case(pack.trim()))
+        .cloned()
+        .collect()
 }
 
 /// A field drawn by a pack's renderer, if one draws it.
 pub fn render_field(pack: Option<&str>, input: &FieldInput, c: ui::Colors, cx: &App) -> Option<AnyElement> {
-    renderers(pack).iter().filter(|r| r.fields().contains(&input.field) || r.computed().contains(&input.field)).find_map(|r| r.render(input, c, cx))
+    renderers(pack)
+        .iter()
+        .filter(|r| r.fields().contains(&input.field) || r.computed().contains(&input.field))
+        .find_map(|r| r.render(input, c, cx))
 }
 
 /// A card's first look by its pack's renderers: the heading's element
 /// (when a renderer draws `word`), the fields they draw (the deck's, then
 /// computed ones), and the names drawn, for the Markdown to leave out.
-pub fn look(pack: Option<&str>, deck_fields: &[String], card: &Card, c: ui::Colors, cx: &App) -> (Option<AnyElement>, Vec<AnyElement>, Vec<String>) {
+pub fn look(
+    pack: Option<&str>,
+    deck_fields: &[String],
+    card: &Card,
+    c: ui::Colors,
+    cx: &App,
+) -> (Option<AnyElement>, Vec<AnyElement>, Vec<String>) {
     let all = renderers(pack);
     if all.is_empty() {
         return (None, Vec::new(), Vec::new());
     }
-    let input = |field: &str| -> Option<AnyElement> { render_field(pack, &FieldInput { card, field, value: card.field(field), side: Side::Look }, c, cx) };
+    let input = |field: &str| -> Option<AnyElement> {
+        render_field(pack, &FieldInput { card, field, value: card.field(field), side: Side::Look }, c, cx)
+    };
     let heading = render_field(pack, &FieldInput { card, field: "word", value: Some(card.heading.as_str()), side: Side::Look }, c, cx);
     let mut drawn: Vec<String> = Vec::new();
     if heading.is_some() {
@@ -207,7 +225,10 @@ pub fn look(pack: Option<&str>, deck_fields: &[String], card: &Card, c: ui::Colo
         if drawn.contains(&name) || name == "word" || name == "heading" {
             continue;
         }
-        let Some(field) = all.iter().flat_map(|r| r.fields().iter().chain(r.computed())).find(|f| **f == name).map(|f| f.to_string()) else { continue };
+        let Some(field) = all.iter().flat_map(|r| r.fields().iter().chain(r.computed())).find(|f| **f == name).map(|f| f.to_string())
+        else {
+            continue;
+        };
         let field = field.as_str();
         let has = card.field(field).is_some();
         let computed = all.iter().any(|r| r.computed().contains(&field));

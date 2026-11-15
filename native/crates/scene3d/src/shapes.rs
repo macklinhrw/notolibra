@@ -20,13 +20,47 @@ pub fn look_at(eye: [f64; 3], target: [f64; 3], up: [f64; 3]) -> [f64; 16] {
 /// Three.js's PerspectiveCamera projection: `fov` is the vertical angle in degrees.
 pub fn perspective(fov: f64, aspect: f64, near: f64, far: f64) -> [f64; 16] {
     let f = 1.0 / (fov.to_radians() / 2.0).tan();
-    [f / aspect, 0.0, 0.0, 0.0, 0.0, f, 0.0, 0.0, 0.0, 0.0, -(far + near) / (far - near), -1.0, 0.0, 0.0, -2.0 * far * near / (far - near), 0.0]
+    [
+        f / aspect,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        f,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -(far + near) / (far - near),
+        -1.0,
+        0.0,
+        0.0,
+        -2.0 * far * near / (far - near),
+        0.0,
+    ]
 }
 
 /// Three.js's OrthographicCamera projection.
 pub fn orthographic(left: f64, right: f64, top: f64, bottom: f64, near: f64, far: f64) -> [f64; 16] {
     let (w, h, p) = (right - left, top - bottom, far - near);
-    [2.0 / w, 0.0, 0.0, 0.0, 0.0, 2.0 / h, 0.0, 0.0, 0.0, 0.0, -2.0 / p, 0.0, -(right + left) / w, -(top + bottom) / h, -(far + near) / p, 1.0]
+    [
+        2.0 / w,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0 / h,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        -2.0 / p,
+        0.0,
+        -(right + left) / w,
+        -(top + bottom) / h,
+        -(far + near) / p,
+        1.0,
+    ]
 }
 
 /// A translation, column-major.

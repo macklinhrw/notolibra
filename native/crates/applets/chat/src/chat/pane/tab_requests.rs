@@ -26,8 +26,20 @@ impl ChatPane {
             .justify_end()
             .gap(px(6.))
             .pt(px(4.))
-            .child(::ui::Button::new(SharedString::from(format!("tab-request-{id}-deny"))).label(no).xsmall().outline().on_click(move |_: &ClickEvent, _, cx| control.update(cx, |c, cx| c.answer(id, false, cx))))
-            .child(::ui::Button::new(SharedString::from(format!("tab-request-{id}-allow"))).label(yes).xsmall().primary().on_click(move |_: &ClickEvent, _, cx| allow.update(cx, |c, cx| c.answer(id, true, cx))));
+            .child(
+                ::ui::Button::new(SharedString::from(format!("tab-request-{id}-deny")))
+                    .label(no)
+                    .xsmall()
+                    .outline()
+                    .on_click(move |_: &ClickEvent, _, cx| control.update(cx, |c, cx| c.answer(id, false, cx))),
+            )
+            .child(
+                ::ui::Button::new(SharedString::from(format!("tab-request-{id}-allow")))
+                    .label(yes)
+                    .xsmall()
+                    .primary()
+                    .on_click(move |_: &ClickEvent, _, cx| allow.update(cx, |c, cx| c.answer(id, true, cx))),
+            );
         let content = div()
             .flex()
             .flex_col()
@@ -35,12 +47,14 @@ impl ChatPane {
             .gap(px(2.))
             .w_full()
             .min_w_0()
-            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(match (hand_over, request.terminal) {
-                (true, true) => format!("{agent} needs you in a terminal"),
-                (true, false) => format!("{agent} needs you in a tab"),
-                (false, true) => format!("{agent} wants to use your terminal"),
-                (false, false) => format!("{agent} wants to use your tab"),
-            }))
+            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(
+                match (hand_over, request.terminal) {
+                    (true, true) => format!("{agent} needs you in a terminal"),
+                    (true, false) => format!("{agent} needs you in a tab"),
+                    (false, true) => format!("{agent} wants to use your terminal"),
+                    (false, false) => format!("{agent} wants to use your tab"),
+                },
+            ))
             .child(
                 div()
                     .flex()
@@ -57,15 +71,17 @@ impl ChatPane {
             ::ui::Banner::new(SharedString::from(format!("tab-request-{id}")))
                 .tone(::ui::Tone::Warning)
                 .spacious()
-                .icon(::ui::Icon::new(if hand_over {
-                    "hand"
-                } else if request.terminal {
-                    "square-terminal"
-                } else {
-                    "globe"
-                })
-                .size_px(px(16.))
-                .color(pal.warning))
+                .icon(
+                    ::ui::Icon::new(if hand_over {
+                        "hand"
+                    } else if request.terminal {
+                        "square-terminal"
+                    } else {
+                        "globe"
+                    })
+                    .size_px(px(16.))
+                    .color(pal.warning),
+                )
                 .content(content),
         )
     }

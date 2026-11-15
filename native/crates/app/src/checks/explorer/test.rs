@@ -13,12 +13,12 @@
 //! summary, and saves pictures beside the capture path for comparison with
 //! `capture-electron-explorer.mjs`'s.
 
+use crate::capture::mac;
 use crate::explorer::*;
 #[allow(unused_imports)]
 use gpui_kit::*;
-use std::path::Path;
-use crate::capture::mac;
 use gpui_kit::{AnyWindowHandle, AsyncApp};
+use std::path::Path;
 
 /// The comparison fixture, embedded so the run needs no checkout.
 const FIXTURE: &[(&str, &str)] = &[
@@ -175,7 +175,21 @@ pub async fn run(
     let rows = visible(cx);
     t.check(
         "root order",
-        rows == ["00-09 Meta", "Archive", "Empty", "Folder", "Projects", "Reading notes", "Note 2.md", "Note 10.md", "One.md", "Paper.epub", "script.py", "Two.md", "Welcome.md"],
+        rows == [
+            "00-09 Meta",
+            "Archive",
+            "Empty",
+            "Folder",
+            "Projects",
+            "Reading notes",
+            "Note 2.md",
+            "Note 10.md",
+            "One.md",
+            "Paper.epub",
+            "script.py",
+            "Two.md",
+            "Welcome.md",
+        ],
         format!("{rows:?}"),
     );
     let label = cx.update(|cx| {
@@ -191,7 +205,11 @@ pub async fn run(
     click!("One.md", 0);
     click!("Two.md", mac::CMD);
     let (rows, selection) = cx.update(|cx| (explorer.read(cx).visible_paths(), explorer.read(cx).selection.clone()));
-    t.check("expanded by click", rows.contains(&"Archive/photo.png".to_owned()) && rows.contains(&"Projects/Alpha/Plan.md".to_owned()), format!("{rows:?}"));
+    t.check(
+        "expanded by click",
+        rows.contains(&"Archive/photo.png".to_owned()) && rows.contains(&"Projects/Alpha/Plan.md".to_owned()),
+        format!("{rows:?}"),
+    );
     t.check("cmd-click selection", selection == ["One.md", "Two.md"], format!("{selection:?}"));
     // Fast clicks on a folder: macOS counts them 1, 2, 3, and each toggles.
     // (Located again before each: the first click ends the two-file
@@ -212,7 +230,11 @@ pub async fn run(
     t.check("click opens the note", open.as_deref() == Some(root.join("One.md").as_path()), format!("{open:?}"));
     // The pointer off the tree, as the Electron capture puts it (straight
     // to gpui: the hidden window gets no synthetic moves).
-    let away = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(700.), px(5.)), pressed_button: None, modifiers: Modifiers::default() });
+    let away = PlatformInput::MouseMove(MouseMoveEvent {
+        position: point(px(700.), px(5.)),
+        pressed_button: None,
+        modifiers: Modifiers::default(),
+    });
     let _ = window.update(cx, |_, window, cx| window.dispatch_event(away.clone(), cx));
     for _ in 0..4 {
         let _ = cx.update(|cx| explorer.update(cx, |_, cx| cx.notify()));
@@ -230,7 +252,13 @@ pub async fn run(
         // (gpui reads `buttonNumber`), so the press goes to gpui directly.
         let position = point(px(x as f32), px(y as f32));
         let _ = window.update(cx, |_, window, cx| {
-            let down = MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false };
+            let down = MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            };
             window.dispatch_event(PlatformInput::MouseDown(down), cx);
             let up = MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 };
             window.dispatch_event(PlatformInput::MouseUp(up), cx);
@@ -242,7 +270,9 @@ pub async fn run(
         let selection = cx.update(|cx| explorer.read(cx).selection.clone());
         let context = cx.update(|cx| explorer.read(cx).menu_open.clone());
         t.check("the menu's row keeps the hover colours", context.as_deref() == Some("One.md"), format!("{context:?}"));
-        let menu_open = window.update(cx, |_, window, cx| window.focused(cx).is_some_and(|f| !f.contains_focused(window, cx) || true) && !explorer.read(cx).focus.is_focused(window));
+        let menu_open = window.update(cx, |_, window, cx| {
+            window.focused(cx).is_some_and(|f| !f.contains_focused(window, cx) || true) && !explorer.read(cx).focus.is_focused(window)
+        });
         t.check("context menu takes focus", matches!(menu_open, Ok(true)), format!("{menu_open:?}"));
         t.check("right-click keeps the selection", selection == ["One.md", "Two.md"], format!("{selection:?}"));
         let _ = mac::save_window_png(ns, &shot("menu"));
@@ -257,7 +287,11 @@ pub async fn run(
     click!("Two.md", 0);
     key!(F2, "\u{F705}", 0);
     let form = cx.update(|cx| explorer.read(cx).form.clone());
-    t.check("F2 opens Rename", matches!(form.as_ref().map(|f| &f.0), Some(Form::Rename { path }) if path == "Two.md"), format!("{:?}", form.as_ref().map(|f| &f.0)));
+    t.check(
+        "F2 opens Rename",
+        matches!(form.as_ref().map(|f| &f.0), Some(Form::Rename { path }) if path == "Two.md"),
+        format!("{:?}", form.as_ref().map(|f| &f.0)),
+    );
     let _ = mac::save_window_png(ns, &shot("rename"));
     if let Some((_, input)) = form {
         let range = cx.update(|cx| input.read(cx).selected_range());
@@ -267,7 +301,11 @@ pub async fn run(
         settle!();
     }
     t.check("rename on disk", root.join("Second.md").exists() && !root.join("Two.md").exists(), "Second.md missing");
-    t.check("rename rewrote links", read("Welcome.md").contains("[[/Second]]") && read("One.md").contains("[[/Second]]"), read("Welcome.md"));
+    t.check(
+        "rename rewrote links",
+        read("Welcome.md").contains("[[/Second]]") && read("One.md").contains("[[/Second]]"),
+        read("Welcome.md"),
+    );
 
     // 5. Drag the open note One onto Archive, dwelling on Folder (collapsed) first.
     click!("One.md", 0);
@@ -314,7 +352,11 @@ pub async fn run(
     t.check("nothing on screen while a note drags", shown.is_ok(), shown.err().unwrap_or_default());
     t.check("drag moved the note", root.join("Archive/One.md").exists() && !root.join("One.md").exists(), "Archive/One.md missing");
     t.check("incoming link rewritten", read("Folder/Child.md").contains("[[/Archive/One#One|the first]]"), read("Folder/Child.md"));
-    t.check("moved note rebased its links", read("Archive/One.md").contains("[[/Second]] and ![[/Archive/photo.png]]"), read("Archive/One.md"));
+    t.check(
+        "moved note rebased its links",
+        read("Archive/One.md").contains("[[/Second]] and ![[/Archive/photo.png]]"),
+        read("Archive/One.md"),
+    );
     let open = cx.update(|cx| notes.read(cx).open_path());
     t.check("open note followed the move", open.as_deref() == Some(root.join("Archive/One.md").as_path()), format!("{open:?}"));
 
@@ -339,7 +381,11 @@ pub async fn run(
     // Move to Trash, as its button does.
     let _ = window.update(cx, |_, window, cx| explorer.update(cx, |e, cx| e.trash_now(vec!["Note 2.md".into()], window, cx)));
     settle!();
-    t.check("trashed into the scratch Trash", !root.join("Note 2.md").exists() && scratch_dir().join("trash").read_dir().is_ok_and(|mut d| d.next().is_some()), "Note 2.md still there");
+    t.check(
+        "trashed into the scratch Trash",
+        !root.join("Note 2.md").exists() && scratch_dir().join("trash").read_dir().is_ok_and(|mut d| d.next().is_some()),
+        "Note 2.md still there",
+    );
     click!("Note 10.md", 0);
     key!(Z, "z", mac::CMD);
     settle!();
@@ -388,15 +434,21 @@ pub async fn run(
         timer(30).await;
     }
     let (rows, selection) = cx.update(|cx| (explorer.read(cx).visible_paths(), explorer.read(cx).selection.clone()));
-    t.check("reveal expands and selects", hidden && rows.contains(&"Projects/Alpha/Plan.md".to_owned()) && selection == ["Projects/Alpha/Plan.md"], format!("{selection:?}"));
+    t.check(
+        "reveal expands and selects",
+        hidden && rows.contains(&"Projects/Alpha/Plan.md".to_owned()) && selection == ["Projects/Alpha/Plan.md"],
+        format!("{selection:?}"),
+    );
     // Any open file reveals, not only notes: the one viewed last (Macklin,
     // October 21, 2026: "it should let me reveal any file i have open, like
     // pdfs, epubs, regular notes, etc -- and should be last focused/eligable
     // window").
-    let pane_of = |relative: &str, cx: &mut AsyncApp| cx.update(|cx| {
-        let w = panes.read(cx);
-        w.ordered_panes().into_iter().find(|id| w.pane(id).is_some_and(|p| p.resource.as_deref() == Some(relative)))
-    });
+    let pane_of = |relative: &str, cx: &mut AsyncApp| {
+        cx.update(|cx| {
+            let w = panes.read(cx);
+            w.ordered_panes().into_iter().find(|id| w.pane(id).is_some_and(|p| p.resource.as_deref() == Some(relative)))
+        })
+    };
     let mut revealed = Vec::new();
     for relative in ["Reading notes/Book.pdf", "Paper.epub", "Projects/Alpha/Plan.md"] {
         match pane_of(relative, cx) {
@@ -463,7 +515,10 @@ pub async fn run(
     let tabs = |cx: &mut AsyncApp| {
         cx.update(|cx| {
             let w = panes.read(cx);
-            w.ordered_panes().into_iter().map(|id| (w.title(&id).title.to_string(), w.pane(&id).is_some_and(|p| p.is_preview()))).collect::<Vec<_>>()
+            w.ordered_panes()
+                .into_iter()
+                .map(|id| (w.title(&id).title.to_string(), w.pane(&id).is_some_and(|p| p.is_preview())))
+                .collect::<Vec<_>>()
         })
     };
     click!("Note 2.md", 0);

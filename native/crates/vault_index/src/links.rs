@@ -18,20 +18,40 @@ use std::path::{Path, PathBuf};
 /// Where a link goes (`LinkDestination`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Destination {
-    Note { path: String, fragment: String },
-    Pdf { path: String, fragment: String },
-    Epub { path: String, fragment: String },
-    Code { path: String, fragment: String },
+    Note {
+        path: String,
+        fragment: String,
+    },
+    Pdf {
+        path: String,
+        fragment: String,
+    },
+    Epub {
+        path: String,
+        fragment: String,
+    },
+    Code {
+        path: String,
+        fragment: String,
+    },
     /// Another document, opened by the system (`nativeFile`).
-    File { path: PathBuf, url: String },
-    External { url: String },
+    File {
+        path: PathBuf,
+        url: String,
+    },
+    External {
+        url: String,
+    },
 }
 
 impl Destination {
     /// The vault path of a note, PDF, book or code file.
     pub fn vault_path(&self) -> Option<&str> {
         match self {
-            Destination::Note { path, .. } | Destination::Pdf { path, .. } | Destination::Epub { path, .. } | Destination::Code { path, .. } => Some(path),
+            Destination::Note { path, .. }
+            | Destination::Pdf { path, .. }
+            | Destination::Epub { path, .. }
+            | Destination::Code { path, .. } => Some(path),
             _ => None,
         }
     }
@@ -60,7 +80,8 @@ const INVALID: &str = "This link has an invalid address.";
 /// `externalProtocols` (`src/shared/links.ts`): only these leave the app.
 /// `brain-chat:` and `brain-chat-message:` are the app's own links to chats
 /// and their messages (`chat_model::links`); the workspace opens them.
-pub const EXTERNAL_PROTOCOLS: [&str; 9] = ["http:", "https:", "mailto:", "tel:", "obsidian:", "zotero:", "anki:", "brain-chat:", "brain-chat-message:"];
+pub const EXTERNAL_PROTOCOLS: [&str; 9] =
+    ["http:", "https:", "mailto:", "tel:", "obsidian:", "zotero:", "anki:", "brain-chat:", "brain-chat-message:"];
 
 /// How the app opens a file that is not a note, PDF, book or code file:
 /// web pages and pictures in a tab of the app's browser; sound, video and
@@ -79,8 +100,8 @@ const BROWSER_FILES: [&str; 12] = ["html", "htm", "txt", "png", "jpg", "jpeg", "
 /// Documents the system's app opens: never programs, scripts or archives.
 /// Video is here too: the app's browser has no H.264 or AAC.
 const SYSTEM_FILES: [&str; 35] = [
-    "mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "aif", "aiff", "caf", "mid", "midi", "mp4", "m4v", "mov", "webm", "mkv", "avi", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods",
-    "odp", "rtf", "pages", "numbers", "key", "csv", "heic", "tiff",
+    "mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "aif", "aiff", "caf", "mid", "midi", "mp4", "m4v", "mov", "webm", "mkv",
+    "avi", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp", "rtf", "pages", "numbers", "key", "csv", "heic", "tiff",
 ];
 
 /// How a file other than a note, PDF, book or code file opens, by its
@@ -180,11 +201,7 @@ pub fn file_url(path: &Path, hash: &str, search: &str) -> String {
 /// `nativeFile(filename, hash, search)`.
 fn native_file(path: &Path, folder: bool, hash: &str, search: &str) -> Result<Destination, LinkError> {
     let name = path.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let refused = if folder {
-        name.ends_with(".app") || name.ends_with(".bundle")
-    } else {
-        !is_openable(&name)
-    };
+    let refused = if folder { name.ends_with(".app") || name.ends_with(".bundle") } else { !is_openable(&name) };
     if refused {
         return fail("This file type cannot be opened from a note.", "LINK");
     }
@@ -369,14 +386,20 @@ pub fn referenced_page(raw: &str) -> Option<ReferencedPage> {
     }
     let lower = target.to_lowercase();
     const ATTACHMENTS: [&str; 21] = [
-        ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".mp3", ".mp4", ".wav", ".mov", ".html", ".htm", ".txt", ".epub", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".mp3", ".mp4", ".wav", ".mov", ".html", ".htm", ".txt", ".epub", ".doc",
+        ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
     ];
-    if target.starts_with('/') || target.starts_with("./") || target.starts_with("../") || ATTACHMENTS.iter().any(|ext| lower.ends_with(ext)) {
+    if target.starts_with('/')
+        || target.starts_with("./")
+        || target.starts_with("../")
+        || ATTACHMENTS.iter().any(|ext| lower.ends_with(ext))
+    {
         return None;
     }
     let stem = if is_markdown(&target) { &target[..target.len() - 3] } else { &target };
     let name = note_model::tags::page_name(stem)?;
-    let replaced: String = name.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '\u{0}' } else { c }).collect();
+    let replaced: String =
+        name.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '\u{0}' } else { c }).collect();
     let replaced = replaced.replace('\u{0}', " - ");
     let collapsed = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = collapsed.trim_start_matches('.').trim_end_matches(['.', ' ']);

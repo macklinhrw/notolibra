@@ -12,8 +12,8 @@ use vello_cpu::kurbo::{Affine, BezPath, Cap, Join, Rect, Shape as _, Stroke};
 use vello_cpu::peniko::{Extend, ImageQuality, ImageSampler};
 use vello_cpu::{Image, ImageSource, PaintType, PixelMetadata, RenderContext, Resources};
 
-pub use vello_cpu::kurbo;
 pub use vello_cpu::Pixmap;
+pub use vello_cpu::kurbo;
 
 /// A straight-alpha colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
@@ -143,7 +143,8 @@ impl Raster {
         self.context.set_paint(color.paint());
         for run in &shaped.runs {
             self.context.set_transform(saved * Affine::translate((x, y)));
-            let mut builder = self.context.glyph_run(&mut self.resources, &run.font).font_size(run.size).hint(false).normalized_coords(&run.coords);
+            let mut builder =
+                self.context.glyph_run(&mut self.resources, &run.font).font_size(run.size).hint(false).normalized_coords(&run.coords);
             if let Some(degrees) = run.skew {
                 builder = builder.glyph_transform(Affine::skew((degrees as f64).to_radians().tan(), 0.0));
             }
@@ -162,7 +163,8 @@ impl Raster {
             sampler: ImageSampler { x_extend: Extend::Pad, y_extend: Extend::Pad, quality: ImageQuality::Medium, alpha },
         };
         self.context.set_paint(PaintType::Image(paint));
-        self.context.set_paint_transform(Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / w, rect.height() / h));
+        self.context
+            .set_paint_transform(Affine::translate((rect.x0, rect.y0)) * Affine::scale_non_uniform(rect.width() / w, rect.height() / h));
         self.context.fill_rect(&rect);
         self.context.reset_paint_transform();
     }
@@ -227,14 +229,20 @@ pub fn encode_png(pixmap: &Pixmap) -> Vec<u8> {
 
 /// A pixmap from straight-alpha RGBA bytes (decoded images).
 pub fn pixmap_from_rgba(data: Vec<u8>, width: u16, height: u16) -> Option<Pixmap> {
-    (data.len() == width as usize * height as usize * 4 && width > 0 && height > 0)
-        .then(|| Pixmap::from_parts(data, width, height, PixelMetadata { alpha_type: vello_cpu::peniko::ImageAlphaType::Alpha, may_have_transparency: true }))
+    (data.len() == width as usize * height as usize * 4 && width > 0 && height > 0).then(|| {
+        Pixmap::from_parts(
+            data,
+            width,
+            height,
+            PixelMetadata { alpha_type: vello_cpu::peniko::ImageAlphaType::Alpha, may_have_transparency: true },
+        )
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::{shape, Face, Family};
+    use crate::text::{Face, Family, shape};
 
     #[test]
     fn parses_css_colors() {

@@ -39,7 +39,13 @@ fn main() {
             voice.engine.synth(&ids, 1.).unwrap();
             ours_total.push(t.elapsed().as_secs_f64() * 1e3);
         }
-        println!("{audio_s:.1} s sentence: phonemes {:.2} ms; first chunk: pdn {:.2} ms, ours {:.2} ms (ours whole sentence {:.2} ms)", median(g2p), median(theirs), median(ours), median(ours_total));
+        println!(
+            "{audio_s:.1} s sentence: phonemes {:.2} ms; first chunk: pdn {:.2} ms, ours {:.2} ms (ours whole sentence {:.2} ms)",
+            median(g2p),
+            median(theirs),
+            median(ours),
+            median(ours_total)
+        );
     }
     // The speaker: play() to the first sample handed to the output device.
     let speaker = tts::Speaker::new();
@@ -60,5 +66,9 @@ fn main() {
         speaker.stop();
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
-    println!("speaker play() to first sample sounding (warm, silent device run): median {:.1} ms, all {:?}", median(lat.clone()), lat.iter().map(|v| (v * 10.).round() / 10.).collect::<Vec<_>>());
+    println!(
+        "speaker play() to first sample sounding (warm, silent device run): median {:.1} ms, all {:?}",
+        median(lat.clone()),
+        lat.iter().map(|v| (v * 10.).round() / 10.).collect::<Vec<_>>()
+    );
 }

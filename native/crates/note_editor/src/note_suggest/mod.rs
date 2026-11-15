@@ -35,8 +35,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-
-
 /// What the strip under the title shows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub enum SuggestState {
@@ -82,7 +80,8 @@ impl Suggestions {
 
     /// Every suggestion left, in its list's order, for the record.
     pub fn remaining(&self) -> Vec<Suggested> {
-        let mut out: Vec<Suggested> = self.title.iter().map(|t| Suggested { kind: FeedbackKind::Title, value: t.clone(), new: None }).collect();
+        let mut out: Vec<Suggested> =
+            self.title.iter().map(|t| Suggested { kind: FeedbackKind::Title, value: t.clone(), new: None }).collect();
         out.extend(self.tags.iter().map(|t| Suggested::tag(t)));
         out.extend(self.related.iter().map(|r| Suggested::related(r)));
         out
@@ -180,7 +179,13 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
     let (header, body) = text.split_at(body_start.min(text.len()));
     // Tags are pages: each spelling (a page's title or an alias it is used
     // by) maps to the name the vault's tag list uses.
-    let vault_tags: Vec<VaultTag> = index.page_options(Some(path)).0.into_iter().filter(|t| t.count > 0).map(|t| VaultTag { name: t.name, count: t.count, aliases: t.aliases }).collect();
+    let vault_tags: Vec<VaultTag> = index
+        .page_options(Some(path))
+        .0
+        .into_iter()
+        .filter(|t| t.count > 0)
+        .map(|t| VaultTag { name: t.name, count: t.count, aliases: t.aliases })
+        .collect();
     let mut spelling: HashMap<String, String> = HashMap::new();
     for tag in &vault_tags {
         spelling.insert(tag.name.to_lowercase(), tag.name.clone());
@@ -191,10 +196,18 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
         }
     }
     let canonical = |tag: &str| spelling.get(&tag.to_lowercase()).cloned().unwrap_or_else(|| tag.to_owned());
-    let tags: Vec<String> = suggest::list_values(header, "tags").iter().filter_map(|t| note_model::tags::clean_tag(t)).map(|t| canonical(&t)).collect();
+    let tags: Vec<String> =
+        suggest::list_values(header, "tags").iter().filter_map(|t| note_model::tags::clean_tag(t)).map(|t| canonical(&t)).collect();
     let resolve = |target: &str| resolver.resolve(path, &page_link(target));
-    let related: Vec<String> = suggest::list_values(header, "related").iter().filter_map(|v| suggest::link_target(v)).filter_map(|t| resolve(t.split('#').next().unwrap_or(t))).collect();
-    let links: Vec<String> = index.note(path).map(|record| record.references.iter().filter_map(|r| resolver.resolve(path, &r.target)).collect()).unwrap_or_default();
+    let related: Vec<String> = suggest::list_values(header, "related")
+        .iter()
+        .filter_map(|v| suggest::link_target(v))
+        .filter_map(|t| resolve(t.split('#').next().unwrap_or(t)))
+        .collect();
+    let links: Vec<String> = index
+        .note(path)
+        .map(|record| record.references.iter().filter_map(|r| resolver.resolve(path, &r.target)).collect())
+        .unwrap_or_default();
     // Pages other notes use as tags, with how many: never related notes.
     let mut tag_uses: HashMap<String, usize> = HashMap::new();
     for tag in &vault_tags {
@@ -203,9 +216,14 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
         }
     }
     // A note "links to this one" by a written link: one that tags it doesn't count.
-    let own_names: Vec<String> = index.note(path).map(|r| std::iter::once(r.title.to_lowercase()).chain(r.aliases.iter().map(|a| a.to_lowercase())).collect()).unwrap_or_default();
+    let own_names: Vec<String> = index
+        .note(path)
+        .map(|r| std::iter::once(r.title.to_lowercase()).chain(r.aliases.iter().map(|a| a.to_lowercase())).collect())
+        .unwrap_or_default();
     let records = index.records();
-    let tags_this = |other: &str| records.iter().find(|r| r.path == other).is_some_and(|r| r.tags.iter().any(|t| own_names.contains(&canonical(t).to_lowercase())));
+    let tags_this = |other: &str| {
+        records.iter().find(|r| r.path == other).is_some_and(|r| r.tags.iter().any(|t| own_names.contains(&canonical(t).to_lowercase())))
+    };
     let backlinks: Vec<String> = index.linked(path).0.iter().map(|group| group.path.clone()).filter(|other| !tags_this(other)).collect();
     let notes: Vec<VaultNote> = records
         .iter()
@@ -234,7 +252,17 @@ pub fn gather(index: &vault_index::VaultIndex, vault: &Path, path: &str, text: &
     let recent_tags = suggest::recent_tags(&vault_tags, &notes, path, &tags, now_ms, suggest::MAX_RECENT_TAGS);
     let unique = tags.iter().any(|t| t.eq_ignore_ascii_case(suggest::UNIQUE_TAG));
     let tag_habit = suggest::tag_habit(&notes, path, unique);
-    let prompt = suggest::prompt(&suggest::PromptInput { stem: &stem, body, tags: &tags, fitting_tags: &fitting_tags, recent_tags: &recent_tags, now_ms, candidates: &candidates, instructions: instructions.as_deref(), tag_habit });
+    let prompt = suggest::prompt(&suggest::PromptInput {
+        stem: &stem,
+        body,
+        tags: &tags,
+        fitting_tags: &fitting_tags,
+        recent_tags: &recent_tags,
+        now_ms,
+        candidates: &candidates,
+        instructions: instructions.as_deref(),
+        tag_habit,
+    });
     log::info!(
         "note suggestions: {} candidates from {} notes, {} of {} tags ({} fitting, {} with a profile, {} recent; habit {:?}) in {:.1} ms",
         candidates.len(),
@@ -282,5 +310,10 @@ pub fn read(gathered: &Gathered, answer: &serde_json::Value) -> Suggestions {
         })
         .collect();
     let feedback = Some(FeedbackTarget { file: gathered.vault.join(suggest::FEEDBACK_FILE), note: gathered.path.clone() });
-    Suggestions { title: suggest::suggested_name(&gathered.stem, &title), tags: suggest::choose_tags(&tags, &gathered.vault_tags, &gathered.tags), related, feedback }
+    Suggestions {
+        title: suggest::suggested_name(&gathered.stem, &title),
+        tags: suggest::choose_tags(&tags, &gathered.vault_tags, &gathered.tags),
+        related,
+        feedback,
+    }
 }

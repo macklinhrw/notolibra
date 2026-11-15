@@ -20,7 +20,7 @@ use super::learn_tools::{Target, lesson, plural, read, strings, unknown_keys, wi
 use crate::agent_tools::{Call, Category, Effect, Tool, ToolResult, boolean, ready, string};
 use gpui_kit::*;
 use learn::deck::{Review, ReviewKind};
-use learn::library::{Library, LessonData};
+use learn::library::{LessonData, Library};
 use learn::list::import::{self, Mapping, Settings, TaughtIn, Vault};
 use learn::list::record::{self, Decision, Gate, Record};
 use learn::list::{self, Table};
@@ -100,12 +100,20 @@ fn reviews(value: Option<&Value>, pack_kinds: &[String]) -> Result<Vec<Review>, 
         .iter()
         .map(|r| {
             unknown_keys(r, &["name", "kind", "front", "back"], "A review", DOC)?;
-            let name = r.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("Each review has a `name` (recall, recognition, production).")?;
+            let name = r
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or("Each review has a `name` (recall, recognition, production).")?;
             let kind = ReviewKind::parse(r.get("kind").and_then(Value::as_str).unwrap_or(""));
             if let ReviewKind::Other(k) = &kind
                 && !pack_kinds.iter().any(|p| p.eq_ignore_ascii_case(k))
             {
-                return Err(format!("Review {name}: `kind` is flip, type or cloze{}, not {k}.", if pack_kinds.is_empty() { String::new() } else { format!(", or the pack's {}", pack_kinds.join(", ")) }));
+                return Err(format!(
+                    "Review {name}: `kind` is flip, type or cloze{}, not {k}.",
+                    if pack_kinds.is_empty() { String::new() } else { format!(", or the pack's {}", pack_kinds.join(", ")) }
+                ));
             }
             let side = |k: &str| match r.get(k) {
                 Some(Value::String(s)) => vec![s.trim().to_owned()],
@@ -173,7 +181,10 @@ pub(super) fn check_stage(vault: &Path, data: &LessonData, next: Stage) -> Resul
     if gate.met() {
         return Ok(());
     }
-    Err(format!("The lesson can't leave the curriculum stage yet: every list Research/Curriculum.md's `## Decks` assigns is imported, its uncertain links chosen, and its report seen by the learner.\n{}", gate.describe()))
+    Err(format!(
+        "The lesson can't leave the curriculum stage yet: every list Research/Curriculum.md's `## Decks` assigns is imported, its uncertain links chosen, and its report seen by the learner.\n{}",
+        gate.describe()
+    ))
 }
 
 // ---- inspect_list ----
@@ -191,13 +202,33 @@ fn inspect_list(call: Call, cx: &mut App) -> Task<ToolResult> {
         let (table, _) = read_table(&t.vault, &path)?;
         let key = optional_column(&table, &args, "key")?;
         let inspection = list::inspect(&table, key);
-        Ok(format!("{}\nNext: clean a copy under Research/Lists/ if it needs it (never the learner's file), then import_deck with `dry_run: true`.", inspection.report(&table, &path)))
+        Ok(format!(
+            "{}\nNext: clean a copy under Research/Lists/ if it needs it (never the learner's file), then import_deck with `dry_run: true`.",
+            inspection.report(&table, &path)
+        ))
     })
 }
 
 // ---- import_deck ----
 
-const IMPORT_KEYS: [&str; 16] = ["path", "heading", "fields", "id_column", "unit_column", "taught_in_column", "taught_in", "tags_column", "list_gloss", "deck", "requires", "reviews", "pack", "derived_from", "dry_run", "lesson"];
+const IMPORT_KEYS: [&str; 16] = [
+    "path",
+    "heading",
+    "fields",
+    "id_column",
+    "unit_column",
+    "taught_in_column",
+    "taught_in",
+    "tags_column",
+    "list_gloss",
+    "deck",
+    "requires",
+    "reviews",
+    "pack",
+    "derived_from",
+    "dry_run",
+    "lesson",
+];
 
 fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
     let args = call.args.value();
@@ -214,7 +245,10 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
             None => 0,
         };
         let mut fields: Vec<(String, usize)> = match args.get("fields") {
-            Some(Value::Object(map)) => map.iter().map(|(k, v)| Ok((k.trim().to_owned(), column(&table, v, &format!("Field {k}"))?))).collect::<Result<_, String>>()?,
+            Some(Value::Object(map)) => map
+                .iter()
+                .map(|(k, v)| Ok((k.trim().to_owned(), column(&table, v, &format!("Field {k}"))?)))
+                .collect::<Result<_, String>>()?,
             Some(_) => return Err("`fields` maps each deck field to its column: {\"term\": \"Term\", \"definition\": 3}.".into()),
             None => Vec::new(),
         };
@@ -224,16 +258,42 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
         fields.sort_by_key(|(_, c)| *c);
         let unit = optional_column(&table, &args, "unit_column")?.or(table.deck_column);
         let tags = optional_column(&table, &args, "tags_column")?.or(table.tags_column);
-        let taught_in = TaughtIn { column: optional_column(&table, &args, "taught_in_column")?, template: args.get("taught_in").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned) };
-        let deck = args.get("deck").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| table.deck.clone().filter(|_| unit.is_none())).ok_or("Name the decks: `deck`, with `{unit}` when there is a unit column (\"Chapter {unit} terms\").")?;
-        let mapping = Mapping { heading, fields, id: optional_column(&table, &args, "id_column")?, unit, taught_in, tags, gloss: optional_column(&table, &args, "list_gloss")?, deck };
+        let taught_in = TaughtIn {
+            column: optional_column(&table, &args, "taught_in_column")?,
+            template: args.get("taught_in").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned),
+        };
+        let deck = args
+            .get("deck")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .or_else(|| table.deck.clone().filter(|_| unit.is_none()))
+            .ok_or("Name the decks: `deck`, with `{unit}` when there is a unit column (\"Chapter {unit} terms\").")?;
+        let mapping = Mapping {
+            heading,
+            fields,
+            id: optional_column(&table, &args, "id_column")?,
+            unit,
+            taught_in,
+            tags,
+            gloss: optional_column(&table, &args, "list_gloss")?,
+            deck,
+        };
         // The pack, from the app's registry.
         let pack_id = args.get("pack").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
         let registry = learn::pack::registry();
         let pack = match &pack_id {
             Some(id) => Some(registry.get(id).ok_or_else(|| {
                 let ids = registry.ids();
-                format!("No pack {id} in the app{}.", if ids.is_empty() { " (it has none yet; import without `pack`)".to_owned() } else { format!("; it has {}", ids.join(", ")) })
+                format!(
+                    "No pack {id} in the app{}.",
+                    if ids.is_empty() {
+                        " (it has none yet; import without `pack`)".to_owned()
+                    } else {
+                        format!("; it has {}", ids.join(", "))
+                    }
+                )
             })?),
             None => None,
         };
@@ -256,10 +316,20 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
         let record_path = record::path(&folder, &source);
         let previous = read(vault, &record_path).ok();
         let chosen = previous.as_deref().and_then(|p| Record::parse(&record_path, p)).map(|r| r.chosen).unwrap_or_default();
-        let settings = Settings { lesson_title: data.lesson.title.clone(), lesson_folder: folder.clone(), source: source.clone(), requires, reviews: reviews(args.get("reviews"), &pack_kinds)?, pack: pack_id.clone(), chosen };
-        let decks: Vec<(String, String)> = data.decks.iter().filter_map(|d| read(vault, &d.path).ok().map(|t| (d.path.clone(), t))).collect();
+        let settings = Settings {
+            lesson_title: data.lesson.title.clone(),
+            lesson_folder: folder.clone(),
+            source: source.clone(),
+            requires,
+            reviews: reviews(args.get("reviews"), &pack_kinds)?,
+            pack: pack_id.clone(),
+            chosen,
+        };
+        let decks: Vec<(String, String)> =
+            data.decks.iter().filter_map(|d| read(vault, &d.path).ok().map(|t| (d.path.clone(), t))).collect();
         let cards = vault_cards(library);
-        let titles: Vec<(String, Option<String>)> = data.atoms.iter().map(|a| (a.title.clone(), a.card.as_ref().map(|c| c.deck.clone()))).collect();
+        let titles: Vec<(String, Option<String>)> =
+            data.atoms.iter().map(|a| (a.title.clone(), a.card.as_ref().map(|c| c.deck.clone()))).collect();
         let plan = import::plan(&table, &mapping, &settings, Vault { decks: &decks, cards: &cards, titles: &titles }, linker)?;
         // Only inside the lesson's folder, never the list.
         let inside = format!("{}/", folder.trim_end_matches('/'));
@@ -268,7 +338,9 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
                 return Err(format!("The import would write {path}, outside the lesson's folder ({folder}); it writes only there."));
             }
             if *path == source || derived_from.as_deref() == Some(path.as_str()) {
-                return Err(format!("The import would overwrite the list {path}; a list is never changed by its import (name the decks differently)."));
+                return Err(format!(
+                    "The import would overwrite the list {path}; a list is never changed by its import (name the decks differently)."
+                ));
             }
         }
         if plan.cards() == 0 && plan.decks.iter().all(|d| d.repeated + d.shared == 0) {
@@ -279,7 +351,10 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
         if dry_run {
             out.push_str("\nNothing was written (dry run). Run it again without `dry_run` to import.\n");
             if !plan.pending.is_empty() {
-                out.push_str(&format!("\n{} rows would be uncertain; after the import, choose each with resolve_links.\n", plan.pending.len()));
+                out.push_str(&format!(
+                    "\n{} rows would be uncertain; after the import, choose each with resolve_links.\n",
+                    plan.pending.len()
+                ));
             }
             return Ok(out);
         }
@@ -288,12 +363,23 @@ fn import_deck(call: Call, cx: &mut App) -> Task<ToolResult> {
             map.remove("dry_run");
             map.remove("lesson");
         }
-        let written = record::Written { lesson_title: &data.lesson.title, list: &source, derived_from: derived_from.as_deref(), text: &text, pack: pack_id.as_deref(), call: &serde_json::to_string_pretty(&call_args).unwrap_or_default(), at: chrono::Utc::now() };
+        let written = record::Written {
+            lesson_title: &data.lesson.title,
+            list: &source,
+            derived_from: derived_from.as_deref(),
+            text: &text,
+            pack: pack_id.as_deref(),
+            call: &serde_json::to_string_pretty(&call_args).unwrap_or_default(),
+            at: chrono::Utc::now(),
+        };
         let note = record::note(&plan, &written, previous.as_deref())?;
         let mut files = plan.files();
         files.push((record_path.clone(), note));
         write(vault, files)?;
-        out.push_str(&format!("\nRecorded in [[{}]], with the report for the learner (the tutor shows it with import_report).\n", record_path.trim_end_matches(".md")));
+        out.push_str(&format!(
+            "\nRecorded in [[{}]], with the report for the learner (the tutor shows it with import_report).\n",
+            record_path.trim_end_matches(".md")
+        ));
         if !plan.pending.is_empty() {
             out.push('\n');
             out.push_str(&pending_text);
@@ -322,7 +408,12 @@ fn resolve_links(call: Call, cx: &mut App) -> Task<ToolResult> {
         let mut decisions = Vec::new();
         for (i, c) in args.get("choices").and_then(Value::as_array).cloned().unwrap_or_default().iter().enumerate() {
             unknown_keys(c, &["card", "entry", "senses", "needs_sense", "reason"], "A choice", DOC)?;
-            let card = c.get("card").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("Choice {}: name the `card` (its id or heading).", i + 1))?;
+            let card = c
+                .get("card")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| format!("Choice {}: name the `card` (its id or heading).", i + 1))?;
             let needs = c.get("needs_sense").and_then(Value::as_bool) == Some(true);
             let entry = c.get("entry").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned);
             if needs == entry.is_some() {
@@ -343,12 +434,18 @@ fn resolve_links(call: Call, cx: &mut App) -> Task<ToolResult> {
             return Ok(record::describe(&record::batch(&rec, &decks, linker), rec.pending.len()));
         }
         let cards = vault_cards(library);
-        let reviewed = |deck: &str, id: &str| read(vault, &learn::deck::schedule_path(deck)).is_ok_and(|s| !learn::deck::card_lines(&s, id).is_empty());
+        let reviewed = |deck: &str, id: &str| {
+            read(vault, &learn::deck::schedule_path(deck)).is_ok_and(|s| !learn::deck::card_lines(&s, id).is_empty())
+        };
         let (files, done) = record::resolve(&rec_text, &rec, &decks, &cards, &reviewed, linker, &decisions)?;
         write(vault, files.clone())?;
         let after = files.iter().find(|(p, _)| *p == rec.path).and_then(|(p, t)| Record::parse(p, t)).unwrap_or(rec);
         let decks: Vec<(String, String)> = after.decks.iter().filter_map(|d| read(vault, d).ok().map(|t| (d.clone(), t))).collect();
-        let next = if after.pending.is_empty() { "Every uncertain row is decided.".to_owned() } else { record::describe(&record::batch(&after, &decks, linker), after.pending.len()) };
+        let next = if after.pending.is_empty() {
+            "Every uncertain row is decided.".to_owned()
+        } else {
+            record::describe(&record::batch(&after, &decks, linker), after.pending.len())
+        };
         Ok(format!("Done: {}.\n\n{next}", done.join("; ")))
     })
 }
@@ -373,13 +470,23 @@ fn import_report(call: Call, cx: &mut App) -> Task<ToolResult> {
             let next = record::seen(&text, chrono::Utc::now(), args.get("comments").and_then(Value::as_str))?;
             write(vault, vec![(rec.path.clone(), next)])?;
             let gate = gate(vault, data);
-            return Ok(format!("Recorded that the learner has seen the report of [[{}]]{}.\n\n{}", rec.list, if args.get("comments").is_some() { ", with their comments (pass them to the deck builder)" } else { "" }, if gate.met() { "Every assigned list is imported and seen: the lesson can move on.".to_owned() } else { gate.describe() }));
+            return Ok(format!(
+                "Recorded that the learner has seen the report of [[{}]]{}.\n\n{}",
+                rec.list,
+                if args.get("comments").is_some() { ", with their comments (pass them to the deck builder)" } else { "" },
+                if gate.met() { "Every assigned list is imported and seen: the lesson can move on.".to_owned() } else { gate.describe() }
+            ));
         }
         let mut out = format!("The import of [[{}]] ([[{}]]):\n\n{}\n", rec.list, rec.path.trim_end_matches(".md"), rec.report);
         // The report is the import's; what the choices since have changed.
         if !rec.chosen.is_empty() {
             let (needs, entries) = rec.chosen.iter().partition::<Vec<_>, _>(|c| c.entry.is_none());
-            out.push_str(&format!("\nSince the import: {} uncertain rows chosen with resolve_links ({} linked to an entry, {} marked Needs a sense).\n", rec.chosen.len(), entries.len(), needs.len()));
+            out.push_str(&format!(
+                "\nSince the import: {} uncertain rows chosen with resolve_links ({} linked to an entry, {} marked Needs a sense).\n",
+                rec.chosen.len(),
+                entries.len(),
+                needs.len()
+            ));
         }
         let mut needing: Vec<String> = Vec::new();
         let mut cards = 0;
@@ -390,7 +497,13 @@ fn import_report(call: Call, cx: &mut App) -> Task<ToolResult> {
             }
         }
         if cards > 0 {
-            out.push_str(&format!("Now: {} of its {} cards need a sense{}{}\n", needing.len(), cards, if needing.is_empty() { "." } else { ": " }, needing.iter().take(20).cloned().collect::<Vec<_>>().join(", ") + if needing.len() > 20 { ", …" } else { "" }));
+            out.push_str(&format!(
+                "Now: {} of its {} cards need a sense{}{}\n",
+                needing.len(),
+                cards,
+                if needing.is_empty() { "." } else { ": " },
+                needing.iter().take(20).cloned().collect::<Vec<_>>().join(", ") + if needing.len() > 20 { ", …" } else { "" }
+            ));
         }
         out.push_str(&format!("\n## Sample\n\n{}\n", rec.sample));
         if !rec.pending.is_empty() {
@@ -398,7 +511,9 @@ fn import_report(call: Call, cx: &mut App) -> Task<ToolResult> {
         }
         out.push_str(match rec.seen {
             Some(_) => "\nThe learner has seen it.\n",
-            None => "\nShow the learner this report and the sample in a few lines, then record it with `seen: true` (and their comments).\n",
+            None => {
+                "\nShow the learner this report and the sample in a few lines, then record it with `seen: true` (and their comments).\n"
+            }
         });
         Ok(out)
     })
@@ -415,7 +530,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Learn,
             effect: Effect::Reads,
             description: "Reads a list (a table of items to remember: CSV, TSV, a Markdown table in a note, or an Anki text export with Anki's file headers #separator, #columns, #deck column, #tags column, #html) and reports what an import needs to know, before one: its format, each column (filled and empty cells, distinct values, the values of a column with few, such as a unit's), sample rows, and anything odd: duplicate keys (`key` names the column to count by, the first by default), rows with no key, markers that recur at the start or end of one column's cells (a trailing * or †), and rows that look like a different kind (a heading row, a phrase among single terms, text in a column of numbers, more cells than columns). docs/learn-language-courses.md, section 6.",
-            schema: || (json!({ "path": string("The list: a vault path or a [[link]] (a file name found once in the vault will do)."), "key": column_arg("The column duplicates are counted by: its name or number (from 1). The first by default."), "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }), &["path"]),
+            schema: || {
+                (
+                    json!({ "path": string("The list: a vault path or a [[link]] (a file name found once in the vault will do)."), "key": column_arg("The column duplicates are counted by: its name or number (from 1). The first by default."), "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }),
+                    &["path"],
+                )
+            },
             title: |args, running| format!("{} {}", if running { "Reading" } else { "Read" }, args.show("path")),
             run: inspect_list,
         },
@@ -431,28 +551,40 @@ pub fn tools() -> Vec<Tool> {
                     "front": { "type": "array", "items": { "type": "string" }, "description": "Fields on the front, in order." },
                     "back": { "type": "array", "items": { "type": "string" }, "description": "Fields on the back, in order." }
                 }, "required": ["name", "front"], "additionalProperties": false });
-                (json!({
-                    "path": string("The list: a vault path or a [[link]]."),
-                    "heading": column_arg("The column that names each card (unique in the lesson). Default: the first."),
-                    "fields": { "type": "object", "description": "Deck field → its column (name or number from 1): {\"term\": \"Term\", \"region\": \"Region\"}. Short one-line values become properties, longer ones `###` sections." },
-                    "id_column": column_arg("A column with a stable id for each row."),
-                    "unit_column": column_arg("The column whose value is each row's unit: one deck per unit. Default: Anki's #deck column."),
-                    "taught_in_column": column_arg("The column saying where each row is taught (a page)."),
-                    "taught_in": string("A template for each card's place: [[Book.pdf#page={Page}]], {} for taught_in_column's value, {Page+12} for an offset."),
-                    "tags_column": column_arg("A column of tags (separated by spaces or commas). Default: Anki's #tags column."),
-                    "list_gloss": column_arg("A column kept on each card as `list_gloss` (not shown); a pack matches senses by it."),
-                    "deck": string("The decks' name, with {unit} when there is a unit column: \"Chapter {unit} terms\"."),
-                    "requires": { "type": "array", "items": { "type": "string" }, "description": "Skills of the lesson the cards wait for, when they have no place." },
-                    "reviews": { "type": "array", "items": review, "description": "How the cards are reviewed (as write_deck takes them); none: recall (question then answer, else the heading then the text)." },
-                    "pack": string("The subject's pack to link each row through, when the app has one."),
-                    "derived_from": string("The learner's list this is a cleaned copy of (a vault path or [[link]])."),
-                    "dry_run": boolean("true: report what it would make and write nothing (run this first)."),
-                    "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.")
-                }), &["path", "fields", "deck"])
+                (
+                    json!({
+                        "path": string("The list: a vault path or a [[link]]."),
+                        "heading": column_arg("The column that names each card (unique in the lesson). Default: the first."),
+                        "fields": { "type": "object", "description": "Deck field → its column (name or number from 1): {\"term\": \"Term\", \"region\": \"Region\"}. Short one-line values become properties, longer ones `###` sections." },
+                        "id_column": column_arg("A column with a stable id for each row."),
+                        "unit_column": column_arg("The column whose value is each row's unit: one deck per unit. Default: Anki's #deck column."),
+                        "taught_in_column": column_arg("The column saying where each row is taught (a page)."),
+                        "taught_in": string("A template for each card's place: [[Book.pdf#page={Page}]], {} for taught_in_column's value, {Page+12} for an offset."),
+                        "tags_column": column_arg("A column of tags (separated by spaces or commas). Default: Anki's #tags column."),
+                        "list_gloss": column_arg("A column kept on each card as `list_gloss` (not shown); a pack matches senses by it."),
+                        "deck": string("The decks' name, with {unit} when there is a unit column: \"Chapter {unit} terms\"."),
+                        "requires": { "type": "array", "items": { "type": "string" }, "description": "Skills of the lesson the cards wait for, when they have no place." },
+                        "reviews": { "type": "array", "items": review, "description": "How the cards are reviewed (as write_deck takes them); none: recall (question then answer, else the heading then the text)." },
+                        "pack": string("The subject's pack to link each row through, when the app has one."),
+                        "derived_from": string("The learner's list this is a cleaned copy of (a vault path or [[link]])."),
+                        "dry_run": boolean("true: report what it would make and write nothing (run this first)."),
+                        "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.")
+                    }),
+                    &["path", "fields", "deck"],
+                )
             },
             title: |args, running| {
                 let dry = args.get("dry_run").and_then(Value::as_bool) == Some(true);
-                format!("{} {}", match (dry, running) { (true, true) => "Trying an import of", (true, false) => "Tried an import of", (false, true) => "Importing", (false, false) => "Imported" }, args.show("path"))
+                format!(
+                    "{} {}",
+                    match (dry, running) {
+                        (true, true) => "Trying an import of",
+                        (true, false) => "Tried an import of",
+                        (false, true) => "Importing",
+                        (false, false) => "Imported",
+                    },
+                    args.show("path")
+                )
             },
             run: import_deck,
         },
@@ -469,11 +601,18 @@ pub fn tools() -> Vec<Tool> {
                     "needs_sense": boolean("true: no candidate fits; the card stays marked Needs a sense."),
                     "reason": string("Why, in a few words.")
                 }, "required": ["card", "reason"], "additionalProperties": false });
-                (json!({ "list": string("The list imported (its path or [[link]]), or its import record."), "choices": { "type": "array", "items": choice, "description": "Decisions on uncertain rows; leave out to list the next batch." }, "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }), &["list"])
+                (
+                    json!({ "list": string("The list imported (its path or [[link]]), or its import record."), "choices": { "type": "array", "items": choice, "description": "Decisions on uncertain rows; leave out to list the next batch." }, "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }),
+                    &["list"],
+                )
             },
             title: |args, running| {
                 let n = args.get("choices").and_then(Value::as_array).map_or(0, Vec::len);
-                if n == 0 { format!("{} uncertain rows of {}", if running { "Listing" } else { "Listed" }, args.show("list")) } else { format!("{} {} for {}", if running { "Choosing" } else { "Chose" }, plural(n, "link", "links"), args.show("list")) }
+                if n == 0 {
+                    format!("{} uncertain rows of {}", if running { "Listing" } else { "Listed" }, args.show("list"))
+                } else {
+                    format!("{} {} for {}", if running { "Choosing" } else { "Chose" }, plural(n, "link", "links"), args.show("list"))
+                }
             },
             run: resolve_links,
         },
@@ -482,8 +621,19 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Learn,
             effect: Effect::Changes,
             description: "A list's import report, for the learner: cards per unit, what is shared with other courses, what is marked Needs a sense, rows not imported, and a sample of the first unit's cards. Without `list`, the lists Research/Curriculum.md assigns (its `## Decks` links) and where each stands: imported, links to choose, seen. Tutor only, with `seen: true`: records that the learner has seen the report (and their `comments`, which go back to the deck builder). The lesson leaves its curriculum stage only when every assigned list is imported, its links chosen and its report seen. docs/learn-language-courses.md, section 6.",
-            schema: || (json!({ "list": string("The list (its path or [[link]]) or its import record; leave out for every assigned list."), "seen": boolean("Tutor only: the learner has seen this report and its sample."), "comments": string("The learner's comments on it, in a line or two."), "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }), &[]),
-            title: |args, running| if args.get("seen").and_then(Value::as_bool) == Some(true) { format!("{} the report as seen", if running { "Recording" } else { "Recorded" }) } else { format!("{} the import report", if running { "Reading" } else { "Read" }) },
+            schema: || {
+                (
+                    json!({ "list": string("The list (its path or [[link]]) or its import record; leave out for every assigned list."), "seen": boolean("Tutor only: the learner has seen this report and its sample."), "comments": string("The learner's comments on it, in a line or two."), "lesson": string("The lesson (its note's path or title). Leave it out to use your own lesson.") }),
+                    &[],
+                )
+            },
+            title: |args, running| {
+                if args.get("seen").and_then(Value::as_bool) == Some(true) {
+                    format!("{} the report as seen", if running { "Recording" } else { "Recorded" })
+                } else {
+                    format!("{} the import report", if running { "Reading" } else { "Read" })
+                }
+            },
             run: import_report,
         },
     ]

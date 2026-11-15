@@ -97,15 +97,21 @@ impl BookmarkNote {
 pub fn parse_note(path: &str, text: &str) -> Option<BookmarkNote> {
     let header = inspect_frontmatter(text);
     let properties = header.properties();
-    let text_of = |name: &str| properties.iter().find(|p| p.name.eq_ignore_ascii_case(name)).and_then(|p| match &p.value {
-        PropertyValue::Text(text) => Some(text.trim().to_owned()),
-        PropertyValue::List(items) => items.first().map(|t| t.trim().to_owned()),
-        _ => None,
-    });
+    let text_of = |name: &str| {
+        properties.iter().find(|p| p.name.eq_ignore_ascii_case(name)).and_then(|p| match &p.value {
+            PropertyValue::Text(text) => Some(text.trim().to_owned()),
+            PropertyValue::List(items) => items.first().map(|t| t.trim().to_owned()),
+            _ => None,
+        })
+    };
     let url = text_of("url").filter(|u| is_web(u)).or_else(|| text_of("source").filter(|u| is_web(u)))?;
     let tags = match properties.iter().find(|p| p.name == "tags").map(|p| &p.value) {
-        Some(PropertyValue::List(items)) => items.iter().map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect(),
-        Some(PropertyValue::Text(text)) => text.split([',', ' ']).map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect(),
+        Some(PropertyValue::List(items)) => {
+            items.iter().map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect()
+        }
+        Some(PropertyValue::Text(text)) => {
+            text.split([',', ' ']).map(|t| t.trim().trim_start_matches('#').to_owned()).filter(|t| !t.is_empty()).collect()
+        }
         _ => Vec::new(),
     };
     let file = path.rsplit('/').next().unwrap_or(path);
@@ -120,7 +126,13 @@ pub fn parse_note(path: &str, text: &str) -> Option<BookmarkNote> {
 pub fn file_title(title: &str, url: &str) -> String {
     let cleaned: String = title
         .chars()
-        .map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']') || c.is_control() { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']') || c.is_control() {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let mut name = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     name = name.trim_start_matches('.').trim().to_owned();
@@ -544,7 +556,9 @@ pub fn write_tree(
             } else {
                 let tags = self.tags.get(url).cloned().unwrap_or_default();
                 let date = date_of(if item.added_ms > 0 { item.added_ms } else { crate::store::now_ms() });
-                let path = write_note(&self.target.root, folder, &NewNote { title: &item.title, url, tags: &tags, date: &date, related: None }).map_err(|e| e.to_string())?;
+                let path =
+                    write_note(&self.target.root, folder, &NewNote { title: &item.title, url, tags: &tags, date: &date, related: None })
+                        .map_err(|e| e.to_string())?;
                 self.target.index.refresh_paths(&[path]);
                 self.out.added += 1;
             }
@@ -590,7 +604,11 @@ mod tests {
 
     #[test]
     fn reads_url_and_web_source_properties() {
-        let note = parse_note("Web bookmarks/Rust.md", "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - lang\n  - \"#systems\"\n---\nNotes.\n").unwrap();
+        let note = parse_note(
+            "Web bookmarks/Rust.md",
+            "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - lang\n  - \"#systems\"\n---\nNotes.\n",
+        )
+        .unwrap();
         assert_eq!((note.title.as_str(), note.url.as_str(), note.folder()), ("Rust", "https://www.rust-lang.org/", "Web bookmarks"));
         assert_eq!(note.tags, ["lang", "systems"]);
         assert_eq!(note.added_ms(), 1_792_281_600_000);
@@ -614,12 +632,21 @@ mod tests {
     #[test]
     fn writes_notes_without_overwriting() {
         let dir = tempfile::tempdir().unwrap();
-        let note = NewNote { title: "Rust", url: "https://www.rust-lang.org/", tags: &["lang".into()], date: "2026-10-18", related: Some("[[2026-10-18]]") };
+        let note = NewNote {
+            title: "Rust",
+            url: "https://www.rust-lang.org/",
+            tags: &["lang".into()],
+            date: "2026-10-18",
+            related: Some("[[2026-10-18]]"),
+        };
         let first = write_note(dir.path(), "Web bookmarks/Reading", &note).unwrap();
         let second = write_note(dir.path(), "Web bookmarks/Reading", &note).unwrap();
         assert_eq!((first.as_str(), second.as_str()), ("Web bookmarks/Reading/Rust.md", "Web bookmarks/Reading/Rust 2.md"));
         let text = std::fs::read_to_string(dir.path().join(&first)).unwrap();
-        assert_eq!(text, "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\naliases: []\nrelated:\n  - \"[[2026-10-18]]\"\n---\n");
+        assert_eq!(
+            text,
+            "---\nurl: \"https://www.rust-lang.org/\"\ndate: \"2026-10-18\"\ntags:\n  - \"web-bookmark\"\n  - \"lang\"\naliases: []\nrelated:\n  - \"[[2026-10-18]]\"\n---\n"
+        );
         let parsed = parse_note(&first, &text).unwrap();
         assert_eq!(parsed.tags, ["web-bookmark", "lang"]);
         // Already tagged: nothing to add.
@@ -655,7 +682,8 @@ mod tests {
         write(root, "Notes/About std.md", "---\nurl: \"https://doc.rust-lang.org/std/\"\n---\nWhat I think of it.\n");
         write(root, "Notes/Plain.md", "# Plain\n");
         let index = BookmarkIndex::new(root);
-        let paths: Vec<String> = ["Web bookmarks/Rust.md", "Notes/About std.md", "Notes/Plain.md", "Notes/picture.png"].iter().map(|s| s.to_string()).collect();
+        let paths: Vec<String> =
+            ["Web bookmarks/Rust.md", "Notes/About std.md", "Notes/Plain.md", "Notes/picture.png"].iter().map(|s| s.to_string()).collect();
         assert!(index.notes_changed(&paths, &[]));
         index.set_ready();
         assert!(index.ready());

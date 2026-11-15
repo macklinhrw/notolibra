@@ -37,7 +37,11 @@ async fn toggles(run: &Run, check: &mut Check, name: &str, at: (f32, f32), open:
         reopened |= open(run, cx);
     }
     let last = open(run, cx);
-    check.ok(&format!("{name}: a second click closes it, with no flash open"), first && !last && !reopened, format!("open after the first {first}, seen open after the second {reopened}, open at the end {last}"));
+    check.ok(
+        &format!("{name}: a second click closes it, with no flash open"),
+        first && !last && !reopened,
+        format!("open after the first {first}, seen open after the second {reopened}, open at the end {last}"),
+    );
     if last {
         run.key(53, "\u{1b}", 0);
         run.settle(10, cx).await;
@@ -81,7 +85,9 @@ pub(super) async fn triggers(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     // Another trigger still opens in one click: Workspace views open, then
     // Minimized tabs.
-    let center = |id: &str, cx: &mut AsyncApp| cx.update(|cx| ribbon.read(cx).button_bounds(id, cx)).map(|b| (f32::from(b.center().x), f32::from(b.center().y)));
+    let center = |id: &str, cx: &mut AsyncApp| {
+        cx.update(|cx| ribbon.read(cx).button_bounds(id, cx)).map(|b| (f32::from(b.center().x), f32::from(b.center().y)))
+    };
     if let (Some(views), Some(minimized)) = (center("workspace", cx), center("minimized", cx)) {
         click(run, views);
         run.settle(20, cx).await;

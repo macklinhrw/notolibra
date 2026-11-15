@@ -100,7 +100,17 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { version: 1, enabled: true, mode: Mode::Dark, brightness: 100, contrast: 100, sepia: 0, grayscale: 0, sites: BTreeMap::new(), video_letterbox: true }
+        Settings {
+            version: 1,
+            enabled: true,
+            mode: Mode::Dark,
+            brightness: 100,
+            contrast: 100,
+            sepia: 0,
+            grayscale: 0,
+            sites: BTreeMap::new(),
+            video_letterbox: true,
+        }
     }
 }
 
@@ -434,7 +444,8 @@ fn blocks(config: &'static str) -> Vec<Block> {
         let Some(first_command) = lines.iter().position(|line| is_command(line)) else { return };
         let urls: Vec<&'static str> = lines[..first_command].iter().map(|line| line.trim()).filter(|line| !line.is_empty()).collect();
         // Regular-expression patterns (`/…/`) aren't supported; the lists use none.
-        let patterns = urls.iter().filter(|url| !(url.starts_with('/') && url.ends_with('/'))).filter_map(|url| prepare_pattern(url)).collect();
+        let patterns =
+            urls.iter().filter(|url| !(url.starts_with('/') && url.ends_with('/'))).filter_map(|url| prepare_pattern(url)).collect();
         blocks.push(Block { urls, patterns, text });
     };
     let mut offset = 0;
@@ -485,10 +496,8 @@ fn fix_blocks() -> &'static [Block] {
 pub fn fixes_for(url: &str) -> Value {
     let blocks = fix_blocks();
     let Some(common) = blocks.iter().find(|block| block.urls.first() == Some(&"*")) else { return Value::Null };
-    let site = matching(blocks, url)
-        .into_iter()
-        .filter(|block| block.urls.first() != Some(&"*"))
-        .fold(None::<&Block>, |best, block| match best {
+    let site =
+        matching(blocks, url).into_iter().filter(|block| block.urls.first() != Some(&"*")).fold(None::<&Block>, |best, block| match best {
             Some(best) if best.urls[0].len() >= block.urls[0].len() => Some(best),
             _ => Some(block),
         });
@@ -542,7 +551,8 @@ pub fn detector_hint(url: &str) -> Value {
 /// unless the user switches them on.
 pub fn dark_listed(url: &str) -> bool {
     static PATTERNS: OnceLock<Vec<Pattern>> = OnceLock::new();
-    let patterns = PATTERNS.get_or_init(|| DARK_SITES.lines().map(str::trim).filter(|line| !line.is_empty()).filter_map(prepare_pattern).collect());
+    let patterns =
+        PATTERNS.get_or_init(|| DARK_SITES.lines().map(str::trim).filter(|line| !line.is_empty()).filter_map(prepare_pattern).collect());
     let Some(url) = prepare_url(url) else { return false };
     patterns.iter().any(|pattern| matches(&url, pattern))
 }
@@ -834,7 +844,8 @@ mod tests {
         assert!(!settings.applies(page));
         settings.enabled = false;
         assert!(!settings.applies("https://0bin.net/"));
-        let state = RendererState { settings: Settings::default(), colors: Some(Colors { background: "#0a0b11".into(), text: "#dadada".into() }) };
+        let state =
+            RendererState { settings: Settings::default(), colors: Some(Colors { background: "#0a0b11".into(), text: "#dadada".into() }) };
         let script = injection(&state, &frame(page, page, true)).unwrap();
         assert!(script.contains("\"darkSchemeBackgroundColor\":\"#0a0b11\""));
         assert!(script.contains("\"detect\":true"));

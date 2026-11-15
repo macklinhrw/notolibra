@@ -169,7 +169,13 @@ fn toggle(key: &'static str, value: bool, cx: &App) -> impl IntoElement {
         .border_color(if value { c.accent } else { c.input })
         .bg(if value { c.accent } else { c.hover })
         .cursor_pointer()
-        .child(div().size(px(15.)).rounded_full().bg(if value { c.accent_foreground } else { c.foreground }).when(value, |knob| knob.ml(px(13.))))
+        .child(
+            div()
+                .size(px(15.))
+                .rounded_full()
+                .bg(if value { c.accent_foreground } else { c.foreground })
+                .when(value, |knob| knob.ml(px(13.))),
+        )
         .on_click(move |_, _, cx| save(key, SettingValue::Bool(!value), cx))
 }
 
@@ -209,7 +215,8 @@ fn test_control(cx: &mut App) -> AnyElement {
                 sink.chime(settings.notification_volume as f64);
             }
             let at = super::clock::now_ms();
-            let result = sink.notify(&Posted { id: format!("test-{at}"), title: "Notolibra".into(), body: "Notifications are working.".into() });
+            let result =
+                sink.notify(&Posted { id: format!("test-{at}"), title: "Notolibra".into(), body: "Notifications are working.".into() });
             forms(cx).test = match result {
                 Ok(()) => TestState::Sent,
                 Err(error) => TestState::Failed(error),
@@ -310,7 +317,13 @@ fn sync_control(window: &mut Window, cx: &mut App) -> AnyElement {
     let token = forms(cx).token.clone().expect("made above");
     let organize = Organize::current(cx);
     let has_token = organize.as_ref().is_some_and(|o| o.read(cx).has_token());
-    token.update(cx, |input, cx| input.set_placeholder(if has_token { "Token saved · enter a new one to replace it" } else { "Sync token (SYNC_API_TOKEN)" }, window, cx));
+    token.update(cx, |input, cx| {
+        input.set_placeholder(
+            if has_token { "Token saved · enter a new one to replace it" } else { "Sync token (SYNC_API_TOKEN)" },
+            window,
+            cx,
+        )
+    });
     let status = organize.as_ref().map(|o| o.read(cx).sync.clone());
     let ready = !saved.trim().is_empty() && has_token;
     let line = match &status {
@@ -332,10 +345,12 @@ fn sync_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(8.))
-        .child(div().flex().items_center().gap(px(6.)).child(boxed(&url, 200., cx).flex_1()).child(small_button(c, "organize-sync-url", "Save address").disabled(url_unchanged).on_click({
-            let url = url.clone();
-            move |_, _, cx| save_url(url.read(cx).value().trim().to_owned(), cx)
-        })))
+        .child(div().flex().items_center().gap(px(6.)).child(boxed(&url, 200., cx).flex_1()).child(
+            small_button(c, "organize-sync-url", "Save address").disabled(url_unchanged).on_click({
+                let url = url.clone();
+                move |_, _, cx| save_url(url.read(cx).value().trim().to_owned(), cx)
+            }),
+        ))
         .child(
             div()
                 .flex()
@@ -496,7 +511,11 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
         forms.subscriptions.extend(subscriptions);
     }
     let c = colors(cx);
-    let fields: Vec<(String, Entity<InputState>, [Entity<InputState>; 3])> = forms(cx).profiles.as_ref().map(|(_, f)| f.iter().map(|f| (f.id.clone(), f.name.clone(), f.minutes.clone())).collect()).unwrap_or_default();
+    let fields: Vec<(String, Entity<InputState>, [Entity<InputState>; 3])> = forms(cx)
+        .profiles
+        .as_ref()
+        .map(|(_, f)| f.iter().map(|f| (f.id.clone(), f.name.clone(), f.minutes.clone())).collect())
+        .unwrap_or_default();
     let only = profiles.len() == 1;
     let head = |text: &'static str| div().text_size(px(11.5)).text_color(c.muted_foreground).child(text);
     let mut grid = div().w_full().flex().flex_col().gap(px(6.)).child(
@@ -556,7 +575,15 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
                 .gap(px(10.))
                 .child(div().w(px(18.)).child(radio))
                 .child(boxed(&name, 120., cx).flex_1().min_w(px(120.)))
-                .children(minutes.iter().map(|input| div().w(px(88.)).flex().items_center().gap(px(4.)).child(boxed(input, 64., cx)).child(div().text_size(px(12.)).text_color(c.muted_foreground).child("min"))))
+                .children(minutes.iter().map(|input| {
+                    div()
+                        .w(px(88.))
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .child(boxed(input, 64., cx))
+                        .child(div().text_size(px(12.)).text_color(c.muted_foreground).child("min"))
+                }))
                 .child(delete),
         );
         let _ = profile;
@@ -579,7 +606,13 @@ fn profiles_control(window: &mut Window, cx: &mut App) -> AnyElement {
                 number += 1;
             }
             let base = profiles.iter().find(|p| p.id == active).cloned().unwrap_or_else(|| profiles[0].clone());
-            profiles.push(PomodoroProfile { id: format!("profile-{number}"), name: format!("Profile {number}"), focus: base.focus, short: base.short, long: base.long });
+            profiles.push(PomodoroProfile {
+                id: format!("profile-{number}"),
+                name: format!("Profile {number}"),
+                focus: base.focus,
+                short: base.short,
+                long: base.long,
+            });
             save_profiles(profiles, None, cx);
         }))
         .children(error.map(|e| div().text_size(px(12.)).text_color(c.danger).child(e)))

@@ -34,7 +34,13 @@ fn record<'a>(service: &'a ChatService, id: &str) -> &'a ThreadRecord {
 }
 
 fn send(service: &mut ChatService, thread: &str, client: &str, text: &str) {
-    let update = service.command(Command::Send { thread: thread.into(), client_id: client.into(), text: text.into(), context: Vec::new(), workspace: None });
+    let update = service.command(Command::Send {
+        thread: thread.into(),
+        client_id: client.into(),
+        text: text.into(),
+        context: Vec::new(),
+        workspace: None,
+    });
     assert!(update.errors.is_empty(), "{:?}", update.errors);
 }
 
@@ -63,7 +69,10 @@ fn a_codex_chat_end_to_end() {
     assert_eq!(service.codex.models.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), ["fake-model", "fake-large"]);
     assert_eq!(service.codex.version.as_deref(), Some("0.0.1"));
 
-    service.command(Command::Create { id: CHAT.into(), settings: SettingsPatch { model: Some(Some("fake-large".into())), ..Default::default() } });
+    service.command(Command::Create {
+        id: CHAT.into(),
+        settings: SettingsPatch { model: Some(Some("fake-large".into())), ..Default::default() },
+    });
     send(&mut service, CHAT, "u1", "Hello garden");
     wait(&mut service, "a reply", |s| idle(s, CHAT, 1));
     let reply = record(&service, CHAT).messages[1].text.clone();
@@ -80,7 +89,12 @@ fn a_codex_chat_end_to_end() {
     wait(&mut service, "the approval", |s| !s.engine().thread(CHAT).unwrap().approvals.is_empty());
     let request = service.engine().thread(CHAT).unwrap().approvals[0].clone();
     assert_eq!((request.kind, request.command.as_deref()), (ApprovalKind::Command, Some("/bin/zsh -lc 'ls Ideas'")));
-    service.command(Command::Respond { thread: CHAT.into(), request: request.request_id, decision: ApprovalDecision::AcceptForSession, answers: None });
+    service.command(Command::Respond {
+        thread: CHAT.into(),
+        request: request.request_id,
+        decision: ApprovalDecision::AcceptForSession,
+        answers: None,
+    });
     wait(&mut service, "the approved reply", |s| idle(s, CHAT, 3));
     let r = record(&service, CHAT);
     assert_eq!(r.messages.last().unwrap().text, "The folder contains Garden.md.");
@@ -88,7 +102,9 @@ fn a_codex_chat_end_to_end() {
 
     // Stop: a slow reply is interrupted.
     send(&mut service, CHAT, "u3", "SLOW");
-    wait(&mut service, "streaming", |s| record(s, CHAT).messages.last().is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . . .")));
+    wait(&mut service, "streaming", |s| {
+        record(s, CHAT).messages.last().is_some_and(|m| m.role == Role::Assistant && m.text.contains(". . . ."))
+    });
     service.command(Command::Interrupt { thread: CHAT.into() });
     wait(&mut service, "the stop", |s| !record(s, CHAT).meta.status.busy());
     assert_eq!(record(&service, CHAT).turns.last().unwrap().state, TurnState::Interrupted);
@@ -103,7 +119,10 @@ fn a_codex_chat_end_to_end() {
     });
     let text = std::fs::read_to_string(vault.join(&note.path)).unwrap();
     assert!(text.contains(&format!("chat: {CHAT}\n")) && text.contains("# Hello garden"), "{text}");
-    assert!(text.contains("## You · ") && text.contains("Hello garden") && text.contains("## Codex · ") && text.contains("> - Listed Ideas"), "{text}");
+    assert!(
+        text.contains("## You · ") && text.contains("Hello garden") && text.contains("## Codex · ") && text.contains("> - Listed Ideas"),
+        "{text}"
+    );
 
     // Restart: the chat comes back from the store and resumes its Codex thread.
     service.shutdown();
@@ -134,13 +153,28 @@ fn installed_codex_initializes() {
     println!("codex: {} (notice: {:?})", launch.program.display(), launch.notice);
     let home = temp("codex-home");
     let started = Instant::now();
-    let spawned = chat_runtime::process::spawn(&launch, &["app-server"], &home, &[("CODEX_HOME", home.to_str().unwrap())], chat_runtime::process::codex_stderr).unwrap();
+    let spawned = chat_runtime::process::spawn(
+        &launch,
+        &["app-server"],
+        &home,
+        &[("CODEX_HOME", home.to_str().unwrap())],
+        chat_runtime::process::codex_stderr,
+    )
+    .unwrap();
     let process = spawned.process.clone();
     let connection = chat_runtime::transport::Connection::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, String::new);
     let result = connection
-        .request("initialize", serde_json::json!({ "clientInfo": { "name": "notolibra", "version": "0" }, "capabilities": { "experimentalApi": true } }), Duration::from_secs(10))
+        .request(
+            "initialize",
+            serde_json::json!({ "clientInfo": { "name": "notolibra", "version": "0" }, "capabilities": { "experimentalApi": true } }),
+            Duration::from_secs(10),
+        )
         .unwrap();
-    println!("initialize in {:.1} ms: {}", started.elapsed().as_secs_f64() * 1000., chat_runtime::codex::version_of(&result).unwrap_or_default());
+    println!(
+        "initialize in {:.1} ms: {}",
+        started.elapsed().as_secs_f64() * 1000.,
+        chat_runtime::codex::version_of(&result).unwrap_or_default()
+    );
     connection.close();
     process.stop(Duration::from_secs(2));
     assert!(launch.notice.is_none(), "the native binary, not the Node launcher");

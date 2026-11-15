@@ -46,7 +46,9 @@ impl ChatPane {
                 });
             })
         };
-        let toolbar = Box::new(move |block: &ActionBlock, state: ToolbarState, _: &mut Window, cx: &mut App| -> AnyElement { toolbar(&pane, &id, &weak, block, state, cx) });
+        let toolbar = Box::new(move |block: &ActionBlock, state: ToolbarState, _: &mut Window, cx: &mut App| -> AnyElement {
+            toolbar(&pane, &id, &weak, block, state, cx)
+        });
         Rc::new(BlockActions { toolbar, changed })
     }
 
@@ -61,7 +63,8 @@ impl ChatPane {
                 let drawn = task.await;
                 let _ = this.update(cx, |this, cx| {
                     crate::message_markdown::diagram_ready(key, drawn);
-                    let waiting: Vec<String> = this.docs.iter().filter(|(_, doc)| doc.borrow().waits_for(key)).map(|(id, _)| id.clone()).collect();
+                    let waiting: Vec<String> =
+                        this.docs.iter().filter(|(_, doc)| doc.borrow().waits_for(key)).map(|(id, _)| id.clone()).collect();
                     for id in waiting {
                         if let Some(doc) = this.docs.get(&id) {
                             doc.borrow_mut().refresh();
@@ -121,7 +124,14 @@ impl ChatPane {
     }
 }
 
-fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCell<MessageDoc>>, block: &ActionBlock, state: ToolbarState, cx: &mut App) -> AnyElement {
+fn toolbar(
+    pane: &WeakEntity<ChatPane>,
+    message: &SharedString,
+    doc: &Weak<RefCell<MessageDoc>>,
+    block: &ActionBlock,
+    state: ToolbarState,
+    cx: &mut App,
+) -> AnyElement {
     let pal = *::ui::colors(cx);
     let from = block.from;
     let key = |name: &str| SharedString::from(format!("chat-{name}-{message}-{from}"));
@@ -159,11 +169,33 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
                 .h(px(32.))
                 .pl(px(crate::editor::layout::CHAT_CODE_INSET))
                 .pr(px(6.))
-                .child(div().flex_1().min_w_0().truncate().font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_foreground.opacity(0.72)).child(language))
                 .child(
-                    ::ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_family(::ui::MONO)
+                        .text_size(px(11.))
+                        .text_color(pal.document_foreground.opacity(0.72))
+                        .child(language),
                 )
-                .child(::ui::Button::new(key("code-copy")).icon(copy_icon).ghost().xsmall().tooltip(if state.copied { "Copied" } else { "Copy code" }).on_click(copy(Copy::Code)))
+                .child(
+                    ::ui::Button::new(key("code-wrap"))
+                        .icon("text-wrap")
+                        .ghost()
+                        .xsmall()
+                        .selected(state.wrapped)
+                        .tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" })
+                        .on_click(wrap),
+                )
+                .child(
+                    ::ui::Button::new(key("code-copy"))
+                        .icon(copy_icon)
+                        .ghost()
+                        .xsmall()
+                        .tooltip(if state.copied { "Copied" } else { "Copy code" })
+                        .on_click(copy(Copy::Code)),
+                )
                 .into_any_element()
         }
         // A `<details>` block's summary row (T3's `ChatMarkdown` details):
@@ -195,7 +227,11 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
                         .font_weight(::ui::tokens::CONTROL_WEIGHT)
                         .text_color(pal.document_foreground)
                         .hover(move |s| s.bg(pal.hover.opacity(0.5)))
-                        .child(::ui::Icon::new(if state.open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted))
+                        .child(
+                            ::ui::Icon::new(if state.open { "chevron-down" } else { "chevron-right" })
+                                .size(::ui::IconSize::Sm)
+                                .color(pal.document_muted),
+                        )
                         .child(div().min_w_0().truncate().child(block.language.clone().unwrap_or_default()))
                         .on_click(toggle),
                 )
@@ -224,8 +260,16 @@ fn toolbar(pane: &WeakEntity<ChatPane>, message: &SharedString, doc: &Weak<RefCe
                     .tooltip(if state.copied { "Copied" } else { "Copy table" })
                     .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, _| {
                         let (markdown, csv) = (markdown.clone(), csv.clone());
-                        menu.item(PopupMenuItem::new("Copy as Markdown").icon(::ui::menu::icon("file-text")).on_click(move |event, window, cx| markdown(event, window, cx)))
-                            .item(PopupMenuItem::new("Copy as CSV").icon(::ui::menu::icon("sheet")).on_click(move |event, window, cx| csv(event, window, cx)))
+                        menu.item(
+                            PopupMenuItem::new("Copy as Markdown")
+                                .icon(::ui::menu::icon("file-text"))
+                                .on_click(move |event, window, cx| markdown(event, window, cx)),
+                        )
+                        .item(
+                            PopupMenuItem::new("Copy as CSV")
+                                .icon(::ui::menu::icon("sheet"))
+                                .on_click(move |event, window, cx| csv(event, window, cx)),
+                        )
                     })
                     .on_open_change(held),
             )

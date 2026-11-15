@@ -40,14 +40,29 @@ impl ChatPane {
             .ghost()
             .small()
             .disabled(busy)
-            .tooltip(if busy { format!("{agent} is replying. Stop it first.") } else { format!("Start {agent} again, with your MCP servers as they are now") })
+            .tooltip(if busy {
+                format!("{agent} is replying. Stop it first.")
+            } else {
+                format!("Start {agent} again, with your MCP servers as they are now")
+            })
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.restart_session(cx)));
         Some(
             div()
                 .px(px(8.))
                 .pt(px(8.))
                 .pb(px(10.))
-                .child(div().flex().items_center().min_h(px(32.)).px(px(6.)).mb(px(4.)).text_size(px(11.)).font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child("Session"))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .min_h(px(32.))
+                        .px(px(6.))
+                        .mb(px(4.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(pal.muted_foreground)
+                        .child("Session"),
+                )
                 .child(div().px(px(2.)).child(div().relative().child(button).child(super::probe::probe("chat-details-restart-session"))))
                 .into_any_element(),
         )

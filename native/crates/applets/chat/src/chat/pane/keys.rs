@@ -33,8 +33,37 @@
 use super::*;
 use gpui_kit::actions;
 
-actions!(chat_keys, [NewChatKey, PreviousChat, NextChat, ToggleModelPicker, OpenEffortMenu, OpenPermissionsMenu, JumpToChat1, JumpToChat2, JumpToChat3, JumpToChat4, JumpToChat5, JumpToChat6, JumpToChat7, JumpToChat8, JumpToChat9, PasteIntoComposer, PasteAsText, StashPrompt, UndoListAction, CopyChatLink, SettleChat, PinChat, RenameChat, MarkChatUnread, ToggleChatList, FocusChatList]);
-
+actions!(
+    chat_keys,
+    [
+        NewChatKey,
+        PreviousChat,
+        NextChat,
+        ToggleModelPicker,
+        OpenEffortMenu,
+        OpenPermissionsMenu,
+        JumpToChat1,
+        JumpToChat2,
+        JumpToChat3,
+        JumpToChat4,
+        JumpToChat5,
+        JumpToChat6,
+        JumpToChat7,
+        JumpToChat8,
+        JumpToChat9,
+        PasteIntoComposer,
+        PasteAsText,
+        StashPrompt,
+        UndoListAction,
+        CopyChatLink,
+        SettleChat,
+        PinChat,
+        RenameChat,
+        MarkChatUnread,
+        ToggleChatList,
+        FocusChatList
+    ]
+);
 
 /// A row of the traits or permissions menu.
 pub(super) struct Choice {
@@ -51,7 +80,10 @@ impl ChatPane {
     pub(super) fn offered_modes(&self, cx: &App) -> Vec<RuntimeMode> {
         let provider = self.settings(cx).provider();
         let version = self.hub.read(cx).service.status(provider).version.clone();
-        RuntimeMode::ALL.into_iter().filter(|m| *m != RuntimeMode::Auto || chat_model::models::auto_supported(provider, version.as_deref())).collect()
+        RuntimeMode::ALL
+            .into_iter()
+            .filter(|m| *m != RuntimeMode::Auto || chat_model::models::auto_supported(provider, version.as_deref()))
+            .collect()
     }
 
     /// What the model picker's docked effort column and footer show.
@@ -68,7 +100,9 @@ impl ChatPane {
             modes: self.offered_modes(cx),
             mode: self.shown_mode(settings.mode, cx),
             share: self.shares_workspace(),
-            share_preview: self.workspace_state(cx).map(|state| if state.chars().count() > 600 { format!("{}…", state.chars().take(600).collect::<String>()) } else { state }),
+            share_preview: self
+                .workspace_state(cx)
+                .map(|state| if state.chars().count() > 600 { format!("{}…", state.chars().take(600).collect::<String>()) } else { state }),
             agent: provider.name(),
             // 552 px of popup and the composer's margins.
             stacked: width < 568.,
@@ -172,8 +206,17 @@ impl ChatPane {
     fn step_chat(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let ids = self.visible_chat_ids(cx);
         let target = match self.thread.as_ref().filter(|id| self.record(cx).is_some_and(|r| !r.messages.is_empty()) || ids.contains(id)) {
-            None => if forward { ids.first() } else { ids.last() },
-            Some(current) => ids.iter().position(|id| id == current).and_then(|at| if forward { ids.get(at + 1) } else { at.checked_sub(1).and_then(|at| ids.get(at)) }),
+            None => {
+                if forward {
+                    ids.first()
+                } else {
+                    ids.last()
+                }
+            }
+            Some(current) => ids
+                .iter()
+                .position(|id| id == current)
+                .and_then(|at| if forward { ids.get(at + 1) } else { at.checked_sub(1).and_then(|at| ids.get(at)) }),
         };
         if let Some(id) = target.cloned() {
             self.show_chat(id, window, cx);
@@ -228,7 +271,8 @@ impl ChatPane {
 
     /// The pane root's listeners for the keys above.
     pub(super) fn key_listeners(&self, root: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        let jump = |index: usize| move |this: &mut ChatPane, window: &mut Window, cx: &mut Context<ChatPane>| this.jump_to_chat(index, window, cx);
+        let jump =
+            |index: usize| move |this: &mut ChatPane, window: &mut Window, cx: &mut Context<ChatPane>| this.jump_to_chat(index, window, cx);
         let (j1, j2, j3, j4, j5, j6, j7, j8, j9) = (jump(0), jump(1), jump(2), jump(3), jump(4), jump(5), jump(6), jump(7), jump(8));
         root.on_action(cx.listener(|this, _: &NewChatKey, window, cx| this.new_chat(window, cx)))
             .on_action(cx.listener(|this, _: &PreviousChat, window, cx| this.step_chat(false, window, cx)))
@@ -246,11 +290,21 @@ impl ChatPane {
             .on_action(cx.listener(move |this, _: &JumpToChat8, window, cx| j8(this, window, cx)))
             .on_action(cx.listener(move |this, _: &JumpToChat9, window, cx| j9(this, window, cx)))
             .on_action(cx.listener(|this, _: &PasteIntoComposer, window, cx| this.paste_into_composer(window, cx)))
-            .on_action(cx.listener(|this, _: &CopyChatLink, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::CopyLink, window, cx)))
-            .on_action(cx.listener(|this, _: &SettleChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Settle, window, cx)))
-            .on_action(cx.listener(|this, _: &PinChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Pin, window, cx)))
-            .on_action(cx.listener(|this, _: &RenameChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Rename, window, cx)))
-            .on_action(cx.listener(|this, _: &MarkChatUnread, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::MarkUnread, window, cx)))
+            .on_action(cx.listener(|this, _: &CopyChatLink, window, cx| {
+                this.shown_chat_action(super::chat_actions::ChatAction::CopyLink, window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &SettleChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Settle, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &PinChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Pin, window, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &RenameChat, window, cx| this.shown_chat_action(super::chat_actions::ChatAction::Rename, window, cx)),
+            )
+            .on_action(cx.listener(|this, _: &MarkChatUnread, window, cx| {
+                this.shown_chat_action(super::chat_actions::ChatAction::MarkUnread, window, cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleChatList, _, cx| this.toggle_chat_list(cx)))
             .on_action(cx.listener(|this, _: &StashPrompt, window, cx| this.stash_key(window, cx)))
             .on_action(cx.listener(|this, _: &UndoListAction, _, cx| this.undo_last(cx)))
@@ -322,22 +376,32 @@ impl ChatPane {
         if self.tight_composer() {
             return None;
         }
-        let control = ::ui::ComposerControl::new("chat-permissions").with_size(self.control_size()).icon(icon).open(open).label(mode.label());
+        let control =
+            ::ui::ComposerControl::new("chat-permissions").with_size(self.control_size()).icon(icon).open(open).label(mode.label());
         Some(
             div()
                 .relative()
                 .flex_none()
-                .child(canvas(move |bounds, _, _| { placed.borrow_mut().insert("permissions".into(), bounds); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
                 .child(
-                    control
-                        .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "chat::OpenPermissionsMenu", cx))
-                        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                            if ::ui::press::reopens_click("chat-menu", event) {
-                                return;
-                            }
-                            this.open_menu(Menu::Permissions, cx)
-                        })),
+                    canvas(
+                        move |bounds, _, _| {
+                            placed.borrow_mut().insert("permissions".into(), bounds);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full(),
                 )
+                .child(control.tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "chat::OpenPermissionsMenu", cx)).on_click(
+                    cx.listener(|this, event: &ClickEvent, _, cx| {
+                        if ::ui::press::reopens_click("chat-menu", event) {
+                            return;
+                        }
+                        this.open_menu(Menu::Permissions, cx)
+                    }),
+                ))
                 .into_any_element(),
         )
     }

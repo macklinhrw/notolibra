@@ -201,7 +201,9 @@ impl<K: Copy + Eq + Hash + Ord> SpatialIndex<K> {
         out.extend(self.overflow.iter().filter(|(_, r)| overlaps(*r, rect)).map(|(k, _)| *k));
         let Some(q) = self.placement_for_query(rect) else {
             // A degenerate query (NaN, infinite or negative extent): test every box.
-            out.extend(self.entries.iter().filter(|(_, (r, place))| matches!(place, Place::Cells(_)) && overlaps(*r, rect)).map(|(k, _)| *k));
+            out.extend(
+                self.entries.iter().filter(|(_, (r, place))| matches!(place, Place::Cells(_)) && overlaps(*r, rect)).map(|(k, _)| *k),
+            );
             return;
         };
         let mut visit = |cell: (i32, i32), list: &Vec<(K, Rect)>| {
@@ -289,7 +291,11 @@ mod tests {
         assert_eq!(index.remove(3), None);
         assert_eq!(index.query(Rect::new(400.0, 400.0, 200.0, 200.0)), vec![2]);
         index.insert(4, Rect::new(f64::NAN, 0.0, 1.0, 1.0));
-        assert_eq!(sorted(index.query(Rect::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY))), Vec::<u32>::new(), "NaN never overlaps; -inf + inf is NaN");
+        assert_eq!(
+            sorted(index.query(Rect::new(f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY))),
+            Vec::<u32>::new(),
+            "NaN never overlaps; -inf + inf is NaN"
+        );
         index.clear();
         assert!(index.is_empty() && index.query(Rect::new(0.0, 0.0, 1e9, 1e9)).is_empty());
     }

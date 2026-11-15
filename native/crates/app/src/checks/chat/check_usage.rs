@@ -16,8 +16,8 @@
 //!   kept; pictures wide and narrow, in a dark and a light theme.
 
 use crate::checks::chat::check::*;
-use chat_model::usage::Provider;
 use chat_model::Role;
+use chat_model::usage::Provider;
 #[allow(unused_imports)]
 use gpui_kit::*;
 use std::path::Path;
@@ -72,8 +72,10 @@ pub fn seed(root: &Path, store: &chat_store::ThreadStore, vault: &str) {
     std::fs::create_dir_all(&codex).unwrap();
     std::fs::create_dir_all(&claude).unwrap();
     let (t1, t2, t3) = (now - 3 * HOUR, now - 3 * HOUR + 10 * 60_000, now - HOUR);
-    let meta = json!({ "type": "session_meta", "timestamp": iso(t1), "payload": { "type": "session_meta", "id": CODEX_SESSION } }).to_string();
-    let context = json!({ "type": "turn_context", "timestamp": iso(t1), "payload": { "type": "turn_context", "model": "gpt-5.5" } }).to_string();
+    let meta =
+        json!({ "type": "session_meta", "timestamp": iso(t1), "payload": { "type": "session_meta", "id": CODEX_SESSION } }).to_string();
+    let context =
+        json!({ "type": "turn_context", "timestamp": iso(t1), "payload": { "type": "turn_context", "model": "gpt-5.5" } }).to_string();
     let a = token_count(t1 + 5000, counts(10_000, 4000, 500), counts(10_000, 4000, 500));
     let b = token_count(t2, counts(20_000, 15_000, 1000), counts(30_000, 19_000, 1500));
     std::fs::write(codex.join("rollout-a.jsonl"), [meta.clone(), context.clone(), a.clone(), b].join("\n") + "\n").unwrap();
@@ -82,15 +84,25 @@ pub fn seed(root: &Path, store: &chat_store::ThreadStore, vault: &str) {
     std::fs::write(codex.join("rollout-b.jsonl"), [meta, context, a, c].join("\n") + "\n").unwrap();
     // Claude: one message's two blocks, a fast request, an unpriced model; a fork's copy and one more, 30 hours ago.
     let t4 = now - 5 * HOUR;
-    let opus = json!({ "input_tokens": 1000, "cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 2000, "output_tokens": 800 });
+    let opus =
+        json!({ "input_tokens": 1000, "cache_read_input_tokens": 20_000, "cache_creation_input_tokens": 2000, "output_tokens": 800 });
     let lines = [
         claude_line(t4, "usage-claude-1", "1", "claude-opus-5-5", opus.clone()),
         claude_line(t4, "usage-claude-1", "1", "claude-opus-5-5", opus.clone()),
-        claude_line(t4 + 60_000, "usage-claude-1", "2", "claude-opus-5-5", json!({ "input_tokens": 500, "output_tokens": 100, "speed": "fast" })),
+        claude_line(
+            t4 + 60_000,
+            "usage-claude-1",
+            "2",
+            "claude-opus-5-5",
+            json!({ "input_tokens": 500, "output_tokens": 100, "speed": "fast" }),
+        ),
         claude_line(t4 + 120_000, "usage-claude-1", "3", "kimi-k3", json!({ "input_tokens": 3000, "output_tokens": 400 })),
     ];
     std::fs::write(claude.join("usage-claude-1.jsonl"), lines.join("\n") + "\n").unwrap();
-    let fork = [claude_line(t4, "usage-claude-2", "1", "claude-opus-5-5", opus), claude_line(now - 30 * HOUR, "usage-claude-2", "4", "claude-opus-5-5", json!({ "input_tokens": 100, "output_tokens": 50 }))];
+    let fork = [
+        claude_line(t4, "usage-claude-2", "1", "claude-opus-5-5", opus),
+        claude_line(now - 30 * HOUR, "usage-claude-2", "4", "claude-opus-5-5", json!({ "input_tokens": 100, "output_tokens": 50 })),
+    ];
     std::fs::write(claude.join("usage-claude-2.jsonl"), fork.join("\n") + "\n").unwrap();
     // LiteLLM's shape, two models.
     let rates = json!({
@@ -100,7 +112,19 @@ pub fn seed(root: &Path, store: &chat_store::ThreadStore, vault: &str) {
     std::fs::write(root.join("rates.json"), rates.to_string()).unwrap();
     // A chat of ours on that Codex session.
     let meta: ThreadMeta = serde_json::from_value(json!({ "id": FIXTURE_CHAT, "vault": vault, "title": "Usage fixture chat", "createdAt": now - 4 * HOUR, "updatedAt": now - HOUR, "settings": { "provider": "codex", "mode": "approval-required" }, "status": "idle", "linksMigrated": true, "providerThreadId": CODEX_SESSION })).unwrap();
-    let message = Arc::new(ChatMessage { id: "usage-u".into(), role: Role::User, text: "Plan the garden".into(), created_at: now - 4 * HOUR, turn_id: None, streaming: None, steer: None, context: None, workspace: None, images: None, files: None });
+    let message = Arc::new(ChatMessage {
+        id: "usage-u".into(),
+        role: Role::User,
+        text: "Plan the garden".into(),
+        created_at: now - 4 * HOUR,
+        turn_id: None,
+        streaming: None,
+        steer: None,
+        context: None,
+        workspace: None,
+        images: None,
+        files: None,
+    });
     let _ = store.snapshot(&ThreadRecord { meta, messages: vec![message], activities: Vec::new(), turns: Vec::new() });
     // SAFETY: set before the chat runtime and the Usage page start.
     unsafe {
@@ -148,15 +172,25 @@ async fn click(r: &Run, name: &str, cx: &mut AsyncApp) -> bool {
 
 /// Waits for an answer after `asked`, the page done reading.
 async fn answered(r: &Run, cx: &mut AsyncApp, check: impl Fn(&crate::chat::usage_page::UsagePage) -> bool) -> bool {
-    r.d.until(10_000, cx, |cx| page(cx).is_some_and(|p| cx.update(|cx| {
-        let p = p.read(cx);
-        !p.busy() && p.snapshot.is_some() && check(p)
-    }))).await.is_some()
+    r.d.until(10_000, cx, |cx| {
+        page(cx).is_some_and(|p| {
+            cx.update(|cx| {
+                let p = p.read(cx);
+                !p.busy() && p.snapshot.is_some() && check(p)
+            })
+        })
+    })
+    .await
+    .is_some()
 }
 
 pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: &mut AsyncApp) {
     let dirs = chat_runtime::usage::Dirs::from_env();
-    r.d.ok("the hidden run reads only the fixture folders", dirs.codex.as_deref() == Some(&root.join("codex")) && dirs.claude.as_deref() == Some(&root.join("claude")), format!("{dirs:?}"));
+    r.d.ok(
+        "the hidden run reads only the fixture folders",
+        dirs.codex.as_deref() == Some(&root.join("codex")) && dirs.claude.as_deref() == Some(&root.join("claude")),
+        format!("{dirs:?}"),
+    );
     let support = crate::vaults::support_dir().map(Path::to_owned).unwrap_or_default();
     let _ = std::fs::remove_dir_all(support.join("usage"));
 
@@ -165,19 +199,42 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     press(r, U, "u", CMD | ALT, cx).await;
     let opened = r.d.until(5000, cx, |cx| page(cx).is_some()).await.is_some();
     let metric = page(cx).map(|p| cx.update(|cx| p.read(cx).prefs.metric));
-    r.d.ok("⌥⌘U opens the Usage page, on Limits at first (T3's default)", opened && metric == Some(crate::chat::usage_page::Metric::Limits), format!("{metric:?}"));
+    r.d.ok(
+        "⌥⌘U opens the Usage page, on Limits at first (T3's default)",
+        opened && metric == Some(crate::chat::usage_page::Metric::Limits),
+        format!("{metric:?}"),
+    );
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
-    let windows = r.d.until(8000, cx, |cx| cx.update(|cx| hub.read(cx).service.engine().limits(chat_model::ProviderId::Codex).is_some_and(|l| l.windows.len() == 2 && l.reset_credits == Some(1)))).await.is_some();
+    let windows =
+        r.d.until(8000, cx, |cx| {
+            cx.update(|cx| {
+                hub.read(cx)
+                    .service
+                    .engine()
+                    .limits(chat_model::ProviderId::Codex)
+                    .is_some_and(|l| l.windows.len() == 2 && l.reset_credits == Some(1))
+            })
+        })
+        .await
+        .is_some();
     r.d.frames(200, cx).await;
-    let bars = crate::chat::pane::probe::probed("chat-usage-limit-codex-primary").is_some() && crate::chat::pane::probe::probed("chat-usage-limit-codex-secondary").is_some();
+    let bars = crate::chat::pane::probe::probed("chat-usage-limit-codex-primary").is_some()
+        && crate::chat::pane::probe::probed("chat-usage-limit-codex-secondary").is_some();
     r.d.ok("Limits shows the Codex account's two windows with their bars", windows && bars, format!("windows {windows} bars {bars}"));
     r.d.shot("usage-limits", None, cx).await;
     let pressed = click(r, "chat-usage-use-reset", cx).await;
     r.d.frames(300, cx).await;
     press(r, RETURN, "\r", 0, cx).await;
-    let reset = r.d.until(8000, cx, |cx| cx.update(|cx| matches!(&hub.read(cx).service.reset_credit, Some(Some(Ok(o))) if o == "reset"))).await.is_some();
+    let reset =
+        r.d.until(8000, cx, |cx| cx.update(|cx| matches!(&hub.read(cx).service.reset_credit, Some(Some(Ok(o))) if o == "reset")))
+            .await
+            .is_some();
     let logged = std::fs::read_to_string(&r.log).unwrap_or_default().contains("account/rateLimitResetCredit/consume");
-    r.d.ok("Use reset asks first, then redeems one credit with an idempotency key", pressed && reset && logged, format!("pressed {pressed} reset {reset} logged {logged}"));
+    r.d.ok(
+        "Use reset asks first, then redeems one credit with an idempotency key",
+        pressed && reset && logged,
+        format!("pressed {pressed} reset {reset} logged {logged}"),
+    );
 
     // ---- C: cost, every section ----
     r.focus_page(cx);
@@ -185,12 +242,32 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     let read = answered(r, cx, |_| true).await;
     let shown = figures(cx);
     // Codex: 10,500 + 21,000 + 5,200 tokens, $0.0315; Claude: 23,800 + 600 (fast) + 3,400 (unpriced) + 150, $0.05925.
-    let exact = shown.as_ref().is_some_and(|(cost, tokens, sessions, unpriced, _)| close(*cost, 0.09075) && *tokens == 64_650 && *sessions == 3 && close(*unpriced, 1. / 7.));
-    r.d.ok("C shows cost: the fixtures' figures exactly, repeats and copies counted once, the fast request at its tier, kimi unpriced", read && exact, format!("{shown:?}"));
+    let exact = shown.as_ref().is_some_and(|(cost, tokens, sessions, unpriced, _)| {
+        close(*cost, 0.09075) && *tokens == 64_650 && *sessions == 3 && close(*unpriced, 1. / 7.)
+    });
+    r.d.ok(
+        "C shows cost: the fixtures' figures exactly, repeats and copies counted once, the fast request at its tier, kimi unpriced",
+        read && exact,
+        format!("{shown:?}"),
+    );
     r.d.frames(200, cx).await;
-    let sections = ["chat-usage-total", "chat-usage-provider-codex", "chat-usage-provider-claude", "chat-usage-chart", "chat-usage-totals", "chat-usage-shares", "chat-usage-table", "chat-usage-chats", "chat-usage-prices"];
+    let sections = [
+        "chat-usage-total",
+        "chat-usage-provider-codex",
+        "chat-usage-provider-claude",
+        "chat-usage-chart",
+        "chat-usage-totals",
+        "chat-usage-shares",
+        "chat-usage-table",
+        "chat-usage-chats",
+        "chat-usage-prices",
+    ];
     let missing: Vec<&str> = sections.iter().copied().filter(|s| crate::chat::pane::probe::probed(s).is_none()).collect();
-    r.d.ok("every section is drawn: total, providers, chart, totals, shares, breakdown, by chat, prices", missing.is_empty(), format!("missing {missing:?}"));
+    r.d.ok(
+        "every section is drawn: total, providers, chart, totals, shares, breakdown, by chat, prices",
+        missing.is_empty(),
+        format!("missing {missing:?}"),
+    );
     r.d.shot("usage-cost", None, cx).await;
 
     // ---- T, then the periods ----
@@ -203,7 +280,11 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     press(r, DIGITS[0], "1", 0, cx).await;
     let hourly = answered(r, cx, |p| p.snapshot.as_ref().is_some_and(|s| s.window.hours.is_some())).await;
     let day = figures(cx);
-    r.d.ok("1: the past 24 hours by hour, the 30-hour-old request left out", hourly && day.as_ref().is_some_and(|f| f.1 == 64_500 && close(f.0, 0.089)), format!("{day:?}"));
+    r.d.ok(
+        "1: the past 24 hours by hour, the 30-hour-old request left out",
+        hourly && day.as_ref().is_some_and(|f| f.1 == 64_500 && close(f.0, 0.089)),
+        format!("{day:?}"),
+    );
     r.d.shot("usage-24h", None, cx).await;
     r.focus_page(cx);
     press(r, DIGITS[1], "2", 0, cx).await;
@@ -221,12 +302,17 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     if let Some(p) = page(cx) {
         p.update(cx, |p, cx| p.show_all_providers(cx));
     }
-    r.d.ok("hiding Claude Code leaves Codex's figures alone", codex_only.as_ref().is_some_and(|f| f.1 == 36_700 && close(f.0, 0.0315)), format!("{codex_only:?}"));
+    r.d.ok(
+        "hiding Claude Code leaves Codex's figures alone",
+        codex_only.as_ref().is_some_and(|f| f.1 == 36_700 && close(f.0, 0.0315)),
+        format!("{codex_only:?}"),
+    );
     if let Some(p) = page(cx) {
         p.update(cx, |p, cx| p.set_breakdown(crate::chat::usage_page::Breakdown::Time, cx));
     }
     r.d.frames(150, cx).await;
-    let by_day = crate::chat::pane::probe::probed("chat-usage-table").is_some() && page(cx).is_some_and(|p| cx.update(|cx| p.read(cx).breakdown == crate::chat::usage_page::Breakdown::Time));
+    let by_day = crate::chat::pane::probe::probed("chat-usage-table").is_some()
+        && page(cx).is_some_and(|p| cx.update(|cx| p.read(cx).breakdown == crate::chat::usage_page::Breakdown::Time));
     r.d.shot("usage-by-day", None, cx).await;
     if let Some(p) = page(cx) {
         p.update(cx, |p, cx| p.set_breakdown(crate::chat::usage_page::Breakdown::Model, cx));
@@ -256,7 +342,11 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
         r.d.frames(80, cx).await;
         let saved = r.d.with_window(cx, |window, cx| d.update(cx, |d, cx| d.save(window, cx))).unwrap_or(true);
         let error = cx.update(|cx| d.read(cx).errors.values().next().cloned());
-        r.d.ok("a negative price is refused, the row says why", !saved && error.as_deref() == Some("Use non-negative numbers for prices."), format!("{error:?}"));
+        r.d.ok(
+            "a negative price is refused, the row says why",
+            !saved && error.as_deref() == Some("Use non-negative numbers for prices."),
+            format!("{error:?}"),
+        );
         r.d.with_window(cx, |window, cx| d.update(cx, |d, cx| d.fill(0, ["kimi-k3", "", "2", "10", "", ""], window, cx)));
         r.d.frames(80, cx).await;
     }
@@ -264,17 +354,28 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     let priced = answered(r, cx, |p| p.summary.unpriced_share == 0.).await;
     let after = figures(cx);
     let file = std::fs::read_to_string(support.join("usage/prices.json")).unwrap_or_default();
-    r.d.ok("Save changes keeps the price and prices kimi-k3 into the totals (+$0.01)", saved && priced && after.as_ref().is_some_and(|f| close(f.0, 0.10075)) && file.contains("kimi-k3"), format!("{after:?} {file}"));
+    r.d.ok(
+        "Save changes keeps the price and prices kimi-k3 into the totals (+$0.01)",
+        saved && priced && after.as_ref().is_some_and(|f| close(f.0, 0.10075)) && file.contains("kimi-k3"),
+        format!("{after:?} {file}"),
+    );
 
     // ---- a grown rollout, read from where it stopped ----
     use std::io::Write as _;
     let rollout = root.join("codex/2026/11/05/rollout-a.jsonl");
-    let _ = std::fs::OpenOptions::new().append(true).open(&rollout).and_then(|mut f| f.write_all(format!("{}\n", grown_line(now_ms())).as_bytes()));
+    let _ = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&rollout)
+        .and_then(|mut f| f.write_all(format!("{}\n", grown_line(now_ms())).as_bytes()));
     r.focus_page(cx);
     press(r, R, "r", 0, cx).await;
     let grown = answered(r, cx, |p| p.summary.tokens == 64_650 + 1100).await;
     let reads = figures(cx).map(|f| f.4);
-    r.d.ok("R reads again: only the grown rollout is read, the rest from the cache", grown && reads.as_deref() == Some(&[1, 0][..]), format!("{reads:?}"));
+    r.d.ok(
+        "R reads again: only the grown rollout is read, the rest from the cache",
+        grown && reads.as_deref() == Some(&[1, 0][..]),
+        format!("{reads:?}"),
+    );
     r.d.ok("the scan cache is kept in the support folder", support.join("usage/scan-cache.json").exists(), String::new());
 
     // ---- pictures: narrow, and a light theme ----
@@ -285,14 +386,18 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     r.d.shot("usage-narrow", None, cx).await;
     r.d.with_window(cx, |window, _| window.resize(before));
     r.d.frames(300, cx).await;
-    let _ = cx.update(|cx| crate::appearance::save("theme", note_model::settings::SettingValue::Id(note_model::palette::ThemeId::Solarized.id().into()), cx));
+    let _ = cx.update(|cx| {
+        crate::appearance::save("theme", note_model::settings::SettingValue::Id(note_model::palette::ThemeId::Solarized.id().into()), cx)
+    });
     r.d.frames(400, cx).await;
     r.d.shot("usage-cost-solarized", None, cx).await;
     r.focus_page(cx);
     press(r, L, "l", 0, cx).await;
     r.d.frames(300, cx).await;
     r.d.shot("usage-limits-solarized", None, cx).await;
-    let _ = cx.update(|cx| crate::appearance::save("theme", note_model::settings::SettingValue::Id(note_model::palette::ThemeId::SecondBrain.id().into()), cx));
+    let _ = cx.update(|cx| {
+        crate::appearance::save("theme", note_model::settings::SettingValue::Id(note_model::palette::ThemeId::SecondBrain.id().into()), cx)
+    });
     r.focus_page(cx);
     press(r, C, "c", 0, cx).await;
     r.d.frames(300, cx).await;
@@ -304,24 +409,34 @@ pub async fn usage_steps(r: &mut Run, pane: &Entity<ChatPane>, root: &Path, cx: 
     }
     r.d.frames(300, cx).await;
     r.d.shot("usage-by-chat", None, cx).await;
-    let row = page(cx).and_then(|p| cx.update(|cx| {
-        let p = p.read(cx);
-        p.summary.sessions_list.iter().position(|s| p.chat_of(&s.session_id).is_some_and(|(id, _)| id == FIXTURE_CHAT))
-    }));
+    let row = page(cx).and_then(|p| {
+        cx.update(|cx| {
+            let p = p.read(cx);
+            p.summary.sessions_list.iter().position(|s| p.chat_of(&s.session_id).is_some_and(|(id, _)| id == FIXTURE_CHAT))
+        })
+    });
     let pressed = match row {
         Some(i) => click(r, &format!("chat-usage-chat-{i}"), cx).await,
         None => false,
     };
     let closed = r.d.until(5000, cx, |cx| page(cx).is_none()).await.is_some();
     let shown = r.d.until(5000, cx, |cx| cx.update(|cx| pane.read(cx).thread_id() == Some(FIXTURE_CHAT))).await.is_some();
-    r.d.ok("a chat of ours in By chat opens it, the page closing", pressed && closed && shown, format!("row {row:?} closed {closed} shown {shown}"));
+    r.d.ok(
+        "a chat of ours in By chat opens it, the page closing",
+        pressed && closed && shown,
+        format!("row {row:?} closed {closed} shown {shown}"),
+    );
 
     // ---- kept choices, Esc ----
     r.focus(pane, cx);
     press(r, U, "u", CMD | ALT, cx).await;
     let again = r.d.until(5000, cx, |cx| page(cx).is_some()).await.is_some();
     let kept = page(cx).map(|p| cx.update(|cx| (p.read(cx).prefs.metric, p.read(cx).prefs.window_days)));
-    r.d.ok("opened again, it keeps the measure and the period", again && kept == Some((crate::chat::usage_page::Metric::Cost, 7)), format!("{kept:?}"));
+    r.d.ok(
+        "opened again, it keeps the measure and the period",
+        again && kept == Some((crate::chat::usage_page::Metric::Cost, 7)),
+        format!("{kept:?}"),
+    );
     press(r, ESCAPE, "\u{1b}", 0, cx).await;
     let gone = r.d.until(3000, cx, |cx| page(cx).is_none()).await.is_some();
     r.d.ok("Esc closes it", gone, String::new());

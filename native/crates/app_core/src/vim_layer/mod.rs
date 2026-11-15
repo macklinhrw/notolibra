@@ -150,7 +150,12 @@ pub fn open_command_line(window: &mut Window, cx: &mut App) {
 /// Opens the layer's one-line prompt for a view that answers it itself
 /// (terminal-normal's `/` and `?`): `answer` hears Enter's text or Escape,
 /// and puts focus back where it wants it.
-pub fn open_prompt(kind: crate::vim_mode::PromptKind, answer: impl Fn(crate::vim_mode::Answer, &mut Window, &mut App) + 'static, window: &mut Window, cx: &mut App) {
+pub fn open_prompt(
+    kind: crate::vim_mode::PromptKind,
+    answer: impl Fn(crate::vim_mode::Answer, &mut Window, &mut App) + 'static,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if let Some(layer) = view::layer(window, cx) {
         let answer: std::rc::Rc<dyn Fn(crate::vim_mode::Answer, &mut Window, &mut App)> = std::rc::Rc::new(answer);
         layer.update(cx, |layer, cx| layer.open_view_prompt(kind, answer, window, cx));
@@ -168,7 +173,14 @@ pub fn say(text: &str, window: &mut Window, cx: &mut App) {
 /// `choose` is given (`q:`'s history: ↵ hands it the chosen line), else
 /// text to read (a shell command's output). `selected` is the row lit
 /// first.
-pub fn open_list(title: &str, items: Vec<String>, selected: usize, choose: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>>, window: &mut Window, cx: &mut App) {
+pub fn open_list(
+    title: &str,
+    items: Vec<String>,
+    selected: usize,
+    choose: Option<std::rc::Rc<dyn Fn(String, &mut Window, &mut App)>>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if let Some(layer) = view::layer(window, cx) {
         layer.update(cx, |layer, cx| layer.open_list(title.to_owned(), items, selected, choose, cx));
     }

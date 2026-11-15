@@ -1,7 +1,7 @@
 //! Turning the kernel's iopub, shell and stdin messages into
 //! [`KernelEvent`]s, with outputs shaped as nbformat 4 stores them.
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::{KernelEvent, KernelStatus};
 
@@ -15,7 +15,9 @@ pub(crate) fn events(msg_type: &str, content: &Value, parent: &str) -> Vec<Kerne
     let count = || content.get("execution_count").and_then(Value::as_i64).filter(|count| *count > 0);
     match msg_type {
         "execute_input" => count().map(|execution_count| KernelEvent::ExecuteInput { parent, execution_count }).into_iter().collect(),
-        "stream" => vec![KernelEvent::Output { parent, output: json!({"output_type": "stream", "name": text("name"), "text": text("text")}) }],
+        "stream" => {
+            vec![KernelEvent::Output { parent, output: json!({"output_type": "stream", "name": text("name"), "text": text("text")}) }]
+        }
         "display_data" => {
             let mut output = display_output("display_data", content);
             if let Some(id) = display_id(content) {
@@ -41,14 +43,21 @@ pub(crate) fn events(msg_type: &str, content: &Value, parent: &str) -> Vec<Kerne
         }
         "error" => {
             let traceback = content.get("traceback").cloned().filter(Value::is_array).unwrap_or_else(|| json!([]));
-            vec![KernelEvent::Output { parent, output: json!({"output_type": "error", "ename": text("ename"), "evalue": text("evalue"), "traceback": traceback}) }]
+            vec![KernelEvent::Output {
+                parent,
+                output: json!({"output_type": "error", "ename": text("ename"), "evalue": text("evalue"), "traceback": traceback}),
+            }]
         }
         "clear_output" => vec![KernelEvent::ClearOutput { parent, wait: content.get("wait").and_then(Value::as_bool).unwrap_or(false) }],
         "execute_reply" => {
             let status = content.get("status").and_then(Value::as_str).unwrap_or("ok").to_string();
             vec![KernelEvent::ExecuteReply { parent, status, execution_count: count() }]
         }
-        "input_request" => vec![KernelEvent::InputRequest { parent, prompt: text("prompt"), password: content.get("password").and_then(Value::as_bool).unwrap_or(false) }],
+        "input_request" => vec![KernelEvent::InputRequest {
+            parent,
+            prompt: text("prompt"),
+            password: content.get("password").and_then(Value::as_bool).unwrap_or(false),
+        }],
         _ => Vec::new(),
     }
 }
@@ -59,7 +68,13 @@ pub(crate) fn comm(msg_type: &str, content: &Value, parent: &str, buffers: Vec<V
     let data = content.get("data").cloned().unwrap_or_else(|| json!({}));
     let parent = parent.to_string();
     match msg_type {
-        "comm_open" => Some(KernelEvent::CommOpen { parent, comm_id, target_name: content.get("target_name").and_then(Value::as_str).unwrap_or_default().to_string(), data, buffers }),
+        "comm_open" => Some(KernelEvent::CommOpen {
+            parent,
+            comm_id,
+            target_name: content.get("target_name").and_then(Value::as_str).unwrap_or_default().to_string(),
+            data,
+            buffers,
+        }),
         "comm_msg" => Some(KernelEvent::CommMsg { parent, comm_id, data, buffers }),
         "comm_close" => Some(KernelEvent::CommClose { comm_id }),
         _ => None,
@@ -106,13 +121,20 @@ mod tests {
 
     #[test]
     fn outputs_are_nbformat_objects() {
-        assert_eq!(output(events("stream", &json!({"name": "stdout", "text": "hi\n"}), "p")), json!({"output_type": "stream", "name": "stdout", "text": "hi\n"}));
+        assert_eq!(
+            output(events("stream", &json!({"name": "stdout", "text": "hi\n"}), "p")),
+            json!({"output_type": "stream", "name": "stdout", "text": "hi\n"})
+        );
         assert_eq!(
             output(events("execute_result", &json!({"execution_count": 3, "data": {"text/plain": "2"}, "metadata": {}}), "p")),
             json!({"output_type": "execute_result", "execution_count": 3, "data": {"text/plain": "2"}, "metadata": {}})
         );
         assert_eq!(
-            output(events("display_data", &json!({"data": {"image/png": "iVBO"}, "metadata": {"image/png": {"width": 1}}, "transient": {}}), "p")),
+            output(events(
+                "display_data",
+                &json!({"data": {"image/png": "iVBO"}, "metadata": {"image/png": {"width": 1}}, "transient": {}}),
+                "p"
+            )),
             json!({"output_type": "display_data", "data": {"image/png": "iVBO"}, "metadata": {"image/png": {"width": 1}}})
         );
         assert_eq!(
@@ -129,9 +151,15 @@ mod tests {
     fn other_messages() {
         assert_eq!(
             events("update_display_data", &json!({"data": {"text/plain": "b"}, "metadata": {}, "transient": {"display_id": "d1"}}), ""),
-            [KernelEvent::UpdateDisplay { display_id: "d1".into(), output: json!({"output_type": "display_data", "data": {"text/plain": "b"}, "metadata": {}, "transient": {"display_id": "d1"}}) }]
+            [KernelEvent::UpdateDisplay {
+                display_id: "d1".into(),
+                output: json!({"output_type": "display_data", "data": {"text/plain": "b"}, "metadata": {}, "transient": {"display_id": "d1"}})
+            }]
         );
-        assert_eq!(events("execute_input", &json!({"code": "1", "execution_count": 4}), "p"), [KernelEvent::ExecuteInput { parent: "p".into(), execution_count: 4 }]);
+        assert_eq!(
+            events("execute_input", &json!({"code": "1", "execution_count": 4}), "p"),
+            [KernelEvent::ExecuteInput { parent: "p".into(), execution_count: 4 }]
+        );
         assert_eq!(events("clear_output", &json!({"wait": true}), "p"), [KernelEvent::ClearOutput { parent: "p".into(), wait: true }]);
         assert_eq!(
             events("execute_reply", &json!({"status": "aborted", "execution_count": 0}), "p"),

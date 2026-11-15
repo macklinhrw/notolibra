@@ -35,7 +35,13 @@ pub struct GraphNote {
 
 impl GraphNote {
     /// A note's projection from its raw reference targets.
-    pub fn new(path: &str, title: &str, aliases: Vec<String>, tags: Vec<String>, references: impl IntoIterator<Item = String>) -> GraphNote {
+    pub fn new(
+        path: &str,
+        title: &str,
+        aliases: Vec<String>,
+        tags: Vec<String>,
+        references: impl IntoIterator<Item = String>,
+    ) -> GraphNote {
         let mut references: Vec<String> = references.into_iter().collect();
         references.sort();
         references.dedup();
@@ -177,7 +183,11 @@ impl GraphFilter {
 pub fn build_graph(catalog: &GraphCatalog) -> GraphData {
     let notes: Vec<(String, Vec<String>)> = catalog.notes.iter().map(|n| (n.path.clone(), n.aliases.clone())).collect();
     let resolver = PageResolver::new(&catalog.root, &notes, &catalog.folders, &catalog.files);
-    let mut nodes: Vec<GraphNode> = catalog.notes.iter().map(|n| GraphNode { id: n.path.clone(), title: n.title.clone(), path: Some(n.path.clone()), tag: false, degree: 0 }).collect();
+    let mut nodes: Vec<GraphNode> = catalog
+        .notes
+        .iter()
+        .map(|n| GraphNode { id: n.path.clone(), title: n.title.clone(), path: Some(n.path.clone()), tag: false, degree: 0 })
+        .collect();
     let mut index: HashMap<String, u32> = nodes.iter().enumerate().map(|(i, n)| (n.id.clone(), i as u32)).collect();
     let mut edges: Vec<GraphEdge> = Vec::new();
     let mut pairs: HashMap<(u32, u32), usize> = HashMap::new();
@@ -287,7 +297,8 @@ pub fn filter_graph(graph: &GraphData, filter: &GraphFilter) -> GraphData {
             nodes.push(GraphNode { degree: degree[i], ..node.clone() });
         }
     }
-    let edges = kept.into_iter().map(|e| GraphEdge { source: remap[e.source as usize], target: remap[e.target as usize], tag: e.tag }).collect();
+    let edges =
+        kept.into_iter().map(|e| GraphEdge { source: remap[e.source as usize], target: remap[e.target as usize], tag: e.tag }).collect();
     GraphData { nodes, edges }
 }
 
@@ -357,7 +368,12 @@ impl Camera {
     /// `zoom(factor, cx, cy)`: about a view point, clamped.
     pub fn zoom(self, factor: f32, cx: f32, cy: f32, width: f32, height: f32) -> Camera {
         let next = (self.scale * factor).clamp(MIN_SCALE, MAX_SCALE);
-        Camera { x: self.x + (cx - width / 2.) * (1. / next - 1. / self.scale), y: self.y + (cy - height / 2.) * (1. / next - 1. / self.scale), scale: next, automatic: false }
+        Camera {
+            x: self.x + (cx - width / 2.) * (1. / next - 1. / self.scale),
+            y: self.y + (cy - height / 2.) * (1. / next - 1. / self.scale),
+            scale: next,
+            automatic: false,
+        }
     }
 
     /// A world point on the view.
@@ -400,7 +416,11 @@ mod tests {
     }
 
     fn pairs(graph: &GraphData) -> Vec<(&str, &str, bool)> {
-        graph.edges.iter().map(|e| (graph.nodes[e.source as usize].id.as_str(), graph.nodes[e.target as usize].id.as_str(), e.tag)).collect()
+        graph
+            .edges
+            .iter()
+            .map(|e| (graph.nodes[e.source as usize].id.as_str(), graph.nodes[e.target as usize].id.as_str(), e.tag))
+            .collect()
     }
 
     #[test]
@@ -436,11 +456,23 @@ mod tests {
 
     #[test]
     fn bounded_neighbourhoods_then_filters_and_counts_visible_connections() {
-        let graph = build_graph(&catalog(vec![note("a.md", "[[b]]", &[]), note("b.md", "[[c]]", &[]), note("c.md", "[[d]]", &[]), note("d.md", "", &[]), note("orphan.md", "", &[])]));
+        let graph = build_graph(&catalog(vec![
+            note("a.md", "[[b]]", &[]),
+            note("b.md", "[[c]]", &[]),
+            note("c.md", "[[d]]", &[]),
+            note("d.md", "", &[]),
+            note("orphan.md", "", &[]),
+        ]));
         let defaults = GraphFilter::default();
         assert_eq!(ids(&filter_graph(&graph, &GraphFilter { focus: "a.md".into(), ..defaults.clone() })), ["a.md", "b.md"]);
-        assert_eq!(ids(&filter_graph(&graph, &GraphFilter { focus: "a.md".into(), depth: 2, ..defaults.clone() })), ["a.md", "b.md", "c.md"]);
-        assert_eq!(ids(&filter_graph(&graph, &GraphFilter { focus: "b.md".into(), depth: 9, ..defaults.clone() })), ["a.md", "b.md", "c.md", "d.md"]);
+        assert_eq!(
+            ids(&filter_graph(&graph, &GraphFilter { focus: "a.md".into(), depth: 2, ..defaults.clone() })),
+            ["a.md", "b.md", "c.md"]
+        );
+        assert_eq!(
+            ids(&filter_graph(&graph, &GraphFilter { focus: "b.md".into(), depth: 9, ..defaults.clone() })),
+            ["a.md", "b.md", "c.md", "d.md"]
+        );
         assert_eq!(filter_graph(&graph, &GraphFilter { orphans: false, ..defaults.clone() }).nodes.len(), 4);
         assert_eq!(filter_graph(&graph, &GraphFilter { query: "b".into(), ..defaults.clone() }).nodes[0].degree, 0);
         assert!(filter_graph(&graph, &GraphFilter { query: "absent".into(), ..defaults.clone() }).nodes.is_empty());
@@ -449,7 +481,12 @@ mod tests {
 
     #[test]
     fn tag_neighbourhoods_and_the_list_order() {
-        let graph = build_graph(&catalog(vec![note("a.md", "#idea [[b]]", &[]), note("b.md", "#idea", &[]), note("c.md", "#idea", &[]), note("d.md", "", &[])]));
+        let graph = build_graph(&catalog(vec![
+            note("a.md", "#idea [[b]]", &[]),
+            note("b.md", "#idea", &[]),
+            note("c.md", "#idea", &[]),
+            note("d.md", "", &[]),
+        ]));
         let around = filter_graph(&graph, &GraphFilter { tags: true, focus: "tag:idea".into(), ..GraphFilter::default() });
         assert_eq!(ids(&around), ["a.md", "b.md", "c.md", "tag:idea"]);
         let order: Vec<&str> = around.list_order().into_iter().map(|i| around.nodes[i as usize].title.as_str()).collect();
@@ -458,7 +495,11 @@ mod tests {
 
     #[test]
     fn a_ten_thousand_note_ring() {
-        let notes: Vec<GraphNote> = (0..10_000).map(|i| GraphNote::new(&format!("{i}.md"), &i.to_string(), Vec::new(), Vec::new(), [page_link(&((i + 1) % 10_000).to_string())])).collect();
+        let notes: Vec<GraphNote> = (0..10_000)
+            .map(|i| {
+                GraphNote::new(&format!("{i}.md"), &i.to_string(), Vec::new(), Vec::new(), [page_link(&((i + 1) % 10_000).to_string())])
+            })
+            .collect();
         let started = std::time::Instant::now();
         let graph = build_graph(&catalog(notes));
         let around = filter_graph(&graph, &GraphFilter { focus: "500.md".into(), depth: 2, ..GraphFilter::default() });
@@ -480,8 +521,12 @@ mod tests {
 
     #[test]
     fn reads_filters_from_pane_state() {
-        let state: Map<String, Value> = serde_json::from_str(r#"{"query":"x","focus":"a.md","tags":true,"orphans":false,"depth":7}"#).unwrap();
-        assert_eq!(GraphFilter::from_state(&state), GraphFilter { query: "x".into(), focus: "a.md".into(), tags: true, orphans: false, depth: 3 });
+        let state: Map<String, Value> =
+            serde_json::from_str(r#"{"query":"x","focus":"a.md","tags":true,"orphans":false,"depth":7}"#).unwrap();
+        assert_eq!(
+            GraphFilter::from_state(&state),
+            GraphFilter { query: "x".into(), focus: "a.md".into(), tags: true, orphans: false, depth: 3 }
+        );
         assert_eq!(GraphFilter::from_state(&Map::new()), GraphFilter::default());
     }
 

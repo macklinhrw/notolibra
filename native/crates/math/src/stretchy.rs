@@ -61,7 +61,9 @@ fn images_data(label: &str) -> Option<(&'static [&'static str], f64, f64, &'stat
 /// `stretchySvg`.
 pub fn stretchy_svg(group: &ParseNode, options: &Options) -> Result<Span> {
     let (label, base) = match &group.kind {
-        Kind::Accent { label, base, .. } | Kind::AccentUnder { label, base } | Kind::HorizBrace { label, base, .. } => (label.as_str(), Some(base)),
+        Kind::Accent { label, base, .. } | Kind::AccentUnder { label, base } | Kind::HorizBrace { label, base, .. } => {
+            (label.as_str(), Some(base))
+        }
         Kind::XArrow { label, .. } => (label.as_str(), None),
         _ => return Err(ParseError::internal("stretchySvg: unexpected group")),
     };
@@ -75,12 +77,25 @@ pub fn stretchy_svg(group: &ParseNode, options: &Options) -> Result<Span> {
         };
         let hat = label == "widehat" || label == "widecheck";
         let (view_box_width, view_box_height, height, path_name): (f64, f64, f64, &'static str) = if num_chars > 5 {
-            if hat { (2364.0, 420.0, 0.42, if label == "widehat" { "widehat4" } else { "widecheck4" }) } else { (2340.0, 312.0, 0.34, "tilde4") }
+            if hat {
+                (2364.0, 420.0, 0.42, if label == "widehat" { "widehat4" } else { "widecheck4" })
+            } else {
+                (2340.0, 312.0, 0.34, "tilde4")
+            }
         } else {
             let img_index = [1, 1, 2, 2, 3, 3][num_chars];
             if hat {
-                let names = if label == "widehat" { ["", "widehat1", "widehat2", "widehat3"] } else { ["", "widecheck1", "widecheck2", "widecheck3"] };
-                ([0.0, 1062.0, 2364.0, 2364.0, 2364.0][img_index], [0.0, 239.0, 300.0, 360.0, 420.0][img_index], [0.0, 0.24, 0.3, 0.3, 0.36, 0.42][img_index], names[img_index])
+                let names = if label == "widehat" {
+                    ["", "widehat1", "widehat2", "widehat3"]
+                } else {
+                    ["", "widecheck1", "widecheck2", "widecheck3"]
+                };
+                (
+                    [0.0, 1062.0, 2364.0, 2364.0, 2364.0][img_index],
+                    [0.0, 239.0, 300.0, 360.0, 420.0][img_index],
+                    [0.0, 0.24, 0.3, 0.3, 0.36, 0.42][img_index],
+                    names[img_index],
+                )
             } else {
                 (
                     [0.0, 600.0, 1033.0, 2339.0, 2340.0][img_index],
@@ -165,7 +180,13 @@ pub fn stretchy_enclose(inner: &DomNode, label: &str, top_pad: f64, bottom_pad: 
     } else {
         let mut lines = Vec::new();
         let line = |x1: &str, y1: &str, x2: &str, y2: &str| SvgChild::Line {
-            attributes: vec![("x1", x1.into()), ("y1", y1.into()), ("x2", x2.into()), ("y2", y2.into()), ("stroke-width", "0.046em".into())],
+            attributes: vec![
+                ("x1", x1.into()),
+                ("y1", y1.into()),
+                ("x2", x2.into()),
+                ("y2", y2.into()),
+                ("stroke-width", "0.046em".into()),
+            ],
         };
         if label == "bcancel" || label == "xcancel" {
             lines.push(line("0", "0", "100%", "100%"));

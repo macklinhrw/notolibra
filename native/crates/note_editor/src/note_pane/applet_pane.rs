@@ -33,7 +33,8 @@ impl NotePane {
             }
             let Some(open) = self.open.clone() else { return false };
             let location = NoteLocation { vault: self.vault.clone(), note: self.relative(&open) };
-            self.applet = note_applet::create(kind, location, text, editable, |pane: &mut NotePane, event, cx| pane.applet_event(event, cx), cx);
+            self.applet =
+                note_applet::create(kind, location, text, editable, |pane: &mut NotePane, event, cx| pane.applet_event(event, cx), cx);
         }
         self.prefix.clear();
         self.warning = None;

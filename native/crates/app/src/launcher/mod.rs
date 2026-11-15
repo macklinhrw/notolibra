@@ -44,7 +44,9 @@ pub mod recent;
 
 use crate::appearance;
 use applets::{Action, Applet, Category, Tone};
-use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, IndentInline, InputEvent, InputState, MoveDown, OutdentInline};
+use gpui_kit::component::input::{
+    Enter as InputEnter, Escape as InputEscape, IndentInline, InputEvent, InputState, MoveDown, OutdentInline,
+};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::settings::Settings;
 use std::cell::{Cell, RefCell};
@@ -286,9 +288,10 @@ impl LauncherPane {
         if self.query.read(cx).focus_handle(cx).is_focused(window) {
             return Some("search".into());
         }
-        self.grid.iter().find(|placed| self.handles.get(&Self::control_key(Control::Tile(placed.id))).is_some_and(|h| h.is_focused(window))).and_then(|placed| {
-            applets::APPLETS.iter().find(|applet| applet.id == placed.id).map(|applet| applet.name.to_owned())
-        })
+        self.grid
+            .iter()
+            .find(|placed| self.handles.get(&Self::control_key(Control::Tile(placed.id))).is_some_and(|h| h.is_focused(window)))
+            .and_then(|placed| applets::APPLETS.iter().find(|applet| applet.id == placed.id).map(|applet| applet.name.to_owned()))
     }
 
     /// The grid's rows and columns as last laid out, for verification runs.
@@ -396,7 +399,10 @@ impl LauncherPane {
     }
 
     fn focused_tile(&self, window: &Window) -> Option<Placed> {
-        self.grid.iter().find(|placed| self.handles.get(&Self::control_key(Control::Tile(placed.id))).is_some_and(|h| h.is_focused(window))).copied()
+        self.grid
+            .iter()
+            .find(|placed| self.handles.get(&Self::control_key(Control::Tile(placed.id))).is_some_and(|h| h.is_focused(window)))
+            .copied()
     }
 
     /// The grid's arrow keys over the enabled tiles (`buttons()`), by the
@@ -501,7 +507,11 @@ impl Look {
     fn new(c: &ui::Colors) -> Look {
         let washed = |amount| ui::theme::mix(c.surface_sunken, c.foreground, amount);
         Look {
-            backdrop: (ui::theme::mix(c.surface_sunken, c.accent, 0.08), c.surface_sunken, ui::theme::mix(c.surface_sunken, c.warning, 0.06)),
+            backdrop: (
+                ui::theme::mix(c.surface_sunken, c.accent, 0.08),
+                c.surface_sunken,
+                ui::theme::mix(c.surface_sunken, c.warning, 0.06),
+            ),
             wash: washed(0.065),
             wash_edge: washed(0.11),
             // The floating material's (`ui::Colors::floating_*`), in the
@@ -525,7 +535,13 @@ fn applet_icon(applet: &Applet, size: f32, corner: f32, glyph: f32, c: &ui::Colo
         .bg(ui::theme::mix(c.surface, tint, 0.16))
         .border_1()
         .border_color(ui::theme::mix(c.border, tint, 0.42))
-        .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.32), offset: point(px(0.), px(6.)), blur_radius: px(16.), spread_radius: px(0.), inset: false }])
+        .shadow(vec![BoxShadow {
+            color: hsla(0., 0., 0., 0.32),
+            offset: point(px(0.), px(6.)),
+            blur_radius: px(16.),
+            spread_radius: px(0.),
+            inset: false,
+        }])
 }
 
 /// An applet's tile tone as `ui`'s.
@@ -564,7 +580,12 @@ impl Render for LauncherPane {
         self.grid = found
             .iter()
             .enumerate()
-            .map(|(index, applet)| Placed { id: applet.id, row: index / columns, column: index % columns, enabled: Self::enabled(applet, cx) })
+            .map(|(index, applet)| Placed {
+                id: applet.id,
+                row: index / columns,
+                column: index % columns,
+                enabled: Self::enabled(applet, cx),
+            })
             .collect();
         let search_focused = self.query.read(cx).focus_handle(cx).is_focused(window);
         let keyboard = self.keyboard;
@@ -589,7 +610,14 @@ impl Render for LauncherPane {
                 }))
         });
         // The search pill: a field washed into the backdrop.
-        let field = ui::TextField::new(&self.query).with_size(ui::Size::Lg).leading_icon("search").w_full().rounded(px(9.)).bg(look.wash).border_color(look.wash_edge).when_some(clear, |field, clear| field.trailing(clear));
+        let field = ui::TextField::new(&self.query)
+            .with_size(ui::Size::Lg)
+            .leading_icon("search")
+            .w_full()
+            .rounded(px(9.))
+            .bg(look.wash)
+            .border_color(look.wash_edge)
+            .when_some(clear, |field, clear| field.trailing(clear));
         let _ = search_focused;
         let search = div()
             .id("launcher-search")
@@ -663,7 +691,11 @@ impl Render for LauncherPane {
                 let handle = self.handle(&Self::control_key(Control::Tile(applet.id)), cx);
                 let enabled = Self::enabled(applet, cx);
                 let focused = keyboard && handle.is_focused(window);
-                let description: SharedString = if applet.action == Action::DailyNote && !daily_enabled { "Enable daily notes in Settings".into() } else { applet.description.into() };
+                let description: SharedString = if applet.action == Action::DailyNote && !daily_enabled {
+                    "Enable daily notes in Settings".into()
+                } else {
+                    applet.description.into()
+                };
                 let bounds = self.bounds.clone();
                 row = row.child(
                     div()
@@ -685,9 +717,26 @@ impl Render for LauncherPane {
                         .when(focused, |this| this.bg(look.tile_hover))
                         .when(!enabled, |this| this.opacity(0.5))
                         .child(applet_icon(applet, tile_size, tile_radius, glyph, &c))
-                        .child(div().w_full().text_center().text_style(if narrow { ui::Type::Caption } else { ui::Type::Small }).child(applet.name))
+                        .child(
+                            div()
+                                .w_full()
+                                .text_center()
+                                .text_style(if narrow { ui::Type::Caption } else { ui::Type::Small })
+                                .child(applet.name),
+                        )
                         .when(focused, |this| this.child(ui::focus::ring(px(14.), c.ring)))
-                        .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(applet.id, b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                        .child(
+                            canvas(
+                                move |b, _, _| {
+                                    bounds.borrow_mut().insert(applet.id, b);
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full(),
+                        )
                         .tooltip(move |window, cx| ::ui::Tip::new(description.clone()).build(window, cx))
                         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, _| this.keyboard = false))
                         .on_click(cx.listener(move |this, _, _, cx| this.launch(applet, cx))),
@@ -709,18 +758,22 @@ impl Render for LauncherPane {
             let handle = self.handle(&Self::control_key(Control::ShowAll), cx);
             let focused = keyboard && handle.is_focused(window);
             let trimmed = query.trim().to_owned();
-            ui::EmptyState::new(if trimmed.is_empty() { "No applets found".to_owned() } else { format!("No applets found for “{trimmed}”") })
-                .icon("search")
-                .action(
-                    ui::Button::new("launcher-show-all")
-                        .label("Show all applets")
-                        .outline()
-                        .small()
-                        .track_focus(&handle)
-                        .force_state(focused.then_some(ui::Interaction::FocusVisible))
-                        .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx))),
-                )
-                .py(px(32.))
+            ui::EmptyState::new(if trimmed.is_empty() {
+                "No applets found".to_owned()
+            } else {
+                format!("No applets found for “{trimmed}”")
+            })
+            .icon("search")
+            .action(
+                ui::Button::new("launcher-show-all")
+                    .label("Show all applets")
+                    .outline()
+                    .small()
+                    .track_focus(&handle)
+                    .force_state(focused.then_some(ui::Interaction::FocusVisible))
+                    .on_click(cx.listener(|this, _, window, cx| this.show_all(window, cx))),
+            )
+            .py(px(32.))
         });
 
         let measured = self.measured.clone();
@@ -745,7 +798,11 @@ impl Render for LauncherPane {
             .bg(linear_gradient(160., linear_color_stop(look.backdrop.0, 0.), linear_color_stop(look.backdrop.1, 0.55)))
             .font_family(::ui::FONT)
             // The warm wash at the foot, under the content.
-            .child(div().absolute().inset_0().bg(linear_gradient(160., linear_color_stop(transparent_black(), 0.5), linear_color_stop(look.backdrop.2, 1.))))
+            .child(div().absolute().inset_0().bg(linear_gradient(
+                160.,
+                linear_color_stop(transparent_black(), 0.5),
+                linear_color_stop(look.backdrop.2, 1.),
+            )))
             .on_action(cx.listener(|this, _: &Activate, window, cx| this.activate(window, cx)))
             // Vim mode's `/` (docs/keymaps.md → Lists and trees).
             .on_action(cx.listener(|this, _: &FocusSearch, window, cx| this.focus_search(window, cx)))

@@ -14,8 +14,8 @@
 //! there, which ends the popup just above it. The spacers draw nothing
 //! and take no clicks.
 
-use gpui_kit::gpui;
 use gpui::{AnyElement, IntoElement, ParentElement, Pixels, Styled, anchored, deferred, div, point};
+use gpui_kit::gpui;
 
 /// The caret's line, in window coordinates, and the gap to keep from it.
 #[derive(Clone, Copy, Debug)]
@@ -28,13 +28,6 @@ pub struct Anchor {
 }
 
 pub fn place(popup: impl IntoElement, at: Anchor) -> AnyElement {
-    let column = div()
-        .flex()
-        .flex_col()
-        .child(div().h(at.height + at.gap))
-        .child(popup)
-        .child(div().h(at.gap));
-    deferred(anchored().position(point(at.x, at.top)).child(column))
-        .with_priority(1)
-        .into_any_element()
+    let column = div().flex().flex_col().child(div().h(at.height + at.gap)).child(popup).child(div().h(at.gap));
+    deferred(anchored().position(point(at.x, at.top)).child(column)).with_priority(1).into_any_element()
 }

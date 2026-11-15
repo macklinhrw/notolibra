@@ -90,7 +90,11 @@ impl VisitTracker {
                     let transition = self.expected.take().unwrap_or(Transition::Link);
                     actions.push(HistoryAction::Visit { url: url.clone(), transition });
                 }
-                if self.current.as_deref() == Some(url.as_str()) && !title.is_empty() && self.title.as_deref() != Some(title.as_str()) && title != url {
+                if self.current.as_deref() == Some(url.as_str())
+                    && !title.is_empty()
+                    && self.title.as_deref() != Some(title.as_str())
+                    && title != url
+                {
                     self.title = Some(title.clone());
                     actions.push(HistoryAction::Title { url: url.clone(), title: title.clone() });
                 }
@@ -143,26 +147,51 @@ mod tests {
                 state("https://a.com/next", "Next", false),
             ],
         );
-        assert_eq!(actions, [visit("https://a.com/", Transition::Typed), title("https://a.com/", "A"), visit("https://a.com/next", Transition::Link), title("https://a.com/next", "Next")]);
+        assert_eq!(
+            actions,
+            [
+                visit("https://a.com/", Transition::Typed),
+                title("https://a.com/", "A"),
+                visit("https://a.com/next", Transition::Link),
+                title("https://a.com/next", "Next")
+            ]
+        );
     }
 
     #[test]
     fn same_document_navigations_are_visits() {
         let mut tracker = VisitTracker::new();
         run(&mut tracker, &[NavigationEvent::Started, committed("https://yt.com/"), state("https://yt.com/", "Home", false)]);
-        let actions = run(&mut tracker, &[state("https://yt.com/watch?v=1", "Home", false), state("https://yt.com/watch?v=1", "Video 1", false)]);
-        assert_eq!(actions, [visit("https://yt.com/watch?v=1", Transition::Link), title("https://yt.com/watch?v=1", "Home"), title("https://yt.com/watch?v=1", "Video 1")]);
+        let actions =
+            run(&mut tracker, &[state("https://yt.com/watch?v=1", "Home", false), state("https://yt.com/watch?v=1", "Video 1", false)]);
+        assert_eq!(
+            actions,
+            [
+                visit("https://yt.com/watch?v=1", Transition::Link),
+                title("https://yt.com/watch?v=1", "Home"),
+                title("https://yt.com/watch?v=1", "Video 1")
+            ]
+        );
     }
 
     #[test]
     fn reloads_and_announced_bookmarks() {
         let mut tracker = VisitTracker::new();
         run(&mut tracker, &[committed("https://a.com/")]);
-        assert_eq!(run(&mut tracker, &[NavigationEvent::Started, committed("https://a.com/")]), [visit("https://a.com/", Transition::Reload)]);
+        assert_eq!(
+            run(&mut tracker, &[NavigationEvent::Started, committed("https://a.com/")]),
+            [visit("https://a.com/", Transition::Reload)]
+        );
         tracker.expect(Transition::Bookmark);
-        assert_eq!(run(&mut tracker, &[NavigationEvent::Started, committed("https://b.com/")]), [visit("https://b.com/", Transition::Bookmark)]);
+        assert_eq!(
+            run(&mut tracker, &[NavigationEvent::Started, committed("https://b.com/")]),
+            [visit("https://b.com/", Transition::Bookmark)]
+        );
         // The announcement is used once.
-        assert_eq!(run(&mut tracker, &[NavigationEvent::Started, committed("https://c.com/")]), [visit("https://c.com/", Transition::Link)]);
+        assert_eq!(
+            run(&mut tracker, &[NavigationEvent::Started, committed("https://c.com/")]),
+            [visit("https://c.com/", Transition::Link)]
+        );
     }
 
     #[test]

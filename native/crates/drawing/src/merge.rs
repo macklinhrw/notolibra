@@ -49,7 +49,12 @@ impl RecordFormat for DrawingFormat {
         // merged record it can't draw is kept among the unknown records).
         // The data goes first: the parser takes the first block, and the
         // notes may hold another.
-        let raw = format!("{}%%\n```drawing\n{}\n```\n%%\n{}", parts.text("frontmatter").unwrap_or(""), inert(&json::stringify(&Value::Object(data))), parts.text("notes").unwrap_or(""));
+        let raw = format!(
+            "{}%%\n```drawing\n{}\n```\n%%\n{}",
+            parts.text("frontmatter").unwrap_or(""),
+            inert(&json::stringify(&Value::Object(data))),
+            parts.text("notes").unwrap_or("")
+        );
         let Ok(parsed) = parse_drawing(&raw) else { return raw };
         let shapes: Vec<Arc<Shape>> = parsed.shapes.iter().cloned().map(Arc::new).collect();
         serialize_drawing(parsed.kept(), &shapes, &parsed.pages, &crate::preview::save_extras(&shapes, &parsed.pages))

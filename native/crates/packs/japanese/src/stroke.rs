@@ -68,11 +68,7 @@ pub fn resample(points: &[Point], n: usize) -> Vec<Point> {
             seg += 1;
         }
         let len = dist(points[seg], points[seg + 1]);
-        let t = if len > 0. {
-            ((target - walked) / len).clamp(0., 1.)
-        } else {
-            0.
-        };
+        let t = if len > 0. { ((target - walked) / len).clamp(0., 1.) } else { 0. };
         out.push(lerp(points[seg], points[seg + 1], t));
     }
     out.push(*points.last().expect("points"));
@@ -89,11 +85,7 @@ pub fn nearest(p: Point, line: &[Point]) -> (f32, f32) {
     for w in line.windows(2) {
         let d = sub(w[1], w[0]);
         let len2 = d[0] * d[0] + d[1] * d[1];
-        let t = if len2 > 0. {
-            (((p[0] - w[0][0]) * d[0] + (p[1] - w[0][1]) * d[1]) / len2).clamp(0., 1.)
-        } else {
-            0.
-        };
+        let t = if len2 > 0. { (((p[0] - w[0][0]) * d[0] + (p[1] - w[0][1]) * d[1]) / len2).clamp(0., 1.) } else { 0. };
         let q = lerp(w[0], w[1], t);
         let e = dist(p, q);
         let len = len2.sqrt();
@@ -134,9 +126,7 @@ fn frechet(a: &[Point], b: &[Point]) -> f32 {
 fn normalized(points: &[Point]) -> (Vec<Point>, f32) {
     let mut c = resample(points, SAMPLES);
     let n = c.len() as f32;
-    let mean = c
-        .iter()
-        .fold([0., 0.], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n]);
+    let mean = c.iter().fold([0., 0.], |m, p| [m[0] + p[0] / n, m[1] + p[1] / n]);
     let rms = (c
         .iter()
         .map(|p| {
@@ -156,19 +146,11 @@ fn normalized(points: &[Point]) -> (Vec<Point>, f32) {
 
 fn rotated(points: &[Point], angle: f32) -> Vec<Point> {
     let (s, c) = angle.sin_cos();
-    points
-        .iter()
-        .map(|p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c])
-        .collect()
+    points.iter().map(|p| [p[0] * c - p[1] * s, p[0] * s + p[1] * c]).collect()
 }
 
-const ROTATIONS: [f32; 5] = [
-    std::f32::consts::PI / 16.,
-    std::f32::consts::PI / 32.,
-    0.,
-    -std::f32::consts::PI / 32.,
-    -std::f32::consts::PI / 16.,
-];
+const ROTATIONS: [f32; 5] =
+    [std::f32::consts::PI / 16., std::f32::consts::PI / 32., 0., -std::f32::consts::PI / 32., -std::f32::consts::PI / 16.];
 
 // Outlines (SVG path `d`) ---------------------------------------------------
 
@@ -182,11 +164,7 @@ pub struct PathError {
 
 impl std::fmt::Display for PathError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "{} at byte {} (SVG path data with M, L, H, V, Q, C and Z, absolute or relative, is supported)",
-            self.message, self.at
-        )
+        write!(f, "{} at byte {} (SVG path data with M, L, H, V, Q, C and Z, absolute or relative, is supported)", self.message, self.at)
     }
 }
 
@@ -223,10 +201,7 @@ pub fn parse_outline(d: &str) -> Result<Vec<Vec<Point>>, PathError> {
                 *i += 1;
             }
         }
-        d[start..*i].parse::<f32>().map_err(|_| PathError {
-            at: start,
-            message: "expected a number".into(),
-        })
+        d[start..*i].parse::<f32>().map_err(|_| PathError { at: start, message: "expected a number".into() })
     };
     let mut polygons = Vec::new();
     let mut current: Vec<Point> = Vec::new();
@@ -254,24 +229,16 @@ pub fn parse_outline(d: &str) -> Result<Vec<Vec<Point>>, PathError> {
                 continue;
             }
             if !b"MmLlHhVvQqCc".contains(&c) {
-                return Err(PathError {
-                    at: i - 1,
-                    message: format!("the command {} isn't supported", c as char),
-                });
+                return Err(PathError { at: i - 1, message: format!("the command {} isn't supported", c as char) });
             }
             command = Some(c);
         }
         let Some(cmd) = command else {
-            return Err(PathError {
-                at: i,
-                message: "expected a command".into(),
-            });
+            return Err(PathError { at: i, message: "expected a command".into() });
         };
         let rel = cmd.is_ascii_lowercase();
         let base = if rel { pos } else { [0., 0.] };
-        let point = |i: &mut usize| -> Result<Point, PathError> {
-            Ok([base[0] + number(i)?, base[1] + number(i)?])
-        };
+        let point = |i: &mut usize| -> Result<Point, PathError> { Ok([base[0] + number(i)?, base[1] + number(i)?]) };
         match cmd.to_ascii_uppercase() {
             b'M' => {
                 let p = point(&mut i)?;
@@ -298,10 +265,8 @@ pub fn parse_outline(d: &str) -> Result<Vec<Vec<Point>>, PathError> {
                 for s in 1..=CURVE_STEPS {
                     let t = s as f32 / CURVE_STEPS as f32;
                     let u = 1. - t;
-                    current.push([
-                        u * u * pos[0] + 2. * u * t * c1[0] + t * t * to[0],
-                        u * u * pos[1] + 2. * u * t * c1[1] + t * t * to[1],
-                    ]);
+                    current
+                        .push([u * u * pos[0] + 2. * u * t * c1[0] + t * t * to[0], u * u * pos[1] + 2. * u * t * c1[1] + t * t * to[1]]);
                 }
                 pos = to;
             }
@@ -311,10 +276,7 @@ pub fn parse_outline(d: &str) -> Result<Vec<Vec<Point>>, PathError> {
                     let t = s as f32 / CURVE_STEPS as f32;
                     let u = 1. - t;
                     let (a, b, c, e) = (u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t);
-                    current.push([
-                        a * pos[0] + b * c1[0] + c * c2[0] + e * to[0],
-                        a * pos[1] + b * c1[1] + c * c2[1] + e * to[1],
-                    ]);
+                    current.push([a * pos[0] + b * c1[0] + c * c2[0] + e * to[0], a * pos[1] + b * c1[1] + c * c2[1] + e * to[1]]);
                 }
                 pos = to;
             }
@@ -343,30 +305,11 @@ pub struct StrokeShape {
 
 impl StrokeShape {
     pub fn new(stroke: &Stroke) -> StrokeShape {
-        let median: Vec<Point> = stroke
-            .median
-            .iter()
-            .map(|p| [p[0] as f32, p[1] as f32])
-            .collect();
-        let outline: Vec<Vec<Point>> = stroke
-            .outline
-            .iter()
-            .filter_map(|d| parse_outline(d).ok())
-            .flatten()
-            .collect();
-        let along = outline
-            .iter()
-            .map(|poly| poly.iter().map(|p| nearest(*p, &median).1).collect())
-            .collect();
+        let median: Vec<Point> = stroke.median.iter().map(|p| [p[0] as f32, p[1] as f32]).collect();
+        let outline: Vec<Vec<Point>> = stroke.outline.iter().filter_map(|d| parse_outline(d).ok()).flatten().collect();
+        let along = outline.iter().map(|poly| poly.iter().map(|p| nearest(*p, &median).1).collect()).collect();
         let (shape, radius) = normalized(&median);
-        StrokeShape {
-            length: length(&median),
-            shape,
-            radius,
-            outline,
-            median,
-            along,
-        }
+        StrokeShape { length: length(&median), shape, radius, outline, median, along }
     }
 
     /// The outline revealed along the median up to `fraction` (0 to 1), as
@@ -426,10 +369,7 @@ impl StrokeShape {
         let d = sub(first, ahead);
         let len = d[0].hypot(d[1]).max(1.);
         let edge = STROKE_BOX as f32;
-        [
-            (first[0] + d[0] / len * 44.).clamp(36., edge - 36.),
-            (first[1] + d[1] / len * 44.).clamp(36., edge - 36.),
-        ]
+        [(first[0] + d[0] / len * 44.).clamp(36., edge - 36.), (first[1] + d[1] / len * 44.).clamp(36., edge - 36.)]
     }
 }
 
@@ -441,9 +381,7 @@ pub struct Glyph {
 
 impl Glyph {
     pub fn new(strokes: &[Stroke]) -> Glyph {
-        Glyph {
-            strokes: strokes.iter().map(StrokeShape::new).collect(),
-        }
+        Glyph { strokes: strokes.iter().map(StrokeShape::new).collect() }
     }
 
     pub fn len(&self) -> usize {
@@ -469,7 +407,9 @@ impl Glyph {
         let mut placed: Vec<(Point, f32)> = Vec::with_capacity(self.strokes.len());
         for (i, s) in self.strokes.iter().enumerate() {
             let own = |p: Point| nearest(p, &s.median).0;
-            let other = |p: Point| self.strokes.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| nearest(p, &t.median).0).fold(f32::INFINITY, f32::min);
+            let other = |p: Point| {
+                self.strokes.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, t)| nearest(p, &t.median).0).fold(f32::INFINITY, f32::min)
+            };
             let mut fallback: Option<(f32, Point, f32)> = None;
             let mut chosen = None;
             for size in SIZES {
@@ -536,15 +476,7 @@ pub struct Tolerance {
 
 impl Default for Tolerance {
     fn default() -> Tolerance {
-        Tolerance {
-            near: 120.,
-            ends: 220.,
-            shape: 0.45,
-            shape_floor: 40.,
-            min_length: 0.4,
-            max_length: 3.,
-            leniency: 1.,
-        }
+        Tolerance { near: 120., ends: 220., shape: 0.45, shape_floor: 40., min_length: 0.4, max_length: 3., leniency: 1. }
     }
 }
 
@@ -595,11 +527,7 @@ struct Drawn {
 
 impl Drawn {
     fn new(points: &[Point]) -> Drawn {
-        Drawn {
-            points: resample(points, SAMPLES),
-            length: length(points),
-            shape: normalized(points).0,
-        }
+        Drawn { points: resample(points, SAMPLES), length: length(points), shape: normalized(points).0 }
     }
 
     fn reversed(&self) -> Drawn {
@@ -607,11 +535,7 @@ impl Drawn {
         points.reverse();
         let mut shape = self.shape.clone();
         shape.reverse();
-        Drawn {
-            points,
-            length: self.length,
-            shape,
-        }
+        Drawn { points, length: self.length, shape }
     }
 }
 
@@ -624,35 +548,21 @@ struct Fit {
 
 fn fit(drawn: &Drawn, stroke: &StrokeShape, tol: &Tolerance, leniency: f32) -> Fit {
     let (Some(&m0), Some(&m1)) = (stroke.median.first(), stroke.median.last()) else {
-        return Fit {
-            mean: f32::INFINITY,
-            failed: Some(Miss::Position),
-        };
+        return Fit { mean: f32::INFINITY, failed: Some(Miss::Position) };
     };
-    let mean = drawn
-        .points
-        .iter()
-        .map(|p| nearest(*p, &stroke.median).0)
-        .sum::<f32>()
-        / drawn.points.len() as f32;
+    let mean = drawn.points.iter().map(|p| nearest(*p, &stroke.median).0).sum::<f32>() / drawn.points.len() as f32;
     let failed = if mean > tol.near * leniency {
         Some(Miss::Position)
-    } else if dist(drawn.points[0], m0) > tol.ends * leniency
-        || dist(*drawn.points.last().expect("points"), m1) > tol.ends * leniency
-    {
+    } else if dist(drawn.points[0], m0) > tol.ends * leniency || dist(*drawn.points.last().expect("points"), m1) > tol.ends * leniency {
         Some(Miss::Ends)
     } else if !direction_matches(&drawn.points, &stroke.median)
-        || ROTATIONS
-            .iter()
-            .map(|a| frechet(&drawn.shape, &rotated(&stroke.shape, *a)))
-            .fold(f32::INFINITY, f32::min)
+        || ROTATIONS.iter().map(|a| frechet(&drawn.shape, &rotated(&stroke.shape, *a))).fold(f32::INFINITY, f32::min)
             > tol.shape.max(tol.shape_floor / stroke.radius.max(1.)) * leniency
     {
         Some(Miss::Shape)
     } else {
         let ratio = (drawn.length + 25.) / (stroke.length + 25.);
-        (ratio * leniency < tol.min_length || ratio / leniency > tol.max_length)
-            .then_some(Miss::Length)
+        (ratio * leniency < tol.min_length || ratio / leniency > tol.max_length).then_some(Miss::Length)
     };
     Fit { mean, failed }
 }
@@ -670,15 +580,7 @@ fn direction_matches(points: &[Point], median: &[Point]) -> bool {
     if theirs.is_empty() || ours.is_empty() {
         return true;
     }
-    let total: f32 = ours
-        .iter()
-        .map(|a| {
-            theirs
-                .iter()
-                .map(|b| a[0] * b[0] + a[1] * b[1])
-                .fold(-1., f32::max)
-        })
-        .sum();
+    let total: f32 = ours.iter().map(|a| theirs.iter().map(|b| a[0] * b[0] + a[1] * b[1]).fold(-1., f32::max)).sum();
     total / ours.len() as f32 > 0.
 }
 
@@ -704,19 +606,13 @@ pub fn judge(glyph: &Glyph, next: usize, points: &[Point], tol: &Tolerance) -> V
         // A later stroke fits better: try again stricter, as Hanzi Writer does.
         if let Some((j, best)) = later().filter(|(_, f)| f.mean < first.mean) {
             let stricter = 0.6 * (best.mean + first.mean) / (2. * first.mean);
-            if fit(&drawn, expected, tol, tol.leniency * stricter)
-                .failed
-                .is_some()
-            {
+            if fit(&drawn, expected, tol, tol.leniency * stricter).failed.is_some() {
                 return Verdict::Wrong(Miss::Order { drawn: j });
             }
         }
         return Verdict::Correct;
     }
-    if fit(&drawn.reversed(), expected, tol, tol.leniency)
-        .failed
-        .is_none()
-    {
+    if fit(&drawn.reversed(), expected, tol, tol.leniency).failed.is_none() {
         return Verdict::Wrong(Miss::Backwards);
     }
     if let Some((j, _)) = later() {
@@ -773,15 +669,7 @@ impl Quiz {
 
     pub fn with_tolerance(glyph: Glyph, tolerance: Tolerance) -> Quiz {
         let n = glyph.len();
-        Quiz {
-            glyph,
-            tolerance,
-            next: 0,
-            misses: vec![0; n],
-            hinted: vec![false; n],
-            mistakes: 0,
-            gave_up: false,
-        }
+        Quiz { glyph, tolerance, next: 0, misses: vec![0; n], hinted: vec![false; n], mistakes: 0, gave_up: false }
     }
 
     pub fn glyph(&self) -> &Glyph {
@@ -835,12 +723,7 @@ impl Quiz {
                 }
             }
         }
-        Some(Outcome {
-            stroke,
-            verdict,
-            hint,
-            done: self.done(),
-        })
+        Some(Outcome { stroke, verdict, hint, done: self.done() })
     }
 
     /// Takes back the last accepted stroke. Mistakes and hints stay counted.
@@ -859,13 +742,7 @@ impl Quiz {
 
     /// The grade ([`grade`]) after `seconds`.
     pub fn grade(&self, seconds: f32) -> Grade {
-        grade(
-            self.gave_up,
-            self.mistakes,
-            self.hints(),
-            self.glyph.len(),
-            seconds,
-        )
+        grade(self.gave_up, self.mistakes, self.hints(), self.glyph.len(), seconds)
     }
 }
 
@@ -941,18 +818,12 @@ impl Timeline {
                 // Eased in and out, as a brush slows at both ends.
                 let t = (seconds - start) / len;
                 let eased = t * t * (3. - 2. * t);
-                return Frame {
-                    finished,
-                    writing: Some((self.from + k, eased)),
-                };
+                return Frame { finished, writing: Some((self.from + k, eased)) };
             } else {
                 break;
             }
         }
-        Frame {
-            finished,
-            writing: None,
-        }
+        Frame { finished, writing: None }
     }
 }
 
@@ -961,10 +832,7 @@ mod tests {
     use super::*;
 
     fn stroke(median: &[[i32; 2]], outline: &str) -> Stroke {
-        Stroke {
-            outline: vec![outline.into()],
-            median: median.to_vec(),
-        }
+        Stroke { outline: vec![outline.into()], median: median.to_vec() }
     }
 
     /// A box outline around a median, for strokes without a real outline.
@@ -973,10 +841,7 @@ mod tests {
         let ys = median.iter().map(|p| p[1]);
         let (x0, x1) = (xs.clone().min().unwrap() - 30, xs.max().unwrap() + 30);
         let (y0, y1) = (ys.clone().min().unwrap() - 30, ys.max().unwrap() + 30);
-        stroke(
-            median,
-            &format!("M{x0} {y0}L{x1} {y0}L{x1} {y1}L{x0} {y1}Z"),
-        )
+        stroke(median, &format!("M{x0} {y0}L{x1} {y0}L{x1} {y1}L{x0} {y1}Z"))
     }
 
     // Medians as animCJK has them (from the pack, November 5, 2026).
@@ -1001,14 +866,7 @@ mod tests {
     fn kuchi() -> Glyph {
         Glyph::new(&[
             around(&[[223, 311], [285, 371], [344, 756]]),
-            around(&[
-                [298, 336],
-                [343, 347],
-                [687, 289],
-                [752, 321],
-                [778, 360],
-                [671, 647],
-            ]),
+            around(&[[298, 336], [343, 347], [687, 289], [752, 321], [778, 360], [671, 647]]),
             around(&[[363, 716], [382, 697], [669, 660], [749, 673]]),
         ])
     }
@@ -1025,12 +883,7 @@ mod tests {
         resample(&glyph.strokes[i].median, 40)
             .iter()
             .enumerate()
-            .map(|(k, p)| {
-                [
-                    p[0] + offset[0] + wobble * (k as f32 * 0.35).sin(),
-                    p[1] + offset[1] + wobble * (k as f32 * 0.5).cos(),
-                ]
-            })
+            .map(|(k, p)| [p[0] + offset[0] + wobble * (k as f32 * 0.35).sin(), p[1] + offset[1] + wobble * (k as f32 * 0.5).cos()])
             .collect()
     }
 
@@ -1049,11 +902,7 @@ mod tests {
         assert_eq!(curve[0].len(), 1 + 2 * CURVE_STEPS);
         assert_eq!(*curve[0].last().unwrap(), [0., 0.]);
         let err = parse_outline("M0 0A5 5 0 0 1 10 10Z").unwrap_err();
-        assert!(
-            err.to_string().contains("A isn't supported")
-                && err.to_string().contains("M, L, H, V, Q, C and Z"),
-            "{err}"
-        );
+        assert!(err.to_string().contains("A isn't supported") && err.to_string().contains("M, L, H, V, Q, C and Z"), "{err}");
         assert!(parse_outline("M0 0L1").is_err());
         assert_eq!(juu().strokes[0].outline[0].len(), 1 + 8 * CURVE_STEPS);
     }
@@ -1061,22 +910,13 @@ mod tests {
     #[test]
     fn resampling_keeps_the_ends_and_spaces_evenly() {
         let r = resample(&[[0., 0.], [10., 0.], [10., 10.]], 5);
-        assert_eq!(
-            r,
-            vec![[0., 0.], [5., 0.], [10., 0.], [10., 5.], [10., 10.]]
-        );
+        assert_eq!(r, vec![[0., 0.], [5., 0.], [10., 0.], [10., 5.], [10., 10.]]);
         assert_eq!(resample(&[[3., 3.]], 4), vec![[3., 3.]; 4]);
     }
 
     #[test]
     fn strokes_drawn_well_are_correct() {
-        for (name, glyph) in [
-            ("一", ichi()),
-            ("十", juu()),
-            ("人", hito()),
-            ("口", kuchi()),
-            ("三", san()),
-        ] {
+        for (name, glyph) in [("一", ichi()), ("十", juu()), ("人", hito()), ("口", kuchi()), ("三", san())] {
             let mut quiz = Quiz::new(glyph.clone());
             for i in 0..glyph.len() {
                 let outcome = quiz.submit(&drawn(&glyph, i, [0., 0.], 0.)).unwrap();
@@ -1099,41 +939,21 @@ mod tests {
         }
         // 一 as a straight line, ignoring its slight dip and lead-in.
         let mut quiz = Quiz::new(ichi());
-        assert_eq!(
-            quiz.submit(&line([150., 500.], [900., 480.]))
-                .unwrap()
-                .verdict,
-            Verdict::Correct
-        );
+        assert_eq!(quiz.submit(&line([150., 500.], [900., 480.])).unwrap().verdict, Verdict::Correct);
         // 十's vertical, straight down.
         let mut quiz = Quiz::new(juu());
         quiz.submit(&drawn(&juu(), 0, [0., 0.], 0.));
-        assert_eq!(
-            quiz.submit(&line([500., 120.], [505., 930.]))
-                .unwrap()
-                .verdict,
-            Verdict::Correct
-        );
+        assert_eq!(quiz.submit(&line([500., 120.], [505., 930.])).unwrap().verdict, Verdict::Correct);
     }
 
     #[test]
     fn reversed_strokes_are_backwards() {
         let mut quiz = Quiz::new(ichi());
-        assert_eq!(
-            quiz.submit(&line([900., 480.], [150., 500.]))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Backwards)
-        );
+        assert_eq!(quiz.submit(&line([900., 480.], [150., 500.])).unwrap().verdict, Verdict::Wrong(Miss::Backwards));
         let mut quiz = Quiz::new(juu());
         quiz.submit(&drawn(&juu(), 0, [0., 0.], 0.));
         // The vertical drawn upwards.
-        assert_eq!(
-            quiz.submit(&line([505., 930.], [500., 120.]))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Backwards)
-        );
+        assert_eq!(quiz.submit(&line([505., 930.], [500., 120.])).unwrap().verdict, Verdict::Wrong(Miss::Backwards));
         let mut up = drawn(&hito(), 1, [0., 0.], 5.);
         up.reverse();
         assert_eq!(
@@ -1149,46 +969,23 @@ mod tests {
         );
         let mut quiz = Quiz::new(hito());
         quiz.submit(&drawn(&hito(), 0, [0., 0.], 0.));
-        assert_eq!(
-            quiz.submit(&up).unwrap().verdict,
-            Verdict::Wrong(Miss::Backwards)
-        );
+        assert_eq!(quiz.submit(&up).unwrap().verdict, Verdict::Wrong(Miss::Backwards));
     }
 
     #[test]
     fn a_later_stroke_first_is_an_order_mistake() {
         // 十's vertical before its horizontal.
         let mut quiz = Quiz::new(juu());
-        assert_eq!(
-            quiz.submit(&drawn(&juu(), 1, [0., 0.], 3.))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Order { drawn: 1 })
-        );
+        assert_eq!(quiz.submit(&drawn(&juu(), 1, [0., 0.], 3.)).unwrap().verdict, Verdict::Wrong(Miss::Order { drawn: 1 }));
         // 口's bottom before its left side.
         let mut quiz = Quiz::new(kuchi());
-        assert_eq!(
-            quiz.submit(&drawn(&kuchi(), 2, [0., 0.], 3.))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Order { drawn: 2 })
-        );
+        assert_eq!(quiz.submit(&drawn(&kuchi(), 2, [0., 0.], 3.)).unwrap().verdict, Verdict::Wrong(Miss::Order { drawn: 2 }));
         // 三's bottom line first.
         let mut quiz = Quiz::new(san());
-        assert_eq!(
-            quiz.submit(&drawn(&san(), 2, [0., 0.], 0.))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Order { drawn: 2 })
-        );
+        assert_eq!(quiz.submit(&drawn(&san(), 2, [0., 0.], 0.)).unwrap().verdict, Verdict::Wrong(Miss::Order { drawn: 2 }));
         // 人's right sweep first.
         let mut quiz = Quiz::new(hito());
-        assert_eq!(
-            quiz.submit(&drawn(&hito(), 1, [0., 0.], 0.))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Order { drawn: 1 })
-        );
+        assert_eq!(quiz.submit(&drawn(&hito(), 1, [0., 0.], 0.)).unwrap().verdict, Verdict::Wrong(Miss::Order { drawn: 1 }));
     }
 
     #[test]
@@ -1197,56 +994,19 @@ mod tests {
         // from its start to its end.
         let mut quiz = Quiz::new(kuchi());
         quiz.submit(&drawn(&kuchi(), 0, [0., 0.], 0.));
-        let v = quiz
-            .submit(&line([298., 336.], [671., 647.]))
-            .unwrap()
-            .verdict;
+        let v = quiz.submit(&line([298., 336.], [671., 647.])).unwrap().verdict;
         assert_eq!(v, Verdict::Wrong(Miss::Shape));
         // 一 drawn far below it.
         let mut quiz = Quiz::new(ichi());
-        assert_eq!(
-            quiz.submit(&line([150., 900.], [900., 880.]))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Position)
-        );
+        assert_eq!(quiz.submit(&line([150., 900.], [900., 880.])).unwrap().verdict, Verdict::Wrong(Miss::Position));
         // 一 drawn as a short dash in its middle.
-        assert_eq!(
-            quiz.submit(&line([480., 500.], [560., 498.]))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Ends)
-        );
+        assert_eq!(quiz.submit(&line([480., 500.], [560., 498.])).unwrap().verdict, Verdict::Wrong(Miss::Ends));
         // A dot drawn three times too long, with distance and ends let go.
         let dot = Glyph::new(&[around(&[[500, 400], [520, 440]])]);
-        let mut quiz = Quiz::with_tolerance(
-            dot.clone(),
-            Tolerance {
-                ends: 400.,
-                near: 400.,
-                ..Tolerance::default()
-            },
-        );
-        assert_eq!(
-            quiz.submit(&line([500., 400.], [530., 460.]))
-                .unwrap()
-                .verdict,
-            Verdict::Correct
-        );
-        let mut quiz = Quiz::with_tolerance(
-            dot,
-            Tolerance {
-                ends: 400.,
-                near: 400.,
-                ..Tolerance::default()
-            },
-        );
-        assert_eq!(
-            quiz.submit(&line([500., 400.], [640., 680.]))
-                .unwrap()
-                .verdict,
-            Verdict::Wrong(Miss::Length)
-        );
+        let mut quiz = Quiz::with_tolerance(dot.clone(), Tolerance { ends: 400., near: 400., ..Tolerance::default() });
+        assert_eq!(quiz.submit(&line([500., 400.], [530., 460.])).unwrap().verdict, Verdict::Correct);
+        let mut quiz = Quiz::with_tolerance(dot, Tolerance { ends: 400., near: 400., ..Tolerance::default() });
+        assert_eq!(quiz.submit(&line([500., 400.], [640., 680.])).unwrap().verdict, Verdict::Wrong(Miss::Length));
     }
 
     #[test]
@@ -1265,10 +1025,7 @@ mod tests {
         assert!(!first.hint);
         let second = quiz.submit(&wrong).unwrap();
         assert!(second.hint && second.stroke == 0);
-        assert!(
-            quiz.submit(&wrong).unwrap().hint,
-            "the hint shows again on each later miss"
-        );
+        assert!(quiz.submit(&wrong).unwrap().hint, "the hint shows again on each later miss");
         quiz.submit(&drawn(&juu(), 0, [0., 0.], 0.));
         assert_eq!(quiz.misses_on_next(), 0);
         let last = quiz.submit(&drawn(&juu(), 1, [0., 0.], 0.)).unwrap();
@@ -1316,12 +1073,7 @@ mod tests {
         assert_eq!(quiz.next(), 1);
         assert!(quiz.undo());
         assert_eq!((quiz.next(), quiz.mistakes()), (0, 1));
-        assert_eq!(
-            quiz.submit(&drawn(&san(), 0, [0., 0.], 0.))
-                .unwrap()
-                .verdict,
-            Verdict::Correct
-        );
+        assert_eq!(quiz.submit(&drawn(&san(), 0, [0., 0.], 0.)).unwrap().verdict, Verdict::Correct);
     }
 
     #[test]
@@ -1344,22 +1096,10 @@ mod tests {
                 })
                 .sum()
         };
-        let (quarter, half, full) = (
-            area(&s.reveal(0.25)),
-            area(&s.reveal(0.5)),
-            area(&s.reveal(1.)),
-        );
-        assert!(
-            0. < quarter && quarter < half && half < full,
-            "{quarter} {half} {full}"
-        );
+        let (quarter, half, full) = (area(&s.reveal(0.25)), area(&s.reveal(0.5)), area(&s.reveal(1.)));
+        assert!(0. < quarter && quarter < half && half < full, "{quarter} {half} {full}");
         // Revealed from the left: 一 is written left to right.
-        let right = s
-            .reveal(0.5)
-            .iter()
-            .flatten()
-            .map(|p| p[0])
-            .fold(0., f32::max);
+        let right = s.reveal(0.5).iter().flatten().map(|p| p[0]).fold(0., f32::max);
         assert!(right < 600., "{right}");
         assert!((s.point_at(0.)[0] - 109.).abs() < 0.01 && (s.point_at(1.)[0] - 917.).abs() < 0.01);
         let n = s.number_at();
@@ -1395,24 +1135,9 @@ mod tests {
         assert_eq!(t.at(0.).finished, 0);
         assert!(matches!(t.at(0.01).writing, Some((0, f)) if f > 0. && f < 0.1));
         let first = stroke_seconds(glyph.strokes[0].length);
-        assert_eq!(
-            t.at(first + STROKE_PAUSE / 2.),
-            Frame {
-                finished: 1,
-                writing: None
-            }
-        );
-        assert!(matches!(
-            t.at(first + STROKE_PAUSE + 0.01).writing,
-            Some((1, _))
-        ));
-        assert_eq!(
-            t.at(t.total() + 1.),
-            Frame {
-                finished: 3,
-                writing: None
-            }
-        );
+        assert_eq!(t.at(first + STROKE_PAUSE / 2.), Frame { finished: 1, writing: None });
+        assert!(matches!(t.at(first + STROKE_PAUSE + 0.01).writing, Some((1, _))));
+        assert_eq!(t.at(t.total() + 1.), Frame { finished: 3, writing: None });
         // From the second stroke on: the first shows already.
         let later = Timeline::new(&glyph, 1);
         assert_eq!(later.at(0.).finished, 1);

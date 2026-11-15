@@ -130,7 +130,11 @@ pub fn run_check(command: &str, dir: &Path, timeout: Duration) -> CheckRun {
     let output = cut(output.trim_end());
     match status {
         Some(status) if status.success() => CheckRun { passed: true, status: String::new(), output },
-        Some(status) => CheckRun { passed: false, status: status.code().map_or_else(|| "stopped by a signal".to_owned(), |c| format!("exit {c}")), output },
+        Some(status) => CheckRun {
+            passed: false,
+            status: status.code().map_or_else(|| "stopped by a signal".to_owned(), |c| format!("exit {c}")),
+            output,
+        },
         None => CheckRun { passed: false, status: format!("timed out after {} s", timeout.as_secs()), output },
     }
 }

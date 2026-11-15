@@ -98,7 +98,10 @@ impl LibraryViewer {
             GpuTextures::global(cx).release_owner(this.owner);
         })
         .detach();
-        let preferences = preferences_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let preferences = preferences_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
         let focus = cx.focus_handle();
         cx.defer({
             let focus = focus.clone();
@@ -249,12 +252,20 @@ impl LibraryViewer {
                 let video = file_kind(&item.ext) == FileKind::Video;
                 self.looping = video && library::viewer::loops(&self.preferences, duration);
                 let position = session().lock().unwrap().positions.get(&item.id).copied();
-                if video && self.preferences.remember_position && let Some(position) = position.filter(|p| *p < duration - 0.5) {
+                if video
+                    && self.preferences.remember_position
+                    && let Some(position) = position.filter(|p| *p < duration - 0.5)
+                {
                     player.seek(position);
                 }
                 if item.duration.is_none() && !self.model.read(cx).controller.readonly {
                     let size = if video && item.w.is_none() { player.size() } else { None };
-                    let patch = library::controller::Annotation { duration: Some(duration), w: size.map(|s| s.0.round()), h: size.map(|s| s.1.round()), ..Default::default() };
+                    let patch = library::controller::Annotation {
+                        duration: Some(duration),
+                        w: size.map(|s| s.0.round()),
+                        h: size.map(|s| s.1.round()),
+                        ..Default::default()
+                    };
                     let id = item.id.clone();
                     self.model.update(cx, |m, cx| m.act(cx, |c| c.annotate(&id, &patch)));
                 }
@@ -263,7 +274,10 @@ impl LibraryViewer {
                 }
             }
             let player = self.player.as_ref().expect("player");
-            if self.looping && let Some(duration) = player.duration() && player.position() >= duration - 0.05 {
+            if self.looping
+                && let Some(duration) = player.duration()
+                && player.position() >= duration - 0.05
+            {
                 player.seek(0.);
                 player.play();
             }
@@ -344,7 +358,16 @@ impl LibraryViewer {
         match library::viewer::step(&order, &item.id, by) {
             Ok(next) => {
                 let next = next.to_owned();
-                self.model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { viewer: Some(Some(next.clone())), selection: Some(vec![next.clone()]), anchor: Some(Some(next)), ..Default::default() })));
+                self.model.update(cx, |m, cx| {
+                    m.act(cx, |c| {
+                        c.set_view(ViewPatch {
+                            viewer: Some(Some(next.clone())),
+                            selection: Some(vec![next.clone()]),
+                            anchor: Some(Some(next)),
+                            ..Default::default()
+                        })
+                    })
+                });
             }
             Err(notice) => self.model.update(cx, |m, cx| m.toast(notice, cx)),
         }
@@ -354,7 +377,16 @@ impl LibraryViewer {
         let order = self.order(cx);
         let target = if last { order.last() } else { order.first() };
         if let Some(next) = target.cloned() {
-            self.model.update(cx, |m, cx| m.act(cx, |c| c.set_view(ViewPatch { viewer: Some(Some(next.clone())), selection: Some(vec![next.clone()]), anchor: Some(Some(next)), ..Default::default() })));
+            self.model.update(cx, |m, cx| {
+                m.act(cx, |c| {
+                    c.set_view(ViewPatch {
+                        viewer: Some(Some(next.clone())),
+                        selection: Some(vec![next.clone()]),
+                        anchor: Some(Some(next)),
+                        ..Default::default()
+                    })
+                })
+            });
         }
     }
 
@@ -442,7 +474,12 @@ impl LibraryViewer {
                 }
             }
             #[cfg(target_os = "macos")]
-            ViewerCommand::PlayPause | ViewerCommand::Mute | ViewerCommand::Frame(_) | ViewerCommand::Speed { .. } | ViewerCommand::Volume(_) | ViewerCommand::Seek { .. } => {
+            ViewerCommand::PlayPause
+            | ViewerCommand::Mute
+            | ViewerCommand::Frame(_)
+            | ViewerCommand::Speed { .. }
+            | ViewerCommand::Volume(_)
+            | ViewerCommand::Seek { .. } => {
                 let Some(player) = self.player.as_mut() else { return };
                 match command {
                     ViewerCommand::PlayPause => player.toggle(),
@@ -466,7 +503,12 @@ impl LibraryViewer {
                 cx.notify();
             }
             #[cfg(not(target_os = "macos"))]
-            ViewerCommand::PlayPause | ViewerCommand::Mute | ViewerCommand::Frame(_) | ViewerCommand::Speed { .. } | ViewerCommand::Volume(_) | ViewerCommand::Seek { .. } => {}
+            ViewerCommand::PlayPause
+            | ViewerCommand::Mute
+            | ViewerCommand::Frame(_)
+            | ViewerCommand::Speed { .. }
+            | ViewerCommand::Volume(_)
+            | ViewerCommand::Seek { .. } => {}
         }
     }
 
@@ -474,7 +516,13 @@ impl LibraryViewer {
         let Some(item) = &self.item else { return false };
         let stroke = &event.keystroke;
         let m = &stroke.modifiers;
-        let key = library::grid::Key { key: super::grid::dom_key(stroke), code: crate::artboard::canvas::key_code(&stroke.key).unwrap_or_default(), r#mod: m.platform || m.control, shift: m.shift, alt: m.alt };
+        let key = library::grid::Key {
+            key: super::grid::dom_key(stroke),
+            code: crate::artboard::canvas::key_code(&stroke.key).unwrap_or_default(),
+            r#mod: m.platform || m.control,
+            shift: m.shift,
+            alt: m.alt,
+        };
         let readonly = self.model.read(cx).controller.readonly;
         let Some(command) = library::viewer::viewer_key(&key, file_kind(&item.ext), readonly) else { return false };
         self.run(command, cx);
@@ -545,7 +593,10 @@ impl LibraryViewer {
 
     /// A window point relative to the stage's centre.
     fn from_centre(&self, at: Point<Pixels>) -> (f64, f64) {
-        (f64::from(at.x - self.stage.origin.x) - f64::from(self.stage.size.width) / 2., f64::from(at.y - self.stage.origin.y) - f64::from(self.stage.size.height) / 2.)
+        (
+            f64::from(at.x - self.stage.origin.x) - f64::from(self.stage.size.width) / 2.,
+            f64::from(at.y - self.stage.origin.y) - f64::from(self.stage.size.height) / 2.,
+        )
     }
 }
 
@@ -569,19 +620,45 @@ impl Render for LibraryViewer {
         let this = cx.entity();
         let zoom_menu = {
             let this = this.clone();
-            div().id("library-viewer-zoom").min_w(px(52.)).h(px(28.)).px(px(6.)).rounded(px(6.)).flex().items_center().justify_center().text_size(px(12.)).text_color(colors.muted_foreground).child(format!("{zoom}%"))
-                .child(::ui::Button::new("library-viewer-zoom-menu").icon("chevron-down").quiet().xsmall().dropdown_menu(move |menu, _, _| {
-                    let mut menu = menu;
-                    for preset in PRESETS {
-                        let this = this.clone();
-                        menu = menu.item(PopupMenuItem::new(format!("{}%", (preset * 100.).round())).on_click(move |_, _, cx| this.update(cx, |v, cx| v.zoom_at(preset, (0., 0.), cx))));
-                    }
-                    let (a, b, c) = (this.clone(), this.clone(), this.clone());
-                    menu.separator()
-                        .item(PopupMenuItem::new("Actual size  ⌘0").on_click(move |_, _, cx| a.update(cx, |v, cx| v.run(ViewerCommand::ActualSize, cx))))
-                        .item(PopupMenuItem::new("Zoom to fit  ⌘9").on_click(move |_, _, cx| b.update(cx, |v, cx| v.run(ViewerCommand::Fit, cx))))
-                        .item(PopupMenuItem::new("Fit to window (enlarge small images)  `").checked(session().lock().unwrap().last_mode == FitMode::Window).on_click(move |_, _, cx| c.update(cx, |v, cx| v.run(ViewerCommand::ToggleFitWindow, cx))))
-                }))
+            div()
+                .id("library-viewer-zoom")
+                .min_w(px(52.))
+                .h(px(28.))
+                .px(px(6.))
+                .rounded(px(6.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.))
+                .text_color(colors.muted_foreground)
+                .child(format!("{zoom}%"))
+                .child(::ui::Button::new("library-viewer-zoom-menu").icon("chevron-down").quiet().xsmall().dropdown_menu(
+                    move |menu, _, _| {
+                        let mut menu = menu;
+                        for preset in PRESETS {
+                            let this = this.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(format!("{}%", (preset * 100.).round()))
+                                    .on_click(move |_, _, cx| this.update(cx, |v, cx| v.zoom_at(preset, (0., 0.), cx))),
+                            );
+                        }
+                        let (a, b, c) = (this.clone(), this.clone(), this.clone());
+                        menu.separator()
+                            .item(
+                                PopupMenuItem::new("Actual size  ⌘0")
+                                    .on_click(move |_, _, cx| a.update(cx, |v, cx| v.run(ViewerCommand::ActualSize, cx))),
+                            )
+                            .item(
+                                PopupMenuItem::new("Zoom to fit  ⌘9")
+                                    .on_click(move |_, _, cx| b.update(cx, |v, cx| v.run(ViewerCommand::Fit, cx))),
+                            )
+                            .item(
+                                PopupMenuItem::new("Fit to window (enlarge small images)  `")
+                                    .checked(session().lock().unwrap().last_mode == FitMode::Window)
+                                    .on_click(move |_, _, cx| c.update(cx, |v, cx| v.run(ViewerCommand::ToggleFitWindow, cx))),
+                            )
+                    },
+                ))
         };
         let settings = {
             let this = this.clone();
@@ -590,7 +667,9 @@ impl Render for LibraryViewer {
             button("library-viewer-settings", "settings-2", "Viewer settings").dropdown_menu(move |menu, _, _| {
                 let set = |label: &'static str, checked: bool, change: fn(&mut ViewerPreferences)| {
                     let this = this.clone();
-                    PopupMenuItem::new(label).checked(checked).on_click(move |_, _, cx| this.update(cx, |v, cx| v.save_preferences(change, cx)))
+                    PopupMenuItem::new(label)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| this.update(cx, |v, cx| v.save_preferences(change, cx)))
                 };
                 let g = this.clone();
                 menu.label("Scroll wheel on images")
@@ -599,36 +678,88 @@ impl Render for LibraryViewer {
                     .item(set("Previous and next", p.scroll == ScrollAction::Paging, |p| p.scroll = ScrollAction::Paging))
                     .separator()
                     .item(set("Remember each item’s zoom", p.remember_zoom, |p| p.remember_zoom = !p.remember_zoom))
-                    .item(PopupMenuItem::new("Grayscale").checked(gray).on_click(move |_, _, cx| g.update(cx, |v, cx| v.run(ViewerCommand::ToggleGray, cx))))
+                    .item(
+                        PopupMenuItem::new("Grayscale")
+                            .checked(gray)
+                            .on_click(move |_, _, cx| g.update(cx, |v, cx| v.run(ViewerCommand::ToggleGray, cx))),
+                    )
             })
         };
         let image = kind == FileKind::Image;
         // `.library-viewer-bar`: wraps, on a 45% black band.
-        let bar = h_flex()
-            .flex_wrap()
-            .gap_x(px(6.))
-            .gap_y(px(4.))
-            .px(px(10.))
-            .py(px(6.))
-            .bg(gpui_kit::rgba(0x00000073))
-            .text_size(px(12.))
-            .child(button("library-viewer-close", "x", "Back to grid (Esc)").on_click(cx.listener(|v, _, _, cx| v.close(cx))))
-            .child(button("library-viewer-previous", "chevron-left", "Previous (←)").disabled(index == 0).on_click(cx.listener(|v, _, _, cx| v.step(-1, cx))))
-            .child(div().min_w(px(56.)).flex().justify_center().text_color(::ui::colors(cx).media().muted_foreground).child(format!("{} / {}", index + 1, order.len())))
-            .child(button("library-viewer-next", "chevron-right", "Next (→)").disabled(index + 1 >= order.len()).on_click(cx.listener(|v, _, _, cx| v.step(1, cx))))
-            .child(div().ml(px(6.)).min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(13.)).font_weight(FontWeight::BOLD).child(item.name.clone()))
-            .children(item.w.zip(item.h).map(|(w, h)| div().whitespace_nowrap().text_color(::ui::colors(cx).media().muted_foreground).child(format!("{w} × {h}"))))
-            .child(div().flex_1())
-            .when(image, |d| {
-                d.child(button("library-viewer-rotate", "rotate-cw", "Rotate (⇧R)").on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Rotate, cx))))
-                    .child(button("library-viewer-flip", "flip-horizontal-2", "Flip (⇧F)").on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Flip, cx))))
-                    .child(button("library-viewer-zoom-out", "zoom-out", "Zoom out (−)").on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Ladder { up: false }, cx))))
+        let bar =
+            h_flex()
+                .flex_wrap()
+                .gap_x(px(6.))
+                .gap_y(px(4.))
+                .px(px(10.))
+                .py(px(6.))
+                .bg(gpui_kit::rgba(0x00000073))
+                .text_size(px(12.))
+                .child(button("library-viewer-close", "x", "Back to grid (Esc)").on_click(cx.listener(|v, _, _, cx| v.close(cx))))
+                .child(
+                    button("library-viewer-previous", "chevron-left", "Previous (←)")
+                        .disabled(index == 0)
+                        .on_click(cx.listener(|v, _, _, cx| v.step(-1, cx))),
+                )
+                .child(div().min_w(px(56.)).flex().justify_center().text_color(::ui::colors(cx).media().muted_foreground).child(format!(
+                    "{} / {}",
+                    index + 1,
+                    order.len()
+                )))
+                .child(
+                    button("library-viewer-next", "chevron-right", "Next (→)")
+                        .disabled(index + 1 >= order.len())
+                        .on_click(cx.listener(|v, _, _, cx| v.step(1, cx))),
+                )
+                .child(
+                    div()
+                        .ml(px(6.))
+                        .min_w_0()
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .text_size(px(13.))
+                        .font_weight(FontWeight::BOLD)
+                        .child(item.name.clone()),
+                )
+                .children(item.w.zip(item.h).map(|(w, h)| {
+                    div().whitespace_nowrap().text_color(::ui::colors(cx).media().muted_foreground).child(format!("{w} × {h}"))
+                }))
+                .child(div().flex_1())
+                .when(image, |d| {
+                    d.child(
+                        button("library-viewer-rotate", "rotate-cw", "Rotate (⇧R)")
+                            .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Rotate, cx))),
+                    )
+                    .child(
+                        button("library-viewer-flip", "flip-horizontal-2", "Flip (⇧F)")
+                            .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Flip, cx))),
+                    )
+                    .child(
+                        button("library-viewer-zoom-out", "zoom-out", "Zoom out (−)")
+                            .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Ladder { up: false }, cx))),
+                    )
                     .child(zoom_menu)
-                    .child(button("library-viewer-zoom-in", "zoom-in", "Zoom in (+)").on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Ladder { up: true }, cx))))
-                    .child(button("library-viewer-navigator", "map", "Navigator (⌥⌘8)").selected(navigator).on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::ToggleNavigator, cx))))
-            })
-            .child(button("library-viewer-slideshow", if self.playing { "pause" } else { "play" }, if self.playing { "Stop slideshow" } else { "Slideshow" }).on_click(cx.listener(|v, _, _, cx| v.toggle_slideshow(cx))))
-            .child(settings);
+                    .child(
+                        button("library-viewer-zoom-in", "zoom-in", "Zoom in (+)")
+                            .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Ladder { up: true }, cx))),
+                    )
+                    .child(
+                        button("library-viewer-navigator", "map", "Navigator (⌥⌘8)")
+                            .selected(navigator)
+                            .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::ToggleNavigator, cx))),
+                    )
+                })
+                .child(
+                    button(
+                        "library-viewer-slideshow",
+                        if self.playing { "pause" } else { "play" },
+                        if self.playing { "Stop slideshow" } else { "Slideshow" },
+                    )
+                    .on_click(cx.listener(|v, _, _, cx| v.toggle_slideshow(cx))),
+                )
+                .child(settings);
         let media = self.media_stage(&item, &colors, window, cx);
         let stage: AnyElement = if image {
             Stage { viewer: this.downgrade() }.into_any_element()
@@ -689,7 +820,13 @@ impl LibraryViewer {
     /// Video (its frames as a surface, at most 96% of the stage) or audio (its
     /// system preview), with the media controls under it.
     #[cfg(target_os = "macos")]
-    fn media_stage(&mut self, item: &LibraryItem, colors: &::ui::Colors, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn media_stage(
+        &mut self,
+        item: &LibraryItem,
+        colors: &::ui::Colors,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let kind = file_kind(&item.ext);
         if !matches!(kind, FileKind::Video | FileKind::Audio) {
             return None;
@@ -721,19 +858,31 @@ impl LibraryViewer {
             .items_center()
             .cursor_pointer()
             .child(
-                div().relative().w_full().h(px(4.)).rounded(px(2.)).bg(colors.foreground.opacity(0.18)).child(div().absolute().left_0().top_0().h_full().w(relative(fraction as f32)).rounded(px(2.)).bg(colors.accent)).child(
-                    canvas(move |bounds, _, _| bar.set(bounds), |_, _, _, _| {}).absolute().inset_0(),
-                ),
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(4.))
+                    .rounded(px(2.))
+                    .bg(colors.foreground.opacity(0.18))
+                    .child(div().absolute().left_0().top_0().h_full().w(relative(fraction as f32)).rounded(px(2.)).bg(colors.accent))
+                    .child(canvas(move |bounds, _, _| bar.set(bounds), |_, _, _, _| {}).absolute().inset_0()),
             )
-            .on_mouse_down(MouseButton::Left, cx.listener(move |v, event: &MouseDownEvent, _, cx| {
-                let bounds = v.seek_bar.get();
-                if bounds.size.width > px(0.) && let Some(player) = &v.player && let Some(duration) = player.duration() {
-                    let at = f64::from((event.position.x - bounds.origin.x) / bounds.size.width).clamp(0., 1.);
-                    player.seek(at * duration);
-                    cx.notify();
-                }
-            }));
-        let button = |id: &'static str, icon: &'static str, tip: &'static str| ::ui::Button::new(id).icon(icon).quiet().tooltip(tip.to_owned());
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |v, event: &MouseDownEvent, _, cx| {
+                    let bounds = v.seek_bar.get();
+                    if bounds.size.width > px(0.)
+                        && let Some(player) = &v.player
+                        && let Some(duration) = player.duration()
+                    {
+                        let at = f64::from((event.position.x - bounds.origin.x) / bounds.size.width).clamp(0., 1.);
+                        player.seek(at * duration);
+                        cx.notify();
+                    }
+                }),
+            );
+        let button =
+            |id: &'static str, icon: &'static str, tip: &'static str| ::ui::Button::new(id).icon(icon).quiet().tooltip(tip.to_owned());
         let video = kind == FileKind::Video;
         let controls = h_flex()
             .id("library-media-controls")
@@ -746,14 +895,32 @@ impl LibraryViewer {
             .bg(colors.surface)
             .border_1()
             .border_color(colors.border)
-            .child(button("library-media-play", if playing { "pause" } else { "play" }, if playing { "Pause (Space)" } else { "Play (Space)" }).on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::PlayPause, cx))))
-            .child(div().text_size(px(12.)).text_color(colors.muted_foreground).whitespace_nowrap().child(format!("{} / {}", super::player::clock(position), super::player::clock(duration))))
+            .child(
+                button(
+                    "library-media-play",
+                    if playing { "pause" } else { "play" },
+                    if playing { "Pause (Space)" } else { "Play (Space)" },
+                )
+                .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::PlayPause, cx))),
+            )
+            .child(div().text_size(px(12.)).text_color(colors.muted_foreground).whitespace_nowrap().child(format!(
+                "{} / {}",
+                super::player::clock(position),
+                super::player::clock(duration)
+            )))
             .child(track)
-            .child(button("library-media-mute", if muted { "volume-x" } else { "volume-2" }, if muted { "Unmute (M)" } else { "Mute (M)" }).on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Mute, cx))));
+            .child(
+                button("library-media-mute", if muted { "volume-x" } else { "volume-2" }, if muted { "Unmute (M)" } else { "Mute (M)" })
+                    .on_click(cx.listener(|v, _, _, cx| v.run(ViewerCommand::Mute, cx))),
+            );
         // `.library-audio`: the preview with the controls under it; video fills the stage.
         let stage = v_flex().size_full().items_center().justify_center().p(px(10.));
         Some(if video {
-            stage.gap(px(10.)).child(div().flex_1().min_h_0().w(relative(0.96)).flex().items_center().justify_center().child(picture)).child(controls).into_any_element()
+            stage
+                .gap(px(10.))
+                .child(div().flex_1().min_h_0().w(relative(0.96)).flex().items_center().justify_center().child(picture))
+                .child(controls)
+                .into_any_element()
         } else {
             stage.gap(px(16.)).child(picture).child(controls).into_any_element()
         })
@@ -789,14 +956,28 @@ impl Element for Stage {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
         let viewer = self.viewer.upgrade()?;
         viewer.update(cx, |v, cx| {
             let resized = v.stage.size != bounds.size;
@@ -822,7 +1003,16 @@ impl Element for Stage {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), hitbox: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = hitbox.take() else { return };
         let Some(viewer) = self.viewer.upgrade() else { return };
         GpuTextures::global(cx).collect(window);
@@ -831,12 +1021,24 @@ impl Element for Stage {
             let Some(item) = v.item.clone() else { return };
             let (w, h) = v.shown_size();
             let (sw, sh) = v.stage_size();
-            (item.clone(), v.current, v.size, v.rotation, v.flipped, v.gray, v.preferences.navigator, v.owner, v.model.read(cx).absolute(&item.src), library::viewer::larger(v.current, w, h, sw, sh))
+            (
+                item.clone(),
+                v.current,
+                v.size,
+                v.rotation,
+                v.flipped,
+                v.gray,
+                v.preferences.navigator,
+                v.owner,
+                v.model.read(cx).absolute(&item.src),
+                library::viewer::larger(v.current, w, h, sw, sh),
+            )
         };
         let colors = *::ui::colors(cx);
         window.paint_quad(fill(bounds, colors.document));
         // Image pixels to window points: centre, then offset, turn, mirror and scale.
-        let (cx0, cy0) = (f64::from(bounds.origin.x + bounds.size.width / 2.) + view.x, f64::from(bounds.origin.y + bounds.size.height / 2.) + view.y);
+        let (cx0, cy0) =
+            (f64::from(bounds.origin.x + bounds.size.width / 2.) + view.x, f64::from(bounds.origin.y + bounds.size.height / 2.) + view.y);
         let angle = (rotation as f64).to_radians();
         let (sin, cos) = angle.sin_cos();
         let flip = if flipped { -1. } else { 1. };
@@ -848,7 +1050,14 @@ impl Element for Stage {
         let lod = z * window.scale_factor() as f64;
         let more = window.with_content_mask(Some(ContentMask { bounds }), |window| match mips().get(&path, lod, false) {
             Lookup::Ready { level, exact, .. } => {
-                let placement = Placement { natural: size, crop: [0., 0., size.0, size.1], to_window: affine, opacity: 1., grayscale: gray, nearest: z >= 2. };
+                let placement = Placement {
+                    natural: size,
+                    crop: [0., 0., size.0, size.1],
+                    to_window: affine,
+                    opacity: 1.,
+                    grayscale: gray,
+                    nearest: z >= 2.,
+                };
                 if !level_resident(&level, cx)
                     && let Some(under) = mips().ready_levels(&path).into_iter().find(|l| l.level != level.level && level_resident(l, cx))
                 {
@@ -866,18 +1075,49 @@ impl Element for Stage {
         // The navigator: the picture small, the visible part outlined; drag it to pan.
         let nav_bounds = (navigator && larger).then(|| {
             let (w, h) = if rotation % 180 != 0 { (size.1, size.0) } else { size };
-            let ((mw, mh), (rx, ry, rw, rh)) = library::viewer::navigator(view, w, h, f64::from(bounds.size.width), f64::from(bounds.size.height));
-            let origin = point(bounds.origin.x + bounds.size.width - px(mw as f32 + 16.), bounds.origin.y + bounds.size.height - px(mh as f32 + 16.));
+            let ((mw, mh), (rx, ry, rw, rh)) =
+                library::viewer::navigator(view, w, h, f64::from(bounds.size.width), f64::from(bounds.size.height));
+            let origin = point(
+                bounds.origin.x + bounds.size.width - px(mw as f32 + 16.),
+                bounds.origin.y + bounds.size.height - px(mh as f32 + 16.),
+            );
             let frame = Bounds { origin, size: gpui_kit::size(px(mw as f32), px(mh as f32)) };
-            window.paint_quad(quad(Bounds { origin: point(origin.x - px(4.), origin.y - px(4.)), size: gpui_kit::size(frame.size.width + px(8.), frame.size.height + px(8.)) }, px(8.), colors.surface, px(1.), colors.border, BorderStyle::Solid));
+            window.paint_quad(quad(
+                Bounds {
+                    origin: point(origin.x - px(4.), origin.y - px(4.)),
+                    size: gpui_kit::size(frame.size.width + px(8.), frame.size.height + px(8.)),
+                },
+                px(8.),
+                colors.surface,
+                px(1.),
+                colors.border,
+                BorderStyle::Solid,
+            ));
             if let Lookup::Ready { level, .. } = mips().get(&path, 160. / size.0.max(size.1), false) {
                 let scale = mw / w;
                 let (a, b, c, d) = (cos * flip * scale, sin * flip * scale, -sin * scale, cos * scale);
                 let (ncx, ncy) = (f64::from(origin.x) + mw / 2., f64::from(origin.y) + mh / 2.);
                 let small = Affine([a, b, c, d, ncx - (a * hx + c * hy), ncy - (b * hx + d * hy)]);
-                paint_level(&level, &Placement { natural: size, crop: [0., 0., size.0, size.1], to_window: small, opacity: 1., grayscale: gray, nearest: false }, frame, owner, window, cx);
+                paint_level(
+                    &level,
+                    &Placement {
+                        natural: size,
+                        crop: [0., 0., size.0, size.1],
+                        to_window: small,
+                        opacity: 1.,
+                        grayscale: gray,
+                        nearest: false,
+                    },
+                    frame,
+                    owner,
+                    window,
+                    cx,
+                );
             }
-            let shown = Bounds { origin: point(origin.x + px(rx as f32), origin.y + px(ry as f32)), size: gpui_kit::size(px(rw as f32), px(rh as f32)) };
+            let shown = Bounds {
+                origin: point(origin.x + px(rx as f32), origin.y + px(ry as f32)),
+                size: gpui_kit::size(px(rw as f32), px(rh as f32)),
+            };
             window.paint_quad(quad(shown, px(0.), transparent_black(), px(1.5), colors.accent, BorderStyle::Solid));
             (frame, w, h)
         });
@@ -942,7 +1182,11 @@ impl Element for Stage {
                         }
                         return;
                     }
-                    let next = View { x: from.x + f64::from(event.position.x - start.x), y: from.y + f64::from(event.position.y - start.y), ..from };
+                    let next = View {
+                        x: from.x + f64::from(event.position.x - start.x),
+                        y: from.y + f64::from(event.position.y - start.y),
+                        ..from
+                    };
                     v.go(next, true, cx);
                 });
             }

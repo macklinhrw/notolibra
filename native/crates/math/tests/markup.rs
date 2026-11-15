@@ -42,5 +42,10 @@ fn markup_matches_katex() {
     let passed = total - failures.len();
     std::fs::write(std::env::temp_dir().join("math-markup-failures.txt"), failures.join("\n")).unwrap();
     println!("markup parity: {passed}/{total} identical to KaTeX ({panics} panics)");
-    assert!(failures.is_empty(), "{} of {total} differ; see {}", failures.len(), std::env::temp_dir().join("math-markup-failures.txt").display());
+    assert!(
+        failures.is_empty(),
+        "{} of {total} differ; see {}",
+        failures.len(),
+        std::env::temp_dir().join("math-markup-failures.txt").display()
+    );
 }

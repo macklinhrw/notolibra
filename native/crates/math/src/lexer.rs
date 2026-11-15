@@ -60,7 +60,11 @@ fn is_space(c: char) -> bool {
 /// The single code points `tokenRegex` accepts: `[!-\[\]-\u2027\u202A-\uD7FF\uF900-\uFFFF]` or astral.
 fn is_token_char(c: char) -> bool {
     let c = c as u32;
-    (0x21..=0x5B).contains(&c) || (0x5D..=0x2027).contains(&c) || (0x202A..=0xD7FF).contains(&c) || (0xF900..=0xFFFF).contains(&c) || c >= 0x10000
+    (0x21..=0x5B).contains(&c)
+        || (0x5D..=0x2027).contains(&c)
+        || (0x202A..=0xD7FF).contains(&c)
+        || (0xF900..=0xFFFF).contains(&c)
+        || c >= 0x10000
 }
 
 /// JS `.`: anything but line terminators.

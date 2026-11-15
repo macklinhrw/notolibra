@@ -53,7 +53,11 @@ impl ChatPane {
         let Some(record) = self.record(cx).cloned() else { return };
         // From its last finished reply.
         let finished: Vec<&ChatTurn> = record.turns.iter().filter(|t| t.state != TurnState::Running).collect();
-        let Some(message) = finished.iter().rev().find_map(|t| record.messages.iter().rev().find(|m| m.turn_id.as_deref() == Some(t.id.as_str())).map(|m| m.id.clone())) else {
+        let Some(message) = finished
+            .iter()
+            .rev()
+            .find_map(|t| record.messages.iter().rev().find(|m| m.turn_id.as_deref() == Some(t.id.as_str())).map(|m| m.id.clone()))
+        else {
             self.error = Some("A side chat starts from a finished reply: wait for the first one.".into());
             return cx.notify();
         };
@@ -71,7 +75,13 @@ impl ChatPane {
         self.composer.update(cx, |editor, cx| editor.set_text(String::new(), cx));
         self.draft_changed(cx);
         self.open_thread(Some(id.clone()), cx);
-        let command = Command::Send { thread: id, client_id: uuid::Uuid::new_v4().to_string(), text: question.to_owned(), context: Vec::new(), workspace: None };
+        let command = Command::Send {
+            thread: id,
+            client_id: uuid::Uuid::new_v4().to_string(),
+            text: question.to_owned(),
+            context: Vec::new(),
+            workspace: None,
+        };
         let update = self.hub.update(cx, |hub, cx| hub.command(command, cx));
         self.error = update.errors.last().cloned();
         self.focus(window, cx);
@@ -107,15 +117,44 @@ impl ChatPane {
     /// The side chat's banner: which chat it belongs to, and Bring back.
     pub(super) fn render_side_banner(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
         let parent = self.side_parent()?;
-        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == parent).map(|s| s.title).unwrap_or_else(|| "its chat".into());
+        let title = self
+            .hub
+            .read(cx)
+            .service
+            .summaries()
+            .into_iter()
+            .find(|s| s.id == parent)
+            .map(|s| s.title)
+            .unwrap_or_else(|| "its chat".into());
         let busy = self.record(cx).is_some_and(|r| r.meta.status.busy());
-        let content = div().py(px(3.)).min_w_0().text_color(pal.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("Side chat of “{title}”"));
+        let content = div()
+            .py(px(3.))
+            .min_w_0()
+            .text_color(pal.foreground)
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(format!("Side chat of “{title}”"));
         Some(
             ::ui::Banner::new("chat-side")
                 .icon(::ui::Icon::new("messages-square").size_px(px(12.)).color(pal.muted_foreground))
                 .content(content)
-                .action(::ui::Button::new("chat-side-open").label("Open chat").xsmall().ghost().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_thread(Some(parent.clone()), cx))))
-                .action(::ui::Button::new("chat-side-bring-back").label("Bring back").xsmall().outline().disabled(busy).tooltip("Back to its chat, with this side chat in your next message").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bring_back(window, cx)))),
+                .action(
+                    ::ui::Button::new("chat-side-open")
+                        .label("Open chat")
+                        .xsmall()
+                        .ghost()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_thread(Some(parent.clone()), cx))),
+                )
+                .action(
+                    ::ui::Button::new("chat-side-bring-back")
+                        .label("Bring back")
+                        .xsmall()
+                        .outline()
+                        .disabled(busy)
+                        .tooltip("Back to its chat, with this side chat in your next message")
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.bring_back(window, cx))),
+                ),
         )
     }
 
@@ -123,10 +162,14 @@ impl ChatPane {
     pub(super) fn side_chats_of_shown(&self, cx: &App) -> Vec<(String, String)> {
         let Some(id) = self.thread.as_ref() else { return Vec::new() };
         let summaries = self.hub.read(cx).service.summaries();
-        side_chats().into_iter().filter(|(_, parent)| parent == id).map(|(side, _)| {
-            let title = summaries.iter().find(|s| s.id == side).map(|s| s.title.clone()).unwrap_or_else(|| "Side chat".into());
-            (side, title)
-        }).collect()
+        side_chats()
+            .into_iter()
+            .filter(|(_, parent)| parent == id)
+            .map(|(side, _)| {
+                let title = summaries.iter().find(|s| s.id == side).map(|s| s.title.clone()).unwrap_or_else(|| "Side chat".into());
+                (side, title)
+            })
+            .collect()
     }
 }
 

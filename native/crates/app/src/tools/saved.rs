@@ -7,9 +7,9 @@
 //! Reveal in Finder. The lists are `tools::prefs`, shared with the Electron
 //! app.
 
+use super::ToolEvent;
 use super::index::IndexService;
 use super::prefs;
-use super::{ ToolEvent};
 use crate::host::LinkOptions;
 use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -159,7 +159,9 @@ impl SavedPane {
                     .icon(icon)
                     .when(!row.parent.is_empty(), |item| item.description(row.parent.clone()))
                     .tooltip(ui::tip(row.path.clone()))
-                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| this.choose(&click_row, LinkOptions::from_modifiers(event.modifiers()), cx))),
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.choose(&click_row, LinkOptions::from_modifiers(event.modifiers()), cx)
+                    })),
             )
             .context_menu(move |menu, _, cx| {
                 let bookmarked = prefs::is_bookmarked(&root, &menu_row.path, cx);
@@ -175,17 +177,23 @@ impl SavedPane {
                         let _ = open_entity.update(cx, |this, cx| this.choose(&row, LinkOptions { keep: true, ..Default::default() }, cx));
                     }))
                 };
-                menu.item(PopupMenuItem::new(if bookmarked { "Remove bookmark" } else { "Bookmark" }).icon(::ui::menu::icon("bookmark")).on_click(move |_, _, cx| {
-                    prefs::toggle_bookmark(&toggle_root, &toggle_path, cx);
-                }))
+                menu.item(
+                    PopupMenuItem::new(if bookmarked { "Remove bookmark" } else { "Bookmark" })
+                        .icon(::ui::menu::icon("bookmark"))
+                        .on_click(move |_, _, cx| {
+                            prefs::toggle_bookmark(&toggle_root, &toggle_path, cx);
+                        }),
+                )
                 .separator()
-                .item(PopupMenuItem::new("Reveal in Finder").icon(::ui::menu::icon("folder-open")).on_click(move |_, _, _| {
-                    if std::env::var_os("NOTOLIBRA_CAPTURE").is_some() {
-                        log::info!("saved: reveal {}", reveal_path.display());
-                    } else {
-                        let _ = std::process::Command::new("open").arg("-R").arg(&reveal_path).spawn();
-                    }
-                }))
+                .item(PopupMenuItem::new("Reveal in Finder").icon(::ui::menu::icon("folder-open")).on_click(
+                    move |_, _, _| {
+                        if std::env::var_os("NOTOLIBRA_CAPTURE").is_some() {
+                            log::info!("saved: reveal {}", reveal_path.display());
+                        } else {
+                            let _ = std::process::Command::new("open").arg("-R").arg(&reveal_path).spawn();
+                        }
+                    },
+                ))
             })
             .into_any_element()
     }
@@ -219,7 +227,13 @@ impl Render for SavedPane {
                     .pb(px(12.))
                     .child(ui::SectionHeader::new(title).overline().px(px(8.)).pt(px(15.)).pb(px(6.)))
                     .children(items)
-                    .when(empty_bookmarks, |d| d.child(ui::EmptyState::new("No bookmarks yet").icon("bookmark").description("Right-click a note or folder to bookmark it."))),
+                    .when(empty_bookmarks, |d| {
+                        d.child(
+                            ui::EmptyState::new("No bookmarks yet")
+                                .icon("bookmark")
+                                .description("Right-click a note or folder to bookmark it."),
+                        )
+                    }),
             )
     }
 }

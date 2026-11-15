@@ -29,7 +29,8 @@ pub const DOCUMENT_PAGES: u32 = 100;
 /// T3's `CLAUDE_ATTACHMENT_MAX_BYTES` of base64, over the conversation.
 pub const DOCUMENT_BUDGET: u64 = 28 * 1024 * 1024;
 /// Codex needs words with a message (T3's `ATTACHMENT_ONLY_BOOTSTRAP_PROMPT`).
-pub const FILES_ONLY_PROMPT: &str = "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
+pub const FILES_ONLY_PROMPT: &str =
+    "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 
 /// Office files whose text is extracted beside them (T3's `DocumentText`
 /// list, as far as macOS's `textutil` reads them).
@@ -75,7 +76,8 @@ pub fn mime_for(name: &str) -> &'static str {
         "wav" => "audio/wav",
         "mp4" => "video/mp4",
         "mov" => "video/quicktime",
-        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "swift" | "go" | "c" | "h" | "cpp" | "java" | "rb" | "sh" | "toml" | "yaml" | "yml" | "css" => "text/plain",
+        "rs" | "py" | "js" | "ts" | "tsx" | "jsx" | "swift" | "go" | "c" | "h" | "cpp" | "java" | "rb" | "sh" | "toml" | "yaml" | "yml"
+        | "css" => "text/plain",
         _ => "application/octet-stream",
     }
 }
@@ -152,7 +154,8 @@ pub fn with_references(text: &str, files: &[TurnFile]) -> String {
 
 /// How the conversation note and the list name a message's files.
 pub fn summary(files: &[ChatFile]) -> String {
-    let names: Vec<String> = files.iter().map(|f| f.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
+    let names: Vec<String> =
+        files.iter().map(|f| f.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
     let folders = files.iter().filter(|f| f.folder.is_some()).count();
     let head = match (files.len(), folders) {
         (1, 1) => "Attached a folder".to_owned(),
@@ -169,13 +172,30 @@ mod tests {
     use super::*;
 
     fn pdf(id: &str, mb: i64, pages: Option<u32>) -> ChatFile {
-        ChatFile { id: id.into(), name: format!("{id}.pdf"), mime: "application/pdf".into(), size: mb * 1024 * 1024, file: format!("{id}.pdf"), pages, ..Default::default() }
+        ChatFile {
+            id: id.into(),
+            name: format!("{id}.pdf"),
+            mime: "application/pdf".into(),
+            size: mb * 1024 * 1024,
+            file: format!("{id}.pdf"),
+            pages,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn pdfs_become_documents_within_the_budget() {
-        let mut files = vec![pdf("a", 1, Some(10)), pdf("big", 21, Some(2)), pdf("uncounted", 1, None), pdf("b", 2, Some(80)), pdf("c", 1, Some(20))];
-        files.push(ChatFile { id: "t".into(), name: "notes.txt".into(), mime: "text/plain".into(), size: 10, file: "t.txt".into(), pages: Some(1), ..Default::default() });
+        let mut files =
+            vec![pdf("a", 1, Some(10)), pdf("big", 21, Some(2)), pdf("uncounted", 1, None), pdf("b", 2, Some(80)), pdf("c", 1, Some(20))];
+        files.push(ChatFile {
+            id: "t".into(),
+            name: "notes.txt".into(),
+            mime: "text/plain".into(),
+            size: 10,
+            file: "t.txt".into(),
+            pages: Some(1),
+            ..Default::default()
+        });
         plan_documents([], &mut files);
         let documents: Vec<&str> = files.iter().filter(|f| f.document == Some(true)).map(|f| f.id.as_str()).collect();
         // 10 + 80 pages fit; 20 more would pass 100.
@@ -193,13 +213,26 @@ mod tests {
     #[test]
     fn files_are_named_as_t3_names_them_before_the_reminder() {
         let files = vec![
-            TurnFile { name: "Report \"Q3\".pdf".into(), mime: "application/pdf".into(), path: "/store/files/t/1-Report.pdf".into(), ..Default::default() },
-            TurnFile { name: "Letter.docx".into(), path: "/store/files/t/2-Letter.docx".into(), text: Some("/store/files/t/2-Letter.docx.txt".into()), ..Default::default() },
+            TurnFile {
+                name: "Report \"Q3\".pdf".into(),
+                mime: "application/pdf".into(),
+                path: "/store/files/t/1-Report.pdf".into(),
+                ..Default::default()
+            },
+            TurnFile {
+                name: "Letter.docx".into(),
+                path: "/store/files/t/2-Letter.docx".into(),
+                text: Some("/store/files/t/2-Letter.docx.txt".into()),
+                ..Default::default()
+            },
             TurnFile { name: "Photos".into(), path: "/Users/m/Photos".into(), folder: true, ..Default::default() },
         ];
         let text = crate::instructions::turn_text("Compare these", &[], None, false);
         let sent = with_references(&text, &files);
-        assert!(sent.starts_with("Compare these\n\n[Attached file \"Report \\\"Q3\\\".pdf\" is saved at: /store/files/t/1-Report.pdf]\n\n"), "{sent}");
+        assert!(
+            sent.starts_with("Compare these\n\n[Attached file \"Report \\\"Q3\\\".pdf\" is saved at: /store/files/t/1-Report.pdf]\n\n"),
+            "{sent}"
+        );
         assert!(sent.contains("[Attached file \"Letter.docx\" is saved at: /store/files/t/2-Letter.docx (text extracted to: /store/files/t/2-Letter.docx.txt)]"));
         assert!(sent.contains("[Attached folder \"Photos\" is at: /Users/m/Photos]"));
         assert!(sent.ends_with(crate::instructions::REPLY_FORMAT));

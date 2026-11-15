@@ -11,13 +11,7 @@ pub(crate) fn js_space(c: char) -> bool {
     matches!(
         c,
         '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
     )
 }
 
@@ -43,10 +37,7 @@ pub(crate) fn leading_space(s: &str) -> usize {
 
 /// Length of `/^[ \t]*/` from `from`, as an end offset.
 pub(crate) fn blanks_end(s: &str, from: usize) -> usize {
-    from + s[from..]
-        .bytes()
-        .take_while(|&b| b == b' ' || b == b'\t')
-        .count()
+    from + s[from..].bytes().take_while(|&b| b == b' ' || b == b'\t').count()
 }
 
 /// `s.slice(from, to)`: clamped, and empty when `from >= to`. An offset
@@ -122,18 +113,12 @@ pub(crate) fn cluster_break(s: &str, pos: usize, forward: bool) -> usize {
         if pos >= s.len() {
             return s.len();
         }
-        s[pos..]
-            .graphemes(true)
-            .next()
-            .map_or(s.len(), |g| pos + g.len())
+        s[pos..].graphemes(true).next().map_or(s.len(), |g| pos + g.len())
     } else {
         if pos == 0 {
             return 0;
         }
-        s[..pos]
-            .graphemes(true)
-            .next_back()
-            .map_or(0, |g| pos - g.len())
+        s[..pos].graphemes(true).next_back().map_or(0, |g| pos - g.len())
     }
 }
 
@@ -151,10 +136,7 @@ pub enum CharCategory {
 pub fn categorize(s: &str) -> CharCategory {
     if is_blank(s) {
         CharCategory::Space
-    } else if s
-        .chars()
-        .any(|c| c.is_alphabetic() || c.is_numeric() || c == '_')
-    {
+    } else if s.chars().any(|c| c.is_alphabetic() || c.is_numeric() || c == '_') {
         CharCategory::Word
     } else {
         CharCategory::Other
@@ -177,9 +159,7 @@ pub(crate) fn list_marker_end(s: &str, i: usize) -> Option<usize> {
 /// Whether `\[[ xX]\]` matches at `i`.
 pub(crate) fn checkbox_at(s: &str, i: usize) -> bool {
     let bytes = s.as_bytes();
-    bytes.get(i) == Some(&b'[')
-        && matches!(bytes.get(i + 1), Some(b' ' | b'x' | b'X'))
-        && bytes.get(i + 2) == Some(&b']')
+    bytes.get(i) == Some(&b'[') && matches!(bytes.get(i + 1), Some(b' ' | b'x' | b'X')) && bytes.get(i + 2) == Some(&b']')
 }
 
 /// `^[ \t]*` then a list marker: returns the marker's end.
@@ -228,9 +208,7 @@ pub(crate) fn increment_number(digits: &str) -> String {
 /// `s.replace(/\[[xX]\]/, '[ ]')`.
 pub(crate) fn uncheck_first_task(s: &str) -> String {
     for (i, _) in s.match_indices('[') {
-        if matches!(s.as_bytes().get(i + 1), Some(b'x' | b'X'))
-            && s.as_bytes().get(i + 2) == Some(&b']')
-        {
+        if matches!(s.as_bytes().get(i + 1), Some(b'x' | b'X')) && s.as_bytes().get(i + 2) == Some(&b']') {
             return format!("{}[ ]{}", &s[..i], &s[i + 3..]);
         }
     }

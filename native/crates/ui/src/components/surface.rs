@@ -71,7 +71,16 @@ impl ParentElement for Panel {
 /// `.overflow_hidden()` when content reaches its edge (docs/design-system.md,
 /// Corners and shadows).
 pub fn floating_surface(c: &crate::theme::Colors) -> Div {
-    div().occlude().bg(c.floating()).border_1().border_color(c.floating_edge()).rounded(radius::LG).shadow(lifted(Elevation::Md, c)).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
+    div()
+        .occlude()
+        .bg(c.floating())
+        .border_1()
+        .border_color(c.floating_edge())
+        .rounded(radius::LG)
+        .shadow(lifted(Elevation::Md, c))
+        .font_family(FONT)
+        .text_style(Type::Body)
+        .text_color(c.foreground)
 }
 
 impl RenderOnce for Panel {
@@ -92,15 +101,33 @@ impl RenderOnce for Panel {
 /// kept inside the window, with `on_close` for a press outside it. `key`
 /// names the popup for its trigger: a press that closes it is recorded
 /// ([`crate::press`]), so the trigger it lands on can leave it closed.
-pub fn popover_at(key: impl Into<SharedString>, at: Point<Pixels>, content: impl IntoElement, on_close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn popover_at(
+    key: impl Into<SharedString>,
+    at: Point<Pixels>,
+    content: impl IntoElement,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     popover_anchored(key, at, Anchor::TopLeft, content, on_close)
 }
 
 /// [`popover_at`] with the corner of `content` placed at `at`.
-pub fn popover_anchored(key: impl Into<SharedString>, at: Point<Pixels>, anchor: Anchor, content: impl IntoElement, on_close: impl Fn(&mut Window, &mut App) + 'static) -> impl IntoElement {
+pub fn popover_anchored(
+    key: impl Into<SharedString>,
+    at: Point<Pixels>,
+    anchor: Anchor,
+    content: impl IntoElement,
+    on_close: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
     let key: SharedString = key.into();
     use crate::press::PressOutside as _;
-    deferred(anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(div().close_on_press_outside(key, move |_, window, cx| on_close(window, cx)).child(floating(crate::scope::floating_themed(content), radius::LG)))).with_priority(2)
+    deferred(
+        anchored().anchor(anchor).position(at).snap_to_window_with_margin(px(8.)).child(
+            div()
+                .close_on_press_outside(key, move |_, window, cx| on_close(window, cx))
+                .child(floating(crate::scope::floating_themed(content), radius::LG)),
+        ),
+    )
+    .with_priority(2)
 }
 
 /// Records an element's window bounds each frame into `cell`, to anchor a
@@ -133,7 +160,23 @@ pub struct MenuRow {
 
 impl MenuRow {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> MenuRow {
-        MenuRow { id: id.into(), label: label.into(), icon: None, prefix: None, detail: None, hint: None, active: false, checked: false, danger: false, disabled: false, on_click: None, on_press: None, matches: Vec::new(), description: None, style: StyleRefinement::default() }
+        MenuRow {
+            id: id.into(),
+            label: label.into(),
+            icon: None,
+            prefix: None,
+            detail: None,
+            hint: None,
+            active: false,
+            checked: false,
+            danger: false,
+            disabled: false,
+            on_click: None,
+            on_press: None,
+            matches: Vec::new(),
+            description: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn icon(mut self, name: &str) -> MenuRow {
@@ -258,12 +301,28 @@ impl RenderOnce for MenuRow {
                     .flex()
                     .flex_col()
                     .child(div().overflow_hidden().text_ellipsis().whitespace_nowrap().child(marked(self.label, &self.matches, c.accent)))
-                    .when_some(self.description, |d, description| d.child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(description))),
+                    .when_some(self.description, |d, description| {
+                        d.child(div().text_style(Type::Caption).text_color(c.muted_foreground).child(description))
+                    }),
             )
-            .when_some(self.detail, |d, detail| d.child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_style(Type::Small).text_color(c.muted_foreground).child(detail)))
+            .when_some(self.detail, |d, detail| {
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .text_style(Type::Small)
+                        .text_color(c.muted_foreground)
+                        .child(detail),
+                )
+            })
             .when_some(self.hint, |d, hint| d.child(div().flex_none().text_style(Type::Small).text_color(c.muted_foreground).child(hint)))
             .when(self.checked, |d| d.child(crate::components::icon::Icon::new("check").size(crate::IconSize::Sm).color(c.accent)))
-            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)))
+            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| {
+                d.on_click(move |event, window, cx| handler(event, window, cx))
+            })
             .when_some(self.on_press.filter(|_| !self.disabled), |d, handler| {
                 d.on_mouse_down(MouseButton::Left, move |event, window, cx| {
                     window.prevent_default();
@@ -278,7 +337,8 @@ impl RenderOnce for MenuRow {
 /// `label` with the characters at `chars` in `color`, semibold.
 fn marked(label: SharedString, chars: &[usize], color: Hsla) -> StyledText {
     let style = HighlightStyle { color: Some(color), font_weight: Some(FontWeight::SEMIBOLD), ..Default::default() };
-    let ranges: Vec<(std::ops::Range<usize>, HighlightStyle)> = label.char_indices().enumerate().filter(|(n, _)| chars.contains(n)).map(|(_, (i, ch))| (i..i + ch.len_utf8(), style)).collect();
+    let ranges: Vec<(std::ops::Range<usize>, HighlightStyle)> =
+        label.char_indices().enumerate().filter(|(n, _)| chars.contains(n)).map(|(_, (i, ch))| (i..i + ch.len_utf8(), style)).collect();
     StyledText::new(label).with_highlights(ranges)
 }
 
@@ -308,7 +368,14 @@ pub const MENU_LABEL_INSET: Pixels = px(32.);
 
 /// A small heading over a group of rows in a [`Panel`].
 pub fn menu_label(text: impl Into<SharedString>, cx: &App) -> Div {
-    div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(Type::Caption).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(crate::colors(cx).muted_foreground).child(text.into())
+    div()
+        .px(px(8.))
+        .pt(px(6.))
+        .pb(px(2.))
+        .text_style(Type::Caption)
+        .font_weight(crate::tokens::CONTROL_WEIGHT)
+        .text_color(crate::colors(cx).muted_foreground)
+        .child(text.into())
 }
 
 /// What follows the pointer while something drags: an icon and a label on

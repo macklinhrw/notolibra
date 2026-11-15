@@ -102,7 +102,8 @@ fn periodic(stem: &str) -> bool {
 /// a word. `None` when nothing is left.
 pub fn clean_title(raw: &str) -> Option<String> {
     let raw = raw.trim();
-    let decoded = serde_json::from_str::<serde_json::Value>(raw).ok().and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_owned));
+    let decoded =
+        serde_json::from_str::<serde_json::Value>(raw).ok().and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_owned));
     let text = decoded.unwrap_or_else(|| raw.to_owned());
     let line = text.lines().map(str::trim).find(|l| !l.is_empty())?;
     let mut title = line.to_owned();
@@ -234,7 +235,13 @@ fn similar(a: &str, b: &str) -> bool {
 /// A tag the note resembles comes first; popular tags fill the rest of the
 /// list. Each says why it may fit. Unused tags, the note's own and the
 /// unique-note tag are left out.
-pub fn rank_tags(vault: &[VaultTag], note: &NoteFacts, candidates: &[Candidate], profiles: &HashMap<String, f64>, limit: usize) -> Vec<RankedTag> {
+pub fn rank_tags(
+    vault: &[VaultTag],
+    note: &NoteFacts,
+    candidates: &[Candidate],
+    profiles: &HashMap<String, f64>,
+    limit: usize,
+) -> Vec<RankedTag> {
     let skip = skipped(&note.tags);
     let text = note.body.to_lowercase();
     let words = keywords(&note.body, 40);
@@ -286,7 +293,9 @@ pub fn rank_tags(vault: &[VaultTag], note: &NoteFacts, candidates: &[Candidate],
         }
         out.push(RankedTag { name: tag.name.clone(), count: tag.count, reasons, score });
     }
-    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| b.count.cmp(&a.count)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    out.sort_by(|a, b| {
+        b.score.total_cmp(&a.score).then_with(|| b.count.cmp(&a.count)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     out.truncate(limit);
     out
 }
@@ -320,7 +329,8 @@ pub fn tag_habit(notes: &[VaultNote], path: &str, unique: bool) -> Option<(usize
 /// tags, the note's own and the unique-note tag are left out.
 pub fn recent_tags(vault: &[VaultTag], notes: &[VaultNote], path: &str, current: &[String], now_ms: f64, limit: usize) -> Vec<RecentTag> {
     let skip = skipped(current);
-    let known: HashMap<String, &VaultTag> = vault.iter().filter(|t| t.count > 0 && !skip.contains(&t.name.to_lowercase())).map(|t| (t.name.to_lowercase(), t)).collect();
+    let known: HashMap<String, &VaultTag> =
+        vault.iter().filter(|t| t.count > 0 && !skip.contains(&t.name.to_lowercase())).map(|t| (t.name.to_lowercase(), t)).collect();
     let mut found: HashMap<String, (f64, f64)> = HashMap::new();
     for note in notes {
         if note.path == path || note.modified_ms <= 0.0 {
@@ -338,8 +348,16 @@ pub fn recent_tags(vault: &[VaultTag], notes: &[VaultNote], path: &str, current:
             }
         }
     }
-    let mut out: Vec<RecentTag> = found.into_iter().map(|(lower, (score, last))| RecentTag { name: known[&lower].name.clone(), count: known[&lower].count, last_used_ms: last, score }).collect();
-    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| b.last_used_ms.total_cmp(&a.last_used_ms)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    let mut out: Vec<RecentTag> = found
+        .into_iter()
+        .map(|(lower, (score, last))| RecentTag { name: known[&lower].name.clone(), count: known[&lower].count, last_used_ms: last, score })
+        .collect();
+    out.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| b.last_used_ms.total_cmp(&a.last_used_ms))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
     out.truncate(limit);
     out
 }
@@ -445,7 +463,165 @@ pub struct Candidate {
 }
 
 const STOP: &[&str] = &[
-    "about", "above", "after", "again", "against", "also", "although", "always", "among", "another", "anything", "around", "because", "been", "before", "being", "below", "between", "both", "cannot", "could", "does", "doing", "done", "down", "during", "each", "either", "else", "enough", "even", "ever", "every", "everything", "few", "first", "from", "further", "gets", "getting", "give", "goes", "going", "gone", "good", "have", "having", "here", "however", "into", "itself", "just", "keep", "know", "last", "less", "like", "likely", "made", "make", "makes", "making", "many", "maybe", "might", "more", "most", "much", "must", "need", "needs", "never", "next", "nothing", "often", "once", "only", "other", "others", "ought", "over", "own", "part", "perhaps", "please", "quite", "rather", "really", "same", "says", "seem", "seems", "should", "since", "some", "something", "still", "such", "sure", "take", "than", "that", "their", "theirs", "them", "themselves", "then", "there", "these", "they", "thing", "things", "think", "this", "those", "though", "through", "thus", "together", "too", "under", "until", "upon", "used", "uses", "using", "very", "want", "wants", "well", "were", "what", "whatever", "when", "where", "whether", "which", "while", "will", "with", "within", "without", "would", "yeah", "your", "yours", "yourself", "should", "lets", "it's", "that's", "don't", "doesn't", "can't", "isn't", "i'm", "i've", "we're", "you're",
+    "about",
+    "above",
+    "after",
+    "again",
+    "against",
+    "also",
+    "although",
+    "always",
+    "among",
+    "another",
+    "anything",
+    "around",
+    "because",
+    "been",
+    "before",
+    "being",
+    "below",
+    "between",
+    "both",
+    "cannot",
+    "could",
+    "does",
+    "doing",
+    "done",
+    "down",
+    "during",
+    "each",
+    "either",
+    "else",
+    "enough",
+    "even",
+    "ever",
+    "every",
+    "everything",
+    "few",
+    "first",
+    "from",
+    "further",
+    "gets",
+    "getting",
+    "give",
+    "goes",
+    "going",
+    "gone",
+    "good",
+    "have",
+    "having",
+    "here",
+    "however",
+    "into",
+    "itself",
+    "just",
+    "keep",
+    "know",
+    "last",
+    "less",
+    "like",
+    "likely",
+    "made",
+    "make",
+    "makes",
+    "making",
+    "many",
+    "maybe",
+    "might",
+    "more",
+    "most",
+    "much",
+    "must",
+    "need",
+    "needs",
+    "never",
+    "next",
+    "nothing",
+    "often",
+    "once",
+    "only",
+    "other",
+    "others",
+    "ought",
+    "over",
+    "own",
+    "part",
+    "perhaps",
+    "please",
+    "quite",
+    "rather",
+    "really",
+    "same",
+    "says",
+    "seem",
+    "seems",
+    "should",
+    "since",
+    "some",
+    "something",
+    "still",
+    "such",
+    "sure",
+    "take",
+    "than",
+    "that",
+    "their",
+    "theirs",
+    "them",
+    "themselves",
+    "then",
+    "there",
+    "these",
+    "they",
+    "thing",
+    "things",
+    "think",
+    "this",
+    "those",
+    "though",
+    "through",
+    "thus",
+    "together",
+    "too",
+    "under",
+    "until",
+    "upon",
+    "used",
+    "uses",
+    "using",
+    "very",
+    "want",
+    "wants",
+    "well",
+    "were",
+    "what",
+    "whatever",
+    "when",
+    "where",
+    "whether",
+    "which",
+    "while",
+    "will",
+    "with",
+    "within",
+    "without",
+    "would",
+    "yeah",
+    "your",
+    "yours",
+    "yourself",
+    "should",
+    "lets",
+    "it's",
+    "that's",
+    "don't",
+    "doesn't",
+    "can't",
+    "isn't",
+    "i'm",
+    "i've",
+    "we're",
+    "you're",
 ];
 
 /// The body's most telling words, for searching the vault: words of four
@@ -471,13 +647,32 @@ pub fn keywords(body: &str, limit: usize) -> Vec<String> {
         }
     }
     let mut words: Vec<(String, (usize, usize))> = counts.into_iter().collect();
-    words.sort_by(|(a, (ca, oa)), (b, (cb, ob))| cb.cmp(ca).then_with(|| b.chars().count().cmp(&a.chars().count())).then_with(|| oa.cmp(ob)));
+    words.sort_by(|(a, (ca, oa)), (b, (cb, ob))| {
+        cb.cmp(ca).then_with(|| b.chars().count().cmp(&a.chars().count())).then_with(|| oa.cmp(ob))
+    });
     words.into_iter().take(limit).map(|(w, _)| w).collect()
 }
 
 /// Weekday and month names: a journal template repeats them in every note.
 const DATE_WORDS: &[&str] = &[
-    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "january", "february", "march", "april", "june", "july", "august", "september", "october", "november", "december",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "january",
+    "february",
+    "march",
+    "april",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
 ];
 
 /// A note's words and their counts, sorted by word, packed for the vault
@@ -540,7 +735,13 @@ pub fn note_words(stem: &str, body: &str) -> (NoteWords, usize) {
         if token.chars().any(char::is_alphabetic) {
             total += 1;
         }
-        if token.contains("://") || token.starts_with("www.") || (token.starts_with('#') && token.len() > 1 && !token.starts_with("##") && token[1..].starts_with(|c: char| c.is_alphanumeric())) {
+        if token.contains("://")
+            || token.starts_with("www.")
+            || (token.starts_with('#')
+                && token.len() > 1
+                && !token.starts_with("##")
+                && token[1..].starts_with(|c: char| c.is_alphanumeric()))
+        {
             continue;
         }
         add_words(token, &stop, &mut counts);
@@ -570,7 +771,11 @@ pub fn excerpt<'a>(lines: impl IntoIterator<Item = &'a str>) -> String {
     for line in lines.into_iter().flat_map(str::lines) {
         let line = line.trim();
         let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).unwrap_or(line).trim();
-        if line.is_empty() || line.starts_with('#') || line.chars().all(|c| matches!(c, '-' | '*' | '_' | '`')) || line.chars().take(40).collect::<String>().contains("::") {
+        if line.is_empty()
+            || line.starts_with('#')
+            || line.chars().all(|c| matches!(c, '-' | '*' | '_' | '`'))
+            || line.chars().take(40).collect::<String>().contains("::")
+        {
             continue;
         }
         let mut rest = line;
@@ -652,7 +857,8 @@ impl WordIndex {
         let total = notes.iter().filter(|n| n.path != path).count() + 1;
         let idf: Vec<f32> = df.iter().map(|&d| if d >= 2 { (total as f32 / d as f32).ln() } else { 0.0 }).collect();
         let weigh = |row: &[(u32, u32)]| -> Vec<(u32, f32)> {
-            let mut v: Vec<(u32, f32)> = row.iter().filter(|(w, _)| idf[*w as usize] > 0.0).map(|&(w, c)| (w, (1.0 + (c as f32).ln()) * idf[w as usize])).collect();
+            let mut v: Vec<(u32, f32)> =
+                row.iter().filter(|(w, _)| idf[*w as usize] > 0.0).map(|&(w, c)| (w, (1.0 + (c as f32).ln()) * idf[w as usize])).collect();
             let norm = v.iter().map(|(_, a)| a * a).sum::<f32>().sqrt();
             if norm > 0.0 {
                 v.iter_mut().for_each(|(_, a)| *a /= norm);
@@ -722,7 +928,11 @@ impl WordIndex {
 
     /// The words that make note `index` most like the note asked about, at most `limit`.
     pub fn shared_words(&self, index: usize, limit: usize) -> Vec<String> {
-        let mut shared: Vec<(f32, u32)> = self.vectors.get(index).map(|v| v.iter().filter_map(|(w, b)| self.query.get(w).map(|a| (a * b, *w))).collect()).unwrap_or_default();
+        let mut shared: Vec<(f32, u32)> = self
+            .vectors
+            .get(index)
+            .map(|v| v.iter().filter_map(|(w, b)| self.query.get(w).map(|a| (a * b, *w))).collect())
+            .unwrap_or_default();
         shared.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         shared.into_iter().take(limit).map(|(_, w)| self.names[w as usize].clone()).collect()
     }
@@ -802,7 +1012,12 @@ pub fn candidates(note: &NoteFacts, notes: &[VaultNote], words: &WordIndex, limi
         let linked = links.contains(other.path.as_str());
         let linking = backlinks.contains(other.path.as_str());
         let cosine = alike.get(&index).copied();
-        if !(linked || linking || cosine.is_some()) || other.path == note.path || related.contains(other.path.as_str()) || other.tag_uses > 0 || other.length < 5 {
+        if !(linked || linking || cosine.is_some())
+            || other.path == note.path
+            || related.contains(other.path.as_str())
+            || other.tag_uses > 0
+            || other.length < 5
+        {
             continue;
         }
         let mut score = 0.0;
@@ -827,7 +1042,10 @@ pub fn candidates(note: &NoteFacts, notes: &[VaultNote], words: &WordIndex, limi
         if !shared.is_empty() {
             reasons.push(format!("shares {}", shared.iter().map(|t| format!("#{t}")).collect::<Vec<_>>().join(", ")));
         }
-        if std::iter::once(&other.title).chain(&other.aliases).any(|name| distinctive(name, words) && names(&text, &name.trim().to_lowercase())) {
+        if std::iter::once(&other.title)
+            .chain(&other.aliases)
+            .any(|name| distinctive(name, words) && names(&text, &name.trim().to_lowercase()))
+        {
             score += 2.5;
             reasons.push("this note names it".into());
         }
@@ -844,10 +1062,20 @@ pub fn candidates(note: &NoteFacts, notes: &[VaultNote], words: &WordIndex, limi
             _ => 1.0,
         } * if bookmark { 0.8 } else { 1.0 };
         if score >= 1.0 {
-            out.push(Candidate { path: other.path.clone(), title: other.title.clone(), tags: other.tags.clone(), excerpt: other.excerpt.clone(), reasons, score, label: label(other) });
+            out.push(Candidate {
+                path: other.path.clone(),
+                title: other.title.clone(),
+                tags: other.tags.clone(),
+                excerpt: other.excerpt.clone(),
+                reasons,
+                score,
+                label: label(other),
+            });
         }
     }
-    out.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())).then_with(|| a.path.cmp(&b.path)));
+    out.sort_by(|a, b| {
+        b.score.total_cmp(&a.score).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase())).then_with(|| a.path.cmp(&b.path))
+    });
     out.truncate(limit);
     out
 }
@@ -864,10 +1092,11 @@ pub fn choose_related(answer: &[String], candidates: &[Candidate]) -> Vec<Candid
             continue;
         }
         let stem = |path: &str| path.strip_suffix(".md").unwrap_or(path).to_lowercase();
-        let found = candidates
-            .iter()
-            .find(|c| c.title.to_lowercase() == name)
-            .or_else(|| candidates.iter().find(|c| c.path.to_lowercase() == name || stem(&c.path) == name || stem(&c.path) == name.trim_start_matches('/')));
+        let found = candidates.iter().find(|c| c.title.to_lowercase() == name).or_else(|| {
+            candidates
+                .iter()
+                .find(|c| c.path.to_lowercase() == name || stem(&c.path) == name || stem(&c.path) == name.trim_start_matches('/'))
+        });
         if let Some(found) = found
             && !out.iter().any(|c| c.path == found.path)
         {
@@ -992,7 +1221,11 @@ pub fn prompt(input: &PromptInput) -> String {
 /// The model's answer: its title, tags and related titles (missing keys empty).
 pub fn read_answer(answer: &serde_json::Value) -> (String, Vec<String>, Vec<String>) {
     let list = |key: &str| -> Vec<String> {
-        answer.get(key).and_then(|v| v.as_array()).map(|items| items.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+        answer
+            .get(key)
+            .and_then(|v| v.as_array())
+            .map(|items| items.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default()
     };
     (answer.get("title").and_then(|t| t.as_str()).unwrap_or_default().to_owned(), list("tags"), list("related"))
 }
@@ -1163,9 +1396,19 @@ mod tests {
 
     #[test]
     fn feedback_lines_are_one_json_object_each() {
-        let offered = feedback_line(1_730_000_000_000.4, "Inbox/202610301306.md", FeedbackKind::Tag, "second-brain", Some(false), Feedback::Offered(2));
+        let offered = feedback_line(
+            1_730_000_000_000.4,
+            "Inbox/202610301306.md",
+            FeedbackKind::Tag,
+            "second-brain",
+            Some(false),
+            Feedback::Offered(2),
+        );
         let value: serde_json::Value = serde_json::from_str(&offered).unwrap();
-        assert_eq!(value, serde_json::json!({"at": 1_730_000_000_000i64, "note": "Inbox/202610301306.md", "kind": "tag", "value": "second-brain", "rank": 2, "action": "offered", "new": false}));
+        assert_eq!(
+            value,
+            serde_json::json!({"at": 1_730_000_000_000i64, "note": "Inbox/202610301306.md", "kind": "tag", "value": "second-brain", "rank": 2, "action": "offered", "new": false})
+        );
         assert!(!offered.contains('\n'));
         let dismissed = feedback_line(5.0, "a \"b\".md", FeedbackKind::Related, "Notes/Line\nbreak.md", None, Feedback::Dismissed);
         let value: serde_json::Value = serde_json::from_str(&dismissed).unwrap();
@@ -1209,9 +1452,15 @@ mod tests {
     fn a_suggested_title_goes_after_the_id() {
         assert_eq!(suggested_name("202610301306", "Native explainer chrome").as_deref(), Some("202610301306 Native explainer chrome"));
         // A title it already has after the ID is what changes.
-        assert_eq!(suggested_name("202610301306 Old name", "Native explainer chrome").as_deref(), Some("202610301306 Native explainer chrome"));
+        assert_eq!(
+            suggested_name("202610301306 Old name", "Native explainer chrome").as_deref(),
+            Some("202610301306 Native explainer chrome")
+        );
         // The ID repeated by the model isn't doubled.
-        assert_eq!(suggested_name("202610301306", "202610301306 Native explainer chrome").as_deref(), Some("202610301306 Native explainer chrome"));
+        assert_eq!(
+            suggested_name("202610301306", "202610301306 Native explainer chrome").as_deref(),
+            Some("202610301306 Native explainer chrome")
+        );
         // The same title: nothing to suggest.
         assert_eq!(suggested_name("202610301306 Native explainer chrome", "native explainer chrome."), None);
         assert_eq!(suggested_name("202610301306", "202610301306"), None);
@@ -1231,7 +1480,19 @@ mod tests {
             VaultTag { name: "page-only".into(), count: 0, aliases: Vec::new() },
         ];
         let current = s(&["unique-note", "second-brain"]);
-        let answer = s(&["#rust", "Rust-Lang", "second-brain", "learning art", "unique-note", "gpui", "crdt", "editors", "RUST", "page-only", "[[Too many]]"]);
+        let answer = s(&[
+            "#rust",
+            "Rust-Lang",
+            "second-brain",
+            "learning art",
+            "unique-note",
+            "gpui",
+            "crdt",
+            "editors",
+            "RUST",
+            "page-only",
+            "[[Too many]]",
+        ]);
         let chosen = choose_tags(&answer, &vault, &current);
         assert_eq!(
             chosen,
@@ -1259,10 +1520,31 @@ mod tests {
             VaultTag { name: "journal".into(), count: 5, aliases: Vec::new() },
             VaultTag { name: "page-only".into(), count: 0, aliases: Vec::new() },
         ];
-        let facts = NoteFacts { path: "Inbox/1.md".into(), body: "Building raised beds this spring; the editor I keep notes in has a soil plan.".into(), tags: s(&["unique-note", "journal"]), ..Default::default() };
+        let facts = NoteFacts {
+            path: "Inbox/1.md".into(),
+            body: "Building raised beds this spring; the editor I keep notes in has a soil plan.".into(),
+            tags: s(&["unique-note", "journal"]),
+            ..Default::default()
+        };
         let candidates = vec![
-            Candidate { path: "Notes/Soil.md".into(), title: "Soil".into(), tags: s(&["compost", "gardening"]), excerpt: String::new(), reasons: Vec::new(), score: 4.0, label: String::new() },
-            Candidate { path: "Notes/Worms.md".into(), title: "Worms".into(), tags: s(&["compost"]), excerpt: String::new(), reasons: Vec::new(), score: 2.0, label: String::new() },
+            Candidate {
+                path: "Notes/Soil.md".into(),
+                title: "Soil".into(),
+                tags: s(&["compost", "gardening"]),
+                excerpt: String::new(),
+                reasons: Vec::new(),
+                score: 4.0,
+                label: String::new(),
+            },
+            Candidate {
+                path: "Notes/Worms.md".into(),
+                title: "Worms".into(),
+                tags: s(&["compost"]),
+                excerpt: String::new(),
+                reasons: Vec::new(),
+                score: 2.0,
+                label: String::new(),
+            },
         ];
         let none = HashMap::new();
         let ranked = rank_tags(&vault, &facts, &candidates, &none, 10);
@@ -1284,7 +1566,9 @@ mod tests {
         let cooking = ranked.iter().find(|t| t.name == "cooking").unwrap();
         assert_eq!(cooking.reasons, s(&["a little like your notes with it"]));
         assert_eq!(ranked[1].name, "cooking", "a quarter of the best profile still beats being named");
-        assert!(similar("editors", "editor") && similar("studies", "study") && !similar("program", "progress") && !similar("cooking", "coding"));
+        assert!(
+            similar("editors", "editor") && similar("studies", "study") && !similar("program", "progress") && !similar("cooking", "coding")
+        );
     }
 
     #[test]
@@ -1349,7 +1633,9 @@ mod tests {
         let found: HashMap<&str, u32> = words.iter().collect();
         assert_eq!(found.get("progress"), Some(&2));
         assert_eq!(found.get("reader"), Some(&1), "the file name's words, after the ID");
-        assert!(found.contains_key("reader's") && found.contains_key("header") && found.contains_key("linked") && found.contains_key("heading"));
+        assert!(
+            found.contains_key("reader's") && found.contains_key("header") && found.contains_key("linked") && found.contains_key("heading")
+        );
         for gone in ["friday", "october", "second", "brain", "example", "2026", "the", "202610301306", "shows"] {
             assert!(!found.contains_key(gone) || gone == "shows", "{gone} in {listed:?}", listed = words.iter().collect::<Vec<_>>());
         }
@@ -1364,7 +1650,10 @@ mod tests {
 
     #[test]
     fn excerpts_skip_properties_headings_and_bare_links() {
-        assert_eq!(excerpt(["# Title", "related:: [[2026-04-21]]", "---", "- [[2026-10-23]]", "", "- The first real line."]), "The first real line.");
+        assert_eq!(
+            excerpt(["# Title", "related:: [[2026-04-21]]", "---", "- [[2026-10-23]]", "", "- The first real line."]),
+            "The first real line."
+        );
         assert_eq!(excerpt(["Tags:: [[a]] [[b]]\n[[Only]] [[links]]\n[[Link]] with words"]), "[[Link]] with words");
         assert_eq!(excerpt(["# Only a heading"]), "");
         assert_eq!(excerpt([&"x".repeat(300) as &str]).chars().count(), 200);
@@ -1396,7 +1685,9 @@ mod tests {
 
     #[test]
     fn tag_habit_is_the_middle_half() {
-        let mut notes: Vec<VaultNote> = (0..12).map(|i| note(&format!("{i}.md"), "n", if i % 3 == 0 { &["unique-note", "a", "b", "c"] } else { &["unique-note", "a"] })).collect();
+        let mut notes: Vec<VaultNote> = (0..12)
+            .map(|i| note(&format!("{i}.md"), "n", if i % 3 == 0 { &["unique-note", "a", "b", "c"] } else { &["unique-note", "a"] }))
+            .collect();
         notes.push(note("me.md", "me", &["unique-note"]));
         notes.push(note("plain.md", "plain", &["a", "b", "c", "d", "e"]));
         notes.push(note("untagged.md", "untagged", &["unique-note"]));
@@ -1409,11 +1700,31 @@ mod tests {
         let body = "Notes on the text crdt merging edits from every view, with answers to how ops converge and merging order.";
         let mut notes = vec![
             written("Inbox/202610301306.md", "202610301306", &["unique-note", "editors"], body),
-            written("Notes/Linked.md", "Linked", &[], "A page about something else entirely. It goes on for a while about gardens, weather, trains and other things that have nothing to do with the note at all, so it counts as written."),
-            written("Notes/Backlink.md", "Backlink", &[], "Another page about something else entirely. It goes on for a while about gardens, weather, trains and other things that have nothing to do with the note at all, so it counts as written."),
-            written("Notes/Rare tag.md", "Rare tag", &["editors"], "Merging edits in editors converge when ops commute, some notes on order."),
+            written(
+                "Notes/Linked.md",
+                "Linked",
+                &[],
+                "A page about something else entirely. It goes on for a while about gardens, weather, trains and other things that have nothing to do with the note at all, so it counts as written.",
+            ),
+            written(
+                "Notes/Backlink.md",
+                "Backlink",
+                &[],
+                "Another page about something else entirely. It goes on for a while about gardens, weather, trains and other things that have nothing to do with the note at all, so it counts as written.",
+            ),
+            written(
+                "Notes/Rare tag.md",
+                "Rare tag",
+                &["editors"],
+                "Merging edits in editors converge when ops commute, some notes on order.",
+            ),
             written("Notes/Text CRDT.md", "Text CRDT", &[], "The text CRDT merges every view's edits so that ops converge in any order."),
-            written("Notes/Alike.md", "Alike", &[], "Merging edits: every view sends ops, and they converge whatever the order of merging."),
+            written(
+                "Notes/Alike.md",
+                "Alike",
+                &[],
+                "Merging edits: every view sends ops, and they converge whatever the order of merging.",
+            ),
             written("Notes/Stub.md", "Stub", &[], "merging edits converge ops"),
             written("Notes/Answers.md", "answers", &[], "Unrelated answers about cooking soup and bread at home for dinner tonight."),
             written("Notes/Already.md", "Already", &["editors"], "Merging edits converge ops order view every crdt text merging."),
@@ -1422,7 +1733,12 @@ mod tests {
         ];
         notes[9].tag_uses = 2;
         for i in 0..40 {
-            notes.push(written(&format!("Inbox/{i}.md"), &format!("Other {i}"), &["unique-note"], &format!("filler {i} answers answers about lunch")));
+            notes.push(written(
+                &format!("Inbox/{i}.md"),
+                &format!("Other {i}"),
+                &["unique-note"],
+                &format!("filler {i} answers answers about lunch"),
+            ));
         }
         let facts = NoteFacts {
             path: "Inbox/202610301306.md".into(),
@@ -1443,7 +1759,15 @@ mod tests {
         assert!(named.reasons.contains(&"this note names it".to_owned()), "{:?}", named.reasons);
         let stub_like = found.iter().find(|c| c.path == "Notes/Alike.md").unwrap();
         assert!(stub_like.score < 5.0 * 0.3 + 0.01, "a short note counts 0.3 of its score: {}", stub_like.score);
-        for left_out in ["Inbox/202610301306.md", "Notes/Already.md", "Notes/Nothing.md", "editors.md", "Notes/Answers.md", "Notes/Stub.md", "Inbox/3.md"] {
+        for left_out in [
+            "Inbox/202610301306.md",
+            "Notes/Already.md",
+            "Notes/Nothing.md",
+            "editors.md",
+            "Notes/Answers.md",
+            "Notes/Stub.md",
+            "Inbox/3.md",
+        ] {
             assert!(!paths.contains(&left_out), "{left_out} in {paths:?}");
         }
         let rare = found.iter().find(|c| c.path == "Notes/Rare tag.md").unwrap();
@@ -1453,17 +1777,37 @@ mod tests {
         assert_eq!(label(&bookmark), "web bookmark, 120 words");
         // The model picks among them only.
         let picked = choose_related(&s(&["[[Text CRDT]]", "rare TAG", "Invented note", "Notes/Alike", "Text CRDT"]), &found);
-        assert_eq!(picked.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(), vec!["Notes/Text CRDT.md", "Notes/Rare tag.md", "Notes/Alike.md"]);
+        assert_eq!(
+            picked.iter().map(|c| c.path.as_str()).collect::<Vec<_>>(),
+            vec!["Notes/Text CRDT.md", "Notes/Rare tag.md", "Notes/Alike.md"]
+        );
         // The prompt lists them with their kind, the tags, the habit and the rules.
         let fitting = vec![
             RankedTag { name: "crdt".into(), count: 2, reasons: s(&["like your notes with it", "named in this note"]), score: 3.0 },
             RankedTag { name: "cooking".into(), count: 3, reasons: Vec::new(), score: 1.0 },
         ];
         let recent = vec![RecentTag { name: "cooking".into(), count: 3, last_used_ms: 0.0, score: 1.0 }];
-        let input = PromptInput { stem: "202610301306", body: &facts.body, tags: &facts.tags, fitting_tags: &fitting, recent_tags: &recent, now_ms: 3.0 * 86_400_000.0, candidates: &found, instructions: Some("Prefer short titles."), tag_habit: Some((1, 3)) };
+        let input = PromptInput {
+            stem: "202610301306",
+            body: &facts.body,
+            tags: &facts.tags,
+            fitting_tags: &fitting,
+            recent_tags: &recent,
+            now_ms: 3.0 * 86_400_000.0,
+            candidates: &found,
+            instructions: Some("Prefer short titles."),
+            tag_habit: Some((1, 3)),
+        };
         let p = prompt(&input);
-        assert!(p.contains("- Text CRDT | written note, ") && p.contains("named by its ID, 202610301306") && p.contains("Prefer short titles."), "{p}");
-        assert!(p.contains("- crdt (2; like your notes with it, named in this note)\n- cooking (3)\n") && p.contains("used lately and often (notes using each; last used):\n- cooking (3; 3 days ago)"), "{p}");
+        assert!(
+            p.contains("- Text CRDT | written note, ") && p.contains("named by its ID, 202610301306") && p.contains("Prefer short titles."),
+            "{p}"
+        );
+        assert!(
+            p.contains("- crdt (2; like your notes with it, named in this note)\n- cooking (3)\n")
+                && p.contains("used lately and often (notes using each; last used):\n- cooking (3; 3 days ago)"),
+            "{p}"
+        );
         assert!(p.contains("The user gives unique notes 1 to 3 tags (besides \"unique-note\")") && p.contains("They are not tags."), "{p}");
         let p = prompt(&PromptInput { tag_habit: None, ..input });
         assert!(p.contains(&format!("- Up to {MAX_TAGS} tags, the most important first")) && !p.contains("The user gives"), "{p}");
@@ -1474,9 +1818,15 @@ mod tests {
         // The unique-note template: tags indented, related at the key's column.
         let header = "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n---\n";
         let tagged = add_list_values(header, "tags", &s(&["rust", "Second-Brain"])).unwrap();
-        assert_eq!(tagged, "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\n  - \"rust\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n---\n");
+        assert_eq!(
+            tagged,
+            "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\n  - \"rust\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n---\n"
+        );
         let linked = add_list_values(&tagged, "related", &s(&["[[Text CRDT]]", "[[2026-10-30.md]]"])).unwrap();
-        assert_eq!(linked, "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\n  - \"rust\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n- \"[[Text CRDT]]\"\n---\n");
+        assert_eq!(
+            linked,
+            "---\ndate: \"2026-10-30\"\ntags:\n  - \"unique-note\"\n  - \"second-brain\"\n  - \"rust\"\naliases: []\nrelated:\n- \"[[2026-10-30]]\"\n- \"[[Text CRDT]]\"\n---\n"
+        );
         // Nothing new: unchanged.
         assert_eq!(add_list_values(&linked, "related", &s(&["[[text crdt]]"])).unwrap(), linked);
         assert_eq!(add_list_values(&linked, "tags", &s(&["#rust"])).unwrap(), linked);
@@ -1490,10 +1840,16 @@ mod tests {
         let empty = add_list_values("---\nrelated:\n---\n", "related", &s(&["[[A]]"])).unwrap();
         assert_eq!(list_values(&empty, "related"), s(&["[[A]]"]));
         // A missing property is added as a block list; a note without frontmatter gets some.
-        assert_eq!(add_list_values("---\ndate: \"2026-10-30\"\n---\n", "related", &s(&["[[A]]", "[[a]]"])).unwrap(), "---\ndate: \"2026-10-30\"\nrelated:\n  - \"[[A]]\"\n---\n");
+        assert_eq!(
+            add_list_values("---\ndate: \"2026-10-30\"\n---\n", "related", &s(&["[[A]]", "[[a]]"])).unwrap(),
+            "---\ndate: \"2026-10-30\"\nrelated:\n  - \"[[A]]\"\n---\n"
+        );
         assert_eq!(add_list_values("", "tags", &s(&["rust"])).unwrap(), "---\ntags:\n  - \"rust\"\n---\n\n");
         // CRLF headers keep their line endings.
-        assert_eq!(add_list_values("---\r\ndate: x\r\n---\r\n", "tags", &s(&["rust"])).unwrap(), "---\r\ndate: x\r\n  tags:\r\n  - \"rust\"\r\n---\r\n".replace("\r\n  tags", "\r\ntags"));
+        assert_eq!(
+            add_list_values("---\r\ndate: x\r\n---\r\n", "tags", &s(&["rust"])).unwrap(),
+            "---\r\ndate: x\r\n  tags:\r\n  - \"rust\"\r\n---\r\n".replace("\r\n  tags", "\r\ntags")
+        );
         assert!(add_list_values("---\n: [\n---\n", "tags", &s(&["x"])).is_err());
     }
 

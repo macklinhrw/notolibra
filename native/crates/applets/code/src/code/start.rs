@@ -42,7 +42,8 @@ const HOME_RECENT: usize = 8;
 const RECENT_FOLDERS: usize = 5;
 const LIST_LIMIT: usize = 300;
 /// Folders whose files are generated or installed, not written.
-const BUILD_FOLDERS: &[&str] = &["node_modules", "target", "build", "_build", "dist", "out", "__pycache__", "venv", ".venv", "site-packages", "vendor", "coverage"];
+const BUILD_FOLDERS: &[&str] =
+    &["node_modules", "target", "build", "_build", "dist", "out", "__pycache__", "venv", ".venv", "site-packages", "vendor", "coverage"];
 
 /// What the home page shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -147,7 +148,10 @@ fn show_all_saved() -> bool {
 }
 
 fn read_recent() -> serde_json::Map<String, serde_json::Value> {
-    support_file("code-recent.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    support_file("code-recent.json")
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default()
 }
 
 /// When each file in `vault` was last opened in Code.
@@ -164,7 +168,11 @@ pub fn record_open(vault: &Path, path: &str) {
     }
     let mut all = read_recent();
     let key = vault.to_string_lossy().into_owned();
-    let mut list: Vec<(String, i64)> = all.get(&key).and_then(|v| v.as_array()).map(|list| list.iter().filter_map(|e| Some((e.get("path")?.as_str()?.to_owned(), e.get("at")?.as_i64()?))).collect()).unwrap_or_default();
+    let mut list: Vec<(String, i64)> = all
+        .get(&key)
+        .and_then(|v| v.as_array())
+        .map(|list| list.iter().filter_map(|e| Some((e.get("path")?.as_str()?.to_owned(), e.get("at")?.as_i64()?))).collect())
+        .unwrap_or_default();
     list.retain(|(p, _)| p != path);
     list.insert(0, (path.to_owned(), now_ms()));
     list.truncate(50);
@@ -186,7 +194,12 @@ static BOOKMARKS: std::sync::Mutex<Option<serde_json::Map<String, serde_json::Va
 
 fn with_bookmarks<T>(f: impl FnOnce(&mut serde_json::Map<String, serde_json::Value>) -> T) -> T {
     let mut cache = BOOKMARKS.lock().unwrap();
-    let all = cache.get_or_insert_with(|| support_file("code-bookmarks.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default());
+    let all = cache.get_or_insert_with(|| {
+        support_file("code-bookmarks.json")
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default()
+    });
     f(all)
 }
 
@@ -194,7 +207,9 @@ fn with_bookmarks<T>(f: impl FnOnce(&mut serde_json::Map<String, serde_json::Val
 pub fn bookmarks(vault: &Path) -> Vec<Bookmark> {
     with_bookmarks(|all| {
         let Some(list) = all.get(&vault.to_string_lossy().into_owned()).and_then(|v| v.as_array()) else { return Vec::new() };
-        list.iter().filter_map(|entry| Some(Bookmark { path: entry.get("path")?.as_str()?.to_owned(), folder: entry.get("folder")?.as_bool()? })).collect()
+        list.iter()
+            .filter_map(|entry| Some(Bookmark { path: entry.get("path")?.as_str()?.to_owned(), folder: entry.get("folder")?.as_bool()? }))
+            .collect()
     })
 }
 
@@ -212,7 +227,10 @@ pub fn toggle_bookmark(vault: &Path, path: &str, folder: bool) {
         None => list.push(Bookmark { path: path.to_owned(), folder }),
     }
     let text = with_bookmarks(|all| {
-        all.insert(vault.to_string_lossy().into_owned(), serde_json::Value::Array(list.into_iter().map(|b| serde_json::json!({ "path": b.path, "folder": b.folder })).collect()));
+        all.insert(
+            vault.to_string_lossy().into_owned(),
+            serde_json::Value::Array(list.into_iter().map(|b| serde_json::json!({ "path": b.path, "folder": b.folder })).collect()),
+        );
         serde_json::Value::Object(all.clone()).to_string()
     });
     // Checks keep their bookmarks in memory.
@@ -224,7 +242,10 @@ pub fn toggle_bookmark(vault: &Path, path: &str, folder: bool) {
 /// When each folder in `vault` was last shown on the home page
 /// (`code-recent-folders.json`).
 fn visited_folders(vault: &Path) -> HashMap<String, i64> {
-    let all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json")
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     let Some(list) = all.get(&vault.to_string_lossy().into_owned()).and_then(|v| v.as_array()) else { return HashMap::new() };
     list.iter().filter_map(|entry| Some((entry.get("path")?.as_str()?.to_owned(), entry.get("at")?.as_i64()?))).collect()
 }
@@ -233,12 +254,18 @@ fn record_visit(vault: &Path, path: &str, at: i64) {
     if super::service::TEST_LOG.lock().unwrap().is_some() {
         return;
     }
-    let mut all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json").and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut all: serde_json::Map<String, serde_json::Value> = support_file("code-recent-folders.json")
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
     let mut list: Vec<(String, i64)> = visited_folders(vault).into_iter().filter(|(p, _)| p != path).collect();
     list.push((path.to_owned(), at));
     list.sort_by_key(|(_, at)| std::cmp::Reverse(*at));
     list.truncate(20);
-    all.insert(vault.to_string_lossy().into_owned(), serde_json::Value::Array(list.into_iter().map(|(path, at)| serde_json::json!({ "path": path, "at": at })).collect()));
+    all.insert(
+        vault.to_string_lossy().into_owned(),
+        serde_json::Value::Array(list.into_iter().map(|(path, at)| serde_json::json!({ "path": path, "at": at })).collect()),
+    );
     write_support("code-recent-folders.json", &serde_json::Value::Object(all).to_string());
 }
 
@@ -248,7 +275,8 @@ fn now_ms() -> i64 {
 
 /// JSON, and anything inside build output.
 fn is_noise(path: &str) -> bool {
-    code_model::language_of(path).is_some_and(|l| l.id == "json") || path.split('/').rev().skip(1).any(|segment| BUILD_FOLDERS.contains(&segment))
+    code_model::language_of(path).is_some_and(|l| l.id == "json")
+        || path.split('/').rev().skip(1).any(|segment| BUILD_FOLDERS.contains(&segment))
 }
 
 fn file_name(path: &str) -> &str {
@@ -276,7 +304,9 @@ impl CodeStart {
                 });
             });
             let keys = weak.clone();
-            input.on_key(move |key, window, cx| key == ::ui::InputKey::Escape && keys.update(cx, |this, cx| this.clear_search(window, cx)).is_ok());
+            input.on_key(move |key, window, cx| {
+                key == ::ui::InputKey::Escape && keys.update(cx, |this, cx| this.clear_search(window, cx)).is_ok()
+            });
             input
         });
         let goto = cx.new(|cx| {
@@ -720,7 +750,9 @@ impl CodeStart {
         if !self.goto_query.trim().is_empty() {
             let hits = self.goto_hits();
             if hits.is_empty() {
-                rows.push(div().px_3().py_2().text_style(Type::Small).text_color(c.muted_foreground).child("No folders match").into_any_element());
+                rows.push(
+                    div().px_3().py_2().text_style(Type::Small).text_color(c.muted_foreground).child("No folders match").into_any_element(),
+                );
             }
             for (index, &f) in hits.iter().enumerate() {
                 let folder = &self.shelf.folders[f];
@@ -755,13 +787,28 @@ impl CodeStart {
             // A shortcut to the Code folder when the tree doesn't show it at the top.
             if let Some(f) = self.shelf.find(&code_folder).filter(|&f| self.shelf.folders[f].depth > 1) {
                 let total = self.shelf.folders[f].total;
-                rows.push(place("code-folder", self.shelf.folders[f].name.clone(), "folder-code", Some(total), View::Folder(code_folder), cx));
+                rows.push(place(
+                    "code-folder",
+                    self.shelf.folders[f].name.clone(),
+                    "folder-code",
+                    Some(total),
+                    View::Folder(code_folder),
+                    cx,
+                ));
             }
             if !self.shelf.folders.is_empty() {
                 rows.push(SectionHeader::new("Bookmarks").overline().px_2().pt_4().pb_1().into_any_element());
                 let marks = self.bookmark_rows(cx);
                 if marks.is_empty() {
-                    rows.push(div().px_2().pb_1().text_style(Type::Caption).text_color(c.muted_foreground).child("Hover a folder or file and click its bookmark to keep it here.").into_any_element());
+                    rows.push(
+                        div()
+                            .px_2()
+                            .pb_1()
+                            .text_style(Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .child("Hover a folder or file and click its bookmark to keep it here.")
+                            .into_any_element(),
+                    );
                 }
                 rows.extend(marks);
                 let recent = self.recent_folders();
@@ -775,7 +822,24 @@ impl CodeStart {
             if !self.shelf.folders.is_empty() && !self.shelf.folders[0].children.is_empty() {
                 let root = &self.shelf.folders[0].path;
                 let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
-                rows.push(SectionHeader::new("Folders").overline().action(div().text_style(Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().max_w(px(140.)).child(label)).px_2().pt_4().pb_1().into_any_element());
+                rows.push(
+                    SectionHeader::new("Folders")
+                        .overline()
+                        .action(
+                            div()
+                                .text_style(Type::Caption)
+                                .text_color(c.muted_foreground)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .max_w(px(140.))
+                                .child(label),
+                        )
+                        .px_2()
+                        .pt_4()
+                        .pb_1()
+                        .into_any_element(),
+                );
                 let mut folders = Vec::new();
                 self.visit_tree(0, &mut |f| folders.push(f));
                 for f in folders {
@@ -916,7 +980,14 @@ impl CodeStart {
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .child(Button::new(("code-crumb", i)).label(name).ghost().xsmall().text_color(c.muted_foreground).on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))))
+                    .child(
+                        Button::new(("code-crumb", i))
+                            .label(name)
+                            .ghost()
+                            .xsmall()
+                            .text_color(c.muted_foreground)
+                            .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))),
+                    )
                     .child(div().text_style(Type::Caption).text_color(c.muted_foreground).child("›"))
                     .into_any_element()
             }))
@@ -944,7 +1015,14 @@ impl CodeStart {
                     .gap_x(px(12.))
                     .gap_y(px(10.))
                     .when(rail_button, |this| {
-                        this.child(Button::new("code-rail-toggle").icon("panel-left").quiet().small().tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" }).on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))))
+                        this.child(
+                            Button::new("code-rail-toggle")
+                                .icon("panel-left")
+                                .quiet()
+                                .small()
+                                .tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" })
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))),
+                        )
                     })
                     .child(
                         div()
@@ -952,22 +1030,40 @@ impl CodeStart {
                             .items_baseline()
                             .gap(px(10.))
                             .min_w_0()
-                            .child(div().text_style(Type::Heading).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title))
+                            .child(
+                                div()
+                                    .text_style(Type::Heading)
+                                    .text_color(c.foreground)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(title),
+                            )
                             .child(div().text_style(Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)),
                     )
-                    .when_some(folder.map(|f| self.shelf.folders[f].path.clone()), |this, path| this.child(self.bookmark_button("code-folder-mark", &path, true, cx)))
+                    .when_some(folder.map(|f| self.shelf.folders[f].path.clone()), |this, path| {
+                        this.child(self.bookmark_button("code-folder-mark", &path, true, cx))
+                    })
                     .child(div().flex_1())
                     .child(TextField::input(&self.search).leading_icon("search").cleanable().w(px(220.)).when(narrow, |this| this.w_full()))
                     .when(self.view != View::Home, |this| {
-                        this.child(Button::new("code-new").label("New file").icon("file-plus-corner").outline().small().selected(self.creating).on_click(cx.listener(|this, _, window, cx| {
-                            this.creating = !this.creating;
-                            this.error = None;
-                            if this.creating {
-                                let handle = this.name.read(cx).focus_handle(cx);
-                                window.focus(&handle, cx);
-                            }
-                            cx.notify();
-                        })))
+                        this.child(
+                            Button::new("code-new")
+                                .label("New file")
+                                .icon("file-plus-corner")
+                                .outline()
+                                .small()
+                                .selected(self.creating)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.creating = !this.creating;
+                                    this.error = None;
+                                    if this.creating {
+                                        let handle = this.name.read(cx).focus_handle(cx);
+                                        window.focus(&handle, cx);
+                                    }
+                                    cx.notify();
+                                })),
+                        )
                     }),
             )
             .child(
@@ -977,12 +1073,19 @@ impl CodeStart {
                     .items_center()
                     .gap(px(12.))
                     .when(in_folder, |this| {
-                        this.child(Segmented::new("code-order").segments(["Name", "Edited"]).selected(order).small().on_change(cx.listener(|this, index: &usize, _, cx| {
-                            this.order = if *index == 1 { Order::Edited } else { Order::Name };
-                            cx.notify();
-                        })))
+                        this.child(Segmented::new("code-order").segments(["Name", "Edited"]).selected(order).small().on_change(
+                            cx.listener(|this, index: &usize, _, cx| {
+                                this.order = if *index == 1 { Order::Edited } else { Order::Name };
+                                cx.notify();
+                            }),
+                        ))
                     })
-                    .child(Switch::new("code-show-all").label("Show data and build files").checked(self.show_all).on_change(cx.listener(|this, on: &bool, _, cx| this.set_show_all(*on, cx)))),
+                    .child(
+                        Switch::new("code-show-all")
+                            .label("Show data and build files")
+                            .checked(self.show_all)
+                            .on_change(cx.listener(|this, on: &bool, _, cx| this.set_show_all(*on, cx))),
+                    ),
             )
     }
 
@@ -996,7 +1099,8 @@ impl CodeStart {
         let empty = typed.trim().is_empty();
         let target = self.target(cx);
         let (_, extension) = split_extension(&typed);
-        let detected = (!extension.is_empty()).then(|| code_model::CODE_LANGUAGES.iter().find(|l| l.extensions.contains(&extension.as_str())));
+        let detected =
+            (!extension.is_empty()).then(|| code_model::CODE_LANGUAGES.iter().find(|l| l.extensions.contains(&extension.as_str())));
         let mut labels: Vec<String> = Vec::new();
         let mut kinds: Vec<Kind> = Vec::new();
         if let Some(None) = detected {
@@ -1019,27 +1123,30 @@ impl CodeStart {
             (_, Some(id)) => kinds.iter().position(|k| matches!(k, Kind::Language(l) if *l == id)),
             (_, None) => Some(kinds.len() - 1),
         };
-        let select = Select::new("code-new-language").options(labels).selected(selected).w(px(170.)).on_change(cx.listener(move |this, index: &usize, window, cx| {
-            let typed = this.name.read(cx).value().to_string();
-            let (stem, extension) = split_extension(&typed);
-            let renamed = match kinds[*index] {
-                Kind::Typed => None,
-                Kind::Language(id) => {
-                    this.language = Some(id);
-                    let language = code_model::language(id);
-                    (!extension.is_empty() && !language.extensions.contains(&extension.as_str())).then(|| format!("{stem}.{}", language.extensions[0]))
+        let select = Select::new("code-new-language").options(labels).selected(selected).w(px(170.)).on_change(cx.listener(
+            move |this, index: &usize, window, cx| {
+                let typed = this.name.read(cx).value().to_string();
+                let (stem, extension) = split_extension(&typed);
+                let renamed = match kinds[*index] {
+                    Kind::Typed => None,
+                    Kind::Language(id) => {
+                        this.language = Some(id);
+                        let language = code_model::language(id);
+                        (!extension.is_empty() && !language.extensions.contains(&extension.as_str()))
+                            .then(|| format!("{stem}.{}", language.extensions[0]))
+                    }
+                    Kind::NoExtension => {
+                        this.language = None;
+                        (!extension.is_empty()).then(|| stem.to_owned())
+                    }
+                };
+                if let Some(renamed) = renamed {
+                    this.name.update(cx, |state, cx| state.set_value(renamed, window, cx));
                 }
-                Kind::NoExtension => {
-                    this.language = None;
-                    (!extension.is_empty()).then(|| stem.to_owned())
-                }
-            };
-            if let Some(renamed) = renamed {
-                this.name.update(cx, |state, cx| state.set_value(renamed, window, cx));
-            }
-            this.error = None;
-            cx.notify();
-        }));
+                this.error = None;
+                cx.notify();
+            },
+        ));
         let folder = target.trim_matches('/');
         let file = code_model::new_file_name(&typed, self.language);
         let creates = if folder.is_empty() { file } else { format!("{folder}/{file}") };
@@ -1059,10 +1166,24 @@ impl CodeStart {
                     .gap(px(8.))
                     .child(Icon::new("file-plus-corner").size(IconSize::Sm).color(c.muted_foreground))
                     .child(div().text_style(Type::BodyStrong).text_color(c.foreground).child("New file"))
-                    .child(div().text_style(Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("in {target}/")))
+                    .child(
+                        div()
+                            .text_style(Type::Small)
+                            .text_color(c.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(format!("in {target}/")),
+                    )
                     .child(div().flex_1())
                     .when(home, |this| {
-                        this.child(Button::new("code-folder-setting").label("Change folder").link().small().on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))))
+                        this.child(
+                            Button::new("code-folder-setting")
+                                .label("Change folder")
+                                .link()
+                                .small()
+                                .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenSettings))),
+                        )
                     }),
             )
             .child(
@@ -1072,10 +1193,24 @@ impl CodeStart {
                     .items_center()
                     .child(div().flex_1().min_w_0().child(TextField::new(&self.name)))
                     .child(select)
-                    .child(Button::new("code-create").label("Create").primary().disabled(empty).on_click(cx.listener(|this, _, _, cx| this.create(cx)))),
+                    .child(
+                        Button::new("code-create")
+                            .label("Create")
+                            .primary()
+                            .disabled(empty)
+                            .on_click(cx.listener(|this, _, _, cx| this.create(cx))),
+                    ),
             )
             .when(!empty && self.error.is_none(), |this| {
-                this.child(div().text_style(Type::Caption).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("Creates {creates}")))
+                this.child(
+                    div()
+                        .text_style(Type::Caption)
+                        .text_color(c.muted_foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(format!("Creates {creates}")),
+                )
             })
             .when_some(self.error.clone(), |this, error| this.child(Callout::new(error).tone(Tone::Warning)))
             .into_any_element()
@@ -1105,15 +1240,43 @@ impl CodeStart {
             .border_color(c.border)
             .hover(move |s| s.bg(hover))
             .cursor_pointer()
-            .child(div().size(px(36.)).flex_none().flex().items_center().justify_center().rounded(px(8.)).bg(c.surface).border_1().border_color(c.border).child(Icon::new("folder").color(c.muted_foreground)))
+            .child(
+                div()
+                    .size(px(36.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(8.))
+                    .bg(c.surface)
+                    .border_1()
+                    .border_color(c.border)
+                    .child(Icon::new("folder").color(c.muted_foreground)),
+            )
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap(px(2.))
                     .min_w_0()
-                    .child(div().text_style(Type::BodyStrong).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(folder.name.clone()))
-                    .child(div().text_style(Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(detail))
+                    .child(
+                        div()
+                            .text_style(Type::BodyStrong)
+                            .text_color(c.foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(folder.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_style(Type::Small)
+                            .text_color(c.muted_foreground)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(detail),
+                    )
                     .child(
                         div()
                             .text_style(Type::Caption)
@@ -1121,7 +1284,13 @@ impl CodeStart {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
-                            .child([languages, if latest > 0 { crate::clock::ago(latest, now_ms()) } else { String::new() }].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ")),
+                            .child(
+                                [languages, if latest > 0 { crate::clock::ago(latest, now_ms()) } else { String::new() }]
+                                    .into_iter()
+                                    .filter(|s| !s.is_empty())
+                                    .collect::<Vec<_>>()
+                                    .join(" · "),
+                            ),
                     ),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
@@ -1136,7 +1305,11 @@ impl CodeStart {
         let name = file_name(&path).to_owned();
         let folder = path.rsplit_once('/').map(|(p, _)| p.to_owned()).unwrap_or_default();
         let notebook = code_model::is_notebook_path(&path);
-        let language: SharedString = if notebook { "Notebook".into() } else { code_model::language_of(&path).map_or_else(|| code_model::extension_of(&path).to_uppercase().into(), |l| l.name.into()) };
+        let language: SharedString = if notebook {
+            "Notebook".into()
+        } else {
+            code_model::language_of(&path).map_or_else(|| code_model::extension_of(&path).to_uppercase().into(), |l| l.name.into())
+        };
         let touched = self.touched(file);
         let when = if touched > 0 { crate::clock::ago(touched, now_ms()) } else { String::new() };
         let mono = SharedString::from(crate::code::MONO);
@@ -1191,7 +1364,9 @@ impl Render for CodeStart {
         let inner = (main - 2. * pad).max(200.);
         let columns = (((inner + 12.) / (230. + 12.)).floor() as usize).max(1);
         let tile_width = ((inner - 12. * (columns - 1) as f32) / columns as f32).min(340.);
-        let tiles = |this: &Self, folders: &[usize], cx: &mut Context<Self>| div().flex().flex_wrap().gap(px(12.)).children(folders.iter().map(|&f| this.tile(f, tile_width, cx)).collect::<Vec<_>>());
+        let tiles = |this: &Self, folders: &[usize], cx: &mut Context<Self>| {
+            div().flex().flex_wrap().gap(px(12.)).children(folders.iter().map(|&f| this.tile(f, tile_width, cx)).collect::<Vec<_>>())
+        };
 
         let mut content: Vec<AnyElement> = Vec::new();
         let loaded = !self.shelf.folders.is_empty();
@@ -1200,7 +1375,15 @@ impl Render for CodeStart {
             let place = self.folder().map(|f| format!(" in {}", self.shelf.folders[f].name)).unwrap_or_default();
             let rows: Vec<AnyElement> = hits.iter().map(|&f| self.row(f, true, cx)).collect();
             if rows.is_empty() {
-                content.push(div().min_h(px(220.)).flex().items_center().justify_center().child(EmptyState::new("No matching files").icon("file-code").description("Try another name or folder.")).into_any_element());
+                content.push(
+                    div()
+                        .min_h(px(220.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(EmptyState::new("No matching files").icon("file-code").description("Try another name or folder."))
+                        .into_any_element(),
+                );
             } else {
                 content.push(Self::section(Some(format!("{}{place}", plural(hits.len(), "result"))), None, Self::list(rows)));
             }
@@ -1211,7 +1394,12 @@ impl Render for CodeStart {
                     let recent: Vec<usize> = self.recent().into_iter().take(HOME_RECENT).collect();
                     if !recent.is_empty() {
                         let rows = recent.iter().map(|&f| self.row(f, true, cx)).collect();
-                        let all = Button::new("code-recent-all").label("Show all").link().small().on_click(cx.listener(|this, _, window, cx| this.go(View::Recent, window, cx))).into_any_element();
+                        let all = Button::new("code-recent-all")
+                            .label("Show all")
+                            .link()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| this.go(View::Recent, window, cx)))
+                            .into_any_element();
                         content.push(Self::section(Some("Recent".into()), Some(all), Self::list(rows)));
                     }
                     if loaded {
@@ -1223,19 +1411,43 @@ impl Render for CodeStart {
                         if !loose.is_empty() {
                             let rows = loose.iter().take(LIST_LIMIT).map(|&f| self.row(f, false, cx)).collect();
                             let root = &self.shelf.folders[0].path;
-                            content.push(Self::section(Some(if root.is_empty() { "Not in a folder".into() } else { format!("In {root}") }), None, Self::list(rows)));
+                            content.push(Self::section(
+                                Some(if root.is_empty() { "Not in a folder".into() } else { format!("In {root}") }),
+                                None,
+                                Self::list(rows),
+                            ));
                         }
                     }
                     if loaded && self.shown.is_empty() {
                         let hidden = self.all.len();
-                        let description = if hidden > 0 { format!("{} hidden as data or build files.", plural(hidden, "file")) } else { "Create one above, or add code files anywhere in your vault.".into() };
-                        content.push(div().min_h(px(200.)).flex().items_center().justify_center().child(EmptyState::new("No code yet").icon("code-xml").description(description)).into_any_element());
+                        let description = if hidden > 0 {
+                            format!("{} hidden as data or build files.", plural(hidden, "file"))
+                        } else {
+                            "Create one above, or add code files anywhere in your vault.".into()
+                        };
+                        content.push(
+                            div()
+                                .min_h(px(200.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(EmptyState::new("No code yet").icon("code-xml").description(description))
+                                .into_any_element(),
+                        );
                     }
                 }
                 View::Recent => {
                     let rows: Vec<AnyElement> = self.recent().into_iter().take(LIST_LIMIT).map(|f| self.row(f, true, cx)).collect();
                     if rows.is_empty() {
-                        content.push(div().min_h(px(220.)).flex().items_center().justify_center().child(EmptyState::new("Nothing yet").icon("clock").description("Files you open or edit show here.")).into_any_element());
+                        content.push(
+                            div()
+                                .min_h(px(220.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(EmptyState::new("Nothing yet").icon("clock").description("Files you open or edit show here."))
+                                .into_any_element(),
+                        );
                     } else {
                         content.push(Self::list(rows).into_any_element());
                     }
@@ -1291,14 +1503,17 @@ impl Render for CodeStart {
             )
             .children(beside)
             .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .flex()
-                    .flex_col()
-                    .child(header)
-                    .child(div().id("code-list").flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).child(div().w_full().max_w(px(1100.)).flex().flex_col().gap(px(28.)).children(content))),
+                div().flex_1().min_w_0().h_full().flex().flex_col().child(header).child(
+                    div()
+                        .id("code-list")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .pt(px(22.))
+                        .px(px(pad))
+                        .pb(px(40.))
+                        .child(div().w_full().max_w(px(1100.)).flex().flex_col().gap(px(28.)).children(content)),
+                ),
             )
             .children(over)
     }

@@ -201,11 +201,22 @@ impl NoteProperties {
                         .child("Suggesting a title, tags and related notes…")
                         .into_any_element(),
                 ),
-                ::ui::Button::new("suggest-cancel").label("Cancel").quiet().small().on_click(cx.listener(|this, _, _, cx| this.clear_suggestions(cx))).into_any_element(),
+                ::ui::Button::new("suggest-cancel")
+                    .label("Cancel")
+                    .quiet()
+                    .small()
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_suggestions(cx)))
+                    .into_any_element(),
             ),
             SuggestState::Failed(error) => (
                 Some(div().text_color(pal.warning).child(format!("Couldn’t suggest: {error}")).into_any_element()),
-                ::ui::Button::new("suggest-dismiss").icon("x").quiet().small().tooltip("Dismiss").on_click(cx.listener(|this, _, _, cx| this.clear_suggestions(cx))).into_any_element(),
+                ::ui::Button::new("suggest-dismiss")
+                    .icon("x")
+                    .quiet()
+                    .small()
+                    .tooltip("Dismiss")
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_suggestions(cx)))
+                    .into_any_element(),
             ),
             SuggestState::Ready(_) => (
                 None,
@@ -254,11 +265,27 @@ impl NoteProperties {
                 rows.push(self.suggestion_row("suggest-row-title", "text-cursor-input", "title", vec![chip]));
             }
             if !suggestions.tags.is_empty() {
-                let chips = suggestions.tags.iter().enumerate().map(|(i, tag)| self.suggestion_chip(SuggestionKind::Tag(i), if tag.existing { tag.name.clone() } else { format!("{} · new", tag.name) }, cx)).collect();
+                let chips = suggestions
+                    .tags
+                    .iter()
+                    .enumerate()
+                    .map(|(i, tag)| {
+                        self.suggestion_chip(
+                            SuggestionKind::Tag(i),
+                            if tag.existing { tag.name.clone() } else { format!("{} · new", tag.name) },
+                            cx,
+                        )
+                    })
+                    .collect();
                 rows.push(self.suggestion_row("suggest-row-tags", "tags", "tags", chips));
             }
             if !suggestions.related.is_empty() {
-                let chips = suggestions.related.iter().enumerate().map(|(i, related)| self.suggestion_chip(SuggestionKind::Related(i), related.title.clone(), cx)).collect();
+                let chips = suggestions
+                    .related
+                    .iter()
+                    .enumerate()
+                    .map(|(i, related)| self.suggestion_chip(SuggestionKind::Related(i), related.title.clone(), cx))
+                    .collect();
                 rows.push(self.suggestion_row("suggest-row-related", "link", "related", chips));
             }
         }
@@ -280,7 +307,16 @@ impl NoteProperties {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert("strip".into(), b); }, |_, _, _, _| {}).absolute().size_full())
+                .child(
+                    canvas(
+                        move |b, _, _| {
+                            bounds.borrow_mut().insert("strip".into(), b);
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
                 .child(heading)
                 .children(status.map(|status| div().text_color(pal.document_secondary).pb(px(4.)).child(status)))
                 .children(rows)
@@ -326,7 +362,16 @@ impl NoteProperties {
         div()
             .relative()
             .max_w_full()
-            .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().size_full())
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        bounds.borrow_mut().insert(key.clone(), b);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            )
             .child(
                 ::ui::Chip::new(SharedString::from(format!("suggest-{}", kind.key())), text)
                     .large()

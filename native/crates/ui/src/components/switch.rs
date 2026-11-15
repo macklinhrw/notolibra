@@ -34,7 +34,19 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(id: impl Into<ElementId>) -> Switch {
-        Switch { id: id.into(), checked: false, disabled: false, size: Size::Md, label: None, trailing: false, description: None, accessibility_label: None, force: None, on_change: None, style: StyleRefinement::default() }
+        Switch {
+            id: id.into(),
+            checked: false,
+            disabled: false,
+            size: Size::Md,
+            label: None,
+            trailing: false,
+            description: None,
+            accessibility_label: None,
+            force: None,
+            on_change: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn checked(mut self, checked: bool) -> Switch {
@@ -116,7 +128,13 @@ impl RenderOnce for Switch {
             _ => c.accent,
         };
         let track_on_hover = crate::theme::mix(c.accent, c.foreground, 0.28);
-        let track_off = c.foreground.opacity(if pressed { 0.14 } else if hovered { 0.34 } else { 0.22 });
+        let track_off = c.foreground.opacity(if pressed {
+            0.14
+        } else if hovered {
+            0.34
+        } else {
+            0.22
+        });
         let track_off_hover = c.foreground.opacity(0.34);
         let checked = self.checked;
         let stretch: f32 = if pressed { (thumb * 0.2_f32).round() } else { 0. };
@@ -144,7 +162,13 @@ impl RenderOnce for Switch {
                     .bg(if checked { gpui_kit::white() } else { crate::theme::mix(c.muted_foreground, c.foreground, 0.25) })
                     // A dark hairline keeps the white thumb's edge on a light accent.
                     .when(checked, |d| d.border_1().border_color(gpui_kit::black().opacity(0.2)))
-                    .shadow(vec![BoxShadow { color: gpui_kit::black().opacity(0.3), offset: point(px(0.), px(1.)), blur_radius: px(2.), spread_radius: px(0.), inset: false }]),
+                    .shadow(vec![BoxShadow {
+                        color: gpui_kit::black().opacity(0.3),
+                        offset: point(px(0.), px(1.)),
+                        blur_radius: px(2.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }]),
             );
         let text = self.label.clone().map(|label| {
             div()
@@ -153,7 +177,9 @@ impl RenderOnce for Switch {
                 .min_w_0()
                 .when(self.trailing, |d| d.flex_1())
                 .child(div().text_style(Type::Body).font_weight(crate::tokens::CONTROL_WEIGHT).text_color(c.foreground).child(label))
-                .when_some(self.description, |d, description| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description)))
+                .when_some(self.description, |d, description| {
+                    d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(description))
+                })
         });
         let on_change = self.on_change;
         let accessible = self.accessibility_label.or_else(|| self.label.clone());

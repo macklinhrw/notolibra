@@ -35,8 +35,8 @@
 //!
 //! Each check logs `library: PASS` or `library: FAIL`, then a summary.
 
-use crate::library::LibraryView;
 use crate::capture::{mac, screen_guard};
+use crate::library::LibraryView;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 use image_cache::Bitmap;
@@ -84,7 +84,10 @@ pub fn scratch_vault() -> PathBuf {
     write(&vault.join("Refs/Sky.png"), &png(&picture(480, 320, [70, 130, 200], [200, 220, 240])));
     write(&dir.join("Outside/Red.png"), &png(&picture(400, 300, [220, 40, 40], [230, 30, 30])));
     write(&dir.join("Outside/Green.png"), &png(&picture(300, 300, [40, 160, 60], [30, 170, 50])));
-    write(&dir.join("Outside/Wide.jpg"), &image_cache::decode::encode_jpeg(&picture(1600, 500, [200, 180, 40], [90, 90, 90]), 0.85).unwrap_or_default());
+    write(
+        &dir.join("Outside/Wide.jpg"),
+        &image_cache::decode::encode_jpeg(&picture(1600, 500, [200, 180, 40], [90, 90, 90]), 0.85).unwrap_or_default(),
+    );
     eagle_library(&dir.join("Outside/Refs.library"));
     // Files other than pictures, for system previews and the media viewer.
     let media = dir.join("Outside/Media");
@@ -114,7 +117,12 @@ fn eagle_library(root: &Path) {
     write(&root.join("metadata.json"), br#"{"folders":[{"id":"EF1","name":"Figures","iconColor":"yellow","children":[{"id":"EF2","name":"Hands","children":[]}]}],"smartFolders":[{"id":"ES1","name":"Large","conditions":[{"match":"AND","rules":[{"property":"width","method":">","value":[500]}]}]}],"quickAccess":[{"type":"folder","id":"EF1"}],"tagsGroups":[]}"#);
     write(&root.join("tags.json"), br#"{"historyTags":["gesture"],"starredTags":["gesture"]}"#);
     let entries = [
-        ("EAGLE00001", "Hand study", [180, 140, 110], r#""tags":["gesture","hands"],"folders":["EF2"],"star":5,"annotation":"Foreshortened fingers","url":"https://example.com/hand","isDeleted":false"#),
+        (
+            "EAGLE00001",
+            "Hand study",
+            [180, 140, 110],
+            r#""tags":["gesture","hands"],"folders":["EF2"],"star":5,"annotation":"Foreshortened fingers","url":"https://example.com/hand","isDeleted":false"#,
+        ),
         ("EAGLE00002", "Torso", [120, 120, 160], r#""tags":["gesture"],"folders":["EF1"],"star":3,"annotation":"","isDeleted":false"#),
         ("EAGLE00003", "Discarded", [90, 90, 90], r#""tags":[],"folders":[],"isDeleted":true,"deletedTime":1700000000000"#),
     ];
@@ -123,7 +131,14 @@ fn eagle_library(root: &Path) {
         let (w, h) = (600 + i as u32 * 100, 400);
         write(&info.join(format!("{name}.png")), &png(&picture(w, h, *colour, *colour)));
         write(&info.join(format!("{name}_thumbnail.png")), &png(&picture(60, 40, *colour, *colour)));
-        let meta = format!(r#"{{"id":"{id}","name":"{name}","ext":"png","width":{w},"height":{h},"modificationTime":{},"lastModified":{},"palettes":[{{"color":[{},{},{}],"ratio":100}}],{rest}}}"#, 1_700_000_000_000u64 + i as u64 * 1000, 1_700_000_000_500u64 + i as u64 * 1000, colour[0], colour[1], colour[2]);
+        let meta = format!(
+            r#"{{"id":"{id}","name":"{name}","ext":"png","width":{w},"height":{h},"modificationTime":{},"lastModified":{},"palettes":[{{"color":[{},{},{}],"ratio":100}}],{rest}}}"#,
+            1_700_000_000_000u64 + i as u64 * 1000,
+            1_700_000_000_500u64 + i as u64 * 1000,
+            colour[0],
+            colour[1],
+            colour[2]
+        );
         write(&info.join("metadata.json"), meta.as_bytes());
     }
 }
@@ -245,10 +260,17 @@ impl Run {
             let grid = view.grid.read(cx);
             let tile = grid.layout().tiles.iter().find(|t| t.index == index)?;
             let inset = library::grid::INSET;
-            let at = (f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2., f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll);
+            let at = (
+                f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2.,
+                f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll,
+            );
             // Only points well inside the grid: never the window's edge, where AppKit would start a resize.
             let b = grid.bounds;
-            (at.0 > f64::from(b.origin.x) + 6. && at.1 > f64::from(b.origin.y) + 6. && at.0 < f64::from(b.origin.x + b.size.width) - 6. && at.1 < f64::from(b.origin.y + b.size.height) - 6.).then_some(at)
+            (at.0 > f64::from(b.origin.x) + 6.
+                && at.1 > f64::from(b.origin.y) + 6.
+                && at.0 < f64::from(b.origin.x + b.size.width) - 6.
+                && at.1 < f64::from(b.origin.y + b.size.height) - 6.)
+                .then_some(at)
         })
         .flatten()
     }
@@ -283,11 +305,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, capt
 /// them (drop targets are hit-tested on the last frame), then they drop.
 fn drop_files(paths: Vec<PathBuf>, at: Point<Pixels>, run: &Run, cx: &mut AsyncApp) {
     let paths = ExternalPaths(paths.into_iter().collect());
-    let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
+    let _ = run
+        .window
+        .update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
     run.draw();
-    let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position: at }), cx));
+    let _ =
+        run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position: at }), cx));
     run.draw();
-    let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
+    let _ =
+        run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
     run.draw();
 }
 
@@ -343,11 +369,19 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     drop_files(vec![run.vault.join("Refs/Sky.png")], centre, run, cx);
     let linked = run.until(3000, cx, |run, cx| by_name(&run.items(cx), "Sky").is_some()).await;
     let sky = by_name(&run.items(cx), "Sky").cloned();
-    check.ok("drop: a vault image is linked where it is", linked && sky.as_ref().is_some_and(|i| i.src == "[[Refs/Sky.png]]") && !run.vault.join(&files).join("Sky.png").exists(), format!("{:?}", sky.map(|i| i.src.clone())));
+    check.ok(
+        "drop: a vault image is linked where it is",
+        linked && sky.as_ref().is_some_and(|i| i.src == "[[Refs/Sky.png]]") && !run.vault.join(&files).join("Sky.png").exists(),
+        format!("{:?}", sky.map(|i| i.src.clone())),
+    );
     let palettes = run.until(5000, cx, |run, cx| run.items(cx).iter().all(|i| i.palette.as_ref().is_some_and(|p| !p.is_empty()))).await;
     check.ok("drop: palettes are extracted off the main thread", palettes, run.items(cx).iter().filter(|i| i.palette.is_none()).count());
     let red = by_name(&run.items(cx), "Red").and_then(|i| i.palette.clone()).unwrap_or_default();
-    check.ok("drop: the red image's palette is red", red.first().is_some_and(|(hex, _)| hex.starts_with('d') || hex.starts_with('e')), format!("{red:?}"));
+    check.ok(
+        "drop: the red image's palette is red",
+        red.first().is_some_and(|(hex, _)| hex.starts_with('d') || hex.starts_with('e')),
+        format!("{red:?}"),
+    );
     run.shot("dropped");
 
     // ── paste ────────────────────────────────────────────────────────────
@@ -356,21 +390,56 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.focus_grid(cx);
     run.key(9, "v", mac::CMD);
     let pasted = run.until(3000, cx, |run, cx| run.items(cx).len() >= 5).await;
-    check.ok("paste: an image on the clipboard is added", pasted && run.vault.join(&files).join("Pasted image.png").is_file(), run.items(cx).len());
+    check.ok(
+        "paste: an image on the clipboard is added",
+        pasted && run.vault.join(&files).join("Pasted image.png").is_file(),
+        run.items(cx).len(),
+    );
 
     // ── eagle ────────────────────────────────────────────────────────────
     let _ = run.act(cx, |view, _, cx| view.model.update(cx, |m, cx| m.import_eagle(outside.join("Refs.library"), cx)));
-    let imported = run.until(5000, cx, |run, cx| run.read(cx, |view, cx| view.model.read(cx).importing.is_none()).unwrap_or(false) && run.items(cx).len() >= 8).await;
+    let imported = run
+        .until(5000, cx, |run, cx| {
+            run.read(cx, |view, cx| view.model.read(cx).importing.is_none()).unwrap_or(false) && run.items(cx).len() >= 8
+        })
+        .await;
     check.ok("eagle: three items import", imported, run.items(cx).len());
     let items = run.items(cx);
     let hand = by_name(&items, "Hand study").cloned();
     let data = run.read(cx, |view, cx| view.model.read(cx).controller.data.clone()).unwrap();
-    check.ok("eagle: folders keep their tree", data.folder("EF2").is_some_and(|f| f.parent.as_deref() == Some("EF1")) && data.folder("EF1").is_some_and(|f| f.name == "Figures"), data.folders.len());
-    check.ok("eagle: ids, tags, rating, note, address", hand.as_ref().is_some_and(|i| i.id == "EAGLE00001" && i.tags == ["gesture", "hands"] && i.rating == Some(5) && i.note.as_deref() == Some("Foreshortened fingers") && i.url.as_deref() == Some("https://example.com/hand") && i.folders == ["EF2"]), format!("{hand:?}"));
-    check.ok("eagle: palettes come along", hand.as_ref().is_some_and(|i| i.palette.as_ref().is_some_and(|p| p.first().is_some_and(|(hex, _)| hex == "b48c6e"))), format!("{:?}", hand.as_ref().map(|i| i.palette.clone())));
+    check.ok(
+        "eagle: folders keep their tree",
+        data.folder("EF2").is_some_and(|f| f.parent.as_deref() == Some("EF1")) && data.folder("EF1").is_some_and(|f| f.name == "Figures"),
+        data.folders.len(),
+    );
+    check.ok(
+        "eagle: ids, tags, rating, note, address",
+        hand.as_ref().is_some_and(|i| {
+            i.id == "EAGLE00001"
+                && i.tags == ["gesture", "hands"]
+                && i.rating == Some(5)
+                && i.note.as_deref() == Some("Foreshortened fingers")
+                && i.url.as_deref() == Some("https://example.com/hand")
+                && i.folders == ["EF2"]
+        }),
+        format!("{hand:?}"),
+    );
+    check.ok(
+        "eagle: palettes come along",
+        hand.as_ref().is_some_and(|i| i.palette.as_ref().is_some_and(|p| p.first().is_some_and(|(hex, _)| hex == "b48c6e"))),
+        format!("{:?}", hand.as_ref().map(|i| i.palette.clone())),
+    );
     check.ok("eagle: its trash stays in the trash", by_name(&items, "Discarded").is_some_and(|i| i.deleted.is_some()), "");
-    check.ok("eagle: smart folders and starred tags", data.smart_folders.iter().any(|s| s.name == "Large") && data.starred_tags.contains(&"gesture".to_owned()), "");
-    check.ok("eagle: originals are copied, thumbnails aren't", run.vault.join(&files).join("Hand study.png").is_file() && !run.vault.join(&files).join("Hand study_thumbnail.png").exists(), "");
+    check.ok(
+        "eagle: smart folders and starred tags",
+        data.smart_folders.iter().any(|s| s.name == "Large") && data.starred_tags.contains(&"gesture".to_owned()),
+        "",
+    );
+    check.ok(
+        "eagle: originals are copied, thumbnails aren't",
+        run.vault.join(&files).join("Hand study.png").is_file() && !run.vault.join(&files).join("Hand study_thumbnail.png").exists(),
+        "",
+    );
     run.shot("imported");
 
     // ── organize ─────────────────────────────────────────────────────────
@@ -412,17 +481,42 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let found: Vec<String> = run.visible(cx).iter().map(|i| i.name.clone()).collect();
     check.ok("find: search matches notes", found == ["Red"], format!("{found:?}"));
     let _ = run.act(cx, |view, window, cx| view.toolbar.update(cx, |t, cx| t.set_search("", window, cx)));
-    run.edit(cx, |c| c.set_view(ViewPatch { search: Some(String::new()), filters: Some(Filters { rating: Some(RatingFilter { min: 4, exact: false }), ..Default::default() }), ..Default::default() }));
+    run.edit(cx, |c| {
+        c.set_view(ViewPatch {
+            search: Some(String::new()),
+            filters: Some(Filters { rating: Some(RatingFilter { min: 4, exact: false }), ..Default::default() }),
+            ..Default::default()
+        })
+    });
     let rated: Vec<String> = run.visible(cx).iter().map(|i| i.name.clone()).collect();
-    check.ok("find: a rating filter", !rated.is_empty() && rated.iter().all(|n| run.items(cx).iter().any(|i| &i.name == n && i.rating.is_some_and(|r| r >= 4))), format!("{rated:?}"));
-    run.edit(cx, |c| c.set_view(ViewPatch { filters: Some(Filters::default()), sort: Some(Sort { key: SortKey::Name, descending: false }), ..Default::default() }));
+    check.ok(
+        "find: a rating filter",
+        !rated.is_empty() && rated.iter().all(|n| run.items(cx).iter().any(|i| &i.name == n && i.rating.is_some_and(|r| r >= 4))),
+        format!("{rated:?}"),
+    );
+    run.edit(cx, |c| {
+        c.set_view(ViewPatch {
+            filters: Some(Filters::default()),
+            sort: Some(Sort { key: SortKey::Name, descending: false }),
+            ..Default::default()
+        })
+    });
     let names: Vec<String> = run.visible(cx).iter().map(|i| i.name.to_lowercase()).collect();
     let mut sorted = names.clone();
     sorted.sort();
     check.ok("find: sort by name", names == sorted && names.len() >= 6, format!("{names:?}"));
-    run.edit(cx, |c| c.set_view(ViewPatch { filters: Some(Filters { colors: vec![ColorFilter { hex: "dc2828".into(), tolerance: 40. }], ..Default::default() }), ..Default::default() }));
+    run.edit(cx, |c| {
+        c.set_view(ViewPatch {
+            filters: Some(Filters { colors: vec![ColorFilter { hex: "dc2828".into(), tolerance: 40. }], ..Default::default() }),
+            ..Default::default()
+        })
+    });
     let reds: Vec<String> = run.visible(cx).iter().map(|i| i.name.clone()).collect();
-    check.ok("find: colour search finds the red image", reds.contains(&"Red".to_owned()) && !reds.contains(&"Green".to_owned()), format!("{reds:?}"));
+    check.ok(
+        "find: colour search finds the red image",
+        reds.contains(&"Red".to_owned()) && !reds.contains(&"Green".to_owned()),
+        format!("{reds:?}"),
+    );
     run.shot("colour-search");
     run.edit(cx, |c| c.set_view(ViewPatch { filters: Some(Filters::default()), ..Default::default() }));
 
@@ -439,7 +533,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let stepped = run.read(cx, |view, cx| view.model.read(cx).controller.view.viewer.clone()).flatten();
     check.ok("viewer: → steps to the next", stepped.as_deref() == order.get(1).map(String::as_str), format!("{stepped:?}"));
     run.key(29, "0", mac::CMD);
-    let zoom = run.until(1500, cx, |run, cx| run.read(cx, |view, cx| view.viewer.as_ref().map(|v| (v.read(cx).zoom() - 1.).abs() < 0.01)).flatten().unwrap_or(false)).await;
+    let zoom = run
+        .until(1500, cx, |run, cx| {
+            run.read(cx, |view, cx| view.viewer.as_ref().map(|v| (v.read(cx).zoom() - 1.).abs() < 0.01)).flatten().unwrap_or(false)
+        })
+        .await;
     check.ok("viewer: ⌘0 shows it at 100%", zoom, "");
     run.shot("viewer-100");
     run.key(53, "\u{1b}", 0);
@@ -464,15 +562,25 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(100, cx).await;
     run.shot("confirm");
     let _ = run.act(cx, |view, window, cx| crate::library::dialogs::confirm_for_test(view, window, cx));
-    let gone = run.until(2000, cx, |run, cx| by_name(&run.items(cx), "Green").is_none() && !run.vault.join(&files).join("Green.png").exists()).await;
+    let gone = run
+        .until(2000, cx, |run, cx| by_name(&run.items(cx), "Green").is_none() && !run.vault.join(&files).join("Green.png").exists())
+        .await;
     check.ok("trash: deleted for good, the file to the (test) trash", gone && scratch_dir().join("Trash/Green.png").is_file(), "");
     run.edit(cx, |c| c.set_view(ViewPatch { scope: Some(Scope::All), ..Default::default() }));
 
     // ── save, close, reopen ──────────────────────────────────────────────
-    let _ = run.act(cx, |view, _, cx| crate::note_applet::NoteApplet::commit(view, cx).map(|text| cx.emit(crate::note_applet::NoteAppletEvent::Changed(text))));
+    let _ = run.act(cx, |view, _, cx| {
+        crate::note_applet::NoteApplet::commit(view, cx).map(|text| cx.emit(crate::note_applet::NoteAppletEvent::Changed(text)))
+    });
     run.settle(1500, cx).await;
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-    let expected = run.read(cx, |view, cx| library::format::parse_library(&on_disk).ok().map(|parsed| library::format::serialize_library(&parsed, &view.model.read(cx).controller.data))).flatten();
+    let expected = run
+        .read(cx, |view, cx| {
+            library::format::parse_library(&on_disk)
+                .ok()
+                .map(|parsed| library::format::serialize_library(&parsed, &view.model.read(cx).controller.data))
+        })
+        .flatten();
     check.ok("save: the note on disk is the library as it is", expected.as_deref() == Some(on_disk.as_str()), "differs");
     let count = library::format::parse_library(&on_disk).map(|p| p.data.items.len()).unwrap_or(0);
     check.ok("save: every item is in the file", count == run.items(cx).len() && count > 0, format!("{count} in the file"));
@@ -480,8 +588,13 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
     reopen(run, &path, cx).await;
     let after = run.read(cx, |view, cx| view.model.read(cx).controller.data.clone());
-    check.ok("reopen: the same library shows", after.as_ref().is_some_and(|a| a.items == before.items && a.folders == before.folders && a.smart_folders == before.smart_folders), "");
-    let unchanged = std::fs::read_to_string(&path).unwrap_or_default() == on_disk && std::fs::metadata(&path).and_then(|m| m.modified()).ok() == modified;
+    check.ok(
+        "reopen: the same library shows",
+        after.as_ref().is_some_and(|a| a.items == before.items && a.folders == before.folders && a.smart_folders == before.smart_folders),
+        "",
+    );
+    let unchanged = std::fs::read_to_string(&path).unwrap_or_default() == on_disk
+        && std::fs::metadata(&path).and_then(|m| m.modified()).ok() == modified;
     check.ok("reopen: opening rewrites nothing", unchanged, "");
     run.shot("reopened");
     let before = cx.update(|cx| crate::images::GpuTextures::global(cx).resident_bytes());
@@ -507,8 +620,18 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.settle(1200, cx).await;
     let now = std::fs::read_to_string(&written).unwrap_or_default();
-    let serialized = run.read(cx, |view, cx| library::format::parse_library(&original).ok().map(|p| library::format::serialize_library(&p, &view.model.read(cx).controller.data))).flatten();
-    check.ok("electron: after an edit and its undo the library serializes to the same bytes", serialized.as_deref() == Some(original.as_str()), "differs");
+    let serialized = run
+        .read(cx, |view, cx| {
+            library::format::parse_library(&original)
+                .ok()
+                .map(|p| library::format::serialize_library(&p, &view.model.read(cx).controller.data))
+        })
+        .flatten();
+    check.ok(
+        "electron: after an edit and its undo the library serializes to the same bytes",
+        serialized.as_deref() == Some(original.as_str()),
+        "differs",
+    );
     check.ok("electron: the file is unchanged", now == original, format!("{} bytes, was {}", now.len(), original.len()));
     drags(run, check, &path, cx).await;
     #[cfg(target_os = "macos")]
@@ -526,10 +649,15 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
         return;
     };
     let names = ["Clip", "Tone", "Page", "Face", "Notes"];
-    let files: Vec<PathBuf> = std::fs::read_dir(scratch_dir().join("Outside/Media")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+    let files: Vec<PathBuf> =
+        std::fs::read_dir(scratch_dir().join("Outside/Media")).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     library.update(cx, |view, cx| view.model.update(cx, |m, cx| m.add_paths(files, cx)));
     let added = run.until(10_000, cx, |run, cx| names.iter().all(|n| by_name(&run.items(cx), n).is_some())).await;
-    check.ok("media: a movie, a tone, a PDF, a font and a text file are added", added, format!("{:?}", run.items(cx).iter().map(|i| i.name.clone()).collect::<Vec<_>>()));
+    check.ok(
+        "media: a movie, a tone, a PDF, a font and a text file are added",
+        added,
+        format!("{:?}", run.items(cx).iter().map(|i| i.name.clone()).collect::<Vec<_>>()),
+    );
     // A system preview of each, through the shared thumbnail cache.
     let vault = run.vault.clone();
     let items = run.items(cx);
@@ -539,7 +667,14 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
         let Some(item) = by_name(&items, name) else { continue };
         let relative = library::model::item_path(&item.src);
         let absolute = vault.join(&relative);
-        let ready = run.until(20_000, cx, |_, _| matches!(crate::images::thumbs::service().get(&absolute, &relative, 256), crate::images::thumbs::Thumb::Ready { exact: true, .. })).await;
+        let ready = run
+            .until(20_000, cx, |_, _| {
+                matches!(
+                    crate::images::thumbs::service().get(&absolute, &relative, 256),
+                    crate::images::thumbs::Thumb::Ready { exact: true, .. }
+                )
+            })
+            .await;
         previews.push((name, ready));
     }
     log::info!("library measure: system previews of five files: {:.0} ms", started.elapsed().as_secs_f64() * 1000.);
@@ -551,7 +686,14 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     let frame = clip.and_then(|c| image_cache::system::thumbnail(&c, 128));
     let blue = frame.as_ref().map_or(0, |f| f.bgra.chunks_exact(4).filter(|p| p[0] > 150 && p[2] < 80).count());
     check.ok("media: the movie's preview shows its frames", blue > 500, format!("{blue} blue pixels"));
-    run.edit(cx, |c| c.set_view(ViewPatch { scope: Some(Scope::All), search: Some(String::new()), filters: Some(Filters::default()), ..Default::default() }));
+    run.edit(cx, |c| {
+        c.set_view(ViewPatch {
+            scope: Some(Scope::All),
+            search: Some(String::new()),
+            filters: Some(Filters::default()),
+            ..Default::default()
+        })
+    });
     run.settle(300, cx).await;
     run.shot("media-grid");
 
@@ -580,7 +722,11 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     let state = player(run, cx);
     check.ok("media viewer: a clip up to 30 s loops", state.is_some_and(|p| p.0 && p.1 < 2.), format!("{state:?}"));
     let annotated = by_name(&run.items(cx), "Clip").map(|i| (i.duration, i.w, i.h));
-    check.ok("media viewer: its length and size are written to the item", annotated.is_some_and(|(d, w, h)| d.is_some_and(|d| (d - 2.).abs() < 0.1) && w == Some(160.) && h == Some(120.)), format!("{annotated:?}"));
+    check.ok(
+        "media viewer: its length and size are written to the item",
+        annotated.is_some_and(|(d, w, h)| d.is_some_and(|d| (d - 2.).abs() < 0.1) && w == Some(160.) && h == Some(120.)),
+        format!("{annotated:?}"),
+    );
     // Space pauses, ] steps a frame, M doesn't unmute a verification run.
     run.key(49, " ", 0);
     run.settle(150, cx).await;
@@ -589,7 +735,11 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     run.settle(300, cx).await;
     let stepped = player(run, cx);
     check.ok("media viewer: Space pauses", paused.is_some_and(|p| !p.0), format!("{paused:?}"));
-    check.ok("media viewer: ] steps a frame", matches!((paused, stepped), (Some(a), Some(b)) if !b.0 && (b.1 - a.1 - 1. / 30.).abs() < 0.02), format!("{paused:?} → {stepped:?}"));
+    check.ok(
+        "media viewer: ] steps a frame",
+        matches!((paused, stepped), (Some(a), Some(b)) if !b.0 && (b.1 - a.1 - 1. / 30.).abs() < 0.02),
+        format!("{paused:?} → {stepped:?}"),
+    );
     run.key(46, "m", 0);
     run.settle(100, cx).await;
     check.ok("media viewer: M can't unmute a verification run", player(run, cx).is_some_and(|p| p.3), "");
@@ -609,15 +759,27 @@ async fn media(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     run.settle(200, cx).await;
     // A video card plays under the pointer, muted, and scrubs with it.
     let index = cx.update(|cx| library.read(cx).grid.read(cx).items().iter().position(|i| i.name == "Clip"));
-    let tile = index.and_then(|index| run.read(cx, |view, cx| {
-        let grid = view.grid.read(cx);
-        let tile = grid.layout().tiles.iter().find(|t| t.index == index)?;
-        let inset = library::grid::INSET;
-        Some((f64::from(grid.bounds.origin.x) + inset + tile.x, f64::from(grid.bounds.origin.y) + inset + tile.y - grid.scroll, tile.w, tile.h))
-    }).flatten());
+    let tile = index.and_then(|index| {
+        run.read(cx, |view, cx| {
+            let grid = view.grid.read(cx);
+            let tile = grid.layout().tiles.iter().find(|t| t.index == index)?;
+            let inset = library::grid::INSET;
+            Some((
+                f64::from(grid.bounds.origin.x) + inset + tile.x,
+                f64::from(grid.bounds.origin.y) + inset + tile.y - grid.scroll,
+                tile.w,
+                tile.h,
+            ))
+        })
+        .flatten()
+    });
     let hover = |run: &Run, cx: &mut AsyncApp| run.read(cx, |view, cx| view.grid.read(cx).hover_video_for_test()).flatten();
     let move_to = |x: f64, y: f64, run: &Run, cx: &mut AsyncApp| {
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: point(px(x as f32), px(y as f32)), pressed_button: None, modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: point(px(x as f32), px(y as f32)),
+            pressed_button: None,
+            modifiers: Modifiers::default(),
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
         run.draw();
     };
@@ -651,16 +813,42 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
         return;
     };
     let library_pane = cx.update(|cx| run.workspace.read(cx).active_pane()).unwrap_or_default();
-    run.edit(cx, |c| c.set_view(ViewPatch { scope: Some(Scope::All), search: Some(String::new()), filters: Some(Filters::default()), sort: Some(Sort { key: SortKey::Name, descending: false }), selection: Some(Vec::new()), ..Default::default() }));
+    run.edit(cx, |c| {
+        c.set_view(ViewPatch {
+            scope: Some(Scope::All),
+            search: Some(String::new()),
+            filters: Some(Filters::default()),
+            sort: Some(Sort { key: SortKey::Name, descending: false }),
+            selection: Some(Vec::new()),
+            ..Default::default()
+        })
+    });
     let side = |path: PathBuf, from: String, run: &Run, cx: &mut AsyncApp| {
-        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, Some(&from), crate::host::LinkOptions { keep: true, side: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
+        run.window
+            .update(cx, |_, window, cx| {
+                run.workspace.update(cx, |ws, cx| {
+                    ws.open_note(
+                        &path,
+                        Some(&from),
+                        crate::host::LinkOptions { keep: true, side: true, ..Default::default() },
+                        None,
+                        false,
+                        window,
+                        cx,
+                    )
+                })
+            })
+            .ok()
+            .flatten()
     };
     let Some(board_pane) = side(board_note.clone(), library_pane.clone(), run, cx) else {
         check.ok("drag: an artboard opens beside the library", false, "");
         return;
     };
     run.settle(800, cx).await;
-    let board = cx.update(|cx| run.workspace.read(cx).applet_view(&board_pane, cx)).and_then(|v| v.downcast::<crate::artboard::ArtboardView>().ok());
+    let board = cx
+        .update(|cx| run.workspace.read(cx).applet_view(&board_pane, cx))
+        .and_then(|v| v.downcast::<crate::artboard::ArtboardView>().ok());
     let Some(board) = board else {
         check.ok("drag: an artboard opens beside the library", false, "not a board");
         return;
@@ -672,7 +860,10 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
             let grid = library.read(cx).grid.read(cx);
             let tile = grid.layout().tiles.iter().find(|t| t.index == index)?;
             let inset = library::grid::INSET;
-            Some((f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2., f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll))
+            Some((
+                f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2.,
+                f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll,
+            ))
         })
         .filter(|_| run.ns != 0)
     };
@@ -708,12 +899,23 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     let placed = run.until(3000, cx, |_, cx| cx.update(|cx| board.read(cx).editor(cx).store.len()) > 0).await;
     let (items, at) = cx.update(|cx| {
         let editor = board.read(cx).editor(cx);
-        let at = editor.to_world(artboard::geometry::Point { x: target.0 - f64::from(board_bounds.origin.x), y: target.1 - f64::from(board_bounds.origin.y) });
+        let at = editor.to_world(artboard::geometry::Point {
+            x: target.0 - f64::from(board_bounds.origin.x),
+            y: target.1 - f64::from(board_bounds.origin.y),
+        });
         (editor.store.all().to_vec(), at)
     });
     let linked = items.iter().find_map(|i| i.image().map(|image| (image.src.clone(), i.x, i.y)));
-    check.ok("drag to artboard: the image is linked where it is (not copied)", placed && linked.as_ref().is_some_and(|(src, _, _)| src == "[[Refs/Sky.png]]") && !run.vault.join("Drop board").exists(), format!("{linked:?}"));
-    check.ok("drag to artboard: it lands centred on the drop point", linked.as_ref().is_some_and(|(_, x, y)| (x - at.x).abs() < 2. && (y - at.y).abs() < 2.), format!("{linked:?} vs {at:?}"));
+    check.ok(
+        "drag to artboard: the image is linked where it is (not copied)",
+        placed && linked.as_ref().is_some_and(|(src, _, _)| src == "[[Refs/Sky.png]]") && !run.vault.join("Drop board").exists(),
+        format!("{linked:?}"),
+    );
+    check.ok(
+        "drag to artboard: it lands centred on the drop point",
+        linked.as_ref().is_some_and(|(_, x, y)| (x - at.x).abs() < 2. && (y - at.y).abs() < 2.),
+        format!("{linked:?} vs {at:?}"),
+    );
     let library_unchanged = cx.update(|cx| library.read(cx).model.read(cx).controller.data.items.iter().any(|i| i.name == "Sky"));
     check.ok("drag to artboard: the library keeps its item", library_unchanged, "");
     run.settle(200, cx).await;
@@ -725,8 +927,10 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
         return;
     };
     run.settle(800, cx).await;
-    let names: Vec<String> = cx.update(|cx| library.read(cx).grid.read(cx).items().iter().filter(|i| i.ext == "png").take(2).map(|i| i.name.clone()).collect());
-    let (Some(first), Some(second)) = (names.first().and_then(|n| card_of(n, run, cx)), names.get(1).and_then(|n| card_of(n, run, cx))) else {
+    let names: Vec<String> =
+        cx.update(|cx| library.read(cx).grid.read(cx).items().iter().filter(|i| i.ext == "png").take(2).map(|i| i.name.clone()).collect());
+    let (Some(first), Some(second)) = (names.first().and_then(|n| card_of(n, run, cx)), names.get(1).and_then(|n| card_of(n, run, cx)))
+    else {
         check.ok("drag: two image cards show", false, format!("{names:?}"));
         return;
     };
@@ -755,8 +959,16 @@ async fn drags(run: &Run, check: &mut Check, library_note: &Path, cx: &mut Async
     let (after, selection) = cx.update(|cx| (editor.read(cx).text().to_owned(), editor.read(cx).selection_for_test()));
     let embeds = selected.iter().map(|p| format!("![[{p}]]")).collect::<Vec<_>>().join("\n");
     let expected = format!("{}{}{}", &before[..at_line as usize], embeds, &before[at_line as usize..]);
-    check.ok("drag to note: the selection lands as one embed per line where it drops", selected.len() == 2 && after == expected, format!("{after:?}"));
-    check.ok("drag to note: the inserted embeds are selected", selection == (at_line, at_line + embeds.len() as u32), format!("{selection:?}"));
+    check.ok(
+        "drag to note: the selection lands as one embed per line where it drops",
+        selected.len() == 2 && after == expected,
+        format!("{after:?}"),
+    );
+    check.ok(
+        "drag to note: the inserted embeds are selected",
+        selection == (at_line, at_line + embeds.len() as u32),
+        format!("{selection:?}"),
+    );
     run.settle(1500, cx).await;
     run.shot("drag-note");
     let saved = std::fs::read_to_string(&text_note).unwrap_or_default();
@@ -806,9 +1018,17 @@ fn perf_library(vault: &Path) {
                     let (w, h) = [(240, 180), (180, 240), (220, 220), (300, 120)][i % 4];
                     let name = format!("Perf {i:05}");
                     let rel = format!("Library/Perf/{name}.jpg");
-                    let bytes = image_cache::decode::encode_jpeg(&picture(w, h, rgb(hue), rgb((hue + 120.) % 360.)), 0.8).unwrap_or_default();
+                    let bytes =
+                        image_cache::decode::encode_jpeg(&picture(w, h, rgb(hue), rgb((hue + 120.) % 360.)), 0.8).unwrap_or_default();
                     write(&vault.join(&rel), &bytes);
-                    let mut item = LibraryItem::new(format!("PERF{i:06}"), format!("[[{rel}]]"), name, "jpg", bytes.len() as f64, 1_700_000_000_000. + i as f64 * 1000.);
+                    let mut item = LibraryItem::new(
+                        format!("PERF{i:06}"),
+                        format!("[[{rel}]]"),
+                        name,
+                        "jpg",
+                        bytes.len() as f64,
+                        1_700_000_000_000. + i as f64 * 1000.,
+                    );
                     item.w = Some(w as f64);
                     item.h = Some(h as f64);
                     let [r, g, b] = rgb(hue);
@@ -840,10 +1060,21 @@ fn stats(label: &str, frames: &[(Instant, Duration)], paused: Option<(Instant, I
     }
     let mut work: Vec<f64> = frames.iter().map(|(_, d)| d.as_secs_f64() * 1000.).collect();
     work.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let intervals: Vec<f64> = frames.windows(2).filter(|w| paused.is_none_or(|(from, to)| w[1].0 < from || w[0].0 > to)).map(|w| (w[1].0 - w[0].0).as_secs_f64() * 1000.).collect();
+    let intervals: Vec<f64> = frames
+        .windows(2)
+        .filter(|w| paused.is_none_or(|(from, to)| w[1].0 < from || w[0].0 > to))
+        .map(|w| (w[1].0 - w[0].0).as_secs_f64() * 1000.)
+        .collect();
     let slow = intervals.iter().filter(|i| **i > 17.).count();
     let p = |q: f64| work[((work.len() - 1) as f64 * q).round() as usize];
-    log::info!("library: perf {label}: {} frames, paint work p50 {:.2} / p95 {:.2} / max {:.2} ms, intervals over 17 ms: {slow}, longest {:.1} ms", frames.len(), p(0.5), p(0.95), work[work.len() - 1], intervals.iter().cloned().fold(0., f64::max));
+    log::info!(
+        "library: perf {label}: {} frames, paint work p50 {:.2} / p95 {:.2} / max {:.2} ms, intervals over 17 ms: {slow}, longest {:.1} ms",
+        frames.len(),
+        p(0.5),
+        p(0.95),
+        work[work.len() - 1],
+        intervals.iter().cloned().fold(0., f64::max)
+    );
 }
 
 /// Whether every card in view has a thumbnail.
@@ -873,7 +1104,11 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         run.wait(5, cx).await;
     }
-    log::info!("library: perf open: grid of {PERF_ITEMS} in {:.0} ms, first screen of thumbnails in {:.0} ms", first_frame.unwrap_or_default().as_secs_f64() * 1000., first_screen.unwrap_or_default().as_secs_f64() * 1000.);
+    log::info!(
+        "library: perf open: grid of {PERF_ITEMS} in {:.0} ms, first screen of thumbnails in {:.0} ms",
+        first_frame.unwrap_or_default().as_secs_f64() * 1000.,
+        first_screen.unwrap_or_default().as_secs_f64() * 1000.
+    );
     check.ok("perf: 10,000 items open", first_frame.is_some(), "the grid never filled");
     check.ok("perf: the first screen of thumbnails shows", first_screen.is_some(), "");
     run.settle(300, cx).await;
@@ -899,7 +1134,9 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
                 gaps.push((Instant::now() - last).as_secs_f64() * 1000.);
             }
             last_tick = Some(Instant::now());
-            let _ = run.window.update(cx, |_, _, cx| grid.update(cx, |grid, cx| grid.scroll_by(if tick < ticks / 2 { step } else { -step }, cx)));
+            let _ = run
+                .window
+                .update(cx, |_, _, cx| grid.update(cx, |grid, cx| grid.scroll_by(if tick < ticks / 2 { step } else { -step }, cx)));
             let drawn = Instant::now();
             let before = cx.update(|cx| grid.read(cx).frames.as_ref().map_or(0, Vec::len));
             run.draw();
@@ -920,39 +1157,93 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         stats(label, &frames, paused);
         whole.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p = |q: f64| whole[((whole.len() - 1) as f64 * q).round() as usize];
-        log::info!("library: perf {label}: whole window frames p50 {:.2} / p95 {:.2} / max {:.2} ms, over 8.3 ms: {}; ticks over 17 ms apart: {}, longest {:.1} ms; ticks whose draw didn't paint the grid: {skipped}", p(0.5), p(0.95), whole[whole.len() - 1], whole.iter().filter(|w| **w > 8.33).count(), gaps.iter().filter(|g| **g > 17.).count(), gaps.iter().cloned().fold(0., f64::max));
+        log::info!(
+            "library: perf {label}: whole window frames p50 {:.2} / p95 {:.2} / max {:.2} ms, over 8.3 ms: {}; ticks over 17 ms apart: {}, longest {:.1} ms; ticks whose draw didn't paint the grid: {skipped}",
+            p(0.5),
+            p(0.95),
+            whole[whole.len() - 1],
+            whole.iter().filter(|w| **w > 8.33).count(),
+            gaps.iter().filter(|g| **g > 17.).count(),
+            gaps.iter().cloned().fold(0., f64::max)
+        );
     }
     // Search: from the change to the new visible list, then to the drawn frame.
     // Search, filter and sort: the controller's new visible list (what the
     // grid lays out), then the frame that shows it.
-    let timed = |run: &Run, cx: &mut AsyncApp, label: String, f: Box<dyn FnOnce(&mut LibraryView, &mut Window, &mut Context<LibraryView>) -> usize>| {
+    let timed = |run: &Run,
+                 cx: &mut AsyncApp,
+                 label: String,
+                 f: Box<dyn FnOnce(&mut LibraryView, &mut Window, &mut Context<LibraryView>) -> usize>| {
         let started = Instant::now();
         let mut listed = Duration::ZERO;
         let count = run.window.update(cx, |_, window, cx| {
-            let view = run.workspace.read(cx).active_pane().and_then(|id| run.workspace.read(cx).applet_view(&id, cx)).and_then(|v| v.downcast::<LibraryView>().ok())?;
+            let view = run
+                .workspace
+                .read(cx)
+                .active_pane()
+                .and_then(|id| run.workspace.read(cx).applet_view(&id, cx))
+                .and_then(|v| v.downcast::<LibraryView>().ok())?;
             let count = view.update(cx, |view, cx| f(view, window, cx));
             listed = started.elapsed();
             Some(count)
         });
         run.draw();
-        log::info!("library: perf {label}: {} items listed in {:.1} ms, drawn in {:.1} ms", count.ok().flatten().unwrap_or(0), listed.as_secs_f64() * 1000., started.elapsed().as_secs_f64() * 1000.);
+        log::info!(
+            "library: perf {label}: {} items listed in {:.1} ms, drawn in {:.1} ms",
+            count.ok().flatten().unwrap_or(0),
+            listed.as_secs_f64() * 1000.,
+            started.elapsed().as_secs_f64() * 1000.
+        );
     };
     for query in ["perf 0042", "figure", "zzz-none", ""] {
-        timed(run, cx, format!("search {query:?}"), Box::new(move |view, window, cx| {
-            view.toolbar.update(cx, |t, cx| t.set_search(query, window, cx));
-            view.model.update(cx, |m, _| m.controller.visible().len())
-        }));
+        timed(
+            run,
+            cx,
+            format!("search {query:?}"),
+            Box::new(move |view, window, cx| {
+                view.toolbar.update(cx, |t, cx| t.set_search(query, window, cx));
+                view.model.update(cx, |m, _| m.controller.visible().len())
+            }),
+        );
     }
     let set = |patch: ViewPatch| -> Box<dyn FnOnce(&mut LibraryView, &mut Window, &mut Context<LibraryView>) -> usize> {
-        Box::new(move |view, _, cx| view.model.update(cx, |m, cx| m.act(cx, |c| {
-            c.set_view(patch);
-            c.visible().len()
-        })))
+        Box::new(move |view, _, cx| {
+            view.model.update(cx, |m, cx| {
+                m.act(cx, |c| {
+                    c.set_view(patch);
+                    c.visible().len()
+                })
+            })
+        })
     };
-    timed(run, cx, "colour search".into(), set(ViewPatch { filters: Some(Filters { colors: vec![ColorFilter { hex: "e04040".into(), tolerance: 30. }], ..Default::default() }), ..Default::default() }));
-    timed(run, cx, "tag filter".into(), set(ViewPatch { filters: Some(Filters { tags: Some(library::query::TagFilter { values: vec!["ink".into()], mode: library::query::TagMode::Any }), ..Default::default() }), ..Default::default() }));
+    timed(
+        run,
+        cx,
+        "colour search".into(),
+        set(ViewPatch {
+            filters: Some(Filters { colors: vec![ColorFilter { hex: "e04040".into(), tolerance: 30. }], ..Default::default() }),
+            ..Default::default()
+        }),
+    );
+    timed(
+        run,
+        cx,
+        "tag filter".into(),
+        set(ViewPatch {
+            filters: Some(Filters {
+                tags: Some(library::query::TagFilter { values: vec!["ink".into()], mode: library::query::TagMode::Any }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
+    );
     timed(run, cx, "no filters".into(), set(ViewPatch { filters: Some(Filters::default()), ..Default::default() }));
-    timed(run, cx, "sort by name".into(), set(ViewPatch { sort: Some(Sort { key: SortKey::Name, descending: true }), ..Default::default() }));
+    timed(
+        run,
+        cx,
+        "sort by name".into(),
+        set(ViewPatch { sort: Some(Sort { key: SortKey::Name, descending: true }), ..Default::default() }),
+    );
     let (heap, footprint) = crate::images::footprint_mb();
     let resident = cx.update(|cx| crate::images::GpuTextures::global(cx).resident_bytes());
     let (thumb_bytes, thumbs_made, _) = crate::images::thumbs::service().stats();

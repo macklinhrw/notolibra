@@ -13,7 +13,10 @@ impl Props {
     pub fn read(content: &str) -> Props {
         let properties = inspect_frontmatter(content);
         let properties = properties.properties();
-        Props(properties.iter().map(|p| (p.name.clone(), p.value.clone())).collect(), properties.iter().map(|p| (p.name.clone(), p.raw.clone())).collect())
+        Props(
+            properties.iter().map(|p| (p.name.clone(), p.value.clone())).collect(),
+            properties.iter().map(|p| (p.name.clone(), p.raw.clone())).collect(),
+        )
     }
 
     /// A list of objects, as `content:` and `grading:` are written: a YAML
@@ -80,8 +83,10 @@ pub fn time_value(time: DateTime<Utc>) -> PropertyValue {
 pub fn set(content: &str, changes: &[(&str, PropertyValue)]) -> Result<String, String> {
     let mut next = content.to_owned();
     for (name, value) in changes {
-        let exists = matches!(inspect_frontmatter(&next), Frontmatter::Valid { ref properties, .. } if properties.iter().any(|p| p.name == *name));
-        next = if exists { update_property(&next, name, value) } else { add_property(&next, name, value) }.map_err(|e| format!("{name}: {e}"))?;
+        let exists =
+            matches!(inspect_frontmatter(&next), Frontmatter::Valid { ref properties, .. } if properties.iter().any(|p| p.name == *name));
+        next = if exists { update_property(&next, name, value) } else { add_property(&next, name, value) }
+            .map_err(|e| format!("{name}: {e}"))?;
     }
     Ok(next)
 }
@@ -95,7 +100,11 @@ pub fn set_raw(content: &str, name: &str, yaml: &str) -> Result<String, String> 
     let Frontmatter::Valid { properties, yaml_start, yaml_end, eol, .. } = &frontmatter else {
         // No header yet: make one with a placeholder, then set it.
         let with = set(content, &[(name, PropertyValue::Null)])?;
-        return if inspect_frontmatter(&with).is_valid() { set_raw(&with, name, yaml) } else { Err(format!("{name}: the note's properties can't be read")) };
+        return if inspect_frontmatter(&with).is_valid() {
+            set_raw(&with, name, yaml)
+        } else {
+            Err(format!("{name}: the note's properties can't be read"))
+        };
     };
     let block = format!("{name}:{}", yaml.trim_end().replace('\n', eol));
     let block = if yaml.trim().is_empty() { format!("{name}: []") } else { block };
@@ -103,7 +112,12 @@ pub fn set_raw(content: &str, name: &str, yaml: &str) -> Result<String, String> 
         Some(property) => {
             // From the key's line to the end of its value's last line.
             let header = &content[*yaml_start..*yaml_end];
-            let key_at = header.match_indices(&format!("{name}:")).map(|(i, _)| yaml_start + i).filter(|&i| i == *yaml_start || content.as_bytes()[i - 1] == b'\n').filter(|&i| i <= property.from).last();
+            let key_at = header
+                .match_indices(&format!("{name}:"))
+                .map(|(i, _)| yaml_start + i)
+                .filter(|&i| i == *yaml_start || content.as_bytes()[i - 1] == b'\n')
+                .filter(|&i| i <= property.from)
+                .last();
             let Some(start) = key_at else { return Err(format!("{name}: couldn't find its line")) };
             let mut end = property.to.clamp(start, *yaml_end);
             while end > start && content.as_bytes()[end - 1].is_ascii_whitespace() {
@@ -204,7 +218,12 @@ fn flow_objects(raw: &str) -> Vec<Vec<(String, String)>> {
             (None, '}') if depth > 0 => {
                 depth -= 1;
                 if let Some(s) = start.take() {
-                    out.push(split_flow(&raw[s..i]).into_iter().filter_map(|pair| pair.split_once(':').map(|(k, v)| (k.trim().trim_matches('"').to_lowercase(), scalar(v)))).collect());
+                    out.push(
+                        split_flow(&raw[s..i])
+                            .into_iter()
+                            .filter_map(|pair| pair.split_once(':').map(|(k, v)| (k.trim().trim_matches('"').to_lowercase(), scalar(v))))
+                            .collect(),
+                    );
                 }
             }
             _ => {}
@@ -388,7 +407,14 @@ mod tests {
     #[test]
     fn a_flow_map_keeps_its_lists_whole() {
         let items = objects("\n  - { name: recognition, front: [word], back: [reading, meaning, pitch] }\n  - { name: x, kind: \"a, b\" }");
-        assert_eq!(items[0], [("name".to_owned(), "recognition".to_owned()), ("front".to_owned(), "[word]".to_owned()), ("back".to_owned(), "[reading, meaning, pitch]".to_owned())]);
+        assert_eq!(
+            items[0],
+            [
+                ("name".to_owned(), "recognition".to_owned()),
+                ("front".to_owned(), "[word]".to_owned()),
+                ("back".to_owned(), "[reading, meaning, pitch]".to_owned())
+            ]
+        );
         assert_eq!(items[1][1].1, "a, b");
     }
 
@@ -398,14 +424,32 @@ mod tests {
         let props = Props::read(note);
         let content = props.objects("content");
         assert_eq!(content.len(), 2);
-        assert_eq!(content[0], vec![("kind".into(), "video".into()), ("source".into(), "https://youtu.be/x?t=1#a".into()), ("range".into(), "01:48–32:17".into()), ("minutes".into(), "31".into())]);
+        assert_eq!(
+            content[0],
+            vec![
+                ("kind".into(), "video".into()),
+                ("source".into(), "https://youtu.be/x?t=1#a".into()),
+                ("range".into(), "01:48–32:17".into()),
+                ("minutes".into(), "31".into())
+            ]
+        );
         assert_eq!(props.text("bloom"), Some("apply"), "the properties after it still read");
         let flow = Props::read("---\ngrading: [{part: checks, weight: 0.8}, {part: memory, weight: 0.2, required: true}]\n---\n");
-        assert_eq!(flow.objects("grading")[1], vec![("part".into(), "memory".into()), ("weight".into(), "0.2".into()), ("required".into(), "true".into())]);
+        assert_eq!(
+            flow.objects("grading")[1],
+            vec![("part".into(), "memory".into()), ("weight".into(), "0.2".into()), ("required".into(), "true".into())]
+        );
         // Written back, replacing the old block; then added to a note without it.
         let block = object_list(&[vec![("kind", "reading".into()), ("source", "[[Book.pdf]]".into()), ("minutes", "20".into())]]);
         let next = set_raw(note, "content", &block).unwrap();
-        assert_eq!(Props::read(&next).objects("content"), vec![vec![("kind".to_owned(), "reading".to_owned()), ("source".into(), "[[Book.pdf]]".into()), ("minutes".into(), "20".into())]]);
+        assert_eq!(
+            Props::read(&next).objects("content"),
+            vec![vec![
+                ("kind".to_owned(), "reading".to_owned()),
+                ("source".into(), "[[Book.pdf]]".into()),
+                ("minutes".into(), "20".into())
+            ]]
+        );
         assert_eq!(Props::read(&next).text("bloom"), Some("apply"));
         assert!(next.ends_with("---\n# S\n"), "{next}");
         let added = set_raw("---\ntype: lesson\n---\n# L\n", "grading", &block).unwrap();

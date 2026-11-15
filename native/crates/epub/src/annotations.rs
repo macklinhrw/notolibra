@@ -91,7 +91,13 @@ pub fn item_text(snippet: &str, chapter: &str) -> String {
 
 /// `scan(note, references, book, resolve)`: `resolve(from note, raw target)`
 /// gives the vault path a reference names.
-pub fn scan(note_path: &str, note_title: &str, references: &[NoteReference], book: &str, resolve: &dyn Fn(&str, &str) -> Option<String>) -> Scan {
+pub fn scan(
+    note_path: &str,
+    note_title: &str,
+    references: &[NoteReference],
+    book: &str,
+    resolve: &dyn Fn(&str, &str) -> Option<String>,
+) -> Scan {
     let mut result = Scan { note_path: note_path.to_owned(), ..Scan::default() };
     for reference in references {
         let Some(fragment) = fragment_of(&reference.target) else { continue };
@@ -102,7 +108,11 @@ pub fn scan(note_path: &str, note_title: &str, references: &[NoteReference], boo
         let location = if fragment.is_empty() { None } else { parse_highlight_fragment(&fragment) };
         let bookmark = if fragment.is_empty() || location.is_some() { None } else { parse_bookmark_fragment(&fragment) };
         let chapter = excerpt.context.last().cloned().unwrap_or_default();
-        let properties = |key: &str| fragment.is_empty() && excerpt.context.first().map(String::as_str) == Some("Properties") && excerpt.context.get(1).map(String::as_str) == Some(key);
+        let properties = |key: &str| {
+            fragment.is_empty()
+                && excerpt.context.first().map(String::as_str) == Some("Properties")
+                && excerpt.context.get(1).map(String::as_str) == Some(key)
+        };
         if let Some(location) = location {
             result.highlights.push(ReaderHighlight {
                 cfi: location.cfi,
@@ -114,7 +124,13 @@ pub fn scan(note_path: &str, note_title: &str, references: &[NoteReference], boo
                 position: excerpt.from,
             });
         } else if let Some(cfi) = bookmark {
-            result.bookmarks.push(ReaderBookmark { cfi, text: item_text(&excerpt.snippet, &chapter), chapter, note_path: note_path.to_owned(), position: excerpt.from });
+            result.bookmarks.push(ReaderBookmark {
+                cfi,
+                text: item_text(&excerpt.snippet, &chapter),
+                chapter,
+                note_path: note_path.to_owned(),
+                position: excerpt.from,
+            });
         } else if properties("book") {
             result.property = true;
         } else if properties("bookmarks") {
@@ -137,7 +153,9 @@ fn better(candidate: Candidate, current: Option<Candidate>) -> bool {
     (candidate.property || candidate.count > 0)
         && match current {
             None => true,
-            Some(current) => (candidate.property && !current.property) || (candidate.property == current.property && candidate.count > current.count),
+            Some(current) => {
+                (candidate.property && !current.property) || (candidate.property == current.property && candidate.count > current.count)
+            }
         }
 }
 
@@ -176,7 +194,10 @@ mod tests {
 
     /// Resolves wiki links by exact path, as `pageResolver` does for the book.
     fn resolve(_from: &str, target: &str) -> Option<String> {
-        let path = target.strip_prefix("brain-note:").map(|rest| js::decode_uri_component(rest).unwrap_or_default()).unwrap_or_else(|| target.to_owned());
+        let path = target
+            .strip_prefix("brain-note:")
+            .map(|rest| js::decode_uri_component(rest).unwrap_or_default())
+            .unwrap_or_else(|| target.to_owned());
         let path = path.split('#').next().unwrap_or("").to_owned();
         (path == BOOK || path == BOOK.trim_end_matches(".epub")).then(|| BOOK.to_owned())
     }
@@ -187,25 +208,39 @@ mod tests {
     }
 
     fn highlight() -> BookHighlight {
-        BookHighlight { cfi: "epubcfi(/6/14!/4/2,/1:0,/1:40)".into(), color: HighlightColor::Yellow, text: "Judging from what you tell me".into(), chapter: "Letter II".into() }
+        BookHighlight {
+            cfi: "epubcfi(/6/14!/4/2,/1:0,/1:40)".into(),
+            color: HighlightColor::Yellow,
+            text: "Judging from what you tell me".into(),
+            chapter: "Letter II".into(),
+        }
     }
 
     fn page() -> BookBookmark {
-        BookBookmark { cfi: "epubcfi(/6/14!/4/6/1:0)".into(), text: "Be careful, however, that there is no element".into(), chapter: "Letter II".into() }
+        BookBookmark {
+            cfi: "epubcfi(/6/14!/4/6/1:0)".into(),
+            text: "Be careful, however, that there is no element".into(),
+            chapter: "Letter II".into(),
+        }
     }
 
     /// tests/epub-annotations.test.ts
     #[test]
     fn finds_the_highlights_note_and_the_bookmarks_note_separately() {
-        let highlights = note("Book notes/Stoic/Stoic.md", &add_highlight(&book_note_template(BOOK, ""), BOOK, &highlight(), &compare_str, ""));
-        let marks = note("Book notes/Stoic/Stoic - Bookmarks.md", &add_bookmark(&bookmark_note_template(BOOK, ""), BOOK, &page(), &compare_str));
+        let highlights =
+            note("Book notes/Stoic/Stoic.md", &add_highlight(&book_note_template(BOOK, ""), BOOK, &highlight(), &compare_str, ""));
+        let marks =
+            note("Book notes/Stoic/Stoic - Bookmarks.md", &add_bookmark(&bookmark_note_template(BOOK, ""), BOOK, &page(), &compare_str));
         let found = select(&[marks.clone(), highlights.clone()]);
         assert_eq!(found.book_note.as_deref(), Some(highlights.note_path.as_str()));
         assert_eq!(found.bookmark_note.as_deref(), Some(marks.note_path.as_str()));
         assert_eq!(found.highlights.iter().map(|item| item.cfi.as_str()).collect::<Vec<_>>(), [highlight().cfi]);
         assert_eq!(found.bookmarks.len(), 1);
         let bookmark = &found.bookmarks[0];
-        assert_eq!((bookmark.cfi.as_str(), bookmark.text.as_str(), bookmark.chapter.as_str(), bookmark.note_path.as_str()), (page().cfi.as_str(), "Be careful, however, that there is no element", "Letter II", marks.note_path.as_str()));
+        assert_eq!(
+            (bookmark.cfi.as_str(), bookmark.text.as_str(), bookmark.chapter.as_str(), bookmark.note_path.as_str()),
+            (page().cfi.as_str(), "Be careful, however, that there is no element", "Letter II", marks.note_path.as_str())
+        );
     }
 
     #[test]

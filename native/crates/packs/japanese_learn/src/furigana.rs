@@ -72,7 +72,14 @@ mod tests {
     use super::*;
 
     fn show(pieces: &[Piece]) -> String {
-        pieces.iter().map(|p| match &p.ruby { Some(r) => format!("{}[{r}]", p.text), None => p.text.clone() }).collect::<Vec<_>>().join(" ")
+        pieces
+            .iter()
+            .map(|p| match &p.ruby {
+                Some(r) => format!("{}[{r}]", p.text),
+                None => p.text.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
     }
 
     #[test]

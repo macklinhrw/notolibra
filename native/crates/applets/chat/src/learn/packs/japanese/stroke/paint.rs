@@ -71,7 +71,12 @@ pub fn ink(window: &mut Window, bounds: Bounds<Pixels>, points: &[BoxPoint], off
     let r = width / 2.;
     let mut discs = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
     let mut disc = |c: Point<Pixels>| {
-        let ring: Vec<Point<Pixels>> = (0..16).map(|k| { let a = k as f32 / 16. * std::f32::consts::TAU; point(c.x + px(a.cos() * r), c.y + px(a.sin() * r)) }).collect();
+        let ring: Vec<Point<Pixels>> = (0..16)
+            .map(|k| {
+                let a = k as f32 / 16. * std::f32::consts::TAU;
+                point(c.x + px(a.cos() * r), c.y + px(a.sin() * r))
+            })
+            .collect();
         discs.add_polygon(&ring, true);
     };
     disc(at(first));

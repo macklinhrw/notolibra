@@ -106,11 +106,24 @@ impl Record {
             .into_iter()
             .map(|pairs| {
                 let get = |k: &str| pairs.iter().find(|(key, _)| key == k).map(|(_, v)| v.trim().to_owned()).filter(|v| !v.is_empty());
-                Choice { heading: get("heading").unwrap_or_default(), gloss: get("gloss"), entry: get("entry"), senses: get("senses").map(|s| s.split([' ', ',']).filter(|x| !x.is_empty()).map(str::to_owned).collect()).unwrap_or_default(), reason: get("reason").unwrap_or_default() }
+                Choice {
+                    heading: get("heading").unwrap_or_default(),
+                    gloss: get("gloss"),
+                    entry: get("entry"),
+                    senses: get("senses")
+                        .map(|s| s.split([' ', ',']).filter(|x| !x.is_empty()).map(str::to_owned).collect())
+                        .unwrap_or_default(),
+                    reason: get("reason").unwrap_or_default(),
+                }
             })
             .collect();
         let report = section(body(content), "Report").unwrap_or_default();
-        let sample = section(body(content), "Sample").unwrap_or_default().lines().map(|l| l.strip_prefix("> ").or_else(|| l.strip_prefix('>')).unwrap_or(l)).collect::<Vec<_>>().join("\n");
+        let sample = section(body(content), "Sample")
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.strip_prefix("> ").or_else(|| l.strip_prefix('>')).unwrap_or(l))
+            .collect::<Vec<_>>()
+            .join("\n");
         Some(Record {
             path: path.to_owned(),
             list: p.text("list").map(link_target).unwrap_or_default(),
@@ -119,7 +132,11 @@ impl Record {
             imported: p.time("imported"),
             decks: p.list("decks").iter().map(|d| format!("{}.md", link_target(d).trim_end_matches(".md"))).collect(),
             pack: p.text("pack").map(str::to_owned),
-            pending: p.list("pending").iter().filter_map(|x| x.rsplit_once(".md#").map(|(d, id)| (format!("{d}.md"), id.to_owned()))).collect(),
+            pending: p
+                .list("pending")
+                .iter()
+                .filter_map(|x| x.rsplit_once(".md#").map(|(d, id)| (format!("{d}.md"), id.to_owned())))
+                .collect(),
             chosen,
             seen: p.time("seen"),
             report,
@@ -179,7 +196,20 @@ fn pending_value(pending: &[(String, String)]) -> PropertyValue {
 }
 
 fn chosen_yaml(chosen: &[Choice]) -> String {
-    props::object_list(&chosen.iter().map(|c| vec![("heading", c.heading.clone()), ("gloss", c.gloss.clone().unwrap_or_default()), ("entry", c.entry.clone().unwrap_or_default()), ("senses", c.senses.join(" ")), ("reason", c.reason.clone())]).collect::<Vec<_>>())
+    props::object_list(
+        &chosen
+            .iter()
+            .map(|c| {
+                vec![
+                    ("heading", c.heading.clone()),
+                    ("gloss", c.gloss.clone().unwrap_or_default()),
+                    ("entry", c.entry.clone().unwrap_or_default()),
+                    ("senses", c.senses.join(" ")),
+                    ("reason", c.reason.clone()),
+                ]
+            })
+            .collect::<Vec<_>>(),
+    )
 }
 
 /// The record of `import`, replacing `previous` (whose choices and the
@@ -203,7 +233,8 @@ pub fn note(import: &Import, w: &Written, previous: Option<&str>) -> Result<Stri
         out = props::set_raw(&out, "chosen", &chosen_yaml(&chosen))?;
     }
     // The sample's cards are quoted, so their headings stay inside it.
-    let sample: String = import.sample.join("\n").lines().map(|l| if l.is_empty() { ">\n".to_owned() } else { format!("> {l}\n") }).collect();
+    let sample: String =
+        import.sample.join("\n").lines().map(|l| if l.is_empty() { ">\n".to_owned() } else { format!("> {l}\n") }).collect();
     out.push_str(&format!("\n# Import of [[{}]]\n\n## Report\n\n{}\n\n## Sample\n\nThe first deck's first cards, as written:\n\n{}\n## Call\n\n```json\n{}\n```\n", w.list, import.report(false).trim(), sample, w.call.trim()));
     if let Some(comments) = previous.and_then(|p| section(body(p), "Learner's comments")).filter(|c| !c.is_empty()) {
         out.push_str(&format!("\n## Learner's comments\n\n{comments}\n"));
@@ -250,7 +281,16 @@ pub fn batch(record: &Record, decks: &[(String, String)], linker: &dyn Linker) -
         let fields = fields_of(&deck, card);
         let (reason, candidates) = match linker.link(&row_of(card, &fields)) {
             Link::Uncertain { reason, candidates } => (reason, candidates),
-            Link::Sure(entry) => ("sure now".into(), vec![crate::pack::Candidate { id: entry.id.clone(), label: entry.id, senses: entry.senses.iter().map(|s| (s.key.clone(), s.gloss.clone())).collect(), matched: entry.senses.iter().map(|s| s.key.clone()).collect(), confidence: 1.0 }]),
+            Link::Sure(entry) => (
+                "sure now".into(),
+                vec![crate::pack::Candidate {
+                    id: entry.id.clone(),
+                    label: entry.id,
+                    senses: entry.senses.iter().map(|s| (s.key.clone(), s.gloss.clone())).collect(),
+                    matched: entry.senses.iter().map(|s| s.key.clone()).collect(),
+                    confidence: 1.0,
+                }],
+            ),
             Link::NoMatch => ("no match now".into(), Vec::new()),
         };
         out.push(Pending { deck: path.clone(), id: id.clone(), heading: card.heading.clone(), line: 0, reason, candidates });
@@ -264,11 +304,21 @@ pub fn describe(pending: &[Pending], total: usize) -> String {
     if pending.is_empty() {
         return "No uncertain rows left.".into();
     }
-    let mut out = format!("Uncertain rows ({} of {total}), each with its candidates: choose one with resolve_links (`entry`, `senses`, a `reason`), or mark it `needs_sense`.\n", pending.len());
+    let mut out = format!(
+        "Uncertain rows ({} of {total}), each with its candidates: choose one with resolve_links (`entry`, `senses`, a `reason`), or mark it `needs_sense`.\n",
+        pending.len()
+    );
     for p in pending {
-        out.push_str(&format!("\n- card `{}` ({}{}): {}\n", p.id, p.heading, if p.line > 0 { format!(", line {}", p.line) } else { String::new() }, p.reason));
+        out.push_str(&format!(
+            "\n- card `{}` ({}{}): {}\n",
+            p.id,
+            p.heading,
+            if p.line > 0 { format!(", line {}", p.line) } else { String::new() },
+            p.reason
+        ));
         for c in &p.candidates {
-            let senses: Vec<String> = c.senses.iter().map(|(k, g)| format!("{k}{} {g}", if c.matched.contains(k) { "*" } else { ":" })).collect();
+            let senses: Vec<String> =
+                c.senses.iter().map(|(k, g)| format!("{k}{} {g}", if c.matched.contains(k) { "*" } else { ":" })).collect();
             out.push_str(&format!("  - `{}` {} ({:.0}%): {}\n", c.id, c.label, c.confidence * 100.0, senses.join(" | ")));
         }
     }
@@ -293,7 +343,15 @@ pub struct Decision {
 /// the mark. Returns the notes to write and what was done, in words.
 /// `cards`: every card in the vault (id, deck path); `reviewed`: whether a
 /// card has schedule lines (its id can't change then).
-pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], cards: &[(String, String)], reviewed: &dyn Fn(&str, &str) -> bool, linker: &dyn Linker, decisions: &[Decision]) -> Result<(Files, Vec<String>), String> {
+pub fn resolve(
+    record_text: &str,
+    record: &Record,
+    decks: &[(String, String)],
+    cards: &[(String, String)],
+    reviewed: &dyn Fn(&str, &str) -> bool,
+    linker: &dyn Linker,
+    decisions: &[Decision],
+) -> Result<(Files, Vec<String>), String> {
     let mut texts: Vec<(String, String)> = record.decks.iter().filter_map(|p| decks.iter().find(|(d, _)| d == p).cloned()).collect();
     let mut pending = record.pending.clone();
     let mut chosen = record.chosen.clone();
@@ -309,7 +367,13 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
         let find = |by_id: bool, only_waiting: bool| {
             parsed.iter().enumerate().find_map(|(i, deck)| {
                 let deck = deck.as_ref()?;
-                deck.cards.iter().find(|c| (if by_id { c.id == d.card } else { props::same_name(&c.heading, &d.card) }) && (!only_waiting || waiting(&deck.path, &c.id))).map(|c| (i, c.clone()))
+                deck.cards
+                    .iter()
+                    .find(|c| {
+                        (if by_id { c.id == d.card } else { props::same_name(&c.heading, &d.card) })
+                            && (!only_waiting || waiting(&deck.path, &c.id))
+                    })
+                    .map(|c| (i, c.clone()))
             })
         };
         let found = find(true, true).or_else(|| find(false, true)).or_else(|| find(true, false)).or_else(|| find(false, false));
@@ -331,9 +395,13 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
             done.push(format!("{} marked Needs a sense", card.heading));
             continue;
         };
-        let entry = linker.entry(entry_id, &d.senses, &row).ok_or_else(|| format!("{}: the pack has no entry {entry_id}.", card.heading))?;
+        let entry =
+            linker.entry(entry_id, &d.senses, &row).ok_or_else(|| format!("{}: the pack has no entry {entry_id}.", card.heading))?;
         if entry.id != card.id && reviewed(&path, &card.id) {
-            return Err(format!("{} has been reviewed already, so its id can't change; write its senses with write_deck instead.", card.heading));
+            return Err(format!(
+                "{} has been reviewed already, so its id can't change; write its senses with write_deck instead.",
+                card.heading
+            ));
         }
         let place = card.taught_in().map(str::to_owned);
         let elsewhere = cards.iter().find(|(id, p)| *id == entry.id && !(*p == path && *id == card.id)).map(|(_, p)| p.clone());
@@ -345,10 +413,19 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
                     properties.push(("taught_in".to_owned(), json_string(p)));
                 }
                 if !entry.senses.is_empty() {
-                    let senses: Vec<Sense> = entry.senses.iter().map(|s| Sense { taught_in: s.taught_in.clone().or_else(|| place.clone()), ..s.clone() }).collect();
+                    let senses: Vec<Sense> = entry
+                        .senses
+                        .iter()
+                        .map(|s| Sense { taught_in: s.taught_in.clone().or_else(|| place.clone()), ..s.clone() })
+                        .collect();
                     properties.push(("senses".to_owned(), deck::senses_value(&senses)));
                 }
-                done.push(format!("{} → `{}`, a card in [[{}]]: referenced", card.heading, entry.id, other.rsplit('/').next().unwrap_or(other).trim_end_matches(".md")));
+                done.push(format!(
+                    "{} → `{}`, a card in [[{}]]: referenced",
+                    card.heading,
+                    entry.id,
+                    other.rsplit('/').next().unwrap_or(other).trim_end_matches(".md")
+                ));
                 deck::with_reference(&without, &entry.id, &properties)
             }
             None => {
@@ -365,7 +442,12 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
                 if !entry.senses.is_empty() {
                     next.properties.push(("senses".into(), deck::senses_value(&entry.senses)));
                 }
-                done.push(format!("{} → `{}` (senses {})", card.heading, entry.id, if d.senses.is_empty() { "as the gloss picks".to_owned() } else { d.senses.join(", ") }));
+                done.push(format!(
+                    "{} → `{}` (senses {})",
+                    card.heading,
+                    entry.id,
+                    if d.senses.is_empty() { "as the gloss picks".to_owned() } else { d.senses.join(", ") }
+                ));
                 // In its place: the old section replaced where it can be found as written.
                 let old = card.section();
                 if text.contains(&old) { text.replacen(&old, &next.section(), 1) } else { deck::with_card(&without, &next) }
@@ -375,7 +457,13 @@ pub fn resolve(record_text: &str, record: &Record, decks: &[(String, String)], c
         if !was_pending {
             done.push(format!("({} wasn't waiting for a choice; changed as asked)", card.heading));
         }
-        chosen.push(Choice { heading: card.heading.clone(), gloss, entry: Some(entry.id.clone()), senses: d.senses.clone(), reason: d.reason.clone() });
+        chosen.push(Choice {
+            heading: card.heading.clone(),
+            gloss,
+            entry: Some(entry.id.clone()),
+            senses: d.senses.clone(),
+            reason: d.reason.clone(),
+        });
     }
     let mut record_out = props::set(record_text, &[("pending", pending_value(&pending))])?;
     record_out = props::set_raw(&record_out, "chosen", &chosen_yaml(&chosen))?;
@@ -429,7 +517,9 @@ impl Gate {
 
     /// Every assigned list imported, its links chosen and its report seen.
     pub fn met(&self) -> bool {
-        self.lists.iter().all(|(_, r)| r.as_ref().is_some_and(|r| r.pending.is_empty() && r.seen.is_some_and(|s| r.imported.is_none_or(|i| s >= i))))
+        self.lists
+            .iter()
+            .all(|(_, r)| r.as_ref().is_some_and(|r| r.pending.is_empty() && r.seen.is_some_and(|s| r.imported.is_none_or(|i| s >= i))))
     }
 
     /// What stands, one line a list.
@@ -449,7 +539,8 @@ impl Gate {
                     parts.push(match (r.seen, r.imported) {
                         (Some(s), Some(i)) if s >= i => "the learner has seen the report".to_owned(),
                         (Some(_), None) => "the learner has seen the report".to_owned(),
-                        _ => "the learner hasn't seen the report and a sample of the first unit's cards (import_report, then `seen: true`)".to_owned(),
+                        _ => "the learner hasn't seen the report and a sample of the first unit's cards (import_report, then `seen: true`)"
+                            .to_owned(),
                     });
                     format!("- [[{list}]]: {} ([[{}]])", parts.join("; "), r.path.trim_end_matches(".md"))
                 }
@@ -471,11 +562,25 @@ mod tests {
     }
 
     fn setup() -> (FakePack, String, Import, Settings) {
-        let pack = FakePack { entries: vec![("femur", "e-femur", vec!["thigh bone"]), ("ulna", "e-ulna-1", vec!["forearm bone"]), ("ulna", "e-ulna-2", vec!["a town"]), ("skull", "e-skull", vec!["head bone"])] };
+        let pack = FakePack {
+            entries: vec![
+                ("femur", "e-femur", vec!["thigh bone"]),
+                ("ulna", "e-ulna-1", vec!["forearm bone"]),
+                ("ulna", "e-ulna-2", vec!["a town"]),
+                ("skull", "e-skull", vec!["head bone"]),
+            ],
+        };
         let list = "Term,Gloss\nfemur,thigh bone\nulna,bone\nskull,\nstapes,ear\n".to_owned();
         let t = read("Bones.csv", &list).unwrap();
         let m = Mapping { heading: 0, fields: vec![("term".into(), 0)], gloss: Some(1), deck: "Bones".into(), ..Default::default() };
-        let s = Settings { lesson_title: "Anatomy".into(), lesson_folder: "Learning/Anatomy".into(), source: "Lists/Bones.csv".into(), requires: vec!["Skeleton".into()], pack: Some("fake".into()), ..Default::default() };
+        let s = Settings {
+            lesson_title: "Anatomy".into(),
+            lesson_folder: "Learning/Anatomy".into(),
+            source: "Lists/Bones.csv".into(),
+            requires: vec!["Skeleton".into()],
+            pack: Some("fake".into()),
+            ..Default::default()
+        };
         let import = plan(&t, &m, &s, Vault::default(), Some(&pack)).unwrap();
         (pack, list, import, s)
     }
@@ -483,7 +588,15 @@ mod tests {
     #[test]
     fn a_record_keeps_the_import_and_reads_back() {
         let (_, list, import, _) = setup();
-        let w = Written { lesson_title: "Anatomy", list: "Lists/Bones.csv", derived_from: Some("Bones.csv"), text: &list, pack: Some("fake"), call: "{}", at: at(9) };
+        let w = Written {
+            lesson_title: "Anatomy",
+            list: "Lists/Bones.csv",
+            derived_from: Some("Bones.csv"),
+            text: &list,
+            pack: Some("fake"),
+            call: "{}",
+            at: at(9),
+        };
         let text = note(&import, &w, None).unwrap();
         let path = path("Learning/Anatomy", "Lists/Bones.csv");
         assert_eq!(path, "Learning/Anatomy/Research/Lists/Bones import.md");
@@ -492,7 +605,13 @@ mod tests {
         assert_eq!(r.derived_from.as_deref(), Some("Bones.csv"));
         assert_eq!(r.sha256, sha256(&list));
         assert_eq!(r.decks, ["Learning/Anatomy/Atoms/Decks/Bones.md"]);
-        assert_eq!(r.pending, [("Learning/Anatomy/Atoms/Decks/Bones.md".to_owned(), "ulna".to_owned()), ("Learning/Anatomy/Atoms/Decks/Bones.md".to_owned(), "skull".to_owned())]);
+        assert_eq!(
+            r.pending,
+            [
+                ("Learning/Anatomy/Atoms/Decks/Bones.md".to_owned(), "ulna".to_owned()),
+                ("Learning/Anatomy/Atoms/Decks/Bones.md".to_owned(), "skull".to_owned())
+            ]
+        );
         assert_eq!(r.imported, Some(at(9)));
         assert!(r.report.starts_with("Imported 4 rows into 1 deck"), "{}", r.report);
         assert!(r.sample.contains("The first deck's first cards, as written:\n\n## femur\nid: e-femur\n"), "{}", r.sample);
@@ -508,22 +627,62 @@ mod tests {
 
     #[test]
     fn a_choice_finds_the_waiting_card_and_two_rows_chosen_as_one_entry_are_one_card() {
-        let pack = FakePack { entries: vec![("ulna", "e-ulna-1", vec!["forearm bone"]), ("ulna", "e-ulna-2", vec!["a town"]), ("skull", "e-skull", vec!["head bone"])] };
+        let pack = FakePack {
+            entries: vec![
+                ("ulna", "e-ulna-1", vec!["forearm bone"]),
+                ("ulna", "e-ulna-2", vec!["a town"]),
+                ("skull", "e-skull", vec!["head bone"]),
+            ],
+        };
         // Unit 2's skull has no gloss: waiting, its id "skull" is unit 1's card's heading.
         let list = "Term,Gloss,Unit\nskull,head bone,1\nulna,bone,1\nskull,,2\nulna,bone,2\n";
         let t = read("Bones.csv", list).unwrap();
-        let m = Mapping { heading: 0, fields: vec![("term".into(), 0)], gloss: Some(1), unit: Some(2), deck: "Unit {unit}".into(), ..Default::default() };
-        let s = Settings { lesson_title: "Anatomy".into(), lesson_folder: "Learning/Anatomy".into(), source: "Bones.csv".into(), requires: vec!["Skeleton".into()], pack: Some("fake".into()), ..Default::default() };
+        let m = Mapping {
+            heading: 0,
+            fields: vec![("term".into(), 0)],
+            gloss: Some(1),
+            unit: Some(2),
+            deck: "Unit {unit}".into(),
+            ..Default::default()
+        };
+        let s = Settings {
+            lesson_title: "Anatomy".into(),
+            lesson_folder: "Learning/Anatomy".into(),
+            source: "Bones.csv".into(),
+            requires: vec!["Skeleton".into()],
+            pack: Some("fake".into()),
+            ..Default::default()
+        };
         let import = plan(&t, &m, &s, Vault::default(), Some(&pack)).unwrap();
-        let w = Written { lesson_title: "Anatomy", list: "Bones.csv", derived_from: None, text: list, pack: Some("fake"), call: "{}", at: at(9) };
+        let w = Written {
+            lesson_title: "Anatomy",
+            list: "Bones.csv",
+            derived_from: None,
+            text: list,
+            pack: Some("fake"),
+            call: "{}",
+            at: at(9),
+        };
         let record_text = note(&import, &w, None).unwrap();
         let record = Record::parse("Learning/Anatomy/Research/Lists/Bones import.md", &record_text).unwrap();
         let decks = import.files();
-        let cards: Vec<(String, String)> = import.decks.iter().flat_map(|d| Deck::parse(&d.path, &d.text).unwrap().cards.into_iter().map(move |c| (c.id, d.path.clone()))).collect();
+        let cards: Vec<(String, String)> = import
+            .decks
+            .iter()
+            .flat_map(|d| Deck::parse(&d.path, &d.text).unwrap().cards.into_iter().map(move |c| (c.id, d.path.clone())))
+            .collect();
         let pending: Vec<&str> = record.pending.iter().map(|(_, id)| id.as_str()).collect();
         assert!(pending.contains(&"skull") && pending.len() == 3, "{pending:?}");
         let ulnas: Vec<&str> = record.pending.iter().filter(|(_, id)| id.starts_with("ulna")).map(|(_, id)| id.as_str()).collect();
-        let decisions: Vec<Decision> = [("skull", "e-skull"), (ulnas[0], "e-ulna-1"), (ulnas[1], "e-ulna-1")].iter().map(|(card, entry)| Decision { card: (*card).into(), entry: Some((*entry).into()), senses: vec!["0".into()], reason: "the bone".into() }).collect();
+        let decisions: Vec<Decision> = [("skull", "e-skull"), (ulnas[0], "e-ulna-1"), (ulnas[1], "e-ulna-1")]
+            .iter()
+            .map(|(card, entry)| Decision {
+                card: (*card).into(),
+                entry: Some((*entry).into()),
+                senses: vec!["0".into()],
+                reason: "the bone".into(),
+            })
+            .collect();
         let (files, done) = resolve(&record_text, &record, &decks, &cards, &|_, _| false, &pack, &decisions).unwrap();
         let unit = |n: &str| files.iter().find(|(p, _)| p.ends_with(&format!("Unit {n}.md"))).map(|(p, t)| Deck::parse(p, t).unwrap());
         let one = unit("1").expect("unit 1 changed");
@@ -531,7 +690,11 @@ mod tests {
         assert_eq!(skull.senses()[0].gloss, "head bone", "{done:?}");
         assert!(one.card("e-ulna-1").is_some());
         let two = unit("2").expect("unit 2 changed");
-        assert!(two.cards.is_empty(), "both of unit 2's rows are references now: {:?}", two.cards.iter().map(|c| &c.id).collect::<Vec<_>>());
+        assert!(
+            two.cards.is_empty(),
+            "both of unit 2's rows are references now: {:?}",
+            two.cards.iter().map(|c| &c.id).collect::<Vec<_>>()
+        );
         assert_eq!(two.references.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["e-skull", "e-ulna-1"]);
         assert!(!done.iter().any(|d| d.contains("wasn't waiting")), "{done:?}");
     }
@@ -539,7 +702,15 @@ mod tests {
     #[test]
     fn uncertain_rows_are_chosen_or_marked_and_a_chosen_entry_elsewhere_is_referenced() {
         let (pack, list, import, _) = setup();
-        let w = Written { lesson_title: "Anatomy", list: "Lists/Bones.csv", derived_from: None, text: &list, pack: Some("fake"), call: "{}", at: at(9) };
+        let w = Written {
+            lesson_title: "Anatomy",
+            list: "Lists/Bones.csv",
+            derived_from: None,
+            text: &list,
+            pack: Some("fake"),
+            call: "{}",
+            at: at(9),
+        };
         let record_text = note(&import, &w, None).unwrap();
         let record = Record::parse("Learning/Anatomy/Research/Lists/Bones import.md", &record_text).unwrap();
         let decks = import.files();
@@ -559,18 +730,45 @@ mod tests {
         let deck = Deck::parse(&files[0].0, &files[0].1).unwrap();
         let ulna = deck.card("e-ulna-1").expect("the entry's id");
         assert!(!ulna.needs_sense() && ulna.field("reading") == Some("e-ulna-1-reading") && ulna.senses()[0].gloss == "forearm bone");
-        assert_eq!(deck.cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["e-femur", "e-ulna-1", "stapes"], "in place; skull is now a reference");
+        assert_eq!(
+            deck.cards.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(),
+            ["e-femur", "e-ulna-1", "stapes"],
+            "in place; skull is now a reference"
+        );
         assert_eq!(deck.references.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["e-skull"]);
         assert!(deck.card("stapes").is_some_and(Card::needs_sense));
-        assert!(done.iter().any(|d| d.contains("referenced")) && done.iter().any(|d| d.contains("stapes marked Needs a sense")), "{done:?}");
+        assert!(
+            done.iter().any(|d| d.contains("referenced")) && done.iter().any(|d| d.contains("stapes marked Needs a sense")),
+            "{done:?}"
+        );
         let after = Record::parse(&record.path, &files[1].1).unwrap();
         assert!(after.pending.is_empty());
         assert_eq!(after.chosen.len(), 3);
-        assert_eq!(after.chosen[0], Choice { heading: "ulna".into(), gloss: Some("bone".into()), entry: Some("e-ulna-1".into()), senses: vec!["0".into()], reason: "the bone".into() });
+        assert_eq!(
+            after.chosen[0],
+            Choice {
+                heading: "ulna".into(),
+                gloss: Some("bone".into()),
+                entry: Some("e-ulna-1".into()),
+                senses: vec!["0".into()],
+                reason: "the bone".into()
+            }
+        );
         // A reviewed card's id can't change.
         let err = resolve(&record_text, &record, &decks, &cards, &|_, id| id == "ulna", &pack, &decisions[..1]).unwrap_err();
         assert!(err.contains("reviewed already"), "{err}");
-        assert!(resolve(&record_text, &record, &decks, &cards, &|_, _| false, &pack, &[Decision { card: "nope".into(), entry: None, senses: Vec::new(), reason: String::new() }]).is_err());
+        assert!(
+            resolve(
+                &record_text,
+                &record,
+                &decks,
+                &cards,
+                &|_, _| false,
+                &pack,
+                &[Decision { card: "nope".into(), entry: None, senses: Vec::new(), reason: String::new() }]
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -579,12 +777,25 @@ mod tests {
         let lists = assigned(curriculum);
         assert_eq!(lists, ["Bones.csv", "Muscles.md"]);
         let (_, list, import, _) = setup();
-        let w = Written { lesson_title: "Anatomy", list: "Research/Lists/Bones (cleaned).csv", derived_from: Some("Bones.csv"), text: &list, pack: None, call: "{}", at: at(9) };
+        let w = Written {
+            lesson_title: "Anatomy",
+            list: "Research/Lists/Bones (cleaned).csv",
+            derived_from: Some("Bones.csv"),
+            text: &list,
+            pack: None,
+            call: "{}",
+            at: at(9),
+        };
         let mut record = Record::parse("r.md", &note(&import, &w, None).unwrap()).unwrap();
         let gate = Gate::new(&lists, std::slice::from_ref(&record));
         assert!(!gate.met());
         let text = gate.describe();
-        assert!(text.contains("[[Bones.csv]]: imported into 1 deck; 2 uncertain links to choose") && text.contains("hasn't seen the report") && text.contains("[[Muscles.md]]: not imported"), "{text}");
+        assert!(
+            text.contains("[[Bones.csv]]: imported into 1 deck; 2 uncertain links to choose")
+                && text.contains("hasn't seen the report")
+                && text.contains("[[Muscles.md]]: not imported"),
+            "{text}"
+        );
         record.pending.clear();
         record.seen = Some(at(10));
         let muscles = Record { list: "Learning/Anatomy/Muscles.md".into(), imported: Some(at(9)), seen: Some(at(8)), ..Default::default() };

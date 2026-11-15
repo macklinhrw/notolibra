@@ -17,7 +17,6 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-
 use crate::components::*;
 use crate::styled::StyledExt as _;
 use crate::tokens::{FONT, Size, Type};
@@ -230,9 +229,33 @@ impl Page {
         match self {
             Page::Colour | Page::Typography | Page::Sizing | Page::Elevation | Page::Icons | Page::Scope => "Foundations",
             Page::Button | Page::IconButton | Page::Segmented | Page::FilterTabs | Page::Toolbar | Page::Composer => "Actions",
-            Page::Checkbox | Page::Switch | Page::Radio | Page::TextField | Page::TextArea | Page::Select | Page::Field | Page::Slider | Page::Stepper | Page::ChoiceTile | Page::ChoiceRow | Page::Swatch | Page::Calendar => "Inputs",
+            Page::Checkbox
+            | Page::Switch
+            | Page::Radio
+            | Page::TextField
+            | Page::TextArea
+            | Page::Select
+            | Page::Field
+            | Page::Slider
+            | Page::Stepper
+            | Page::ChoiceTile
+            | Page::ChoiceRow
+            | Page::Swatch
+            | Page::Calendar => "Inputs",
             Page::Tabs | Page::ListItem | Page::Disclosure | Page::Pager => "Navigation",
-            Page::Badge | Page::Chip | Page::Kbd | Page::Tooltip | Page::Card | Page::Progress | Page::Charts | Page::EmptyState | Page::Callout | Page::Banner | Page::Toast | Page::IconTile | Page::ChatParts => "Display",
+            Page::Badge
+            | Page::Chip
+            | Page::Kbd
+            | Page::Tooltip
+            | Page::Card
+            | Page::Progress
+            | Page::Charts
+            | Page::EmptyState
+            | Page::Callout
+            | Page::Banner
+            | Page::Toast
+            | Page::IconTile
+            | Page::ChatParts => "Display",
             Page::Dialog | Page::Menu | Page::Popover => "Overlays",
         }
     }
@@ -434,13 +457,28 @@ impl Gallery {
             empty: input("Untitled", "", window, cx),
             slider: 16.,
             stepper: 2,
-            note: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("A thought about this passage.")),
-            note_long: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("Compare with the second chapter: the argument there assumes the reader already accepts the premise.")),
+            note: cx.new(|cx| {
+                gpui_kit::component::input::TextareaState::new(window, cx)
+                    .placeholder("Add a note…")
+                    .default_value("A thought about this passage.")
+            }),
+            note_long: cx.new(|cx| {
+                gpui_kit::component::input::TextareaState::new(window, cx)
+                    .placeholder("Add a note…")
+                    .default_value("Compare with the second chapter: the argument there assumes the reader already accepts the premise.")
+            }),
             disabled_text: input("Folder", "~/Notes/Sync", window, cx),
-            note_disabled: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("A thought about this passage.")),
+            note_disabled: cx.new(|cx| {
+                gpui_kit::component::input::TextareaState::new(window, cx)
+                    .placeholder("Add a note…")
+                    .default_value("A thought about this passage.")
+            }),
             note_empty: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…")),
             select_menu: gpui_kit::component::menu::PopupMenu::build(window, cx, |menu, _, _| {
-                ["Notolibra", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"].into_iter().enumerate().fold(menu, |menu, (index, name)| menu.item(gpui_kit::component::menu::PopupMenuItem::new(name).checked(index == 1)))
+                ["Notolibra", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"]
+                    .into_iter()
+                    .enumerate()
+                    .fold(menu, |menu, (index, name)| menu.item(gpui_kit::component::menu::PopupMenuItem::new(name).checked(index == 1)))
             }),
             tile: 2,
             swatch: 0,
@@ -450,7 +488,16 @@ impl Gallery {
             pager: 1,
             chart_hover: None,
         };
-        Gallery { page: Page::Button, scroll: ScrollHandle::new(), nav_scroll: ScrollHandle::new(), focus_handle: cx.focus_handle(), themes: Vec::new(), previewing: None, preview: None, demo }
+        Gallery {
+            page: Page::Button,
+            scroll: ScrollHandle::new(),
+            nav_scroll: ScrollHandle::new(),
+            focus_handle: cx.focus_handle(),
+            themes: Vec::new(),
+            previewing: None,
+            preview: None,
+            demo,
+        }
     }
 
     /// The host's themes, previewed by the header's theme menu.
@@ -538,14 +585,20 @@ impl Gallery {
         for group in Page::GROUPS {
             list.push(SectionHeader::new(group).overline().px(px(16.)).pt(px(12.)).pb(px(4.)).into_any_element());
             for page in Page::ALL.into_iter().filter(|page| page.group() == group) {
-                list.push(div().px(px(8.)).pb(px(1.)).child(story::probe_full(
-                    page.nav_probe(),
-                    ListItem::new(SharedString::from(format!("gallery-nav-{}", page.id())), page.name())
-                        .icon(page.icon())
-                        .with_size(Size::Sm)
-                        .selected(page == self.page)
-                        .on_click(cx.listener(move |this, _, _, cx| this.set_page(page, cx))),
-                )).into_any_element());
+                list.push(
+                    div()
+                        .px(px(8.))
+                        .pb(px(1.))
+                        .child(story::probe_full(
+                            page.nav_probe(),
+                            ListItem::new(SharedString::from(format!("gallery-nav-{}", page.id())), page.name())
+                                .icon(page.icon())
+                                .with_size(Size::Sm)
+                                .selected(page == self.page)
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_page(page, cx))),
+                        ))
+                        .into_any_element(),
+                );
             }
         }
         // The title is pinned at the top, level with the page's top bar, and
@@ -574,9 +627,30 @@ impl Gallery {
             )
             // A short fade of the sidebar's own colour under the title, so a
             // row scrolled half under it dissolves rather than being cut.
-            .child(div().relative().flex_1().min_h_0().flex().flex_col()
-                .child(div().id("gallery-sidebar").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.nav_scroll).pt(px(4.)).pb(px(8.)).children(list))
-                .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(linear_gradient(180., linear_color_stop(c.surface_sunken, 0.), linear_color_stop(c.surface_sunken.opacity(0.), 1.)))))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("gallery-sidebar")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.nav_scroll)
+                            .pt(px(4.))
+                            .pb(px(8.))
+                            .children(list),
+                    )
+                    .child(div().absolute().top_0().left_0().right_0().h(px(16.)).bg(linear_gradient(
+                        180.,
+                        linear_color_stop(c.surface_sunken, 0.),
+                        linear_color_stop(c.surface_sunken.opacity(0.), 1.),
+                    ))),
+            )
     }
 
     fn toolbar(&self, cx: &mut Context<Gallery>) -> impl IntoElement {
@@ -592,7 +666,17 @@ impl Gallery {
             .px(px(16.))
             .border_b_1()
             .border_color(c.border)
-            .child(div().flex().items_center().gap(px(6.)).text_style(Type::Small).text_color(c.muted_foreground).child(self.page.group()).child(Icon::new("chevron-right").size(crate::IconSize::Xs)).child(div().text_color(c.foreground).font_weight(FontWeight::MEDIUM).child(self.page.name())))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .text_style(Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(self.page.group())
+                    .child(Icon::new("chevron-right").size(crate::IconSize::Xs))
+                    .child(div().text_color(c.foreground).font_weight(FontWeight::MEDIUM).child(self.page.name())),
+            )
             .child(
                 div()
                     .flex()

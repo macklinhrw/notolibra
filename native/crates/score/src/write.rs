@@ -133,12 +133,20 @@ impl VoiceWriter<'_> {
     /// One event, split into written values (tied, for notes) where its
     /// length isn't one.
     fn event(&mut self, event: &Event) {
-        let values = if event.grace.is_some() || event.tuplet.is_some() || (event.written != (0, 0) && Frac::of_value(event.written.0, event.written.1) == event.length) {
+        let values = if event.grace.is_some()
+            || event.tuplet.is_some()
+            || (event.written != (0, 0) && Frac::of_value(event.written.0, event.written.1) == event.length)
+        {
             vec![event.written]
         } else if event.kind == Kind::BarRest && event.written != (0, 0) && !event.length.is_zero() {
             let one = Frac::of_value(event.written.0, event.written.1);
             let count = event.length / one;
-            let duration = self.duration(format!("{}*{}{}", duration_text(event.written.0, event.written.1), count.num, if count.den == 1 { String::new() } else { format!("/{}", count.den) }));
+            let duration = self.duration(format!(
+                "{}*{}{}",
+                duration_text(event.written.0, event.written.1),
+                count.num,
+                if count.den == 1 { String::new() } else { format!("/{}", count.den) }
+            ));
             self.word(&format!("R{duration}"));
             // A multiplied duration isn't carried.
             self.last = None;
@@ -155,7 +163,10 @@ impl VoiceWriter<'_> {
                 Kind::Note { pitches, chord } => {
                     let all_tied = !last || (pitches.iter().all(|(_, tie)| *tie) && !pitches.is_empty());
                     let text = if *chord || pitches.len() > 1 {
-                        let inner: Vec<String> = pitches.iter().map(|(p, tie)| if *tie && last && !all_tied { format!("{}~", pitch_name(p)) } else { pitch_name(p) }).collect();
+                        let inner: Vec<String> = pitches
+                            .iter()
+                            .map(|(p, tie)| if *tie && last && !all_tied { format!("{}~", pitch_name(p)) } else { pitch_name(p) })
+                            .collect();
                         format!("<{}>{duration}", inner.join(" "))
                     } else {
                         format!("{}{duration}", pitch_name(&pitches[0].0))
@@ -264,7 +275,9 @@ fn repeat_marks(score: &Score) -> Vec<(Frac, String)> {
                 let body_end = endings[first].0;
                 let mut group = vec![first];
                 let mut at = endings[first].1;
-                while let Some(next) = endings.iter().position(|e| e.0 == at && !group.contains(&endings.iter().position(|x| x == e).unwrap())) {
+                while let Some(next) =
+                    endings.iter().position(|e| e.0 == at && !group.contains(&endings.iter().position(|x| x == e).unwrap()))
+                {
                     group.push(next);
                     at = endings[next].1;
                 }
@@ -295,12 +308,23 @@ fn repeat_marks(score: &Score) -> Vec<(Frac, String)> {
 
 fn write_voice(score: &Score, staff: &Staff, voice: &[Event], first_voice: bool, first_staff: bool, repeats: &[(Frac, String)]) -> String {
     let barlines = score.barlines();
-    let mut writer = VoiceWriter { out: String::new(), last: None, score, barred: Vec::new(), commanded: Vec::new(), barlines: &barlines, bars_on_line: 0 };
+    let mut writer = VoiceWriter {
+        out: String::new(),
+        last: None,
+        score,
+        barred: Vec::new(),
+        commanded: Vec::new(),
+        barlines: &barlines,
+        bars_on_line: 0,
+    };
     // Repeats are the score's: the top voice carries them.
     let repeats: &[(Frac, String)] = if first_voice && first_staff { repeats } else { &[] };
     // A rest or space across a repeat's mark is cut there.
     let cut: Vec<Event>;
-    let voice = if repeats.iter().any(|(t, _)| voice.iter().any(|e| e.time < *t && *t < e.time + e.length && matches!(e.kind, Kind::Rest | Kind::Space))) {
+    let voice = if repeats
+        .iter()
+        .any(|(t, _)| voice.iter().any(|e| e.time < *t && *t < e.time + e.length && matches!(e.kind, Kind::Rest | Kind::Space)))
+    {
         cut = voice
             .iter()
             .flat_map(|e| {
@@ -312,7 +336,13 @@ fn write_voice(score: &Score, staff: &Staff, voice: &[Event], first_voice: bool,
                 let mut start = e.time;
                 for stop in marks.into_iter().chain([e.time + e.length]) {
                     if stop > start {
-                        pieces.push(Event { time: start, length: stop - start, written: (0, 0), post: if start == e.time { e.post.clone() } else { Vec::new() }, ..e.clone() });
+                        pieces.push(Event {
+                            time: start,
+                            length: stop - start,
+                            written: (0, 0),
+                            post: if start == e.time { e.post.clone() } else { Vec::new() },
+                            ..e.clone()
+                        });
                     }
                     start = stop;
                 }
@@ -433,7 +463,9 @@ fn write_lyrics(voice: &[Event]) -> Vec<String> {
             if !tied && !in_slur {
                 match event.lyrics.iter().find(|(v, _)| *v == verse) {
                     Some((_, syllable)) => {
-                        let plain = !syllable.text.is_empty() && syllable.text.chars().all(|c| !c.is_whitespace() && !"{}\"\\_".contains(c)) && !syllable.text.starts_with(|c: char| c.is_ascii_digit());
+                        let plain = !syllable.text.is_empty()
+                            && syllable.text.chars().all(|c| !c.is_whitespace() && !"{}\"\\_".contains(c))
+                            && !syllable.text.starts_with(|c: char| c.is_ascii_digit());
                         let mut word = if plain { syllable.text.clone() } else { quote(&syllable.text) };
                         if syllable.hyphen {
                             word.push_str(" --");
@@ -515,7 +547,8 @@ fn write_line(score: &Score, staff: &Staff) -> Option<String> {
     let barlines = score.barlines();
     // To the music's end, or the bar after the last mark.
     let end = barlines.iter().copied().find(|b| *b > last).unwrap_or(last + Frac::new(1, 4)).max(score.end());
-    let mut stops: Vec<Frac> = barlines.iter().copied().filter(|b| *b > Frac::ZERO && *b < end).chain(staff.marks.iter().map(|m| m.0)).chain([end]).collect();
+    let mut stops: Vec<Frac> =
+        barlines.iter().copied().filter(|b| *b > Frac::ZERO && *b < end).chain(staff.marks.iter().map(|m| m.0)).chain([end]).collect();
     stops.sort();
     stops.dedup();
     let mut words: Vec<String> = Vec::new();
@@ -556,7 +589,11 @@ fn write_line(score: &Score, staff: &Staff) -> Option<String> {
         }
     }
     lines.retain(|l| !l.is_empty());
-    Some(if lines.len() == 1 { format!("\\new Dynamics{style} {{ {} }}", lines[0]) } else { format!("\\new Dynamics{style} {{\n  {}\n}}", lines.join("\n  ")) })
+    Some(if lines.len() == 1 {
+        format!("\\new Dynamics{style} {{ {} }}", lines[0])
+    } else {
+        format!("\\new Dynamics{style} {{\n  {}\n}}", lines.join("\n  "))
+    })
 }
 
 fn indent(text: &str, by: usize) -> String {
@@ -579,7 +616,8 @@ pub fn write(score: &Score) -> String {
     let mut staves = Vec::new();
     for (s, staff) in score.staves.iter().enumerate() {
         let voices: Vec<&Vec<Event>> = staff.voices.iter().filter(|v| !v.is_empty() || staff.voices.len() == 1).collect();
-        let bodies: Vec<String> = voices.iter().enumerate().map(|(v, events)| write_voice(score, staff, events, v == 0, s == 0, &repeats)).collect();
+        let bodies: Vec<String> =
+            voices.iter().enumerate().map(|(v, events)| write_voice(score, staff, events, v == 0, s == 0, &repeats)).collect();
         // A staff's clef before anything else, if its first voice opens with one.
         let block = |body: &str| if body.contains('\n') { format!("{{\n  {}\n}}", body.trim_end()) } else { format!("{{ {body} }}") };
         let music = if bodies.len() <= 1 {
@@ -613,7 +651,13 @@ pub fn write(score: &Score) -> String {
     let mut s = 0;
     while s < staves.len() {
         if let Some(group) = score.groups.iter().find(|g| g.first == s) {
-            let kind = if group.brace { "PianoStaff" } else if group.choir { "ChoirStaff" } else { "StaffGroup" };
+            let kind = if group.brace {
+                "PianoStaff"
+            } else if group.choir {
+                "ChoirStaff"
+            } else {
+                "StaffGroup"
+            };
             let _ = writeln!(out, "  \\new {kind} <<");
             for (index, staff) in staves.iter().enumerate().take(group.last.min(staves.len() - 1) + 1).skip(group.first) {
                 let _ = writeln!(out, "{}", indent(&format!("\\new Staff{} {staff}", with_names(&score.staves[index])), 4));
@@ -674,9 +718,15 @@ mod tests {
     #[test]
     fn round_trips() {
         round_trip("\\relative c'' { \\key g \\major \\time 3/4 d4\\p g,8 a b c | d4 g, g | e'4( c8 d e fis) | g4 g,\\< g\\! | }");
-        round_trip("\\header { title = \"Little Piece\" composer = \"M. R.\" }\n\\new PianoStaff << \\new Staff \\relative c'' { \\tempo \"Andante\" 4 = 72 \\key f \\major a4-. bes8 c d4~ d | c2.\\fermata r4 | \\tuplet 3/2 { f8 e d } c4 bes2 | a1 \\bar \"|.\" } \\new Staff \\relative c { \\clef bass \\key f \\major <f a c>2 <f bes d> | <f a c>1 | bes2 c | f,1 } >>");
-        round_trip("<< \\chords { c2 g:7 a:m f } \\relative c' { c4 e g8( a) g4 | e4. d8 c2 } \\addlyrics { Twin -- kle lit -- tle star how I } >>");
-        round_trip("\\relative c'' { \\time 6/8 \\partial 8 g8 | \\repeat volta 2 { c8 d e f e d | << { c4. e } \\\\ { g,4. c } >> | } \\alternative { { b8 a g g4 g8 } { c4. r4 \\bar \"|.\" } } }");
+        round_trip(
+            "\\header { title = \"Little Piece\" composer = \"M. R.\" }\n\\new PianoStaff << \\new Staff \\relative c'' { \\tempo \"Andante\" 4 = 72 \\key f \\major a4-. bes8 c d4~ d | c2.\\fermata r4 | \\tuplet 3/2 { f8 e d } c4 bes2 | a1 \\bar \"|.\" } \\new Staff \\relative c { \\clef bass \\key f \\major <f a c>2 <f bes d> | <f a c>1 | bes2 c | f,1 } >>",
+        );
+        round_trip(
+            "<< \\chords { c2 g:7 a:m f } \\relative c' { c4 e g8( a) g4 | e4. d8 c2 } \\addlyrics { Twin -- kle lit -- tle star how I } >>",
+        );
+        round_trip(
+            "\\relative c'' { \\time 6/8 \\partial 8 g8 | \\repeat volta 2 { c8 d e f e d | << { c4. e } \\\\ { g,4. c } >> | } \\alternative { { b8 a g g4 g8 } { c4. r4 \\bar \"|.\" } } }",
+        );
         round_trip("{ \\time 3/4 c'2 d'2 e'2 R2.*2 | <c' e'~ g'>2 <c' e'>4 }");
         round_trip("{ c''1 \\repeat volta 2 { d''1 } e''1 }");
     }

@@ -133,9 +133,13 @@ fn service(cx: &mut App) -> Rc<UsageService> {
         return service;
     }
     let (sender, mut receiver) = futures::channel::mpsc::unbounded::<()>();
-    let service = Rc::new(UsageService::start(&support(), Dirs::from_env(), std::sync::Arc::new(move || {
-        let _ = sender.unbounded_send(());
-    })));
+    let service = Rc::new(UsageService::start(
+        &support(),
+        Dirs::from_env(),
+        std::sync::Arc::new(move || {
+            let _ = sender.unbounded_send(());
+        }),
+    ));
     cx.global_mut::<Reader>().service = Some(service.clone());
     cx.spawn(async move |cx: &mut AsyncApp| {
         use futures::StreamExt as _;
@@ -239,19 +243,24 @@ pub fn open(hub: Option<Entity<ChatHub>>, opener: Opener, window: &mut Window, c
         let viewport = window.viewport_size();
         let (width, height) = page_size(viewport);
         let closing = view.downgrade();
-        ::ui::Dialog::new("chat-usage-page").bare(px(0.)).width(px(width)).top(px(24.)).child(div().h(px(height)).child(view.clone())).on_close(move |_, _, cx| {
-            if let Some(page) = closing.upgrade() {
-                page.update(cx, |page, _| page.closed());
-            }
-            if cx.has_global::<Reader>() {
-                let reader = cx.global_mut::<Reader>();
-                reader.page = None;
-                // The cache is saved and its memory let go until next time.
-                if let Some(service) = &reader.service {
-                    service.release();
+        ::ui::Dialog::new("chat-usage-page")
+            .bare(px(0.))
+            .width(px(width))
+            .top(px(24.))
+            .child(div().h(px(height)).child(view.clone()))
+            .on_close(move |_, _, cx| {
+                if let Some(page) = closing.upgrade() {
+                    page.update(cx, |page, _| page.closed());
                 }
-            }
-        })
+                if cx.has_global::<Reader>() {
+                    let reader = cx.global_mut::<Reader>();
+                    reader.page = None;
+                    // The cache is saved and its memory let go until next time.
+                    if let Some(service) = &reader.service {
+                        service.release();
+                    }
+                }
+            })
     });
     let handle = page.read(cx).focus_handle.clone();
     handle.focus(window, cx);
@@ -299,7 +308,8 @@ impl UsagePage {
 
     fn learn_chats(&mut self, cx: &mut Context<Self>) {
         let Some(hub) = &self.hub else { return };
-        self.chats = hub.read(cx).service.summaries().into_iter().filter_map(|s| Some((s.provider_thread_id.clone()?, (s.id, s.title)))).collect();
+        self.chats =
+            hub.read(cx).service.summaries().into_iter().filter_map(|s| Some((s.provider_thread_id.clone()?, (s.id, s.title)))).collect();
     }
 
     /// The window being read or shown.
@@ -418,13 +428,21 @@ fn hours24(cx: &App) -> bool {
 /// "3 PM" or "15:00" (T3's `formatHourShort`).
 fn hour_label(at: i64, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%H:00" } else { "%-I %p" }).to_string()).unwrap_or_default()
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map(|d| d.format(if hours24 { "%H:00" } else { "%-I %p" }).to_string())
+        .unwrap_or_default()
 }
 
 /// "Nov 4, 3 PM" (`formatDateTimeShort`).
 fn date_hour(at: i64, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%b %-d, %H:00" } else { "%b %-d, %-I %p" }).to_string()).unwrap_or_default()
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map(|d| d.format(if hours24 { "%b %-d, %H:00" } else { "%b %-d, %-I %p" }).to_string())
+        .unwrap_or_default()
 }
 
 /// "3 PM today", "3 PM yesterday", else the date (`formatRelativeHourShort`).
@@ -446,7 +464,8 @@ pub fn upcoming(at: i64, now: i64, hours24: bool) -> String {
     use chrono::TimeZone as _;
     let Some(when) = chrono::Local.timestamp_millis_opt(at).single() else { return String::new() };
     let time = when.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string();
-    let days = (when.date_naive() - chrono::Local.timestamp_millis_opt(now).single().map(|n| n.date_naive()).unwrap_or(when.date_naive())).num_days();
+    let days = (when.date_naive() - chrono::Local.timestamp_millis_opt(now).single().map(|n| n.date_naive()).unwrap_or(when.date_naive()))
+        .num_days();
     match days {
         0 => time,
         1 => format!("tomorrow {time}"),
@@ -517,7 +536,15 @@ impl Render for UsagePage {
                 }
             }))
             .child(self.render_header(wide, &pal, cx))
-            .child(div().id("chat-usage-scroll").flex_1().min_h_0().overflow_y_scroll().track_scroll(&self.scroll).child(div().px(px(if wide { 32. } else { 20. })).py(px(24.)).child(body)))
+            .child(
+                div()
+                    .id("chat-usage-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(div().px(px(if wide { 32. } else { 20. })).py(px(24.)).child(body)),
+            )
     }
 }
 
@@ -527,8 +554,28 @@ fn skeleton(pal: &::ui::Colors) -> AnyElement {
         .flex()
         .flex_col()
         .gap(px(24.))
-        .child(div().flex().gap(px(24.)).child(div().flex().flex_col().gap(px(12.)).child(block(160., 36.)).child(block(120., 12.)).child(block(240., 40.)).child(block(240., 40.))).child(div().flex_1().child(block(600., 224.).w_full())))
-        .child(div().flex().gap(px(24.)).children((0..5).map(|_| div().flex().flex_col().gap(px(6.)).child(block(80., 10.)).child(block(64., 20.)))))
+        .child(
+            div()
+                .flex()
+                .gap(px(24.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(12.))
+                        .child(block(160., 36.))
+                        .child(block(120., 12.))
+                        .child(block(240., 40.))
+                        .child(block(240., 40.)),
+                )
+                .child(div().flex_1().child(block(600., 224.).w_full())),
+        )
+        .child(
+            div()
+                .flex()
+                .gap(px(24.))
+                .children((0..5).map(|_| div().flex().flex_col().gap(px(6.)).child(block(80., 10.)).child(block(64., 20.)))),
+        )
         .child(probed("chat-usage-loading", div()))
         .into_any_element()
 }
@@ -545,20 +592,26 @@ impl UsagePage {
         };
         let page = cx.entity().downgrade();
         use ::ui::menu::DropdownMenu as _;
-        let filter = ::ui::Button::new("chat-usage-providers").label(filter_label).trailing_icon("chevron-down").ghost().small().dropdown_menu(move |mut menu, _, _| {
-            let all = page.clone();
-            menu = menu.item(::ui::menu::PopupMenuItem::new("All providers").checked(hidden.is_empty()).on_click(move |_, _, cx| {
-                let _ = all.update(cx, |page, cx| page.show_all_providers(cx));
-            }));
-            menu = menu.separator();
-            for provider in Provider::ALL {
-                let page = page.clone();
-                menu = menu.item(::ui::menu::PopupMenuItem::new(provider.label()).checked(!hidden.contains(&provider)).on_click(move |_, _, cx| {
-                    let _ = page.update(cx, |page, cx| page.toggle_provider(provider, cx));
-                }));
-            }
-            menu
-        });
+        let filter =
+            ::ui::Button::new("chat-usage-providers").label(filter_label).trailing_icon("chevron-down").ghost().small().dropdown_menu(
+                move |mut menu, _, _| {
+                    let all = page.clone();
+                    menu =
+                        menu.item(::ui::menu::PopupMenuItem::new("All providers").checked(hidden.is_empty()).on_click(move |_, _, cx| {
+                            let _ = all.update(cx, |page, cx| page.show_all_providers(cx));
+                        }));
+                    menu = menu.separator();
+                    for provider in Provider::ALL {
+                        let page = page.clone();
+                        menu = menu.item(::ui::menu::PopupMenuItem::new(provider.label()).checked(!hidden.contains(&provider)).on_click(
+                            move |_, _, cx| {
+                                let _ = page.update(cx, |page, cx| page.toggle_provider(provider, cx));
+                            },
+                        ));
+                    }
+                    menu
+                },
+            );
         let snapshot_window = self.snapshot.as_ref().map(|s| s.window.clone());
         let window_label = snapshot_window.map(|w| match w.hours {
             Some((since, until)) => format!("{} to {}", date_hour(since, hours24(cx)), date_hour(until, hours24(cx))),
@@ -569,14 +622,42 @@ impl UsagePage {
         let periods: Vec<::ui::Segment> = report::PERIODS.iter().map(|d| ::ui::Segment::new(report::period_label(*d))).collect();
         let metrics: Vec<::ui::Segment> = Metric::ALL.iter().map(|m| ::ui::Segment::new(m.label())).collect();
         let period_control: AnyElement = if wide {
-            probed("chat-usage-period", ::ui::Segmented::new("chat-usage-period").segments(periods).selected(period_index).on_change(cx.listener(|this, i: &usize, _, cx| this.set_period(report::PERIODS[*i], cx)))).into_any_element()
+            probed(
+                "chat-usage-period",
+                ::ui::Segmented::new("chat-usage-period")
+                    .segments(periods)
+                    .selected(period_index)
+                    .on_change(cx.listener(|this, i: &usize, _, cx| this.set_period(report::PERIODS[*i], cx))),
+            )
+            .into_any_element()
         } else {
-            probed("chat-usage-period", ::ui::Select::new("chat-usage-period").options(report::PERIODS.iter().map(|d| report::period_label(*d))).selected(Some(period_index)).on_change(cx.listener(|this, i: &usize, _, cx| this.set_period(report::PERIODS[*i], cx)))).into_any_element()
+            probed(
+                "chat-usage-period",
+                ::ui::Select::new("chat-usage-period")
+                    .options(report::PERIODS.iter().map(|d| report::period_label(*d)))
+                    .selected(Some(period_index))
+                    .on_change(cx.listener(|this, i: &usize, _, cx| this.set_period(report::PERIODS[*i], cx))),
+            )
+            .into_any_element()
         };
         let metric_control: AnyElement = if wide {
-            probed("chat-usage-metric", ::ui::Segmented::new("chat-usage-metric").segments(metrics).selected(metric_index).on_change(cx.listener(|this, i: &usize, _, cx| this.set_metric(Metric::ALL[*i], cx)))).into_any_element()
+            probed(
+                "chat-usage-metric",
+                ::ui::Segmented::new("chat-usage-metric")
+                    .segments(metrics)
+                    .selected(metric_index)
+                    .on_change(cx.listener(|this, i: &usize, _, cx| this.set_metric(Metric::ALL[*i], cx))),
+            )
+            .into_any_element()
         } else {
-            probed("chat-usage-metric", ::ui::Select::new("chat-usage-metric").options(Metric::ALL.iter().map(|m| m.label())).selected(Some(metric_index)).on_change(cx.listener(|this, i: &usize, _, cx| this.set_metric(Metric::ALL[*i], cx)))).into_any_element()
+            probed(
+                "chat-usage-metric",
+                ::ui::Select::new("chat-usage-metric")
+                    .options(Metric::ALL.iter().map(|m| m.label()))
+                    .selected(Some(metric_index))
+                    .on_change(cx.listener(|this, i: &usize, _, cx| this.set_metric(Metric::ALL[*i], cx))),
+            )
+            .into_any_element()
         };
         let busy = self.reading || (limits && self.limits_loading(cx));
         div()
@@ -595,13 +676,32 @@ impl UsagePage {
             .child(div().flex_1())
             .when(!limits, |d| d.child(period_control))
             .child(metric_control)
-            .child(probed("chat-usage-refresh", ::ui::Button::new("chat-usage-refresh").icon("refresh-cw").quiet().small().busy(busy).tooltip_with(::ui::Tip::new(if limits { "Refresh limits" } else { "Refresh usage" }).shortcut("R")).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh(cx)))))
-            .child(::ui::Button::new("chat-usage-close").icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(|_, window, cx| ::ui::close_dialog(window, cx)))
+            .child(probed(
+                "chat-usage-refresh",
+                ::ui::Button::new("chat-usage-refresh")
+                    .icon("refresh-cw")
+                    .quiet()
+                    .small()
+                    .busy(busy)
+                    .tooltip_with(::ui::Tip::new(if limits { "Refresh limits" } else { "Refresh usage" }).shortcut("R"))
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.refresh(cx))),
+            ))
+            .child(
+                ::ui::Button::new("chat-usage-close")
+                    .icon("x")
+                    .quiet()
+                    .small()
+                    .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                    .on_click(|_, window, cx| ::ui::close_dialog(window, cx)),
+            )
             .into_any_element()
     }
 
     fn limits_loading(&self, cx: &App) -> bool {
-        self.hub.as_ref().is_some_and(|hub| hub.read(cx).service.limit_reads.values().any(|r| *r == LimitRead::Loading) || matches!(hub.read(cx).service.reset_credit, Some(None)))
+        self.hub.as_ref().is_some_and(|hub| {
+            hub.read(cx).service.limit_reads.values().any(|r| *r == LimitRead::Loading)
+                || matches!(hub.read(cx).service.reset_credit, Some(None))
+        })
     }
 
     // ---- overview
@@ -612,40 +712,98 @@ impl UsagePage {
         let tokens_metric = self.prefs.metric == Metric::Tokens;
         let dim = if self.reading { 0.55 } else { 1. };
         let hidden = &self.prefs.hidden_providers;
-        let active: Vec<Provider> = Provider::ALL.into_iter().filter(|p| !hidden.contains(p) && s.providers.iter().any(|t| t.provider == Some(*p))).collect();
-        let messages: Vec<String> = snapshot.sources.iter().filter(|src| !hidden.contains(&src.provider)).filter_map(|src| src.message.clone()).chain((snapshot.pricing == PricingStatus::Unavailable).then(|| "Model prices couldn’t be fetched: costs use the transcripts’ own figures and your custom prices.".to_owned())).collect();
+        let active: Vec<Provider> =
+            Provider::ALL.into_iter().filter(|p| !hidden.contains(p) && s.providers.iter().any(|t| t.provider == Some(*p))).collect();
+        let messages: Vec<String> = snapshot
+            .sources
+            .iter()
+            .filter(|src| !hidden.contains(&src.provider))
+            .filter_map(|src| src.message.clone())
+            .chain(
+                (snapshot.pricing == PricingStatus::Unavailable)
+                    .then(|| "Model prices couldn’t be fetched: costs use the transcripts’ own figures and your custom prices.".to_owned()),
+            )
+            .collect();
 
         // The total and each provider.
         let headline = if tokens_metric { tokens(s.tokens as f64) } else { usd(s.cost_usd) };
-        let mut sub = div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(format!("{} sessions{}", count(s.sessions as f64), if tokens_metric { "" } else { " · API estimate" }));
+        let mut sub =
+            div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(format!(
+                "{} sessions{}",
+                count(s.sessions as f64),
+                if tokens_metric { "" } else { " · API estimate" }
+            ));
         if !tokens_metric && s.unpriced_share > 0. {
-            sub = sub.child(div().id("chat-usage-unpriced").child(::ui::Icon::new("info").size_px(px(12.)).color(pal.muted_foreground)).tooltip(::ui::tip(format!("API estimate excludes {} unpriced records.", percent(s.unpriced_share)))));
+            sub = sub.child(
+                div()
+                    .id("chat-usage-unpriced")
+                    .child(::ui::Icon::new("info").size_px(px(12.)).color(pal.muted_foreground))
+                    .tooltip(::ui::tip(format!("API estimate excludes {} unpriced records.", percent(s.unpriced_share)))),
+            );
         }
-        let mut left = div().flex().flex_col().gap(px(20.)).min_w_0().when(wide, |d| d.w(px(288.)).flex_none()).child(div().flex().flex_col().gap(px(4.)).child(probed("chat-usage-total", div().text_size(px(36.)).line_height(px(40.)).font_weight(FontWeight::SEMIBOLD).tabular_nums().opacity(dim).child(headline))).child(sub));
+        let mut left = div().flex().flex_col().gap(px(20.)).min_w_0().when(wide, |d| d.w(px(288.)).flex_none()).child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(4.))
+                .child(probed(
+                    "chat-usage-total",
+                    div()
+                        .text_size(px(36.))
+                        .line_height(px(40.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .tabular_nums()
+                        .opacity(dim)
+                        .child(headline),
+                ))
+                .child(sub),
+        );
         for provider in &active {
             let totals = s.providers.iter().find(|t| t.provider == Some(*provider)).cloned().unwrap_or_default();
             let share = if tokens_metric { totals.token_share } else { totals.cost_share };
             let value = if tokens_metric { tokens(totals.tokens as f64) } else { usd(totals.cost_usd) };
-            let line = if tokens_metric { format!("{} of tokens · {}", percent(share), usd(totals.cost_usd)) } else { format!("{} of cost · {} tokens", percent(share), tokens(totals.tokens as f64)) };
-            left = left.child(
-                probed(
-                    &format!("chat-usage-provider-{}", provider.key()),
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap(px(16.))
-                                .child(div().flex().items_center().gap(px(8.)).min_w_0().child(div().size(px(8.)).rounded_full().flex_none().bg(series_color(*provider, pal))).child(mark(*provider, 16., pal)).child(div().truncate().child(provider.label())).child(label(format!("{} {}", count(totals.sessions as f64), if totals.sessions == 1 { "session" } else { "sessions" }), pal).text_size(px(11.))))
-                                .child(div().font_weight(FontWeight::MEDIUM).tabular_nums().opacity(dim).child(value)),
-                        )
-                        .child(label(line, pal).opacity(dim)),
-                ),
-            );
+            let line = if tokens_metric {
+                format!("{} of tokens · {}", percent(share), usd(totals.cost_usd))
+            } else {
+                format!("{} of cost · {} tokens", percent(share), tokens(totals.tokens as f64))
+            };
+            left = left.child(probed(
+                &format!("chat-usage-provider-{}", provider.key()),
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap(px(16.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .min_w_0()
+                                    .child(div().size(px(8.)).rounded_full().flex_none().bg(series_color(*provider, pal)))
+                                    .child(mark(*provider, 16., pal))
+                                    .child(div().truncate().child(provider.label()))
+                                    .child(
+                                        label(
+                                            format!(
+                                                "{} {}",
+                                                count(totals.sessions as f64),
+                                                if totals.sessions == 1 { "session" } else { "sessions" }
+                                            ),
+                                            pal,
+                                        )
+                                        .text_size(px(11.)),
+                                    ),
+                            )
+                            .child(div().font_weight(FontWeight::MEDIUM).tabular_nums().opacity(dim).child(value)),
+                    )
+                    .child(label(line, pal).opacity(dim)),
+            ));
         }
 
         // The chart.
@@ -655,36 +813,74 @@ impl UsagePage {
         let (periods, hover_labels, keys): (Vec<SharedString>, Vec<SharedString>, Vec<(String, Option<i64>)>) = if hourly {
             let starts = window.hour_starts();
             let until = window.hours.map_or(0, |(_, u)| u);
-            (starts.iter().map(|h| hour_label(*h, h24).into()).collect(), starts.iter().map(|h| relative_hour(*h, until, h24).into()).collect(), starts.iter().map(|h| (String::new(), Some(*h))).collect())
+            (
+                starts.iter().map(|h| hour_label(*h, h24).into()).collect(),
+                starts.iter().map(|h| relative_hour(*h, until, h24).into()).collect(),
+                starts.iter().map(|h| (String::new(), Some(*h))).collect(),
+            )
         } else {
             let days = window.days_list();
-            (days.iter().map(|d| day_short(d).into()).collect(), days.iter().map(|d| day_short(d).into()).collect(), days.iter().map(|d| (d.clone(), None)).collect())
+            (
+                days.iter().map(|d| day_short(d).into()).collect(),
+                days.iter().map(|d| day_short(d).into()).collect(),
+                days.iter().map(|d| (d.clone(), None)).collect(),
+            )
         };
-        let by_period: HashMap<(String, Option<i64>), &report::Period> = s.periods.iter().map(|p| ((if hourly { String::new() } else { p.day.clone() }, p.hour_start_ms), p)).collect();
-        let mut chart = ::ui::AreaChart::new("chat-usage-chart", if tokens_metric { token_count() } else { money() }).periods(periods).hover_labels(hover_labels).hover(self.hover).on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| {
-            this.hover = *hover;
-            cx.notify_visual();
-        }));
+        let by_period: HashMap<(String, Option<i64>), &report::Period> =
+            s.periods.iter().map(|p| ((if hourly { String::new() } else { p.day.clone() }, p.hour_start_ms), p)).collect();
+        let mut chart = ::ui::AreaChart::new("chat-usage-chart", if tokens_metric { token_count() } else { money() })
+            .periods(periods)
+            .hover_labels(hover_labels)
+            .hover(self.hover)
+            .on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| {
+                this.hover = *hover;
+                cx.notify_visual();
+            }));
         for provider in &active {
             let i = Provider::ALL.iter().position(|p| p == provider).unwrap_or(0);
-            let values = keys.iter().map(|k| by_period.get(k).map_or(0., |p| if tokens_metric { p.by_provider[i].1 as f64 } else { p.by_provider[i].0 })).collect();
-            chart = chart.series(::ui::Series { label: provider.label().into(), color: series_color(*provider, pal), values, loading: false });
+            let values = keys
+                .iter()
+                .map(|k| by_period.get(k).map_or(0., |p| if tokens_metric { p.by_provider[i].1 as f64 } else { p.by_provider[i].0 }))
+                .collect();
+            chart =
+                chart.series(::ui::Series { label: provider.label().into(), color: series_color(*provider, pal), values, loading: false });
         }
-        let chart_title = format!("{} {}", if hourly { "Hourly" } else { "Daily" }, if tokens_metric { "processed tokens" } else { "cost" });
-        let right = div().flex().flex_col().gap(px(12.)).flex_1().min_w_0().child(heading(chart_title, pal)).child(probed("chat-usage-chart", div().opacity(dim).child(chart)));
-        let top = if wide { div().flex().gap(px(24.)).child(left).child(right) } else { div().flex().flex_col().gap(px(24.)).child(left).child(right) };
-
-        // Totals.
-        let metric = |name: &str, value: String| div().flex().flex_col().gap(px(2.)).min_w(px(120.)).child(label(name.to_owned(), pal)).child(div().text_size(px(18.)).line_height(px(24.)).font_weight(FontWeight::MEDIUM).tabular_nums().opacity(dim).child(value));
-        let totals = div()
+        let chart_title =
+            format!("{} {}", if hourly { "Hourly" } else { "Daily" }, if tokens_metric { "processed tokens" } else { "cost" });
+        let right = div()
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .child(heading("Totals", pal))
-            .child(probed(
-                "chat-usage-totals",
-                div().flex().flex_wrap().gap_x(px(24.)).gap_y(px(16.)).py(px(4.)).child(metric("Processed tokens", tokens(s.tokens as f64))).child(metric("Cached input", tokens(s.totals.cached_input as f64))).child(metric("Uncached input", tokens(s.totals.uncached_input as f64))).child(metric("Output", tokens(s.totals.output as f64))).child(metric("Cache savings", usd(s.cache_savings_usd))),
-            ));
+            .gap(px(12.))
+            .flex_1()
+            .min_w_0()
+            .child(heading(chart_title, pal))
+            .child(probed("chat-usage-chart", div().opacity(dim).child(chart)));
+        let top = if wide {
+            div().flex().gap(px(24.)).child(left).child(right)
+        } else {
+            div().flex().flex_col().gap(px(24.)).child(left).child(right)
+        };
+
+        // Totals.
+        let metric = |name: &str, value: String| {
+            div().flex().flex_col().gap(px(2.)).min_w(px(120.)).child(label(name.to_owned(), pal)).child(
+                div().text_size(px(18.)).line_height(px(24.)).font_weight(FontWeight::MEDIUM).tabular_nums().opacity(dim).child(value),
+            )
+        };
+        let totals = div().flex().flex_col().gap(px(8.)).child(heading("Totals", pal)).child(probed(
+            "chat-usage-totals",
+            div()
+                .flex()
+                .flex_wrap()
+                .gap_x(px(24.))
+                .gap_y(px(16.))
+                .py(px(4.))
+                .child(metric("Processed tokens", tokens(s.tokens as f64)))
+                .child(metric("Cached input", tokens(s.totals.cached_input as f64)))
+                .child(metric("Uncached input", tokens(s.totals.uncached_input as f64)))
+                .child(metric("Output", tokens(s.totals.output as f64)))
+                .child(metric("Cache savings", usd(s.cache_savings_usd))),
+        ));
 
         // Shares.
         let shares = (s.tokens > 0).then(|| {
@@ -697,7 +893,17 @@ impl UsagePage {
                 }
                 bars
             };
-            probed("chat-usage-shares", div().flex().when(!wide, |d| d.flex_col()).gap_x(px(48.)).gap_y(px(32.)).opacity(dim).children(bars.into_iter().map(|b| div().flex_1().min_w_0().child(b)))).into_any_element()
+            probed(
+                "chat-usage-shares",
+                div()
+                    .flex()
+                    .when(!wide, |d| d.flex_col())
+                    .gap_x(px(48.))
+                    .gap_y(px(32.))
+                    .opacity(dim)
+                    .children(bars.into_iter().map(|b| div().flex_1().min_w_0().child(b))),
+            )
+            .into_any_element()
         });
 
         div()
@@ -714,18 +920,61 @@ impl UsagePage {
             .into_any_element()
     }
 
-    fn render_breakdown(&self, active: &[Provider], tokens_metric: bool, hourly: bool, h24: bool, pal: &::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_breakdown(
+        &self,
+        active: &[Provider],
+        tokens_metric: bool,
+        hourly: bool,
+        h24: bool,
+        pal: &::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let s = &self.summary;
         let toggle = probed(
             "chat-usage-breakdown",
-            ::ui::Segmented::new("chat-usage-breakdown").segment("Model").segment(if hourly { "Hour" } else { "Day" }).selected(if self.breakdown == Breakdown::Model { 0 } else { 1 }).on_change(cx.listener(|this, i: &usize, _, cx| this.set_breakdown(if *i == 0 { Breakdown::Model } else { Breakdown::Time }, cx))),
+            ::ui::Segmented::new("chat-usage-breakdown")
+                .segment("Model")
+                .segment(if hourly { "Hour" } else { "Day" })
+                .selected(if self.breakdown == Breakdown::Model { 0 } else { 1 })
+                .on_change(
+                    cx.listener(|this, i: &usize, _, cx| this.set_breakdown(if *i == 0 { Breakdown::Model } else { Breakdown::Time }, cx)),
+                ),
         );
-        let head = |cells: Vec<(String, bool)>| div().flex().items_center().gap(px(16.)).px(px(8.)).py(px(8.)).border_b_1().border_color(pal.floating_edge()).text_style(::ui::Type::Small).text_color(pal.muted_foreground).children(cells.into_iter().map(|(t, grow)| if grow { div().flex_1().min_w_0().child(t) } else { div().w(px(96.)).flex_none().flex().justify_end().child(t) }));
+        let head = |cells: Vec<(String, bool)>| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .px(px(8.))
+                .py(px(8.))
+                .border_b_1()
+                .border_color(pal.floating_edge())
+                .text_style(::ui::Type::Small)
+                .text_color(pal.muted_foreground)
+                .children(cells.into_iter().map(|(t, grow)| {
+                    if grow { div().flex_1().min_w_0().child(t) } else { div().w(px(96.)).flex_none().flex().justify_end().child(t) }
+                }))
+        };
         let empty = || div().py(px(24.)).flex().justify_center().text_color(pal.muted_foreground).child("No activity in this window.");
         let table = if self.breakdown == Breakdown::Model {
             let models: Vec<ModelTotals> = if tokens_metric { report::models_by_tokens(&s.models) } else { s.models.clone() };
             let peak = models.iter().map(|m| if tokens_metric { m.tokens as f64 } else { m.cost_usd }).fold(0., f64::max);
-            let mut rows = div().flex().flex_col().child(div().flex().items_center().child(div().w(px(32.)).flex_none().pl(px(8.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("#")).child(head(vec![("Model".into(), true), ("Cost".into(), false), ("Share".into(), false), ("Tokens".into(), false)]).flex_1().px(px(0.)).border_0()).border_b_1().border_color(pal.floating_edge()));
+            let mut rows = div().flex().flex_col().child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div().w(px(32.)).flex_none().pl(px(8.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("#"),
+                    )
+                    .child(
+                        head(vec![("Model".into(), true), ("Cost".into(), false), ("Share".into(), false), ("Tokens".into(), false)])
+                            .flex_1()
+                            .px(px(0.))
+                            .border_0(),
+                    )
+                    .border_b_1()
+                    .border_color(pal.floating_edge()),
+            );
             if models.is_empty() {
                 rows = rows.child(empty());
             }
@@ -746,8 +995,18 @@ impl UsagePage {
                         .border_color(pal.floating_edge().opacity(0.5))
                         .cursor_pointer()
                         .hover(|d| d.bg(pal.hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_model(open_provider, open_model.clone(), window, cx)))
-                        .child(div().w(px(32.)).flex_none().pl(px(8.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child((index + 1).to_string()))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.open_model(open_provider, open_model.clone(), window, cx)
+                        }))
+                        .child(
+                            div()
+                                .w(px(32.))
+                                .flex_none()
+                                .pl(px(8.))
+                                .text_style(::ui::Type::Small)
+                                .text_color(pal.muted_foreground)
+                                .child((index + 1).to_string()),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -755,12 +1014,53 @@ impl UsagePage {
                                 .flex()
                                 .flex_col()
                                 .gap(px(6.))
-                                .child(div().flex().items_center().gap(px(8.)).child(mark(provider, 14., pal)).child(div().truncate().child(model.model.clone())))
-                                .when(value > 0. && peak > 0., |d| d.child(div().h(px(2.)).max_w(px(192.)).w_full().child(div().h_full().rounded_full().min_w(px(8.)).w(relative((value / peak) as f32)).bg(series_color(provider, pal))))),
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(mark(provider, 14., pal))
+                                        .child(div().truncate().child(model.model.clone())),
+                                )
+                                .when(value > 0. && peak > 0., |d| {
+                                    d.child(
+                                        div().h(px(2.)).max_w(px(192.)).w_full().child(
+                                            div()
+                                                .h_full()
+                                                .rounded_full()
+                                                .min_w(px(8.))
+                                                .w(relative((value / peak) as f32))
+                                                .bg(series_color(provider, pal)),
+                                        ),
+                                    )
+                                }),
                         )
-                        .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().child(if model.cost_unknown() { div().text_color(pal.muted_foreground).child("Unpriced") } else { div().child(usd(model.cost_usd)) }))
-                        .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().text_color(pal.muted_foreground).child(share.map(percent).unwrap_or_default()))
-                        .child(div().w(px(96.)).flex_none().flex().justify_end().pr(px(8.)).tabular_nums().text_color(pal.muted_foreground).child(tokens(model.tokens as f64)))
+                        .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().child(if model.cost_unknown() {
+                            div().text_color(pal.muted_foreground).child("Unpriced")
+                        } else {
+                            div().child(usd(model.cost_usd))
+                        }))
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .flex_none()
+                                .flex()
+                                .justify_end()
+                                .tabular_nums()
+                                .text_color(pal.muted_foreground)
+                                .child(share.map(percent).unwrap_or_default()),
+                        )
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .flex_none()
+                                .flex()
+                                .justify_end()
+                                .pr(px(8.))
+                                .tabular_nums()
+                                .text_color(pal.muted_foreground)
+                                .child(tokens(model.tokens as f64)),
+                        )
                         .child(super::pane::probe::probe(row_id.to_string())),
                 );
             }
@@ -792,15 +1092,37 @@ impl UsagePage {
                         .child(div().flex_1().child(name))
                         .children(active.iter().map(|p| {
                             let i = Provider::ALL.iter().position(|x| x == p).unwrap_or(0);
-                            div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().text_color(pal.muted_foreground).child(usd(period.by_provider[i].0))
+                            div()
+                                .w(px(96.))
+                                .flex_none()
+                                .flex()
+                                .justify_end()
+                                .tabular_nums()
+                                .text_color(pal.muted_foreground)
+                                .child(usd(period.by_provider[i].0))
                         }))
                         .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().child(usd(period.cost_usd)))
-                        .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().text_color(pal.muted_foreground).child(tokens(period.tokens as f64))),
+                        .child(
+                            div()
+                                .w(px(96.))
+                                .flex_none()
+                                .flex()
+                                .justify_end()
+                                .tabular_nums()
+                                .text_color(pal.muted_foreground)
+                                .child(tokens(period.tokens as f64)),
+                        ),
                 );
             }
             rows.into_any_element()
         };
-        div().flex().flex_col().gap(px(12.)).child(div().flex().items_center().justify_between().gap(px(12.)).child(heading("Breakdown", pal)).child(toggle)).child(probed("chat-usage-table", table)).into_any_element()
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(div().flex().items_center().justify_between().gap(px(12.)).child(heading("Breakdown", pal)).child(toggle))
+            .child(probed("chat-usage-table", table))
+            .into_any_element()
     }
 
     /// Ours: each session, our chats by title (opening them), the rest as
@@ -819,10 +1141,17 @@ impl UsagePage {
         for (index, session) in list.iter().take(shown).enumerate() {
             let provider = session.provider.unwrap_or(Provider::Codex);
             let chat = self.chats.get(&session.session_id).cloned();
-            let title = chat.as_ref().map(|(_, t)| t.clone()).unwrap_or_else(|| format!("{} session {}", provider.label(), session.session_id.chars().take(8).collect::<String>()));
+            let title = chat
+                .as_ref()
+                .map(|(_, t)| t.clone())
+                .unwrap_or_else(|| format!("{} session {}", provider.label(), session.session_id.chars().take(8).collect::<String>()));
             let detail = format!("{}{}", if chat.is_some() { "" } else { "Outside Notolibra · " }, session.models.join(", "));
             let id = SharedString::from(format!("chat-usage-chat-{index}"));
-            let last = if now - session.last_ms < 24 * 3_600_000 { super::pane::select::clock(session.last_ms, h24) } else { day_short(&chat_model::usage::aggregate::local_day(session.last_ms)) };
+            let last = if now - session.last_ms < 24 * 3_600_000 {
+                super::pane::select::clock(session.last_ms, h24)
+            } else {
+                day_short(&chat_model::usage::aggregate::local_day(session.last_ms))
+            };
             let mut row = div()
                 .id(id.clone())
                 .relative()
@@ -834,18 +1163,43 @@ impl UsagePage {
                 .border_b_1()
                 .border_color(pal.floating_edge().opacity(0.5))
                 .child(mark(provider, 14., pal))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_color(if chat.is_some() { pal.foreground } else { pal.muted_foreground }).child(title)).child(label(detail, pal).truncate()))
-                .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().child(if session.cost_unknown() { "Unpriced".to_owned() } else { usd(session.cost_usd) }))
-                .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().text_color(pal.muted_foreground).child(tokens(session.tokens as f64)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().text_color(if chat.is_some() { pal.foreground } else { pal.muted_foreground }).child(title))
+                        .child(label(detail, pal).truncate()),
+                )
+                .child(div().w(px(96.)).flex_none().flex().justify_end().tabular_nums().child(if session.cost_unknown() {
+                    "Unpriced".to_owned()
+                } else {
+                    usd(session.cost_usd)
+                }))
+                .child(
+                    div()
+                        .w(px(96.))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .tabular_nums()
+                        .text_color(pal.muted_foreground)
+                        .child(tokens(session.tokens as f64)),
+                )
                 .child(div().w(px(80.)).flex_none().flex().justify_end().text_color(pal.muted_foreground).child(last))
                 .child(super::pane::probe::probe(id.to_string()));
             if let Some((chat, _)) = chat {
-                row = row.cursor_pointer().hover(|d| d.bg(pal.hover)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_chat(chat.clone(), window, cx)));
+                row = row
+                    .cursor_pointer()
+                    .hover(|d| d.bg(pal.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_chat(chat.clone(), window, cx)));
             }
             rows = rows.child(row);
         }
         if list.is_empty() {
-            rows = rows.child(div().py(px(24.)).flex().justify_center().text_color(pal.muted_foreground).child("No activity in this window."));
+            rows =
+                rows.child(div().py(px(24.)).flex().justify_center().text_color(pal.muted_foreground).child("No activity in this window."));
         }
         let more = (list.len() > 12).then(|| {
             let text = if self.all_chats { "Show fewer".to_owned() } else { format!("Show all {}", list.len()) };
@@ -858,7 +1212,14 @@ impl UsagePage {
             .flex()
             .flex_col()
             .gap(px(12.))
-            .child(div().flex().items_baseline().justify_between().child(heading("By chat", pal)).child(label(format!("{} of {} sessions are chats here", count(ours as f64), count(list.len() as f64)), pal)))
+            .child(
+                div()
+                    .flex()
+                    .items_baseline()
+                    .justify_between()
+                    .child(heading("By chat", pal))
+                    .child(label(format!("{} of {} sessions are chats here", count(ours as f64), count(list.len() as f64)), pal)),
+            )
             .child(probed("chat-usage-chats", rows))
             .children(more)
             .into_any_element()
@@ -881,7 +1242,14 @@ impl UsagePage {
             .border_t_1()
             .border_color(pal.floating_edge())
             .child(label(format!("{read} · {prices}"), pal))
-            .child(probed("chat-usage-prices", ::ui::Button::new("chat-usage-prices").label("Custom model prices").ghost().small().on_click(cx.listener(|_, _: &ClickEvent, window, cx| super::usage_prices::open(None, window, cx)))))
+            .child(probed(
+                "chat-usage-prices",
+                ::ui::Button::new("chat-usage-prices")
+                    .label("Custom model prices")
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(|_, _: &ClickEvent, window, cx| super::usage_prices::open(None, window, cx))),
+            ))
             .into_any_element()
     }
 
@@ -912,7 +1280,15 @@ impl UsagePage {
             let read = reads.get(&provider.id()).cloned();
             let mut card = div().flex().flex_col().gap(px(12.)).p(px(16.)).rounded(px(10.)).border_1().border_color(pal.floating_edge());
             let plan = limits.as_ref().and_then(|l| l.plan.clone());
-            card = card.child(div().flex().items_center().gap(px(8.)).child(mark(provider, 16., pal)).child(heading(provider.label(), pal)).children(plan.map(|p| label(p, pal))));
+            card = card.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(mark(provider, 16., pal))
+                    .child(heading(provider.label(), pal))
+                    .children(plan.map(|p| label(p, pal))),
+            );
             match (&limits, &read) {
                 (Some(limits), _) if !limits.windows.is_empty() => {
                     let rows = limits.windows.iter().map(|w| {
@@ -925,7 +1301,11 @@ impl UsagePage {
                             tip.push_str(&format!(" · {p}% of the window left\nThe line is where even spending would be."));
                         }
                         if let Some(at) = w.resets_at {
-                            tip.push_str(&format!("\nResets {}{}", upcoming(at, now, h24), resets.as_ref().map(|r| format!(" · {r}")).unwrap_or_default()));
+                            tip.push_str(&format!(
+                                "\nResets {}{}",
+                                upcoming(at, now, h24),
+                                resets.as_ref().map(|r| format!(" · {r}")).unwrap_or_default()
+                            ));
                         }
                         let pace_icon = pace.map(|p| {
                             let icon = match p {
@@ -933,12 +1313,46 @@ impl UsagePage {
                                 Pace::On => "gauge",
                                 Pace::Under => "trending-down",
                             };
-                            div().id(SharedString::from(format!("chat-usage-pace-{}-{}", provider.key(), w.id))).child(::ui::Icon::new(icon).size_px(px(14.)).color(pal.muted_foreground)).tooltip(::ui::tip(p.label()))
+                            div()
+                                .id(SharedString::from(format!("chat-usage-pace-{}-{}", provider.key(), w.id)))
+                                .child(::ui::Icon::new(icon).size_px(px(14.)).color(pal.muted_foreground))
+                                .tooltip(::ui::tip(p.label()))
                         });
-                        let bar = ::ui::LimitBar::new(SharedString::from(format!("chat-usage-limit-{}-{}", provider.key(), w.id)), left as f32).pace(pace_left.map(|p| p as f32)).color(series_color(provider, pal)).tooltip(tip);
-                        let head = div().flex().items_center().gap(px(8.)).text_style(::ui::Type::Small).w(px(if wide { 176. } else { 140. })).flex_none().child(div().truncate().text_color(pal.muted_foreground).child(w.label())).child(div().ml_auto().font_weight(FontWeight::MEDIUM).tabular_nums().child(format!("{left}% left")));
-                        let tail = div().flex().items_center().gap(px(8.)).w(px(150.)).flex_none().text_style(::ui::Type::Small).text_color(pal.muted_foreground).tabular_nums().children(pace_icon).child(div().ml_auto().whitespace_nowrap().child(resets.unwrap_or_default()));
-                        probed(&format!("chat-usage-limit-{}-{}", provider.key(), w.id), div().flex().items_center().gap(px(16.)).child(head).child(div().flex_1().min_w(px(48.)).child(bar)).child(tail))
+                        let bar =
+                            ::ui::LimitBar::new(SharedString::from(format!("chat-usage-limit-{}-{}", provider.key(), w.id)), left as f32)
+                                .pace(pace_left.map(|p| p as f32))
+                                .color(series_color(provider, pal))
+                                .tooltip(tip);
+                        let head = div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_style(::ui::Type::Small)
+                            .w(px(if wide { 176. } else { 140. }))
+                            .flex_none()
+                            .child(div().truncate().text_color(pal.muted_foreground).child(w.label()))
+                            .child(div().ml_auto().font_weight(FontWeight::MEDIUM).tabular_nums().child(format!("{left}% left")));
+                        let tail = div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .w(px(150.))
+                            .flex_none()
+                            .text_style(::ui::Type::Small)
+                            .text_color(pal.muted_foreground)
+                            .tabular_nums()
+                            .children(pace_icon)
+                            .child(div().ml_auto().whitespace_nowrap().child(resets.unwrap_or_default()));
+                        probed(
+                            &format!("chat-usage-limit-{}-{}", provider.key(), w.id),
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(16.))
+                                .child(head)
+                                .child(div().flex_1().min_w(px(48.)).child(bar))
+                                .child(tail),
+                        )
                     });
                     card = card.children(rows);
                     if provider == Provider::Codex {
@@ -950,7 +1364,10 @@ impl UsagePage {
                 _ => card = card.child(label("No limits reported yet.", pal)),
             }
             if limits.as_ref().is_some_and(|l| l.checked_at > 0) {
-                card = card.child(label(format!("Checked {}", super::pane::select::clock(limits.as_ref().unwrap().checked_at, h24)), pal).text_size(px(11.)));
+                card = card.child(
+                    label(format!("Checked {}", super::pane::select::clock(limits.as_ref().unwrap().checked_at, h24)), pal)
+                        .text_size(px(11.)),
+                );
             }
             cards.push(probed(&format!("chat-usage-limits-{}", provider.key()), card).into_any_element());
         }
@@ -967,7 +1384,13 @@ impl UsagePage {
     }
 
     /// Codex's banked reset credits and "Use reset" (T3's `ResetCredits`).
-    fn reset_credits(&self, credits: Option<i64>, reset: &Option<Option<Result<String, String>>>, pal: &::ui::Colors, _cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn reset_credits(
+        &self,
+        credits: Option<i64>,
+        reset: &Option<Option<Result<String, String>>>,
+        pal: &::ui::Colors,
+        _cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let available = credits.unwrap_or(0);
         let status = match reset {
             Some(Some(Ok(outcome))) => Some(
@@ -1046,7 +1469,16 @@ fn speed_costs(s: &Summary, pal: &::ui::Colors) -> ::ui::ShareBar {
         .part("Standard", s.speed.standard, ink(pal, 0.34))
         .part("Fast", s.speed.fast, ink(pal, 0.66))
         .part("Ultrafast", s.speed.ultrafast, ink(pal, 1.))
-        .aside(div().flex().items_center().gap(px(4.)).text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("Premium").child(div().text_color(pal.foreground).tabular_nums().child(usd(s.speed.premium))))
+        .aside(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .text_style(::ui::Type::Small)
+                .text_color(pal.muted_foreground)
+                .child("Premium")
+                .child(div().text_color(pal.foreground).tabular_nums().child(usd(s.speed.premium))),
+        )
 }
 
 // ---------------------------------------------------------------- a model
@@ -1066,10 +1498,17 @@ impl Render for ModelDialog {
         let page = self.page.read(cx);
         let Some(snapshot) = page.snapshot.as_ref() else { return div().into_any_element() };
         let usage = report::summarize(&snapshot.buckets, Filter { hidden: &[], model: Some((self.provider, &self.model)) });
-        let all = page.summary.models.iter().find(|m| m.provider == Some(self.provider) && m.model == self.model).cloned().unwrap_or_else(|| usage.models.first().cloned().unwrap_or_default());
+        let all = page
+            .summary
+            .models
+            .iter()
+            .find(|m| m.provider == Some(self.provider) && m.model == self.model)
+            .cloned()
+            .unwrap_or_else(|| usage.models.first().cloned().unwrap_or_default());
         let unknown = all.cost_unknown();
         let tokens_metric = unknown || page.prefs.metric == Metric::Tokens;
-        let mut stats = vec![("Cost", if unknown { "Unpriced".to_owned() } else { usd(all.cost_usd) }), ("Tokens", tokens(all.tokens as f64))];
+        let mut stats =
+            vec![("Cost", if unknown { "Unpriced".to_owned() } else { usd(all.cost_usd) }), ("Tokens", tokens(all.tokens as f64))];
         if let Some(per) = all.cost_per_million() {
             stats.push(("Per 1M tokens", usd(per)));
         }
@@ -1089,13 +1528,23 @@ impl Render for ModelDialog {
             }
         };
         let hourly = window.hours.is_some();
-        let by: HashMap<(String, Option<i64>), &report::Period> = usage.periods.iter().map(|p| ((if hourly { String::new() } else { p.day.clone() }, p.hour_start_ms), p)).collect();
+        let by: HashMap<(String, Option<i64>), &report::Period> =
+            usage.periods.iter().map(|p| ((if hourly { String::new() } else { p.day.clone() }, p.hour_start_ms), p)).collect();
         let values = keys.iter().map(|k| by.get(k).map_or(0., |p| if tokens_metric { p.tokens as f64 } else { p.cost_usd })).collect();
-        let chart = ::ui::AreaChart::new("chat-usage-model-chart", if tokens_metric { token_count() } else { money() }).periods(periods).hover(self.hover).height(px(180.)).on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| {
-            this.hover = *hover;
-            cx.notify_visual();
-        }));
-        let chart = chart.series(::ui::Series { label: self.provider.label().into(), color: series_color(self.provider, &pal), values, loading: false });
+        let chart = ::ui::AreaChart::new("chat-usage-model-chart", if tokens_metric { token_count() } else { money() })
+            .periods(periods)
+            .hover(self.hover)
+            .height(px(180.))
+            .on_hover(cx.listener(|this, hover: &Option<usize>, _, cx| {
+                this.hover = *hover;
+                cx.notify_visual();
+            }));
+        let chart = chart.series(::ui::Series {
+            label: self.provider.label().into(),
+            color: series_color(self.provider, &pal),
+            values,
+            loading: false,
+        });
         let mut bars: Vec<AnyElement> = Vec::new();
         if !unknown {
             bars.push(cost_types(&usage, &pal).into_any_element());
@@ -1119,10 +1568,35 @@ impl Render for ModelDialog {
                     .flex()
                     .flex_col()
                     .gap(px(4.))
-                    .child(div().flex().items_center().gap(px(8.)).child(mark(self.provider, 20., &pal)).child(div().text_style(::ui::Type::Heading).child(self.model.clone())))
-                    .child(label(format!("{}{}", self.provider.label(), if unknown { String::new() } else { format!(" · {} of cost", percent(all.cost_share)) }), &pal)),
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .child(mark(self.provider, 20., &pal))
+                            .child(div().text_style(::ui::Type::Heading).child(self.model.clone())),
+                    )
+                    .child(label(
+                        format!(
+                            "{}{}",
+                            self.provider.label(),
+                            if unknown { String::new() } else { format!(" · {} of cost", percent(all.cost_share)) }
+                        ),
+                        &pal,
+                    )),
             )
-            .child(probed("chat-usage-model-stats", div().flex().flex_wrap().gap_x(px(24.)).gap_y(px(16.)).children(stats.into_iter().map(|(name, value)| div().flex().flex_col().gap(px(2.)).min_w(px(140.)).child(label(name, &pal)).child(div().text_size(px(24.)).line_height(px(32.)).font_weight(FontWeight::SEMIBOLD).tabular_nums().child(value))))))
+            .child(probed(
+                "chat-usage-model-stats",
+                div().flex().flex_wrap().gap_x(px(24.)).gap_y(px(16.)).children(stats.into_iter().map(|(name, value)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(2.))
+                        .min_w(px(140.))
+                        .child(label(name, &pal))
+                        .child(div().text_size(px(24.)).line_height(px(32.)).font_weight(FontWeight::SEMIBOLD).tabular_nums().child(value))
+                })),
+            ))
             .child(chart)
             .child(div().flex().flex_wrap().gap_x(px(40.)).gap_y(px(32.)).children(bars.into_iter().map(|b| div().w(px(320.)).child(b))))
             .when(unpriced > 0., |d| {
@@ -1135,10 +1609,15 @@ impl Render for ModelDialog {
                         .border_t_1()
                         .border_color(pal.floating_edge())
                         .child(label(format!("{} tokens have no known price", tokens(unpriced)), &pal))
-                        .child(probed("chat-usage-set-price", ::ui::Button::new("chat-usage-set-price").label("Set price").primary().small().on_click(move |_, window, cx| {
-                            ::ui::close_dialog(window, cx);
-                            super::usage_prices::open(Some(model.clone()), window, cx);
-                        }))),
+                        .child(probed(
+                            "chat-usage-set-price",
+                            ::ui::Button::new("chat-usage-set-price").label("Set price").primary().small().on_click(
+                                move |_, window, cx| {
+                                    ::ui::close_dialog(window, cx);
+                                    super::usage_prices::open(Some(model.clone()), window, cx);
+                                },
+                            ),
+                        )),
                 )
             })
             .into_any_element()

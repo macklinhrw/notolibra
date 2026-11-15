@@ -67,18 +67,42 @@ pub async fn visual_hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut A
     r.d.frames(600, cx).await;
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     let chat = "c4a1e5a1-0000-4000-8000-0000000000a7";
-    cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Create { id: chat.into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } }, cx)));
+    cx.update(|cx| {
+        hub.update(cx, |hub, cx| {
+            hub.command(
+                Command::Create { id: chat.into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } },
+                cx,
+            )
+        })
+    });
     pane.update(cx, |pane, cx| pane.open_thread(Some(chat.into()), cx));
     let prompt = format!("TOOL html_render {} REPLY WITH Point at a cell.", json!({ "html": MATMUL, "title": "Matmul" }));
-    cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Send { thread: chat.into(), client_id: format!("{chat}-u1"), text: prompt, context: Vec::new(), workspace: None }, cx)));
-    let idle = r.d.until(60_000, cx, |cx| r.record(pane, cx).is_some_and(|t| !t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains("Point at")))).await.is_some();
-    let shown = r.record(pane, cx).and_then(|t| t.activities.iter().find_map(|a| a.output.clone().filter(|o| chat_model::visuals::visual_id(o).is_some())));
+    cx.update(|cx| {
+        hub.update(cx, |hub, cx| {
+            hub.command(
+                Command::Send { thread: chat.into(), client_id: format!("{chat}-u1"), text: prompt, context: Vec::new(), workspace: None },
+                cx,
+            )
+        })
+    });
+    let idle =
+        r.d.until(60_000, cx, |cx| {
+            r.record(pane, cx).is_some_and(|t| {
+                !t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains("Point at"))
+            })
+        })
+        .await
+        .is_some();
+    let shown = r
+        .record(pane, cx)
+        .and_then(|t| t.activities.iter().find_map(|a| a.output.clone().filter(|o| chat_model::visuals::visual_id(o).is_some())));
     let visual = shown.as_deref().and_then(chat_model::visuals::visual_id).map(str::to_owned);
     r.d.ok("the figure is shown", idle && visual.is_some(), format!("{shown:?}"));
     let Some(visual) = visual else { return };
     r.d.frames(600, cx).await;
     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
-    r.d.until(8000, cx, |cx| cx.update(|cx| pane.read(cx).visual_for_test(&visual).is_some_and(|v| v.read(cx).inline_height() > 200.))).await;
+    r.d.until(8000, cx, |cx| cx.update(|cx| pane.read(cx).visual_for_test(&visual).is_some_and(|v| v.read(cx).inline_height() > 200.)))
+        .await;
     r.d.frames(600, cx).await;
     let Some(view) = cx.update(|cx| pane.read(cx).visual_for_test(&visual)) else {
         r.d.ok("the visual's view", false, "");
@@ -90,7 +114,10 @@ pub async fn visual_hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut A
         return;
     };
     // Its third product, A @ B (3 × 2 times 2 × 4), as a press on its button would choose.
-    let choice = first.controls.iter().find_map(|c| match c { crate::learn::explainer::engine::Control::Choice { id, .. } => Some(id.clone()), _ => None });
+    let choice = first.controls.iter().find_map(|c| match c {
+        crate::learn::explainer::engine::Control::Choice { id, .. } => Some(id.clone()),
+        _ => None,
+    });
     if let Some(choice) = choice {
         view.update(cx, |p, cx| p.explainer_event(0, json!({ "k": "choose", "control": choice, "value": "A @ B" }), cx));
     }
@@ -99,7 +126,11 @@ pub async fn visual_hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut A
     // The result's cells: their hover handles in draw order (row by row, 4 a row).
     let cells = crate::learn::explainer::paint::target_centres(&first.shapes, "hover");
     let placed = cx.update(|cx| view.read(cx).explainer.as_ref().and_then(|e| e.live.drawings.borrow().get(&0).copied()));
-    r.d.ok("the 12 result cells take hover and the drawing is placed", cells.len() == 12 && placed.is_some(), format!("{} cells, {placed:?}", cells.len()));
+    r.d.ok(
+        "the 12 result cells take hover and the drawing is placed",
+        cells.len() == 12 && placed.is_some(),
+        format!("{} cells, {placed:?}", cells.len()),
+    );
     let Some((origin, scale)) = placed else { return };
     let to_window = |x: f32, y: f32| point(origin.x + px(x * scale), origin.y + px(y * scale));
     let state = |cx: &mut AsyncApp| {
@@ -156,10 +187,20 @@ pub async fn visual_hover_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut A
         r.d.frames(200, cx).await;
         let last = format!("out[{}, {}] =", order[order.len() - 1] / 4, order[order.len() - 1] % 4);
         let (end, end_painted) = state(cx);
-        log::info!("chat: visual hover ({label}): engine missed {} of {}, painted late {}, settled wrong {}: {engine_misses:?} {paint_misses:?} {settled_misses:?}", engine_misses.len(), order.len(), paint_misses.len(), settled_misses.len());
+        log::info!(
+            "chat: visual hover ({label}): engine missed {} of {}, painted late {}, settled wrong {}: {engine_misses:?} {paint_misses:?} {settled_misses:?}",
+            engine_misses.len(),
+            order.len(),
+            paint_misses.len(),
+            settled_misses.len()
+        );
         r.d.ok(
             &format!("{label} sweep: every cell the pointer reaches is the figure's at once, painted, and still once the pointer rests"),
-            engine_misses.is_empty() && paint_misses.is_empty() && settled_misses.is_empty() && end.as_deref() == Some(last.as_str()) && end_painted,
+            engine_misses.is_empty()
+                && paint_misses.is_empty()
+                && settled_misses.is_empty()
+                && end.as_deref() == Some(last.as_str())
+                && end_painted,
             format!("engine {engine_misses:?}; paint {paint_misses:?}; settled {settled_misses:?}; end {end:?} painted {end_painted}"),
         );
     }

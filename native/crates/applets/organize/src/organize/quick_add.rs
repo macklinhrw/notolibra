@@ -9,12 +9,12 @@
 //! label or project (`organize::screens::suggest_blocks`): ⇥ goes through
 //! them and "Don't place it"; Enter adds the task placed in the one chosen.
 
+use super::clock;
 use super::date_picker::{DateEvent, DatePicker};
 use super::service::Organize;
 use super::ui::{self, Schedule};
-use super::clock;
-use ::ui::{InputEvent, InputState, TextareaState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use ::ui::{InputEvent, InputState, TextareaState};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use note_model::quick_add::{QuickAdd as Parsed, QuickAddContext, QuickAddProject, parse_quick_add};
@@ -75,7 +75,15 @@ pub struct QuickAdd {
 }
 
 impl QuickAdd {
-    pub fn new(organize: Entity<Organize>, defaults: QuickAddDefaults, keep_open: bool, dialog: bool, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) -> QuickAdd {
+    pub fn new(
+        organize: Entity<Organize>,
+        defaults: QuickAddDefaults,
+        keep_open: bool,
+        dialog: bool,
+        placeholder: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> QuickAdd {
         let title = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_owned()));
         let description = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 7).placeholder("Description"));
         let subscriptions = vec![
@@ -155,7 +163,12 @@ impl QuickAdd {
         let (project, _) = self.target();
         let (index, ledger) = self.organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
         let today = clock::today();
-        let work = organize::screens::NewWork { date: schedule.date.as_deref(), length: schedule.duration, labels: &self.parsed.labels, project: Some(project.as_str()) };
+        let work = organize::screens::NewWork {
+            date: schedule.date.as_deref(),
+            length: schedule.duration,
+            labels: &self.parsed.labels,
+            project: Some(project.as_str()),
+        };
         organize::screens::suggest_blocks(&index, ledger.as_ref(), &work, &today, clock::minutes_now(), 4)
     }
 
@@ -172,13 +185,29 @@ impl QuickAdd {
     pub fn suggestions_for_test(&mut self, cx: &mut Context<Self>) -> Vec<String> {
         let found = self.suggestions(cx);
         let choice = self.choice.min(found.len());
-        let mut out: Vec<String> = found.iter().enumerate().map(|(i, s)| format!("{}{} {} free {}", if i == choice { "> " } else { "" }, display_title(&s.occurrence.task.title), s.slot.day, s.free)).collect();
+        let mut out: Vec<String> = found
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!("{}{} {} free {}", if i == choice { "> " } else { "" }, display_title(&s.occurrence.task.title), s.slot.day, s.free)
+            })
+            .collect();
         out.push(format!("{}Don't place it", if choice == found.len() { "> " } else { "" }));
         out
     }
 
     fn projects(&self, cx: &App) -> Vec<QuickAddProject> {
-        self.organize.read(cx).index.projects.iter().map(|p| QuickAddProject { path: p.path.clone(), name: p.name.clone(), sections: p.sections.iter().map(|s| s.title.clone()).collect() }).collect()
+        self.organize
+            .read(cx)
+            .index
+            .projects
+            .iter()
+            .map(|p| QuickAddProject {
+                path: p.path.clone(),
+                name: p.name.clone(),
+                sections: p.sections.iter().map(|s| s.title.clone()).collect(),
+            })
+            .collect()
     }
 
     fn reparse(&mut self, cx: &mut Context<Self>) {
@@ -230,7 +259,11 @@ impl QuickAdd {
         }
         self.pending = true;
         let (project, section) = self.target();
-        let at = if self.subtask() { Placement { parent: self.defaults.parent.clone(), ..Placement::default() } } else { Placement::section(section.as_deref()) };
+        let at = if self.subtask() {
+            Placement { parent: self.defaults.parent.clone(), ..Placement::default() }
+        } else {
+            Placement::section(section.as_deref())
+        };
         let schedule = self.schedule();
         // Placed in the block chosen: dated its day, without a time of its own.
         let found = self.suggestions(cx);
@@ -299,7 +332,12 @@ impl QuickAdd {
     }
 
     fn chip(&self, icon: Option<&'static str>, label: String, pal: ::ui::Colors, remove: Option<AnyElement>) -> Div {
-        self.chip_with(icon.map(|icon| ::ui::Icon::new(icon).size_px(px(13.)).color(pal.selected_foreground).into_any_element()), label, pal, remove)
+        self.chip_with(
+            icon.map(|icon| ::ui::Icon::new(icon).size_px(px(13.)).color(pal.selected_foreground).into_any_element()),
+            label,
+            pal,
+            remove,
+        )
     }
 
     fn chip_with(&self, icon: Option<AnyElement>, label: String, pal: ::ui::Colors, remove: Option<AnyElement>) -> Div {
@@ -329,19 +367,32 @@ impl Render for QuickAdd {
         let priority = self.priority();
         let (project, section) = self.target();
         let subtask = self.subtask();
-        let focused = self.title.read(cx).focus_handle(cx).contains_focused(window, cx) || self.description.read(cx).focus_handle(cx).contains_focused(window, cx);
+        let focused = self.title.read(cx).focus_handle(cx).contains_focused(window, cx)
+            || self.description.read(cx).focus_handle(cx).contains_focused(window, cx);
         let found = self.suggestions(cx);
         let choice = self.choice.min(found.len());
         let index_for_labels = self.organize.read(cx).index.clone();
         let organize = self.organize.read(cx);
-        let projects: Vec<(String, String, Vec<String>)> = organize.index.projects.iter().map(|p| (p.path.clone(), if p.inbox { "Inbox".to_owned() } else { p.name.clone() }, p.sections.iter().map(|s| s.title.clone()).collect())).collect();
+        let projects: Vec<(String, String, Vec<String>)> = organize
+            .index
+            .projects
+            .iter()
+            .map(|p| {
+                (
+                    p.path.clone(),
+                    if p.inbox { "Inbox".to_owned() } else { p.name.clone() },
+                    p.sections.iter().map(|s| s.title.clone()).collect(),
+                )
+            })
+            .collect();
         let parsed = self.parsed.clone();
         // What was recognized, as chips.
         let mut chips: Vec<AnyElement> = Vec::new();
         if let Some(date) = &parsed.date
             && self.dates
         {
-            let label = format!("{}{}", day_label(date, &today), parsed.time.as_ref().map_or(String::new(), |t| format!(" {}", time_label(t))));
+            let label =
+                format!("{}{}", day_label(date, &today), parsed.time.as_ref().map_or(String::new(), |t| format!(" {}", time_label(t))));
             let remove = div()
                 .id("quick-add-no-date")
                 .size(px(18.))
@@ -366,17 +417,38 @@ impl Render for QuickAdd {
             chips.push(self.chip(Some("timer"), duration_label(duration as u32), pal, None).into_any_element());
         }
         if let Some(p) = parsed.priority {
-            chips.push(self.chip_with(Some(ui::flag(p, 13., pal).into_any_element()), ui::priority_name(p).to_owned(), pal, None).into_any_element());
+            chips.push(
+                self.chip_with(Some(ui::flag(p, 13., pal).into_any_element()), ui::priority_name(p).to_owned(), pal, None)
+                    .into_any_element(),
+            );
         }
         if let Some(path) = &parsed.project {
-            chips.push(self.chip(Some("hash"), format!("{}{}", organize::index::project_name(path), parsed.section.as_ref().map_or(String::new(), |s| format!(" / {s}"))), pal, None).into_any_element());
+            chips.push(
+                self.chip(
+                    Some("hash"),
+                    format!(
+                        "{}{}",
+                        organize::index::project_name(path),
+                        parsed.section.as_ref().map_or(String::new(), |s| format!(" / {s}"))
+                    ),
+                    pal,
+                    None,
+                )
+                .into_any_element(),
+            );
         }
         for label in &parsed.labels {
             chips.push(self.chip(Some("tag"), label.clone(), pal, None).into_any_element());
         }
         let date_label: AnyElement = match ui::date_chip(&schedule, &today, false, pal) {
             Some(chip) => chip.into_any_element(),
-            None => div().flex().items_center().gap(px(5.)).child(::ui::Icon::new("calendar-days").size(::ui::IconSize::Sm).color(pal.muted_foreground)).child("Date").into_any_element(),
+            None => div()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .child(::ui::Icon::new("calendar-days").size(::ui::IconSize::Sm).color(pal.muted_foreground))
+                .child("Date")
+                .into_any_element(),
         };
         let option = |id: &'static str| {
             // `.task-option`.
@@ -401,7 +473,11 @@ impl Render for QuickAdd {
         let target_label = if subtask {
             "Sub-task".to_owned()
         } else {
-            let name = projects.iter().find(|(p, _, _)| *p == project).map(|(_, n, _)| n.clone()).unwrap_or_else(|| organize::index::project_name(&project));
+            let name = projects
+                .iter()
+                .find(|(p, _, _)| *p == project)
+                .map(|(_, n, _)| n.clone())
+                .unwrap_or_else(|| organize::index::project_name(&project));
             match &section {
                 Some(section) => format!("{name} / {section}"),
                 None => name,
@@ -481,12 +557,17 @@ impl Render for QuickAdd {
                         })
                 });
                 Some(
-                    ::ui::popover_at("quick-add-priority", at, ::ui::Panel::popover().min_w(px(192.)).p(px(4.)).children(rows), move |_, cx| {
-                        let _ = weak2.update(cx, |this, cx| {
-                            this.open = None;
-                            cx.notify();
-                        });
-                    })
+                    ::ui::popover_at(
+                        "quick-add-priority",
+                        at,
+                        ::ui::Panel::popover().min_w(px(192.)).p(px(4.)).children(rows),
+                        move |_, cx| {
+                            let _ = weak2.update(cx, |this, cx| {
+                                this.open = None;
+                                cx.notify();
+                            });
+                        },
+                    )
                     .into_any_element(),
                 )
             }
@@ -508,12 +589,24 @@ impl Render for QuickAdd {
                     .when(chosen, |d| d.bg(pal.floating_selected()))
                     .when(!chosen, |d| d.hover(move |s| s.bg(pal.floating_hover())))
             };
-            let mut list = div().flex().flex_col().mt(px(6.)).mx(px(-8.)).child(div().px(px(8.)).pb(px(3.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child("PLACE IT IN A BLOCK · ⇥"));
+            let mut list = div().flex().flex_col().mt(px(6.)).mx(px(-8.)).child(
+                div()
+                    .px(px(8.))
+                    .pb(px(3.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal.muted_foreground)
+                    .child("PLACE IT IN A BLOCK · ⇥"),
+            );
             for (i, suggestion) in found.iter().enumerate() {
                 let o = &suggestion.occurrence;
                 let (start, end) = organize::blocks::span(o).unwrap_or((0, 0));
                 let label = organize::blocks::label_of(&o.task, &index_for_labels);
-                let when = format!("{} {}", if o.date == today { "Today".to_owned() } else { organize::format::short_weekday(&o.date).to_owned() }, super::pieces::range(start, end));
+                let when = format!(
+                    "{} {}",
+                    if o.date == today { "Today".to_owned() } else { organize::format::short_weekday(&o.date).to_owned() },
+                    super::pieces::range(start, end)
+                );
                 let note = match (suggestion.empty, suggestion.fits) {
                     (true, true) => "empty · fits".to_owned(),
                     (true, false) => "empty".to_owned(),
@@ -526,7 +619,13 @@ impl Render for QuickAdd {
                         .child(div().flex_none().font_weight(FontWeight::SEMIBOLD).child(display_title(&o.task.title)))
                         .child(div().min_w_0().truncate().text_color(pal.muted_foreground).child(when))
                         .child(div().flex_1())
-                        .child(div().flex_none().text_size(px(12.)).text_color(if suggestion.fits { pal.muted_foreground } else { pal.warning }).child(note))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(12.))
+                                .text_color(if suggestion.fits { pal.muted_foreground } else { pal.warning })
+                                .child(note),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.choice = i;
                             cx.notify();
@@ -534,16 +633,19 @@ impl Render for QuickAdd {
                 );
             }
             let count = found.len();
-            list = list.child(
-                row("quick-add-no-block".into(), choice == count)
-                    .child(div().size(px(8.)).flex_none())
-                    .child(div().flex_1().child("Don't place it"))
-                    .children(schedule.date.as_ref().map(|d| div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("due {}", day_label(d, &today)))))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.choice = count;
-                        cx.notify();
-                    })),
-            );
+            list =
+                list.child(
+                    row("quick-add-no-block".into(), choice == count)
+                        .child(div().size(px(8.)).flex_none())
+                        .child(div().flex_1().child("Don't place it"))
+                        .children(schedule.date.as_ref().map(|d| {
+                            div().text_size(px(12.)).text_color(pal.muted_foreground).child(format!("due {}", day_label(d, &today)))
+                        }))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choice = count;
+                            cx.notify();
+                        })),
+                );
             list.into_any_element()
         });
         let border = if focused { ::ui::mix(pal.input, pal.accent, 0.6) } else { pal.input };
@@ -557,7 +659,9 @@ impl Render for QuickAdd {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .when(!self.dialog, |d| d.my(px(8.)).pt(px(10.)).px(px(12.)).pb(px(8.)).border_1().border_color(border).rounded(px(10.)).bg(pal.document))
+            .when(!self.dialog, |d| {
+                d.my(px(8.)).pt(px(10.)).px(px(12.)).pb(px(8.)).border_1().border_color(border).rounded(px(10.)).bg(pal.document)
+            })
             // In the dialog, the dialog's floating surface shows through.
             .when(self.dialog, |d| d.pt(px(14.)).px(px(16.)).pb(px(10.)))
             .on_key_down(cx.listener(|_, event: &KeyDownEvent, _, cx| {
@@ -583,11 +687,13 @@ impl Render for QuickAdd {
                     .flex_wrap()
                     .gap(px(6.))
                     .mt(px(8.))
-                    .child(option("quick-add-date").relative().child(::ui::measure(date_bounds)).child(date_label).on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                        if !::ui::press::reopens_click("quick-add-date", event) {
-                            this.open_date(window, cx);
-                        }
-                    })))
+                    .child(option("quick-add-date").relative().child(::ui::measure(date_bounds)).child(date_label).on_click(cx.listener(
+                        |this, event: &ClickEvent, window, cx| {
+                            if !::ui::press::reopens_click("quick-add-date", event) {
+                                this.open_date(window, cx);
+                            }
+                        },
+                    )))
                     .child(
                         option("quick-add-priority-button")
                             .relative()
@@ -615,7 +721,12 @@ impl Render for QuickAdd {
                     .border_color(pal.border)
                     .child(target)
                     .child(div().flex_1())
-                    .child(::ui::Button::new("quick-add-cancel").label("Cancel").secondary().on_click(cx.listener(|_, _, _, cx| cx.emit(QuickAddEvent::Close))))
+                    .child(
+                        ::ui::Button::new("quick-add-cancel")
+                            .label("Cancel")
+                            .secondary()
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(QuickAddEvent::Close))),
+                    )
                     .child({
                         let disabled = parsed.title.trim().is_empty() || self.pending;
                         ::ui::Button::new("quick-add-submit")
@@ -628,4 +739,3 @@ impl Render for QuickAdd {
             .children(popup)
     }
 }
-

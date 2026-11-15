@@ -54,7 +54,14 @@ fn invalid_name(name: &str) -> bool {
 /// the new note's vault-relative path. `books_folder` is the
 /// `readingNotesFolder` setting (empty for the default); `book` names the
 /// book's folder (the title when empty).
-pub fn create_book_note(root: &Path, books_folder: &str, book: &str, title: &str, content: &str, now: NaiveDateTime) -> Result<String, String> {
+pub fn create_book_note(
+    root: &Path,
+    books_folder: &str,
+    book: &str,
+    title: &str,
+    content: &str,
+    now: NaiveDateTime,
+) -> Result<String, String> {
     let settings = workspace_settings(root)?;
     let mut title = js::trim(title);
     if title.len() >= 3 && title[title.len() - 3..].eq_ignore_ascii_case(".md") {
@@ -116,7 +123,8 @@ mod tests {
     #[test]
     fn creates_book_notes_in_a_folder_per_book_with_numbered_suffixes() {
         let root = vault("create");
-        let first = create_book_note(&root, "", "Letters from a Stoic", "Letters from a Stoic", "---\nbook: \"[[a.epub]]\"\n---\n", now()).unwrap();
+        let first =
+            create_book_note(&root, "", "Letters from a Stoic", "Letters from a Stoic", "---\nbook: \"[[a.epub]]\"\n---\n", now()).unwrap();
         assert_eq!(first, "Book notes/Letters from a Stoic/Letters from a Stoic.md");
         let text = std::fs::read_to_string(root.join(&first)).unwrap();
         assert!(text.starts_with("---\n") && text.contains("\nbook: \"[[a.epub]]\"\n"));
@@ -128,7 +136,10 @@ mod tests {
         assert_eq!(marks, "Reading/Books/Stoic - Bookmarks/Stoic - Bookmarks.md");
         assert_eq!(create_book_note(&root, "", "Bad: name", "T", "", now()), Err("The book needs a valid folder name.".into()));
         assert_eq!(create_book_note(&root, "", "Book.", "T", "", now()), Err("The book needs a valid folder name.".into()));
-        assert_eq!(create_book_note(&root, "", "Book", "a/b", "", now()), Err("Choose a valid filename without slashes or filename punctuation.".into()));
+        assert_eq!(
+            create_book_note(&root, "", "Book", "a/b", "", now()),
+            Err("Choose a valid filename without slashes or filename punctuation.".into())
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

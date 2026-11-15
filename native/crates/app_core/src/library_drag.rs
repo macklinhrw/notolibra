@@ -53,4 +53,3 @@ impl Render for LibraryDrag {
             .child(label)
     }
 }
-

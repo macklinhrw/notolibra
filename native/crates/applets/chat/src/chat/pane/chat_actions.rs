@@ -81,27 +81,50 @@ impl ChatPane {
     pub(super) fn chat_actions(&self, id: &str, cx: &App) -> Vec<ActionRow> {
         let summary = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id);
         let pinned = summary.as_ref().is_some_and(|s| s.lifecycle.pinned_at.is_some());
-        let settled = summary.as_ref().is_some_and(|s| chat_model::lifecycle::section_of(s, now_ms()) == chat_model::lifecycle::Section::Settled);
+        let settled =
+            summary.as_ref().is_some_and(|s| chat_model::lifecycle::section_of(s, now_ms()) == chat_model::lifecycle::Section::Settled);
         let auto_off = summary.as_ref().is_some_and(|s| s.lifecycle.auto_settle == Some(false));
         let titling = self.hub.read(cx).service.engine().thread(id).is_some_and(|t| t.titling.is_some());
         let unread_ok = summary.as_ref().is_some_and(|s| s.completed_at.is_some()) && !self.chat_unread(id, cx);
         let row = |action, label, icon, key: Option<&'static str>| ActionRow { action, label, icon, key, disabled: false, group: false };
         let mut rows = vec![
             row(ChatAction::Rename, "Rename…", "pencil", Some("chat::RenameChat")),
-            ActionRow { disabled: titling, ..row(ChatAction::RegenerateTitle, if titling { "Regenerating title…" } else { "Regenerate title" }, "sparkles", None) },
+            ActionRow {
+                disabled: titling,
+                ..row(ChatAction::RegenerateTitle, if titling { "Regenerating title…" } else { "Regenerate title" }, "sparkles", None)
+            },
             row(ChatAction::CopyLink, "Copy link", "link", Some("chat::CopyChatLink")),
         ];
         if self.thread.as_deref() == Some(id) && self.record(cx).is_some_and(|r| !r.messages.is_empty()) {
             rows.push(row(ChatAction::Find, "Find in chat", "search", Some("chat::Find")));
         }
-        rows.push(ActionRow { group: true, ..if pinned { row(ChatAction::Unpin, "Unpin", "pin-off", Some("chat::PinChat")) } else { row(ChatAction::Pin, "Pin", "pin", Some("chat::PinChat")) } });
-        rows.push(if settled { row(ChatAction::Unsettle, "Un-settle", "undo-2", Some("chat::SettleChat")) } else { row(ChatAction::Settle, "Settle", "check", Some("chat::SettleChat")) });
-        rows.push(if auto_off { row(ChatAction::AutoSettleOn, "Settle by itself when idle", "clock", None) } else { row(ChatAction::AutoSettleOff, "Never settle by itself", "clock", None) });
+        rows.push(ActionRow {
+            group: true,
+            ..if pinned {
+                row(ChatAction::Unpin, "Unpin", "pin-off", Some("chat::PinChat"))
+            } else {
+                row(ChatAction::Pin, "Pin", "pin", Some("chat::PinChat"))
+            }
+        });
+        rows.push(if settled {
+            row(ChatAction::Unsettle, "Un-settle", "undo-2", Some("chat::SettleChat"))
+        } else {
+            row(ChatAction::Settle, "Settle", "check", Some("chat::SettleChat"))
+        });
+        rows.push(if auto_off {
+            row(ChatAction::AutoSettleOn, "Settle by itself when idle", "clock", None)
+        } else {
+            row(ChatAction::AutoSettleOff, "Never settle by itself", "clock", None)
+        });
         if unread_ok {
             rows.push(row(ChatAction::MarkUnread, "Mark unread", "circle-dot", Some("chat::MarkChatUnread")));
         }
         let snoozed = summary.as_ref().is_some_and(|s| s.lifecycle.snoozed_until.is_some_and(|u| u > now_ms()));
-        rows.push(if snoozed { row(ChatAction::Wake, "Wake now", "alarm-clock-off", None) } else { row(ChatAction::Snooze, "Snooze…", "alarm-clock", None) });
+        rows.push(if snoozed {
+            row(ChatAction::Wake, "Wake now", "alarm-clock-off", None)
+        } else {
+            row(ChatAction::Snooze, "Snooze…", "alarm-clock", None)
+        });
         rows.push(ActionRow { group: true, ..row(ChatAction::Delete, "Delete chat", "trash", None) });
         rows
     }
@@ -109,7 +132,16 @@ impl ChatPane {
     /// Runs `action` on chat `id`.
     pub fn run_chat_action(&mut self, id: &str, action: ChatAction, window: &mut Window, cx: &mut Context<Self>) {
         self.chats.last_menu_at = self.chats.actions.take().map(|m| m.at);
-        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).or_else(|| self.record(cx).filter(|r| r.meta.id == id).map(|r| r.meta.title.clone())).unwrap_or_default();
+        let title = self
+            .hub
+            .read(cx)
+            .service
+            .summaries()
+            .into_iter()
+            .find(|s| s.id == id)
+            .map(|s| s.title)
+            .or_else(|| self.record(cx).filter(|r| r.meta.id == id).map(|r| r.meta.title.clone()))
+            .unwrap_or_default();
         match action {
             ChatAction::Rename => {
                 // In the list's row when the list shows it, else in the header.
@@ -138,7 +170,9 @@ impl ChatPane {
     /// The shown chat's action by key (⇧⌘C, ⇧⌘S, ⌥⌘P, F2, Mark unread).
     pub(super) fn shown_chat_action(&mut self, action: ChatAction, window: &mut Window, cx: &mut Context<Self>) {
         // The list's current row when the list has the keys.
-        let target = self.list_cursor_focused(window).or_else(|| self.thread.clone().filter(|_| self.record(cx).is_some_and(|r| !r.messages.is_empty())));
+        let target = self
+            .list_cursor_focused(window)
+            .or_else(|| self.thread.clone().filter(|_| self.record(cx).is_some_and(|r| !r.messages.is_empty())));
         let Some(id) = target else { return };
         let action = match (action, self.chat_actions(&id, cx).iter().map(|r| r.action).collect::<Vec<_>>()) {
             (ChatAction::Pin, rows) if rows.contains(&ChatAction::Unpin) => ChatAction::Unpin,
@@ -172,7 +206,12 @@ impl ChatPane {
     /// Snooze…: the menu shows the choices, where the chat's menu was (or
     /// below its row, or the header's title).
     pub(super) fn open_snooze(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let at = self.chats.last_menu_at.take().or_else(|| self.chats_row_bounds(&id).map(|b| b.bottom_left() + point(px(12.), px(-8.)))).unwrap_or_else(|| self.chats.title_bounds.get().bottom_left());
+        let at = self
+            .chats
+            .last_menu_at
+            .take()
+            .or_else(|| self.chats_row_bounds(&id).map(|b| b.bottom_left() + point(px(12.), px(-8.))))
+            .unwrap_or_else(|| self.chats.title_bounds.get().bottom_left());
         let pane = cx.entity().downgrade();
         let chat = id.clone();
         let input = cx.new(|cx| ::ui::TextInput::sized("Custom: 90m, 3h, 2d, tomorrow 9:00", "", 13., window, cx, |_, _, _| {}));
@@ -276,9 +315,19 @@ impl ChatPane {
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.snooze_chat(&chat, until, cx))),
                 );
             }
-            panel = panel.child(::ui::menu_separator(cx)).child(::ui::menu_label("Custom…", cx)).child(div().px(px(6.)).pb(px(4.)).child(::ui::TextField::input(&input).xsmall().w_full()));
+            panel = panel
+                .child(::ui::menu_separator(cx))
+                .child(::ui::menu_label("Custom…", cx))
+                .child(div().px(px(6.)).pb(px(4.)).child(::ui::TextField::input(&input).xsmall().w_full()));
             if menu.snooze_error {
-                panel = panel.child(div().px(px(8.)).pb(px(4.)).text_style(::ui::Type::Caption).text_color(::ui::colors(cx).danger).child("Write a duration (90m, 3h, 2d) or a later time (tomorrow 9:00, 2026-11-06 14:30)."));
+                panel = panel.child(
+                    div()
+                        .px(px(8.))
+                        .pb(px(4.))
+                        .text_style(::ui::Type::Caption)
+                        .text_color(::ui::colors(cx).danger)
+                        .child("Write a duration (90m, 3h, 2d) or a later time (tomorrow 9:00, 2026-11-06 14:30)."),
+                );
             }
             let pane = cx.entity().downgrade();
             return Some(
@@ -331,7 +380,18 @@ impl ChatPane {
             return div().flex_1().min_w_0().pl(px(4.)).child(::ui::TextField::input(&input).xsmall().w_full()).into_any_element();
         }
         let Some(id) = self.thread.clone().filter(|_| self.record(cx).is_some_and(|r| !r.messages.is_empty())) else {
-            return div().flex_1().min_w_0().pl(px(4.)).text_style(::ui::Type::Large).font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(pal.document_foreground).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title).into_any_element();
+            return div()
+                .flex_1()
+                .min_w_0()
+                .pl(px(4.))
+                .text_style(::ui::Type::Large)
+                .font_weight(::ui::tokens::CONTROL_WEIGHT)
+                .text_color(pal.document_foreground)
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .text_ellipsis()
+                .child(title)
+                .into_any_element();
         };
         let bounds = self.chats.title_bounds.clone();
         div()
@@ -339,33 +399,35 @@ impl ChatPane {
             .min_w_0()
             .flex()
             .child(
-                div()
-                    .relative()
-                    .min_w_0()
-                    .child(::ui::measure(bounds.clone()))
-                    .child(
-                        // T3's header title (`ChatHeader`, 67eebaca2): 14 px medium,
-                        // a 14 px chevron that shows while it is hovered.
-                        ::ui::Button::new("chat-title")
-                            .label(title)
-                            .child(::ui::Reveal::reveal_on_hover(div().flex().flex_none().child(::ui::Icon::new("chevron-down").size(::ui::IconSize::Sm).color(pal.muted_foreground)), "ui-button"))
-                            .ghost()
-                            .small()
-                            .h(px(28.))
-                            .px(px(6.))
-                            .text_size(::ui::Type::Large.size())
-                            .line_height(::ui::Type::Large.line_height())
-                            .text_color(pal.document_foreground)
-                            .tooltip("Chat actions")
-                            .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                                // The press that just closed the menu doesn't open it again.
-                                if ::ui::press::reopens_click("chat-actions", event) {
-                                    return;
-                                }
-                                let at = bounds.get().bottom_left();
-                                this.open_chat_actions(id.clone(), at, cx);
-                            })),
-                    ),
+                div().relative().min_w_0().child(::ui::measure(bounds.clone())).child(
+                    // T3's header title (`ChatHeader`, 67eebaca2): 14 px medium,
+                    // a 14 px chevron that shows while it is hovered.
+                    ::ui::Button::new("chat-title")
+                        .label(title)
+                        .child(::ui::Reveal::reveal_on_hover(
+                            div()
+                                .flex()
+                                .flex_none()
+                                .child(::ui::Icon::new("chevron-down").size(::ui::IconSize::Sm).color(pal.muted_foreground)),
+                            "ui-button",
+                        ))
+                        .ghost()
+                        .small()
+                        .h(px(28.))
+                        .px(px(6.))
+                        .text_size(::ui::Type::Large.size())
+                        .line_height(::ui::Type::Large.line_height())
+                        .text_color(pal.document_foreground)
+                        .tooltip("Chat actions")
+                        .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                            // The press that just closed the menu doesn't open it again.
+                            if ::ui::press::reopens_click("chat-actions", event) {
+                                return;
+                            }
+                            let at = bounds.get().bottom_left();
+                            this.open_chat_actions(id.clone(), at, cx);
+                        })),
+                ),
             )
             .into_any_element()
     }

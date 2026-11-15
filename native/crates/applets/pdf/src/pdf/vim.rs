@@ -14,8 +14,8 @@
 //! Both take every key while they are on (`vim_mode::register`); otherwise
 //! the reader's keys are the registry's, through the Vim layer.
 
-use super::text::TextPos;
 use super::PdfPane;
+use super::text::TextPos;
 use crate::vim_mode::EditorKey;
 use editor_core::vim::KeyCode;
 use gpui_kit::*;
@@ -123,7 +123,10 @@ pub fn motion(items: &[&str], at: (usize, u32), motion: Motion) -> (usize, u32) 
                 (0..line).rev().find(|&l| !items[l].is_empty())
             };
             if let Some(target) = target
-                && let Some(j) = cells.iter().rposition(|c| c.0 == target && c.2 != '\n' && c.1 <= column).or_else(|| cells.iter().position(|c| c.0 == target && c.2 != '\n'))
+                && let Some(j) = cells
+                    .iter()
+                    .rposition(|c| c.0 == target && c.2 != '\n' && c.1 <= column)
+                    .or_else(|| cells.iter().position(|c| c.0 == target && c.2 != '\n'))
             {
                 i = j;
             }
@@ -189,7 +192,9 @@ impl PdfPane {
     /// visual mode are on, its keys come here first.
     pub(super) fn register_vim(&self, cx: &mut Context<Self>) {
         let pane = cx.weak_entity();
-        crate::vim_mode::register(&self.focus_handle, move |keystroke, window, cx| pane.update(cx, |pane, cx| pane.vim_key(keystroke, window, cx)).unwrap_or(EditorKey::Off));
+        crate::vim_mode::register(&self.focus_handle, move |keystroke, window, cx| {
+            pane.update(cx, |pane, cx| pane.vim_key(keystroke, window, cx)).unwrap_or(EditorKey::Off)
+        });
     }
 
     /// Whether visual mode is on (the pane header's badge).
@@ -235,14 +240,19 @@ impl PdfPane {
                 }
             }
         }
-        found.sort_by(|a, b| f32::from(a.0.origin.y).total_cmp(&f32::from(b.0.origin.y)).then(f32::from(a.0.origin.x).total_cmp(&f32::from(b.0.origin.x))));
+        found.sort_by(|a, b| {
+            f32::from(a.0.origin.y).total_cmp(&f32::from(b.0.origin.y)).then(f32::from(a.0.origin.x).total_cmp(&f32::from(b.0.origin.x)))
+        });
         if found.is_empty() {
             self.show_feedback("No links on the pages in view", cx);
             return;
         }
         let labels = crate::hints::hint_labels(found.len());
         log::info!("pdf vim: {} hints", found.len());
-        self.vim.hints = Some(Hints { items: labels.into_iter().zip(found).map(|(label, (bounds, link))| (label, bounds, link)).collect(), typed: String::new() });
+        self.vim.hints = Some(Hints {
+            items: labels.into_iter().zip(found).map(|(label, (bounds, link))| (label, bounds, link)).collect(),
+            typed: String::new(),
+        });
         cx.notify();
     }
 
@@ -255,7 +265,8 @@ impl PdfPane {
             }
             Some((KeyCode::Char(c), false)) if c.is_ascii_alphabetic() => {
                 hints.typed.push(c.to_ascii_lowercase());
-                let matching: Vec<usize> = hints.items.iter().enumerate().filter(|(_, h)| h.0.starts_with(&hints.typed)).map(|(i, _)| i).collect();
+                let matching: Vec<usize> =
+                    hints.items.iter().enumerate().filter(|(_, h)| h.0.starts_with(&hints.typed)).map(|(i, _)| i).collect();
                 match matching.as_slice() {
                     [] => self.vim.hints = None,
                     [i] if hints.items[*i].0 == hints.typed => {
@@ -376,12 +387,18 @@ impl PdfPane {
             let (mut item, mut offset) = motion(&items, (visual.head.item, visual.head.offset), step);
             let mut next_page = page;
             // Past the page's first or last line: the next page's text.
-            if (item, offset) == (visual.head.item, visual.head.offset) && matches!(step, Motion::Down | Motion::Right | Motion::WordNext | Motion::Up | Motion::Left | Motion::WordBack) {
+            if (item, offset) == (visual.head.item, visual.head.offset)
+                && matches!(step, Motion::Down | Motion::Right | Motion::WordNext | Motion::Up | Motion::Left | Motion::WordBack)
+            {
                 let forward = matches!(step, Motion::Down | Motion::Right | Motion::WordNext);
                 let other = if forward { page + 1 } else { page.wrapping_sub(1) };
                 if let Some(other_text) = self.texts.get(&other).filter(|t| !t.items.is_empty()) {
                     next_page = other;
-                    item = if forward { other_text.items.iter().position(|i| i.units > 0).unwrap_or(0) } else { other_text.items.iter().rposition(|i| i.units > 0).unwrap_or(0) };
+                    item = if forward {
+                        other_text.items.iter().position(|i| i.units > 0).unwrap_or(0)
+                    } else {
+                        other_text.items.iter().rposition(|i| i.units > 0).unwrap_or(0)
+                    };
                     offset = 0;
                 }
             }

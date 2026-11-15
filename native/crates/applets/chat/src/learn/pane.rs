@@ -281,7 +281,12 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl LearnPane {
-    pub fn new(workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> LearnPane {
+    pub fn new(
+        workspace: Option<crate::chat::workspace_api::Workspace>,
+        state: &Map<String, Value>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> LearnPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {
@@ -320,7 +325,14 @@ impl LearnPane {
 
     /// A pane with nothing read yet: no scan, not one of the panes the
     /// tutor's context reads (`new` and `inline_visual` build on it).
-    pub(in crate::learn) fn bare(vault: Option<PathBuf>, page: Page, reading_settings: super::explainer::reading::ReadingSettings, graph: Entity<super::graph_view::LessonGraph>, subscriptions: Vec<Subscription>, cx: &mut Context<Self>) -> LearnPane {
+    pub(in crate::learn) fn bare(
+        vault: Option<PathBuf>,
+        page: Page,
+        reading_settings: super::explainer::reading::ReadingSettings,
+        graph: Entity<super::graph_view::LessonGraph>,
+        subscriptions: Vec<Subscription>,
+        cx: &mut Context<Self>,
+    ) -> LearnPane {
         // Every notify may follow a change to the library: what `derived`
         // keeps is worked out again, but for the course page's scroll.
         let mut subscriptions = subscriptions;
@@ -417,7 +429,12 @@ impl LearnPane {
             let library = Library::scan(&vault, today());
             // How far each explainer has been read, and how long each takes.
             let records = super::explainer::reading::load_records(&vault);
-            let estimates: std::collections::HashMap<String, f32> = library.lessons.iter().flat_map(|l| l.pages.iter()).filter_map(|p| super::explainer::reading::estimate(&vault.join(p)).map(|s| (p.clone(), s))).collect();
+            let estimates: std::collections::HashMap<String, f32> = library
+                .lessons
+                .iter()
+                .flat_map(|l| l.pages.iter())
+                .filter_map(|p| super::explainer::reading::estimate(&vault.join(p)).map(|s| (p.clone(), s)))
+                .collect();
             // Each lesson's explainers run the format's runtime the app was built with.
             for data in &library.lessons {
                 if let Some((folder, _)) = data.lesson.path.rsplit_once('/')
@@ -470,7 +487,11 @@ impl LearnPane {
                     this.study = None;
                     this.page = Page::Today;
                 }
-                if this.selected.as_ref().is_some_and(|s| this.find_atom(s).is_none() && this.find_test(s).is_none() && this.find_assignment(s).is_none()) {
+                if this
+                    .selected
+                    .as_ref()
+                    .is_some_and(|s| this.find_atom(s).is_none() && this.find_test(s).is_none() && this.find_assignment(s).is_none())
+                {
                     this.selected = None;
                 }
                 if std::mem::take(&mut this.rescan) {
@@ -547,7 +568,11 @@ impl LearnPane {
     pub fn select_atom(&mut self, path: Option<String>, cx: &mut Context<Self>) {
         // On the whole map, a node of another lesson opens that lesson, still selected.
         if let (Some(atom), Page::Lesson(open)) = (path.as_ref(), &self.page)
-            && let Some(lesson) = self.library.lessons.iter().find(|d| d.atoms.iter().any(|a| &a.path == atom) || d.tests.iter().any(|t| &t.path == atom) || d.assignments.iter().any(|a| &a.path == atom))
+            && let Some(lesson) = self.library.lessons.iter().find(|d| {
+                d.atoms.iter().any(|a| &a.path == atom)
+                    || d.tests.iter().any(|t| &t.path == atom)
+                    || d.assignments.iter().any(|a| &a.path == atom)
+            })
             && &lesson.lesson.path != open
         {
             let lesson = lesson.lesson.path.clone();
@@ -608,7 +633,8 @@ impl LearnPane {
         let lesson = data.lesson.clone();
         match super::agents::start_tutor(&vault, &lesson, cx) {
             Ok(tutor) => {
-                let written = self.read_note(&lesson.path).and_then(|text| props::set(&text, &[("tutor", PropertyValue::Text(tutor.clone()))]));
+                let written =
+                    self.read_note(&lesson.path).and_then(|text| props::set(&text, &[("tutor", PropertyValue::Text(tutor.clone()))]));
                 match written {
                     Ok(text) => {
                         self.library.lessons[li].lesson.tutor = Some(tutor);
@@ -645,7 +671,10 @@ impl LearnPane {
             self.notice = Some(("Learn's chat store couldn't be opened.".into(), true));
             return;
         }
-        let view = cx.new(|cx| crate::chat::ChatPane::new_in(vault.clone(), crate::chat::Space::Learn, true, self.workspace.clone(), &state, window, cx).expect("the Learn store opened above"));
+        let view = cx.new(|cx| {
+            crate::chat::ChatPane::new_in(vault.clone(), crate::chat::Space::Learn, true, self.workspace.clone(), &state, window, cx)
+                .expect("the Learn store opened above")
+        });
         let chats = self.lesson_chats();
         let me = cx.entity().downgrade();
         view.update(cx, |pane, cx| {
@@ -775,7 +804,10 @@ impl LearnPane {
             return self.find_test(&run.test).map(|(li, _)| self.library.lessons[li].lesson.path.clone()).or_else(|| of_page(&run.from));
         }
         if let Some(run) = &self.assignment_run {
-            return self.find_assignment(&run.path).map(|(li, _)| self.library.lessons[li].lesson.path.clone()).or_else(|| of_page(&run.from));
+            return self
+                .find_assignment(&run.path)
+                .map(|(li, _)| self.library.lessons[li].lesson.path.clone())
+                .or_else(|| of_page(&run.from));
         }
         if let Some(session) = &self.session {
             return session.shown.as_ref().map(|(lesson, _)| lesson.clone()).or_else(|| of_page(&session.from));
@@ -803,23 +835,43 @@ impl LearnPane {
         let link = |path: &str, title: &str| format!("[[{}|{title}]]", path.trim_end_matches(".md"));
         if let Some((_, _, test)) = self.test_now() {
             let run = self.test_run.as_ref()?;
-            let state = if run.results { "its results".to_owned() } else if run.grades.is_some() { "it, finished".to_owned() } else { format!("question {} of {}", run.index + 1, test.questions.len()) };
-            return Some(format!("taking the {} {} ({state}); never give away its answers while it is being taken", test.kind.label().to_lowercase(), link(&test.path, &test.title)));
+            let state = if run.results {
+                "its results".to_owned()
+            } else if run.grades.is_some() {
+                "it, finished".to_owned()
+            } else {
+                format!("question {} of {}", run.index + 1, test.questions.len())
+            };
+            return Some(format!(
+                "taking the {} {} ({state}); never give away its answers while it is being taken",
+                test.kind.label().to_lowercase(),
+                link(&test.path, &test.title)
+            ));
         }
         if let Some((li, _, a)) = self.assignment_now() {
             let run = self.assignment_run.as_ref()?;
             let part = a.part(run.part).map(|p| format!("part {} ({})", p.number, p.title)).unwrap_or_default();
             let _ = li;
-            return Some(format!("the assignment {} ({}; {part}){}", link(&a.path, &a.heading), a.status.label().to_lowercase(), if a.help == learn::assignment::HelpMode::HintsOnly { "; hints only: never a worked solution" } else { "" }));
+            return Some(format!(
+                "the assignment {} ({}; {part}){}",
+                link(&a.path, &a.heading),
+                a.status.label().to_lowercase(),
+                if a.help == learn::assignment::HelpMode::HintsOnly { "; hints only: never a worked solution" } else { "" }
+            ));
         }
         if let (Some(session), Some((li, ai))) = (&self.session, self.current()) {
             let atom = &self.library.lessons[li].atoms[ai];
-            return Some(format!("reviewing memories: {} ({})", link(&atom.path, &atom.title), if session.revealed { "its answer shown" } else { "recalling it, the answer not shown yet" }));
+            return Some(format!(
+                "reviewing memories: {} ({})",
+                link(&atom.path, &atom.title),
+                if session.revealed { "its answer shown" } else { "recalling it, the answer not shown yet" }
+            ));
         }
         match &self.page {
             Page::Explainer(path) => {
                 let state = self.explainer.as_ref()?;
-                let title = state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill());
+                let title =
+                    state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill());
                 Some(format!("the explainer {}", link(path, &title)))
             }
             Page::Lesson(_) => {
@@ -827,17 +879,31 @@ impl LearnPane {
                 let data = &self.library.lessons[li];
                 match self.selected.as_ref() {
                     Some(path) => {
-                        let title = data.atoms.iter().find(|a| &a.path == path).map(|a| a.title.clone()).or_else(|| data.tests.iter().find(|t| &t.path == path).map(|t| t.title.clone())).or_else(|| data.assignments.iter().find(|a| &a.path == path).map(|a| a.heading.clone()))?;
+                        let title = data
+                            .atoms
+                            .iter()
+                            .find(|a| &a.path == path)
+                            .map(|a| a.title.clone())
+                            .or_else(|| data.tests.iter().find(|t| &t.path == path).map(|t| t.title.clone()))
+                            .or_else(|| data.assignments.iter().find(|a| &a.path == path).map(|a| a.heading.clone()))?;
                         Some(format!("the lesson's graph, with {} selected", link(path, &title)))
                     }
                     None => Some("the lesson's graph".to_owned()),
                 }
             }
-            Page::Course(_) => Some(format!("the lesson's course page, {} tab (its units, assignments, grades, skills and your changes)", super::course_page::TABS[self.course_tab.min(super::course_page::TABS.len() - 1)].to_lowercase())),
+            Page::Course(_) => Some(format!(
+                "the lesson's course page, {} tab (its units, assignments, grades, skills and your changes)",
+                super::course_page::TABS[self.course_tab.min(super::course_page::TABS.len() - 1)].to_lowercase()
+            )),
             Page::Skill(path) => {
                 let (li, ai) = self.find_atom(path)?;
                 let atom = &self.library.lessons[li].atoms[ai];
-                let item = self.study.as_ref().and_then(|s| atom.content.get(s.item)).map(|c| format!(", at its study item {}", c.label())).unwrap_or_default();
+                let item = self
+                    .study
+                    .as_ref()
+                    .and_then(|s| atom.content.get(s.item))
+                    .map(|c| format!(", at its study item {}", c.label()))
+                    .unwrap_or_default();
                 Some(format!("the skill {}'s page (its estimate, study items, check and evidence){item}", link(path, &atom.title)))
             }
             _ => None,
@@ -875,7 +941,11 @@ impl LearnPane {
         let path = state.path.clone();
         let title = state.loaded.as_ref().map(|l| l.doc.title.clone()).filter(|t| !t.is_empty()).unwrap_or_else(|| state.default_skill());
         let lesson = self.lesson_holding(&path).or_else(|| self.current_lesson());
-        let named = lesson.as_ref().and_then(|l| self.library.lesson_at(l)).map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default();
+        let named = lesson
+            .as_ref()
+            .and_then(|l| self.library.lesson_at(l))
+            .map(|li| self.library.lessons[li].lesson.title.clone())
+            .unwrap_or_default();
         let record = super::agents::explainer_record(&path, &title, lesson.as_deref().map(|l| (l, named.as_str())), &selected);
         // Added: the selection (and its toolbar) goes, as the browser's does.
         if let Some(state) = self.explainer.as_ref() {
@@ -917,7 +987,9 @@ impl LearnPane {
 
     /// Whether the lesson list shows: never while a lesson is open.
     pub(super) fn list_shown(&self) -> bool {
-        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_)) && self.assignment_run.is_none() && (self.width.get() >= DOCK_WIDTH || self.list_open)
+        !matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_))
+            && self.assignment_run.is_none()
+            && (self.width.get() >= DOCK_WIDTH || self.list_open)
     }
 
     pub fn open_note(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -933,7 +1005,11 @@ impl LearnPane {
     /// New lesson: the goal form, focused.
     pub fn start_new_lesson(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.draft.is_none() {
-            let goal = cx.new(|cx| ui::TextareaState::new(window, cx).auto_grow(4, 12).placeholder("What do you want to learn, and why? Say what you already know, too."));
+            let goal = cx.new(|cx| {
+                ui::TextareaState::new(window, cx)
+                    .auto_grow(4, 12)
+                    .placeholder("What do you want to learn, and why? Say what you already know, too.")
+            });
             // Typing in either number redraws the form, for its summary.
             let pane = cx.entity().downgrade();
             let redraw = move |_: String, _: &mut Window, cx: &mut App| {
@@ -941,7 +1017,15 @@ impl LearnPane {
             };
             let daily = cx.new(|cx| ui::TextInput::new("Not sure", "30", window, cx, redraw.clone()));
             let length = cx.new(|cx| ui::TextInput::new("No end", "", window, cx, redraw));
-            self.draft = Some(Draft { goal, daily, day_unit: lesson::DayUnit::Minutes, length, length_unit: lesson::LengthUnit::Weeks, error: None, naming: false });
+            self.draft = Some(Draft {
+                goal,
+                daily,
+                day_unit: lesson::DayUnit::Minutes,
+                length,
+                length_unit: lesson::LengthUnit::Weeks,
+                error: None,
+                naming: false,
+            });
         }
         self.page = Page::NewLesson;
         self.list_open = false;
@@ -1011,7 +1095,8 @@ impl LearnPane {
         // Settings → Text generation's model, as chat titles use.
         let model = crate::chat::model_picker::text_model(crate::text_models::TextFeature::Text, cx);
         let prompt = chat_model::instructions::lesson_title_prompt(&goal, settings.title_instructions.as_deref());
-        let task = cx.background_executor().spawn(async move { chat_runtime::titles::generate_title(&model, prompt, LESSON_TITLE_TIMEOUT_MS) });
+        let task =
+            cx.background_executor().spawn(async move { chat_runtime::titles::generate_title(&model, prompt, LESSON_TITLE_TIMEOUT_MS) });
         cx.spawn(async move |this, cx| {
             let generated = task.await;
             let _ = this.update(cx, |this, cx| {
@@ -1051,13 +1136,21 @@ impl LearnPane {
         let (folder, _) = lesson::paths(&title);
         // No model of its own: its tutor chats start on Settings → Chat's Tutor model.
         let content = lesson::new_note(&title, &goal, pace, None, today());
-        match crate::kind_notes::create(&vault, &folder, &title, &content, chrono::Local::now().naive_local(), crate::kind_notes::Taken::Refuse) {
+        match crate::kind_notes::create(
+            &vault,
+            &folder,
+            &title,
+            &content,
+            chrono::Local::now().naive_local(),
+            crate::kind_notes::Taken::Refuse,
+        ) {
             Ok(created) => {
                 // Its tutor starts at once, and the popup opens on it.
                 if let Some(parsed) = lesson::Lesson::parse(&created.path, &created.content) {
                     match super::agents::start_tutor(&vault, &parsed, cx) {
                         Ok(tutor) => {
-                            let recorded = props::set(&created.content, &[("tutor", PropertyValue::Text(tutor))]).and_then(|text| std::fs::write(vault.join(&created.path), text).map_err(|e| e.to_string()));
+                            let recorded = props::set(&created.content, &[("tutor", PropertyValue::Text(tutor))])
+                                .and_then(|text| std::fs::write(vault.join(&created.path), text).map_err(|e| e.to_string()));
                             if let Err(error) = recorded {
                                 self.notice = Some((format!("The tutor started, but the lesson couldn't record it: {error}"), true));
                             }
@@ -1090,7 +1183,21 @@ impl LearnPane {
     /// Starts a review of today's queue, of one lesson or all.
     pub fn start_review(&mut self, lesson: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
         let only = lesson.map(|li| self.library.lessons[li].lesson.path.clone());
-        let mut session = Session { shown: None, left: 0, only, one: false, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, kind: None, reviewed: 0, from: self.page.clone() };
+        let mut session = Session {
+            shown: None,
+            left: 0,
+            only,
+            one: false,
+            waiting: None,
+            _clock: None,
+            revealed: false,
+            answer: None,
+            typed: String::new(),
+            checked: None,
+            kind: None,
+            reviewed: 0,
+            from: self.page.clone(),
+        };
         self.pick_next(&mut session);
         self.start_session(session, window, cx);
     }
@@ -1103,7 +1210,25 @@ impl LearnPane {
             return;
         }
         let shown = Some((self.library.lessons[lesson].lesson.path.clone(), a.path.clone()));
-        self.start_session(Session { shown, left: 1, only: None, one: true, waiting: None, _clock: None, revealed: false, answer: None, typed: String::new(), checked: None, kind: None, reviewed: 0, from: self.page.clone() }, window, cx);
+        self.start_session(
+            Session {
+                shown,
+                left: 1,
+                only: None,
+                one: true,
+                waiting: None,
+                _clock: None,
+                revealed: false,
+                answer: None,
+                typed: String::new(),
+                checked: None,
+                kind: None,
+                reviewed: 0,
+                from: self.page.clone(),
+            },
+            window,
+            cx,
+        );
     }
 
     /// Shows the memory to recall next, from what's due now; with none,
@@ -1236,7 +1361,9 @@ impl LearnPane {
         // marked known is `skipped`, which adds no evidence to its measure.
         let skill_known = matches!(source, Source::Known) && atom.kind == learn::atom::Kind::Skill;
         let (line, score, evidence) = match source {
-            Source::Recall => (log::line(local, &atom.title, rating, first, &next), if rating == Rating::Again { 0. } else { 1. }, atom.evidence),
+            Source::Recall => {
+                (log::line(local, &atom.title, rating, first, &next), if rating == Rating::Again { 0. } else { 1. }, atom.evidence)
+            }
             Source::Known => (log::line(local, &atom.title, rating, first, &next), 1., atom.evidence),
         };
         // A deck card's review goes to its deck's schedule note; an atom
@@ -1253,7 +1380,11 @@ impl LearnPane {
             None => {
                 let text = std::fs::read_to_string(vault.join(&atom_path)).map_err(|e| format!("Couldn't read {atom_path}: {e}"))?;
                 let text = props::set(&text, &atom::memory_properties(&memory))?;
-                let text = if skill_known { props::set(&text, &atom::skip_properties(at))? } else { props::set(&text, &atom::result_properties(score, evidence))? };
+                let text = if skill_known {
+                    props::set(&text, &atom::skip_properties(at))?
+                } else {
+                    props::set(&text, &atom::result_properties(score, evidence))?
+                };
                 (atom_path, text)
             }
         };
@@ -1285,7 +1416,10 @@ impl LearnPane {
     pub(super) fn refresh_card_places(&mut self) {
         let Some(vault) = self.vault.clone() else { return };
         let records = &self.reading_records;
-        self.library.set_explainer_progress(|page| records.get(page).map(|r| (r.furthest, r.read)), |page| std::fs::read_to_string(vault.join(page)).ok());
+        self.library.set_explainer_progress(
+            |page| records.get(page).map(|r| (r.furthest, r.read)),
+            |page| std::fs::read_to_string(vault.join(page)).ok(),
+        );
     }
 
     /// Writes notes, in order, and tells the vault index. Learn reads a
@@ -1322,7 +1456,8 @@ impl LearnPane {
                 }
                 let mut written = Vec::new();
                 for (path, base, text) in closed {
-                    crate::text_files::write_file_merged(&vault.join(&path), base.as_deref(), &text).map_err(|e| format!("Couldn't save {path}: {e}"))?;
+                    crate::text_files::write_file_merged(&vault.join(&path), base.as_deref(), &text)
+                        .map_err(|e| format!("Couldn't save {path}: {e}"))?;
                     written.push(path);
                 }
                 crate::index::of(&vault).touched(written);
@@ -1371,7 +1506,11 @@ impl LearnPane {
                 cx.notify();
             }
             Some(page) => {
-                if self.vault.as_ref().is_some_and(|vault| std::fs::read_to_string(vault.join(&page)).is_ok_and(|html| learn::explainer::uses_format(&html))) {
+                if self
+                    .vault
+                    .as_ref()
+                    .is_some_and(|vault| std::fs::read_to_string(vault.join(&page)).is_ok_and(|html| learn::explainer::uses_format(&html)))
+                {
                     self.open_native_explainer(&page, cx);
                 } else {
                     cx.emit(LearnEvent::OpenFile(page))
@@ -1473,9 +1612,16 @@ impl LearnPane {
             .detach();
             return;
         }
-        let in_lesson = |l: &learn::library::LessonData| l.lesson.path.rsplit_once('/').is_some_and(|(folder, _)| page.starts_with(&format!("{folder}/")));
-        let lessons: Vec<usize> = (0..self.library.lessons.len()).filter(|&li| in_lesson(&self.library.lessons[li])).chain(0..self.library.lessons.len()).collect();
-        let found = lessons.into_iter().find_map(|li| self.library.lessons[li].atoms.iter().position(|a| learn::props::same_name(&a.title, skill)).map(|ai| (li, ai)));
+        let in_lesson = |l: &learn::library::LessonData| {
+            l.lesson.path.rsplit_once('/').is_some_and(|(folder, _)| page.starts_with(&format!("{folder}/")))
+        };
+        let lessons: Vec<usize> = (0..self.library.lessons.len())
+            .filter(|&li| in_lesson(&self.library.lessons[li]))
+            .chain(0..self.library.lessons.len())
+            .collect();
+        let found = lessons
+            .into_iter()
+            .find_map(|li| self.library.lessons[li].atoms.iter().position(|a| learn::props::same_name(&a.title, skill)).map(|ai| (li, ai)));
         let Some((li, ai)) = found else {
             self.notice = Some((format!("No skill named {skill} in Learn."), true));
             cx.notify();
@@ -1492,7 +1638,8 @@ impl LearnPane {
         self.test_run = None;
         self.page = Page::Lesson(lesson);
         self.selected = Some(atom);
-        self.notice = Some((format!("No quiz is waiting for {title} yet: the lesson's tutor writes one once its explainer has been read."), false));
+        self.notice =
+            Some((format!("No quiz is waiting for {title} yet: the lesson's tutor writes one once its explainer has been read."), false));
         cx.notify();
     }
 
@@ -1506,7 +1653,9 @@ impl LearnPane {
     pub fn shown_for_test(&self) -> (Page, Vec<String>, usize, Option<(String, bool)>) {
         let titles = self.library.lessons.iter().map(|l| l.lesson.title.clone()).collect();
         let queue = self.library.queue(&self.scheduler, now(), None).len();
-        let review = self.current().map(|(li, ai)| (self.library.lessons[li].atoms[ai].title.clone(), self.session.as_ref().is_some_and(|s| s.revealed)));
+        let review = self
+            .current()
+            .map(|(li, ai)| (self.library.lessons[li].atoms[ai].title.clone(), self.session.as_ref().is_some_and(|s| s.revealed)));
         (self.page.clone(), titles, queue, review)
     }
 

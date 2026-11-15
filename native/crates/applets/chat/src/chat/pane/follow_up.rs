@@ -165,7 +165,12 @@ impl ChatPane {
     /// follow-up while a reply runs; else Steer with the first queued message.
     pub(super) fn shift_command_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let text = self.composer.read(cx).text().to_owned();
-        if self.reply_running(cx) && !text.trim().is_empty() && self.send_shortcut(cx).requires_modifier(&text) && !self.answering() && !self.queue_editing() {
+        if self.reply_running(cx)
+            && !text.trim().is_empty()
+            && self.send_shortcut(cx).requires_modifier(&text)
+            && !self.answering()
+            && !self.queue_editing()
+        {
             self.send_opposite(window, cx);
             return true;
         }

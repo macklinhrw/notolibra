@@ -41,7 +41,8 @@ fn heading_level(line: &str) -> Option<usize> {
 /// The Highlights section: its heading's line and the line after its last
 /// (the next heading of its level or above, or the end).
 fn section(lines: &[&str], from: usize) -> Option<(usize, usize)> {
-    let heading = (from..lines.len()).find(|&i| heading_level(lines[i]).is_some() && lines[i].trim_start_matches('#').trim().eq_ignore_ascii_case("highlights"))?;
+    let heading = (from..lines.len())
+        .find(|&i| heading_level(lines[i]).is_some() && lines[i].trim_start_matches('#').trim().eq_ignore_ascii_case("highlights"))?;
     let level = heading_level(lines[heading])?;
     let end = (heading + 1..lines.len()).find(|&i| heading_level(lines[i]).is_some_and(|l| l <= level)).unwrap_or(lines.len());
     Some((heading, end))
@@ -194,7 +195,8 @@ pub fn set_color(markdown: &str, pdf: &str, location: &Location, color: Option<&
     let line = lines[item.start];
     let Some((fragment, range)) = link_fragment(line, pdf) else { return markdown.to_owned() };
     let mut params: Vec<&str> = fragment.split('&').filter(|param| !param.starts_with("color=")).collect();
-    let encoded = color.filter(|c| links::pdf_color(Some(c)).is_some()).map(|c| format!("color={}", note_model::rename::encode_uri_component(c)));
+    let encoded =
+        color.filter(|c| links::pdf_color(Some(c)).is_some()).map(|c| format!("color={}", note_model::rename::encode_uri_component(c)));
     if let Some(encoded) = &encoded {
         params.push(encoded);
     }
@@ -316,7 +318,10 @@ mod tests {
         assert!(added.contains("## Highlights\n- “Early” ([[/Papers/A%20paper.pdf#page=2&selection=1,0,1,4|p.2]])\n- “Later”"), "{added}");
         let late = at(7, [1, 0, 1, 4], None);
         let added = add(note, PDF, &late, &entry(PDF, &late, "Late", None));
-        assert!(added.contains("|p.5]])\n- “Late” ([[/Papers/A%20paper.pdf#page=7&selection=1,0,1,4|p.7]])\n- \n\n## Questions"), "{added}");
+        assert!(
+            added.contains("|p.5]])\n- “Late” ([[/Papers/A%20paper.pdf#page=7&selection=1,0,1,4|p.7]])\n- \n\n## Questions"),
+            "{added}"
+        );
         // The note's own link to page 9 isn't a highlight.
         let nine = at(9, [1, 0, 1, 4], None);
         assert_eq!(remove(note, PDF, &nine), note);

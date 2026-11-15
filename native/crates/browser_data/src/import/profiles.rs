@@ -44,15 +44,57 @@ pub struct Browser {
 /// Every browser discovery looks for, Firefox family first.
 pub const BROWSERS: &[Browser] = &[
     Browser { id: "zen", name: "Zen", family: Family::Firefox, mac: "zen", windows: "zen", linux: ".zen" },
-    Browser { id: "firefox", name: "Firefox", family: Family::Firefox, mac: "Firefox", windows: "Mozilla/Firefox", linux: ".mozilla/firefox" },
+    Browser {
+        id: "firefox",
+        name: "Firefox",
+        family: Family::Firefox,
+        mac: "Firefox",
+        windows: "Mozilla/Firefox",
+        linux: ".mozilla/firefox",
+    },
     Browser { id: "librewolf", name: "LibreWolf", family: Family::Firefox, mac: "librewolf", windows: "librewolf", linux: ".librewolf" },
     Browser { id: "floorp", name: "Floorp", family: Family::Firefox, mac: "Floorp", windows: "Floorp", linux: ".floorp" },
     Browser { id: "waterfox", name: "Waterfox", family: Family::Firefox, mac: "Waterfox", windows: "Waterfox", linux: ".waterfox" },
-    Browser { id: "chrome", name: "Google Chrome", family: Family::Chromium, mac: "Google/Chrome", windows: "Google/Chrome/User Data", linux: ".config/google-chrome" },
-    Browser { id: "arc", name: "Arc", family: Family::Chromium, mac: "Arc/User Data", windows: "Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc/User Data", linux: "" },
-    Browser { id: "brave", name: "Brave", family: Family::Chromium, mac: "BraveSoftware/Brave-Browser", windows: "BraveSoftware/Brave-Browser/User Data", linux: ".config/BraveSoftware/Brave-Browser" },
-    Browser { id: "helium", name: "Helium", family: Family::Chromium, mac: "net.imput.helium", windows: "imput/Helium/User Data", linux: ".config/net.imput.helium" },
-    Browser { id: "edge", name: "Microsoft Edge", family: Family::Chromium, mac: "Microsoft Edge", windows: "Microsoft/Edge/User Data", linux: ".config/microsoft-edge" },
+    Browser {
+        id: "chrome",
+        name: "Google Chrome",
+        family: Family::Chromium,
+        mac: "Google/Chrome",
+        windows: "Google/Chrome/User Data",
+        linux: ".config/google-chrome",
+    },
+    Browser {
+        id: "arc",
+        name: "Arc",
+        family: Family::Chromium,
+        mac: "Arc/User Data",
+        windows: "Packages/TheBrowserCompany.Arc_ttt1ap7aakyb4/LocalCache/Local/Arc/User Data",
+        linux: "",
+    },
+    Browser {
+        id: "brave",
+        name: "Brave",
+        family: Family::Chromium,
+        mac: "BraveSoftware/Brave-Browser",
+        windows: "BraveSoftware/Brave-Browser/User Data",
+        linux: ".config/BraveSoftware/Brave-Browser",
+    },
+    Browser {
+        id: "helium",
+        name: "Helium",
+        family: Family::Chromium,
+        mac: "net.imput.helium",
+        windows: "imput/Helium/User Data",
+        linux: ".config/net.imput.helium",
+    },
+    Browser {
+        id: "edge",
+        name: "Microsoft Edge",
+        family: Family::Chromium,
+        mac: "Microsoft Edge",
+        windows: "Microsoft/Edge/User Data",
+        linux: ".config/microsoft-edge",
+    },
 ];
 
 pub fn browser(id: &str) -> Option<&'static Browser> {
@@ -141,11 +183,8 @@ pub fn firefox_profiles(browser: &'static Browser, dir: &Path) -> Vec<SourceProf
     let sections = parse_ini(&text);
     let get = |keys: &[(String, String)], name: &str| keys.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
     // Each installation's default profile (its `Path` value).
-    let mut install_defaults: Vec<String> = sections
-        .iter()
-        .filter(|(name, _)| name.starts_with("Install"))
-        .filter_map(|(_, keys)| get(keys, "Default"))
-        .collect();
+    let mut install_defaults: Vec<String> =
+        sections.iter().filter(|(name, _)| name.starts_with("Install")).filter_map(|(_, keys)| get(keys, "Default")).collect();
     if let Ok(installs) = std::fs::read_to_string(dir.join("installs.ini")) {
         install_defaults.extend(parse_ini(&installs).iter().filter_map(|(_, keys)| get(keys, "Default")));
     }
@@ -160,7 +199,8 @@ pub fn firefox_profiles(browser: &'static Browser, dir: &Path) -> Vec<SourceProf
         if !path.is_dir() {
             continue;
         }
-        let default = if install_defaults.is_empty() { get(keys, "Default").as_deref() == Some("1") } else { install_defaults.contains(&path_value) };
+        let default =
+            if install_defaults.is_empty() { get(keys, "Default").as_deref() == Some("1") } else { install_defaults.contains(&path_value) };
         let name = get(keys, "Name").unwrap_or_else(|| path_value.rsplit('/').next().unwrap_or(&path_value).to_owned());
         profiles.push(SourceProfile { browser, name, path, default });
     }

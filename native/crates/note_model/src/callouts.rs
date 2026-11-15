@@ -13,10 +13,8 @@ use markdown::{Node, NodeKind, Tree};
 use crate::text::{is_js_space, js_trim_end, line_end, line_start};
 
 /// The canonical styles. Unknown types render as `note`.
-pub const CALLOUT_STYLES: &[&str] = &[
-    "note", "abstract", "info", "todo", "tip", "success", "question", "warning", "failure",
-    "danger", "bug", "example", "quote",
-];
+pub const CALLOUT_STYLES: &[&str] =
+    &["note", "abstract", "info", "todo", "tip", "success", "question", "warning", "failure", "danger", "bug", "example", "quote"];
 
 /// Obsidian's aliases, to canonical styles.
 pub const CALLOUT_ALIASES: &[(&str, &str)] = &[
@@ -65,10 +63,7 @@ pub struct CalloutHeader {
 /// at the start of `text` (`\w` is ASCII).
 pub fn callout_header(text: &str) -> Option<CalloutHeader> {
     let rest = text.strip_prefix("[!")?;
-    let name_len = rest.len()
-        - rest
-            .trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-            .len();
+    let name_len = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-').len();
     if name_len == 0 {
         return None;
     }
@@ -85,24 +80,11 @@ pub fn callout_header(text: &str) -> Option<CalloutHeader> {
     }
     let length = text.len() - rest.len() + spaces;
     let kind = name.to_ascii_lowercase();
-    let canonical = CALLOUT_ALIASES
-        .iter()
-        .find(|(alias, _)| *alias == kind)
-        .map_or(kind.as_str(), |(_, style)| style);
-    let style = CALLOUT_STYLES
-        .iter()
-        .copied()
-        .find(|style| *style == canonical)
-        .unwrap_or("note");
+    let canonical = CALLOUT_ALIASES.iter().find(|(alias, _)| *alias == kind).map_or(kind.as_str(), |(_, style)| style);
+    let style = CALLOUT_STYLES.iter().copied().find(|style| *style == canonical).unwrap_or("note");
     let mut title = kind[..1].to_ascii_uppercase();
     title.push_str(&kind[1..]);
-    Some(CalloutHeader {
-        kind,
-        style,
-        fold,
-        length,
-        title,
-    })
+    Some(CalloutHeader { kind, style, fold, length, title })
 }
 
 /// A block the editor renders as a callout widget (`CalloutModel`): an
@@ -126,9 +108,7 @@ impl CalloutModel {
 fn quote_header(text: &str, quote: Node<'_>) -> Option<(CalloutHeader, usize)> {
     let from = quote.from() as usize;
     let line = &text[from..line_end(text, from)];
-    let after = line
-        .strip_prefix('>')
-        .map_or(line, |rest| rest.strip_prefix([' ', '\t']).unwrap_or(rest));
+    let after = line.strip_prefix('>').map_or(line, |rest| rest.strip_prefix([' ', '\t']).unwrap_or(rest));
     let start = from + (line.len() - after.len());
     callout_header(after).map(|header| (header, start))
 }
@@ -150,10 +130,7 @@ pub fn callout_models_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>)
         if node.index() < skip_until {
             continue;
         }
-        if matches!(
-            node.kind(),
-            NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock
-        ) {
+        if matches!(node.kind(), NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock) {
             skip_until = node.index() + node.descendants().count() as u32;
             continue;
         }
@@ -161,24 +138,15 @@ pub fn callout_models_in(text: &str, tree: &Tree, nodes: std::ops::Range<usize>)
             continue;
         }
         let mut outer = node;
-        while let Some(parent) = outer
-            .parent()
-            .filter(|parent| parent.is(NodeKind::Blockquote))
-        {
+        while let Some(parent) = outer.parent().filter(|parent| parent.is(NodeKind::Blockquote)) {
             outer = parent;
         }
-        if !outer
-            .parent()
-            .is_some_and(|parent| parent.is(NodeKind::Document))
-        {
+        if !outer.parent().is_some_and(|parent| parent.is(NodeKind::Document)) {
             continue;
         }
         let from = line_start(text, outer.from() as usize);
         if !result.iter().any(|model| model.from == from) {
-            result.push(CalloutModel {
-                from,
-                to: outer.to() as usize,
-            });
+            result.push(CalloutModel { from, to: outer.to() as usize });
         }
     }
     result
@@ -232,10 +200,7 @@ pub fn callout_blocks(text: &str, tree: &Tree, model: CalloutModel) -> Vec<Callo
         }
         let node = tree.node(index as u32);
         index += 1;
-        if !node.is(NodeKind::Blockquote)
-            || (node.from() as usize) < model.from
-            || node.to() as usize > model.to
-        {
+        if !node.is(NodeKind::Blockquote) || (node.from() as usize) < model.from || node.to() as usize > model.to {
             continue;
         }
         let Some((header, start)) = quote_header(text, node) else {
@@ -247,18 +212,8 @@ pub fn callout_blocks(text: &str, tree: &Tree, model: CalloutModel) -> Vec<Callo
         let title = (!title_text.is_empty()).then(|| (title_from, title_from + title_text.len()));
         let next_line = line_end(text, title_from) + 1;
         let body_from = (next_line < node.to() as usize).then_some(next_line);
-        let depth = node
-            .ancestors()
-            .filter(|a| a.is(NodeKind::Blockquote))
-            .count();
-        blocks.push(CalloutBlock {
-            from: node.from() as usize,
-            to: node.to() as usize,
-            header,
-            depth,
-            title,
-            body_from,
-        });
+        let depth = node.ancestors().filter(|a| a.is(NodeKind::Blockquote)).count();
+        blocks.push(CalloutBlock { from: node.from() as usize, to: node.to() as usize, header, depth, title, body_from });
     }
     blocks
 }
@@ -273,18 +228,11 @@ pub fn callout_blocks(text: &str, tree: &Tree, model: CalloutModel) -> Vec<Callo
 /// `(from, to, inserted text)` list. Applies only to one insertion of text
 /// that doesn't start with whitespace or `>` (typing `>` continues the
 /// callout on purpose). The caller checks the `input` user event.
-pub fn callout_paragraph_break(
-    text: &str,
-    tree: &Tree,
-    changes: &[(usize, usize, &str)],
-) -> Option<usize> {
+pub fn callout_paragraph_break(text: &str, tree: &Tree, changes: &[(usize, usize, &str)]) -> Option<usize> {
     let &[(from, to, inserted)] = changes else {
         return None;
     };
-    if from != to
-        || inserted.is_empty()
-        || inserted.starts_with(|c: char| is_js_space(c) || c == '>')
-    {
+    if from != to || inserted.is_empty() || inserted.starts_with(|c: char| is_js_space(c) || c == '>') {
         return None;
     }
     let at = from;
@@ -298,8 +246,5 @@ pub fn callout_paragraph_break(
     if spaces > 3 || !previous[spaces..].starts_with('>') {
         return None;
     }
-    callout_models(text, tree)
-        .iter()
-        .any(|model| model.to == start - 1)
-        .then_some(at)
+    callout_models(text, tree).iter().any(|model| model.to == start - 1).then_some(at)
 }

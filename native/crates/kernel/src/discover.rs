@@ -57,10 +57,8 @@ pub(crate) fn discover(options: &DiscoverOptions) -> Vec<KernelSpec> {
     // each check starts an interpreter.
     let candidates: Vec<&PythonEnv> = envs.iter().filter(|env| !found.covers(env)).collect();
     let versions: Vec<Option<String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = candidates
-            .iter()
-            .map(|env| scope.spawn(|| ipykernel_python_version(&env.python, path_env.as_deref())))
-            .collect();
+        let handles: Vec<_> =
+            candidates.iter().map(|env| scope.spawn(|| ipykernel_python_version(&env.python, path_env.as_deref()))).collect();
         handles.into_iter().map(|handle| handle.join().ok().flatten()).collect()
     });
     for (env, version) in candidates.into_iter().zip(versions) {
@@ -71,7 +69,13 @@ pub(crate) fn discover(options: &DiscoverOptions) -> Vec<KernelSpec> {
             name,
             display_name: format!("Python {version} ({})", env.label),
             language: "python".into(),
-            argv: vec![env.python.to_string_lossy().into_owned(), "-m".into(), "ipykernel_launcher".into(), "-f".into(), "{connection_file}".into()],
+            argv: vec![
+                env.python.to_string_lossy().into_owned(),
+                "-m".into(),
+                "ipykernel_launcher".into(),
+                "-f".into(),
+                "{connection_file}".into(),
+            ],
             env: HashMap::new(),
             interrupt_mode: InterruptMode::Signal,
             source: env.prefix.clone(),
@@ -159,7 +163,8 @@ impl Found {
             let python = std::fs::canonicalize(&env.python).ok();
             return self.specs.iter().any(|spec| {
                 let argv0 = spec.argv.first().map(PathBuf::from);
-                argv0.as_deref() == Some(env.python.as_path()) || (python.is_some() && argv0.and_then(|path| std::fs::canonicalize(path).ok()) == python)
+                argv0.as_deref() == Some(env.python.as_path())
+                    || (python.is_some() && argv0.and_then(|path| std::fs::canonicalize(path).ok()) == python)
             });
         }
         let bin = env.prefix.join("bin");
@@ -208,12 +213,13 @@ pub(crate) fn parse_kernel_json(name: &str, text: &str, source: &Path) -> Result
 /// the title names the environment.
 fn adapt_to_env(spec: &mut KernelSpec, env: &PythonEnv) {
     if let Some(argv0) = spec.argv.first_mut()
-        && !argv0.contains('/') {
-            let local = env.prefix.join("bin").join(&*argv0);
-            if local.is_file() {
-                *argv0 = local.to_string_lossy().into_owned();
-            }
+        && !argv0.contains('/')
+    {
+        let local = env.prefix.join("bin").join(&*argv0);
+        if local.is_file() {
+            *argv0 = local.to_string_lossy().into_owned();
         }
+    }
     let generic_python = spec.language.eq_ignore_ascii_case("python") && spec.display_name.starts_with("Python 3");
     spec.display_name = match env_python_version(&env.prefix) {
         Some(version) if generic_python => format!("Python {version} ({})", env.label),
@@ -252,7 +258,16 @@ fn python_envs(home: Option<&Path>, notebook_dir: Option<&Path>, path_env: Optio
                 let prefix = ancestor.join(venv);
                 if let Some(python) = env_python(&prefix) {
                     let project = ancestor.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-                    add(PythonEnv { prefix, python, label: format!("{project}/{venv}"), stem: format!("venv-{}", slug(&project)), on_path: false }, &mut envs);
+                    add(
+                        PythonEnv {
+                            prefix,
+                            python,
+                            label: format!("{project}/{venv}"),
+                            stem: format!("venv-{}", slug(&project)),
+                            on_path: false,
+                        },
+                        &mut envs,
+                    );
                 }
             }
         }
@@ -262,7 +277,16 @@ fn python_envs(home: Option<&Path>, notebook_dir: Option<&Path>, path_env: Optio
         for base in ["miniconda3", "anaconda3", "miniforge3", "mambaforge"] {
             let prefix = home.join(base);
             if let Some(python) = env_python(&prefix) {
-                add(PythonEnv { prefix: prefix.clone(), python, label: format!("{base} base"), stem: format!("conda-base-{}", slug(base)), on_path: false }, &mut envs);
+                add(
+                    PythonEnv {
+                        prefix: prefix.clone(),
+                        python,
+                        label: format!("{base} base"),
+                        stem: format!("conda-base-{}", slug(base)),
+                        on_path: false,
+                    },
+                    &mut envs,
+                );
             }
             for env in conda_envs(&prefix.join("envs")) {
                 add(env, &mut envs);
@@ -398,13 +422,21 @@ mod tests {
         let root = std::env::temp_dir().join(format!("kernel-discover-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let user = root.join("user");
-        write_spec(&user, "cs224n", r#"{"argv": ["/x/python", "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "cs224n", "language": "python"}"#);
+        write_spec(
+            &user,
+            "cs224n",
+            r#"{"argv": ["/x/python", "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "cs224n", "language": "python"}"#,
+        );
         let system = root.join("system");
         write_spec(&system, "cs224n", r#"{"argv": ["other"], "display_name": "shadowed"}"#);
         let llm = fake_env(&root.join("envs/llm"));
         let tl = fake_env(&root.join("envs/tl"));
         for env in [&llm, &tl] {
-            write_spec(&env.prefix.join("share/jupyter/kernels"), "python3", r#"{"argv": ["python", "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "Python 3 (ipykernel)", "language": "python"}"#);
+            write_spec(
+                &env.prefix.join("share/jupyter/kernels"),
+                "python3",
+                r#"{"argv": ["python", "-m", "ipykernel_launcher", "-f", "{connection_file}"], "display_name": "Python 3 (ipykernel)", "language": "python"}"#,
+            );
         }
 
         let mut found = Found::default();

@@ -154,7 +154,8 @@ pub enum Status {
 }
 
 impl Status {
-    pub const ALL: [Status; 7] = [Status::Assigned, Status::Started, Status::Submitted, Status::Grading, Status::Graded, Status::Revising, Status::Done];
+    pub const ALL: [Status; 7] =
+        [Status::Assigned, Status::Started, Status::Submitted, Status::Grading, Status::Graded, Status::Revising, Status::Done];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -358,8 +359,10 @@ impl Assignment {
         }
         let title = path.rsplit('/').next().unwrap_or(path).trim_end_matches(".md").to_owned();
         let sections = sections(body(content));
-        let section = |name: &str| sections.iter().find(|(h, _)| h.eq_ignore_ascii_case(name)).map(|(_, t)| t.trim().to_owned()).unwrap_or_default();
-        let heading = body(content).lines().find_map(|l| l.strip_prefix("# ")).map(|h| h.trim().to_owned()).unwrap_or_else(|| title.clone());
+        let section =
+            |name: &str| sections.iter().find(|(h, _)| h.eq_ignore_ascii_case(name)).map(|(_, t)| t.trim().to_owned()).unwrap_or_default();
+        let heading =
+            body(content).lines().find_map(|l| l.strip_prefix("# ")).map(|h| h.trim().to_owned()).unwrap_or_else(|| title.clone());
         Some(Assignment {
             path: path.to_owned(),
             lesson: props.text("lesson").map(link_name).unwrap_or_default(),
@@ -367,7 +370,11 @@ impl Assignment {
             source: props.text("source").map(str::to_owned),
             provenance: props.text("provenance").map(str::to_owned),
             adapted: props.text("adapted").map(str::to_owned),
-            workspace: props.text("workspace").map(|w| w.trim_matches('/').to_owned()).filter(|w| crate::question::is_relative_file(w)).unwrap_or_else(|| format!("{WORKSPACES}/{title}")),
+            workspace: props
+                .text("workspace")
+                .map(|w| w.trim_matches('/').to_owned())
+                .filter(|w| crate::question::is_relative_file(w))
+                .unwrap_or_else(|| format!("{WORKSPACES}/{title}")),
             minutes: props.number("minutes").map(|m| m.max(0.).round() as u32),
             help: if props.text("help") == Some("hints-only") { HelpMode::HintsOnly } else { HelpMode::Hints },
             capstone: props.bool("capstone").unwrap_or(false),
@@ -427,7 +434,11 @@ impl Assignment {
             return all;
         }
         let skills: Vec<&String> = self.parts.iter().filter(|p| attempt.covers(p.number)).flat_map(|p| p.skills.iter()).collect();
-        let some: Vec<usize> = all.iter().copied().filter(|&c| self.rubric[c - 1].skills.iter().any(|s| skills.iter().any(|k| props::same_name(k, s)))).collect();
+        let some: Vec<usize> = all
+            .iter()
+            .copied()
+            .filter(|&c| self.rubric[c - 1].skills.iter().any(|s| skills.iter().any(|k| props::same_name(k, s))))
+            .collect();
         if some.is_empty() { all } else { some }
     }
 
@@ -438,7 +449,12 @@ impl Assignment {
         if attempt.kind == AttemptKind::Revision {
             return Assist::PostExplanation;
         }
-        let parts: Vec<usize> = self.parts.iter().filter(|p| attempt.covers(p.number) && p.skills.iter().any(|s| props::same_name(s, skill))).map(|p| p.number).collect();
+        let parts: Vec<usize> = self
+            .parts
+            .iter()
+            .filter(|p| attempt.covers(p.number) && p.skills.iter().any(|s| props::same_name(s, skill)))
+            .map(|p| p.number)
+            .collect();
         if parts.is_empty() && attempt.help.is_empty() {
             return attempt.assist;
         }
@@ -458,7 +474,9 @@ impl Assignment {
         if total <= 0. {
             return graded.last().and_then(|a| a.score);
         }
-        let earned: f32 = (1..=self.rubric.len()).map(|c| graded.iter().rev().find_map(|a| a.grade_of(c)).map_or(0., |g| g.grade) * self.rubric[c - 1].points).sum();
+        let earned: f32 = (1..=self.rubric.len())
+            .map(|c| graded.iter().rev().find_map(|a| a.grade_of(c)).map_or(0., |g| g.grade) * self.rubric[c - 1].points)
+            .sum();
         Some(earned / total)
     }
 
@@ -470,21 +488,33 @@ impl Assignment {
     /// Passed: a score of `threshold` or more as of an unaided attempt or a
     /// redo (a revision proves nothing about doing it alone).
     pub fn passed(&self, threshold: f32) -> bool {
-        self.attempts.iter().enumerate().any(|(i, a)| a.graded.is_some() && a.kind != AttemptKind::Revision && (a.kind == AttemptKind::Redo || unaided(a)) && self.score_as_of(i).is_some_and(|s| s >= threshold - 1e-4))
+        self.attempts.iter().enumerate().any(|(i, a)| {
+            a.graded.is_some()
+                && a.kind != AttemptKind::Revision
+                && (a.kind == AttemptKind::Redo || unaided(a))
+                && self.score_as_of(i).is_some_and(|s| s >= threshold - 1e-4)
+        })
     }
-
 
     /// The parts still to finish in the open attempt (or the next one):
     /// those it covers without a passing check.
     pub fn parts_left(&self) -> Vec<usize> {
         let attempt = self.open_attempt();
-        self.parts.iter().filter(|p| attempt.is_none_or(|a| a.covers(p.number) && !a.check(p.number).is_some_and(|c| c.passed))).map(|p| p.number).filter(|&n| self.redo.as_ref().is_none_or(|r| attempt.is_some() || r.parts.is_empty() || r.parts.contains(&n))).collect()
+        self.parts
+            .iter()
+            .filter(|p| attempt.is_none_or(|a| a.covers(p.number) && !a.check(p.number).is_some_and(|c| c.passed)))
+            .map(|p| p.number)
+            .filter(|&n| self.redo.as_ref().is_none_or(|r| attempt.is_some() || r.parts.is_empty() || r.parts.contains(&n)))
+            .collect()
     }
 
     /// Minutes for a part: its own, else the assignment's spread over its
     /// parts, else [`DEFAULT_PART_MINUTES`].
     pub fn part_minutes(&self, n: usize) -> u32 {
-        self.part(n).and_then(|p| p.minutes).or_else(|| self.minutes.map(|m| m / self.parts.len().max(1) as u32)).unwrap_or(DEFAULT_PART_MINUTES)
+        self.part(n)
+            .and_then(|p| p.minutes)
+            .or_else(|| self.minutes.map(|m| m / self.parts.len().max(1) as u32))
+            .unwrap_or(DEFAULT_PART_MINUTES)
     }
 
     /// The day's minutes for it: the next part's.
@@ -532,7 +562,8 @@ fn field(line: &str) -> Option<(String, String)> {
     let rest = line.trim().strip_prefix("- ")?;
     let (key, value) = rest.split_once(':')?;
     let key = key.trim().to_lowercase();
-    (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '_' || c == '-')).then(|| (key, value.trim().to_owned()))
+    (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == ' ' || c == '_' || c == '-'))
+        .then(|| (key, value.trim().to_owned()))
 }
 
 /// `Part 1 · The engine (60 min)` → 1, `The engine`, 60.
@@ -609,7 +640,9 @@ fn time(text: &str) -> Option<DateTime<Utc>> {
 /// A local time as help lines write it (`2026-11-04 18:20`, or a day).
 fn local_time(text: &str) -> Option<DateTime<Utc>> {
     let text = text.trim();
-    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M").ok().or_else(|| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(12, 0, 0)))?;
+    let local = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M")
+        .ok()
+        .or_else(|| NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(12, 0, 0)))?;
     chrono::Local.from_local_datetime(&local).earliest().map(|t| t.with_timezone(&Utc))
 }
 
@@ -622,7 +655,8 @@ fn parse_checks(text: &str) -> Vec<(usize, CheckRun)> {
     let mut out: Vec<(usize, CheckRun)> = Vec::new();
     for item in text.split('·').map(str::trim) {
         let words: Vec<&str> = item.split_whitespace().collect();
-        if words.len() >= 3 && words[0].eq_ignore_ascii_case("part")
+        if words.len() >= 3
+            && words[0].eq_ignore_ascii_case("part")
             && let Ok(n) = words[1].parse::<usize>()
         {
             out.push((n, CheckRun { passed: words[2] == "pass", status: words[3..].join(" "), output: String::new() }));
@@ -640,7 +674,8 @@ fn parse_grade(line: &str) -> Option<CriterionGrade> {
     let criterion: usize = number.trim().parse().ok()?;
     let parts = crate::evidence::parts(rest);
     let grade: f32 = parts.first()?.trim().parse().ok()?;
-    let mut out = CriterionGrade { criterion, grade: grade.clamp(0., 1.), grader: Grader::Tutor, state: None, gap: None, note: String::new() };
+    let mut out =
+        CriterionGrade { criterion, grade: grade.clamp(0., 1.), grader: Grader::Tutor, state: None, gap: None, note: String::new() };
     for part in &parts[1..] {
         if let Some(gap) = part.strip_prefix("gap:") {
             out.gap = links(gap).into_iter().next();
@@ -711,7 +746,8 @@ fn parse_attempts(text: &str) -> Vec<Attempt> {
             };
             let lead: String = body.lines().take_while(|l| !l.starts_with("#### ")).collect::<Vec<_>>().join("\n");
             let subs = split(&body, "#### ");
-            let sub = |name: &str| subs.iter().find(|(h, _)| h.eq_ignore_ascii_case(name)).map(|(_, t)| t.trim().to_owned()).unwrap_or_default();
+            let sub =
+                |name: &str| subs.iter().find(|(h, _)| h.eq_ignore_ascii_case(name)).map(|(_, t)| t.trim().to_owned()).unwrap_or_default();
             let mut attempt = Attempt { number, kind, ..Default::default() };
             for (key, value) in lead.lines().filter_map(field) {
                 match key.as_str() {
@@ -862,7 +898,15 @@ fn attempt_text(a: &Attempt) -> String {
     sub("Stuck points", a.stuck.iter().map(|(n, t)| format!("Part {n}: {}", contained(t))).collect::<Vec<_>>().join("\n\n"));
     sub("Help", a.help.iter().map(help_text).collect::<Vec<_>>().join("\n"));
     sub("Self-critique", contained(&a.self_critique));
-    sub("Check output", a.checks.iter().filter(|(_, r)| !r.output.trim().is_empty()).map(|(n, r)| format!("##### Part {n}\n\n{}", fenced(&r.output, ""))).collect::<Vec<_>>().join("\n\n"));
+    sub(
+        "Check output",
+        a.checks
+            .iter()
+            .filter(|(_, r)| !r.output.trim().is_empty())
+            .map(|(n, r)| format!("##### Part {n}\n\n{}", fenced(&r.output, "")))
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    );
     out
 }
 
@@ -911,7 +955,11 @@ fn with_section(content: &str, name: &str, text: Option<&str>) -> String {
             let tail = &content[e..];
             format!("{}{block}{}{tail}", &content[..s], if tail.is_empty() { "" } else { "\n" })
         }
-        (Some((s, e)), None) => format!("{}{}", content[..s].trim_end_matches('\n'), if e < content.len() { format!("\n\n{}", &content[e..]) } else { "\n".into() }),
+        (Some((s, e)), None) => format!(
+            "{}{}",
+            content[..s].trim_end_matches('\n'),
+            if e < content.len() { format!("\n\n{}", &content[e..]) } else { "\n".into() }
+        ),
         (None, Some(block)) => format!("{}\n\n{block}", content.trim_end_matches('\n')),
         (None, None) => content.to_owned(),
     }
@@ -927,7 +975,11 @@ fn written(content: &str, a: &Assignment) -> Result<String, String> {
 
 /// A new assignment's note from `a` (its path, title and attempts aside).
 pub fn new_note(a: &Assignment) -> String {
-    let mut out = format!("---\ntype: assignment-atom\nlesson: {}\ntests: [{}]\n", json_string(&link(&a.lesson)), a.tests.iter().map(|t| json_string(&link(t))).collect::<Vec<_>>().join(", "));
+    let mut out = format!(
+        "---\ntype: assignment-atom\nlesson: {}\ntests: [{}]\n",
+        json_string(&link(&a.lesson)),
+        a.tests.iter().map(|t| json_string(&link(t))).collect::<Vec<_>>().join(", ")
+    );
     for (key, value) in [("source", &a.source), ("provenance", &a.provenance), ("adapted", &a.adapted)] {
         if let Some(value) = value {
             out.push_str(&format!("{key}: {}\n", json_string(value)));
@@ -1048,7 +1100,13 @@ pub fn revise(content: &str, at: DateTime<Utc>) -> Result<String, String> {
         return Err(format!("{} can be revised once it is graded.", a.heading));
     }
     let number = a.attempts.len() + 1;
-    a.attempts.push(Attempt { number, kind: AttemptKind::Revision, started: Some(at), assist: Assist::PostExplanation, ..Default::default() });
+    a.attempts.push(Attempt {
+        number,
+        kind: AttemptKind::Revision,
+        started: Some(at),
+        assist: Assist::PostExplanation,
+        ..Default::default()
+    });
     a.status = Status::Revising;
     written(content, &a)
 }
@@ -1074,7 +1132,11 @@ fn open(a: &mut Assignment) -> Result<&mut Attempt, String> {
 
 fn check_part(a: &Assignment, part: usize) -> Result<(), String> {
     if a.part(part).is_none() {
-        return Err(format!("{} has no part {part} (its parts: {}).", a.heading, numbers_text(&a.parts.iter().map(|p| p.number).collect::<Vec<_>>())));
+        return Err(format!(
+            "{} has no part {part} (its parts: {}).",
+            a.heading,
+            numbers_text(&a.parts.iter().map(|p| p.number).collect::<Vec<_>>())
+        ));
     }
     Ok(())
 }
@@ -1098,12 +1160,21 @@ pub fn record_stuck(content: &str, part: usize, text: &str) -> Result<String, St
 pub fn record_help(content: &str, at: DateTime<Utc>, part: usize, label: &str, text: &str) -> Result<String, String> {
     let mut a = parsed(content)?;
     check_part(&a, part)?;
-    let kind = HelpKind::parse(label).ok_or_else(|| format!("`{label}` isn't a kind of help: name one of {}.", HelpKind::ALL.map(|k| k.id()).join(", ")))?;
+    let kind = HelpKind::parse(label)
+        .ok_or_else(|| format!("`{label}` isn't a kind of help: name one of {}.", HelpKind::ALL.map(|k| k.id()).join(", ")))?;
     if a.help == HelpMode::HintsOnly && kind.assist() == Assist::PostExplanation {
         return Err(format!("{} is `help: hints-only`: never a worked solution or an explanation of it.", a.heading));
     }
     let attempt = open(&mut a)?;
-    attempt.help.push(Help { when: Some(at), skill: None, part: Some(part), kind, label: label.trim().to_owned(), text: text.trim().to_owned(), link: None });
+    attempt.help.push(Help {
+        when: Some(at),
+        skill: None,
+        part: Some(part),
+        kind,
+        label: label.trim().to_owned(),
+        text: text.trim().to_owned(),
+        link: None,
+    });
     attempt.assist = attempt.assist.max(kind.assist());
     written(content, &a)
 }
@@ -1274,8 +1345,20 @@ pub struct Graded {
 /// attempt is recorded once: score, evidence, one FSRS review per skill
 /// and a log line, a redo when due; status graded, or done with no redo.
 #[allow(clippy::too_many_arguments)]
-pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput], grader: Grader, feedback: &str, scheduler: &Scheduler, at: DateTime<Utc>, local: NaiveDateTime, read: impl Fn(&str) -> Result<String, String>) -> Result<Graded, String> {
-    let mut a = Assignment::parse(&data.assignments.get(ai).ok_or("No such assignment.")?.path, text).ok_or("It isn't an assignment atom.")?;
+pub fn grade(
+    data: &LessonData,
+    ai: usize,
+    text: &str,
+    grades: &[CriterionInput],
+    grader: Grader,
+    feedback: &str,
+    scheduler: &Scheduler,
+    at: DateTime<Utc>,
+    local: NaiveDateTime,
+    read: impl Fn(&str) -> Result<String, String>,
+) -> Result<Graded, String> {
+    let mut a =
+        Assignment::parse(&data.assignments.get(ai).ok_or("No such assignment.")?.path, text).ok_or("It isn't an assignment atom.")?;
     if !a.waiting() {
         return Err(match a.status {
             Status::Graded | Status::Done => format!("{} was already graded.", a.heading),
@@ -1289,7 +1372,12 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
     let criteria = a.criteria_for(&a.attempts[index]);
     for g in grades {
         if !criteria.contains(&g.criterion) {
-            return Err(format!("{} has no criterion {} to grade in this attempt (criteria: {}).", a.heading, g.criterion, numbers_text(&criteria)));
+            return Err(format!(
+                "{} has no criterion {} to grade in this attempt (criteria: {}).",
+                a.heading,
+                g.criterion,
+                numbers_text(&criteria)
+            ));
         }
         if !g.grade.is_finite() || !(0. ..=1.).contains(&g.grade) {
             return Err(format!("Criterion {}: a grade is from 0 to 1.", g.criterion));
@@ -1298,7 +1386,14 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
     let attempt = &mut a.attempts[index];
     for g in grades {
         attempt.grades.retain(|old| old.criterion != g.criterion);
-        attempt.grades.push(CriterionGrade { criterion: g.criterion, grade: g.grade, grader, state: g.state, gap: g.gap.as_deref().map(link_name).filter(|n| !n.is_empty()), note: g.note.trim().to_owned() });
+        attempt.grades.push(CriterionGrade {
+            criterion: g.criterion,
+            grade: g.grade,
+            grader,
+            state: g.state,
+            gap: g.gap.as_deref().map(link_name).filter(|n| !n.is_empty()),
+            note: g.note.trim().to_owned(),
+        });
     }
     if !feedback.trim().is_empty() {
         attempt.feedback = feedback.trim().to_owned();
@@ -1309,7 +1404,15 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
         a.status = Status::Grading;
         let note = written(text, &a)?;
         data.assignments[ai] = a.clone();
-        return Ok(Graded { files: vec![(a.path.clone(), note)], complete: false, score: None, grades: Vec::new(), redo: None, waiting, data });
+        return Ok(Graded {
+            files: vec![(a.path.clone(), note)],
+            complete: false,
+            score: None,
+            grades: Vec::new(),
+            redo: None,
+            waiting,
+            data,
+        });
     }
     // Every criterion graded: recorded once.
     let total: f32 = criteria.iter().map(|&c| a.rubric[c - 1].points).sum();
@@ -1321,7 +1424,8 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
     let parts: Vec<&Part> = a.parts.iter().filter(|p| attempt.covers(p.number)).collect();
     let failed = |p: &Part| p.check.is_some() && !attempt.check(p.number).is_some_and(|c| c.passed);
     let helped = |p: &Part| attempt.part_assist(p.number) != Assist::Unaided;
-    let clean = attempt.kind != AttemptKind::Revision && attempt.assist == Assist::Unaided && parts.iter().all(|p| !failed(p) && !helped(p));
+    let clean =
+        attempt.kind != AttemptKind::Revision && attempt.assist == Assist::Unaided && parts.iter().all(|p| !failed(p) && !helped(p));
     if attempt.kind == AttemptKind::Revision && a.redo.is_some() {
         // A revision keeps the redo already due.
     } else if clean {
@@ -1346,7 +1450,9 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
         let mine: Vec<(f32, f32)> = criteria
             .iter()
             .filter(|&&c| a.rubric[c - 1].skills.iter().any(|s| props::same_name(s, &skill)))
-            .filter_map(|&c| attempt.grade_of(c).map(|g| (g.grade, (a.assist_for(&attempt, &skill).weight() * g.state.map_or(1., State::weight)) as f32)))
+            .filter_map(|&c| {
+                attempt.grade_of(c).map(|g| (g.grade, (a.assist_for(&attempt, &skill).weight() * g.state.map_or(1., State::weight)) as f32))
+            })
             .collect();
         let weight: f32 = mine.iter().map(|(_, w)| w).sum();
         let Some(si) = data.atom_named(&skill).filter(|&i| data.atoms[i].kind == crate::atom::Kind::Skill) else { continue };
@@ -1360,7 +1466,12 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
         files.push(crate::grading::review(&mut data, si, &occasion, &grade, scheduler, at, local, &read)?);
         let next = data.atoms[si].memory.due.map(|due| short_interval(due - at)).unwrap_or_default();
         if rating >= Rating::Good {
-            let uses: Vec<String> = criteria.iter().map(|&c| &a.rubric[c - 1]).filter(|c| c.skills.iter().any(|s| props::same_name(s, &skill))).flat_map(|c| c.uses.iter().cloned()).collect();
+            let uses: Vec<String> = criteria
+                .iter()
+                .map(|&c| &a.rubric[c - 1])
+                .filter(|c| c.skills.iter().any(|s| props::same_name(s, &skill)))
+                .flat_map(|c| c.uses.iter().cloned())
+                .collect();
             credited.push((si, rating, uses));
         }
         shown.push((grade, next));
@@ -1382,11 +1493,18 @@ pub fn grade(data: &LessonData, ai: usize, text: &str, grades: &[CriterionInput]
 /// evidence follows the new grades, since the measure reads the note.
 pub fn regrade(content: &str, grades: &[CriterionInput], grader: Grader) -> Result<String, String> {
     let mut a = parsed(content)?;
-    let index = a.attempts.iter().rposition(|t| t.graded.is_some()).ok_or_else(|| format!("{} has no graded attempt to re-grade.", a.heading))?;
+    let index =
+        a.attempts.iter().rposition(|t| t.graded.is_some()).ok_or_else(|| format!("{} has no graded attempt to re-grade.", a.heading))?;
     let criteria = a.criteria_for(&a.attempts[index]);
     for g in grades {
         if !criteria.contains(&g.criterion) {
-            return Err(format!("{} has no criterion {} in attempt {} (criteria: {}).", a.heading, g.criterion, a.attempts[index].number, numbers_text(&criteria)));
+            return Err(format!(
+                "{} has no criterion {} in attempt {} (criteria: {}).",
+                a.heading,
+                g.criterion,
+                a.attempts[index].number,
+                numbers_text(&criteria)
+            ));
         }
         if !g.grade.is_finite() || !(0. ..=1.).contains(&g.grade) {
             return Err(format!("Criterion {}: a grade is from 0 to 1.", g.criterion));
@@ -1395,7 +1513,14 @@ pub fn regrade(content: &str, grades: &[CriterionInput], grader: Grader) -> Resu
     let attempt = &mut a.attempts[index];
     for g in grades {
         attempt.grades.retain(|old| old.criterion != g.criterion);
-        attempt.grades.push(CriterionGrade { criterion: g.criterion, grade: g.grade, grader, state: g.state, gap: g.gap.as_deref().map(link_name).filter(|n| !n.is_empty()), note: g.note.trim().to_owned() });
+        attempt.grades.push(CriterionGrade {
+            criterion: g.criterion,
+            grade: g.grade,
+            grader,
+            state: g.state,
+            gap: g.gap.as_deref().map(link_name).filter(|n| !n.is_empty()),
+            note: g.note.trim().to_owned(),
+        });
     }
     let total: f32 = criteria.iter().map(|&c| a.rubric[c - 1].points).sum();
     let earned: f32 = criteria.iter().map(|&c| a.attempts[index].grade_of(c).map_or(0., |g| g.grade) * a.rubric[c - 1].points).sum();
@@ -1429,15 +1554,27 @@ pub(crate) mod tests {
     #[test]
     fn the_note_reads_and_writes_back() {
         let a = Assignment::parse("Learning/Micrograd/Atoms/Assignments/Rebuild micrograd.md", NOTE).unwrap();
-        assert_eq!((a.title.as_str(), a.heading.as_str(), a.lesson.as_str()), ("Rebuild micrograd", "Rebuild micrograd from a blank file", "Micrograd"));
-        assert_eq!((a.status, a.help, a.capstone, a.minutes, a.workspace.as_str()), (Status::Assigned, HelpMode::Hints, true, Some(150), "Assignments/Rebuild micrograd"));
+        assert_eq!(
+            (a.title.as_str(), a.heading.as_str(), a.lesson.as_str()),
+            ("Rebuild micrograd", "Rebuild micrograd from a blank file", "Micrograd")
+        );
+        assert_eq!(
+            (a.status, a.help, a.capstone, a.minutes, a.workspace.as_str()),
+            (Status::Assigned, HelpMode::Hints, true, Some(150), "Assignments/Rebuild micrograd")
+        );
         assert_eq!(a.tests.len(), 3);
         assert_eq!(a.parts.len(), 2);
-        assert_eq!((a.parts[0].number, a.parts[0].title.as_str(), a.parts[0].minutes, a.parts[0].check.as_deref()), (1, "The engine", Some(60), Some("python3 check_engine.py")));
+        assert_eq!(
+            (a.parts[0].number, a.parts[0].title.as_str(), a.parts[0].minutes, a.parts[0].check.as_deref()),
+            (1, "The engine", Some(60), Some("python3 check_engine.py"))
+        );
         assert_eq!(a.parts[0].skills, ["Backward closures", "Topological sort"]);
         assert_eq!(a.rubric.len(), 4);
         assert_eq!((a.rubric[1].text.as_str(), a.rubric[1].points), ("A reused node's gradient accumulates (`+=`)", 1.));
-        assert_eq!((a.rubric[2].skills.clone(), a.rubric[2].uses.clone()), (vec!["Topological sort".to_owned()], vec!["Graphs".to_owned()]));
+        assert_eq!(
+            (a.rubric[2].skills.clone(), a.rubric[2].uses.clone()),
+            (vec!["Topological sort".to_owned()], vec!["Graphs".to_owned()])
+        );
         assert_eq!(a.goal, "Write micrograd's `Value` from an empty file.");
         assert_eq!(a.hidden_path("Learning/Micrograd"), "Learning/Micrograd/Research/Assignments/Rebuild micrograd");
         assert!(problems(&a).is_empty(), "{:?}", problems(&a));
@@ -1464,13 +1601,19 @@ pub(crate) mod tests {
         let attempt = &a.attempts[0];
         assert_eq!(attempt.assist, Assist::Hinted);
         assert_eq!(attempt.stuck, vec![(2, "the loss stayed at 6.0\n\n##### not a heading".to_owned())]);
-        assert_eq!((attempt.help[0].part, attempt.help[0].kind, attempt.help[0].text.as_str()), (Some(2), HelpKind::Hint, "print one weight's grad"));
+        assert_eq!(
+            (attempt.help[0].part, attempt.help[0].kind, attempt.help[0].text.as_str()),
+            (Some(2), HelpKind::Hint, "print one weight's grad")
+        );
         assert_eq!(a.parts_left(), [1, 2]);
         assert_eq!(a.next_minutes(), 60);
         let pass = CheckRun { passed: true, status: String::new(), output: "ok".into() };
         let text = hand_in(&text, at("2026-11-04T20:41:00Z"), &[(1, pass.clone()), (2, run.clone())], Some(165)).unwrap();
         let a = Assignment::parse("a.md", &text).unwrap();
-        assert_eq!((a.status, a.attempts[0].minutes, a.attempts[0].checks.clone()), (Status::Submitted, Some(165), vec![(1, pass), (2, run)]));
+        assert_eq!(
+            (a.status, a.attempts[0].minutes, a.attempts[0].checks.clone()),
+            (Status::Submitted, Some(165), vec![(1, pass), (2, run)])
+        );
         assert!(text.contains("- check: part 1 pass · part 2 fail · exit 1\n"), "{text}");
         assert!(text.contains("##### Part 2\n\n```\nFAIL loss 6.0\n```"));
         assert!(a.waiting() && a.open_attempt().is_none());
@@ -1504,7 +1647,10 @@ pub(crate) mod tests {
         assert_eq!(first, "Learning/Micrograd/Assignments/Rebuild micrograd/.attempts/1");
         let second = snapshot(&vault, folder, &a, 2).unwrap();
         assert!(vault.join(&second).join("engine.py").exists() && vault.join(&second).join("tests/check.py").exists());
-        assert!(!vault.join(&second).join(ATTEMPTS).exists() && !vault.join(&second).join("__pycache__").exists(), "the snapshots aren't snapshotted");
+        assert!(
+            !vault.join(&second).join(ATTEMPTS).exists() && !vault.join(&second).join("__pycache__").exists(),
+            "the snapshots aren't snapshotted"
+        );
         // Checks run in the workspace.
         let mut checked = a.clone();
         checked.parts[0].check = Some("test -f engine.py".into());

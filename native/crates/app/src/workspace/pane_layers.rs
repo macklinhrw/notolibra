@@ -80,7 +80,6 @@ pub fn topmost_at(surface: Option<CompositionSurfaceId>, point: Point<Pixels>) -
     STACK.with(|stack| stack.borrow().rects.iter().rev().find(|(_, rect)| rect.contains(&point)).map(|(s, _)| *s) == surface)
 }
 
-
 struct Blur {
     surface: WindowCompositionSurface,
     backdrop: Backdrop,
@@ -163,7 +162,11 @@ impl PaneLayers {
                 cx.notify(root.entity_id());
             }
             self.transparent = transparent;
-            window.set_background_appearance(if transparent { WindowBackgroundAppearance::Transparent } else { WindowBackgroundAppearance::Opaque });
+            window.set_background_appearance(if transparent {
+                WindowBackgroundAppearance::Transparent
+            } else {
+                WindowBackgroundAppearance::Opaque
+            });
             window.refresh();
         }
     }
@@ -194,11 +197,22 @@ impl PaneLayers {
             }
         }
         let above = above.unwrap_or(order.len());
-        let gone: Vec<String> = self.surfaces.keys().filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Surface { key: k, .. } if k == *key))).cloned().collect();
-        let gone_blurs: Vec<String> = self.blurs.keys().filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Blur { key: k, .. } if k == *key))).cloned().collect();
+        let gone: Vec<String> = self
+            .surfaces
+            .keys()
+            .filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Surface { key: k, .. } if k == *key)))
+            .cloned()
+            .collect();
+        let gone_blurs: Vec<String> = self
+            .blurs
+            .keys()
+            .filter(|key| !plan.layers.iter().any(|l| matches!(l, Layer::Blur { key: k, .. } if k == *key)))
+            .cloned()
+            .collect();
         let Ok(composition) = window.enable_window_composition() else { return };
         // Pages inside a surface leaving go back to the root first.
-        let leaving: Vec<CompositionSurfaceId> = gone.iter().filter_map(|key| self.surfaces.get(key).map(WindowCompositionSurface::id)).collect();
+        let leaving: Vec<CompositionSurfaceId> =
+            gone.iter().filter_map(|key| self.surfaces.get(key).map(WindowCompositionSurface::id)).collect();
         for surface in &leaving {
             for child in composition.children(Some(*surface)).unwrap_or_default() {
                 let _ = composition.reparent(child, None);
@@ -233,7 +247,14 @@ impl PaneLayers {
                     let Some(blur) = self.blurs.get_mut(key) else { continue };
                     let holes: Vec<(f64, f64, f64, f64)> = holes
                         .iter()
-                        .map(|h| (f64::from(f32::from(h.origin.x)), f64::from(f32::from(h.origin.y)), f64::from(f32::from(h.size.width)), f64::from(f32::from(h.size.height))))
+                        .map(|h| {
+                            (
+                                f64::from(f32::from(h.origin.x)),
+                                f64::from(f32::from(h.origin.y)),
+                                f64::from(f32::from(h.size.width)),
+                                f64::from(f32::from(h.size.height)),
+                            )
+                        })
                         .collect();
                     blur.backdrop.set_holes(&holes);
                     let bounds = rect.unwrap_or_else(|| Bounds::new(point(px(0.), px(0.)), viewport));
@@ -263,7 +284,8 @@ impl PaneLayers {
             stack.rects = plan.floats.iter().filter_map(|(key, rect)| Some((self.surfaces.get(key)?.id(), *rect))).collect();
             let pages: Vec<(EntityId, CompositionSurfaceId, CompositionSurfaceId, bool)> =
                 hosts.iter().filter_map(|(page, host, floating)| Some((*page, *stack.pages.get(page)?, *host, *floating))).collect();
-            let unhosted: Vec<CompositionSurfaceId> = before.iter().filter(|p| !stack.hosts.contains_key(*p)).filter_map(|p| stack.pages.get(p).copied()).collect();
+            let unhosted: Vec<CompositionSurfaceId> =
+                before.iter().filter(|p| !stack.hosts.contains_key(*p)).filter_map(|p| stack.pages.get(p).copied()).collect();
             (pages, unhosted)
         });
         let signature = (order.clone(), above, pages.iter().map(|(entity, _, host, _)| (*entity, *host)).collect::<Vec<_>>());
@@ -310,7 +332,9 @@ impl PaneLayers {
     /// For checks: whether blur `key` is shown, and where.
     pub fn blur_shown_for_check(&self, key: &str) -> Option<Bounds<Pixels>> {
         self.last.as_ref()?.0.layers.iter().find_map(|l| match l {
-            Layer::Blur { key: k, rect: Some(rect), .. } if k == key && rect.size.width > px(0.) && rect.size.height > px(0.) => Some(*rect),
+            Layer::Blur { key: k, rect: Some(rect), .. } if k == key && rect.size.width > px(0.) && rect.size.height > px(0.) => {
+                Some(*rect)
+            }
             _ => None,
         })
     }
@@ -372,11 +396,25 @@ impl Element for OnSurface {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         (self.child.request_layout(window, cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let child = &mut self.child;
         match self.surface {
             Some(surface) => {
@@ -390,7 +428,16 @@ impl Element for OnSurface {
         }
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let child = &mut self.child;
         match self.surface {
             Some(surface) => {

@@ -81,7 +81,8 @@ mod tests {
         // `createConfiguredNote(root, { kind: 'feeds', feed: 'Example: Co', title: 'First post?' })`.
         let folder = format!("Feeds/{}", ::feeds::article::article_name("Example: Co"));
         let title = ::feeds::article::article_name("First post?");
-        let first = create(&dir, &folder, &title, "---\nsource: \"https://example.com/posts/1\"\n---\n# First post\n", now, Taken::Number).unwrap();
+        let first =
+            create(&dir, &folder, &title, "---\nsource: \"https://example.com/posts/1\"\n---\n# First post\n", now, Taken::Number).unwrap();
         assert_eq!(first.path, "Feeds/Example Co/First post.md");
         assert!(first.content.contains("source: \"https://example.com/posts/1\""));
         assert!(first.content.contains("related:\n  - \"[[2026-09-28]]\""));
@@ -90,10 +91,15 @@ mod tests {
         assert_eq!(create(&dir, "Feeds", "Subscriptions", "# Subscriptions\n", now, Taken::Refuse).unwrap().path, "Feeds/Subscriptions.md");
         assert!(create(&dir, "Feeds", "Subscriptions", "# Subscriptions\n", now, Taken::Refuse).is_err());
         // A recording, and a second take in the same minute.
-        let piano = create(&dir, "Piano", "2026-09-28 09.00 Recording", "---\ninstrument: \"Test Piano\"\n---\n# Piano\n", now, Taken::Number).unwrap();
+        let piano =
+            create(&dir, "Piano", "2026-09-28 09.00 Recording", "---\ninstrument: \"Test Piano\"\n---\n# Piano\n", now, Taken::Number)
+                .unwrap();
         assert_eq!(piano.path, "Piano/2026-09-28 09.00 Recording.md");
         assert!(piano.content.starts_with("---\ndate: \"2026-09-28\"\ntags: []\naliases: []\nrelated:\n  - \"[[2026-09-28]]\"\ninstrument: \"Test Piano\"\n---\n# Piano\n"), "{}", piano.content);
-        assert_eq!(create(&dir, "Piano", "2026-09-28 09.00 Recording", "x", now, Taken::Number).unwrap().path, "Piano/2026-09-28 09.00 Recording 2.md");
+        assert_eq!(
+            create(&dir, "Piano", "2026-09-28 09.00 Recording", "x", now, Taken::Number).unwrap().path,
+            "Piano/2026-09-28 09.00 Recording 2.md"
+        );
         assert!(create(&dir, "Piano", "bad/name", "x", now, Taken::Number).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -58,16 +58,7 @@ fn unit_width(b: u8) -> usize {
 
 impl<'a> Line<'a> {
     fn new() -> Self {
-        Line {
-            text: b"",
-            base_indent: 0,
-            base_pos: 0,
-            depth: 0,
-            markers: Vec::new(),
-            pos: 0,
-            indent: 0,
-            next: -1,
-        }
+        Line { text: b"", base_indent: 0, base_pos: 0, depth: 0, markers: Vec::new(), pos: 0, indent: 0, next: -1 }
     }
 
     #[inline]
@@ -90,11 +81,7 @@ impl<'a> Line<'a> {
         let new_pos = self.skip_space(self.base_pos);
         self.indent = self.count_indent(new_pos, self.pos, self.indent);
         self.pos = new_pos;
-        self.next = if new_pos == self.len() {
-            -1
-        } else {
-            self.ch(new_pos)
-        };
+        self.next = if new_pos == self.len() { -1 } else { self.ch(new_pos) };
     }
 
     /// `skipSpace`: the next non-space position at or after `from`.
@@ -140,11 +127,7 @@ impl<'a> Line<'a> {
         let mut i = 0;
         let mut indent = 0;
         while i < self.len() && indent < goal {
-            indent += if self.text[i] == 9 {
-                4 - indent % 4
-            } else {
-                unit_width(self.text[i])
-            };
+            indent += if self.text[i] == 9 { 4 - indent % 4 } else { unit_width(self.text[i]) };
             i += 1;
         }
         while i < self.len() && is_continuation(self.text[i]) {
@@ -329,13 +312,7 @@ impl<'a> BlockContext<'a> {
         let mut cx = BlockContext {
             doc,
             horizon: std::cell::Cell::new(horizon),
-            stack: vec![CompositeBlock {
-                kind: NodeKind::Document,
-                value: 0,
-                from: 0,
-                end: 0,
-                children: Vec::new(),
-            }],
+            stack: vec![CompositeBlock { kind: NodeKind::Document, value: 0, from: 0, end: 0, children: Vec::new() }],
             line: Line::new(),
             at_end: false,
             line_start: start,
@@ -350,11 +327,7 @@ impl<'a> BlockContext<'a> {
     /// the current line read with nothing but the document around it.
     fn at_sync_point(&self) -> bool {
         let line = &self.line;
-        self.stack.len() == 1
-            && line.depth == 1
-            && line.markers.is_empty()
-            && line.base_indent == 0
-            && line.base_pos == 0
+        self.stack.len() == 1 && line.depth == 1 && line.markers.is_empty() && line.base_indent == 0 && line.base_pos == 0
     }
 
     fn top(&self) -> &CompositeBlock {
@@ -367,9 +340,7 @@ impl<'a> BlockContext<'a> {
             let mut mark_i = 0;
             loop {
                 let next_end = (self.line.depth < self.stack.len()).then(|| self.top().end);
-                while mark_i < self.line.markers.len()
-                    && next_end.is_none_or(|end| self.line.markers[mark_i].from < end)
-                {
+                while mark_i < self.line.markers.len() && next_end.is_none_or(|end| self.line.markers[mark_i].from < end) {
                     let mark = &self.line.markers[mark_i];
                     let node = elt(mark.kind, mark.from, mark.to);
                     mark_i += 1;
@@ -406,19 +377,11 @@ impl<'a> BlockContext<'a> {
             break;
         }
         if self.line.pos == self.line.len() {
-            return if self.next_line() {
-                None
-            } else {
-                Some(self.finish())
-            };
+            return if self.next_line() { None } else { Some(self.finish()) };
         }
 
         let line = &self.line;
-        let mut leaf = LeafBlock {
-            start: self.line_start + line.pos,
-            content: line.text[line.pos..].to_vec(),
-            marks: Vec::new(),
-        };
+        let mut leaf = LeafBlock { start: self.line_start + line.pos, content: line.text[line.pos..].to_vec(), marks: Vec::new() };
         // DefaultLeafBlocks plus Table and TaskList, in blockNames order.
         let mut parsers = Vec::with_capacity(4);
         if leaf.content[0] == b'[' {
@@ -529,11 +492,7 @@ impl<'a> BlockContext<'a> {
                 if line.next != b'>' as i32 {
                     return false;
                 }
-                line.markers.push(elt(
-                    NodeKind::QuoteMark,
-                    line_start + line.pos,
-                    line_start + line.pos + 1,
-                ));
+                line.markers.push(elt(NodeKind::QuoteMark, line_start + line.pos, line_start + line.pos + 1));
                 let size = if space(line.ch(line.pos + 1)) { 2 } else { 1 };
                 line.move_base(line.pos + size);
                 self.stack[index].end = line_start + line.len();
@@ -557,10 +516,7 @@ impl<'a> BlockContext<'a> {
     fn skip_for_list(&self, index: usize) -> bool {
         let line = &self.line;
         let block = &self.stack[index];
-        if line.pos == line.len()
-            || (index != self.stack.len() - 1
-                && line.indent >= self.stack[line.depth + 1].value + line.base_indent)
-        {
+        if line.pos == line.len() || (index != self.stack.len() - 1 && line.indent >= self.stack[line.depth + 1].value + line.base_indent) {
             return true;
         }
         if line.indent >= line.base_indent + 4 {
@@ -572,29 +528,19 @@ impl<'a> BlockContext<'a> {
             is_bullet_list(line, &self.stack, false)
         };
         size > 0
-            && (block.kind != NodeKind::BulletList
-                || is_horizontal_rule(line, self.stack.len(), false) < 0)
+            && (block.kind != NodeKind::BulletList || is_horizontal_rule(line, self.stack.len(), false) < 0)
             && line.ch(line.pos + size as usize - 1) == block.value as i32
     }
 
     /// `prevLineEnd`.
     fn prev_line_end(&self) -> usize {
-        if self.at_end {
-            self.line_start
-        } else {
-            self.line_start - 1
-        }
+        if self.at_end { self.line_start } else { self.line_start - 1 }
     }
 
     /// `startContext`.
     fn start_context(&mut self, kind: NodeKind, start: usize, value: usize) {
-        let block = CompositeBlock {
-            kind,
-            value,
-            from: self.line_start + start,
-            end: self.line_start + self.line.len(),
-            children: Vec::new(),
-        };
+        let block =
+            CompositeBlock { kind, value, from: self.line_start + start, end: self.line_start + self.line.len(), children: Vec::new() };
         self.stack.push(block);
     }
 
@@ -633,12 +579,7 @@ impl<'a> BlockContext<'a> {
             }
         }
         let inline = inject_marks(parse_inline_with(&leaf.content, leaf.start, self.mode), &leaf.marks);
-        self.add_node(elt_with(
-            NodeKind::Paragraph,
-            leaf.start,
-            leaf.start + leaf.content.len(),
-            inline,
-        ));
+        self.add_node(elt_with(NodeKind::Paragraph, leaf.start, leaf.start + leaf.content.len(), inline));
     }
 
     /// `DefaultEndLeaf`, then Table's and MathBlock's `endLeaf`.
@@ -664,15 +605,12 @@ impl<'a> BlockContext<'a> {
     /// Table's `endLeaf` (extension.ts).
     fn table_end_leaf(&self, parsers: &[LeafParser]) -> bool {
         let line = &self.line;
-        if parsers.iter().any(|p| matches!(p, LeafParser::Table(_)))
-            || !has_pipe(line.text, line.base_pos)
-        {
+        if parsers.iter().any(|p| matches!(p, LeafParser::Table(_))) || !has_pipe(line.text, line.base_pos) {
             return false;
         }
         let next = self.peek_line();
         delimiter_line(next)
-            && parse_row(line.text, line.base_pos, None, 0, self.mode)
-                == parse_row(next, line.base_pos, None, 0, self.mode)
+            && parse_row(line.text, line.base_pos, None, 0, self.mode) == parse_row(next, line.base_pos, None, 0, self.mode)
     }
 
     // --- DefaultBlockParsers ---------------------------------------------
@@ -758,11 +696,7 @@ impl<'a> BlockContext<'a> {
         let info_to = skip_space_back(line.text, line.len(), info_from);
         let mut marks = vec![elt(NodeKind::CodeMark, from, from + len)];
         if info_from < info_to {
-            marks.push(elt(
-                NodeKind::CodeInfo,
-                self.line_start + info_from,
-                self.line_start + info_to,
-            ));
+            marks.push(elt(NodeKind::CodeInfo, self.line_start + info_from, self.line_start + info_to));
         }
         let mut first = true;
         let mut empty = true;
@@ -780,11 +714,7 @@ impl<'a> BlockContext<'a> {
                 if empty && has_line {
                     add_code_text(&mut marks, self.line_start - 1, self.line_start);
                 }
-                marks.push(elt(
-                    NodeKind::CodeMark,
-                    self.line_start + line.pos,
-                    self.line_start + i,
-                ));
+                marks.push(elt(NodeKind::CodeMark, self.line_start + line.pos, self.line_start + i));
                 self.next_line();
                 break;
             } else {
@@ -816,11 +746,7 @@ impl<'a> BlockContext<'a> {
         }
         let pos = self.line.pos;
         self.start_context(NodeKind::Blockquote, pos, 0);
-        self.add_node(elt(
-            NodeKind::QuoteMark,
-            self.line_start + pos,
-            self.line_start + pos + 1,
-        ));
+        self.add_node(elt(NodeKind::QuoteMark, self.line_start + pos, self.line_start + pos + 1));
         self.line.move_base(pos + size as usize);
         BlockResult::Composite
     }
@@ -844,24 +770,12 @@ impl<'a> BlockContext<'a> {
             return BlockResult::No;
         }
         if self.top().kind != NodeKind::BulletList {
-            self.start_context(
-                NodeKind::BulletList,
-                self.line.base_pos,
-                self.line.next as usize,
-            );
+            self.start_context(NodeKind::BulletList, self.line.base_pos, self.line.next as usize);
         }
         let new_base = get_list_indent(&self.line, self.line.pos + 1);
-        self.start_context(
-            NodeKind::ListItem,
-            self.line.base_pos,
-            new_base - self.line.base_indent,
-        );
+        self.start_context(NodeKind::ListItem, self.line.base_pos, new_base - self.line.base_indent);
         let pos = self.line.pos;
-        self.add_node(elt(
-            NodeKind::ListMark,
-            self.line_start + pos,
-            self.line_start + pos + size as usize,
-        ));
+        self.add_node(elt(NodeKind::ListMark, self.line_start + pos, self.line_start + pos + size as usize));
         self.line.move_base_column(new_base);
         BlockResult::Composite
     }
@@ -878,17 +792,9 @@ impl<'a> BlockContext<'a> {
             self.start_context(NodeKind::OrderedList, self.line.base_pos, marker);
         }
         let new_base = get_list_indent(&self.line, self.line.pos + size);
-        self.start_context(
-            NodeKind::ListItem,
-            self.line.base_pos,
-            new_base - self.line.base_indent,
-        );
+        self.start_context(NodeKind::ListItem, self.line.base_pos, new_base - self.line.base_indent);
         let pos = self.line.pos;
-        self.add_node(elt(
-            NodeKind::ListMark,
-            self.line_start + pos,
-            self.line_start + pos + size,
-        ));
+        self.add_node(elt(NodeKind::ListMark, self.line_start + pos, self.line_start + pos + size));
         self.line.move_base_column(new_base);
         BlockResult::Composite
     }
@@ -918,11 +824,7 @@ impl<'a> BlockContext<'a> {
             children.extend(parse_inline_with(&text[inline_start..after], from + size + 1, self.mode));
         }
         if after < text.len() {
-            children.push(elt(
-                NodeKind::HeaderMark,
-                self.line_start + after,
-                self.line_start + end_of_space,
-            ));
+            children.push(elt(NodeKind::HeaderMark, self.line_start + after, self.line_start + end_of_space));
         }
         let kind = [
             NodeKind::ATXHeading1,
@@ -1028,11 +930,7 @@ fn is_horizontal_rule(line: &Line, stack_len: usize, breaking: bool) -> isize {
         }
     }
     // Setext headers take precedence.
-    if breaking
-        && line.next == b'-' as i32
-        && is_setext_underline(line) > -1
-        && line.depth == stack_len
-    {
+    if breaking && line.next == b'-' as i32 && is_setext_underline(line) > -1 && line.depth == stack_len {
         return -1;
     }
     if count < 3 { -1 } else { 1 }
@@ -1045,9 +943,7 @@ fn in_list(stack: &[CompositeBlock], kind: NodeKind) -> bool {
 fn is_bullet_list(line: &Line, stack: &[CompositeBlock], breaking: bool) -> isize {
     if (line.next == b'-' as i32 || line.next == b'+' as i32 || line.next == b'*' as i32)
         && (line.pos == line.len() - 1 || space(line.ch(line.pos + 1)))
-        && (!breaking
-            || in_list(stack, NodeKind::BulletList)
-            || line.skip_space(line.pos + 2) < line.len())
+        && (!breaking || in_list(stack, NodeKind::BulletList) || line.skip_space(line.pos + 2) < line.len())
     {
         1
     } else {
@@ -1075,9 +971,7 @@ fn is_ordered_list(line: &Line, stack: &[CompositeBlock], breaking: bool) -> isi
         || (pos + 1 < line.len() && !space(line.ch(pos + 1)))
         || (breaking
             && !in_list(stack, NodeKind::OrderedList)
-            && (line.skip_space(pos + 1) == line.len()
-                || pos > line.pos + 1
-                || line.next != b'1' as i32))
+            && (line.skip_space(pos + 1) == line.len() || pos > line.pos + 1 || line.next != b'1' as i32))
     {
         return -1;
     }
@@ -1100,8 +994,7 @@ fn is_atx_heading(line: &Line) -> isize {
 }
 
 fn is_setext_underline(line: &Line) -> isize {
-    if (line.next != b'-' as i32 && line.next != b'=' as i32) || line.indent >= line.base_indent + 4
-    {
+    if (line.next != b'-' as i32 && line.next != b'=' as i32) || line.indent >= line.base_indent + 4 {
         return -1;
     }
     let mut pos = line.pos + 1;
@@ -1128,11 +1021,7 @@ fn get_list_indent(line: &Line, pos: usize) -> usize {
     let indent_after = line.count_indent(pos, line.pos, line.indent);
     let skipped = line.skip_space(pos);
     let indented = line.count_indent(skipped, pos, indent_after);
-    if indented >= indent_after + 5 || skipped == line.len() {
-        indent_after + 1
-    } else {
-        indented
-    }
+    if indented >= indent_after + 5 || skipped == line.len() { indent_after + 1 } else { indented }
 }
 
 // --- Leaf block parsers ---------------------------------------------------------
@@ -1167,12 +1056,7 @@ impl LeafParser {
                 let TableRows::Rows(rows) = std::mem::replace(rows, TableRows::NotTable) else {
                     return false;
                 };
-                let table = elt_with(
-                    NodeKind::Table,
-                    leaf.start,
-                    leaf.start + leaf.content.len(),
-                    rows,
-                );
+                let table = elt_with(NodeKind::Table, leaf.start, leaf.start + leaf.content.len(), rows);
                 cx.add_leaf_element(leaf, table);
                 true
             }
@@ -1181,12 +1065,7 @@ impl LeafParser {
                 // TaskParser.finish (extension.ts)
                 let mut children = vec![elt(NodeKind::TaskMarker, leaf.start, leaf.start + 3)];
                 children.extend(parse_inline_with(&leaf.content[3..], leaf.start + 3, cx.mode));
-                let task = elt_with(
-                    NodeKind::Task,
-                    leaf.start,
-                    leaf.start + leaf.content.len(),
-                    children,
-                );
+                let task = elt_with(NodeKind::Task, leaf.start, leaf.start + leaf.content.len(), children);
                 cx.add_leaf_element(leaf, task);
                 true
             }
@@ -1196,28 +1075,16 @@ impl LeafParser {
 
 /// `SetextHeadingParser.nextLine`.
 fn setext_next_line(cx: &mut BlockContext, leaf: &LeafBlock) -> bool {
-    let underline = if cx.line.depth < cx.stack.len() {
-        -1
-    } else {
-        is_setext_underline(&cx.line)
-    };
+    let underline = if cx.line.depth < cx.stack.len() { -1 } else { is_setext_underline(&cx.line) };
     let next = cx.line.next;
     if underline < 0 {
         return false;
     }
-    let mark = elt(
-        NodeKind::HeaderMark,
-        cx.line_start + cx.line.pos,
-        cx.line_start + underline as usize,
-    );
+    let mark = elt(NodeKind::HeaderMark, cx.line_start + cx.line.pos, cx.line_start + underline as usize);
     cx.next_line();
     let mut children = parse_inline_with(&leaf.content, leaf.start, cx.mode);
     children.push(mark);
-    let kind = if next == b'=' as i32 {
-        NodeKind::SetextHeading1
-    } else {
-        NodeKind::SetextHeading2
-    };
+    let kind = if next == b'=' as i32 { NodeKind::SetextHeading1 } else { NodeKind::SetextHeading2 };
     let heading = elt_with(kind, leaf.start, cx.prev_line_end(), children);
     cx.add_leaf_element(leaf, heading);
     true
@@ -1245,12 +1112,7 @@ struct LinkReferenceParser {
 
 impl LinkReferenceParser {
     fn new(leaf: &LeafBlock) -> Self {
-        let mut parser = LinkReferenceParser {
-            stage: RefStage::Start,
-            elts: Vec::new(),
-            pos: 0,
-            start: leaf.start,
-        };
+        let mut parser = LinkReferenceParser { stage: RefStage::Start, elts: Vec::new(), pos: 0, start: leaf.start };
         parser.advance(&leaf.content);
         parser
     }
@@ -1271,9 +1133,7 @@ impl LinkReferenceParser {
     }
 
     fn finish(&mut self, cx: &mut BlockContext, leaf: &LeafBlock) -> bool {
-        if (self.stage == RefStage::Link || self.stage == RefStage::Title)
-            && skip_space(&leaf.content, self.pos) == leaf.content.len()
-        {
+        if (self.stage == RefStage::Link || self.stage == RefStage::Title) && skip_space(&leaf.content, self.pos) == leaf.content.len() {
             return self.complete(cx, leaf, leaf.content.len());
         }
         false
@@ -1281,10 +1141,7 @@ impl LinkReferenceParser {
 
     fn complete(&mut self, cx: &mut BlockContext, leaf: &LeafBlock, len: usize) -> bool {
         let elts = std::mem::take(&mut self.elts);
-        cx.add_leaf_element(
-            leaf,
-            elt_with(NodeKind::LinkReference, self.start, self.start + len, elts),
-        );
+        cx.add_leaf_element(leaf, elt_with(NodeKind::LinkReference, self.start, self.start + len, elts));
         true
     }
 
@@ -1321,19 +1178,11 @@ impl LinkReferenceParser {
                         self.stage = RefStage::Failed;
                         return -1;
                     }
-                    self.elts.push(elt(
-                        NodeKind::LinkMark,
-                        self.pos + self.start,
-                        self.pos + self.start + 1,
-                    ));
+                    self.elts.push(elt(NodeKind::LinkMark, self.pos + self.start, self.pos + self.start + 1));
                     self.pos += 1;
                 }
                 RefStage::Label => {
-                    if !self.next_stage(parse_url(
-                        content,
-                        skip_space(content, self.pos),
-                        self.start,
-                    )) {
+                    if !self.next_stage(parse_url(content, skip_space(content, self.pos), self.start)) {
                         return -1;
                     }
                 }
@@ -1352,11 +1201,7 @@ impl LinkReferenceParser {
                     if end == 0 {
                         end = line_end(content, self.pos);
                     }
-                    return if end > 0 && (end as usize) < content.len() {
-                        end
-                    } else {
-                        -1
-                    };
+                    return if end > 0 && (end as usize) < content.len() { end } else { -1 };
                 }
                 RefStage::Title => return line_end(content, self.pos),
             }
@@ -1397,24 +1242,13 @@ fn table_next_line(rows: &mut TableRows, cx: &BlockContext, leaf: &LeafBlock) {
             *rows = TableRows::NotTable;
             let next = line.next;
             let line_text = &line.text[line.pos..];
-            if (next == b'-' as i32 || next == b':' as i32 || next == b'|' as i32)
-                && delimiter_line(line_text)
-            {
+            if (next == b'-' as i32 || next == b':' as i32 || next == b'|' as i32) && delimiter_line(line_text) {
                 let mut first_row = Vec::new();
                 let first_count = parse_row(&leaf.content, 0, Some(&mut first_row), leaf.start, cx.mode);
                 if first_count == parse_row(line_text, 0, None, 0, cx.mode) {
                     *rows = TableRows::Rows(vec![
-                        elt_with(
-                            NodeKind::TableHeader,
-                            leaf.start,
-                            leaf.start + leaf.content.len(),
-                            first_row,
-                        ),
-                        elt(
-                            NodeKind::TableDelimiter,
-                            cx.line_start + line.pos,
-                            cx.line_start + line.len(),
-                        ),
+                        elt_with(NodeKind::TableHeader, leaf.start, leaf.start + leaf.content.len(), first_row),
+                        elt(NodeKind::TableDelimiter, cx.line_start + line.pos, cx.line_start + line.len()),
                     ]);
                 }
             }
@@ -1422,12 +1256,7 @@ fn table_next_line(rows: &mut TableRows, cx: &BlockContext, leaf: &LeafBlock) {
         TableRows::Rows(rows) => {
             let mut content = Vec::new();
             parse_row(line.text, line.pos, Some(&mut content), cx.line_start, cx.mode);
-            rows.push(elt_with(
-                NodeKind::TableRow,
-                cx.line_start + line.pos,
-                cx.line_start + line.len(),
-                content,
-            ));
+            rows.push(elt_with(NodeKind::TableRow, cx.line_start + line.pos, cx.line_start + line.len(), content));
         }
         TableRows::NotTable => {}
     }
@@ -1435,13 +1264,7 @@ fn table_next_line(rows: &mut TableRows, cx: &BlockContext, leaf: &LeafBlock) {
 
 /// `parseRow`: counts a table row's cells, optionally emitting TableCell
 /// and TableDelimiter elements (positions offset by `offset`).
-fn parse_row(
-    line: &[u8],
-    start: usize,
-    mut elts: Option<&mut Vec<Element>>,
-    offset: usize,
-    mode: crate::Mode<'_>,
-) -> usize {
+fn parse_row(line: &[u8], start: usize, mut elts: Option<&mut Vec<Element>>, offset: usize, mode: crate::Mode<'_>) -> usize {
     let mut count = 0;
     let mut first = true;
     let mut cell_start: Option<usize> = None;
@@ -1449,12 +1272,7 @@ fn parse_row(
     let mut esc = false;
     let parse_cell = |elts: &mut Vec<Element>, cell_start: usize, cell_end: usize| {
         let inline = parse_inline_with(&line[cell_start..cell_end], offset + cell_start, mode);
-        elts.push(elt_with(
-            NodeKind::TableCell,
-            offset + cell_start,
-            offset + cell_end,
-            inline,
-        ));
+        elts.push(elt_with(NodeKind::TableCell, offset + cell_start, offset + cell_end, inline));
     };
     for i in start..line.len() {
         let next = line[i];
@@ -1547,9 +1365,5 @@ fn delimiter_line(s: &[u8]) -> bool {
 
 /// TaskList's `leaf` test, `/^\[[ xX]\][ \t]/`.
 fn is_task_start(s: &[u8]) -> bool {
-    s.len() >= 4
-        && s[0] == b'['
-        && matches!(s[1], b' ' | b'x' | b'X')
-        && s[2] == b']'
-        && matches!(s[3], b' ' | b'\t')
+    s.len() >= 4 && s[0] == b'[' && matches!(s[1], b' ' | b'x' | b'X') && s[2] == b']' && matches!(s[3], b' ' | b'\t')
 }

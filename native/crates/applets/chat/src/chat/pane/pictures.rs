@@ -31,7 +31,10 @@ pub(super) fn allowed(target: &str, folder: Option<&Path>, vault: &Path) -> Opti
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return None;
     }
-    let image = path.extension().and_then(|e| e.to_str()).is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"));
+    let image = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"));
     if !image {
         return None;
     }
@@ -64,19 +67,36 @@ impl ChatPane {
 
     /// A reply's `lines` as its Markdown, with each picture line drawn as
     /// its picture.
-    pub(super) fn reply_body(&mut self, message: &str, doc: Rc<RefCell<MessageDoc>>, lines: Range<usize>, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn reply_body(
+        &mut self,
+        message: &str,
+        doc: Rc<RefCell<MessageDoc>>,
+        lines: Range<usize>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let pictures = self.reply_pictures(&doc.borrow(), lines.clone(), cx);
         // Code blocks' and tables' toolbars (`block_actions`).
         let actions = self.reply_actions(message, &doc, cx);
         if pictures.is_empty() {
-            return self.selectable(message, MarkdownElement::new(doc, self.reply_theme.clone(), chat_metrics(), width).lines(lines).actions(actions), cx).into_any_element();
+            return self
+                .selectable(
+                    message,
+                    MarkdownElement::new(doc, self.reply_theme.clone(), chat_metrics(), width).lines(lines).actions(actions),
+                    cx,
+                )
+                .into_any_element();
         }
         let pal = *::ui::colors(cx);
         let mut body = div().flex().flex_col();
         let mut from = lines.start;
         for (index, file, alt) in pictures {
             if index > from {
-                body = body.child(MarkdownElement::new(doc.clone(), self.reply_theme.clone(), chat_metrics(), width).lines(from..index).actions(actions.clone()));
+                body = body.child(
+                    MarkdownElement::new(doc.clone(), self.reply_theme.clone(), chat_metrics(), width)
+                        .lines(from..index)
+                        .actions(actions.clone()),
+                );
             }
             let tip = if alt.is_empty() { file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() } else { alt };
             body = body.child(
@@ -95,7 +115,8 @@ impl ChatPane {
             from = index + 1;
         }
         if from < lines.end.min(doc.borrow().line_count()) {
-            body = body.child(MarkdownElement::new(doc, self.reply_theme.clone(), chat_metrics(), width).lines(from..lines.end).actions(actions));
+            body = body
+                .child(MarkdownElement::new(doc, self.reply_theme.clone(), chat_metrics(), width).lines(from..lines.end).actions(actions));
         }
         self.selectable(message, body, cx).into_any_element()
     }

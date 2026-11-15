@@ -128,7 +128,10 @@ impl LearnPane {
     /// An explainer from the course page: drawn in Learn when it's in the
     /// format, else in the app's browser.
     pub fn open_explainer_page(&mut self, page: &str, cx: &mut Context<Self>) {
-        let native = self.vault.as_ref().is_some_and(|vault| std::fs::read_to_string(vault.join(page)).is_ok_and(|html| learn::explainer::uses_format(&html)));
+        let native = self
+            .vault
+            .as_ref()
+            .is_some_and(|vault| std::fs::read_to_string(vault.join(page)).is_ok_and(|html| learn::explainer::uses_format(&html)));
         if native {
             self.open_native_explainer(page, cx);
         } else {
@@ -165,7 +168,8 @@ impl LearnPane {
         let due = data.scheduled_practices().into_iter().filter(|&t| data.tests[t].memory.due.is_none_or(|d| d <= now)).count();
         // Cards counts the lesson's cards.
         let cards = if data.decks.is_empty() && data.shared.is_empty() { 0 } else { self.all_cards(li).rows.len() };
-        let counts = [None, Some(units.len()), Some(data.assignments.len()), Some(due), Some(cards), None, Some(skills), Some(decisions), None];
+        let counts =
+            [None, Some(units.len()), Some(data.assignments.len()), Some(due), Some(cards), None, Some(skills), Some(decisions), None];
         let tabs = ui::Tabs::new("learn-course-tabs")
             .tabs(TABS.iter().zip(counts).map(|(name, n)| {
                 let item = ui::TabItem::new(*name);
@@ -197,9 +201,14 @@ impl LearnPane {
         };
         let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_secs_f32() * 1000.;
         self.cards.page_parts.set([ms(t0, t1), ms(t1, t2), ms(t2, t3), ms(t3, std::time::Instant::now())]);
-        let column = |child: AnyElement| div().w_full().flex().justify_center().px_10().child(div().w_full().max_w(px(MAX_WIDTH)).child(child));
+        let column =
+            |child: AnyElement| div().w_full().flex().justify_center().px_10().child(div().w_full().max_w(px(MAX_WIDTH)).child(child));
         // Its scrollbar in a view of its own (`course_rows::PageScrollbar`).
-        let scrollbar = self.page_scrollbar.borrow_mut().get_or_insert_with(|| cx.new(|_| super::course_rows::PageScrollbar { handle: self.course_scroll.clone() })).clone();
+        let scrollbar = self
+            .page_scrollbar
+            .borrow_mut()
+            .get_or_insert_with(|| cx.new(|_| super::course_rows::PageScrollbar { handle: self.course_scroll.clone() }))
+            .clone();
         div()
             .relative()
             .size_full()
@@ -209,7 +218,9 @@ impl LearnPane {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&self.course_scroll)
-                    .child(column(div().pt_8().flex().flex_col().gap_5().child(header).children(self.render_notice(c)).child(tabs).into_any_element()))
+                    .child(column(
+                        div().pt_8().flex().flex_col().gap_5().child(header).children(self.render_notice(c)).child(tabs).into_any_element(),
+                    ))
                     .child(column(div().pt_6().pb_12().child(body).into_any_element())),
             )
             .child(scrollbar)
@@ -217,7 +228,14 @@ impl LearnPane {
     }
 
     /// The title and goal, Map, Tutor and the note, and the course's numbers.
-    fn render_course_header(&self, li: usize, units: &[UnitSummary], current_unit: Option<usize>, c: ui::Colors, cx: &mut Context<Self>) -> Div {
+    fn render_course_header(
+        &self,
+        li: usize,
+        units: &[UnitSummary],
+        current_unit: Option<usize>,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let finished = data.lesson.status == learn::lesson::Status::Done;
@@ -228,22 +246,67 @@ impl LearnPane {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().flex().flex_wrap().items_center().gap_x_3().gap_y_1().child(div().text_style(ui::Type::Display).child(data.lesson.title.clone())).when(finished, |d| d.child(ui::Badge::new("Finished").tone(ui::Tone::Success))))
-            .when(!data.lesson.goal.is_empty(), |d| d.child(div().max_w(px(680.)).text_style(ui::Type::Body).text_color(c.muted_foreground).line_clamp(2).child(goal_line(&data.lesson.goal))));
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_x_3()
+                    .gap_y_1()
+                    .child(div().text_style(ui::Type::Display).child(data.lesson.title.clone()))
+                    .when(finished, |d| d.child(ui::Badge::new("Finished").tone(ui::Tone::Success))),
+            )
+            .when(!data.lesson.goal.is_empty(), |d| {
+                d.child(
+                    div()
+                        .max_w(px(680.))
+                        .text_style(ui::Type::Body)
+                        .text_color(c.muted_foreground)
+                        .line_clamp(2)
+                        .child(goal_line(&data.lesson.goal)),
+                )
+            });
         let actions = div()
             .flex_none()
             .flex()
             .items_center()
             .gap_1()
-            .child(ui::Button::new("learn-dash-map").label("Map").leading(ui::Icon::new("network")).outline().tooltip("The lesson's graph").on_click(cx.listener(move |this, _, _, cx| this.show_lesson(&map_path, cx))))
-            .child(ui::Button::new("learn-dash-tutor").label("Tutor").leading(ui::Icon::new("messages-square")).outline().tooltip("The lesson's tutor, in a pane beside").on_click(cx.listener(|this, _, _, cx| this.open_tutor_pane(cx))))
-            .child(ui::Button::new("learn-dash-note").icon("file-text").ghost().tooltip("The lesson's note").on_click(cx.listener(move |this, _, _, cx| this.open_note(&note_path, cx))));
+            .child(
+                ui::Button::new("learn-dash-map")
+                    .label("Map")
+                    .leading(ui::Icon::new("network"))
+                    .outline()
+                    .tooltip("The lesson's graph")
+                    .on_click(cx.listener(move |this, _, _, cx| this.show_lesson(&map_path, cx))),
+            )
+            .child(
+                ui::Button::new("learn-dash-tutor")
+                    .label("Tutor")
+                    .leading(ui::Icon::new("messages-square"))
+                    .outline()
+                    .tooltip("The lesson's tutor, in a pane beside")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_tutor_pane(cx))),
+            )
+            .child(
+                ui::Button::new("learn-dash-note")
+                    .icon("file-text")
+                    .ghost()
+                    .tooltip("The lesson's note")
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_note(&note_path, cx))),
+            );
         let stat = |value: String, unit: String, label: String| {
             div()
                 .flex()
                 .flex_col()
                 .min_w_0()
-                .child(div().flex().items_baseline().gap_1().child(div().text_style(ui::Type::Title).tabular_nums().child(value)).child(div().text_style(ui::Type::Body).text_color(c.muted_foreground).tabular_nums().child(unit)))
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap_1()
+                        .child(div().text_style(ui::Type::Title).tabular_nums().child(value))
+                        .child(div().text_style(ui::Type::Body).text_color(c.muted_foreground).tabular_nums().child(unit)),
+                )
                 .child(div().max_w(px(220.)).truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(label))
         };
         let mut stats = div().flex().flex_wrap().items_start().gap_x(px(36.)).gap_y_3();
@@ -254,8 +317,34 @@ impl LearnPane {
                     .flex()
                     .flex_col()
                     .gap_1p5()
-                    .child(div().flex().items_baseline().gap_1().child(div().text_style(ui::Type::Title).tabular_nums().text_color(if grade.finished { c.success } else { c.foreground }).child(percent(grade.total))).child(div().text_style(ui::Type::Body).text_color(c.muted_foreground).tabular_nums().child(format!("of {} to finish", percent(grade.threshold)))))
-                    .child(div().w(px(180.)).child(ui::RangeMeter::new(grade.total, grade.total, grade.total).height(px(4.)).tone(if grade.finished { ui::Tone::Success } else { ui::Tone::Accent }).mark(grade.threshold, "finish"))),
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_style(ui::Type::Title)
+                                    .tabular_nums()
+                                    .text_color(if grade.finished { c.success } else { c.foreground })
+                                    .child(percent(grade.total)),
+                            )
+                            .child(
+                                div()
+                                    .text_style(ui::Type::Body)
+                                    .text_color(c.muted_foreground)
+                                    .tabular_nums()
+                                    .child(format!("of {} to finish", percent(grade.threshold))),
+                            ),
+                    )
+                    .child(
+                        div().w(px(180.)).child(
+                            ui::RangeMeter::new(grade.total, grade.total, grade.total)
+                                .height(px(4.))
+                                .tone(if grade.finished { ui::Tone::Success } else { ui::Tone::Accent })
+                                .mark(grade.threshold, "finish"),
+                        ),
+                    ),
             );
         }
         if let Some(u) = current_unit {
@@ -280,19 +369,43 @@ impl LearnPane {
 
     /// Home: the next step, the unit being worked on, the units after it;
     /// beside them (below, when narrow) today's work and the tutor's latest change.
-    fn render_course_home(&self, li: usize, units: &[UnitSummary], current_unit: Option<usize>, inner: f32, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_course_home(
+        &self,
+        li: usize,
+        units: &[UnitSummary],
+        current_unit: Option<usize>,
+        inner: f32,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let data = &self.library.lessons[li];
         let due = self.queue_of(Some(li)).iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
-        let step_unit = self.next_step_of(li).and_then(|step| step_entry(data, &step)).and_then(|e| units.iter().position(|u| u.entries.contains(&e)));
+        let step_unit =
+            self.next_step_of(li).and_then(|step| step_entry(data, &step)).and_then(|e| units.iter().position(|u| u.entries.contains(&e)));
         let mut main = div().flex_1().min_w_0().flex().flex_col().gap_7().child(self.render_next_step(li, due, step_unit, c, cx));
         if let Some(u) = current_unit {
             let unit = &units[u];
             let left = if unit.minutes_left > 0 { format!(" · ≈ {} left", hours_label(unit.minutes_left)) } else { String::new() };
-            let line = format!("{} of {}{left} · then {}", unit.done, count(unit.skills, "skill", "skills"), if unit.assignments.len() == 1 { "the assignment" } else { "its assignments" });
-            main = main.child(section("This unit", line, Some(text_link("learn-course-all-units", "All units", cx.listener(|this, _, _, cx| {
-                this.course_tab = UNITS;
-                cx.notify();
-            }))), self.render_unit(li, u, unit, true, true, c, cx), c));
+            let line = format!(
+                "{} of {}{left} · then {}",
+                unit.done,
+                count(unit.skills, "skill", "skills"),
+                if unit.assignments.len() == 1 { "the assignment" } else { "its assignments" }
+            );
+            main = main.child(section(
+                "This unit",
+                line,
+                Some(text_link(
+                    "learn-course-all-units",
+                    "All units",
+                    cx.listener(|this, _, _, cx| {
+                        this.course_tab = UNITS;
+                        cx.notify();
+                    }),
+                )),
+                self.render_unit(li, u, unit, true, true, c, cx),
+                c,
+            ));
             let after: Vec<usize> = (u + 1..units.len()).collect();
             if !after.is_empty() {
                 let mut list = div().flex().flex_col().gap_2();
@@ -300,13 +413,30 @@ impl LearnPane {
                     list = list.child(self.render_unit(li, k, &units[k], false, false, c, cx));
                 }
                 let more = after.len().saturating_sub(COMING_UP);
-                main = main.child(section("Coming up", count(after.len(), "more unit", "more units"), (more > 0).then(|| text_link("learn-course-more-units", &format!("{more} more"), cx.listener(|this, _, _, cx| {
-                    this.course_tab = UNITS;
-                    cx.notify();
-                }))), list.into_any_element(), c));
+                main = main.child(section(
+                    "Coming up",
+                    count(after.len(), "more unit", "more units"),
+                    (more > 0).then(|| {
+                        text_link(
+                            "learn-course-more-units",
+                            &format!("{more} more"),
+                            cx.listener(|this, _, _, cx| {
+                                this.course_tab = UNITS;
+                                cx.notify();
+                            }),
+                        )
+                    }),
+                    list.into_any_element(),
+                    c,
+                ));
             }
         } else if units.is_empty() && !data.atoms.is_empty() {
-            main = main.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("This lesson has no assignments yet, so it has no units: the Skills tab lists what it teaches."));
+            main = main.child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("This lesson has no assignments yet, so it has no units: the Skills tab lists what it teaches."),
+            );
         }
         let rail = self.render_rail(li, c, cx);
         if inner >= TWO_COLUMNS {
@@ -317,9 +447,19 @@ impl LearnPane {
     }
 
     /// Units: every unit, the current one open; a header opens or closes one.
-    fn render_units_tab(&self, li: usize, units: &[UnitSummary], current_unit: Option<usize>, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_units_tab(
+        &self,
+        li: usize,
+        units: &[UnitSummary],
+        current_unit: Option<usize>,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         if units.is_empty() {
-            return empty(c, "No units yet. A unit is the skills an assignment needs, then that assignment; the tutor writes them as it plans the course.");
+            return empty(
+                c,
+                "No units yet. A unit is the skills an assignment needs, then that assignment; the tutor writes them as it plans the course.",
+            );
         }
         let lesson = self.library.lessons[li].lesson.path.clone();
         let mut list = div().max_w(px(900.)).flex().flex_col().gap_2();
@@ -333,7 +473,16 @@ impl LearnPane {
     /// A unit as a module: its header (number, name, what's in it, how far),
     /// then, open, its skills (each memory under its skill) and its
     /// assignments. `toggles`: the header opens and closes it.
-    fn render_unit(&self, li: usize, u: usize, unit: &UnitSummary, open: bool, toggles: bool, c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_unit(
+        &self,
+        li: usize,
+        u: usize,
+        unit: &UnitSummary,
+        open: bool,
+        toggles: bool,
+        c: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         // Once for the unit: every skill row asks which skill is current.
@@ -346,7 +495,8 @@ impl LearnPane {
         // rows are worked out once (`derived`): the unit is 11,000 entries.
         let made = self.unit_rows_of(li, u, || {
             let groups = self.map_card_groups(&[li], now);
-            let (lesson_groups, member): (&[learn::cards::CardGroup], &[usize]) = groups.iter().find(|(l, _, _)| *l == li).map_or((&[], &[]), |(_, g, m)| (g.as_slice(), m.as_slice()));
+            let (lesson_groups, member): (&[learn::cards::CardGroup], &[usize]) =
+                groups.iter().find(|(l, _, _)| *l == li).map_or((&[], &[]), |(_, g, m)| (g.as_slice(), m.as_slice()));
             let mut made = super::derived::UnitRows::default();
             // Each group's row goes where its first card in the unit is.
             let mut placed = vec![false; lesson_groups.len()];
@@ -413,14 +563,51 @@ impl LearnPane {
                     cx.notify();
                 }))
             })
-            .when(toggles, |d| d.child(ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(ui::IconSize::Sm).color(c.muted_foreground)))
-            .child(div().flex_none().size(px(24.)).rounded(ui::radius::MD).bg(tile_bg).flex().items_center().justify_center().text_style(ui::Type::Small).font_weight(FontWeight::SEMIBOLD).text_color(tile_fg).tabular_nums().child((u + 1).to_string()))
-            .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::BodyStrong).child(unit.name(data, u))).child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(what.join(" · "))))
-            .child(div().flex_none().flex().items_center().gap_3().child(div().w(px(72.)).child(ui::Progress::new(fraction).height(px(4.)).tone(ui::Tone::Success))).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().whitespace_nowrap().child(left)));
+            .when(toggles, |d| {
+                d.child(ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(ui::IconSize::Sm).color(c.muted_foreground))
+            })
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(24.))
+                    .rounded(ui::radius::MD)
+                    .bg(tile_bg)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_style(ui::Type::Small)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(tile_fg)
+                    .tabular_nums()
+                    .child((u + 1).to_string()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().text_style(ui::Type::BodyStrong).child(unit.name(data, u)))
+                    .child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(what.join(" · "))),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(div().w(px(72.)).child(ui::Progress::new(fraction).height(px(4.)).tone(ui::Tone::Success)))
+                    .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().whitespace_nowrap().child(left)),
+            );
         let mut module = div().w_full().flex().flex_col().rounded_clip(ui::radius::XL).border_1().border_color(c.border).child(header);
         if open {
             // The rows, in views of their own (`course_rows`).
-            module = module.child(div().flex().flex_col().border_t_1().border_color(c.border).children(self.row_chunks(li, Some(u), made.rows.clone(), cx)));
+            module = module.child(div().flex().flex_col().border_t_1().border_color(c.border).children(self.row_chunks(
+                li,
+                Some(u),
+                made.rows.clone(),
+                cx,
+            )));
         }
         module.into_any_element()
     }
@@ -445,7 +632,17 @@ impl LearnPane {
             .when(now, |d| d.bg(c.accent_soft))
             .hover(move |s| s.bg(if now { c.accent_soft } else { c.hover }))
             .child(ui::StepMark::new(step))
-            .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::Body).child(atom.title.clone())).when(!meta.is_empty(), |d| d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().truncate().text_style(ui::Type::Body).child(atom.title.clone()))
+                    .when(!meta.is_empty(), |d| {
+                        d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))
+                    }),
+            )
             .child(div().flex_none().child(badge))
             .on_click(on.click(move |this, _, window, cx| this.open_skill(&path, window, cx)))
             .into_any_element()
@@ -465,7 +662,9 @@ impl LearnPane {
         };
         let title = match &group.key {
             learn::cards::GroupKey::Skill(_) => count(group.cards, "card", "cards"),
-            learn::cards::GroupKey::Deck(deck) => format!("{} · {}", deck.rsplit('/').next().unwrap_or(deck).trim_end_matches(".md"), count(group.cards, "card", "cards")),
+            learn::cards::GroupKey::Deck(deck) => {
+                format!("{} · {}", deck.rsplit('/').next().unwrap_or(deck).trim_end_matches(".md"), count(group.cards, "card", "cards"))
+            }
         };
         let key = group.key.clone();
         div()
@@ -497,7 +696,10 @@ impl LearnPane {
         } else if atom.memory.is_due(now) {
             (ui::Step::Partly, "Due now".to_owned())
         } else if !atom.memory.is_new() {
-            (ui::Step::Partly, atom.memory.due.map(|d| format!("Back in {}", short_interval(d - now))).unwrap_or_else(|| "Learning".to_owned()))
+            (
+                ui::Step::Partly,
+                atom.memory.due.map(|d| format!("Back in {}", short_interval(d - now))).unwrap_or_else(|| "Learning".to_owned()),
+            )
         } else if data.memory_ready(&self.scheduler, ai, now) {
             (ui::Step::ToDo, "New".to_owned())
         } else {
@@ -527,20 +729,36 @@ impl LearnPane {
     /// waits for, and where it stands. A click opens its page.
     /// An assignment's row; `in_unit` puts its unit's number first (a list
     /// that isn't one unit's).
-    pub(super) fn assignment_row(&self, li: usize, a: usize, u: usize, n: usize, in_unit: Option<usize>, c: ui::Colors, on: &On) -> AnyElement {
+    pub(super) fn assignment_row(
+        &self,
+        li: usize,
+        a: usize,
+        u: usize,
+        n: usize,
+        in_unit: Option<usize>,
+        c: ui::Colors,
+        on: &On,
+    ) -> AnyElement {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let assignment = &data.assignments[a];
         let (step, badge) = self.assignment_standing(li, a);
         let mut meta = in_unit.map(|u| format!("Unit {}", u + 1)).into_iter().collect::<Vec<_>>();
-        meta.extend([if assignment.capstone { "Capstone".to_owned() } else { "Assignment".to_owned() }, count(assignment.parts.len(), "part", "parts")]);
+        meta.extend([
+            if assignment.capstone { "Capstone".to_owned() } else { "Assignment".to_owned() },
+            count(assignment.parts.len(), "part", "parts"),
+        ]);
         if let Some(m) = assignment.minutes {
             meta.push(learn::lesson::minutes_label(m));
         }
         if assignment.help == learn::assignment::HelpMode::HintsOnly {
             meta.push("hints only".to_owned());
         }
-        let waits = if assignment.status == learn::assignment::Status::Assigned { data.assignment_waits_on(&self.scheduler, a, now) } else { Vec::new() };
+        let waits = if assignment.status == learn::assignment::Status::Assigned {
+            data.assignment_waits_on(&self.scheduler, a, now)
+        } else {
+            Vec::new()
+        };
         let path = assignment.path.clone();
         div()
             .id(("learn-unit-assignment", u * 1000 + n))
@@ -562,7 +780,16 @@ impl LearnPane {
                     .gap(px(2.))
                     .child(div().truncate().text_style(ui::Type::BodyStrong).child(assignment.heading.clone()))
                     .child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta.join(" · ")))
-                    .when(!waits.is_empty(), |d| d.child(div().pt_1().flex().flex_wrap().gap_1().children(waits.iter().map(|&s| ui::Badge::new(data.atoms[s].title.clone()).outline())))),
+                    .when(!waits.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .pt_1()
+                                .flex()
+                                .flex_wrap()
+                                .gap_1()
+                                .children(waits.iter().map(|&s| ui::Badge::new(data.atoms[s].title.clone()).outline())),
+                        )
+                    }),
             )
             .child(div().flex_none().child(badge))
             .on_click(on.click(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
@@ -580,7 +807,16 @@ impl LearnPane {
         if groups.is_empty() {
             return None;
         }
-        let heading = |text: String| div().px_4().py_2().bg(c.surface_sunken).text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(text);
+        let heading = |text: String| {
+            div()
+                .px_4()
+                .py_2()
+                .bg(c.surface_sunken)
+                .text_style(ui::Type::Caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c.muted_foreground)
+                .child(text)
+        };
         let mut list = div().w_full().flex().flex_col().rounded_clip(ui::radius::XL).border_1().border_color(c.border);
         let on = On(cx.entity().downgrade());
         let mut n = 0usize;
@@ -618,7 +854,13 @@ impl LearnPane {
         }
         if !other.is_empty() {
             let later = home.is_some_and(|h| other.iter().all(|&(_, u)| u.is_some_and(|u| u > h)));
-            let title = if later { "In later units" } else if home.is_some() { "In other units" } else { "In the course" };
+            let title = if later {
+                "In later units"
+            } else if home.is_some() {
+                "In other units"
+            } else {
+                "In the course"
+            };
             groups.push((title.to_owned(), other));
         }
         groups
@@ -627,9 +869,20 @@ impl LearnPane {
     /// Verification runs: a skill's assignment sections, by heading and
     /// the assignments' headings.
     pub fn skill_assignments_for_test(&self, skill: &str) -> Vec<(String, Vec<String>)> {
-        let Some((li, ai)) = self.library.lessons.iter().enumerate().find_map(|(li, l)| l.atoms.iter().position(|a| a.path == skill || a.title == skill).map(|ai| (li, ai))) else { return Vec::new() };
+        let Some((li, ai)) = self
+            .library
+            .lessons
+            .iter()
+            .enumerate()
+            .find_map(|(li, l)| l.atoms.iter().position(|a| a.path == skill || a.title == skill).map(|ai| (li, ai)))
+        else {
+            return Vec::new();
+        };
         let data = &self.library.lessons[li];
-        self.skill_assignment_groups(li, ai).into_iter().map(|(title, rows)| (title, rows.into_iter().map(|(a, _)| data.assignments[a].heading.clone()).collect())).collect()
+        self.skill_assignment_groups(li, ai)
+            .into_iter()
+            .map(|(title, rows)| (title, rows.into_iter().map(|(a, _)| data.assignments[a].heading.clone()).collect()))
+            .collect()
     }
 
     /// Where a skill stands: its mark, a line on what studying it means
@@ -640,7 +893,15 @@ impl LearnPane {
         let now = Utc::now();
         let data = &self.library.lessons[li];
         let atom = &data.atoms[ai];
-        let quiet = |text: String| div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().whitespace_nowrap().child(text).into_any_element();
+        let quiet = |text: String| {
+            div()
+                .text_style(ui::Type::Small)
+                .text_color(c.muted_foreground)
+                .tabular_nums()
+                .whitespace_nowrap()
+                .child(text)
+                .into_any_element()
+        };
         let badge = |text: &str, tone: ui::Tone| ui::Badge::new(text.to_owned()).tone(tone).into_any_element();
         let total = atom.content.len();
         let studied = (0..total).filter(|&i| data.is_studied(ai, i)).count();
@@ -648,8 +909,12 @@ impl LearnPane {
         let first = (0..total).find(|&i| !data.is_studied(ai, i));
         let content_line = || -> String {
             match first {
-                Some(i) if studied > 0 => format!("{studied} of {total} studied · next: {} · {}", data.content_name(ai, i), learn::lesson::minutes_label(left)),
-                Some(i) if total > 1 => format!("{} and {} more · {}", data.content_name(ai, i), total - 1, learn::lesson::minutes_label(left)),
+                Some(i) if studied > 0 => {
+                    format!("{studied} of {total} studied · next: {} · {}", data.content_name(ai, i), learn::lesson::minutes_label(left))
+                }
+                Some(i) if total > 1 => {
+                    format!("{} and {} more · {}", data.content_name(ai, i), total - 1, learn::lesson::minutes_label(left))
+                }
                 Some(i) => format!("{} · {}", data.content_name(ai, i), learn::lesson::minutes_label(left)),
                 None if total > 0 => format!("{} studied", count(total, "item", "items")),
                 None => String::new(),
@@ -672,7 +937,11 @@ impl LearnPane {
             let test = &data.tests[open.unwrap_or(0)];
             let answered = test.questions.iter().filter(|q| q.is_answered()).count();
             let what = if test.recheck { "Re-check" } else { "Check" };
-            (if is_current { ui::Step::Now } else { ui::Step::Partly }, format!("{what} · {answered} of {} answered · {} min", test.questions.len(), test.minutes()), badge(what, ui::Tone::Warning))
+            (
+                if is_current { ui::Step::Now } else { ui::Step::Partly },
+                format!("{what} · {answered} of {} answered · {} min", test.questions.len(), test.minutes()),
+                badge(what, ui::Tone::Warning),
+            )
         } else if is_current {
             let line = if first.is_none() && open.is_some() { "Studied · its check is next".to_owned() } else { content_line() };
             (ui::Step::Now, line, ui::Badge::new("Now").tone(ui::Tone::Accent).solid().into_any_element())
@@ -691,17 +960,25 @@ impl LearnPane {
         let assignment = &data.assignments[a];
         let badge = |text: String, tone: ui::Tone| ui::Badge::new(text).tone(tone).into_any_element();
         if assignment.passed(data.lesson.mastery_threshold) {
-            (ui::Step::Done, badge(assignment.score().map(percent).map_or("Passed".to_owned(), |s| format!("Passed · {s}")), ui::Tone::Success))
+            (
+                ui::Step::Done,
+                badge(assignment.score().map(percent).map_or("Passed".to_owned(), |s| format!("Passed · {s}")), ui::Tone::Success),
+            )
         } else if assignment.redo_due(today).is_some() {
             (ui::Step::Partly, badge("Redo due".to_owned(), ui::Tone::Warning))
         } else if assignment.in_progress() {
-            let label = assignment.parts_left().first().map_or("Hand it in".to_owned(), |n| format!("Part {n} of {}", assignment.parts.len()));
+            let label =
+                assignment.parts_left().first().map_or("Hand it in".to_owned(), |n| format!("Part {n} of {}", assignment.parts.len()));
             (ui::Step::Partly, badge(label, ui::Tone::Warning))
         } else if assignment.waiting() {
             (ui::Step::Partly, badge("Handed in".to_owned(), ui::Tone::Neutral))
         } else if assignment.status == learn::assignment::Status::Assigned {
             let waits = data.assignment_waits_on(&self.scheduler, a, now).len();
-            if waits == 0 { (ui::Step::ToDo, ui::Badge::new("Ready").tone(ui::Tone::Accent).solid().into_any_element()) } else { (ui::Step::ToDo, badge(format!("After {}", count(waits, "skill", "skills")), ui::Tone::Neutral)) }
+            if waits == 0 {
+                (ui::Step::ToDo, ui::Badge::new("Ready").tone(ui::Tone::Accent).solid().into_any_element())
+            } else {
+                (ui::Step::ToDo, badge(format!("After {}", count(waits, "skill", "skills")), ui::Tone::Neutral))
+            }
         } else {
             (ui::Step::Partly, badge(assignment.status.label().to_owned(), ui::Tone::Neutral))
         }
@@ -741,7 +1018,12 @@ impl LearnPane {
                     let test = &data.tests[t];
                     if test.status == learn::test_atom::Status::Started {
                         let answered = test.questions.iter().filter(|q| q.is_answered()).count();
-                        (if test.kind == learn::test_atom::TestKind::Quiz { "list-checks" } else { "clipboard-list" }, format!("Continue {}", test.title), format!("Left at {answered} of {} · {} min", test.questions.len(), q.minutes), true)
+                        (
+                            if test.kind == learn::test_atom::TestKind::Quiz { "list-checks" } else { "clipboard-list" },
+                            format!("Continue {}", test.title),
+                            format!("Left at {answered} of {} · {} min", test.questions.len(), q.minutes),
+                            true,
+                        )
                     } else if test.is_practice() {
                         let after = practice_after_label(data, t).map(|a| format!("After {a} · ")).unwrap_or_default();
                         ("pencil-line", test.title.clone(), format!("{after}{} min", q.minutes), false)
@@ -753,12 +1035,26 @@ impl LearnPane {
                     let assignment = &data.assignments[a];
                     let today = chrono::Local::now().date_naive();
                     let redo = assignment.redo_due(today).is_some();
-                    let what = if assignment.in_progress() { assignment.parts_left().first().map_or("Hand it in".to_owned(), |n| format!("Part {n} of {}", assignment.parts.len())) } else if redo { "Redo due".to_owned() } else { "Start it".to_owned() };
+                    let what = if assignment.in_progress() {
+                        assignment
+                            .parts_left()
+                            .first()
+                            .map_or("Hand it in".to_owned(), |n| format!("Part {n} of {}", assignment.parts.len()))
+                    } else if redo {
+                        "Redo due".to_owned()
+                    } else {
+                        "Start it".to_owned()
+                    };
                     ("clipboard-check", assignment.heading.clone(), format!("{what} · {}", learn::lesson::minutes_label(q.minutes)), redo)
                 }
                 Item::Study { skill, content } => {
                     let item = &data.atoms[skill].content[content];
-                    (content_icon(item.kind), data.atoms[skill].title.clone(), format!("{} · {}", data.content_label(skill, content), learn::lesson::minutes_label(q.minutes)), false)
+                    (
+                        content_icon(item.kind),
+                        data.atoms[skill].title.clone(),
+                        format!("{} · {}", data.content_label(skill, content), learn::lesson::minutes_label(q.minutes)),
+                        false,
+                    )
                 }
                 Item::Skill(s) => ("target", data.atoms[s].title.clone(), "Due for a new check".to_owned(), true),
             };
@@ -779,7 +1075,15 @@ impl LearnPane {
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.hover))
                     .child(div().pt(px(2.)).child(ui::Icon::new(icon).size(ui::IconSize::Sm).color(c.muted_foreground)))
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_style(ui::Type::Body).child(title)).child(div().text_style(ui::Type::Small).text_color(if overdue { c.warning } else { c.muted_foreground }).line_clamp(2).child(meta)))
+                    .child(
+                        div().flex_1().min_w_0().flex().flex_col().child(div().text_style(ui::Type::Body).child(title)).child(
+                            div()
+                                .text_style(ui::Type::Small)
+                                .text_color(if overdue { c.warning } else { c.muted_foreground })
+                                .line_clamp(2)
+                                .child(meta),
+                        ),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| this.open_queued(li, item, window, cx)))
                     .into_any_element(),
             );
@@ -798,7 +1102,11 @@ impl LearnPane {
         if rows.is_empty() {
             today = today.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Nothing left for today."));
         }
-        today = today.children(rows).when(more > 0, |d| d.child(div().pt_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("and {more} more in course order"))));
+        today = today.children(rows).when(more > 0, |d| {
+            d.child(
+                div().pt_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("and {more} more in course order")),
+            )
+        });
         let mut rail = div().flex().flex_col().gap_8().child(today);
         if let Some(memory) = self.render_memory_counts(li, c, cx) {
             rail = rail.child(memory);
@@ -826,18 +1134,30 @@ impl LearnPane {
                         .items_center()
                         .justify_between()
                         .when(latest.undoable, |d| {
-                            d.child(ui::Button::new("learn-course-latest-undo").label("Undo").leading(ui::Icon::new("undo-2")).ghost().small().on_click(cx.listener(move |this, _, _, cx| {
-                                this.course_tab = CHANGES;
-                                this.undo_confirm = Some(id.clone());
-                                cx.notify();
-                            })))
+                            d.child(
+                                ui::Button::new("learn-course-latest-undo")
+                                    .label("Undo")
+                                    .leading(ui::Icon::new("undo-2"))
+                                    .ghost()
+                                    .small()
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.course_tab = CHANGES;
+                                        this.undo_confirm = Some(id.clone());
+                                        cx.notify();
+                                    })),
+                            )
                         })
-                        .child(text_link("learn-course-changes", &count(total, "change", "changes"), cx.listener(|this, _, _, cx| {
-                            this.course_tab = CHANGES;
-                            cx.notify();
-                        }))),
+                        .child(text_link(
+                            "learn-course-changes",
+                            &count(total, "change", "changes"),
+                            cx.listener(|this, _, _, cx| {
+                                this.course_tab = CHANGES;
+                                cx.notify();
+                            }),
+                        )),
                 );
-            rail = rail.child(div().flex().flex_col().gap_2().child(rail_heading("Latest change by the tutor", String::new(), c)).child(card));
+            rail =
+                rail.child(div().flex().flex_col().gap_2().child(rail_heading("Latest change by the tutor", String::new(), c)).child(card));
         }
         rail.into_any_element()
     }
@@ -864,7 +1184,11 @@ impl LearnPane {
             ("Leeches", leeches, Some(CardFilter::Leech), !summary.leeches.is_empty()),
         ];
         let lesson = data.lesson.path.clone();
-        let mut list = div().flex().flex_col().gap_px().child(rail_heading("Memory", format!("{} of {} mastered", summary.mastered, summary.total), c));
+        let mut list = div().flex().flex_col().gap_px().child(rail_heading(
+            "Memory",
+            format!("{} of {} mastered", summary.mastered, summary.total),
+            c,
+        ));
         for (k, (label, n, filter, strong)) in rows.into_iter().enumerate() {
             let lesson = lesson.clone();
             let opens = cards && filter.is_some();
@@ -880,9 +1204,25 @@ impl LearnPane {
                     .py_1()
                     .mx(px(-8.))
                     .rounded(ui::radius::LG)
-                    .when(opens, |d| d.cursor_pointer().hover(move |s| s.bg(c.hover)).on_click(cx.listener(move |this, _, _, cx| this.show_cards(&lesson, None, None, filter, cx))))
+                    .when(opens, |d| {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(c.hover))
+                            .on_click(cx.listener(move |this, _, _, cx| this.show_cards(&lesson, None, None, filter, cx)))
+                    })
                     .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(label))
-                    .child(div().text_style(ui::Type::BodyStrong).tabular_nums().text_color(if strong && k == 4 { c.danger } else if strong { c.warning } else { c.foreground }).child(n))
+                    .child(
+                        div()
+                            .text_style(ui::Type::BodyStrong)
+                            .tabular_nums()
+                            .text_color(if strong && k == 4 {
+                                c.danger
+                            } else if strong {
+                                c.warning
+                            } else {
+                                c.foreground
+                            })
+                            .child(n),
+                    )
                     .child(super::cards_view::probe(&self.cards.targets, format!("memory:{label}"))),
             );
         }
@@ -898,7 +1238,10 @@ impl LearnPane {
                 let path = data.tests[t].path.clone();
                 self.start_test(&path, window, cx);
             }
-            Step::ContinueAssignment { assignment: a, .. } | Step::HandIn(a) | Step::Redo { assignment: a, .. } | Step::StartAssignment(a) => {
+            Step::ContinueAssignment { assignment: a, .. }
+            | Step::HandIn(a)
+            | Step::Redo { assignment: a, .. }
+            | Step::StartAssignment(a) => {
                 let path = data.assignments[a].path.clone();
                 self.open_assignment(&path, window, cx);
             }
@@ -972,13 +1315,36 @@ impl LearnPane {
         let mut order: Vec<usize> = (0..data.assignments.len()).collect();
         order.sort_by_key(|&i| (group(&data.assignments[i], i), unit_of(i).unwrap_or(usize::MAX), i));
         let mut table = div().max_w(px(1000.)).flex().flex_col();
-        table = table.child(if wide { table_row(c, true, [cell("Assignment", None), cell("Unit", Some(56.)), cell("Skills", Some(150.)), cell("Time", Some(90.)), cell("Standing", Some(140.)), cell("Score", Some(64.))]) } else { table_row(c, true, [cell("Assignment", None), cell("Standing", Some(140.)), cell("Score", Some(64.))]) });
+        table = table.child(if wide {
+            table_row(
+                c,
+                true,
+                [
+                    cell("Assignment", None),
+                    cell("Unit", Some(56.)),
+                    cell("Skills", Some(150.)),
+                    cell("Time", Some(90.)),
+                    cell("Standing", Some(140.)),
+                    cell("Score", Some(64.)),
+                ],
+            )
+        } else {
+            table_row(c, true, [cell("Assignment", None), cell("Standing", Some(140.)), cell("Score", Some(64.))])
+        });
         let mut last = None;
         for i in order {
             let a = &data.assignments[i];
             let g = group(a, i);
             if last != Some(g) {
-                table = table.child(div().pt_5().pb_1p5().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(names[g].to_uppercase()));
+                table = table.child(
+                    div()
+                        .pt_5()
+                        .pb_1p5()
+                        .text_style(ui::Type::Caption)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(c.muted_foreground)
+                        .child(names[g].to_uppercase()),
+                );
                 last = Some(g);
             }
             let tested: Vec<usize> = a.tests.iter().filter_map(|s| data.atom_named(s)).collect();
@@ -1011,14 +1377,31 @@ impl LearnPane {
                     .border_color(c.border)
                     .cursor_pointer()
                     .hover(move |s| s.bg(c.hover))
-                    .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::Body).child(a.heading.clone())).child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta.join(" · "))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(div().truncate().text_style(ui::Type::Body).child(a.heading.clone()))
+                            .child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta.join(" · "))),
+                    )
                     .when(wide, |d| {
                         d.child(fixed(56., c.muted_foreground, unit_of(i).map_or("—".to_owned(), |u| (u + 1).to_string())))
                             .child(fixed(150., c.muted_foreground, format!("{passed} of {} passed", tested.len())))
                             .child(fixed(90., c.muted_foreground, a.minutes.map_or("—".to_owned(), hours_label)))
                     })
                     .child(div().w(px(140.)).flex_none().flex().child(badge))
-                    .child(div().w(px(64.)).flex_none().flex().justify_end().text_style(ui::Type::Body).tabular_nums().child(a.score().map_or("—".to_owned(), percent)))
+                    .child(
+                        div()
+                            .w(px(64.))
+                            .flex_none()
+                            .flex()
+                            .justify_end()
+                            .text_style(ui::Type::Body)
+                            .tabular_nums()
+                            .child(a.score().map_or("—".to_owned(), percent)),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))),
             );
         }
@@ -1036,8 +1419,23 @@ impl LearnPane {
         let threshold = data.lesson.mastery_threshold;
         let mut table = div().flex_1().min_w_0().flex().flex_col();
         table = table.child(table_row(c, true, [cell("Item", None), cell("Standing", Some(170.)), cell("Score", Some(64.))]));
-        let group = |name: &str| div().pt_5().pb_1p5().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(name.to_uppercase());
-        let line = |id: (&'static str, usize), title: String, meta: String, standing: String, score: Option<f32>, path: String, assignment: bool, cx: &mut Context<Self>| {
+        let group = |name: &str| {
+            div()
+                .pt_5()
+                .pb_1p5()
+                .text_style(ui::Type::Caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c.muted_foreground)
+                .child(name.to_uppercase())
+        };
+        let line = |id: (&'static str, usize),
+                    title: String,
+                    meta: String,
+                    standing: String,
+                    score: Option<f32>,
+                    path: String,
+                    assignment: bool,
+                    cx: &mut Context<Self>| {
             div()
                 .id(id)
                 .flex()
@@ -1049,37 +1447,117 @@ impl LearnPane {
                 .border_color(c.border)
                 .cursor_pointer()
                 .hover(move |s| s.bg(c.hover))
-                .child(div().flex_1().min_w_0().flex().flex_col().child(div().truncate().text_style(ui::Type::Body).child(title)).when(!meta.is_empty(), |d| d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(div().truncate().text_style(ui::Type::Body).child(title))
+                        .when(!meta.is_empty(), |d| {
+                            d.child(div().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(meta))
+                        }),
+                )
                 .child(fixed(170., c.muted_foreground, standing))
-                .child(div().w(px(64.)).flex_none().flex().justify_end().text_style(ui::Type::Body).tabular_nums().text_color(if score.is_some_and(|s| s >= threshold - 1e-4) { c.success } else { c.foreground }).child(score.map_or("—".to_owned(), percent)))
-                .on_click(cx.listener(move |this, _, window, cx| if assignment { this.open_assignment(&path, window, cx) } else { this.open_skill(&path, window, cx) }))
+                .child(
+                    div()
+                        .w(px(64.))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .text_style(ui::Type::Body)
+                        .tabular_nums()
+                        .text_color(if score.is_some_and(|s| s >= threshold - 1e-4) { c.success } else { c.foreground })
+                        .child(score.map_or("—".to_owned(), percent)),
+                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    if assignment { this.open_assignment(&path, window, cx) } else { this.open_skill(&path, window, cx) }
+                }))
         };
         if !data.assignments.is_empty() {
             table = table.child(group("Assignments"));
             for (i, a) in data.assignments.iter().enumerate() {
-                let standing = if a.passed(threshold) { "Passed".to_owned() } else if a.waiting() { "Handed in".to_owned() } else { a.status.label().to_owned() };
-                let meta = if a.capstone { "Capstone".to_owned() } else { a.attempts.last().map(|t| format!("Attempt {}", t.number)).unwrap_or_default() };
-                table = table.child(line(("learn-grade-assignment", i), a.heading.clone(), meta, standing, a.score(), a.path.clone(), true, cx));
+                let standing = if a.passed(threshold) {
+                    "Passed".to_owned()
+                } else if a.waiting() {
+                    "Handed in".to_owned()
+                } else {
+                    a.status.label().to_owned()
+                };
+                let meta = if a.capstone {
+                    "Capstone".to_owned()
+                } else {
+                    a.attempts.last().map(|t| format!("Attempt {}", t.number)).unwrap_or_default()
+                };
+                table = table.child(line(
+                    ("learn-grade-assignment", i),
+                    a.heading.clone(),
+                    meta,
+                    standing,
+                    a.score(),
+                    a.path.clone(),
+                    true,
+                    cx,
+                ));
             }
         }
         let measured: Vec<usize> = data.skill_order().into_iter().filter(|&s| data.measure(s).has_evidence()).collect();
         table = table.child(group("Checks"));
         if measured.is_empty() {
-            table = table.child(div().px_2().py_2().border_t_1().border_color(c.border).text_style(ui::Type::Small).text_color(c.muted_foreground).child("No skill measured yet: checks, placements and assignments measure them."));
+            table = table.child(
+                div()
+                    .px_2()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(c.border)
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("No skill measured yet: checks, placements and assignments measure them."),
+            );
         }
         for (k, &s) in measured.iter().enumerate() {
-            let standing = if data.is_passed(&self.scheduler, s, now) { "Passed" } else if data.is_placed(s) { "Placed" } else { "Not passed yet" };
+            let standing = if data.is_passed(&self.scheduler, s, now) {
+                "Passed"
+            } else if data.is_placed(s) {
+                "Placed"
+            } else {
+                "Not passed yet"
+            };
             let m = data.measure(s);
             let meta = format!("Likely {}–{}", percent(m.low), percent(m.high));
-            table = table.child(line(("learn-grade-skill", k), data.atoms[s].title.clone(), meta, standing.to_owned(), Some(data.mastery(&self.scheduler, s, now)), data.atoms[s].path.clone(), false, cx));
+            table = table.child(line(
+                ("learn-grade-skill", k),
+                data.atoms[s].title.clone(),
+                meta,
+                standing.to_owned(),
+                Some(data.mastery(&self.scheduler, s, now)),
+                data.atoms[s].path.clone(),
+                false,
+                cx,
+            ));
         }
         let unmeasured = data.atoms.iter().filter(|a| a.kind == Kind::Skill).count() - measured.len();
         if unmeasured > 0 && !measured.is_empty() {
-            table = table.child(div().px_2().py_2().border_t_1().border_color(c.border).text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("and {} not measured yet, which count as 0", count(unmeasured, "skill", "skills"))));
+            table = table.child(
+                div()
+                    .px_2()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(c.border)
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child(format!("and {} not measured yet, which count as 0", count(unmeasured, "skill", "skills"))),
+            );
         }
         let weights = self.render_grade(li, c);
         if inner >= TWO_COLUMNS {
-            div().flex().items_start().gap(px(36.)).child(table).child(div().w(px(RAIL_WIDTH + 20.)).flex_none().child(weights)).into_any_element()
+            div()
+                .flex()
+                .items_start()
+                .gap(px(36.))
+                .child(table)
+                .child(div().w(px(RAIL_WIDTH + 20.)).flex_none().child(weights))
+                .into_any_element()
         } else {
             div().flex().flex_col().gap_6().child(weights).child(table).into_any_element()
         }
@@ -1089,7 +1567,20 @@ impl LearnPane {
     /// where each stands.
     fn render_skills_tab(&self, li: usize, units: &[UnitSummary], c: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let data = &self.library.lessons[li];
-        let mut groups: Vec<(String, Vec<usize>)> = units.iter().enumerate().map(|(u, unit)| (format!("Unit {} · {}", u + 1, unit.name(data, u)), unit.entries.iter().filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None }).filter(|&a| data.atoms[a].kind == Kind::Skill).collect())).collect();
+        let mut groups: Vec<(String, Vec<usize>)> = units
+            .iter()
+            .enumerate()
+            .map(|(u, unit)| {
+                (
+                    format!("Unit {} · {}", u + 1, unit.name(data, u)),
+                    unit.entries
+                        .iter()
+                        .filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None })
+                        .filter(|&a| data.atoms[a].kind == Kind::Skill)
+                        .collect(),
+                )
+            })
+            .collect();
         let listed: Vec<usize> = groups.iter().flat_map(|(_, s)| s.clone()).collect();
         let rest: Vec<usize> = data.skill_order().into_iter().filter(|s| !listed.contains(s)).collect();
         if !rest.is_empty() {
@@ -1119,7 +1610,16 @@ impl LearnPane {
         let (step, _, badge) = self.skill_standing(li, s, self.current_skill_of(li), c);
         let m = data.measure(s);
         let path = data.atoms[s].path.clone();
-        let meter = if m.has_evidence() { ui::RangeMeter::new(m.estimate, m.low, m.high).height(px(4.)).tone(if data.is_set_aside(&self.scheduler, s, now) { ui::Tone::Success } else { ui::Tone::Accent }).mark(learn::measure::PASS_BAR, "pass").mark(data.lesson.mastery_threshold, "mastery").into_any_element() } else { div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("not measured").into_any_element() };
+        let meter = if m.has_evidence() {
+            ui::RangeMeter::new(m.estimate, m.low, m.high)
+                .height(px(4.))
+                .tone(if data.is_set_aside(&self.scheduler, s, now) { ui::Tone::Success } else { ui::Tone::Accent })
+                .mark(learn::measure::PASS_BAR, "pass")
+                .mark(data.lesson.mastery_threshold, "mastery")
+                .into_any_element()
+        } else {
+            div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("not measured").into_any_element()
+        };
         div()
             .id(("learn-course-skill", n))
             .flex()
@@ -1197,11 +1697,25 @@ impl LearnPane {
                             .items_baseline()
                             .justify_between()
                             .gap_2()
-                            .child(div().min_w_0().truncate().text_style(ui::Type::Small).text_color(if holding { c.foreground } else { c.muted_foreground }).font_weight(if holding { FontWeight::SEMIBOLD } else { FontWeight::NORMAL }).child(p.part.label().to_owned()))
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_style(ui::Type::Small)
+                                    .text_color(if holding { c.foreground } else { c.muted_foreground })
+                                    .font_weight(if holding { FontWeight::SEMIBOLD } else { FontWeight::NORMAL })
+                                    .child(p.part.label().to_owned()),
+                            )
                             .child(div().flex_none().text_style(ui::Type::Small).tabular_nums().child(percent(score))),
                     )
                     .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).tabular_nums().child(weight))
-                    .child(ui::Progress::new(score).height(px(3.)).tone(if score >= grade.threshold - 1e-4 { ui::Tone::Success } else if holding { ui::Tone::Warning } else { ui::Tone::Accent })),
+                    .child(ui::Progress::new(score).height(px(3.)).tone(if score >= grade.threshold - 1e-4 {
+                        ui::Tone::Success
+                    } else if holding {
+                        ui::Tone::Warning
+                    } else {
+                        ui::Tone::Accent
+                    })),
             );
         }
         let held_back = grade.holding_back.and_then(|part| {
@@ -1222,7 +1736,11 @@ impl LearnPane {
             let names: Vec<String> = grade.unpassed.iter().map(|&a| data.assignments[a].heading.clone()).collect();
             format!("The grade is there; to finish, {} must pass (from an unaided attempt or a redo).", names.join(", "))
         });
-        let line = if grade.finished { Some("Finished: the grade reaches its bar and the required assignments pass.".to_owned()) } else { unpassed.or(held_back) };
+        let line = if grade.finished {
+            Some("Finished: the grade reaches its bar and the required assignments pass.".to_owned())
+        } else {
+            unpassed.or(held_back)
+        };
         div()
             .flex()
             .flex_col()
@@ -1239,8 +1757,27 @@ impl LearnPane {
                     .items_center()
                     .gap_x_4()
                     .gap_y_2()
-                    .child(div().flex().items_baseline().gap_2().child(div().text_style(ui::Type::Heading).tabular_nums().text_color(tone).child(percent(grade.total))).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(format!("of {} to finish", percent(grade.threshold)))))
-                    .child(div().flex_1().min_w(px(160.)).child(ui::RangeMeter::new(grade.total, grade.total, grade.total).tone(if grade.finished { ui::Tone::Success } else { ui::Tone::Accent }).mark(grade.threshold, "finish"))),
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap_2()
+                            .child(div().text_style(ui::Type::Heading).tabular_nums().text_color(tone).child(percent(grade.total)))
+                            .child(
+                                div()
+                                    .text_style(ui::Type::Small)
+                                    .text_color(c.muted_foreground)
+                                    .tabular_nums()
+                                    .child(format!("of {} to finish", percent(grade.threshold))),
+                            ),
+                    )
+                    .child(
+                        div().flex_1().min_w(px(160.)).child(
+                            ui::RangeMeter::new(grade.total, grade.total, grade.total)
+                                .tone(if grade.finished { ui::Tone::Success } else { ui::Tone::Accent })
+                                .mark(grade.threshold, "finish"),
+                        ),
+                    ),
             )
             .child(parts)
             .when_some(line, |d, line| d.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line)))
@@ -1270,7 +1807,11 @@ impl LearnPane {
                 }
             }
             GradePart::Checks => {
-                let low: Vec<(usize, f32)> = (0..data.atoms.len()).filter(|&i| data.atoms[i].kind == Kind::Skill).map(|i| (i, data.mastery(&self.scheduler, i, now))).filter(|(_, m)| *m < threshold).collect();
+                let low: Vec<(usize, f32)> = (0..data.atoms.len())
+                    .filter(|&i| data.atoms[i].kind == Kind::Skill)
+                    .map(|i| (i, data.mastery(&self.scheduler, i, now)))
+                    .filter(|(_, m)| *m < threshold)
+                    .collect();
                 let unmeasured = low.iter().filter(|(i, _)| !data.measure(*i).has_evidence()).count();
                 match low.iter().min_by(|a, b| a.1.total_cmp(&b.1)) {
                     Some(_) if unmeasured > 0 => format!("{} not measured yet", count(unmeasured, "skill", "skills")),
@@ -1293,17 +1834,37 @@ impl LearnPane {
         let step = self.next_step_of(li);
         let finished = data.lesson.status == learn::lesson::Status::Done;
         let lesson_path = data.lesson.path.clone();
-        let button = |label: String, icon: &'static str| ui::Button::new("learn-dash-next").label(label).leading(ui::Icon::new(icon)).primary();
+        let button =
+            |label: String, icon: &'static str| ui::Button::new("learn-dash-next").label(label).leading(ui::Icon::new(icon)).primary();
         let (heading, detail, action, fraction): (String, String, Option<AnyElement>, Option<f32>) = match step.clone() {
             None if data.atoms.is_empty() && data.assignments.is_empty() => {
-                let open = ui::Button::new("learn-dash-next").label("Open the tutor").leading(ui::Icon::new("messages-square")).primary().on_click(cx.listener(|this, _, _, cx| this.open_tutor_pane(cx)));
-                ("The tutor is still making this lesson".to_owned(), "Its skills, content and assignments appear here as its agents write them".to_owned(), Some(open.into_any_element()), None)
+                let open = ui::Button::new("learn-dash-next")
+                    .label("Open the tutor")
+                    .leading(ui::Icon::new("messages-square"))
+                    .primary()
+                    .on_click(cx.listener(|this, _, _, cx| this.open_tutor_pane(cx)));
+                (
+                    "The tutor is still making this lesson".to_owned(),
+                    "Its skills, content and assignments appear here as its agents write them".to_owned(),
+                    Some(open.into_any_element()),
+                    None,
+                )
             }
             None if finished => {
                 let grade = data.grade(&self.scheduler, now);
-                ("Lesson finished".to_owned(), format!("Grade {}. Its memories and skills come back when they're due, so they stay held.", percent(grade.total)), None, None)
+                (
+                    "Lesson finished".to_owned(),
+                    format!("Grade {}. Its memories and skills come back when they're due, so they stay held.", percent(grade.total)),
+                    None,
+                    None,
+                )
             }
-            None => ("All caught up".to_owned(), "Skills come back for a re-check when they're due, memories when you're about to forget them".to_owned(), None, None),
+            None => (
+                "All caught up".to_owned(),
+                "Skills come back for a re-check when they're due, memories when you're about to forget them".to_owned(),
+                None,
+                None,
+            ),
             Some(step) => {
                 let label = data.step_label(&step);
                 match step {
@@ -1311,12 +1872,31 @@ impl LearnPane {
                         let test = &data.tests[t];
                         let answered = test.questions.iter().filter(|q| q.is_answered()).count();
                         let path = test.path.clone();
-                        (label, format!("Left at {answered} of {} answered · about {} min left", test.questions.len(), test.minutes()), Some(button("Continue".into(), "play").on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx))).into_any_element()), Some(answered as f32 / test.questions.len().max(1) as f32))
+                        (
+                            label,
+                            format!("Left at {answered} of {} answered · about {} min left", test.questions.len(), test.minutes()),
+                            Some(
+                                button("Continue".into(), "play")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            Some(answered as f32 / test.questions.len().max(1) as f32),
+                        )
                     }
                     Step::ContinueAssignment { assignment, part, parts } => {
                         let a = &data.assignments[assignment];
                         let path = a.path.clone();
-                        let detail = part.and_then(|n| a.part(n)).map(|p| format!("{} · about {} min · stop when {}", p.title, a.part_minutes(p.number), p.stop_when.trim_end_matches('.'))).unwrap_or_default();
+                        let detail = part
+                            .and_then(|n| a.part(n))
+                            .map(|p| {
+                                format!(
+                                    "{} · about {} min · stop when {}",
+                                    p.title,
+                                    a.part_minutes(p.number),
+                                    p.stop_when.trim_end_matches('.')
+                                )
+                            })
+                            .unwrap_or_default();
                         let done = parts.saturating_sub(a.parts_left().len());
                         // A redo covers some parts: name the part, not "2 of 1".
                         let redo = a.open_attempt().is_some_and(|t| t.kind == learn::assignment::AttemptKind::Redo);
@@ -1325,32 +1905,79 @@ impl LearnPane {
                             Some(n) => format!("Continue {} · part {n} of {parts}", a.heading),
                             None => label,
                         };
-                        (label, detail, Some(button("Continue".into(), "play").on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))).into_any_element()), Some(done as f32 / parts.max(1) as f32))
+                        (
+                            label,
+                            detail,
+                            Some(
+                                button("Continue".into(), "play")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            Some(done as f32 / parts.max(1) as f32),
+                        )
                     }
                     Step::HandIn(a) => {
                         let path = data.assignments[a].path.clone();
-                        (label, "Every check passes: hand it in for grading".to_owned(), Some(button("Hand in".into(), "send").on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_assignment(&path, window, cx);
-                            this.toggle_hand_in(cx);
-                        })).into_any_element()), None)
+                        (
+                            label,
+                            "Every check passes: hand it in for grading".to_owned(),
+                            Some(
+                                button("Hand in".into(), "send")
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_assignment(&path, window, cx);
+                                        this.toggle_hand_in(cx);
+                                    }))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::Redo { assignment, .. } => {
                         let path = data.assignments[assignment].path.clone();
-                        (label, "Cold, in a fresh copy of the starter files: it shows you can do it alone".to_owned(), Some(button("Redo".into(), "rotate-ccw").on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))).into_any_element()), None)
+                        (
+                            label,
+                            "Cold, in a fresh copy of the starter files: it shows you can do it alone".to_owned(),
+                            Some(
+                                button("Redo".into(), "rotate-ccw")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::Recheck { test, minutes } => {
                         let t = &data.tests[test];
                         let path = t.path.clone();
                         let detail = match t.kind {
-                            learn::test_atom::TestKind::Placement => format!("A placement: each question chosen from your answers · up to {minutes} min"),
+                            learn::test_atom::TestKind::Placement => {
+                                format!("A placement: each question chosen from your answers · up to {minutes} min")
+                            }
                             learn::test_atom::TestKind::Diagnostic => format!("A diagnostic · about {minutes} min"),
                             _ if t.targets.is_empty() => format!("New questions on {} · {minutes} min", t.tests.join(", ")),
                             _ => format!("Aims at {} · {minutes} min", t.targets.join("; ")),
                         };
                         let verb = if t.kind == learn::test_atom::TestKind::Placement { "Start" } else { "Take it" };
-                        (label, detail, Some(button(verb.into(), "clipboard-check").on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx))).into_any_element()), None)
+                        (
+                            label,
+                            detail,
+                            Some(
+                                button(verb.into(), "clipboard-check")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
-                    Step::Review(n) => (label, format!("{} to recall today", count(n.max(due), "memory", "memories")), Some(button("Review".into(), "play").on_click(cx.listener(move |this, _, window, cx| this.start_review(Some(li), window, cx))).into_any_element()), None),
+                    Step::Review(n) => (
+                        label,
+                        format!("{} to recall today", count(n.max(due), "memory", "memories")),
+                        Some(
+                            button("Review".into(), "play")
+                                .on_click(cx.listener(move |this, _, window, cx| this.start_review(Some(li), window, cx)))
+                                .into_any_element(),
+                        ),
+                        None,
+                    ),
                     Step::Study { skill, content } => {
                         let atom = &data.atoms[skill];
                         let item = &atom.content[content];
@@ -1362,44 +1989,106 @@ impl LearnPane {
                             learn::atom::ContentKind::CodeAlong => ("Code along", "square-terminal"),
                             _ => ("Read", "book-open"),
                         };
-                        (label, format!("For {}{minutes}", atom.title), Some(button(verb.into(), icon).on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx))).into_any_element()), None)
+                        (
+                            label,
+                            format!("For {}{minutes}", atom.title),
+                            Some(
+                                button(verb.into(), icon)
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_skill(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::Practice { test, minutes } => {
                         let t = &data.tests[test];
                         let path = t.path.clone();
                         let after = practice_after_label(data, test).map(|a| format!("Right after {a} · ")).unwrap_or_default();
-                        let detail = format!("{after}{} · {minutes} min · practice: it doesn't count toward mastery, and misses come back for review", count(t.questions.len(), "question", "questions"));
-                        (label, detail, Some(button("Practice".into(), "pencil-line").on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx))).into_any_element()), None)
+                        let detail = format!(
+                            "{after}{} · {minutes} min · practice: it doesn't count toward mastery, and misses come back for review",
+                            count(t.questions.len(), "question", "questions")
+                        );
+                        (
+                            label,
+                            detail,
+                            Some(
+                                button("Practice".into(), "pencil-line")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::TakeTest(t) => {
                         let test = &data.tests[t];
                         let path = test.path.clone();
-                        (label, format!("Measures {} · about {} min", test.tests.join(", "), test.minutes()), Some(button("Take it".into(), "play").on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx))).into_any_element()), None)
+                        (
+                            label,
+                            format!("Measures {} · about {} min", test.tests.join(", "), test.minutes()),
+                            Some(
+                                button("Take it".into(), "play")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.start_test(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::StartAssignment(a) => {
                         let assignment = &data.assignments[a];
                         let path = assignment.path.clone();
-                        (label, format!("{} · {}", count(assignment.parts.len(), "part", "parts"), assignment.minutes.map(learn::lesson::minutes_label).unwrap_or_else(|| format!("about {} min", assignment.next_minutes()))), Some(button("Start".into(), "hammer").on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))).into_any_element()), None)
+                        (
+                            label,
+                            format!(
+                                "{} · {}",
+                                count(assignment.parts.len(), "part", "parts"),
+                                assignment
+                                    .minutes
+                                    .map(learn::lesson::minutes_label)
+                                    .unwrap_or_else(|| format!("about {} min", assignment.next_minutes()))
+                            ),
+                            Some(
+                                button("Start".into(), "hammer")
+                                    .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx)))
+                                    .into_any_element(),
+                            ),
+                            None,
+                        )
                     }
                     Step::Learn(s) => {
                         let path = data.atoms[s].path.clone();
-                        let ask = ui::Button::new("learn-dash-next").label("Ask the tutor").leading(ui::Icon::new("messages-square")).outline().on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, "the dashboard's next step: it has no content or check yet", false, cx)));
+                        let ask = ui::Button::new("learn-dash-next")
+                            .label("Ask the tutor")
+                            .leading(ui::Icon::new("messages-square"))
+                            .outline()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.ask_tutor_about(&path, "the dashboard's next step: it has no content or check yet", false, cx)
+                            }));
                         (label, "It has no content or check yet: the tutor writes them".to_owned(), Some(ask.into_any_element()), None)
                     }
                     Step::WaitingForGrades { tests, assignments } => {
                         let mut names: Vec<String> = assignments.iter().map(|&a| data.assignments[a].heading.clone()).collect();
                         names.extend(tests.iter().map(|&t| data.tests[t].title.clone()));
-                        let first = assignments.first().map(|&a| (data.assignments[a].path.clone(), true)).or_else(|| tests.first().map(|&t| (data.tests[t].path.clone(), false)));
+                        let first = assignments
+                            .first()
+                            .map(|&a| (data.assignments[a].path.clone(), true))
+                            .or_else(|| tests.first().map(|&t| (data.tests[t].path.clone(), false)));
                         let action = first.map(|(path, assignment)| {
                             ui::Button::new("learn-dash-next")
                                 .label("Grade it myself")
                                 .leading(ui::Icon::new("check"))
                                 .outline()
                                 .tooltip("You can grade written work yourself meanwhile; the tutor's grade replaces yours")
-                                .on_click(cx.listener(move |this, _, window, cx| if assignment { this.open_assignment(&path, window, cx) } else { this.start_test(&path, window, cx) }))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if assignment { this.open_assignment(&path, window, cx) } else { this.start_test(&path, window, cx) }
+                                }))
                                 .into_any_element()
                         });
-                        (label, format!("{} handed in: {}", if names.len() == 1 { "One is" } else { "These are" }, names.join(", ")), action, None)
+                        (
+                            label,
+                            format!("{} handed in: {}", if names.len() == 1 { "One is" } else { "These are" }, names.join(", ")),
+                            action,
+                            None,
+                        )
                     }
                 }
             }
@@ -1419,11 +2108,23 @@ impl LearnPane {
                     .items_center()
                     .gap_x_4()
                     .gap_y_3()
-                    .child(div().flex_1().min_w(px(240.)).flex().flex_col().gap_1().child(div().text_style(ui::Type::Title).child(heading)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(inline_markdown(&match unit {
-                        Some(u) if !detail.is_empty() => format!("Up next in Unit {} · {detail}", u + 1),
-                        Some(u) => format!("Up next in Unit {}", u + 1),
-                        None => detail,
-                    }, c))))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(240.))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_style(ui::Type::Title).child(heading))
+                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(inline_markdown(
+                                &match unit {
+                                    Some(u) if !detail.is_empty() => format!("Up next in Unit {} · {detail}", u + 1),
+                                    Some(u) => format!("Up next in Unit {}", u + 1),
+                                    None => detail,
+                                },
+                                c,
+                            ))),
+                    )
                     .children(action.map(|a| div().flex_none().child(a))),
             )
             .children(fraction.map(|f| ui::Progress::new(f).height(px(3.))))
@@ -1464,14 +2165,17 @@ pub struct CourseReport {
     pub summary: learn::library::MemorySummary,
 }
 
-
 /// What a next step is about, as an outline entry (a review: nothing).
 fn step_entry(data: &LessonData, step: &learn::library::Step) -> Option<Entry> {
     use learn::library::Step;
     match step {
         Step::Study { skill, .. } | Step::Learn(skill) => Some(Entry::Atom(*skill)),
-        Step::ContinueTest(t) | Step::TakeTest(t) | Step::Recheck { test: t, .. } | Step::Practice { test: t, .. } => data.tests[*t].tests.iter().find_map(|s| data.atom_named(s)).map(Entry::Atom),
-        Step::ContinueAssignment { assignment: a, .. } | Step::HandIn(a) | Step::Redo { assignment: a, .. } | Step::StartAssignment(a) => Some(Entry::Assignment(*a)),
+        Step::ContinueTest(t) | Step::TakeTest(t) | Step::Recheck { test: t, .. } | Step::Practice { test: t, .. } => {
+            data.tests[*t].tests.iter().find_map(|s| data.atom_named(s)).map(Entry::Atom)
+        }
+        Step::ContinueAssignment { assignment: a, .. } | Step::HandIn(a) | Step::Redo { assignment: a, .. } | Step::StartAssignment(a) => {
+            Some(Entry::Assignment(*a))
+        }
         Step::Review(_) | Step::WaitingForGrades { .. } => None,
     }
 }
@@ -1519,7 +2223,23 @@ fn section(title: &'static str, line: String, action: Option<AnyElement>, body: 
         .flex()
         .flex_col()
         .gap_2p5()
-        .child(div().flex().items_center().justify_between().gap_4().child(div().flex().items_baseline().gap_2p5().min_w_0().child(div().flex_none().text_style(ui::Type::BodyStrong).child(title)).child(div().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line))).children(action))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .justify_between()
+                .gap_4()
+                .child(
+                    div()
+                        .flex()
+                        .items_baseline()
+                        .gap_2p5()
+                        .min_w_0()
+                        .child(div().flex_none().text_style(ui::Type::BodyStrong).child(title))
+                        .child(div().min_w_0().truncate().text_style(ui::Type::Small).text_color(c.muted_foreground).child(line)),
+                )
+                .children(action),
+        )
         .child(body)
 }
 
@@ -1536,8 +2256,12 @@ fn rail_heading(text: &str, aside: String, c: ui::Colors) -> Div {
         .justify_between()
         .gap_2()
         .pb_1()
-        .child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(text.to_uppercase()))
-        .when(!aside.is_empty(), |d| d.child(div().min_w_0().truncate().text_style(ui::Type::Caption).text_color(c.muted_foreground).tabular_nums().child(aside)))
+        .child(
+            div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(text.to_uppercase()),
+        )
+        .when(!aside.is_empty(), |d| {
+            d.child(div().min_w_0().truncate().text_style(ui::Type::Caption).text_color(c.muted_foreground).tabular_nums().child(aside))
+        })
 }
 
 /// A tab with nothing in it yet: what goes there and where it comes from.
@@ -1550,7 +2274,14 @@ pub(super) fn empty(c: ui::Colors, text: &str) -> AnyElement {
 fn inline_markdown(text: &str, c: ui::Colors) -> StyledText {
     use crate::code::popups::InlineStyle;
     let (plain, styles) = crate::code::popups::inline_markdown(text);
-    let run = |len: usize, family: &'static str, weight: FontWeight, color: Hsla, background: Option<Hsla>| TextRun { len, font: Font { family: family.into(), weight, ..Font::default() }, color, background_color: background, underline: None, strikethrough: None };
+    let run = |len: usize, family: &'static str, weight: FontWeight, color: Hsla, background: Option<Hsla>| TextRun {
+        len,
+        font: Font { family: family.into(), weight, ..Font::default() },
+        color,
+        background_color: background,
+        underline: None,
+        strikethrough: None,
+    };
     let mut runs = Vec::new();
     let mut at = 0;
     for (range, style) in styles {

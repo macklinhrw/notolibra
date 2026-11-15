@@ -39,9 +39,9 @@
 //! ```
 
 use crate::props::{Props, body, link, link_name, same_name};
-use crate::question::{self, Question};
 #[cfg(test)]
 use crate::question::Kind;
+use crate::question::{self, Question};
 use note_model::frontmatter::json_string;
 
 /// Pools' folder inside a lesson's.
@@ -106,7 +106,11 @@ pub fn path(lesson_folder: &str, objective: &str) -> String {
 
 /// A new, empty pool note.
 pub fn new_note(lesson: &str, objective: &str) -> String {
-    format!("---\ntype: question-pool\nlesson: {}\nobjective: {}\n---\n# Questions: {objective}\n", json_string(&link(lesson)), json_string(&link(objective)))
+    format!(
+        "---\ntype: question-pool\nlesson: {}\nobjective: {}\n---\n# Questions: {objective}\n",
+        json_string(&link(lesson)),
+        json_string(&link(objective))
+    )
 }
 
 /// Whether `content` is a pool note, and its objective.
@@ -162,7 +166,10 @@ fn problem(q: &Question) -> Option<String> {
         return Some(format!("{}: leave `verified:` out; the verifier sets it.", q.heading));
     }
     if let Some(other) = q.field(crate::practice::POOL_FIELD).filter(|f| *f != "practice") {
-        return Some(format!("{}: `for:` is practice (a question set aside for practices), not {other}; leave it out for a check's question.", q.heading));
+        return Some(format!(
+            "{}: `for:` is practice (a question set aside for practices), not {other}; leave it out for a check's question.",
+            q.heading
+        ));
     }
     None
 }
@@ -179,9 +186,13 @@ pub fn add(content: &str, sections: &str, objective: &str) -> Result<(String, Ve
         return Err(why);
     }
     if let Some(other) = found.iter().find(|s| !s.question.objective.is_empty() && !same_name(&s.question.objective, objective)) {
-        return Err(format!("{}: its objective is [[{}]], but this is the pool of [[{objective}]].", other.question.heading, other.question.objective));
+        return Err(format!(
+            "{}: its objective is [[{}]], but this is the pool of [[{objective}]].",
+            other.question.heading, other.question.objective
+        ));
     }
-    let mut next = questions(content).iter().filter_map(|q| q.id.strip_prefix('Q').and_then(|n| n.parse::<usize>().ok())).max().unwrap_or(0) + 1;
+    let mut next =
+        questions(content).iter().filter_map(|q| q.id.strip_prefix('Q').and_then(|n| n.parse::<usize>().ok())).max().unwrap_or(0) + 1;
     let mut out = content.trim_end().to_owned();
     let mut ids = Vec::new();
     for s in found {
@@ -297,14 +308,25 @@ mod tests {
         let found = questions(&pool);
         assert_eq!(found.len(), 2);
         let q = &found[0].question;
-        assert_eq!((q.objective.as_str(), q.source.as_deref(), q.field("provenance")), ("Apply the chain rule", Some("[[Research/Sources/Stewart#Exercise 3.4.12]]"), Some("adapted")));
+        assert_eq!(
+            (q.objective.as_str(), q.source.as_deref(), q.field("provenance")),
+            ("Apply the chain rule", Some("[[Research/Sources/Stewart#Exercise 3.4.12]]"), Some("adapted"))
+        );
         assert_eq!(q.misconceptions, [Some("forgot the inner derivative".to_owned()), None, Some("differentiated sin as sin".to_owned())]);
         assert!(matches!(&q.kind, Kind::MultipleChoice { options, correct: 1 } if options[0] == "cos(3x²)"));
         assert_eq!(q.solution, "1. Outer. 2. Inner. 3. Multiply.");
         assert!(!found[0].is_ready(), "not verified yet");
         // Refused: no source; wrong objective.
-        assert!(add(&pool, &QUESTIONS.replace("- source: \"[[Research/Sources/Stewart#Exercise 3.4.12]]\"\n", ""), "Apply the chain rule").unwrap_err().contains("source"));
-        assert!(add(&pool, &QUESTIONS.replace("- bloom", "- objective: [[Other]]\n- bloom"), "Apply the chain rule").unwrap_err().contains("Other"));
+        assert!(
+            add(&pool, &QUESTIONS.replace("- source: \"[[Research/Sources/Stewart#Exercise 3.4.12]]\"\n", ""), "Apply the chain rule")
+                .unwrap_err()
+                .contains("source")
+        );
+        assert!(
+            add(&pool, &QUESTIONS.replace("- bloom", "- objective: [[Other]]\n- bloom"), "Apply the chain rule")
+                .unwrap_err()
+                .contains("Other")
+        );
     }
 
     #[test]
@@ -314,16 +336,23 @@ mod tests {
         assert_eq!(ids, ["Q1", "Q2"]);
         let found = questions(&pool);
         assert_eq!(found[0].question.kind, Kind::FreeResponse);
-        assert!(matches!(&found[1].question.kind, Kind::Code { file, starter, .. } if file == "Exercises/neuron.py" && starter == "class Neuron:\n    pass\n"));
+        assert!(
+            matches!(&found[1].question.kind, Kind::Code { file, starter, .. } if file == "Exercises/neuron.py" && starter == "class Neuron:\n    pass\n")
+        );
         // A free response with no rubric, a code question with no starter: refused.
         assert!(add(&pool, &text.replace("### Rubric\n\n- Chain rule (1).\n\n", ""), "Backprop").unwrap_err().contains("Rubric"));
-        assert!(add(&pool, &text.replace("### Starter\n\n```python\nclass Neuron:\n    pass\n```\n\n", ""), "Backprop").unwrap_err().contains("Starter"));
+        assert!(
+            add(&pool, &text.replace("### Starter\n\n```python\nclass Neuron:\n    pass\n```\n\n", ""), "Backprop")
+                .unwrap_err()
+                .contains("Starter")
+        );
         assert!(add(&pool, &text.replace("type: code", "type: essay"), "Backprop").unwrap_err().contains("essay"));
     }
 
     #[test]
     fn verified_questions_are_used_once_and_copied_into_tests() {
-        let (pool, _) = add(&new_note("Calculus", "Apply the chain rule"), &format!("{QUESTIONS}\n{QUESTIONS}"), "Apply the chain rule").unwrap();
+        let (pool, _) =
+            add(&new_note("Calculus", "Apply the chain rule"), &format!("{QUESTIONS}\n{QUESTIONS}"), "Apply the chain rule").unwrap();
         let pool = pool.replace("- adapted: \"multiple choice\"", "- adapted: \"multiple choice\"\n- verified: 2026-10-30");
         assert!(questions(&pool).iter().all(PoolQuestion::is_ready));
         let used = mark_used(&pool, &["Q2".to_owned()], "Quiz Apply the chain rule");
@@ -334,7 +363,9 @@ mod tests {
         // A test's copy drops the pool's fields and points back to the pool.
         let copy = test_section("Learning/Calculus/Research/Questions/Apply the chain rule.md", &found[0], 1);
         assert!(copy.starts_with("## Question 1\n"));
-        assert!(!copy.contains("provenance") && !copy.contains("verified") && copy.contains("- source:") && copy.contains("← misconception"));
+        assert!(
+            !copy.contains("provenance") && !copy.contains("verified") && copy.contains("- source:") && copy.contains("← misconception")
+        );
         assert!(copy.contains("- pool: \"[[Learning/Calculus/Research/Questions/Apply the chain rule#Q1]]\""));
         let parsed = question::sections(&copy);
         assert_eq!(parsed.len(), 1);

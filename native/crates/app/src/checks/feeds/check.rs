@@ -18,9 +18,9 @@
 //! unsubscribing, which edits the note. Pictures go beside the capture path
 //! (`native-feeds-<state>.png`).
 
+use crate::checks::code::check::{Driver, SHIFT};
 use crate::feeds::FeedsPane;
 use crate::feeds::pane::View;
-use crate::checks::code::check::{Driver, SHIFT};
 use crate::workspace::PaneWorkspace;
 use ::feeds::testing::{Reply, Server};
 use gpui_kit::*;
@@ -29,8 +29,10 @@ use std::sync::{Mutex, OnceLock};
 
 const HOUR: i64 = 3_600_000;
 const PNG: &[u8] = &[
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49,
-    0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc, 0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
+    0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63,
+    0xfc, 0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44,
+    0xae, 0x42, 0x60, 0x82,
 ];
 
 /// What the stand-in sites say now.
@@ -49,7 +51,10 @@ fn when(offset: i64) -> String {
 
 fn item(n: u32, offset: i64, body: Option<&str>) -> String {
     let body = body.map(str::to_owned).unwrap_or_else(|| format!(r#"<p>Paragraph {n} with <a href="/about">a link</a>.</p>"#));
-    format!("<item><title>Post {n}</title><link>/posts/{n}</link><guid>post-{n}</guid><pubDate>{}</pubDate><dc:creator>Ada</dc:creator><description>Summary {n}</description><content:encoded><![CDATA[{body}]]></content:encoded></item>", when(offset))
+    format!(
+        "<item><title>Post {n}</title><link>/posts/{n}</link><guid>post-{n}</guid><pubDate>{}</pubDate><dc:creator>Ada</dc:creator><description>Summary {n}</description><content:encoded><![CDATA[{body}]]></content:encoded></item>",
+        when(offset)
+    )
 }
 
 fn feed(extra: &str) -> String {
@@ -57,7 +62,13 @@ fn feed(extra: &str) -> String {
         r#"<?xml version="1.0"?><rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Local Blog</title><link>/</link>
 {extra}{}{}
 <item><title>Episode 3</title><link>/ep/3</link><guid>ep-3</guid><pubDate>{}</pubDate><description>Listen</description><enclosure url="/ep3.mp3" type="audio/mpeg" length="10"/></item></channel></rss>"#,
-        item(1, HOUR, Some(r#"<p>First <strong>bold</strong> with <a href="/about">a link</a>.</p><script>document.title="hacked"</script><img src="/img.png" alt="Pixel" onerror="alert(1)"><p style="position:fixed">Styled</p>"#)),
+        item(
+            1,
+            HOUR,
+            Some(
+                r#"<p>First <strong>bold</strong> with <a href="/about">a link</a>.</p><script>document.title="hacked"</script><img src="/img.png" alt="Pixel" onerror="alert(1)"><p style="position:fixed">Styled</p>"#
+            )
+        ),
         item(2, 2 * HOUR, None),
         when(3 * HOUR)
     )
@@ -65,11 +76,15 @@ fn feed(extra: &str) -> String {
 
 fn atom() -> String {
     let updated = chrono::DateTime::from_timestamp_millis(::feeds::service::now_ms() - HOUR).unwrap().to_rfc3339();
-    format!(r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Science</title><link href="/science"/><entry><id>sci-1</id><title>Cells</title><link href="/science/cells"/><updated>{updated}</updated><content type="html">&lt;p&gt;Mitochondria&lt;/p&gt;</content></entry></feed>"#)
+    format!(
+        r#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom Science</title><link href="/science"/><entry><id>sci-1</id><title>Cells</title><link href="/science/cells"/><updated>{updated}</updated><content type="html">&lt;p&gt;Mitochondria&lt;/p&gt;</content></entry></feed>"#
+    )
 }
 
 fn essays(new_essay: &str) -> String {
-    format!(r#"<html><head><title>Essays</title></head><body><nav><a href="/">Home</a></nav>{new_essay}<a href="/essays/one.html">The First Essay</a><a href="/essays/two.html">A Second Essay</a><a href="/essays/three.html">Third Thoughts</a></body></html>"#)
+    format!(
+        r#"<html><head><title>Essays</title></head><body><nav><a href="/">Home</a></nav>{new_essay}<a href="/essays/one.html">The First Essay</a><a href="/essays/two.html">A Second Essay</a><a href="/essays/three.html">Third Thoughts</a></body></html>"#
+    )
 }
 
 fn start_server() -> &'static Server {
@@ -211,7 +226,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
     // The built-in collection: Paul Graham's essay list is followed as a page.
     let pg = result(&view, "Paul Graham: Essays", cx);
-    d.ok("the collection opens on Essays & ideas, Paul Graham followed as a page", pg.as_ref().is_some_and(|(r, _)| r.page), format!("{pg:?}"));
+    d.ok(
+        "the collection opens on Essays & ideas, Paul Graham followed as a page",
+        pg.as_ref().is_some_and(|(r, _)| r.page),
+        format!("{pg:?}"),
+    );
     let discover = look(&view, cx, |p, _| p.discover());
     cx.update(|cx| discover.update(cx, |discover, cx| discover.set_topic_for_test("Podcasts", cx)));
     d.frames(100, cx).await;
@@ -221,10 +240,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Words search the directories: followers, inactive feeds, podcasts.
     search(&d, &view, "local", cx).await;
     let local = result(&view, "Local Blog", cx);
-    let meta_ok = local.as_ref().is_some_and(|(r, _)| r.subscribers == Some(1234.) && crate::feeds::compact(1234.) == "1.2K" && r.site.as_deref() == Some(&format!("{origin}/")));
+    let meta_ok = local.as_ref().is_some_and(|(r, _)| {
+        r.subscribers == Some(1234.) && crate::feeds::compact(1234.) == "1.2K" && r.site.as_deref() == Some(&format!("{origin}/"))
+    });
     d.ok("search finds Local Blog with 1.2K followers", meta_ok, format!("{local:?}"));
     let old = result(&view, "Old Local", cx);
-    d.ok("a dormant feed shows No posts since Oct 2023", old.as_ref().is_some_and(|(r, _)| r.dormant && r.updated.map(crate::feeds::month_year).as_deref() == Some("Oct 2023")), format!("{old:?}"));
+    d.ok(
+        "a dormant feed shows No posts since Oct 2023",
+        old.as_ref().is_some_and(|(r, _)| r.dormant && r.updated.map(crate::feeds::month_year).as_deref() == Some("Oct 2023")),
+        format!("{old:?}"),
+    );
     let pod = result(&view, "Local Pod", cx);
     d.ok("podcasts from Apple's directory", pod.as_ref().is_some_and(|(r, _)| r.podcast && r.episodes == Some(12.)), format!("{pod:?}"));
     // A live preview, and its link, before anything is followed.
@@ -232,16 +257,28 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         cx.update(|cx| discover.update(cx, |discover, cx| discover.toggle_preview_for_test(local, cx)));
         let previewed = d.until(5000, cx, |cx| cx.update(|cx| discover.read(cx).preview_for_test(local).is_some())).await.is_some();
         let preview = cx.update(|cx| discover.read(cx).preview_for_test(local));
-        d.ok("Latest posts fetches the newest items live", previewed && preview.as_ref().is_some_and(|p| p.as_ref().is_ok_and(|titles| titles.contains(&"Post 1".to_owned()))), format!("{preview:?}"));
+        d.ok(
+            "Latest posts fetches the newest items live",
+            previewed && preview.as_ref().is_some_and(|p| p.as_ref().is_ok_and(|titles| titles.contains(&"Post 1".to_owned()))),
+            format!("{preview:?}"),
+        );
         cx.update(|cx| discover.update(cx, |_, cx| cx.emit(crate::feeds::FeedsEvent::OpenUrl(format!("{origin}/posts/1")))));
         d.frames(100, cx).await;
-        d.ok("a preview link opens in the browser before the Feeds folder exists", links().contains(&format!("{origin}/posts/1")) && look(&view, cx, |p, _| p.notice_for_test()).is_none(), format!("{:?}", links()));
+        d.ok(
+            "a preview link opens in the browser before the Feeds folder exists",
+            links().contains(&format!("{origin}/posts/1")) && look(&view, cx, |p, _| p.notice_for_test()).is_none(),
+            format!("{:?}", links()),
+        );
         d.shot("discover", None, cx).await;
         cx.update(|cx| discover.update(cx, |discover, cx| discover.follow(local, cx)));
     }
     d.frames(200, cx).await;
     let note = read(&vault, "Feeds/Subscriptions.md");
-    d.ok("Follow writes Feeds/Subscriptions.md", note.contains(&format!("# Subscriptions\n\n- [Local Blog]({origin}/feed.xml)\n")) && note.starts_with("---\ndate: "), &note);
+    d.ok(
+        "Follow writes Feeds/Subscriptions.md",
+        note.contains(&format!("# Subscriptions\n\n- [Local Blog]({origin}/feed.xml)\n")) && note.starts_with("---\ndate: "),
+        &note,
+    );
     d.ok("a followed result says Following", result(&view, "Local Blog", cx).is_some_and(|(_, followed)| followed), "not following");
 
     // An address without a feed offers to follow the page.
@@ -252,7 +289,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         cx.update(|cx| discover.update(cx, |discover, cx| discover.follow(page, cx)));
     }
     d.frames(200, cx).await;
-    d.ok("the page is followed", read(&vault, "Feeds/Subscriptions.md").contains(&format!("- [Essays]({essay_site}/essays.html)\n")), read(&vault, "Feeds/Subscriptions.md"));
+    d.ok(
+        "the page is followed",
+        read(&vault, "Feeds/Subscriptions.md").contains(&format!("- [Essays]({essay_site}/essays.html)\n")),
+        read(&vault, "Feeds/Subscriptions.md"),
+    );
 
     // Following opens the feed: three unread posts, newest first.
     cx.update(|cx| view.update(cx, |p, cx| p.choose_for_test(View::Feed(format!("{origin}/feed.xml")), cx)));
@@ -266,8 +307,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let loaded = d.until(3000, cx, |cx| look(&view, cx, |p, cx| p.reader_text_for_test(cx).contains("bold"))).await.is_some();
     let text = look(&view, cx, |p, cx| p.reader_text_for_test(cx));
     d.ok("the reader shows the article", loaded, &text);
-    d.ok("no scripts, inline styles or handlers", !text.contains("hacked") && !text.contains("onerror") && !text.contains("position"), &text);
-    d.ok("links and images are absolute", text.contains(&format!("[a link]({origin}/about)")) && text.contains(&format!("![Pixel]({origin}/img.png)")), &text);
+    d.ok(
+        "no scripts, inline styles or handlers",
+        !text.contains("hacked") && !text.contains("onerror") && !text.contains("position"),
+        &text,
+    );
+    d.ok(
+        "links and images are absolute",
+        text.contains(&format!("[a link]({origin}/about)")) && text.contains(&format!("![Pixel]({origin}/img.png)")),
+        &text,
+    );
     let (source, title, _, _) = look(&view, cx, |p, cx| p.header_for_test(cx));
     d.ok("the source line and title", source.starts_with("Local Blog · Ada · ") && title == "Post 1", format!("{source} | {title}"));
     if let Some(link) = look(&view, cx, |p, _| p.shown_for_test()).and_then(|a| a.item.link) {
@@ -277,7 +326,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("Open original opens in the browser", links().contains(&format!("{origin}/posts/1")), format!("{:?}", links()));
     let still = d.until(3000, cx, |cx| unread(&view, "Local Blog", cx) == Some(2)).await.is_some();
     let rows = look(&view, cx, |p, _| p.items_for_test());
-    d.ok("opening marks it read; it stays in the unread view; the count drops", still && rows.len() == 3 && rows[0].read, format!("{:?}", rows.iter().map(|r| (&r.title, r.read)).collect::<Vec<_>>()));
+    d.ok(
+        "opening marks it read; it stays in the unread view; the count drops",
+        still && rows.len() == 3 && rows[0].read,
+        format!("{:?}", rows.iter().map(|r| (&r.title, r.read)).collect::<Vec<_>>()),
+    );
     d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
     d.frames(200, cx).await;
     d.shot("reader", None, cx).await;
@@ -296,8 +349,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let starred_list = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.titles_for_test() == ["Post 2"])).await.is_some();
     d.ok("the Starred view", starred_list, format!("{:?}", look(&view, cx, |p, _| p.titles_for_test())));
     with(&view, cx, |p, cx| p.choose_for_test(View::All, cx));
-    let fresh = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.titles_for_test().join(",") == "The First Essay,A Second Essay,Third Thoughts,Episode 3")).await.is_some();
-    d.ok("read articles leave a fresh unread view; the followed page's essays are newest", fresh, format!("{:?}", look(&view, cx, |p, _| p.titles_for_test())));
+    let fresh = d
+        .until(3000, cx, |cx| {
+            look(&view, cx, |p, _| p.titles_for_test().join(",") == "The First Essay,A Second Essay,Third Thoughts,Episode 3")
+        })
+        .await
+        .is_some();
+    d.ok(
+        "read articles leave a fresh unread view; the followed page's essays are newest",
+        fresh,
+        format!("{:?}", look(&view, cx, |p, _| p.titles_for_test())),
+    );
     with(&view, cx, |p, cx| p.set_filter_for_test("all", cx));
     d.frames(100, cx).await;
 
@@ -305,7 +367,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     with(&view, cx, |p, cx| p.open_for_test("Post 1", cx));
     d.until(3000, cx, |cx| look(&view, cx, |p, cx| p.header_for_test(cx).1 == "Post 1")).await;
     with(&view, cx, |p, cx| p.save_for_test(cx));
-    let saved = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.notice_for_test()).as_deref() == Some("Saved to Feeds/Local Blog/Post 1.md")).await.is_some();
+    let saved = d
+        .until(3000, cx, |cx| look(&view, cx, |p, _| p.notice_for_test()).as_deref() == Some("Saved to Feeds/Local Blog/Post 1.md"))
+        .await
+        .is_some();
     d.ok("Save as note says where", saved, format!("{:?}", look(&view, cx, |p, _| p.notice_for_test())));
     let note = read(&vault, "Feeds/Local Blog/Post 1.md");
     let pattern = regex::Regex::new(&format!(
@@ -317,10 +382,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("the saved note's properties and title", pattern.is_match(&note), &note);
     d.ok(
         "the saved note's Markdown",
-        note.contains(&format!("First **bold** with [a link]({origin}/about).")) && note.contains(&format!("![Pixel]({origin}/img.png)")) && !note.contains("hacked") && note.contains("Styled"),
+        note.contains(&format!("First **bold** with [a link]({origin}/about)."))
+            && note.contains(&format!("![Pixel]({origin}/img.png)"))
+            && !note.contains("hacked")
+            && note.contains("Styled"),
         &note,
     );
-    let open_note = d.until(2000, cx, |cx| look(&view, cx, |p, _| p.shown_for_test().is_some_and(|a| a.item.saved.as_deref() == Some("Feeds/Local Blog/Post 1.md")))).await.is_some();
+    let open_note = d
+        .until(2000, cx, |cx| {
+            look(&view, cx, |p, _| p.shown_for_test().is_some_and(|a| a.item.saved.as_deref() == Some("Feeds/Local Blog/Post 1.md")))
+        })
+        .await
+        .is_some();
     d.ok("the reader offers Open note", open_note, "no saved mark");
 
     // A podcast episode's player: present, never started here.
@@ -334,7 +407,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.wait(2000, cx).await;
     SITES.lock().unwrap().extra = item(0, 1_000, None);
     with(&view, cx, |p, cx| p.refresh_for_test(cx));
-    let arrived = d.until(8000, cx, |cx| look(&view, cx, |p, _| p.titles_for_test().first().map(String::as_str) == Some("Post 0"))).await.is_some();
+    let arrived =
+        d.until(8000, cx, |cx| look(&view, cx, |p, _| p.titles_for_test().first().map(String::as_str) == Some("Post 0"))).await.is_some();
     d.ok("refresh brings the new post", arrived, format!("{:?}", look(&view, cx, |p, _| p.titles_for_test())));
 
     // The followed page: everything it listed starts unread; a new link arrives unread, first.
@@ -345,17 +419,32 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.ok("the new link is unread", fourth, format!("{:?}", unread(&view, "Essays", cx)));
     with(&view, cx, |p, cx| p.choose_for_test(View::Feed(format!("{essay_site}/essays.html")), cx));
     with(&view, cx, |p, cx| p.set_filter_for_test("unread", cx));
-    let order = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.titles_for_test().join(",") == "A Brand New Essay,The First Essay,A Second Essay,Third Thoughts")).await.is_some();
+    let order = d
+        .until(3000, cx, |cx| {
+            look(&view, cx, |p, _| p.titles_for_test().join(",") == "A Brand New Essay,The First Essay,A Second Essay,Third Thoughts")
+        })
+        .await
+        .is_some();
     d.ok("the new link lists first", order, format!("{:?}", look(&view, cx, |p, _| p.titles_for_test())));
     with(&view, cx, |p, cx| p.open_for_test("A Brand New Essay", cx));
-    let read_on = d.until(3000, cx, |cx| look(&view, cx, |p, cx| p.reader_text_for_test(cx).contains(&format!("[Read on localhost]({essay_site}/essays/new.html)")))).await.is_some();
+    let read_on = d
+        .until(3000, cx, |cx| {
+            look(&view, cx, |p, cx| p.reader_text_for_test(cx).contains(&format!("[Read on localhost]({essay_site}/essays/new.html)")))
+        })
+        .await
+        .is_some();
     d.ok("a page's link offers Read on", read_on, look(&view, cx, |p, cx| p.reader_text_for_test(cx)));
 
     // Mark all as read, then Undo.
     with(&view, cx, |p, cx| p.choose_for_test(View::All, cx));
     d.frames(100, cx).await;
     with(&view, cx, |p, cx| p.mark_all_for_test(cx));
-    let marked = d.until(3000, cx, |cx| look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.starts_with("Marked ") && n.ends_with(" as read"))).await.is_some();
+    let marked = d
+        .until(3000, cx, |cx| {
+            look(&view, cx, |p, _| p.notice_for_test()).is_some_and(|n| n.starts_with("Marked ") && n.ends_with(" as read"))
+        })
+        .await
+        .is_some();
     d.ok("Mark all as read says how many", marked, format!("{:?}", look(&view, cx, |p, _| p.notice_for_test())));
     let none = d.until(3000, cx, |cx| unread(&view, "Local Blog", cx) == Some(0)).await.is_some();
     d.ok("nothing unread", none, format!("{:?}", unread(&view, "Local Blog", cx)));
@@ -365,7 +454,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
     // OPML import adds a folder of feeds; the folder is a view.
     let opml = scratch_dir().join("subscriptions.opml");
-    let _ = std::fs::write(&opml, format!(r#"<?xml version="1.0"?><opml version="2.0"><body><outline text="Science"><outline type="rss" text="Atom Science" xmlUrl="{origin}/atom.xml"/></outline></body></opml>"#));
+    let _ = std::fs::write(
+        &opml,
+        format!(
+            r#"<?xml version="1.0"?><opml version="2.0"><body><outline text="Science"><outline type="rss" text="Atom Science" xmlUrl="{origin}/atom.xml"/></outline></body></opml>"#
+        ),
+    );
     *crate::feeds::TEST_OPML.lock().unwrap() = Some(opml);
     with(&view, cx, |p, cx| p.choose_for_test(View::Discover, cx));
     let _ = d.with_window(cx, |window, cx| discover.update(cx, |discover, cx| discover.import_for_test_now(window, cx)));
@@ -412,21 +506,43 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
     let back = d.until(3000, cx, |cx| d.read(cx, |ws, _| ws.feeds_view(&id)).is_some()).await.is_some();
     let view = pane(&d, &id, cx).unwrap_or(view);
-    let restored = d.until(3000, cx, |cx| look(&view, cx, |p, cx| p.view_for_test() == View::Folder("Science".into()) && p.header_for_test(cx).1 == "Cells")).await.is_some();
-    d.ok("showing it again comes back to its view and article", back && restored, format!("{:?}", look(&view, cx, |p, _| p.view_for_test())));
+    let restored = d
+        .until(3000, cx, |cx| {
+            look(&view, cx, |p, cx| p.view_for_test() == View::Folder("Science".into()) && p.header_for_test(cx).1 == "Cells")
+        })
+        .await
+        .is_some();
+    d.ok(
+        "showing it again comes back to its view and article",
+        back && restored,
+        format!("{:?}", look(&view, cx, |p, _| p.view_for_test())),
+    );
 
     // Unsubscribe removes the line.
     with(&view, cx, |p, cx| p.unsubscribe_for_test(&format!("{origin}/atom.xml"), cx));
     d.frames(200, cx).await;
-    d.ok("Unsubscribe edits the note", !read(&vault, "Feeds/Subscriptions.md").contains("atom.xml"), read(&vault, "Feeds/Subscriptions.md"));
+    d.ok(
+        "Unsubscribe edits the note",
+        !read(&vault, "Feeds/Subscriptions.md").contains("atom.xml"),
+        read(&vault, "Feeds/Subscriptions.md"),
+    );
     // An edit by hand is the authority too.
     let by_hand = read(&vault, "Feeds/Subscriptions.md").replace("- [Essays]", "- [Paul's Essays]");
     let _ = std::fs::write(vault.join("Feeds/Subscriptions.md"), by_hand);
-    let renamed = d.until(5000, cx, |cx| look(&view, cx, |p, _| p.feeds_for_test().iter().any(|f| f.title == "Paul's Essays"))).await.is_some();
-    d.ok("an edit to the note by hand renames the feed", renamed, format!("{:?}", look(&view, cx, |p, _| p.feeds_for_test().iter().map(|f| f.title.clone()).collect::<Vec<_>>())));
+    let renamed =
+        d.until(5000, cx, |cx| look(&view, cx, |p, _| p.feeds_for_test().iter().any(|f| f.title == "Paul's Essays"))).await.is_some();
+    d.ok(
+        "an edit to the note by hand renames the feed",
+        renamed,
+        format!("{:?}", look(&view, cx, |p, _| p.feeds_for_test().iter().map(|f| f.title.clone()).collect::<Vec<_>>())),
+    );
     // Requests carried the reader's Accept header; nothing went beyond 127.0.0.1.
     let requests = start_server().requests();
-    d.ok("feeds are fetched with the reader's Accept header", requests.iter().any(|r| r.path() == "/feed.xml" && r.header("accept").is_some_and(|a| a.starts_with("application/rss+xml"))), format!("{} requests", requests.len()));
+    d.ok(
+        "feeds are fetched with the reader's Accept header",
+        requests.iter().any(|r| r.path() == "/feed.xml" && r.header("accept").is_some_and(|a| a.starts_with("application/rss+xml"))),
+        format!("{} requests", requests.len()),
+    );
     d.summary();
     let _ = SHIFT;
 }

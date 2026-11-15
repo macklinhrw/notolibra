@@ -16,7 +16,9 @@
 //! What doesn't fit an entry joins the previous entry's description, or the
 //! section's free blocks. Nothing is dropped.
 
-use crate::text::{capitalize, drop_separator, indented, is_blank, is_name, join_hard, join_soft, leading_text, lines, paragraph, plain, trim, trim_start};
+use crate::text::{
+    capitalize, drop_separator, indented, is_blank, is_name, join_hard, join_soft, leading_text, lines, paragraph, plain, trim, trim_start,
+};
 use crate::{Block, Doc, Entry, Inline, Section, SectionKind};
 
 /// Which entry forms a server's docs can use.
@@ -62,7 +64,20 @@ pub(crate) fn section_kind(label: &str) -> Option<SectionKind> {
     let label = label.trim().trim_end_matches(':').trim().to_lowercase();
     let label = label.split_whitespace().collect::<Vec<_>>().join(" ");
     Some(match label.as_str() {
-        "parameters" | "parameter" | "params" | "param" | "arguments" | "argument" | "args" | "arg" | "keyword arguments" | "keyword args" | "kwargs" | "other parameters" | "optional parameters" | "keyword parameters" => SectionKind::Parameters,
+        "parameters"
+        | "parameter"
+        | "params"
+        | "param"
+        | "arguments"
+        | "argument"
+        | "args"
+        | "arg"
+        | "keyword arguments"
+        | "keyword args"
+        | "kwargs"
+        | "other parameters"
+        | "optional parameters"
+        | "keyword parameters" => SectionKind::Parameters,
         "type parameters" | "template parameters" | "generic parameters" | "type arguments" => SectionKind::TypeParameters,
         "returns" | "return" | "return value" | "return values" | "returns value" => SectionKind::Returns,
         "yields" | "yield" => SectionKind::Yields,
@@ -73,7 +88,9 @@ pub(crate) fn section_kind(label: &str) -> Option<SectionKind> {
         "note" | "notes" | "remark" | "remarks" => SectionKind::Note,
         "warning" | "warnings" | "caution" => SectionKind::Warning,
         "see also" | "see" => SectionKind::SeeAlso,
-        "attributes" | "attrs" | "properties" | "fields" | "members" | "class attributes" | "instance attributes" => SectionKind::Other("Attributes".into()),
+        "attributes" | "attrs" | "properties" | "fields" | "members" | "class attributes" | "instance attributes" => {
+            SectionKind::Other("Attributes".into())
+        }
         "references" | "since" | "todo" => SectionKind::Other(capitalize(&label)),
         _ => return None,
     })
@@ -103,7 +120,9 @@ fn admonition(label: &str) -> Option<(Target, Option<String>)> {
             let v = version_after("added in version").or_else(|| version_after("new in version"));
             (Target::Section(SectionKind::Other("Added".into())), v.map(|v| format!("Version {v}.")))
         }
-        _ if lower.starts_with("changed in version") => (Target::Section(SectionKind::Other("Changed".into())), version_after("changed in version").map(|v| format!("Version {v}."))),
+        _ if lower.starts_with("changed in version") => {
+            (Target::Section(SectionKind::Other("Changed".into())), version_after("changed in version").map(|v| format!("Version {v}.")))
+        }
         _ => return None,
     })
 }
@@ -145,16 +164,17 @@ fn paragraph_header(inlines: &[Inline]) -> Option<Header> {
 
     // `.. note:: Slow on network drives.`
     if let Some(d) = first_text.trim_start().strip_prefix(".. ")
-        && let Some((name, arg)) = d.split_once("::") {
-            let (target, prefix) = directive(name.trim().to_lowercase().as_str(), arg)?;
-            let mut body = Vec::new();
-            if let Some(p) = prefix.filter(|p| !p.is_empty()) {
-                body.push(vec![Inline::Text(p)]);
-            }
-            body.extend(rest_lines.iter().cloned());
-            let rest = paragraph(join_soft(&body)).into_iter().collect();
-            return Some(Header { target, style: HeaderStyle::Directive, rest });
+        && let Some((name, arg)) = d.split_once("::")
+    {
+        let (target, prefix) = directive(name.trim().to_lowercase().as_str(), arg)?;
+        let mut body = Vec::new();
+        if let Some(p) = prefix.filter(|p| !p.is_empty()) {
+            body.push(vec![Inline::Text(p)]);
         }
+        body.extend(rest_lines.iter().cloned());
+        let rest = paragraph(join_soft(&body)).into_iter().collect();
+        return Some(Header { target, style: HeaderStyle::Directive, rest });
+    }
 
     // `**Parameters:**`, `**Note:**`, `**Changed in version 0.23:**`
     if let Some(Inline::Strong(strong)) = first.first() {
@@ -266,7 +286,10 @@ pub(crate) fn lift(doc: &mut Doc, blocks: Vec<Block>, style: Style) -> Vec<Block
                 // `Example:` then its code; `Returns:` then an unindented line.
                 if content.iter().all(|b| matches!(b, Block::Paragraph(p) if is_blank(p))) && j < n {
                     let next = blocks[j].as_ref().unwrap();
-                    if matches!(next, Block::Paragraph(_) | Block::Code(_) | Block::List { .. } | Block::Quote(_) | Block::Table { .. }) && header(next).is_none() && labelled_list(next).is_none() {
+                    if matches!(next, Block::Paragraph(_) | Block::Code(_) | Block::List { .. } | Block::Quote(_) | Block::Table { .. })
+                        && header(next).is_none()
+                        && labelled_list(next).is_none()
+                    {
                         content.push(blocks[j].take().unwrap());
                         j += 1;
                     }
@@ -405,7 +428,9 @@ fn entry_from_item(item: &[Block], kind: &SectionKind, style: Style) -> Option<E
     let Some(Block::Paragraph(first)) = item.first() else { return None };
     let mut entry = match parse_entries(first, kind, true, style).and_then(|mut found| (found.len() == 1).then(|| found.remove(0))) {
         Some(entry) => entry,
-        None if matches!(kind, SectionKind::Returns | SectionKind::Yields) => Entry { name: None, ty: None, tags: Vec::new(), description: vec![Block::Paragraph(join_soft(&lines(first)))] },
+        None if matches!(kind, SectionKind::Returns | SectionKind::Yields) => {
+            Entry { name: None, ty: None, tags: Vec::new(), description: vec![Block::Paragraph(join_soft(&lines(first)))] }
+        }
         None => return None,
     };
     entry.description.extend(item[1..].iter().cloned());
@@ -473,7 +498,9 @@ fn parse_entries(inlines: &[Inline], kind: &SectionKind, label: bool, style: Sty
             let code = code.trim().to_string();
             // clangd's Doxygen layout: `int a` - the first number.
             let (name, ty) = match code.rsplit_once(' ') {
-                Some((ty, name)) if matches!(kind, SectionKind::Parameters | SectionKind::TypeParameters) && is_name(name) => (Some(name.to_string()), Some(ty.trim().to_string())),
+                Some((ty, name)) if matches!(kind, SectionKind::Parameters | SectionKind::TypeParameters) && is_name(name) => {
+                    (Some(name.to_string()), Some(ty.trim().to_string()))
+                }
                 _ => slot(kind, code),
             };
             return Some(vec![entry(name, ty, &description)]);
@@ -484,9 +511,11 @@ fn parse_entries(inlines: &[Inline], kind: &SectionKind, label: bool, style: Sty
     if (!label || style.numpy) && first.iter().all(|i| matches!(i, Inline::Text(_))) {
         let text = plain(&first);
         if let Some((names, ty)) = text.split_once(" : ")
-            && names.split(',').all(|n| is_name(n.trim())) && !ty.trim().is_empty() {
-                return Some(vec![entry(Some(names.trim().to_string()), Some(ty.trim().to_string()), rest)]);
-            }
+            && names.split(',').all(|n| is_name(n.trim()))
+            && !ty.trim().is_empty()
+        {
+            return Some(vec![entry(Some(names.trim().to_string()), Some(ty.trim().to_string()), rest)]);
+        }
         let word = text.trim();
         if rest.first().is_some_and(|l| indented(l)) && !word.is_empty() && !word.contains(' ') && !word.ends_with(['.', ':']) {
             let (name, ty) = slot(kind, word.to_string());

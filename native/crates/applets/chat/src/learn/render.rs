@@ -7,24 +7,38 @@ use crate::message_markdown::{MarkdownElement, MessageDoc, chat_metrics};
 /// Learn's reading size: 15.5 px text on 28 px lines (chat's is 14 on 22.4),
 /// so a fraction in a line doesn't touch the lines around it.
 pub(super) fn learn_metrics() -> crate::editor::layout::Metrics {
-    crate::editor::layout::Metrics { font_size: px(15.5), line_height: px(28.), code_font_size: px(13.5), code_line_height: px(22.), chat: false, ..chat_metrics() }
+    crate::editor::layout::Metrics {
+        font_size: px(15.5),
+        line_height: px(28.),
+        code_font_size: px(13.5),
+        code_line_height: px(22.),
+        chat: false,
+        ..chat_metrics()
+    }
 }
 
 /// A node's card: smaller text than a page's, for a few lines beside the graph.
 pub(super) fn card_metrics() -> crate::editor::layout::Metrics {
-    crate::editor::layout::Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(19.), chat: false, ..chat_metrics() }
+    crate::editor::layout::Metrics {
+        font_size: px(14.),
+        line_height: px(22.),
+        code_font_size: px(12.5),
+        code_line_height: px(19.),
+        chat: false,
+        ..chat_metrics()
+    }
 }
-use learn::library::{Item, Queued};
-use std::cell::RefCell;
-use std::rc::Rc;
-use ui::press::PressOutside as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use learn::atom::Kind;
 use learn::lesson;
+use learn::library::{Item, Queued};
 use learn::schedule::{Rating, short_interval};
+use std::cell::RefCell;
+use std::rc::Rc;
 use ui::ScrollableElement as _;
 use ui::StyledExt as _;
+use ui::press::PressOutside as _;
 
 /// The chat list's width (T3's sidebar, 16rem).
 const LIST_WIDTH: f32 = 256.;
@@ -42,7 +56,8 @@ impl LearnPane {
     /// The page's width: the pane's, less the docked list.
     pub(super) fn content_width(&self) -> f32 {
         let width = self.width.get();
-        let whole = self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some() || matches!(self.page, Page::Skill(_));
+        let whole =
+            self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some() || matches!(self.page, Page::Skill(_));
         let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_)) && self.session.is_none() && self.test_run.is_none();
         if width >= DOCK_WIDTH && !lesson && !whole { width - LIST_WIDTH } else { width }
     }
@@ -67,7 +82,11 @@ impl LearnPane {
         for (index, data) in self.library.lessons.iter().enumerate() {
             let progress = self.progress_of(index);
             let due = self.queue_of(Some(index)).len();
-            let description = if progress.total == 0 { data.lesson.status.label().to_owned() } else { format!("{} of {} mastered", progress.mastered, progress.total) };
+            let description = if progress.total == 0 {
+                data.lesson.status.label().to_owned()
+            } else {
+                format!("{} of {} mastered", progress.mastered, progress.total)
+            };
             let path = data.lesson.path.clone();
             let selected = (self.page == Page::Course(path.clone()) || self.page == Page::Lesson(path.clone())) && self.session.is_none();
             list = list.child(
@@ -101,7 +120,13 @@ impl LearnPane {
                     .items_center()
                     .justify_between()
                     .child(div().text_style(ui::Type::BodyStrong).child("Learn"))
-                    .child(ui::Button::new("learn-new-lesson").icon("plus").ghost().tooltip("New lesson").on_click(cx.listener(|this, _, window, cx| this.start_new_lesson(window, cx)))),
+                    .child(
+                        ui::Button::new("learn-new-lesson")
+                            .icon("plus")
+                            .ghost()
+                            .tooltip("New lesson")
+                            .on_click(cx.listener(|this, _, window, cx| this.start_new_lesson(window, cx))),
+                    ),
             )
             .child(list)
     }
@@ -165,7 +190,8 @@ impl LearnPane {
                 .child(ui::EmptyState::new("All caught up").icon("circle-check").description("Memories come back when you are about to forget them, skills when they need a new quiz, and new atoms open once you master what they build on."))
                 .into_any_element();
         }
-        let heading = |text: &str| div().pt_2().pb_1().px_2().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(text.to_owned());
+        let heading =
+            |text: &str| div().pt_2().pb_1().px_2().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(text.to_owned());
         let minutes_of = |m: u32| if m > 0 { format!("{m} min") } else { String::new() };
         if !assignments.is_empty() {
             let mut rows = div().flex().flex_col().gap_px().child(heading("Assignments"));
@@ -189,7 +215,9 @@ impl LearnPane {
                     ui::ListItem::new(("learn-today-assignment", index), a.heading.clone())
                         .icon("hammer")
                         .description(format!("{} · {what}", data.lesson.title))
-                        .trailing(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)))
+                        .trailing(
+                            div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)),
+                        )
                         .on_click(cx.listener(move |this, _, window, cx| this.open_assignment(&path, window, cx))),
                 );
             }
@@ -207,7 +235,9 @@ impl LearnPane {
                     ui::ListItem::new(("learn-today-study", index), label)
                         .icon("book-open")
                         .description(format!("{} · {}", data.lesson.title, atom.title))
-                        .trailing(div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)))
+                        .trailing(
+                            div().text_style(ui::Type::Small).text_color(c.muted_foreground).tabular_nums().child(minutes_of(q.minutes)),
+                        )
                         .on_click(cx.listener(move |this, _, window, cx| this.open_skill_at(&path, content, window, cx))),
                 );
             }
@@ -246,7 +276,8 @@ impl LearnPane {
                 let Item::Memory(ai) = q.item else { continue };
                 let data = &self.library.lessons[q.lesson];
                 let atom = &data.atoms[ai];
-                let detail = if q.new { "New".to_owned() } else { format!("{} recall", percent(self.scheduler.retrievability(&atom.memory, now))) };
+                let detail =
+                    if q.new { "New".to_owned() } else { format!("{} recall", percent(self.scheduler.retrievability(&atom.memory, now))) };
                 let path = atom.path.clone();
                 rows = rows.child(
                     ui::ListItem::new(("learn-queue", index), atom.title.clone())
@@ -289,7 +320,9 @@ impl LearnPane {
             .flex()
             .flex_col()
             .gap_4()
-            .child(ui::SectionHeader::new("New lesson").page().description("Say what you want to learn. The lesson is made from your goal, and is saved in the Learning folder once you start it."))
+            .child(ui::SectionHeader::new("New lesson").page().description(
+                "Say what you want to learn. The lesson is made from your goal, and is saved in the Learning folder once you start it.",
+            ))
             .child(ui::Field::new("Goal").control(ui::TextArea::new(&draft.goal)));
         // The pace: a number and its unit for each, and what they add up to.
         let (minutes, finish) = self.draft_pace(cx).unwrap_or((Ok(None), Ok(None)));
@@ -324,16 +357,14 @@ impl LearnPane {
                 ),
         );
         let summary = match (&minutes, &finish) {
-            (Ok(minutes), Ok(finish_by)) => lesson::pace_summary(lesson::Pace { minutes: *minutes, finish_by: *finish_by }, chrono::Local::now().date_naive()),
+            (Ok(minutes), Ok(finish_by)) => {
+                lesson::pace_summary(lesson::Pace { minutes: *minutes, finish_by: *finish_by }, chrono::Local::now().date_naive())
+            }
             _ => String::new(),
         };
-        page = page.child(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child(div().flex().flex_wrap().gap_x_8().gap_y_4().child(daily).child(length))
-                .child(
+        page =
+            page.child(
+                div().flex().flex_col().gap_2().child(div().flex().flex_wrap().gap_x_8().gap_y_4().child(daily).child(length)).child(
                     div()
                         .flex()
                         .items_start()
@@ -342,7 +373,12 @@ impl LearnPane {
                         .py_2()
                         .rounded(ui::radius::LG)
                         .bg(c.surface_sunken)
-                        .child(div().flex_none().pt(px(2.)).child(ui::Icon::new("calendar-clock").size(ui::IconSize::Sm).color(c.muted_foreground)))
+                        .child(
+                            div()
+                                .flex_none()
+                                .pt(px(2.))
+                                .child(ui::Icon::new("calendar-clock").size(ui::IconSize::Sm).color(c.muted_foreground)),
+                        )
                         .child(
                             div()
                                 .flex_1()
@@ -350,11 +386,15 @@ impl LearnPane {
                                 .flex()
                                 .flex_col()
                                 .gap(px(2.))
-                                .when(!summary.is_empty(), |d| d.child(div().text_style(ui::Type::Small).text_color(c.foreground).tabular_nums().child(summary)))
-                                .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Leave either empty if you're not sure. Both go in the lesson's note, where you can change them.")),
+                                .when(!summary.is_empty(), |d| {
+                                    d.child(div().text_style(ui::Type::Small).text_color(c.foreground).tabular_nums().child(summary))
+                                })
+                                .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(
+                                    "Leave either empty if you're not sure. Both go in the lesson's note, where you can change them.",
+                                )),
                         ),
                 ),
-        );
+            );
         if let Some(error) = &draft.error {
             page = page.child(div().text_style(ui::Type::Small).text_color(c.danger).child(error.clone()));
         }
@@ -365,9 +405,18 @@ impl LearnPane {
                 .child({
                     // While its title is generated (a few seconds), the lesson isn't made yet.
                     let naming = self.draft.as_ref().is_some_and(|d| d.naming);
-                    ui::Button::new("learn-create").label(if naming { "Naming the lesson…" } else { "Start lesson" }).primary().disabled(naming).on_click(cx.listener(|this, _, _, cx| this.create_lesson(cx)))
+                    ui::Button::new("learn-create")
+                        .label(if naming { "Naming the lesson…" } else { "Start lesson" })
+                        .primary()
+                        .disabled(naming)
+                        .on_click(cx.listener(|this, _, _, cx| this.create_lesson(cx)))
                 })
-                .child(ui::Button::new("learn-cancel").label("Cancel").ghost().on_click(cx.listener(|this, _, _, cx| this.cancel_new_lesson(cx)))),
+                .child(
+                    ui::Button::new("learn-cancel")
+                        .label("Cancel")
+                        .ghost()
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel_new_lesson(cx))),
+                ),
         )
         .into_any_element()
     }
@@ -416,7 +465,13 @@ impl LearnPane {
             .gap_2()
             .border_b_1()
             .border_color(c.border)
-            .child(ui::Button::new("learn-end-review").icon("arrow-left").ghost().tooltip("End review · Esc").on_click(cx.listener(|this, _, _, cx| this.end_session(cx))))
+            .child(
+                ui::Button::new("learn-end-review")
+                    .icon("arrow-left")
+                    .ghost()
+                    .tooltip("End review · Esc")
+                    .on_click(cx.listener(|this, _, _, cx| this.end_session(cx))),
+            )
             .child(div().flex_1().text_style(ui::Type::Small).text_color(c.muted_foreground).child(match session.left {
                 0 => "Review".to_owned(),
                 1 => "Review · 1 left".to_owned(),
@@ -429,7 +484,14 @@ impl LearnPane {
                     .leading(ui::Icon::new("message-circle-question-mark"))
                     .ghost()
                     .tooltip("Talk this memory through with the lesson's tutor")
-                    .on_click(cx.listener(move |this, _, _, cx| this.ask_tutor_about(&path, if revealed { "the review screen, answer shown" } else { "the review screen, while recalling it" }, revealed, cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.ask_tutor_about(
+                            &path,
+                            if revealed { "the review screen, answer shown" } else { "the review screen, while recalling it" },
+                            revealed,
+                            cx,
+                        )
+                    }))
             }));
         let content: AnyElement = match self.current() {
             None => {
@@ -443,7 +505,9 @@ impl LearnPane {
                 let state = match wait {
                     Some(wait) => {
                         let seconds = wait.num_seconds().max(0);
-                        ui::EmptyState::new(format!("Next card in {}:{:02}", seconds / 60, seconds % 60)).icon("timer").description(format!("{reviewed} It shows here when it's due."))
+                        ui::EmptyState::new(format!("Next card in {}:{:02}", seconds / 60, seconds % 60))
+                            .icon("timer")
+                            .description(format!("{reviewed} It shows here when it's due."))
                     }
                     None => ui::EmptyState::new("Review done").icon("circle-check").description(match session.waiting {
                         Some(due) => format!("{reviewed} The next card is due in {}.", short_interval(due - now)),
@@ -451,8 +515,13 @@ impl LearnPane {
                     }),
                 };
                 state
-                .action(ui::Button::new("learn-review-back").label("Done").primary().on_click(cx.listener(|this, _, _, cx| this.end_session(cx))))
-                .into_any_element()
+                    .action(
+                        ui::Button::new("learn-review-back")
+                            .label("Done")
+                            .primary()
+                            .on_click(cx.listener(|this, _, _, cx| this.end_session(cx))),
+                    )
+                    .into_any_element()
             }
             Some((li, ai)) if self.library.lessons[li].needs_first_look(ai) => self.render_first_look(li, ai, c, cx),
             Some((li, ai)) => {
@@ -488,7 +557,16 @@ impl LearnPane {
                 let kind_view = self.kind_view().map(|k| k.view.clone());
                 let outcome = self.kind_outcome().cloned();
                 if let Some(note) = self.kind_note() {
-                    card = card.child(div().flex().items_start().gap_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child(ui::Icon::new("info")).child(div().flex_1().child(note.to_owned())));
+                    card = card.child(
+                        div()
+                            .flex()
+                            .items_start()
+                            .gap_2()
+                            .text_style(ui::Type::Small)
+                            .text_color(c.muted_foreground)
+                            .child(ui::Icon::new("info"))
+                            .child(div().flex_1().child(note.to_owned())),
+                    );
                 }
                 match kind_view.clone() {
                     Some(view) => card = card.child(view),
@@ -510,7 +588,9 @@ impl LearnPane {
                     let mut row = div().flex().flex_wrap().gap_2();
                     for (index, rating) in Rating::ALL.into_iter().enumerate() {
                         let wait = waits.as_ref().map(|w| short_interval(w[index].1)).unwrap_or_default();
-                        let button = ui::Button::new(("learn-rate", index)).label(format!("{} · {wait}", rating.label())).shortcut((index + 1).to_string());
+                        let button = ui::Button::new(("learn-rate", index))
+                            .label(format!("{} · {wait}", rating.label()))
+                            .shortcut((index + 1).to_string());
                         let button = if rating == suggested { button.primary() } else { button.outline() };
                         row = row.child(button.on_click(cx.listener(move |this, _, _, cx| this.rate(rating, cx))));
                     }
@@ -519,7 +599,11 @@ impl LearnPane {
                             .flex()
                             .flex_col()
                             .gap_2()
-                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Suggested: {} ({}). Return takes it; choose another if you disagree.", o.rating.label(), o.summary.trim_end_matches('.'))))
+                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                                "Suggested: {} ({}). Return takes it; choose another if you disagree.",
+                                o.rating.label(),
+                                o.summary.trim_end_matches('.')
+                            )))
                             .child(row)
                             .into_any_element(),
                         None => row.into_any_element(),
@@ -528,7 +612,12 @@ impl LearnPane {
                     // A `type` review: the answer box's Check comes first.
                     div().into_any_element()
                 } else {
-                    ui::Button::new("learn-reveal").label("Show answer").primary().shortcut(advance_key(cx)).on_click(cx.listener(|this, _, _, cx| this.reveal(cx))).into_any_element()
+                    ui::Button::new("learn-reveal")
+                        .label("Show answer")
+                        .primary()
+                        .shortcut(advance_key(cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.reveal(cx)))
+                        .into_any_element()
                 };
                 card.child(actions).children(self.render_notice(c)).into_any_element()
             }
@@ -566,11 +655,7 @@ impl LearnPane {
                 }
                 return;
             }
-            let used = if self.assignment_run.is_some() {
-                self.assignment_key(key, window, cx)
-            } else {
-                self.skill_key(key, window, cx)
-            };
+            let used = if self.assignment_run.is_some() { self.assignment_key(key, window, cx) } else { self.skill_key(key, window, cx) };
             if used {
                 cx.stop_propagation();
             }
@@ -591,7 +676,9 @@ impl LearnPane {
                 "enter" => self.test_forward(window, cx),
                 "right" => self.step_question(1, window, cx),
                 "left" => self.step_question(-1, window, cx),
-                digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() && digit != "0" && !finished => self.choose(digit.parse::<usize>().unwrap_or(1) - 1, cx),
+                digit if digit.len() == 1 && digit.as_bytes()[0].is_ascii_digit() && digit != "0" && !finished => {
+                    self.choose(digit.parse::<usize>().unwrap_or(1) - 1, cx)
+                }
                 "d" if !finished => self.dont_know(cx),
                 _ => return,
             }
@@ -599,7 +686,10 @@ impl LearnPane {
             return;
         }
         // Escape closes the reading settings and a floating outline first.
-        if key == "escape" && matches!(self.page, Page::Explainer(_)) && (self.reading_settings_open || (self.outline_open && self.width.get() < super::explainer::reading::OUTLINE_DOCK)) {
+        if key == "escape"
+            && matches!(self.page, Page::Explainer(_))
+            && (self.reading_settings_open || (self.outline_open && self.width.get() < super::explainer::reading::OUTLINE_DOCK))
+        {
             if self.reading_settings_open {
                 self.reading_settings_open = false;
             } else {
@@ -739,8 +829,22 @@ impl Render for LearnPane {
             self.render_review(c, cx)
         } else {
             match self.page.clone() {
-                Page::Today => div().id("learn-today-page").size_full().overflow_y_scrollbar().px_6().py_5().child(self.render_today(c, cx)).into_any_element(),
-                Page::NewLesson => div().id("learn-new-page").size_full().overflow_y_scrollbar().px_6().py_5().child(self.render_new_lesson(c, cx)).into_any_element(),
+                Page::Today => div()
+                    .id("learn-today-page")
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .px_6()
+                    .py_5()
+                    .child(self.render_today(c, cx))
+                    .into_any_element(),
+                Page::NewLesson => div()
+                    .id("learn-new-page")
+                    .size_full()
+                    .overflow_y_scrollbar()
+                    .px_6()
+                    .py_5()
+                    .child(self.render_new_lesson(c, cx))
+                    .into_any_element(),
                 Page::Lesson(_) => match self.lesson_index() {
                     Some(li) => self.render_lesson(li, c, cx),
                     None => div().into_any_element(),
@@ -760,7 +864,10 @@ impl Render for LearnPane {
         };
         // A lesson, a review or a test takes the whole pane: no list, no top bar
         // (a lesson's bar floats at the bottom; a review's and a test's have a back arrow).
-        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_)) || self.session.is_some() || self.test_run.is_some() || self.assignment_run.is_some();
+        let lesson = matches!(self.page, Page::Lesson(_) | Page::Explainer(_) | Page::Skill(_))
+            || self.session.is_some()
+            || self.test_run.is_some()
+            || self.assignment_run.is_some();
         let docked = self.width.get() >= DOCK_WIDTH && !lesson;
         let measure = {
             let cell = self.width.clone();
@@ -789,7 +896,9 @@ impl Render for LearnPane {
                 (Some(_), _) => "Review".to_owned(),
                 (None, Page::Today) => "Today".to_owned(),
                 (None, Page::NewLesson) => "New lesson".to_owned(),
-                (None, Page::Lesson(_) | Page::Course(_)) => self.lesson_index().map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default(),
+                (None, Page::Lesson(_) | Page::Course(_)) => {
+                    self.lesson_index().map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default()
+                }
                 (None, Page::Explainer(_)) => "Explainer".to_owned(),
                 (None, Page::Skill(_)) => "Skill".to_owned(),
             };
@@ -802,20 +911,19 @@ impl Render for LearnPane {
                 .gap_2()
                 .border_b_1()
                 .border_color(c.border)
-                .child(ui::Button::new("learn-list").icon("panel-left").ghost().selected(self.list_open).tooltip("Lessons").on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                    // The press that just closed the drawer leaves it closed.
-                    if ui::press::reopens_click("learn-list", event) {
-                        return;
-                    }
-                    this.list_open = !this.list_open;
-                    cx.notify();
-                })))
+                .child(ui::Button::new("learn-list").icon("panel-left").ghost().selected(self.list_open).tooltip("Lessons").on_click(
+                    cx.listener(|this, event: &ClickEvent, _, cx| {
+                        // The press that just closed the drawer leaves it closed.
+                        if ui::press::reopens_click("learn-list", event) {
+                            return;
+                        }
+                        this.list_open = !this.list_open;
+                        cx.notify();
+                    }),
+                ))
                 .child(div().min_w_0().truncate().text_style(ui::Type::BodyStrong).child(label))
         });
-        let root = div()
-            .id("learn")
-            .track_focus(&self.focus_handle)
-            .key_context(self.vim_context());
+        let root = div().id("learn").track_focus(&self.focus_handle).key_context(self.vim_context());
         let root = self.vim_listeners(root, cx);
         self.history_listeners(root, cx)
             // Escape in an embedded editor (`text_select::LeaveLearnBox`): focus back to the page.
@@ -826,12 +934,15 @@ impl Render for LearnPane {
             .on_key_down(cx.listener(Self::key_down))
             // Selecting text (`text_select`): a press outside it clears it.
             .on_action(cx.listener(Self::copy_selection))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                if this.hints.take().is_some() {
-                    cx.notify();
-                }
-                this.press_elsewhere(cx)
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    if this.hints.take().is_some() {
+                        cx.notify();
+                    }
+                    this.press_elsewhere(cx)
+                }),
+            )
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.select_move(event, cx)))
             // A wheel turn, so its scroll's notify isn't taken for a change
             // (`derived::Derived::notified`); no update, no notify.
@@ -866,10 +977,13 @@ impl Render for LearnPane {
                         .occlude()
                         .shadow_lg()
                         .child(self.render_sidebar(c, cx))
-                        .close_on_press_outside("learn-list", cx.listener(|this, _, _, cx| {
-                            this.list_open = false;
-                            cx.notify();
-                        })),
+                        .close_on_press_outside(
+                            "learn-list",
+                            cx.listener(|this, _, _, cx| {
+                                this.list_open = false;
+                                cx.notify();
+                            }),
+                        ),
                 )
             })
             .into_any_element()

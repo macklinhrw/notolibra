@@ -22,22 +22,103 @@ impl Rng {
 }
 
 const PIECES: &[&str] = &[
-    "- ", "* ", "+ ", "1. ", "2) ", "> ", ">", "# ", "## ", "- [ ] ", "- [x] ", "  ", "    ", "\t", "\n", "\n\n", "```", "```js\n", "~~~", "$$", "$", "|",
-    "| a | 😀 |\n| - | - |\n", "**", "*", "_", "`", "==", "~~", "[", "]", "(", ")", "{", "}", "[[", "]]", "![[x.png]]", "<div>", "\\", "😀", "👍🏽",
-    "日本", "é", "e\u{301}", "\u{200d}", "> 😀 quote\n😀 lazy", "- 日本\n  😀 more", "> - 😀\n> 😀", "👨\u{200d}👩\u{200d}👧", "text", "word ", "@reminder 2026-10-21 09:00 x", "^id", "#tag", "---", "===",
+    "- ",
+    "* ",
+    "+ ",
+    "1. ",
+    "2) ",
+    "> ",
+    ">",
+    "# ",
+    "## ",
+    "- [ ] ",
+    "- [x] ",
+    "  ",
+    "    ",
+    "\t",
+    "\n",
+    "\n\n",
+    "```",
+    "```js\n",
+    "~~~",
+    "$$",
+    "$",
+    "|",
+    "| a | 😀 |\n| - | - |\n",
+    "**",
+    "*",
+    "_",
+    "`",
+    "==",
+    "~~",
+    "[",
+    "]",
+    "(",
+    ")",
+    "{",
+    "}",
+    "[[",
+    "]]",
+    "![[x.png]]",
+    "<div>",
+    "\\",
+    "😀",
+    "👍🏽",
+    "日本",
+    "é",
+    "e\u{301}",
+    "\u{200d}",
+    "> 😀 quote\n😀 lazy",
+    "- 日本\n  😀 more",
+    "> - 😀\n> 😀",
+    "👨\u{200d}👩\u{200d}👧",
+    "text",
+    "word ",
+    "@reminder 2026-10-21 09:00 x",
+    "^id",
+    "#tag",
+    "---",
+    "===",
 ];
 
 fn commands() -> Vec<EditorCommand> {
     use EditorCommand::*;
     let mut all = vec![
-        Enter, ShiftEnter, InsertBlankLine, Tab, ShiftTab, IndentMore, IndentLess, Backspace, Delete, DeleteCharBackward, DeleteGroupBackward,
-        DeleteGroupForward, DeleteLineBoundaryBackward, DeleteLineBoundaryForward, DeleteToLineEnd, SelectAll, SelectLine, SimplifySelection, Undo,
+        Enter,
+        ShiftEnter,
+        InsertBlankLine,
+        Tab,
+        ShiftTab,
+        IndentMore,
+        IndentLess,
+        Backspace,
+        Delete,
+        DeleteCharBackward,
+        DeleteGroupBackward,
+        DeleteGroupForward,
+        DeleteLineBoundaryBackward,
+        DeleteLineBoundaryForward,
+        DeleteToLineEnd,
+        SelectAll,
+        SelectLine,
+        SimplifySelection,
+        Undo,
         Redo,
     ];
     for extend in [false, true] {
         all.extend([
-            CharLeft { extend }, CharRight { extend }, GroupLeft { extend }, GroupRight { extend }, LineUp { extend }, LineDown { extend },
-            Home { extend }, End { extend }, LineStart { extend }, LineEnd { extend }, DocStart { extend }, DocEnd { extend },
+            CharLeft { extend },
+            CharRight { extend },
+            GroupLeft { extend },
+            GroupRight { extend },
+            LineUp { extend },
+            LineDown { extend },
+            Home { extend },
+            End { extend },
+            LineStart { extend },
+            LineEnd { extend },
+            DocStart { extend },
+            DocEnd { extend },
         ]);
     }
     all
@@ -97,7 +178,8 @@ fn commands_never_split_characters() {
                 if step < commands.len() {
                     state.run(|s| run_command(s, commands[step], &ctx));
                 } else if step == commands.len() {
-                    let typed = ["*", "`", "[", "(", "=", "~", "$", "_", "😀", "a", " ", "-", ">", "#", "1", ".", "\n", "]", ")", "x"][rng.below(20)];
+                    let typed = ["*", "`", "[", "(", "=", "~", "$", "_", "😀", "a", " ", "-", ">", "#", "1", ".", "\n", "]", ")", "x"]
+                        [rng.below(20)];
                     state.run(|s| insert_text(s, typed));
                 } else if step == commands.len() + 1 {
                     let pasted = PIECES[rng.below(PIECES.len())];
@@ -128,7 +210,11 @@ fn commands_never_split_characters() {
                     state = next;
                 }
                 Err(panic) => {
-                    let message = panic.downcast_ref::<String>().cloned().or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default();
+                    let message = panic
+                        .downcast_ref::<String>()
+                        .cloned()
+                        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+                        .unwrap_or_default();
                     failures.push(format!("{label} on {:?} with {}..{} panicked: {message}", before.0, before.1, before.2));
                 }
             }
@@ -137,7 +223,12 @@ fn commands_never_split_characters() {
     std::panic::set_hook(previous);
     failures.sort();
     failures.dedup();
-    assert!(failures.is_empty(), "{} failures, first ones:\n{}", failures.len(), failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} failures, first ones:\n{}",
+        failures.len(),
+        failures.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
+    );
     // The commands did edit (the rest moved the caret).
     assert!(changed > 10000, "only {changed} steps changed the text");
 }

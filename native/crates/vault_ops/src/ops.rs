@@ -403,11 +403,7 @@ impl FileOperations {
         }
         let moves: Vec<(String, String)> =
             if undo { tx.moves.iter().map(|(a, b)| (b.clone(), a.clone())).collect() } else { tx.moves.clone() };
-        let removed = from
-            .keys()
-            .filter(|f| !to.contains_key(*f) && !moves.iter().any(|(old, _)| within(f, old)))
-            .cloned()
-            .collect();
+        let removed = from.keys().filter(|f| !to.contains_key(*f) && !moves.iter().any(|(old, _)| within(f, old))).cloned().collect();
         let selected = if undo { tx.sources.iter().filter(|f| to.contains_key(*f)).cloned().collect() } else { tx.selected.clone() };
         let written = from.keys().chain(to.keys()).cloned().collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         Ok(self.outcome(moves, removed, selected, written))
@@ -440,9 +436,7 @@ impl FileOperations {
         if request.kind != Kind::Delete {
             for file in &sources {
                 let mut name = request.name.clone().unwrap_or_else(|| base_name(file).to_owned());
-                if request.name.is_some()
-                    && root.join(file).is_file()
-                    && extension(&name).to_lowercase() != extension(file).to_lowercase()
+                if request.name.is_some() && root.join(file).is_file() && extension(&name).to_lowercase() != extension(file).to_lowercase()
                 {
                     return Err("Keep the file extension when renaming.".into());
                 }
@@ -517,8 +511,11 @@ impl FileOperations {
         if !moves.is_empty() {
             // Hidden files move with their folders but are never link
             // targets; only visible ones enter the link map.
-            let visible: HashMap<String, String> =
-                path_map.iter().filter(|(file, _)| !file.split('/').any(crate::paths::hidden)).map(|(a, b)| (a.clone(), b.clone())).collect();
+            let visible: HashMap<String, String> = path_map
+                .iter()
+                .filter(|(file, _)| !file.split('/').any(crate::paths::hidden))
+                .map(|(a, b)| (a.clone(), b.clone()))
+                .collect();
             let source = self.link_source.as_ref().and_then(|source| source(&visible)).unwrap_or_else(|| scan_source(&root, &visible));
             let read = |note: &str| read_note(&root, note);
             for rewrite in plan_rewrites(&root, &source, &read, &visible, request.kind == Kind::Copy, Rebase::Moved)? {
@@ -537,7 +534,8 @@ impl FileOperations {
                 // what was captured is still a conflict.
                 let mut rewritten = rewrite.after;
                 if before.get(&rewrite.note) != Some(&Item::File(hash_bytes(rewrite.before.as_bytes()))) {
-                    let current = read_note(&root, &rewrite.note).filter(|text| before.get(&rewrite.note) == Some(&Item::File(hash_bytes(text.as_bytes()))));
+                    let current = read_note(&root, &rewrite.note)
+                        .filter(|text| before.get(&rewrite.note) == Some(&Item::File(hash_bytes(text.as_bytes()))));
                     let Some(current) = current else { return Err(CONFLICT.into()) };
                     rewritten = match &self.merge {
                         Some(merge) => merge(&rewrite.before, &rewritten, &current),

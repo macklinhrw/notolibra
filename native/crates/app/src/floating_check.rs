@@ -13,8 +13,8 @@
 use std::time::Duration;
 
 use crate::capture::mac;
-use crate::text_models::TextFeature;
 use crate::settings_dialog::{self, Category, TextPart};
+use crate::text_models::TextFeature;
 use crate::workspace::PaneWorkspace;
 use gpui_kit::*;
 
@@ -26,10 +26,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
         log::error!("floating: no window");
         return;
     };
-    let dir = std::env::var_os("NOTOLIBRA_CAPTURE").map(std::path::PathBuf::from).and_then(|p| p.parent().map(|d| d.to_owned())).unwrap_or_else(std::env::temp_dir);
+    let dir = std::env::var_os("NOTOLIBRA_CAPTURE")
+        .map(std::path::PathBuf::from)
+        .and_then(|p| p.parent().map(|d| d.to_owned()))
+        .unwrap_or_else(std::env::temp_dir);
     let _ = window.update(cx, |_, window, _| window.resize(size(px(1400.), px(900.))));
     let _ = window.update(cx, |_, _, cx| {
-        workspace.update(cx, |ws, cx| ws.set_look(crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() }, false, cx))
+        workspace.update(cx, |ws, cx| {
+            ws.set_look(
+                crate::look::Look { opacity: 1., float_opacity: 0.8, blur: true, strength: 15., ..crate::look::Look::default() },
+                false,
+                cx,
+            )
+        })
     });
     timer(300).await;
     let _ = window.update(cx, |_, window, cx| settings_dialog::open_in(window, cx));
@@ -47,9 +56,29 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
     };
     let click = |at: Point<Pixels>, cx: &mut AsyncApp| {
         let _ = window.update(cx, |_, window, cx| {
-            window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-            window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-            window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
         });
     };
     let mut opened = 0;
@@ -77,7 +106,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
             }
             opened += 1;
             // Its blur is asked for (over the overlay), and Settings' own.
-            let (popups, modals) = window.update(cx, |_, window, _| (ui::popup_frames(window).len(), ui::modal_frames(window).len())).unwrap_or_default();
+            let (popups, modals) =
+                window.update(cx, |_, window, _| (ui::popup_frames(window).len(), ui::modal_frames(window).len())).unwrap_or_default();
             let detail = window.update(cx, |_, window, _| (ui::popup_frames(window), window.surface_primitives_for_test())).ok();
             log::info!("floating: {key} open: {detail:?}");
             if popups == 0 || modals == 0 {
@@ -92,7 +122,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, cx: 
     }
     // A menu on the popups surface takes clicks: Editor's Default note view
     // set to Read through its menu.
-    let _ = window.update(cx, |_, window, cx| dialog.update(cx, |d, cx| { d.forget_bounds_for_test(); d.set_category(Category::Editor, window, cx) }));
+    let _ = window.update(cx, |_, window, cx| {
+        dialog.update(cx, |d, cx| {
+            d.forget_bounds_for_test();
+            d.set_category(Category::Editor, window, cx)
+        })
+    });
     timer(150).await;
     frames(3);
     let trigger = cx.update(|cx| dialog.read(cx).bounds_for_test("defaultMode"));

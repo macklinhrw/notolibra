@@ -20,7 +20,12 @@ fn look<R>(view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&LearnPan
     cx.update(|cx| f(view.read(cx), cx))
 }
 
-fn with<R>(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R) -> Option<R> {
+fn with<R>(
+    d: &Driver,
+    view: &Entity<LearnPane>,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut LearnPane, &mut Window, &mut Context<LearnPane>) -> R,
+) -> Option<R> {
     let view = view.clone();
     d.with_window(cx, |window, cx| view.update(cx, |pane, cx| f(pane, window, cx)))
 }
@@ -47,7 +52,16 @@ async fn click(d: &Driver, at: Point<Pixels>, clicks: usize, cx: &mut AsyncApp) 
 /// A wheel turn at `at` (`dy` points; down is negative).
 fn wheel(d: &Driver, at: Point<Pixels>, dy: f32, cx: &mut AsyncApp) {
     mouse(d, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-    mouse(d, PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+    mouse(
+        d,
+        PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        }),
+        cx,
+    );
 }
 
 fn target(view: &Entity<LearnPane>, name: &str, cx: &mut AsyncApp) -> Option<Bounds<Pixels>> {
@@ -72,11 +86,16 @@ async fn into_view(d: &Driver, view: &Entity<LearnPane>, name: &str, cx: &mut As
 /// The course page's tabs as drawn: the row of hinted targets holding the most side by side.
 fn tab_row(d: &Driver, view: &Entity<LearnPane>, cx: &mut AsyncApp) -> Vec<Bounds<Pixels>> {
     let within = look(view, cx, |p, _| p.bounds.get());
-    let targets: Vec<Bounds<Pixels>> = d.with_window(cx, |window, _| window.hint_targets(within).into_iter().map(|(b, _, _)| b).collect()).unwrap_or_default();
+    let targets: Vec<Bounds<Pixels>> =
+        d.with_window(cx, |window, _| window.hint_targets(within).into_iter().map(|(b, _, _)| b).collect()).unwrap_or_default();
     targets
         .iter()
         .map(|b| {
-            let mut band: Vec<Bounds<Pixels>> = targets.iter().filter(|o| o.size.height < px(48.) && b.size.height < px(48.) && o.origin.y < b.bottom() && b.origin.y < o.bottom()).copied().collect();
+            let mut band: Vec<Bounds<Pixels>> = targets
+                .iter()
+                .filter(|o| o.size.height < px(48.) && b.size.height < px(48.) && o.origin.y < b.bottom() && b.origin.y < o.bottom())
+                .copied()
+                .collect();
             band.sort_by(|a, b| a.origin.x.partial_cmp(&b.origin.x).unwrap());
             band
         })
@@ -89,7 +108,11 @@ async fn click_tab(d: &mut Driver, view: &Entity<LearnPane>, name: &str, cx: &mu
     let index = crate::learn::course_page::TABS.iter().position(|t| *t == name).unwrap_or(0);
     let row = tab_row(d, view, cx);
     if row.len() < crate::learn::course_page::TABS.len() {
-        d.ok(&format!("cards: the course page's tab row shows every tab ({name})"), false, format!("{} of {}", row.len(), crate::learn::course_page::TABS.len()));
+        d.ok(
+            &format!("cards: the course page's tab row shows every tab ({name})"),
+            false,
+            format!("{} of {}", row.len(), crate::learn::course_page::TABS.len()),
+        );
         return false;
     }
     click(d, row[index].center(), 1, cx).await;
@@ -105,7 +128,11 @@ fn queued(view: &Entity<LearnPane>, li: usize, cx: &mut AsyncApp) -> Vec<String>
     look(view, cx, |p, _| {
         let library = p.library_for_test();
         let data = &library.lessons[li];
-        library.queue(&p.scheduler, chrono::Utc::now(), Some(li)).into_iter().filter_map(|q| if let learn::library::Item::Memory(i) = q.item { Some(data.atoms[i].title.clone()) } else { None }).collect()
+        library
+            .queue(&p.scheduler, chrono::Utc::now(), Some(li))
+            .into_iter()
+            .filter_map(|q| if let learn::library::Item::Memory(i) = q.item { Some(data.atoms[i].title.clone()) } else { None })
+            .collect()
     })
 }
 
@@ -140,7 +167,10 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     let shown = rows(view, cx);
     d.ok(
         "cards: the Cards tab opens on every card of the lesson's decks, with counts by state",
-        opened && shown.iter().any(|r| r.0 == "書く") && shown.iter().any(|r| r.0 == "食べる") && listed.as_ref().is_some_and(|l| l.1.total() >= 6 && l.1.learning > 0),
+        opened
+            && shown.iter().any(|r| r.0 == "書く")
+            && shown.iter().any(|r| r.0 == "食べる")
+            && listed.as_ref().is_some_and(|l| l.1.total() >= 6 && l.1.learning > 0),
         format!("opened {opened}, {shown:?} {:?}", listed.as_ref().map(|l| l.1)),
     );
     d.shot("cards-tab", None, cx).await;
@@ -152,7 +182,11 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     d.type_text("write");
     d.frames(250, cx).await;
     let found = rows(view, cx);
-    d.ok("cards: a search finds a card by any field (\"write\" in its meaning)", found.iter().map(|r| r.0.as_str()).collect::<Vec<_>>() == ["書く"], format!("{found:?}"));
+    d.ok(
+        "cards: a search finds a card by any field (\"write\" in its meaning)",
+        found.iter().map(|r| r.0.as_str()).collect::<Vec<_>>() == ["書く"],
+        format!("{found:?}"),
+    );
 
     // ---------- a card selected: shown as its first look, with each review's schedule ----------
     let list = target(view, "list", cx);
@@ -176,7 +210,9 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
         let library = p.library_for_test();
         let data = &library.lessons[li];
         library.queue(&p.scheduler, chrono::Utc::now(), Some(li)).into_iter().find_map(|q| match q.item {
-            learn::library::Item::Memory(i) => data.atoms[i].card.as_ref().map(|c| (c.deck.clone(), c.id.clone(), data.deck_card(i).map_or_else(|| data.atoms[i].title.clone(), |k| k.heading.clone()))),
+            learn::library::Item::Memory(i) => data.atoms[i].card.as_ref().map(|c| {
+                (c.deck.clone(), c.id.clone(), data.deck_card(i).map_or_else(|| data.atoms[i].title.clone(), |k| k.heading.clone()))
+            }),
             _ => None,
         })
     });
@@ -210,16 +246,27 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     d.frames(150, cx).await;
     let schedule = learn::deck::schedule_path(&deck);
     let marker = format!("- {id} ·");
-    let written = d.until(5000, cx, |_| {
-        let text = read(vault, &schedule);
-        text.contains(&marker) && text.lines().filter(|l| l.starts_with(&marker)).all(|l| l.contains("suspended=yes"))
-    }).await.is_some();
+    let written = d
+        .until(5000, cx, |_| {
+            let text = read(vault, &schedule);
+            text.contains(&marker) && text.lines().filter(|l| l.starts_with(&marker)).all(|l| l.contains("suspended=yes"))
+        })
+        .await
+        .is_some();
     let after = in_queue(view, cx);
     let states = rows(view, cx);
     d.ok(
         "cards: Suspend writes suspended=yes on each of the card's schedule lines, and it leaves today's queue",
-        selected.as_ref().is_some_and(|s| s.1 == id) && written && before && !after && states.iter().find(|r| r.0 == heading).is_some_and(|r| r.1.iter().all(|s| *s == CardState::Suspended)),
-        format!("{heading} ({id}): searched {:?}, selected {selected:?}, queued before {before}, after {after}; {states:?}; {}", look(view, cx, |p, _| p.cards_state_for_test().0.text), read(vault, &schedule)),
+        selected.as_ref().is_some_and(|s| s.1 == id)
+            && written
+            && before
+            && !after
+            && states.iter().find(|r| r.0 == heading).is_some_and(|r| r.1.iter().all(|s| *s == CardState::Suspended)),
+        format!(
+            "{heading} ({id}): searched {:?}, selected {selected:?}, queued before {before}, after {after}; {states:?}; {}",
+            look(view, cx, |p, _| p.cards_state_for_test().0.text),
+            read(vault, &schedule)
+        ),
     );
 
     // ---------- a filter chosen (the search cleared first) ----------
@@ -236,14 +283,20 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     let (query, _, _) = look(view, cx, |p, _| p.cards_state_for_test());
     d.ok(
         "cards: a state filter chosen lists only its cards (Suspended: the one just suspended)",
-        query.filter == Some(learn::cards::CardFilter::State(CardState::Suspended)) && suspended.len() == 1 && suspended[0].0 == heading && all > 1,
+        query.filter == Some(learn::cards::CardFilter::State(CardState::Suspended))
+            && suspended.len() == 1
+            && suspended[0].0 == heading
+            && all > 1,
         format!("{suspended:?} of {all}"),
     );
     // Back: unsuspended from the detail, the filter on All.
     if let Some(button) = into_view(d, view, "learn-cards-suspend", cx).await {
         click(d, button.center(), 1, cx).await;
     }
-    let restored = d.until(5000, cx, |_| read(vault, &schedule).lines().filter(|l| l.starts_with(&marker)).all(|l| !l.contains("suspended=yes"))).await.is_some();
+    let restored = d
+        .until(5000, cx, |_| read(vault, &schedule).lines().filter(|l| l.starts_with(&marker)).all(|l| !l.contains("suspended=yes")))
+        .await
+        .is_some();
     let back = in_queue(view, cx);
     d.ok("cards: Unsuspend puts it back in today's queue", restored && back, read(vault, &schedule));
     if let Some(chip) = into_view(d, view, "filter:All", cx).await {
@@ -286,7 +339,11 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     d.frames(300, cx).await;
     let scale = cx.update(|cx| graph.read(cx).scale());
     let (titles, _) = cx.update(|cx| graph.read(cx).nodes_for_test());
-    let singles: Vec<String> = titles.iter().filter(|t| t.1 == crate::learn::graph_view::NodeKind::Memory && (t.0 == "食べる" || t.0 == "taberu")).map(|t| t.0.clone()).collect();
+    let singles: Vec<String> = titles
+        .iter()
+        .filter(|t| t.1 == crate::learn::graph_view::NodeKind::Memory && (t.0 == "食べる" || t.0 == "taberu"))
+        .map(|t| t.0.clone())
+        .collect();
     d.ok(
         "map: its skill selected and the zoom past 1.2, the moon opens into its cards",
         picked.as_deref() == Some(skill_path.as_str()) && scale > 1.2 && singles.len() == 2,
@@ -304,11 +361,17 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     }
     d.frames(200, cx).await;
     let (titles, _) = cx.update(|cx| graph.read(cx).nodes_for_test());
-    d.ok("map: zoomed out again, the moon closes", !titles.iter().any(|t| t.1 == crate::learn::graph_view::NodeKind::Memory && t.0 == "taberu"), format!("scale {:.2}", cx.update(|cx| graph.read(cx).scale())));
+    d.ok(
+        "map: zoomed out again, the moon closes",
+        !titles.iter().any(|t| t.1 == crate::learn::graph_view::NodeKind::Memory && t.0 == "taberu"),
+        format!("scale {:.2}", cx.update(|cx| graph.read(cx).scale())),
+    );
 
     // ---------- a 41-card deck: never opened on the map; its moon links to the Cards tab ----------
     let big_path = format!("{folder}/Atoms/Decks/Big deck.md");
-    let mut big = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check book.pdf#page=400]]\"\nfields: [word, meaning]\n---\n");
+    let mut big = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\ntaught_in: \"[[Check book.pdf#page=400]]\"\nfields: [word, meaning]\n---\n"
+    );
     for k in 0..41 {
         big.push_str(&format!("\n## card {k}\nid: big-{k}\nword: word {k}\nmeaning: meaning {k}\n"));
     }
@@ -354,13 +417,19 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     let listed = rows(view, cx);
     let in_library = look(view, cx, |p, _| {
         let library = p.library_for_test();
-        let direct = library.cards(li, &p.scheduler, chrono::Utc::now(), &learn::cards::CardQuery { deck: Some(big_path.clone()), ..Default::default() }).rows.len();
+        let direct = library
+            .cards(li, &p.scheduler, chrono::Utc::now(), &learn::cards::CardQuery { deck: Some(big_path.clone()), ..Default::default() })
+            .rows
+            .len();
         let atoms = library.lessons[li].atoms.iter().filter(|a| a.card.as_ref().is_some_and(|c| c.deck == big_path)).count();
         (direct, atoms, p.course_for_test().is_some())
     });
     d.ok(
         "map: the 41-card moon links to the Cards tab, filtered to its deck",
-        page == Page::Course(lesson_path.clone()) && tab == crate::learn::course_page::CARDS && query.deck.as_deref() == Some(big_path.as_str()) && listed.len() == 41,
+        page == Page::Course(lesson_path.clone())
+            && tab == crate::learn::course_page::CARDS
+            && query.deck.as_deref() == Some(big_path.as_str())
+            && listed.len() == 41,
         format!("{page:?} tab {tab}, {query:?}, {} rows; the library lists {in_library:?}", listed.len()),
     );
     let scans = look(view, cx, |p, _| p.scans);
@@ -376,22 +445,31 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
         click(d, plus(stepper), 1, cx).await;
     }
     let want = before.map(|((n, _), _)| n + 1).unwrap_or(0);
-    let written = d.until(5000, cx, |_| {
-        let text = read(vault, &lesson_path);
-        text.contains(&format!("new_per_day: {want}\n")) && text.contains("new_per_day: you")
-    }).await.is_some();
+    let written = d
+        .until(5000, cx, |_| {
+            let text = read(vault, &lesson_path);
+            text.contains(&format!("new_per_day: {want}\n")) && text.contains("new_per_day: you")
+        })
+        .await
+        .is_some();
     let now = look(view, cx, |p, _| p.settings_for_test());
     d.ok(
         "settings: + on the lesson's new cards a day writes it, set by you, and the page shows who set it",
         set && written && now.is_some_and(|((n, by), _)| n == want && by == SetBy::You),
-        format!("{before:?} -> {now:?}; {}", read(vault, &lesson_path).lines().filter(|l| l.contains("per_day") || l.contains("set_by")).collect::<Vec<_>>().join(" | ")),
+        format!(
+            "{before:?} -> {now:?}; {}",
+            read(vault, &lesson_path).lines().filter(|l| l.contains("per_day") || l.contains("set_by")).collect::<Vec<_>>().join(" | ")
+        ),
     );
     // Learn's own limits across lessons: Learning/Settings.md.
     if let Some(stepper) = into_view(d, view, "learn-settings-all-new", cx).await {
         click(d, plus(stepper), 1, cx).await;
     }
     let path = learn::settings::path();
-    let across = d.until(5000, cx, |_| read(vault, &path).contains("new_per_day: 35") && read(vault, &path).contains("new_per_day: you")).await.is_some();
+    let across = d
+        .until(5000, cx, |_| read(vault, &path).contains("new_per_day: 35") && read(vault, &path).contains("new_per_day: you"))
+        .await
+        .is_some();
     d.ok("settings: + on Learn's new cards a day (all lessons) writes Learning/Settings.md, set by you", across, read(vault, &path));
     d.frames(100, cx).await;
     d.shot("learn-settings", None, cx).await;
@@ -403,11 +481,21 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     if let Some(reset) = into_view(d, view, "learn-settings-all-new:reset", cx).await {
         click(d, reset.center(), 1, cx).await;
     }
-    let reset = d.until(5000, cx, |_| !read(vault, &lesson_path).contains("new_per_day: you") && !read(vault, &path).contains("new_per_day: you") && read(vault, &path).contains("new_per_day: 30")).await.is_some();
+    let reset = d
+        .until(5000, cx, |_| {
+            !read(vault, &lesson_path).contains("new_per_day: you")
+                && !read(vault, &path).contains("new_per_day: you")
+                && read(vault, &path).contains("new_per_day: 30")
+        })
+        .await
+        .is_some();
     let now = look(view, cx, |p, _| p.settings_for_test());
     d.ok(
         "settings: Reset to default puts both back, no longer set by you",
-        reset && now.is_some_and(|((n, by), (all, all_by))| Some(n) == before.map(|b| b.0.0) && by == SetBy::Default && all == 30 && all_by == SetBy::Default),
+        reset
+            && now.is_some_and(|((n, by), (all, all_by))| {
+                Some(n) == before.map(|b| b.0.0) && by == SetBy::Default && all == 30 && all_by == SetBy::Default
+            }),
         format!("{now:?}"),
     );
 
@@ -416,7 +504,11 @@ pub async fn deck_screens(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path
     d.frames(200, cx).await;
     let counts = ["memory:Taught, not started", "memory:Leeches"].map(|k| target(view, k, cx).is_some());
     let summary = look(view, cx, |p, _| p.course_for_test().map(|r| (r.summary.taught_not_started, r.summary.leeches.len())));
-    d.ok("dashboard: Home's rail counts taught-not-started cards and leeches", counts.iter().all(|c| *c) && summary.is_some(), format!("{counts:?} {summary:?}"));
+    d.ok(
+        "dashboard: Home's rail counts taught-not-started cards and leeches",
+        counts.iter().all(|c| *c) && summary.is_some(),
+        format!("{counts:?} {summary:?}"),
+    );
 
     at_scale(d, view, vault, title, cx).await;
 }
@@ -430,16 +522,24 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
     let schedule_path = learn::deck::schedule_path(&deck_path);
     let now = chrono::Utc::now();
     let scheduler = learn::schedule::Scheduler::default();
-    let mut deck = format!("---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    front: [meaning]\n    back: [word]\n---\n");
+    let mut deck = format!(
+        "---\ntype: memory-deck\nlesson: \"[[{title}]]\"\nrequires: [\"[[New skill]]\"]\nfields: [word, reading, meaning]\nreviews:\n  - name: recognition\n    front: [word]\n    back: [reading, meaning]\n  - name: production\n    front: [meaning]\n    back: [word]\n---\n"
+    );
     let mut schedule = learn::deck::new_schedule("Scale deck");
     for c in 0..10_000 {
-        deck.push_str(&format!("\n## word {c}\nid: s{c}\nword: 語{c}\nreading: ご{c}\n\n### Meaning\nmeaning {c}, with a longer gloss to read\n"));
+        deck.push_str(&format!(
+            "\n## word {c}\nid: s{c}\nword: 語{c}\nreading: ご{c}\n\n### Meaning\nmeaning {c}, with a longer gloss to read\n"
+        ));
         // Spread over the last weeks: some due, some not, a few lapsed.
         let at = now - chrono::Duration::hours(1 + (c % 400) as i64);
         let mut memory = scheduler.review(&Default::default(), learn::schedule::Rating::Good, at).unwrap_or_default();
         memory.lapses = (c % 13) as u32;
         for review in ["recognition", "production"] {
-            schedule.push_str(&learn::deck::line(&format!("s{c}"), review, &learn::deck::Entry { memory, score: Some(1.), ..Default::default() }));
+            schedule.push_str(&learn::deck::line(
+                &format!("s{c}"),
+                review,
+                &learn::deck::Entry { memory, score: Some(1.), ..Default::default() },
+            ));
             schedule.push('\n');
         }
     }
@@ -496,7 +596,15 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
         for _ in 0..40 {
             let t = std::time::Instant::now();
             d.with_window(cx, |window, cx| {
-                window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(-300.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+                window.dispatch_event(
+                    PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        position: at,
+                        delta: ScrollDelta::Pixels(point(px(0.), px(-300.))),
+                        modifiers: Modifiers::default(),
+                        touch_phase: TouchPhase::Moved,
+                    }),
+                    cx,
+                );
             });
             let handled = t.elapsed().as_secs_f32() * 1000.;
             d.draw();
@@ -513,7 +621,11 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
     let page_after = look(view, cx, |p, _| p.cards_for_test().map_or(0., |l| l.4));
     frames.sort_by(f32::total_cmp);
     let (median, worst) = (frames.get(frames.len() / 2).copied().unwrap_or(0.), frames.last().copied().unwrap_or(0.));
-    log::info!("learn: 20,000 reviews: read in {scan_ms:.0} ms; the Cards tab listed {total} cards in {all_ms:.1} ms (the tab's render {render_ms:.1} ms, the page's {page_ms:.1} ms, {page_after:.1} ms after scrolling); a search {search_ms:.1} ms ({found} found); leeches {filter_ms:.1} ms ({leeches}); a wheel turn handled and drawn: median {median:.1} ms (handled {handled:.1} ms), worst {worst:.1} ms of {}, the course page rendered {page_renders} times meanwhile ({idle_renders} in 600 ms idle; its last render in parts, ms: {:?}); scrolled {scrolled:.0} pt", frames.len(), look(view, cx, |p, _| p.course_parts_for_test()));
+    log::info!(
+        "learn: 20,000 reviews: read in {scan_ms:.0} ms; the Cards tab listed {total} cards in {all_ms:.1} ms (the tab's render {render_ms:.1} ms, the page's {page_ms:.1} ms, {page_after:.1} ms after scrolling); a search {search_ms:.1} ms ({found} found); leeches {filter_ms:.1} ms ({leeches}); a wheel turn handled and drawn: median {median:.1} ms (handled {handled:.1} ms), worst {worst:.1} ms of {}, the course page rendered {page_renders} times meanwhile ({idle_renders} in 600 ms idle; its last render in parts, ms: {:?}); scrolled {scrolled:.0} pt",
+        frames.len(),
+        look(view, cx, |p, _| p.course_parts_for_test())
+    );
     d.ok(
         "cards at scale: 20,000 reviews list, search and filter in under 150 ms, and a wheel turn draws in under 35 ms (median), the page's render under 15 ms",
         read_in && total >= 10_000 && found >= 100 && leeches > 0 && all_ms < 150. && search_ms < 150. && filter_ms < 150. && median < 35. && page_after < 15. && scrolled > 1000.,
@@ -524,7 +636,10 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
     d.ok(
         "cards: a wheel over the list scrolls the list only, not the course page around it",
         scrolled > 1000. && page_before.1 > 0. && page_after_wheel.0 == page_before.0,
-        format!("list scrolled {scrolled:.0} pt; the page at {:.0} of {:.0} pt before, {:.0} after", page_before.0, page_before.1, page_after_wheel.0),
+        format!(
+            "list scrolled {scrolled:.0} pt; the page at {:.0} of {:.0} pt before, {:.0} after",
+            page_before.0, page_before.1, page_after_wheel.0
+        ),
     );
     // The map: its moons, drawn.
     with(d, view, cx, |p, _, cx| p.show_lesson(&lesson_path, cx));
@@ -542,7 +657,11 @@ async fn at_scale(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, title:
     let groups = cx.update(|cx| graph.read(cx).groups_for_test());
     let map_median = draws.get(draws.len() / 2).copied().unwrap_or(0.);
     log::info!("learn: 20,000 reviews on the map: {} moons of cards, a frame drawn: median {map_median:.1} ms", groups.len());
-    d.ok("map at scale: 10,000 cards are one moon, and a frame draws in under 50 ms (median)", groups.iter().any(|g| g.2 >= 10_000) && map_median < 50., format!("{groups:?}, median {map_median:.1} ms"));
+    d.ok(
+        "map at scale: 10,000 cards are one moon, and a frame draws in under 50 ms (median)",
+        groups.iter().any(|g| g.2 >= 10_000) && map_median < 50.,
+        format!("{groups:?}, median {map_median:.1} ms"),
+    );
     // Gone again, for the steps after.
     let scans = look(view, cx, |p, _| p.scans);
     let _ = std::fs::remove_file(vault.join(&deck_path));

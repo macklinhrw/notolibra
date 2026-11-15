@@ -282,7 +282,26 @@ fn gerund(st: Option<String>) -> Option<String> {
 // ---- numbers (num2words, English) ----
 
 const ONES: [&str; 20] = [
-    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
 ];
 const TENS: [&str; 10] = ["", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"];
 const SCALES: [(u64, &str); 4] = [(1_000_000_000_000, "trillion"), (1_000_000_000, "billion"), (1_000_000, "million"), (1_000, "thousand")];
@@ -390,7 +409,11 @@ impl Phonemizer {
             flate2::read::GzDecoder::new(bytes).read_to_string(&mut text).expect("lexicon");
             text
         };
-        let cmudict = unzip(include_bytes!("../assets/cmudict-extra.txt.gz")).lines().filter_map(|line| line.split_once('\t')).map(|(w, p)| (w.to_owned(), p.to_owned())).collect();
+        let cmudict = unzip(include_bytes!("../assets/cmudict-extra.txt.gz"))
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(w, p)| (w.to_owned(), p.to_owned()))
+            .collect();
         Phonemizer {
             gold: Lex::parse(&unzip(include_bytes!("../assets/us_gold.fc.txt.gz"))),
             silver: Lex::parse(&unzip(include_bytes!("../assets/us_silver.fc.txt.gz"))),
@@ -633,7 +656,12 @@ impl Phonemizer {
             }
         } else if let Some(units) = units.filter(|_| !word.contains('.') || word.split('.').nth(1).is_some_and(|f| f.len() < 3)) {
             let plain = word.replace(',', "");
-            let mut pairs: Vec<(u64, &str)> = plain.split('.').enumerate().filter(|(i, _)| *i < 2).map(|(i, n)| (if n.is_empty() { 0 } else { num(n) }, units[i])).collect();
+            let mut pairs: Vec<(u64, &str)> = plain
+                .split('.')
+                .enumerate()
+                .filter(|(i, _)| *i < 2)
+                .map(|(i, n)| (if n.is_empty() { 0 } else { num(n) }, units[i]))
+                .collect();
             if pairs.len() > 1 {
                 if pairs[1].0 == 0 {
                     pairs.truncate(1);
@@ -646,7 +674,11 @@ impl Phonemizer {
                     res.push(self.lookup("and", None, None));
                 }
                 ext(&mut res, &cardinal(n), None);
-                res.push(if n != 1 && unit != "pence" { self.stem_s(&format!("{unit}s"), None, None) } else { self.lookup(unit, None, None) });
+                res.push(if n != 1 && unit != "pence" {
+                    self.stem_s(&format!("{unit}s"), None, None)
+                } else {
+                    self.lookup(unit, None, None)
+                });
             }
         } else if !word.contains('.') {
             let n = num(&word.replace(',', ""));
@@ -665,7 +697,13 @@ impl Phonemizer {
                 words.extend(cardinal(num(ip)));
             }
             words.push("point");
-            let fraction = if word.starts_with('.') { word[1..].to_owned() } else if fp.is_empty() { "0".to_owned() } else { fp.to_owned() };
+            let fraction = if word.starts_with('.') {
+                word[1..].to_owned()
+            } else if fp.is_empty() {
+                "0".to_owned()
+            } else {
+                fp.to_owned()
+            };
             for d in fraction.bytes().filter(u8::is_ascii_digit) {
                 words.extend(cardinal((d - b'0') as u64));
             }
@@ -797,7 +835,12 @@ impl Phonemizer {
                 out.push(' ');
             }
             let spelled: String = letters.iter().collect();
-            let read = self.cmudict.get(&spelled).map(|arpabet| from_arpabet(arpabet)).or_else(|| pinyin(&spelled)).unwrap_or_else(|| self.sound_out(&letters));
+            let read = self
+                .cmudict
+                .get(&spelled)
+                .map(|arpabet| from_arpabet(arpabet))
+                .or_else(|| pinyin(&spelled))
+                .unwrap_or_else(|| self.sound_out(&letters));
             out.push_str(&read);
         }
         // One primary stress: the first; others secondary.
@@ -914,10 +957,11 @@ fn from_arpabet(arpabet: &str) -> String {
     out
 }
 
-const PINYIN_INITIALS: [&str; 23] = ["zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r", "z", "c", "s", "y", "w"];
+const PINYIN_INITIALS: [&str; 23] =
+    ["zh", "ch", "sh", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x", "r", "z", "c", "s", "y", "w"];
 const PINYIN_FINALS: [&str; 35] = [
-    "iang", "iong", "uang", "ang", "eng", "ong", "ian", "iao", "ing", "uai", "uan", "ai", "ei", "ao", "ou", "an", "en", "er", "ia", "ie", "iu", "in", "ua", "uo", "ui", "un", "ue", "a", "o", "e", "i", "u",
-    "v", "ve", "van",
+    "iang", "iong", "uang", "ang", "eng", "ong", "ian", "iao", "ing", "uai", "uan", "ai", "ei", "ao", "ou", "an", "en", "er", "ia", "ie",
+    "iu", "in", "ua", "uo", "ui", "un", "ue", "a", "o", "e", "i", "u", "v", "ve", "van",
 ];
 
 /// One pinyin syllable read as an English reader says it, or None when
@@ -1003,7 +1047,13 @@ fn pinyin_syllable(initial: &str, fin: &str) -> Option<String> {
             _ => return None,
         },
     };
-    let glide = if initial == "y" && !rhyme.starts_with(['j', 'i']) { "j" } else if initial == "w" && !rhyme.starts_with('u') && !rhyme.starts_with('w') { "w" } else { "" };
+    let glide = if initial == "y" && !rhyme.starts_with(['j', 'i']) {
+        "j"
+    } else if initial == "w" && !rhyme.starts_with('u') && !rhyme.starts_with('w') {
+        "w"
+    } else {
+        ""
+    };
     // The stress mark goes before the vowel, after any glide.
     let (lead, vowel) = match rhyme.find(|c: char| VOWELS.contains(c)) {
         Some(at) => rhyme.split_at(at),
@@ -1323,7 +1373,9 @@ fn tokenize(text: &str) -> Vec<Token> {
     // Currency: the last number-like token after $ / £ / €.
     let numeric = |t: Option<&Token>| {
         t.is_some_and(|t| {
-            !t.punct && (t.subs.first().is_some_and(|s| s.bytes().any(|b| b.is_ascii_digit())) || ["hundred", "thousand", "million", "billion", "trillion"].contains(&lower(&t.subs.concat()).as_str()))
+            !t.punct
+                && (t.subs.first().is_some_and(|s| s.bytes().any(|b| b.is_ascii_digit()))
+                    || ["hundred", "thousand", "million", "billion", "trillion"].contains(&lower(&t.subs.concat()).as_str()))
         })
     };
     for i in 0..toks.len() {

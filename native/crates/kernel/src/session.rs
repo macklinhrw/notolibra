@@ -15,7 +15,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jupyter_protocol::connection_info::Transport;
-use jupyter_protocol::{CommId, CommMsg, ConnectionInfo, ExecuteRequest, InputReply, InterruptRequest, JupyterMessage, KernelInfoRequest, ShutdownRequest};
+use jupyter_protocol::{
+    CommId, CommMsg, ConnectionInfo, ExecuteRequest, InputReply, InterruptRequest, JupyterMessage, KernelInfoRequest, ShutdownRequest,
+};
 use jupyter_zmq_client::Connection;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
@@ -23,7 +25,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use crate::{messages, KernelEvent, KernelSpec, KernelStatus};
+use crate::{KernelEvent, KernelSpec, KernelStatus, messages};
 
 /// How long the kernel may take to bind its sockets after it starts.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
@@ -39,12 +41,19 @@ const OUTPUT_TAIL_LINES: usize = 40;
 pub(crate) type OnEvent = Arc<dyn Fn(KernelEvent) + Send + Sync>;
 
 pub(crate) enum Command {
-    Execute { id: String, code: String },
+    Execute {
+        id: String,
+        code: String,
+    },
     /// An `interrupt_request` (for kernels whose interrupt mode is
     /// `message`; signals are sent from the caller's thread).
     InterruptMessage,
     InputReply(String),
-    CommMsg { comm_id: String, data: Value, buffers: Vec<Vec<u8>> },
+    CommMsg {
+        comm_id: String,
+        data: Value,
+        buffers: Vec<Vec<u8>>,
+    },
     Restart(std::sync::mpsc::Sender<Result<(), String>>),
     Shutdown,
 }
@@ -261,7 +270,8 @@ impl Driver {
     }
 
     async fn send_execute(&mut self, id: String, code: String) {
-        let request = ExecuteRequest { code, silent: false, store_history: true, user_expressions: None, allow_stdin: true, stop_on_error: true };
+        let request =
+            ExecuteRequest { code, silent: false, store_history: true, user_expressions: None, allow_stdin: true, stop_on_error: true };
         let mut message: JupyterMessage = request.into();
         message.header.msg_id = id.clone();
         message.header.username = "notolibra".into();
@@ -330,9 +340,10 @@ impl Driver {
             }
             Channel::Stdin => {
                 if msg_type == "input_request"
-                    && let Some(process) = self.process.as_mut() {
-                        process.input_request = Some(message.clone());
-                    }
+                    && let Some(process) = self.process.as_mut()
+                {
+                    process.input_request = Some(message.clone());
+                }
             }
             Channel::Control => return,
         }
@@ -362,10 +373,11 @@ impl Driver {
                 // A kernel that dies while starting usually breaks the
                 // connection first; its exit and output say more.
                 if let Some(child) = process.child.as_mut()
-                    && let Ok(status) = tokio::time::timeout(Duration::from_secs(1), child.wait()).await {
-                        self.exited(status).await;
-                        return;
-                    }
+                    && let Ok(status) = tokio::time::timeout(Duration::from_secs(1), child.wait()).await
+                {
+                    self.exited(status).await;
+                    return;
+                }
                 self.set_status(KernelStatus::Dead);
                 self.emit(KernelEvent::Problem(problem));
                 self.stop_process().await;
@@ -498,7 +510,11 @@ impl Driver {
         self.pending.clear();
         self.idle_seen.clear();
         for id in std::mem::take(&mut self.outstanding) {
-            let reply = self.held_replies.remove(&id).unwrap_or(KernelEvent::ExecuteReply { parent: id, status: "aborted".into(), execution_count: None });
+            let reply = self.held_replies.remove(&id).unwrap_or(KernelEvent::ExecuteReply {
+                parent: id,
+                status: "aborted".into(),
+                execution_count: None,
+            });
             self.emit(reply);
         }
         self.held_replies.clear();
@@ -551,8 +567,10 @@ async fn connect(info: ConnectionInfo, generation: u64, incoming: UnboundedSende
     // `input_request`s to us.
     let identity = jupyter_zmq_client::peer_identity_for_session(&session_id).map_err(|error| error.to_string())?;
     let iopub = retry(deadline, || jupyter_zmq_client::create_client_iopub_connection(&info, "", &session_id)).await?;
-    let shell = retry(deadline, || jupyter_zmq_client::create_client_shell_connection_with_identity(&info, &session_id, identity.clone())).await?;
-    let stdin = retry(deadline, || jupyter_zmq_client::create_client_stdin_connection_with_identity(&info, &session_id, identity.clone())).await?;
+    let shell =
+        retry(deadline, || jupyter_zmq_client::create_client_shell_connection_with_identity(&info, &session_id, identity.clone())).await?;
+    let stdin =
+        retry(deadline, || jupyter_zmq_client::create_client_stdin_connection_with_identity(&info, &session_id, identity.clone())).await?;
     let control = retry(deadline, || jupyter_zmq_client::create_client_control_connection(&info, &session_id)).await?;
     let (shell, shell_rx) = shell.split();
     let (stdin, stdin_rx) = stdin.split();
@@ -570,7 +588,10 @@ async fn connect(info: ConnectionInfo, generation: u64, incoming: UnboundedSende
 /// kernel that's still starting (more so on a busy machine) can also reset
 /// one mid-handshake, which is worth another try too. A kernel that died is
 /// noticed by the process watcher, which stops this.
-async fn retry<T, F: std::future::Future<Output = jupyter_zmq_client::Result<T>>>(deadline: Instant, mut connect: impl FnMut() -> F) -> Result<T, String> {
+async fn retry<T, F: std::future::Future<Output = jupyter_zmq_client::Result<T>>>(
+    deadline: Instant,
+    mut connect: impl FnMut() -> F,
+) -> Result<T, String> {
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         match tokio::time::timeout(left, connect()).await {
@@ -585,7 +606,12 @@ async fn retry<T, F: std::future::Future<Output = jupyter_zmq_client::Result<T>>
     }
 }
 
-fn spawn_reader<S: zeromq::SocketRecv + Send + 'static>(mut connection: Connection<S>, channel: Channel, generation: u64, incoming: UnboundedSender<Incoming>) -> JoinHandle<()> {
+fn spawn_reader<S: zeromq::SocketRecv + Send + 'static>(
+    mut connection: Connection<S>,
+    channel: Channel,
+    generation: u64,
+    incoming: UnboundedSender<Incoming>,
+) -> JoinHandle<()> {
     tokio::spawn(async move {
         let mut errors = 0;
         loop {
@@ -648,12 +674,14 @@ fn write_connection_file(info: &ConnectionInfo) -> Result<PathBuf, String> {
 pub(crate) fn command_line(spec: &KernelSpec, connection_file: &Path, path_env: Option<&str>) -> Vec<String> {
     let connection_file = connection_file.to_string_lossy();
     let resource_dir = spec.source.to_string_lossy();
-    let mut argv: Vec<String> = spec.argv.iter().map(|arg| arg.replace("{connection_file}", &connection_file).replace("{resource_dir}", &resource_dir)).collect();
+    let mut argv: Vec<String> =
+        spec.argv.iter().map(|arg| arg.replace("{connection_file}", &connection_file).replace("{resource_dir}", &resource_dir)).collect();
     if let (Some(argv0), Some(path)) = (argv.first_mut(), path_env)
         && !argv0.contains('/')
-            && let Some(found) = crate::discover::find_on_path(argv0, path) {
-                *argv0 = found.to_string_lossy().into_owned();
-            }
+        && let Some(found) = crate::discover::find_on_path(argv0, path)
+    {
+        *argv0 = found.to_string_lossy().into_owned();
+    }
     argv
 }
 
@@ -712,7 +740,11 @@ mod tests {
 
     #[test]
     fn substitutes_argv() {
-        let argv = command_line(&spec(&["sh", "-f", "{connection_file}", "--res={resource_dir}"]), Path::new("/tmp/c.json"), Some("/nowhere:/bin"));
+        let argv = command_line(
+            &spec(&["sh", "-f", "{connection_file}", "--res={resource_dir}"]),
+            Path::new("/tmp/c.json"),
+            Some("/nowhere:/bin"),
+        );
         assert_eq!(argv, ["/bin/sh", "-f", "/tmp/c.json", "--res=/specs/k"]);
         // Absolute programs and unknown ones are left alone.
         assert_eq!(command_line(&spec(&["/x/python", "{connection_file}"]), Path::new("/c"), Some("/bin"))[0], "/x/python");

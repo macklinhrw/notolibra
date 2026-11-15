@@ -63,7 +63,10 @@ impl EmbedBox {
             Some(button) => self.place(button),
             None => {
                 let host = self.host();
-                Bounds::new(point(host.right() - px(4.) - self.layout.edit_width, host.top() + px(4.)), size(self.layout.edit_width, px(BUTTON)))
+                Bounds::new(
+                    point(host.right() - px(4.) - self.layout.edit_width, host.top() + px(4.)),
+                    size(self.layout.edit_width, px(BUTTON)),
+                )
             }
         }
     }
@@ -71,8 +74,7 @@ impl EmbedBox {
     /// Whether hover reveals the Edit embed button (it's drawn in place on
     /// failures and blocks).
     fn hover_button(&self) -> bool {
-        !self.in_block
-            && self.layout.button.is_none() && !matches!(*self.view.content, Content::Block { .. })
+        !self.in_block && self.layout.button.is_none() && !matches!(*self.view.content, Content::Block { .. })
     }
 }
 
@@ -827,7 +829,14 @@ pub fn player_items(
 
 /// Chromium's controls: the play or pause button, the time, the track,
 /// volume, full screen (video) and the menu; on video, over a gradient.
-fn player_controls(bounds: Bounds<Pixels>, video: bool, state: &PlayerState, theme: &Theme, metrics: Metrics, window: &mut Window) -> Vec<Item> {
+fn player_controls(
+    bounds: Bounds<Pixels>,
+    video: bool,
+    state: &PlayerState,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> Vec<Item> {
     let mut items = Vec::new();
     let white = gpui::white();
     if video {
@@ -865,11 +874,7 @@ fn player_controls(bounds: Bounds<Pixels>, video: bool, state: &PlayerState, the
         }
     } else {
         items.push(Item::Polygon {
-            points: vec![
-                point(c.play - px(4.), c.row - px(5.5)),
-                point(c.play + px(5.25), c.row),
-                point(c.play - px(4.), c.row + px(5.5)),
-            ],
+            points: vec![point(c.play - px(4.), c.row - px(5.5)), point(c.play + px(5.25), c.row), point(c.play - px(4.), c.row + px(5.5))],
             color: white,
         });
     }
@@ -890,7 +895,12 @@ fn player_controls(bounds: Bounds<Pixels>, video: bool, state: &PlayerState, the
         items.push(Item::Rect { bounds: track, background: grey, border: None, radius: px(2.) });
         if state.duration > 0. && state.time > 0. {
             let done = track.size.width * (state.time / state.duration).clamp(0., 1.) as f32;
-            items.push(Item::Rect { bounds: Bounds::new(track.origin, size(done, px(4.))), background: white, border: None, radius: px(2.) });
+            items.push(Item::Rect {
+                bounds: Bounds::new(track.origin, size(done, px(4.))),
+                background: white,
+                border: None,
+                radius: px(2.),
+            });
         }
     }
     // Volume: a speaker and one wave (none when muted).
@@ -909,7 +919,12 @@ fn player_controls(bounds: Bounds<Pixels>, video: bool, state: &PlayerState, the
     if state.muted {
         items.push(Item::Polygon {
             // A slash through the waves' place.
-            points: vec![point(vx + px(1.5), vy - px(4.)), point(vx + px(2.9), vy - px(5.4)), point(vx + px(8.5), vy + px(4.)), point(vx + px(7.1), vy + px(5.4))],
+            points: vec![
+                point(vx + px(1.5), vy - px(4.)),
+                point(vx + px(2.9), vy - px(5.4)),
+                point(vx + px(8.5), vy + px(4.)),
+                point(vx + px(7.1), vy + px(5.4)),
+            ],
             color: white,
         });
     } else {
@@ -928,8 +943,14 @@ fn player_controls(bounds: Bounds<Pixels>, video: bool, state: &PlayerState, the
     if let Some(fx) = c.fullscreen {
         for (sx, sy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
             let corner = point(fx + px(6. * sx), c.row + px(6. * sy));
-            let horizontal = Bounds::new(point(if sx < 0. { corner.x } else { corner.x - px(4.) }, if sy < 0. { corner.y } else { corner.y - px(2.) }), size(px(4.), px(2.)));
-            let vertical = Bounds::new(point(if sx < 0. { corner.x } else { corner.x - px(2.) }, if sy < 0. { corner.y } else { corner.y - px(4.) }), size(px(2.), px(4.)));
+            let horizontal = Bounds::new(
+                point(if sx < 0. { corner.x } else { corner.x - px(4.) }, if sy < 0. { corner.y } else { corner.y - px(2.) }),
+                size(px(4.), px(2.)),
+            );
+            let vertical = Bounds::new(
+                point(if sx < 0. { corner.x } else { corner.x - px(2.) }, if sy < 0. { corner.y } else { corner.y - px(4.) }),
+                size(px(2.), px(4.)),
+            );
             for bounds in [horizontal, vertical] {
                 items.push(Item::Rect { bounds, background: white, border: None, radius: px(0.) });
             }
@@ -970,7 +991,8 @@ pub fn overlay(editor: &NoteEditor, theme: &Theme, metrics: Metrics, window: &mu
             let player = &entry.player;
             let playing = player.playing();
             animate |= playing;
-            let state = PlayerState { time: player.time(), duration: info.duration, playing, muted: player.muted(), controls: !playing || hovered };
+            let state =
+                PlayerState { time: player.time(), duration: info.duration, playing, muted: player.muted(), controls: !playing || hovered };
             let bounds = embed.target().unwrap_or_else(|| embed.host());
             if info.video {
                 let picture = embed.layout.items.iter().find_map(|item| match item {
@@ -1012,7 +1034,12 @@ pub fn overlay(editor: &NoteEditor, theme: &Theme, metrics: Metrics, window: &mu
                 let height = text.height + px(8.);
                 let at = point(frame.right() - px(6.) - width, frame.bottom() - px(6.) - height);
                 let pane: Hsla = theme.pane.opacity(0.88);
-                items.push(Item::Rect { bounds: Bounds::new(at, size(width, height)), background: pane, border: Some((theme.border, gpui::BorderStyle::Solid)), radius: px(6.) });
+                items.push(Item::Rect {
+                    bounds: Bounds::new(at, size(width, height)),
+                    background: pane,
+                    border: Some((theme.border, gpui::BorderStyle::Solid)),
+                    radius: px(6.),
+                });
                 items.push(Item::Line { origin: at + point(px(9.), px(4.)), layout: text });
             }
             if editable && embed.hover_button() {
@@ -1069,10 +1096,25 @@ fn resize_frame(target: Bounds<Pixels>, theme: &Theme, metrics: Metrics, window:
     });
     // The handles sit against the frame's padding box, 2px inside its border.
     let east = px(40.).min((target.size.height - px(4.)) * 0.6) - px(6.);
-    items.push(Item::Rect { bounds: Bounds::new(point(right - px(3.), target.center().y - east / 2.), size(px(6.), east)), background: accent, border: None, radius: px(3.) });
+    items.push(Item::Rect {
+        bounds: Bounds::new(point(right - px(3.), target.center().y - east / 2.), size(px(6.), east)),
+        background: accent,
+        border: None,
+        radius: px(3.),
+    });
     let south = px(40.).min((target.size.width - px(4.)) * 0.6) - px(6.);
-    items.push(Item::Rect { bounds: Bounds::new(point(target.center().x - south / 2., bottom - px(3.)), size(south, px(6.))), background: accent, border: None, radius: px(3.) });
-    items.push(Item::Rect { bounds: Bounds::new(point(right - px(7.), bottom - px(7.)), size(px(12.), px(12.))), background: accent, border: None, radius: px(4.) });
+    items.push(Item::Rect {
+        bounds: Bounds::new(point(target.center().x - south / 2., bottom - px(3.)), size(south, px(6.))),
+        background: accent,
+        border: None,
+        radius: px(3.),
+    });
+    items.push(Item::Rect {
+        bounds: Bounds::new(point(right - px(7.), bottom - px(7.)), size(px(12.), px(12.))),
+        background: accent,
+        border: None,
+        radius: px(4.),
+    });
     let readout = format!("{} × {}", f32::from(target.size.width).round(), f32::from(target.size.height).round());
     let text = tabular_label(&readout, theme, metrics, window);
     let width = text_width(&text) + px(12.);

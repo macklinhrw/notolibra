@@ -31,14 +31,14 @@
 use super::drag::{self, StripSlot};
 use super::motion::{self, Clock, Fade, RectSpring, Spring, reduce_motion};
 use super::{PaneContent, PaneWorkspace, menus, pane_layers};
-use gpui_kit::{prelude::FluentBuilder as _, *};
 use ::ui::menu::{ContextMenu as _, DropdownMenu as _};
-use ui::{Button, EmptyState, Icon, IconSize, Tip, Toast};
+use gpui_kit::{prelude::FluentBuilder as _, *};
 use pane_layout::geometry::{self, Bounds as LayoutBounds, Divider, Edge};
 use pane_layout::layout::Group;
 use pane_layout::tab_strip::{self, TabMode, TabPlan};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use ui::{Button, EmptyState, Icon, IconSize, Tip, Toast};
 
 pub const HEADER_HEIGHT: f32 = 40.;
 const TAB_HEIGHT: f32 = 39.;
@@ -62,8 +62,6 @@ pub(super) const CONTROLS_INSET: f32 = 44.;
 /// Where the window controls sit (`trafficLightPosition`), for the window
 /// (main.rs) and Zen mode, which puts them back there (`zen`).
 pub const TRAFFIC_LIGHTS: (f32, f32) = (12., 13.);
-
-
 
 /// Vim mode's focus outline, and the margin every group keeps for it.
 const FOCUS_OUTLINE: Pixels = px(2.);
@@ -210,10 +208,7 @@ impl Motion {
         }
         for (id, target) in targets {
             self.leaving.remove(id);
-            let spring = self
-                .groups
-                .entry(id.clone())
-                .or_insert_with(|| RectSpring::at(self.appear.remove(id).unwrap_or(*target)));
+            let spring = self.groups.entry(id.clone()).or_insert_with(|| RectSpring::at(self.appear.remove(id).unwrap_or(*target)));
             spring.retarget(*target);
             if instant || fixed.contains(id) {
                 spring.snap();
@@ -427,7 +422,15 @@ pub(super) struct Strip {
 impl PaneWorkspace {
     /// Plans a header `width` wide showing `views` (`planTabStrip`, then the
     /// CSS flex sizing of each mode).
-    pub(super) fn strip(&mut self, group: &str, views: &[String], active: Option<&str>, width: f32, gap: Option<(usize, f32)>, window: &Window) -> Strip {
+    pub(super) fn strip(
+        &mut self,
+        group: &str,
+        views: &[String],
+        active: Option<&str>,
+        width: f32,
+        gap: Option<(usize, f32)>,
+        window: &Window,
+    ) -> Strip {
         // A maximized group keeps Restore, a floating one Dock.
         let maximized = self.is_maximized(group) || self.layout.is_floating(group);
         let active_index = active.and_then(|a| views.iter().position(|v| v == a));
@@ -513,10 +516,7 @@ impl PaneWorkspace {
     /// pane toggle moved into the drawer).
     pub(super) fn header_insets(&self, target: Bounds<Pixels>) -> (f32, f32) {
         let top = f32::from(target.origin.y) < 0.5;
-        (
-            if top && f32::from(target.origin.x) < 0.5 { CONTROLS_INSET } else { 0. },
-            0.,
-        )
+        (if top && f32::from(target.origin.x) < 0.5 { CONTROLS_INSET } else { 0. }, 0.)
     }
 
     /// The rectangle each visible group takes this frame, in workspace
@@ -703,7 +703,14 @@ impl Render for PaneWorkspace {
         // Translucent, each pane paints its own background, so nothing of
         // the area's shows through one at an opacity of its own.
         let area_bg = !translucent || self.layout.groups().is_empty();
-        let mut root = div().id("pane-area").relative().flex_1().h_full().overflow_hidden().when(area_bg, |this| this.bg(pal.document)).font_family(::ui::FONT);
+        let mut root = div()
+            .id("pane-area")
+            .relative()
+            .flex_1()
+            .h_full()
+            .overflow_hidden()
+            .when(area_bg, |this| this.bg(pal.document))
+            .font_family(::ui::FONT);
 
         if self.layout.groups().is_empty() {
             root = root.child(self.render_empty(pal, cx));
@@ -746,11 +753,13 @@ impl Render for PaneWorkspace {
         let mut drawn_browsers = HashSet::new();
         let mut live_tabs = HashSet::new();
         // Hidden groups still folding away, under the others.
-        let leaving: Vec<(String, Bounds<Pixels>)> = if zen_full || editing { Vec::new() } else { self.motion.leaving.iter().map(|(id, rect)| (id.clone(), *rect)).collect() };
+        let leaving: Vec<(String, Bounds<Pixels>)> =
+            if zen_full || editing { Vec::new() } else { self.motion.leaving.iter().map(|(id, rect)| (id.clone(), *rect)).collect() };
         for (id, target) in &leaving {
             let Some(group) = self.layout.group(id).cloned() else { continue };
             let Some(rect) = self.motion.group(id) else { continue };
-            let element = self.render_group(&group, snapped(rect), snapped(rect), true, pal, &mut drawn_browsers, &mut live_tabs, window, cx);
+            let element =
+                self.render_group(&group, snapped(rect), snapped(rect), true, pal, &mut drawn_browsers, &mut live_tabs, window, cx);
             let _ = target;
             root = root.child(element);
         }
@@ -760,9 +769,8 @@ impl Render for PaneWorkspace {
             }
             let Some(group) = self.layout.group(id).cloned() else { continue };
             let rect = snapped(self.motion.group(id).unwrap_or(*target));
-            let covered = editing
-                || moving.iter().any(|m| *m != rect && m.intersects(&rect))
-                || self.maximized.as_ref().is_some_and(|m| m != id);
+            let covered =
+                editing || moving.iter().any(|m| *m != rect && m.intersects(&rect)) || self.maximized.as_ref().is_some_and(|m| m != id);
             let element = self.render_group(&group, rect, *target, covered, pal, &mut drawn_browsers, &mut live_tabs, window, cx);
             // A pane at an opacity of its own, on its own surface.
             let own = translucent.then(|| self.own_opacity(id, &look)).flatten();
@@ -794,7 +802,12 @@ impl Render for PaneWorkspace {
             let frames = ::ui::modal_frames(window);
             for i in 0..DIALOG_BLURS {
                 let (rect, corner) = frames.get(i).copied().unwrap_or_default();
-                plan.layers.push(pane_layers::Layer::Blur { key: format!("dialog-blur-{i}"), rect: Some(rect), corner: f32::from(corner), holes: Vec::new() });
+                plan.layers.push(pane_layers::Layer::Blur {
+                    key: format!("dialog-blur-{i}"),
+                    rect: Some(rect),
+                    corner: f32::from(corner),
+                    holes: Vec::new(),
+                });
             }
         }
         // Menus, dropdowns and tooltips over the overlay, on `popups`, each
@@ -808,7 +821,12 @@ impl Render for PaneWorkspace {
                 let frames = ::ui::popup_frames(window);
                 for i in 0..DIALOG_BLURS {
                     let (rect, corner) = frames.get(i).copied().unwrap_or_default();
-                    plan.layers.push(pane_layers::Layer::Blur { key: format!("popup-blur-{i}"), rect: Some(rect), corner: f32::from(corner), holes: Vec::new() });
+                    plan.layers.push(pane_layers::Layer::Blur {
+                        key: format!("popup-blur-{i}"),
+                        rect: Some(rect),
+                        corner: f32::from(corner),
+                        holes: Vec::new(),
+                    });
                 }
             }
             plan.layers.push(pane_layers::Layer::Surface { key: "popups".into(), opacity: 1. });
@@ -856,31 +874,21 @@ impl Render for PaneWorkspace {
         }
         if let Some((message, _)) = &self.status {
             root = root.child(
-                deferred(
-                    div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(Toast::new(message.clone())),
-                )
-                .with_priority(1),
+                deferred(div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(Toast::new(message.clone())))
+                    .with_priority(1),
             );
         }
         // While a drag is pending or under way, the pointer is followed
         // anywhere in the window.
         if self.drag.active() {
             let listener = entity.clone();
-            root = root.child(
-                canvas(|_, _, _| (), move |_, _, window, _| drag::listen(listener.clone(), window))
-                    .absolute()
-                    .size_0(),
-            );
+            root = root.child(canvas(|_, _, _| (), move |_, _, window, _| drag::listen(listener.clone(), window)).absolute().size_0());
         }
         // The area's origin in the window, for pointer positions. A cell,
         // not the entity: writing the view's own state while it paints
         // would mark it changed and build it again every frame.
         let origin = self.drag.origin_cell();
-        root = root.child(
-            canvas(move |bounds, _, _| origin.set(bounds.origin), |_, _, _, _| {})
-                .absolute()
-                .size_full(),
-        );
+        root = root.child(canvas(move |bounds, _, _| origin.set(bounds.origin), |_, _, _, _| {}).absolute().size_full());
 
         if self.motion.animating() || self.zen.animating() {
             // Off-screen checks draw each frame themselves (`check`).
@@ -894,7 +902,9 @@ impl Render for PaneWorkspace {
         // The right pane toggle is a drawer button (`floats`; until October
         // 27, 2026 the window's top-right button).
         root = root.children(floats);
-        let ribbon = (!zen_full).then(|| self.render_ribbon(pal, cx)).map(|ribbon| div().flex_none().h_full().when(translucent, |this| this.bg(pal.surface_sunken)).child(ribbon));
+        let ribbon = (!zen_full)
+            .then(|| self.render_ribbon(pal, cx))
+            .map(|ribbon| div().flex_none().h_full().when(translucent, |this| this.bg(pal.surface_sunken)).child(ribbon));
         self.pane_layers.apply(&plan, window);
         // A view on another layer than last frame is drawn afresh: a cached
         // view replays its drawing on the layer it was drawn on.
@@ -911,7 +921,12 @@ impl Render for PaneWorkspace {
         }
         for (group, key) in &keys {
             if self.layer_keys.get(group) != Some(key)
-                && let Some(view) = self.layout.group(group).and_then(|g| g.active_view.as_ref()).and_then(|v| self.contents.get(v)).and_then(PaneContent::entity_id)
+                && let Some(view) = self
+                    .layout
+                    .group(group)
+                    .and_then(|g| g.active_view.as_ref())
+                    .and_then(|v| self.contents.get(v))
+                    .and_then(PaneContent::entity_id)
             {
                 App::notify(cx, view);
             }
@@ -976,7 +991,9 @@ impl Render for PaneWorkspace {
             .on_action(cx.listener(Self::on_search_tabs))
             .on_action(cx.listener(Self::on_open_commands))
             .on_action(cx.listener(Self::on_recently_closed))
-            .on_action(cx.listener(|this, _: &crate::tools::palette::OpenBoardCommands, window, cx| this.open_commands_scope(crate::tools::commands::Scope::Artboard, window, cx)))
+            .on_action(cx.listener(|this, _: &crate::tools::palette::OpenBoardCommands, window, cx| {
+                this.open_commands_scope(crate::tools::commands::Scope::Artboard, window, cx)
+            }))
             .on_action(cx.listener(Self::on_quick_open))
             .on_action(cx.listener(Self::on_new_note))
             .on_action(cx.listener(Self::on_new_note_options))
@@ -1012,10 +1029,7 @@ impl PaneWorkspace {
         // Laid out at the size drawn this frame, so the note's centred column
         // moves with the pane and never jumps; a pane growing from nothing
         // is laid out at a usable size meanwhile, clipped.
-        let inner = size(
-            rect.size.width.max(target.size.width.min(px(240.))),
-            rect.size.height.max(target.size.height.min(px(160.))),
-        );
+        let inner = size(rect.size.width.max(target.size.width.min(px(240.))), rect.size.height.max(target.size.height.min(px(160.))));
         let covered = covered || rect != target;
         // Vim mode: every group keeps a margin for the focus outline, so
         // focusing another pane changes no size (a page's native surface
@@ -1286,25 +1300,38 @@ impl PaneWorkspace {
                     .children(vim_badge)
                     .when(top_row, |this| this.on_mouse_down(MouseButton::Left, titlebar_press))
                     .when(floating, |this| {
-                        this.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.float_header_pressed(&float_group, event, window, cx);
-                        }))
+                        this.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.float_header_pressed(&float_group, event, window, cx);
+                            }),
+                        )
                     }),
             )
             .child(div().h(px(TAB_HEIGHT)).flex().items_center().child(actions))
             .into_any_element()
     }
 
-
     #[allow(clippy::too_many_arguments)]
-    fn render_tab(&self, group: &str, pane: &str, x: f32, width: f32, icon_only: bool, active: bool, pal: ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn render_tab(
+        &self,
+        group: &str,
+        pane: &str,
+        x: f32,
+        width: f32,
+        icon_only: bool,
+        active: bool,
+        pal: ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let title = self.title(pane);
         let descriptor = self.pane(pane).cloned();
         let preview = descriptor.as_ref().is_some_and(|p| p.is_preview());
         let kind = descriptor.as_ref().map_or("", |p| p.kind.as_str()).to_owned();
         let hover_group = SharedString::from(format!("tab-hover-{pane}"));
-        let (text, icon_color) = if active { (pal.tab_active_foreground, pal.tab_active_foreground) } else { (pal.muted_foreground, pal.muted_foreground) };
+        let (text, icon_color) =
+            if active { (pal.tab_active_foreground, pal.tab_active_foreground) } else { (pal.muted_foreground, pal.muted_foreground) };
         // `.is-unloaded`: an unloaded tab's icon and title at half opacity.
         let unloaded = self.lifecycle.unloaded.contains(pane);
         let id = pane.to_owned();
@@ -1320,7 +1347,16 @@ impl PaneWorkspace {
                 .when(active, |this| this.text_color(pal.tab_active_foreground))
                 .when(icon_only, |this| {
                     // A badge on an icon-only tab's corner, shown on hover.
-                    this.absolute().top(px(2.)).right_0().size(px(16.)).rounded_full().bg(pal.tab_hover).border_1().border_color(pal.border).opacity(0.).group_hover(hover_group.clone(), |s| s.opacity(1.))
+                    this.absolute()
+                        .top(px(2.))
+                        .right_0()
+                        .size(px(16.))
+                        .rounded_full()
+                        .bg(pal.tab_hover)
+                        .border_1()
+                        .border_color(pal.border)
+                        .opacity(0.)
+                        .group_hover(hover_group.clone(), |s| s.opacity(1.))
                 })
                 .when(!active && !icon_only && !hovered, |this| this.opacity(0.))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.close(&id, window, cx)))
@@ -1351,7 +1387,11 @@ impl PaneWorkspace {
             } else {
                 pal.surface_sunken
             };
-            div().absolute().top_0().right_0().h_full().w(px(24.)).bg(linear_gradient(90., linear_color_stop(under.alpha(0.), 0.), linear_color_stop(under, 1.)))
+            div().absolute().top_0().right_0().h_full().w(px(24.)).bg(linear_gradient(
+                90.,
+                linear_color_stop(under.alpha(0.), 0.),
+                linear_color_stop(under, 1.),
+            ))
         });
         let label = div()
             .relative()
@@ -1373,24 +1413,30 @@ impl PaneWorkspace {
                     .child(title.title.clone()),
             )
             .children(fade);
-        let dot = div()
-            .flex_none()
-            .size(px(20.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.)).rounded_full().bg(if active { pal.tab_active_foreground } else { pal.muted_foreground }));
+        let dot =
+            div().flex_none().size(px(20.)).flex().items_center().justify_center().child(div().size(px(6.)).rounded_full().bg(if active {
+                pal.tab_active_foreground
+            } else {
+                pal.muted_foreground
+            }));
         // A web page's favicon: the page's own, else (unloaded, or before it
         // loads) the one history keeps for its address; the globe otherwise.
         let favicon = (kind == "browser")
-            .then(|| title.favicon.clone().or_else(|| descriptor.as_ref().and_then(|p| p.resource.as_deref()).and_then(crate::browsing::stored_page_icon)))
+            .then(|| {
+                title
+                    .favicon
+                    .clone()
+                    .or_else(|| descriptor.as_ref().and_then(|p| p.resource.as_deref()).and_then(crate::browsing::stored_page_icon))
+            })
             .flatten();
         // `PaneTab`'s tooltip: the title, then the path or address when it
         // isn't the title, and the preview hint; only when the tab hides or
         // truncates its title, or has a path or preview to add.
         let path = descriptor.as_ref().and_then(|p| p.resource.clone()).filter(|resource| resource.as_str() != title.title.as_ref());
         let tip = (icon_only || path.is_some() || preview || truncated).then(|| {
-            let tip = Tip::new(title.title.clone()).when_some(path, |tip, path| tip.detail(path)).when(preview, |tip| tip.detail("Preview — double-click to keep open"));
+            let tip = Tip::new(title.title.clone())
+                .when_some(path, |tip, path| tip.detail(path))
+                .when(preview, |tip| tip.detail("Preview — double-click to keep open"));
             ui::tip_with(tip)
         });
         let workspace = cx.entity().downgrade();
@@ -1423,17 +1469,23 @@ impl PaneWorkspace {
             }))
             .when(!icon_only, |this| this.child(label))
             .map(|this| if dot_in_place { this.child(dot) } else { this.child(close) })
-            .on_mouse_down(MouseButton::Left, cx.listener({
-                let (group, pane) = (group_id.clone(), pane_id.clone());
-                move |this, event: &MouseDownEvent, window, cx| this.tab_pressed(&group, &pane, event, window, cx)
-            }))
-            .on_mouse_down(MouseButton::Middle, cx.listener({
-                let pane = pane_id.clone();
-                move |this, _: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.close(&pane, window, cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener({
+                    let (group, pane) = (group_id.clone(), pane_id.clone());
+                    move |this, event: &MouseDownEvent, window, cx| this.tab_pressed(&group, &pane, event, window, cx)
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener({
+                    let pane = pane_id.clone();
+                    move |this, _: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close(&pane, window, cx);
+                    }
+                }),
+            )
             .when_some(tip, |this, tip| this.tooltip(tip));
         div()
             .absolute()
@@ -1519,7 +1571,14 @@ impl PaneWorkspace {
                         EmptyState::new("This note is missing")
                             .icon("file-x")
                             .description(format!("{path} isn't in the vault. Its tab stays here; retry once the file is back."))
-                            .action(Button::new(SharedString::from(format!("retry-{id}"))).label("Retry").icon("rotate-ccw").outline().small().on_click(cx.listener(move |this, _, window, cx| this.retry(&retry, window, cx))))
+                            .action(
+                                Button::new(SharedString::from(format!("retry-{id}")))
+                                    .label("Retry")
+                                    .icon("rotate-ccw")
+                                    .outline()
+                                    .small()
+                                    .on_click(cx.listener(move |this, _, window, cx| this.retry(&retry, window, cx))),
+                            )
                             .size_full(),
                     )
                     .into_any_element()
@@ -1531,7 +1590,12 @@ impl PaneWorkspace {
                 let kind = self.pane(&id).map(|p| p.kind.clone()).unwrap_or_default();
                 container
                     .bg(pal.document)
-                    .child(EmptyState::new(format!("“{kind}” isn't available in this version")).icon("panel-top").description("The tab and its settings stay in your layout for a version that has it.").size_full())
+                    .child(
+                        EmptyState::new(format!("“{kind}” isn't available in this version"))
+                            .icon("panel-top")
+                            .description("The tab and its settings stay in your layout for a version that has it.")
+                            .size_full(),
+                    )
                     .into_any_element()
             }
         }
@@ -1546,8 +1610,23 @@ impl PaneWorkspace {
                 EmptyState::new("Your workspace is clear")
                     .icon("panel-top")
                     .description("Open a view or create a note to get started.")
-                    .action(Button::new("empty-note").label("New note").icon("file-plus").primary().small().when_some(crate::keymap::hint("workspace::NewNote", cx), |b, keys| b.shortcut(keys)).on_click(cx.listener(|this, _, window, cx| this.new_note(None, window, cx))))
-                    .action(Button::new("empty-files").label("Open Files").icon("folder").outline().small().on_click(cx.listener(|this, _, window, cx| this.open_files(window, cx))))
+                    .action(
+                        Button::new("empty-note")
+                            .label("New note")
+                            .icon("file-plus")
+                            .primary()
+                            .small()
+                            .when_some(crate::keymap::hint("workspace::NewNote", cx), |b, keys| b.shortcut(keys))
+                            .on_click(cx.listener(|this, _, window, cx| this.new_note(None, window, cx))),
+                    )
+                    .action(
+                        Button::new("empty-files")
+                            .label("Open Files")
+                            .icon("folder")
+                            .outline()
+                            .small()
+                            .on_click(cx.listener(|this, _, window, cx| this.open_files(window, cx))),
+                    )
                     .size_full(),
             )
             .into_any_element()
@@ -1585,10 +1664,13 @@ impl PaneWorkspace {
                 }
                 cx.notify_visual();
             }))
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.divider_pressed(&group, edge, &key, event, window, cx);
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.divider_pressed(&group, edge, &key, event, window, cx);
+                }),
+            )
             .into_any_element()
     }
 
@@ -1616,7 +1698,18 @@ impl PaneWorkspace {
                     .child(ui::declared_floating())
                     .when(!preview.label.is_empty(), |this| {
                         // A larger accent badge: where the tab will go.
-                        this.child(ui::Badge::new(preview.label.clone()).tone(ui::Tone::Accent).solid().max_w(rect.size.width - px(16.)).h(px(26.)).px(px(10.)).rounded_full().text_size(ui::Type::Small.size()).font_weight(FontWeight::SEMIBOLD).overflow_hidden())
+                        this.child(
+                            ui::Badge::new(preview.label.clone())
+                                .tone(ui::Tone::Accent)
+                                .solid()
+                                .max_w(rect.size.width - px(16.))
+                                .h(px(26.))
+                                .px(px(10.))
+                                .rounded_full()
+                                .text_size(ui::Type::Small.size())
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .overflow_hidden(),
+                        )
                     }),
             );
         }
@@ -1625,7 +1718,12 @@ impl PaneWorkspace {
             let title = self.title(&pane);
             let kind = self.pane(&pane).map(|p| p.kind.clone()).unwrap_or_default();
             let favicon = (kind == "browser")
-                .then(|| title.favicon.clone().or_else(|| self.pane(&pane).and_then(|p| p.resource.as_deref()).and_then(crate::browsing::stored_page_icon)))
+                .then(|| {
+                    title
+                        .favicon
+                        .clone()
+                        .or_else(|| self.pane(&pane).and_then(|p| p.resource.as_deref()).and_then(crate::browsing::stored_page_icon))
+                })
                 .flatten();
             let _ = window;
             overlay = overlay.child(
@@ -1655,7 +1753,6 @@ impl PaneWorkspace {
         overlay.into_any_element()
     }
 }
-
 
 /// A press on the titlebar's empty space moves the window; a double-click
 /// zooms it, as the system titlebar does.
@@ -1691,7 +1788,13 @@ impl PaneWorkspace {
             ScrollDelta::Lines(delta) => (point(delta.x * 40., delta.y * 40.), false),
         };
         let amount = if delta.x.abs() > delta.y.abs() { delta.x } else { delta.y };
-        let current = self.motion.strip_scrolled.get(group).map(|(o, _)| *o).or_else(|| self.motion.strip_springs.get(group).map(|s| s.target)).unwrap_or(0.);
+        let current = self
+            .motion
+            .strip_scrolled
+            .get(group)
+            .map(|(o, _)| *o)
+            .or_else(|| self.motion.strip_springs.get(group).map(|s| s.target))
+            .unwrap_or(0.);
         let next = (current - amount).clamp(0., max);
         self.motion.strip_scrolled.insert(group.to_owned(), (next, active));
         if precise && let Some(spring) = self.motion.strip_springs.get_mut(group) {

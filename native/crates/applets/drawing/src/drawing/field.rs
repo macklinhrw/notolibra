@@ -74,7 +74,8 @@ impl TextField {
         if self.plain && self.state.text().contains('\n') {
             let flat = self.state.text().replace('\n', " ");
             let caret = self.selection().1.min(flat.len());
-            self.state = EditorState::new(&flat, editor_core::Config { auto_pair: false, live: false, ..editor_core::Config::default() }).with_selection(EditorSelection::single_cursor(caret));
+            self.state = EditorState::new(&flat, editor_core::Config { auto_pair: false, live: false, ..editor_core::Config::default() })
+                .with_selection(EditorSelection::single_cursor(caret));
         }
         changed
     }

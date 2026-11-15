@@ -56,7 +56,8 @@ impl Weights {
             return Err(err("not a .pdn file"));
         }
         let n = u32::from_le_bytes(pdn[4..8].try_into().unwrap()) as usize;
-        let header: serde_json::Value = serde_json::from_slice(pdn.get(8..8 + n).ok_or_else(|| err("short header"))?).map_err(|e| Error(e.to_string()))?;
+        let header: serde_json::Value =
+            serde_json::from_slice(pdn.get(8..8 + n).ok_or_else(|| err("short header"))?).map_err(|e| Error(e.to_string()))?;
         let blob = &pdn[8 + n..];
         let mut tensors = HashMap::new();
         let mut ints = HashMap::new();
@@ -65,7 +66,8 @@ impl Weights {
             let int = |k: &str| t[k].as_u64().unwrap_or(0) as usize;
             let off = int("off");
             let raw = blob.get(off..off + int("nbytes")).ok_or_else(|| err("tensor out of range"))?;
-            let shape: Vec<usize> = t["shape"].as_array().map(|s| s.iter().map(|v| v.as_u64().unwrap_or(0) as usize).collect()).unwrap_or_default();
+            let shape: Vec<usize> =
+                t["shape"].as_array().map(|s| s.iter().map(|v| v.as_u64().unwrap_or(0) as usize).collect()).unwrap_or_default();
             let transposed = t["perm"].as_array().is_some_and(|p| p.len() == 2 && p[0] == 1);
             let data: Vec<f32> = match t["dtype"].as_str().unwrap_or("") {
                 "f32" => raw.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect(),

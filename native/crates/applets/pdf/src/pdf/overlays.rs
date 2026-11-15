@@ -64,11 +64,23 @@ impl PdfPane {
         Some((px(left), px(top.max(margin))))
     }
 
-    fn swatches(&self, id: &'static str, selected: Option<&str>, cx: &mut Context<Self>, choose: fn(&mut PdfPane, &str, &mut Context<PdfPane>)) -> Div {
+    fn swatches(
+        &self,
+        id: &'static str,
+        selected: Option<&str>,
+        cx: &mut Context<Self>,
+        choose: fn(&mut PdfPane, &str, &mut Context<PdfPane>),
+    ) -> Div {
         div().flex().gap(px(2.)).children(links::COLORS.iter().map(|(name, hex)| {
             let name = *name;
             ::ui::Swatch::new(SharedString::from(format!("{id}-{name}")), fill(hex))
-                .tooltip(if name == "Note" { "Blue" } else if name == "Important" { "Purple" } else { name })
+                .tooltip(if name == "Note" {
+                    "Blue"
+                } else if name == "Important" {
+                    "Purple"
+                } else {
+                    name
+                })
                 .selected(selected == Some(name))
                 .on_click(cx.listener(move |this, _, _, cx| choose(this, name, cx)))
         }))
@@ -127,7 +139,14 @@ impl PdfPane {
                             .tooltip("The picture; pasted into a note, it keeps a link to the page")
                             .on_click(cx.listener(|_, _, _, cx| cx.emit(super::PdfPaneEvent::MarkedArea { chat: false }))),
                     )
-                    .child(::ui::Button::new("pdf-mark-cancel").icon("x").quiet().small().tooltip("Cancel (Esc)").on_click(cx.listener(|this, _, _, cx| this.clear_marked_area(cx))))
+                    .child(
+                        ::ui::Button::new("pdf-mark-cancel")
+                            .icon("x")
+                            .quiet()
+                            .small()
+                            .tooltip("Cancel (Esc)")
+                            .on_click(cx.listener(|this, _, _, cx| this.clear_marked_area(cx))),
+                    )
                     .into_any_element(),
             ));
         }
@@ -141,28 +160,77 @@ impl PdfPane {
                     .top(top)
                     .child(self.swatches("pdf-highlight", Some(&last), cx, |this, color, cx| this.highlight(color, cx)))
                     .child(::ui::vertical_separator(cx).mx(px(4.)))
-                    .child(::ui::Button::new("pdf-selection-copy").icon("copy").quiet().tooltip("Copy (⌘C)").on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))))
-                    .child(::ui::Button::new("pdf-selection-chat").icon("message-square-plus").quiet().tooltip(format!("{} (⌘L)", crate::host::add_to_chat_label(cx))).on_click(cx.listener(|this, _, window, cx| {
-                        window.focus(&this.focus_handle.clone(), cx);
-                        window.dispatch_action(Box::new(crate::host::AddToChat), cx);
-                    })))
+                    .child(
+                        ::ui::Button::new("pdf-selection-copy")
+                            .icon("copy")
+                            .quiet()
+                            .tooltip("Copy (⌘C)")
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_selection(cx))),
+                    )
+                    .child(
+                        ::ui::Button::new("pdf-selection-chat")
+                            .icon("message-square-plus")
+                            .quiet()
+                            .tooltip(format!("{} (⌘L)", crate::host::add_to_chat_label(cx)))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                window.focus(&this.focus_handle.clone(), cx);
+                                window.dispatch_action(Box::new(crate::host::AddToChat), cx);
+                            })),
+                    )
                     .into_any_element(),
             ));
         }
         let (annotation, own) = self.edited()?;
         let u = *::ui::colors(cx);
-        let color = links::COLORS.iter().find(|(_, hex)| annotation.location.color.as_deref() == Some(*hex)).map(|(name, _)| *name).or(if annotation.location.color.is_none() { Some(links::COLORS[0].0) } else { None });
+        let color = links::COLORS
+            .iter()
+            .find(|(_, hex)| annotation.location.color.as_deref() == Some(*hex))
+            .map(|(name, _)| *name)
+            .or(if annotation.location.color.is_none() { Some(links::COLORS[0].0) } else { None });
         let (left, top) = self.place(if own { 300. } else { 280. }, 40.)?;
         Some((
             "editor",
             self.floating_frame("pdf-highlight-editor", cx)
                 .left(left)
                 .top(top)
-                .when(own, |bar| bar.child(self.swatches("pdf-recolor", color, cx, |this, color, cx| this.recolor(color, cx))).child(::ui::vertical_separator(cx).mx(px(4.))))
-                .when(!own, |bar| bar.child(div().max_w(px(150.)).px(px(6.)).truncate().text_style(::ui::Type::Small).text_color(u.muted_foreground).child(format!("From {}", annotation.title))))
-                .child(::ui::Button::new("pdf-highlight-copy").icon("copy").quiet().tooltip("Copy text").on_click(cx.listener(|this, _, _, cx| this.copy_highlight(cx))))
-                .child(::ui::Button::new("pdf-highlight-note").icon("notebook-pen").quiet().tooltip("Open in note").on_click(cx.listener(|this, _, _, cx| this.open_highlight_note(cx))))
-                .when(own, |bar| bar.child(::ui::Button::new("pdf-highlight-remove").icon("trash").quiet().tooltip("Remove highlight").on_click(cx.listener(|this, _, _, cx| this.remove_highlight(cx)))))
+                .when(own, |bar| {
+                    bar.child(self.swatches("pdf-recolor", color, cx, |this, color, cx| this.recolor(color, cx)))
+                        .child(::ui::vertical_separator(cx).mx(px(4.)))
+                })
+                .when(!own, |bar| {
+                    bar.child(
+                        div()
+                            .max_w(px(150.))
+                            .px(px(6.))
+                            .truncate()
+                            .text_style(::ui::Type::Small)
+                            .text_color(u.muted_foreground)
+                            .child(format!("From {}", annotation.title)),
+                    )
+                })
+                .child(
+                    ::ui::Button::new("pdf-highlight-copy")
+                        .icon("copy")
+                        .quiet()
+                        .tooltip("Copy text")
+                        .on_click(cx.listener(|this, _, _, cx| this.copy_highlight(cx))),
+                )
+                .child(
+                    ::ui::Button::new("pdf-highlight-note")
+                        .icon("notebook-pen")
+                        .quiet()
+                        .tooltip("Open in note")
+                        .on_click(cx.listener(|this, _, _, cx| this.open_highlight_note(cx))),
+                )
+                .when(own, |bar| {
+                    bar.child(
+                        ::ui::Button::new("pdf-highlight-remove")
+                            .icon("trash")
+                            .quiet()
+                            .tooltip("Remove highlight")
+                            .on_click(cx.listener(|this, _, _, cx| this.remove_highlight(cx))),
+                    )
+                })
                 .into_any_element(),
         ))
     }
@@ -260,9 +328,14 @@ impl PdfPane {
                     .pr(px(4.))
                     .gap(px(2.))
                     .child(
-                        step("pdf-back", "arrow-left", back.map(|spot| format!("Back to page {}", page_name(spot.page))).unwrap_or_else(|| "Back".into()), back.is_some())
-                            .tooltip(|window, cx| ::ui::Tip::new("Back to where you jumped from").build(window, cx))
-                            .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
+                        step(
+                            "pdf-back",
+                            "arrow-left",
+                            back.map(|spot| format!("Back to page {}", page_name(spot.page))).unwrap_or_else(|| "Back".into()),
+                            back.is_some(),
+                        )
+                        .tooltip(|window, cx| ::ui::Tip::new("Back to where you jumped from").build(window, cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.go_back(cx))),
                     )
                     .when(forward.is_some(), |balloon| {
                         let text = forward.map(|spot| format!("Page {}", page_name(spot.page))).unwrap_or_default();
@@ -272,10 +345,12 @@ impl PdfPane {
                                 .on_click(cx.listener(|this, _, _, cx| this.go_forward(cx))),
                         )
                     })
-                    .child(::ui::Button::new("pdf-nav-close").icon("x").quiet().xsmall().tooltip("Hide").on_click(cx.listener(|this, _, _, cx| {
-                        this.nav_shown = false;
-                        cx.notify();
-                    })))
+                    .child(::ui::Button::new("pdf-nav-close").icon("x").quiet().xsmall().tooltip("Hide").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.nav_shown = false;
+                            cx.notify();
+                        },
+                    )))
                     .into_any_element(),
             );
         }

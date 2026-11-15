@@ -296,7 +296,12 @@ impl FeedsPane {
             && let Some(previous) = &self.result
         {
             let present: HashSet<String> = next.items.iter().map(|i| i.key.clone()).collect();
-            let kept: Vec<ListItem> = previous.items.iter().filter(|i| self.keep.contains(&i.key) && !present.contains(&i.key)).map(|i| ListItem { read: true, ..i.clone() }).collect();
+            let kept: Vec<ListItem> = previous
+                .items
+                .iter()
+                .filter(|i| self.keep.contains(&i.key) && !present.contains(&i.key))
+                .map(|i| ListItem { read: true, ..i.clone() })
+                .collect();
             if !kept.is_empty() {
                 next.items.extend(kept);
                 next.items.sort_by(|a, b| b.time().cmp(&a.time()).then_with(|| a.key.cmp(&b.key)));
@@ -368,11 +373,24 @@ impl FeedsPane {
         }
         self.reader_key = Some(article.item.key.clone());
         let feed_title = self.status(&article.item.feed).map(|f| f.title.clone());
-        let source = [feed_title, article.item.author.clone(), article.item.published.map(long_time)].into_iter().flatten().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        let source = [feed_title, article.item.author.clone(), article.item.published.map(long_time)]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
         let audio = article.media.as_ref().map(|m| m.url.clone());
         let (title, link) = (article.item.title.clone(), article.item.link.clone());
         self.header.update(cx, |header, cx| header.show(source, title, link.clone(), audio, cx));
-        let text = ::feeds::article::ArticleText { title: &article.item.title, link: article.item.link.as_deref(), author: None, published: None, content: article.content.as_deref(), summary: &article.item.summary, media: None };
+        let text = ::feeds::article::ArticleText {
+            title: &article.item.title,
+            link: article.item.link.as_deref(),
+            author: None,
+            published: None,
+            content: article.content.as_deref(),
+            summary: &article.item.summary,
+            media: None,
+        };
         let mut markdown = ::feeds::article::reader_markdown(&text);
         if !::feeds::article::has_content(article.content.as_deref(), article.item.link.as_deref())
             && let Some(link) = &link
@@ -423,12 +441,7 @@ impl FeedsPane {
             return;
         }
         self.set_local(&keys, change.read, change.starred, change.saved.clone());
-        Feeds::with_service(
-            &self.feeds,
-            move |service| service.mark(&keys, &change),
-            |_: &mut FeedsPane, (), _| {},
-            cx,
-        );
+        Feeds::with_service(&self.feeds, move |service| service.mark(&keys, &change), |_: &mut FeedsPane, (), _| {}, cx);
         cx.notify();
     }
 
@@ -710,19 +723,23 @@ impl FeedsPane {
         let pal = *::ui::colors(cx);
         div().flex_none().size(px(16.)).rounded(px(4.)).overflow_hidden().flex().items_center().justify_center().map(|d| match image {
             Some(image) => d.bg(pal.background).child(img(ImageSource::Render(image)).size(px(16.)).object_fit(ObjectFit::Contain)),
-            None => d.bg(hsla(hue as f32 / 360., 0.45, 0.32, 1.)).text_color(gpui_kit::white()).text_size(px(10.)).font_weight(FontWeight::BOLD).child(letter),
+            None => d
+                .bg(hsla(hue as f32 / 360., 0.45, 0.32, 1.))
+                .text_color(gpui_kit::white())
+                .text_size(px(10.))
+                .font_weight(FontWeight::BOLD)
+                .child(letter),
         })
     }
 
     fn nav_row(&self, id: SharedString, active: bool, nested: bool, pal: ::ui::Colors) -> Stateful<Div> {
-        div()
-            .id(id)
-            .group("feeds-nav-row")
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            .when(nested, |d| d.pl(px(18.)))
-            .map(|d| if active { d.bg(pal.selected).text_color(pal.selected_foreground) } else { d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground)) })
+        div().id(id).group("feeds-nav-row").flex().items_center().rounded(px(6.)).when(nested, |d| d.pl(px(18.))).map(|d| {
+            if active {
+                d.bg(pal.selected).text_color(pal.selected_foreground)
+            } else {
+                d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground))
+            }
+        })
     }
 
     fn nav_item(&self, icon: Option<Div>, title: impl Into<SharedString>, trailing: Option<AnyElement>) -> Div {
@@ -741,18 +758,40 @@ impl FeedsPane {
     }
 
     fn count(&self, count: usize, active: bool, pal: ::ui::Colors) -> Option<AnyElement> {
-        (count > 0).then(|| div().flex_none().text_size(px(11.5)).font_features(::ui::tabular()).text_color(if active { pal.selected_foreground } else { pal.muted_foreground }).child(count.to_string()).into_any_element())
+        (count > 0).then(|| {
+            div()
+                .flex_none()
+                .text_size(px(11.5))
+                .font_features(::ui::tabular())
+                .text_color(if active { pal.selected_foreground } else { pal.muted_foreground })
+                .child(count.to_string())
+                .into_any_element()
+        })
     }
 
     fn render_feed_row(&mut self, url: &str, nested: bool, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let subscription_title = self.feeds.read(cx).parsed.subscriptions.iter().find(|s| s.url == url).map(|s| s.title.clone());
-        let status = self.status(url).cloned().unwrap_or(FeedStatus { url: url.to_owned(), title: subscription_title.unwrap_or_else(|| url.to_owned()), link: None, checked: None, error: None, updating: false, unread: 0 });
+        let status = self.status(url).cloned().unwrap_or(FeedStatus {
+            url: url.to_owned(),
+            title: subscription_title.unwrap_or_else(|| url.to_owned()),
+            link: None,
+            checked: None,
+            error: None,
+            updating: false,
+            unread: 0,
+        });
         let active = self.view() == View::Feed(url.to_owned());
         let icon = self.feed_icon(url, &status.title, status.link.as_deref(), cx);
         let trailing: Option<AnyElement> = if status.updating {
             Some(::ui::Icon::new("loader-circle").size(::ui::IconSize::Sm).color(pal.muted_foreground).into_any_element())
         } else if let Some(error) = &status.error {
-            Some(div().id(SharedString::from(format!("feed-error-{url}"))).tooltip(::ui::tip(error.clone())).child(::ui::Icon::new("circle-alert").size(::ui::IconSize::Sm).color(pal.warning)).into_any_element())
+            Some(
+                div()
+                    .id(SharedString::from(format!("feed-error-{url}")))
+                    .tooltip(::ui::tip(error.clone()))
+                    .child(::ui::Icon::new("circle-alert").size(::ui::IconSize::Sm).color(pal.warning))
+                    .into_any_element(),
+            )
         } else {
             self.count(status.unread, active, pal)
         };
@@ -819,20 +858,39 @@ impl FeedsPane {
             .pb(px(8.))
             .child(div().flex_1().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child("Feeds"))
             .child(
-                ::ui::Button::new("feeds-refresh-all").icon("refresh-cw").quiet().tooltip("Refresh all (r)")
+                ::ui::Button::new("feeds-refresh-all")
+                    .icon("refresh-cw")
+                    .quiet()
+                    .tooltip("Refresh all (r)")
                     .disabled(!any || updating)
                     .on_click(cx.listener(|this, _, _, cx| this.refresh(None, cx))),
             )
-            .child(::ui::Button::new("feeds-add").icon("plus").quiet().tooltip("Discover and add feeds").on_click(cx.listener(|this, _, _, cx| this.choose(View::Discover, cx))))
+            .child(
+                ::ui::Button::new("feeds-add")
+                    .icon("plus")
+                    .quiet()
+                    .tooltip("Discover and add feeds")
+                    .on_click(cx.listener(|this, _, _, cx| this.choose(View::Discover, cx))),
+            )
             .when(narrow, |d| {
                 d.child(::ui::Button::new("feeds-hide-overlay").icon("panel-left").quiet().on_click(cx.listener(|this, _, _, cx| {
                     this.overlay = false;
                     cx.notify();
                 })))
             });
-        let simple = |this: &Self, id: &'static str, icon: &str, title: &'static str, active: bool, trailing: Option<AnyElement>, target: View, cx: &mut Context<Self>| {
+        let simple = |this: &Self,
+                      id: &'static str,
+                      icon: &str,
+                      title: &'static str,
+                      active: bool,
+                      trailing: Option<AnyElement>,
+                      target: View,
+                      cx: &mut Context<Self>| {
             let icon = div().child(::ui::Icon::new(icon).color(if active { pal.selected_foreground } else { pal.muted_foreground }));
-            this.nav_row(id.into(), active, false, pal).child(this.nav_item(Some(icon), title, trailing)).on_click(cx.listener(move |this, _, _, cx| this.choose(target.clone(), cx))).into_any_element()
+            this.nav_row(id.into(), active, false, pal)
+                .child(this.nav_item(Some(icon), title, trailing))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose(target.clone(), cx)))
+                .into_any_element()
         };
         let mut nav = div()
             .id("feeds-nav")
@@ -853,7 +911,16 @@ impl FeedsPane {
         nav = nav.child(simple(self, "feeds-nav-all", "inbox", "All articles", view == View::All, unread_count, View::All, cx));
         nav = nav.child(simple(self, "feeds-nav-starred", "star", "Starred", view == View::Starred, None, View::Starred, cx));
         if any {
-            nav = nav.child(div().mt(px(12.)).mx(px(8.)).mb(px(4.)).text_size(px(11.5)).font_weight(FontWeight::SEMIBOLD).text_color(pal.muted_foreground).child("Subscriptions"));
+            nav = nav.child(
+                div()
+                    .mt(px(12.))
+                    .mx(px(8.))
+                    .mb(px(4.))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(pal.muted_foreground)
+                    .child("Subscriptions"),
+            );
         }
         for subscription in parsed.subscriptions.iter().filter(|s| s.folder.is_empty()) {
             let row = self.render_feed_row(&subscription.url, false, pal, cx);
@@ -878,7 +945,11 @@ impl FeedsPane {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.muted_foreground))
+                        .child(
+                            ::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" })
+                                .size(::ui::IconSize::Sm)
+                                .color(pal.muted_foreground),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| {
                             if !this.collapsed.remove(&toggle_name) {
                                 this.collapsed.insert(toggle_name.clone());
@@ -891,7 +962,18 @@ impl FeedsPane {
                         .id(SharedString::from(format!("folder-item-{name}")))
                         .flex_1()
                         .min_w_0()
-                        .child(self.nav_item(Some(div().child(::ui::Icon::new("folder-open").color(if active { pal.selected_foreground } else { pal.muted_foreground }))), name.clone(), self.count(count, active, pal)).pl(px(2.)))
+                        .child(
+                            self.nav_item(
+                                Some(div().child(::ui::Icon::new("folder-open").color(if active {
+                                    pal.selected_foreground
+                                } else {
+                                    pal.muted_foreground
+                                }))),
+                                name.clone(),
+                                self.count(count, active, pal),
+                            )
+                            .pl(px(2.)),
+                        )
                         .on_click(cx.listener(move |this, _, _, cx| this.choose(View::Folder(choose_name.clone()), cx))),
                 );
             nav = nav.child(row);
@@ -917,7 +999,15 @@ impl FeedsPane {
                 .tooltip(::ui::tip(path))
                 .child(::ui::Icon::new("file-text").size(::ui::IconSize::Sm).color(pal.muted_foreground))
                 .child("Subscriptions note")
-                .map(|d| if exists { d.cursor_pointer().hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground)).on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenNote(note_path.clone())))) } else { d.opacity(0.5) }),
+                .map(|d| {
+                    if exists {
+                        d.cursor_pointer()
+                            .hover(move |s| s.bg(pal.hover).text_color(pal.hover_foreground))
+                            .on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenNote(note_path.clone()))))
+                    } else {
+                        d.opacity(0.5)
+                    }
+                }),
         );
         nav.into_any_element()
     }
@@ -949,9 +1039,37 @@ impl FeedsPane {
             .flex()
             .flex_col()
             .gap(px(2.))
-            .child(div().text_size(px(13.5)).font_weight(if item.read { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD }).line_height(relative(1.35)).line_clamp(2).text_ellipsis().when(item.read && !highlighted, |d| d.text_color(muted)).child(item.title.clone()))
-            .when(!item.summary.is_empty() && item.summary != item.title, |d| d.child(div().text_size(px(12.5)).line_height(relative(1.4)).text_color(muted).line_clamp(2).text_ellipsis().child(item.summary.clone())));
-        let body = div().flex().gap(px(10.)).min_w_0().child(text).children(thumbnail.map(|image| div().flex_none().w(px(64.)).h(px(48.)).rounded(px(6.)).overflow_hidden().bg(pal.hover).child(img(ImageSource::Render(image)).size_full().object_fit(ObjectFit::Cover))));
+            .child(
+                div()
+                    .text_size(px(13.5))
+                    .font_weight(if item.read { FontWeight::MEDIUM } else { FontWeight::SEMIBOLD })
+                    .line_height(relative(1.35))
+                    .line_clamp(2)
+                    .text_ellipsis()
+                    .when(item.read && !highlighted, |d| d.text_color(muted))
+                    .child(item.title.clone()),
+            )
+            .when(!item.summary.is_empty() && item.summary != item.title, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(relative(1.4))
+                        .text_color(muted)
+                        .line_clamp(2)
+                        .text_ellipsis()
+                        .child(item.summary.clone()),
+                )
+            });
+        let body = div().flex().gap(px(10.)).min_w_0().child(text).children(thumbnail.map(|image| {
+            div()
+                .flex_none()
+                .w(px(64.))
+                .h(px(48.))
+                .rounded(px(6.))
+                .overflow_hidden()
+                .bg(pal.hover)
+                .child(img(ImageSource::Render(image)).size_full().object_fit(ObjectFit::Cover))
+        }));
         let selected_bg = ::ui::colors(cx).accent_soft;
         let row_item = item.clone();
         div()
@@ -967,7 +1085,13 @@ impl FeedsPane {
                     .py(px(9.))
                     .rounded(px(8.))
                     .cursor_pointer()
-                    .map(|d| if selected { d.bg(selected_bg) } else { d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground)) })
+                    .map(|d| {
+                        if selected {
+                            d.bg(selected_bg)
+                        } else {
+                            d.hover(move |s| s.bg(pal.list_hover).text_color(pal.list_hover_foreground))
+                        }
+                    })
                     .child(meta)
                     .child(body)
                     .on_click(cx.listener(move |this, _, window, cx| {
@@ -988,26 +1112,41 @@ impl FeedsPane {
             View::Feed(url) => self.status(url).map(|f| f.title.clone()).unwrap_or_else(|| "Feed".into()),
         };
         let updating = self.result.as_ref().is_some_and(|r| r.feeds.iter().any(|f| f.updating));
-        let mut header = div().flex().items_center().gap(px(6.)).pl(px(14.)).pr(px(10.)).pt(px(10.)).pb(px(8.)).border_b_1().border_color(pal.border);
+        let mut header =
+            div().flex().items_center().gap(px(6.)).pl(px(14.)).pr(px(10.)).pt(px(10.)).pb(px(8.)).border_b_1().border_color(pal.border);
         if !nav || narrow {
-            header = header.child(::ui::Button::new("feeds-show-nav").icon("panel-left").quiet().tooltip("Show sidebar").on_click(cx.listener(move |this, _, _, cx| {
-                if narrow {
-                    this.overlay = true;
-                    cx.notify();
-                } else {
-                    let mut patch = Map::new();
-                    patch.insert("nav".into(), true.into());
-                    this.patch(patch, cx);
-                }
-            })));
+            header = header.child(::ui::Button::new("feeds-show-nav").icon("panel-left").quiet().tooltip("Show sidebar").on_click(
+                cx.listener(move |this, _, _, cx| {
+                    if narrow {
+                        this.overlay = true;
+                        cx.notify();
+                    } else {
+                        let mut patch = Map::new();
+                        patch.insert("nav".into(), true.into());
+                        this.patch(patch, cx);
+                    }
+                }),
+            ));
         }
-        header = header.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(15.)).font_weight(FontWeight::SEMIBOLD).child(title.clone()));
+        header = header.child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .whitespace_nowrap()
+                .text_ellipsis()
+                .text_size(px(15.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title.clone()),
+        );
         if !narrow && nav {
-            header = header.child(::ui::Button::new("feeds-hide-nav").icon("panel-left").quiet().tooltip("Hide sidebar").on_click(cx.listener(|this, _, _, cx| {
-                let mut patch = Map::new();
-                patch.insert("nav".into(), false.into());
-                this.patch(patch, cx);
-            })));
+            header = header.child(::ui::Button::new("feeds-hide-nav").icon("panel-left").quiet().tooltip("Hide sidebar").on_click(
+                cx.listener(|this, _, _, cx| {
+                    let mut patch = Map::new();
+                    patch.insert("nav".into(), false.into());
+                    this.patch(patch, cx);
+                }),
+            ));
         }
         if view != View::Starred {
             let segment = |id: &'static str, label: &'static str, value: &'static str, checked: bool, cx: &mut Context<Self>| {
@@ -1018,7 +1157,13 @@ impl FeedsPane {
                     .rounded(px(5.))
                     .text_size(px(12.))
                     .cursor_pointer()
-                    .map(|d| if checked { d.bg(pal.surface).text_color(pal.foreground).font_weight(FontWeight::SEMIBOLD).shadow_sm() } else { d.text_color(pal.muted_foreground) })
+                    .map(|d| {
+                        if checked {
+                            d.bg(pal.surface).text_color(pal.foreground).font_weight(FontWeight::SEMIBOLD).shadow_sm()
+                        } else {
+                            d.text_color(pal.muted_foreground)
+                        }
+                    })
                     .child(label)
                     .on_click(cx.listener(move |this, _, _, cx| {
                         let mut patch = Map::new();
@@ -1027,12 +1172,23 @@ impl FeedsPane {
                         this.patch(patch, cx);
                     }))
             };
-            header = header.child(div().flex().gap(px(2.)).p(px(2.)).rounded(px(7.)).bg(pal.hover.opacity(0.6)).child(segment("feeds-filter-unread", "Unread", "unread", filter == Filter::Unread, cx)).child(segment("feeds-filter-all", "All", "all", filter == Filter::All, cx)));
+            header = header.child(
+                div()
+                    .flex()
+                    .gap(px(2.))
+                    .p(px(2.))
+                    .rounded(px(7.))
+                    .bg(pal.hover.opacity(0.6))
+                    .child(segment("feeds-filter-unread", "Unread", "unread", filter == Filter::Unread, cx))
+                    .child(segment("feeds-filter-all", "All", "all", filter == Filter::All, cx)),
+            );
         }
-        header = header.child(::ui::Button::new("feeds-mark-all").icon("check-check").quiet().tooltip("Mark all as read (⇧A)").on_click(cx.listener(|this, _, _, cx| {
-            let feeds = this.view_feeds(cx);
-            this.mark_all(feeds, true, cx);
-        })));
+        header = header.child(::ui::Button::new("feeds-mark-all").icon("check-check").quiet().tooltip("Mark all as read (⇧A)").on_click(
+            cx.listener(|this, _, _, cx| {
+                let feeds = this.view_feeds(cx);
+                this.mark_all(feeds, true, cx);
+            }),
+        ));
         let error = match &view {
             View::Feed(url) => self.status(url).and_then(|f| f.error.clone()),
             _ => None,
@@ -1056,7 +1212,9 @@ impl FeedsPane {
         };
         let more = (count > 0 && total > count && filter != Filter::Unread).then(|| format!("Showing the newest {count} of {total}."));
         let list: AnyElement = if count > 0 {
-            list(self.list.clone(), cx.processor(|this, index, window, cx| this.render_row(index, window, cx))).size_full().into_any_element()
+            list(self.list.clone(), cx.processor(|this, index, window, cx| this.render_row(index, window, cx)))
+                .size_full()
+                .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -1069,7 +1227,18 @@ impl FeedsPane {
             .child(header)
             .children(error.map(|e| div().mx(px(12.)).mt(px(8.)).child(error_line(&e, pal))))
             .child(div().flex_1().min_h_0().pb(px(16.)).child(list))
-            .children(empty_text.map(|t| div().absolute().top(px(60.)).left_0().right_0().px(px(16.)).py(px(28.)).text_center().text_color(pal.muted_foreground).child(t)))
+            .children(empty_text.map(|t| {
+                div()
+                    .absolute()
+                    .top(px(60.))
+                    .left_0()
+                    .right_0()
+                    .px(px(16.))
+                    .py(px(28.))
+                    .text_center()
+                    .text_color(pal.muted_foreground)
+                    .child(t)
+            }))
             .children(more.map(|t| div().px(px(16.)).py(px(8.)).text_center().text_size(px(12.)).text_color(pal.muted_foreground).child(t)))
             .into_any_element()
     }
@@ -1099,25 +1268,62 @@ impl FeedsPane {
         let (star_key, read_key) = (key.clone(), key.clone());
         let mut bar = div().flex().items_center().gap(px(4.)).px(px(12.)).py(px(8.)).border_b_1().border_color(pal.border);
         if single {
-            bar = bar.child(::ui::Button::new("feeds-back").icon("arrow-left").quiet().tooltip("Back").on_click(cx.listener(|this, _, _, cx| {
-                let mut patch = Map::new();
-                patch.insert("article".into(), Value::Null);
-                this.patch(patch, cx);
-            })));
+            bar = bar.child(::ui::Button::new("feeds-back").icon("arrow-left").quiet().tooltip("Back").on_click(cx.listener(
+                |this, _, _, cx| {
+                    let mut patch = Map::new();
+                    patch.insert("article".into(), Value::Null);
+                    this.patch(patch, cx);
+                },
+            )));
         }
         bar = bar.child(div().flex_1());
         let star = if starred { ::ui::Icon::from_path(icons::filled_path("star")).color(pal.warning) } else { ::ui::Icon::new("star") };
-        bar = bar.child(::ui::Button::new("feeds-star").leading(star).quiet().tooltip(if starred { "Unstar (s)" } else { "Star (s)" }).on_click(cx.listener(move |this, _, _, cx| this.mark(vec![star_key.clone()], Mark { starred: Some(!starred), ..Default::default() }, cx))));
-        bar = bar.child(::ui::Button::new("feeds-read").icon(if read { "inbox" } else { "check" }).quiet().tooltip(if read { "Mark as unread (m)" } else { "Mark as read (m)" }).on_click(cx.listener(move |this, _, _, cx| this.mark(vec![read_key.clone()], Mark { read: Some(!read), ..Default::default() }, cx))));
+        bar = bar.child(
+            ::ui::Button::new("feeds-star").leading(star).quiet().tooltip(if starred { "Unstar (s)" } else { "Star (s)" }).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    this.mark(vec![star_key.clone()], Mark { starred: Some(!starred), ..Default::default() }, cx)
+                }),
+            ),
+        );
+        bar = bar.child(
+            ::ui::Button::new("feeds-read")
+                .icon(if read { "inbox" } else { "check" })
+                .quiet()
+                .tooltip(if read { "Mark as unread (m)" } else { "Mark as read (m)" })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.mark(vec![read_key.clone()], Mark { read: Some(!read), ..Default::default() }, cx)
+                })),
+        );
         let save = match saved {
-            Some(path) => ::ui::Button::new("feeds-open-note").label("Open note").icon("file-text").secondary().on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenNote(path.clone())))),
-            None => ::ui::Button::new("feeds-save").label("Save as note").icon("file-plus-corner").secondary().on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+            Some(path) => ::ui::Button::new("feeds-open-note")
+                .label("Open note")
+                .icon("file-text")
+                .secondary()
+                .on_click(cx.listener(move |_, _, _, cx| cx.emit(FeedsEvent::OpenNote(path.clone())))),
+            None => ::ui::Button::new("feeds-save")
+                .label("Save as note")
+                .icon("file-plus-corner")
+                .secondary()
+                .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
         };
         bar = bar.child(save);
         if let Some(link) = shown.item.link.clone() {
-            bar = bar.child(::ui::Button::new("feeds-original").icon("external-link").quiet().tooltip("Open original (o)").on_click(cx.listener(move |this, _, _, cx| this.open_external(&link, cx))));
+            bar = bar.child(
+                ::ui::Button::new("feeds-original")
+                    .icon("external-link")
+                    .quiet()
+                    .tooltip("Open original (o)")
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_external(&link, cx))),
+            );
         }
-        div().size_full().min_w_0().flex().flex_col().child(bar).child(div().flex_1().min_h_0().child(self.editor.clone())).into_any_element()
+        div()
+            .size_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .child(bar)
+            .child(div().flex_1().min_h_0().child(self.editor.clone()))
+            .into_any_element()
     }
 
     fn render_menu(&mut self, _: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -1128,19 +1334,25 @@ impl FeedsPane {
         let confirming = menu.confirming;
         let (refresh, mark, unsubscribe) = (url.clone(), url.clone(), url.clone());
         let mut content = ::ui::Panel::popover().p(px(4.)).w(px(220.)).flex().flex_col();
-        content = content.child(::ui::MenuRow::new("feeds-menu-refresh", "Refresh").icon("refresh-cw").on_click(cx.listener(move |this, _, _, cx| {
-            this.menu = None;
-            this.refresh(Some(vec![refresh.clone()]), cx);
-        })));
-        content = content.child(::ui::MenuRow::new("feeds-menu-mark", "Mark all as read").icon("check-check").on_click(cx.listener(move |this, _, _, cx| {
-            this.menu = None;
-            this.mark_all(Some(vec![mark.clone()]), false, cx);
-        })));
-        if let Some(link) = link {
-            content = content.child(::ui::MenuRow::new("feeds-menu-site", "Open website").icon("external-link").on_click(cx.listener(move |this, _, _, cx| {
+        content = content.child(::ui::MenuRow::new("feeds-menu-refresh", "Refresh").icon("refresh-cw").on_click(cx.listener(
+            move |this, _, _, cx| {
                 this.menu = None;
-                this.open_external(&link, cx);
-            })));
+                this.refresh(Some(vec![refresh.clone()]), cx);
+            },
+        )));
+        content = content.child(::ui::MenuRow::new("feeds-menu-mark", "Mark all as read").icon("check-check").on_click(cx.listener(
+            move |this, _, _, cx| {
+                this.menu = None;
+                this.mark_all(Some(vec![mark.clone()]), false, cx);
+            },
+        )));
+        if let Some(link) = link {
+            content = content.child(::ui::MenuRow::new("feeds-menu-site", "Open website").icon("external-link").on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.menu = None;
+                    this.open_external(&link, cx);
+                },
+            )));
         }
         content = content.child(
             ::ui::MenuRow::new("feeds-menu-unsubscribe", if confirming { "Unsubscribe from this feed" } else { "Unsubscribe" })
@@ -1184,13 +1396,17 @@ impl FeedsPane {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(
-                    div().id("feeds-notice").occlude().max_w(relative(0.9)).child(
-                        ::ui::Toast::new(notice.text.clone()).when_some(label, |toast, label| {
-                            toast.action(::ui::Button::new("feeds-notice-action").label(label).link().on_click(cx.listener(|this, _, _, cx| this.run_notice(cx))))
-                        }),
-                    ),
-                )
+                .child(div().id("feeds-notice").occlude().max_w(relative(0.9)).child(::ui::Toast::new(notice.text.clone()).when_some(
+                    label,
+                    |toast, label| {
+                        toast.action(
+                            ::ui::Button::new("feeds-notice-action")
+                                .label(label)
+                                .link()
+                                .on_click(cx.listener(|this, _, _, cx| this.run_notice(cx))),
+                        )
+                    },
+                )))
                 .into_any_element(),
         )
     }
@@ -1285,7 +1501,13 @@ impl Render for FeedsPane {
                     .bottom_0()
                     .left_0()
                     .w(px((width * 0.85).min(280.)))
-                    .shadow(vec![BoxShadow { color: hsla(0., 0., 0., 0.4), offset: point(px(0.), px(8.)), blur_radius: px(28.), spread_radius: px(0.), inset: false }])
+                    .shadow(vec![BoxShadow {
+                        color: hsla(0., 0., 0., 0.4),
+                        offset: point(px(0.), px(8.)),
+                        blur_radius: px(28.),
+                        spread_radius: px(0.),
+                        inset: false,
+                    }])
                     .child(sidebar),
             );
         }

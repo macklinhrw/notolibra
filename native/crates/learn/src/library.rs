@@ -491,7 +491,13 @@ impl LessonData {
     /// trimmed), in their order, through [`TestIndex`].
     fn tests_naming(&self, atom: usize) -> Vec<usize> {
         // The tests' and atoms' lists themselves: replaced or grown means built again.
-        let key = (self.tests.as_ptr() as u64).wrapping_mul(31).wrapping_add(self.tests.len() as u64).wrapping_mul(31).wrapping_add(self.atoms.as_ptr() as u64).wrapping_mul(31).wrapping_add(self.atoms.len() as u64);
+        let key = (self.tests.as_ptr() as u64)
+            .wrapping_mul(31)
+            .wrapping_add(self.tests.len() as u64)
+            .wrapping_mul(31)
+            .wrapping_add(self.atoms.as_ptr() as u64)
+            .wrapping_mul(31)
+            .wrapping_add(self.atoms.len() as u64);
         let index = match self.test_index.0.lock() {
             Ok(mut cache) => {
                 if cache.as_ref().is_none_or(|(k, _)| *k != key) {
@@ -531,7 +537,9 @@ impl LessonData {
     /// practices ([`LessonData::practices_of`]).
     pub fn tests_of(&self, atom: usize) -> Vec<usize> {
         let mut found: Vec<usize> = self.tests_naming(atom).into_iter().filter(|&t| !self.tests[t].is_practice()).collect();
-        found.sort_by(|&a, &b| self.tests[b].taken.cmp(&self.tests[a].taken).then(self.tests[a].is_open().cmp(&self.tests[b].is_open()).reverse()));
+        found.sort_by(|&a, &b| {
+            self.tests[b].taken.cmp(&self.tests[a].taken).then(self.tests[a].is_open().cmp(&self.tests[b].is_open()).reverse())
+        });
         found
     }
 
@@ -578,7 +586,8 @@ impl LessonData {
     /// A practice's reviews, oldest first.
     pub fn reviews_of(&self, practice: usize) -> Vec<usize> {
         let Some(p) = self.tests.get(practice) else { return Vec::new() };
-        let mut found: Vec<usize> = (0..self.tests.len()).filter(|&t| self.tests[t].review_of.as_deref().is_some_and(|r| same_name(r, &p.title))).collect();
+        let mut found: Vec<usize> =
+            (0..self.tests.len()).filter(|&t| self.tests[t].review_of.as_deref().is_some_and(|r| same_name(r, &p.title))).collect();
         found.sort_by_key(|&t| (self.tests[t].taken.is_none(), self.tests[t].taken));
         found
     }
@@ -650,7 +659,8 @@ impl LessonData {
     /// an explainer, its reading started (the app's records, `reading`).
     pub fn is_studied(&self, atom: usize, content: usize) -> bool {
         let Some(item) = self.atoms.get(atom).and_then(|a| a.content.get(content)) else { return false };
-        self.atoms[atom].content_marked(content) || item.kind == ContentKind::Explainer && self.content_path(atom, content).is_some_and(|p| self.reading.contains(&p))
+        self.atoms[atom].content_marked(content)
+            || item.kind == ContentKind::Explainer && self.content_path(atom, content).is_some_and(|p| self.reading.contains(&p))
     }
 
     /// The first content item of a skill not yet studied.
@@ -663,7 +673,11 @@ impl LessonData {
     /// started), or the skill passed, placed or skipped.
     pub fn skill_begun(&self, scheduler: &Scheduler, skill: usize, now: DateTime<Utc>) -> bool {
         let studied = self.atoms.get(skill).is_some_and(|a| (0..a.content.len()).any(|i| self.is_studied(skill, i)));
-        studied || self.explainer_of(skill).is_some_and(|page| self.reading.contains(&page)) || self.is_passed(scheduler, skill, now) || self.is_placed(skill) || self.is_skipped(skill)
+        studied
+            || self.explainer_of(skill).is_some_and(|page| self.reading.contains(&page))
+            || self.is_passed(scheduler, skill, now)
+            || self.is_placed(skill)
+            || self.is_skipped(skill)
     }
 
     /// A new memory is queued for review once a skill it belongs to (one it
@@ -820,7 +834,10 @@ impl LessonData {
     pub fn is_mastered(&self, scheduler: &Scheduler, atom: usize, now: DateTime<Utc>) -> bool {
         let Some(a) = self.atoms.get(atom) else { return false };
         match a.kind {
-            Kind::Skill => self.measure(atom).reaches(self.lesson.mastery_threshold) && a.memory.state.is_some_and(|s| s.stability >= HELD_STABILITY - 1e-4),
+            Kind::Skill => {
+                self.measure(atom).reaches(self.lesson.mastery_threshold)
+                    && a.memory.state.is_some_and(|s| s.stability >= HELD_STABILITY - 1e-4)
+            }
             Kind::Memory => {
                 let enough = match (a.memory.last_review, a.memory.due) {
                     (Some(last), Some(due)) => due - last >= MASTERED_INTERVAL,
@@ -1016,15 +1033,27 @@ impl LessonData {
         self.outline()
             .into_iter()
             .map(|entries| {
-                let skills: Vec<usize> = entries.iter().filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None }).filter(|&a| self.atoms[a].kind == Kind::Skill).collect();
-                let assignments: Vec<usize> = entries.iter().filter_map(|e| if let Entry::Assignment(a) = e { Some(*a) } else { None }).collect();
+                let skills: Vec<usize> = entries
+                    .iter()
+                    .filter_map(|e| if let Entry::Atom(a) = e { Some(*a) } else { None })
+                    .filter(|&a| self.atoms[a].kind == Kind::Skill)
+                    .collect();
+                let assignments: Vec<usize> =
+                    entries.iter().filter_map(|e| if let Entry::Assignment(a) = e { Some(*a) } else { None }).collect();
                 let done = skills.iter().filter(|&&s| self.is_set_aside(scheduler, s, now)).count();
-                let study: u32 = skills.iter().filter(|&&s| !self.is_set_aside(scheduler, s, now)).map(|&s| self.study_minutes_left(s)).sum();
+                let study: u32 =
+                    skills.iter().filter(|&&s| !self.is_set_aside(scheduler, s, now)).map(|&s| self.study_minutes_left(s)).sum();
                 let work: u32 = assignments
                     .iter()
                     .map(|&a| &self.assignments[a])
                     .filter(|a| !a.passed(threshold))
-                    .map(|a| if a.in_progress() { a.parts_left().iter().map(|&n| a.part_minutes(n)).sum() } else { a.minutes.unwrap_or_else(|| a.parts.iter().map(|p| a.part_minutes(p.number)).sum()) })
+                    .map(|a| {
+                        if a.in_progress() {
+                            a.parts_left().iter().map(|&n| a.part_minutes(n)).sum()
+                        } else {
+                            a.minutes.unwrap_or_else(|| a.parts.iter().map(|p| a.part_minutes(p.number)).sum())
+                        }
+                    })
                     .sum();
                 UnitSummary { skills: skills.len(), done, minutes_left: study + work, assignments, entries }
             })
@@ -1043,7 +1072,10 @@ impl LessonData {
     /// A skill's content not studied yet, in minutes.
     pub fn study_minutes_left(&self, skill: usize) -> u32 {
         let Some(atom) = self.atoms.get(skill) else { return 0 };
-        (0..atom.content.len()).filter(|&i| !self.is_studied(skill, i)).map(|i| atom.content[i].minutes.unwrap_or(DEFAULT_STUDY_MINUTES)).sum()
+        (0..atom.content.len())
+            .filter(|&i| !self.is_studied(skill, i))
+            .map(|i| atom.content[i].minutes.unwrap_or(DEFAULT_STUDY_MINUTES))
+            .sum()
     }
 
     /// The course in order, as units: each unit the atoms of the lesson's
@@ -1054,7 +1086,8 @@ impl LessonData {
     /// ends the outline.
     pub fn outline(&self) -> Vec<Vec<Entry>> {
         let order = self.order();
-        let anchor = |a: &Assignment| a.tests.iter().filter_map(|s| self.atom_named(s)).filter_map(|s| order.iter().position(|&o| o == s)).max();
+        let anchor =
+            |a: &Assignment| a.tests.iter().filter_map(|s| self.atom_named(s)).filter_map(|s| order.iter().position(|&o| o == s)).max();
         let mut waiting: Vec<(Option<usize>, usize)> = self.assignments.iter().enumerate().map(|(i, a)| (anchor(a), i)).collect();
         waiting.sort_by_key(|&(at, i)| (at.is_none(), at, i));
         let mut units = Vec::new();
@@ -1085,14 +1118,23 @@ impl LessonData {
     /// re-check, the memories due, the next study step, a quiz, an
     /// assignment to start, a skill to learn; else waiting for grades.
     pub fn next_step(&self, scheduler: &Scheduler, now: DateTime<Utc>) -> Option<Step> {
-        let (mut new_all, mut reviews_all) = (self.across.new_per_day.saturating_sub(self.done_today.0), self.across.reviews_per_day.saturating_sub(self.done_today.1));
-        let queue = if self.lesson.status == crate::lesson::Status::Done { Vec::new() } else { self.queue(0, scheduler, now, &mut new_all, &mut reviews_all) };
+        let (mut new_all, mut reviews_all) =
+            (self.across.new_per_day.saturating_sub(self.done_today.0), self.across.reviews_per_day.saturating_sub(self.done_today.1));
+        let queue = if self.lesson.status == crate::lesson::Status::Done {
+            Vec::new()
+        } else {
+            self.queue(0, scheduler, now, &mut new_all, &mut reviews_all)
+        };
         let today = now.with_timezone(&chrono::Local).date_naive();
         let step = |q: &Queued| -> Step {
             match q.item {
                 Item::Test(t) if self.tests[t].status == crate::test_atom::Status::Started => Step::ContinueTest(t),
                 Item::Test(t) if self.tests[t].is_practice() => Step::Practice { test: t, minutes: q.minutes },
-                Item::Test(t) if self.tests[t].recheck || self.tests[t].kind != crate::test_atom::TestKind::Quiz || self.tests_skills_reviewed(t) => Step::Recheck { test: t, minutes: q.minutes },
+                Item::Test(t)
+                    if self.tests[t].recheck || self.tests[t].kind != crate::test_atom::TestKind::Quiz || self.tests_skills_reviewed(t) =>
+                {
+                    Step::Recheck { test: t, minutes: q.minutes }
+                }
                 Item::Test(t) => Step::TakeTest(t),
                 Item::Assignment(a) => {
                     let assignment = &self.assignments[a];
@@ -1101,7 +1143,9 @@ impl LessonData {
                         if left.is_empty() {
                             Step::HandIn(a)
                         } else {
-                            let parts = assignment.open_attempt().map_or(assignment.parts.len(), |t| if t.parts.is_empty() { assignment.parts.len() } else { t.parts.len() });
+                            let parts = assignment.open_attempt().map_or(assignment.parts.len(), |t| {
+                                if t.parts.is_empty() { assignment.parts.len() } else { t.parts.len() }
+                            });
                             Step::ContinueAssignment { assignment: a, part: left.first().copied(), parts }
                         }
                     } else if let Some(redo) = assignment.redo_due(today) {
@@ -1118,7 +1162,12 @@ impl LessonData {
         let others: Vec<&Queued> = queue.iter().filter(|q| !matches!(q.item, Item::Memory(_))).collect();
         let first = others.first().map(|q| step(q));
         let memories = queue.iter().filter(|q| matches!(q.item, Item::Memory(_))).count();
-        let urgent = |s: &Step| matches!(s, Step::ContinueTest(_) | Step::ContinueAssignment { .. } | Step::HandIn(_) | Step::Redo { .. } | Step::Recheck { .. });
+        let urgent = |s: &Step| {
+            matches!(
+                s,
+                Step::ContinueTest(_) | Step::ContinueAssignment { .. } | Step::HandIn(_) | Step::Redo { .. } | Step::Recheck { .. }
+            )
+        };
         match first {
             Some(s) if urgent(&s) => Some(s),
             _ if memories > 0 => Some(Step::Review(memories)),
@@ -1148,14 +1197,18 @@ impl LessonData {
             true
         };
         let set_aside = |s: usize| data.is_set_aside(scheduler, s, now);
-        let mut due: Vec<(DateTime<Utc>, usize)> = data.atoms.iter().enumerate().filter(|(_, a)| a.memory.is_due(now)).map(|(i, a)| (a.memory.due.unwrap_or(now), i)).collect();
+        let mut due: Vec<(DateTime<Utc>, usize)> =
+            data.atoms.iter().enumerate().filter(|(_, a)| a.memory.is_due(now)).map(|(i, a)| (a.memory.due.unwrap_or(now), i)).collect();
         due.sort_by_key(|(when, _)| *when);
         // A review's own caps (`review_limits`), counted from today's reviews.
         let mut caps = Caps::of(data, today);
         // Two reviews of one card aren't shown the same day (but a miss coming back).
         let card_free = |plan: &Plan, ai: usize| -> bool {
             let Some(card) = data.atoms[ai].card.as_ref() else { return true };
-            !card.suspended && !card.joined && !data.card_reviewed_today(ai, today) && !data.siblings_of(ai).any(|s| plan.has(Item::Memory(s)))
+            !card.suspended
+                && !card.joined
+                && !data.card_reviewed_today(ai, today)
+                && !data.siblings_of(ai).any(|s| plan.has(Item::Memory(s)))
         };
         // 1. Memories due.
         for &(_, ai) in &due {
@@ -1196,7 +1249,12 @@ impl LessonData {
         }
         //    Skills due with no test waiting (placed ones aren't re-checked).
         for &(_, ai) in &due {
-            if data.atoms[ai].kind == Kind::Skill && !data.is_placed(ai) && data.open_test_of(ai).is_none() && data.grading_test_of(ai).is_none() && take_review() {
+            if data.atoms[ai].kind == Kind::Skill
+                && !data.is_placed(ai)
+                && data.open_test_of(ai).is_none()
+                && data.grading_test_of(ai).is_none()
+                && take_review()
+            {
                 plan.add(Item::Skill(ai), false, 0);
             }
         }
@@ -1212,7 +1270,11 @@ impl LessonData {
                 }
             } else if let Some(content) = data.next_content(current) {
                 if !plan.has(Item::Study { skill: current, content }) && take(new, &mut new_left, new_all) {
-                    plan.add(Item::Study { skill: current, content }, new, data.atoms[current].content[content].minutes.unwrap_or(DEFAULT_STUDY_MINUTES));
+                    plan.add(
+                        Item::Study { skill: current, content },
+                        new,
+                        data.atoms[current].content[content].minutes.unwrap_or(DEFAULT_STUDY_MINUTES),
+                    );
                 }
             } else if let Some(t) = data.open_test_of(current).filter(|&t| !plan.has(Item::Test(t)))
                 && take(new, &mut new_left, new_all)
@@ -1258,13 +1320,18 @@ impl LessonData {
                 Kind::Memory => (Item::Memory(ai), 0),
                 Kind::Skill => match (data.practice_now(ai), data.next_content(ai), data.open_test_of(ai)) {
                     (Some(t), _, _) => (Item::Test(t), data.tests[t].minutes()),
-                    (None, Some(content), _) => (Item::Study { skill: ai, content }, atom.content[content].minutes.unwrap_or(DEFAULT_STUDY_MINUTES)),
+                    (None, Some(content), _) => {
+                        (Item::Study { skill: ai, content }, atom.content[content].minutes.unwrap_or(DEFAULT_STUDY_MINUTES))
+                    }
                     (None, None, Some(t)) => (Item::Test(t), data.tests[t].minutes()),
                     (None, None, None) => (Item::Skill(ai), 0),
                 },
             };
             // One step per skill: its study item or the practice after one.
-            let skill_step = |q: &Queued| matches!(q.item, Item::Study { skill: s, .. } if s == ai) || matches!(q.item, Item::Test(t) if data.tests[t].is_practice() && data.tests[t].tests.iter().any(|n| same_name(n, &atom.title)));
+            let skill_step = |q: &Queued| {
+                matches!(q.item, Item::Study { skill: s, .. } if s == ai)
+                    || matches!(q.item, Item::Test(t) if data.tests[t].is_practice() && data.tests[t].tests.iter().any(|n| same_name(n, &atom.title)))
+            };
             if plan.has(item) || matches!(item, Item::Study { .. } | Item::Test(_)) && plan.out.iter().any(skill_step) {
                 continue;
             }
@@ -1289,7 +1356,8 @@ impl LessonData {
             plan.add(Item::Memory(ai), true, 0);
         }
         // 6. First reviews after a first look, at the end (the session's, or the next day).
-        let mut looked: Vec<(DateTime<Utc>, usize)> = (0..data.atoms.len()).filter_map(|ai| data.first_review_at(ai).filter(|&at| at <= now).map(|at| (at, ai))).collect();
+        let mut looked: Vec<(DateTime<Utc>, usize)> =
+            (0..data.atoms.len()).filter_map(|ai| data.first_review_at(ai).filter(|&at| at <= now).map(|at| (at, ai))).collect();
         looked.sort();
         for (_, ai) in looked {
             if card_free(&plan, ai) && caps.allows(data, ai, false) && take_review() {
@@ -1325,7 +1393,9 @@ impl LessonData {
             Step::Redo { assignment, parts: p } if p.is_empty() => format!("Redo {}", self.assignments[*assignment].title),
             Step::Redo { assignment, parts: p } => format!("Redo {} · parts {}", self.assignments[*assignment].title, parts(p)),
             // A placement or diagnostic is taken, not a re-check ("Take Placement Makemore · 20 min").
-            Step::Recheck { test, minutes } if self.tests[*test].kind != crate::test_atom::TestKind::Quiz => format!("Take {} · {minutes} min", self.tests[*test].title),
+            Step::Recheck { test, minutes } if self.tests[*test].kind != crate::test_atom::TestKind::Quiz => {
+                format!("Take {} · {minutes} min", self.tests[*test].title)
+            }
             // A re-check's title usually says so already ("Re-check Indexing"): don't say it twice.
             Step::Recheck { test, minutes } => {
                 let title = &self.tests[*test].title;
@@ -1376,7 +1446,12 @@ impl Library {
             .collect();
         // The deepest lesson folder holding a path.
         let owner = |lessons: &[LessonData], path: &str| -> Option<usize> {
-            lessons.iter().enumerate().filter(|(_, l)| path.starts_with(&format!("{}/", l.lesson.folder))).max_by_key(|(_, l)| l.lesson.folder.len()).map(|(i, _)| i)
+            lessons
+                .iter()
+                .enumerate()
+                .filter(|(_, l)| path.starts_with(&format!("{}/", l.lesson.folder)))
+                .max_by_key(|(_, l)| l.lesson.folder.len())
+                .map(|(i, _)| i)
         };
         // Decks, with their schedule notes (read once every file is).
         let mut decks: Vec<(usize, crate::deck::Deck)> = Vec::new();
@@ -1391,7 +1466,10 @@ impl Library {
                 schedules.insert(path.as_str(), text.as_str());
                 continue;
             }
-            let in_folder = |file: &str| path.rsplit('/').next() == Some(file) && path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str());
+            let in_folder = |file: &str| {
+                path.rsplit('/').next() == Some(file)
+                    && path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str())
+            };
             if let Some(atom) = Atom::parse(path, text) {
                 lessons[index].atoms.push(atom);
             } else if let Some(test) = TestAtom::parse(path, text) {
@@ -1408,7 +1486,12 @@ impl Library {
                 let (n, r) = log::counts(text, today);
                 lessons[index].done_today.0 += n;
                 lessons[index].done_today.1 += r;
-            } else if let Some(month) = path.rsplit('/').next().and_then(log::month_of).filter(|_| path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str())) {
+            } else if let Some(month) = path
+                .rsplit('/')
+                .next()
+                .and_then(log::month_of)
+                .filter(|_| path.rsplit_once('/').map(|(f, _)| f) == Some(lessons[index].lesson.folder.as_str()))
+            {
                 // This month's file is the one new lines go to.
                 if month == today.format("%Y-%m").to_string() {
                     let (n, r) = log::counts(text, today);
@@ -1461,7 +1544,8 @@ impl Library {
                 let teaches = if senses.is_empty() { place.map(|p| (p, lesson.clone())) } else { None };
                 additions.push((d, reference.id.clone(), senses, teaches));
                 if other {
-                    let shared = SharedCard { lesson: lessons[*owner].lesson.path.clone(), deck: content.path.clone(), id: reference.id.clone() };
+                    let shared =
+                        SharedCard { lesson: lessons[*owner].lesson.path.clone(), deck: content.path.clone(), id: reference.id.clone() };
                     lessons[*index].shared.push(shared);
                 }
             }
@@ -1473,10 +1557,12 @@ impl Library {
             }
         }
         for (index, deck) in decks {
-            let schedule = schedules.get(crate::deck::schedule_path(&deck.path).as_str()).map(|t| crate::deck::Schedule::parse(t)).unwrap_or_default();
+            let schedule =
+                schedules.get(crate::deck::schedule_path(&deck.path).as_str()).map(|t| crate::deck::Schedule::parse(t)).unwrap_or_default();
             lessons[index].add_deck(deck, &schedule);
         }
-        let settings = files.iter().find(|(p, _)| *p == crate::settings::path()).map(|(_, t)| crate::settings::Settings::parse(t)).unwrap_or_default();
+        let settings =
+            files.iter().find(|(p, _)| *p == crate::settings::path()).map(|(_, t)| crate::settings::Settings::parse(t)).unwrap_or_default();
         let month = today.format("%Y-%m").to_string();
         for data in &mut lessons {
             data.log_month = month.clone();
@@ -1491,7 +1577,9 @@ impl Library {
             data.refresh_measures();
         }
         // Newest first, then by title.
-        lessons.sort_by(|a, b| b.lesson.created.cmp(&a.lesson.created).then_with(|| a.lesson.title.to_lowercase().cmp(&b.lesson.title.to_lowercase())));
+        lessons.sort_by(|a, b| {
+            b.lesson.created.cmp(&a.lesson.created).then_with(|| a.lesson.title.to_lowercase().cmp(&b.lesson.title.to_lowercase()))
+        });
         let mut library = Library { lessons, settings };
         library.refresh_taught();
         library
@@ -1511,7 +1599,10 @@ impl Library {
                 let Some(card) = &atom.card else { continue };
                 // A stage that starts at a place: reached in the card's own lesson.
                 let after = match &card.after {
-                    crate::settings::After::Place(raw) => known.entry((li, raw.as_str())).or_insert_with(|| crate::taught::Place::parse(raw).filter(|p| data.place_reached(p)).map(|p| p.order())).is_some(),
+                    crate::settings::After::Place(raw) => known
+                        .entry((li, raw.as_str()))
+                        .or_insert_with(|| crate::taught::Place::parse(raw).filter(|p| data.place_reached(p)).map(|p| p.order()))
+                        .is_some(),
                     _ => false,
                 };
                 if card.places.is_empty() {
@@ -1527,7 +1618,9 @@ impl Library {
                         },
                         None => li,
                     };
-                    let reached = *known.entry((context, raw.as_str())).or_insert_with(|| crate::taught::Place::parse(raw).filter(|p| self.lessons[context].place_reached(p)).map(|p| p.order()));
+                    let reached = *known.entry((context, raw.as_str())).or_insert_with(|| {
+                        crate::taught::Place::parse(raw).filter(|p| self.lessons[context].place_reached(p)).map(|p| p.order())
+                    });
                     if let Some(order) = reached {
                         taught = crate::deck::Taught::Yes(order);
                         break;
@@ -1573,7 +1666,13 @@ impl Library {
             let mut found = std::collections::HashMap::new();
             for page in pages {
                 let Some((furthest, read)) = progress(&page) else { continue };
-                let sections = data.explainer_progress.get(&page).map(|p| p.sections.clone()).filter(|s| !s.is_empty()).or_else(|| html(&page).map(|h| crate::taught::section_ends(&h))).unwrap_or_default();
+                let sections = data
+                    .explainer_progress
+                    .get(&page)
+                    .map(|p| p.sections.clone())
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| html(&page).map(|h| crate::taught::section_ends(&h)))
+                    .unwrap_or_default();
                 found.insert(page, crate::taught::ExplainerProgress { furthest, read, sections });
             }
             data.explainer_progress = found;
@@ -1588,7 +1687,11 @@ impl Library {
         for data in &mut self.lessons {
             let mut pages: Vec<String> = (0..data.atoms.len()).filter_map(|i| data.explainer_of(i)).collect();
             for i in 0..data.atoms.len() {
-                pages.extend((0..data.atoms[i].content.len()).filter(|&c| data.atoms[i].content[c].kind == ContentKind::Explainer).filter_map(|c| data.content_path(i, c)));
+                pages.extend(
+                    (0..data.atoms[i].content.len())
+                        .filter(|&c| data.atoms[i].content[c].kind == ContentKind::Explainer)
+                        .filter_map(|c| data.content_path(i, c)),
+                );
             }
             data.reading = pages.into_iter().filter(|p| started(p)).collect();
         }
@@ -1636,7 +1739,9 @@ impl Library {
             .enumerate()
             .filter(|(li, data)| only.is_none_or(|o| o == *li) && data.lesson.status != crate::lesson::Status::Done)
             .flat_map(|(_, data)| (0..data.atoms.len()).map(move |i| (data, i)))
-            .filter(|(data, i)| data.atoms[*i].kind == Kind::Memory && !data.atoms[*i].card.as_ref().is_some_and(|c| c.suspended || c.joined))
+            .filter(|(data, i)| {
+                data.atoms[*i].kind == Kind::Memory && !data.atoms[*i].card.as_ref().is_some_and(|c| c.suspended || c.joined)
+            })
             .filter_map(|(data, i)| if data.atoms[i].memory.is_new() { data.first_review_at(i) } else { data.atoms[i].memory.due })
             .filter(|&due| due > now)
             .min()
@@ -1668,9 +1773,11 @@ struct Caps {
 
 impl Caps {
     fn of(data: &LessonData, today: NaiveDate) -> Caps {
-        let mut limits: Vec<(String, String, Option<u32>, Option<u32>)> = data.lesson.review_limits.iter().map(|l| (String::new(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)).collect();
+        let mut limits: Vec<(String, String, Option<u32>, Option<u32>)> =
+            data.lesson.review_limits.iter().map(|l| (String::new(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)).collect();
         for deck in &data.decks {
-            limits.extend(deck.review_limits.iter().map(|l| (deck.path.clone(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)));
+            limits
+                .extend(deck.review_limits.iter().map(|l| (deck.path.clone(), l.review.to_lowercase(), l.new_per_day, l.reviews_per_day)));
         }
         let mut caps = Caps { limits, used: std::collections::HashMap::new() };
         if caps.limits.is_empty() {
@@ -1692,7 +1799,11 @@ impl Caps {
     fn key(&self, data: &LessonData, ai: usize) -> Option<(usize, (String, String))> {
         let card = data.atoms[ai].card.as_ref()?;
         let names = [card.review.to_lowercase(), card.kind.id().to_lowercase()];
-        let found = self.limits.iter().position(|(d, r, _, _)| *d == card.deck && names.contains(r)).or_else(|| self.limits.iter().position(|(d, r, _, _)| d.is_empty() && names.contains(r)))?;
+        let found = self
+            .limits
+            .iter()
+            .position(|(d, r, _, _)| *d == card.deck && names.contains(r))
+            .or_else(|| self.limits.iter().position(|(d, r, _, _)| d.is_empty() && names.contains(r)))?;
         let (deck, review, _, _) = &self.limits[found];
         Some((found, (deck.clone(), review.clone())))
     }
@@ -1780,7 +1891,11 @@ mod tests {
     }
 
     fn vault() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("learn-library-test-{}-{}", std::process::id(), std::thread::current().name().unwrap_or("main").replace(':', "-")));
+        let dir = std::env::temp_dir().join(format!(
+            "learn-library-test-{}-{}",
+            std::process::id(),
+            std::thread::current().name().unwrap_or("main").replace(':', "-")
+        ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("Learning/Calculus")).unwrap();
         dir
@@ -1788,7 +1903,9 @@ mod tests {
 
     #[test]
     fn names_and_order_are_kept_and_follow_changes() {
-        let atom = |name: &str, requires: &[String]| Atom::parse(&format!("Learning/L/Atoms/Skills/{name}.md"), &new_note(Kind::Skill, name, "L", requires, None)).unwrap();
+        let atom = |name: &str, requires: &[String]| {
+            Atom::parse(&format!("Learning/L/Atoms/Skills/{name}.md"), &new_note(Kind::Skill, name, "L", requires, None)).unwrap()
+        };
         let mut data = LessonData::default();
         data.atoms.push(atom("Limits", &[]));
         data.atoms.push(atom("Derivatives", &["Limits".to_owned()]));
@@ -1835,7 +1952,9 @@ mod tests {
         let questions: String = (0..right + wrong)
             .map(|i| format!("## Q{}\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n\n### Response\n\n- seconds: 1\n- grade: {}\n- graded: tutor\n\n#### Answer\n\ny\n\n", i + 1, if i < right { 1 } else { 0 }))
             .collect();
-        crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, name, "Calculus", &[(skill.into(), None)], Some(&questions)).replace("status: pending", "status: taken").replace("taken: null", &format!("taken: \"{when}\""))
+        crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, name, "Calculus", &[(skill.into(), None)], Some(&questions))
+            .replace("status: pending", "status: taken")
+            .replace("taken: null", &format!("taken: \"{when}\""))
     }
 
     /// The same quiz, parsed.
@@ -1847,14 +1966,35 @@ mod tests {
     fn memory_atoms_migrate_into_decks_that_behave_the_same() {
         let vault = vault();
         let today = at("2026-11-04T09:00:00Z").date_naive();
-        write(&vault, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(
+            &vault,
+            "Learning/Calculus/Calculus.md",
+            &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today),
+        );
         write(&vault, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
-        let memory = new_note(Kind::Memory, "Definition of a limit", "Calculus", &["Limits".into()], None).replace("## Question\n\n\n\n", "## Question\n\nWhat is a limit?\n\n").replace("## Answer\n\n", "## Answer\n\nThe value approached.\n");
-        let reviewed = props::set(&memory, &crate::atom::memory_properties(&Scheduler::default().review(&Default::default(), Rating::Good, at("2026-10-30T10:00:00Z")).unwrap())).unwrap();
+        let memory = new_note(Kind::Memory, "Definition of a limit", "Calculus", &["Limits".into()], None)
+            .replace("## Question\n\n\n\n", "## Question\n\nWhat is a limit?\n\n")
+            .replace("## Answer\n\n", "## Answer\n\nThe value approached.\n");
+        let reviewed = props::set(
+            &memory,
+            &crate::atom::memory_properties(
+                &Scheduler::default().review(&Default::default(), Rating::Good, at("2026-10-30T10:00:00Z")).unwrap(),
+            ),
+        )
+        .unwrap();
         write(&vault, "Learning/Calculus/Atoms/Memory/Definition of a limit.md", &reviewed);
-        write(&vault, "Learning/Calculus/Atoms/Memory/Loose fact.md", &new_note(Kind::Memory, "Loose fact", "Calculus", &[], None).replace("## Question\n\n\n\n", "## Question\n\nWhich fact?\n\n"));
+        write(
+            &vault,
+            "Learning/Calculus/Atoms/Memory/Loose fact.md",
+            &new_note(Kind::Memory, "Loose fact", "Calculus", &[], None).replace("## Question\n\n\n\n", "## Question\n\nWhich fact?\n\n"),
+        );
         let before = Library::scan(&vault, today);
-        let old: Vec<(String, crate::schedule::Memory, String)> = before.lessons[0].atoms.iter().filter(|a| a.kind == Kind::Memory).map(|a| (a.title.clone(), a.memory, a.question.clone())).collect();
+        let old: Vec<(String, crate::schedule::Memory, String)> = before.lessons[0]
+            .atoms
+            .iter()
+            .filter(|a| a.kind == Kind::Memory)
+            .map(|a| (a.title.clone(), a.memory, a.question.clone()))
+            .collect();
         let read = |p: &str| std::fs::read_to_string(vault.join(p)).ok();
         let plan = crate::deck::migration(&before.lessons[0], &read);
         assert_eq!(plan.decks, vec![("Learning/Calculus/Atoms/Decks/Memories.md".to_owned(), 2)], "a lesson of one unit has one deck");
@@ -1867,7 +2007,8 @@ mod tests {
         }
         let after = Library::scan(&vault, today);
         let data = &after.lessons[0];
-        let mut new: Vec<(String, crate::schedule::Memory, String)> = data.atoms.iter().filter(|a| a.kind == Kind::Memory).map(|a| (a.title.clone(), a.memory, a.question.clone())).collect();
+        let mut new: Vec<(String, crate::schedule::Memory, String)> =
+            data.atoms.iter().filter(|a| a.kind == Kind::Memory).map(|a| (a.title.clone(), a.memory, a.question.clone())).collect();
         new.sort_by(|a, b| a.0.cmp(&b.0));
         let mut old = old;
         old.sort_by(|a, b| a.0.cmp(&b.0));
@@ -1891,7 +2032,11 @@ mod tests {
         lesson = lesson.replace("sequence: []", "sequence: [\"[[Limits]]\"]");
         write(&v, "Learning/Calculus/Calculus.md", &lesson);
         write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
-        write(&v, "Learning/Calculus/Atoms/Skills/Derivatives.md", &new_note(Kind::Skill, "Derivatives", "Calculus", &["Limits".into()], None));
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Skills/Derivatives.md",
+            &new_note(Kind::Skill, "Derivatives", "Calculus", &["Limits".into()], None),
+        );
         write(&v, "Learning/Calculus/Atoms/Memory/Sine.md", &new_note(Kind::Memory, "Sine", "Calculus", &["Limits".into()], None));
         write(&v, "Learning/Stray.md", &new_note(Kind::Memory, "Stray", "None", &[], None));
         let library = Library::scan(&v, today);
@@ -1930,7 +2075,11 @@ mod tests {
         assert!((data.mastery(&s, limits, now) - m.estimate * held.min(1.)).abs() < 1e-4, "estimate × held, not recall");
         assert!(data.needs_more_evidence(limits), "the low end under 0.8, the high end over");
         assert!(!data.is_mastered(&s, limits, now) && !data.is_passed(&s, limits, now));
-        assert_eq!(names(&library.queue(&s, now, None)), ["Derivatives"], "Derivatives is offered without waiting; Sine waits for Limits to be begun");
+        assert_eq!(
+            names(&library.queue(&s, now, None)),
+            ["Derivatives"],
+            "Derivatives is offered without waiting; Sine waits for Limits to be begun"
+        );
 
         // A second quiz of four right: six right, passed (low end 0.67), not mastered.
         write(&v, "Learning/Calculus/Atoms/Quizzes/Quiz 2.md", &quiz_note("Quiz 2", "Limits", 4, 0, "2026-10-29T10:00:00Z"));
@@ -1997,7 +2146,11 @@ mod tests {
     fn a_review_takes_memories_as_they_come_due() {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
-        write(&v, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(
+            &v,
+            "Learning/Calculus/Calculus.md",
+            &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today),
+        );
         for name in ["Sine", "Cosine", "Tangent"] {
             write(&v, &format!("Learning/Calculus/Atoms/Memory/{name}.md"), &new_note(Kind::Memory, name, "Calculus", &[], None));
         }
@@ -2042,11 +2195,20 @@ mod tests {
     fn current_last_and_next_skills_and_the_memory_summary() {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
-        let lesson = crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today).replace("sequence: []", "sequence: [\"[[Limits]]\", \"[[Derivatives]]\", \"[[Integrals]]\"]");
+        let lesson = crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today)
+            .replace("sequence: []", "sequence: [\"[[Limits]]\", \"[[Derivatives]]\", \"[[Integrals]]\"]");
         write(&v, "Learning/Calculus/Calculus.md", &lesson);
         write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
-        write(&v, "Learning/Calculus/Atoms/Skills/Derivatives.md", &new_note(Kind::Skill, "Derivatives", "Calculus", &["Limits".into()], None));
-        write(&v, "Learning/Calculus/Atoms/Skills/Integrals.md", &new_note(Kind::Skill, "Integrals", "Calculus", &["Derivatives".into()], None));
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Skills/Derivatives.md",
+            &new_note(Kind::Skill, "Derivatives", "Calculus", &["Limits".into()], None),
+        );
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Skills/Integrals.md",
+            &new_note(Kind::Skill, "Integrals", "Calculus", &["Derivatives".into()], None),
+        );
         write(&v, "Learning/Calculus/Atoms/Memory/Sine.md", &new_note(Kind::Memory, "Sine", "Calculus", &[], None));
         write(&v, "Learning/Calculus/Atoms/Memory/Cosine.md", &new_note(Kind::Memory, "Cosine", "Calculus", &[], None));
         let s = Scheduler::default();
@@ -2085,7 +2247,11 @@ mod tests {
     fn the_tests_index_follows_tests_added_and_parsed_again() {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
-        write(&v, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(
+            &v,
+            "Learning/Calculus/Calculus.md",
+            &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today),
+        );
         write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
         write(&v, "Learning/Calculus/Atoms/Skills/Chain rule.md", &new_note(Kind::Skill, "Chain rule", "Calculus", &[], None));
         let library = Library::scan(&v, today);
@@ -2111,11 +2277,16 @@ mod tests {
     fn tests_stand_in_for_skills_and_explainers_are_found() {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 10, 29).unwrap();
-        write(&v, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(
+            &v,
+            "Learning/Calculus/Calculus.md",
+            &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today),
+        );
         // An atom outside `Atoms/` (moved by hand) still counts: atoms are found by their type.
         write(&v, "Learning/Calculus/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
         write(&v, "Learning/Calculus/Content/Limits.html", "<html></html>");
-        let quiz = crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, "Quiz Limits", "Calculus", &[("Limits".into(), None)], None);
+        let quiz =
+            crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, "Quiz Limits", "Calculus", &[("Limits".into(), None)], None);
         write(&v, "Learning/Calculus/Atoms/Quizzes/Quiz Limits.md", &quiz);
         let library = Library::scan(&v, today);
         let data = &library.lessons[0];
@@ -2145,12 +2316,26 @@ mod tests {
         // because the skill it tests built on one not yet passed.
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 10, 31).unwrap();
-        write(&v, "Learning/Backprop/Backprop.md", &crate::lesson::new_note("Backprop", "Learn backprop", crate::lesson::Pace::default(), None, today));
+        write(
+            &v,
+            "Learning/Backprop/Backprop.md",
+            &crate::lesson::new_note("Backprop", "Learn backprop", crate::lesson::Pace::default(), None, today),
+        );
         write(&v, "Learning/Backprop/Atoms/Skills/Chain rule.md", &new_note(Kind::Skill, "Chain rule", "Backprop", &[], None));
-        write(&v, "Learning/Backprop/Atoms/Skills/Tanh neuron.md", &new_note(Kind::Skill, "Tanh neuron", "Backprop", &["Chain rule".into()], None));
+        write(
+            &v,
+            "Learning/Backprop/Atoms/Skills/Tanh neuron.md",
+            &new_note(Kind::Skill, "Tanh neuron", "Backprop", &["Chain rule".into()], None),
+        );
         write(&v, "Learning/Backprop/Atoms/Skills/MLP.md", &new_note(Kind::Skill, "MLP", "Backprop", &["Tanh neuron".into()], None));
         for name in ["Tanh neuron", "MLP"] {
-            let quiz = crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, &format!("Quiz {name}"), "Backprop", &[(name.into(), None)], None);
+            let quiz = crate::test_atom::new_note(
+                crate::test_atom::TestKind::Quiz,
+                &format!("Quiz {name}"),
+                "Backprop",
+                &[(name.into(), None)],
+                None,
+            );
             write(&v, &format!("Learning/Backprop/Atoms/Quizzes/Quiz {name}.md"), &quiz);
         }
         let s = Scheduler::default();
@@ -2190,19 +2375,28 @@ mod tests {
     fn a_new_memory_waits_for_its_skill_to_be_begun() {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
-        write(&v, "Learning/Calculus/Calculus.md", &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today));
+        write(
+            &v,
+            "Learning/Calculus/Calculus.md",
+            &crate::lesson::new_note("Calculus", "Learn calculus", crate::lesson::Pace::default(), None, today),
+        );
         write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &[], None));
         write(&v, "Learning/Calculus/Atoms/Skills/Series.md", &new_note(Kind::Skill, "Series", "Calculus", &[], None));
         write(&v, "Learning/Calculus/Content/Limits.html", "<html></html>");
         write(&v, "Learning/Calculus/Atoms/Memory/Epsilon.md", &new_note(Kind::Memory, "Epsilon", "Calculus", &["Limits".into()], None));
-        write(&v, "Learning/Calculus/Atoms/Memory/Ratio test.md", &new_note(Kind::Memory, "Ratio test", "Calculus", &["Series".into()], None));
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Memory/Ratio test.md",
+            &new_note(Kind::Memory, "Ratio test", "Calculus", &["Series".into()], None),
+        );
         write(&v, "Learning/Calculus/Atoms/Memory/Pi.md", &new_note(Kind::Memory, "Pi", "Calculus", &[], None));
         let mut library = Library::scan(&v, today);
         let s = Scheduler::default();
         let now = at("2026-11-01T09:00:00Z");
         let memories = |library: &Library| {
             let data = &library.lessons[0];
-            let mut out: Vec<String> = library.queue(&s, now, None).iter().filter(|q| matches!(q.item, Item::Memory(_))).map(|q| title(data, q)).collect();
+            let mut out: Vec<String> =
+                library.queue(&s, now, None).iter().filter(|q| matches!(q.item, Item::Memory(_))).map(|q| title(data, q)).collect();
             out.sort();
             out
         };
@@ -2225,13 +2419,15 @@ mod tests {
     fn course() -> (std::path::PathBuf, Library) {
         let v = vault();
         let today = NaiveDate::from_ymd_opt(2026, 11, 2).unwrap();
-        let lesson = crate::lesson::new_note("Calculus", "x", crate::lesson::Pace { minutes: Some(60), finish_by: None }, None, today).replace("sequence: []", "sequence: [\"[[Shapes]]\", \"[[Indexing]]\"]");
+        let lesson = crate::lesson::new_note("Calculus", "x", crate::lesson::Pace { minutes: Some(60), finish_by: None }, None, today)
+            .replace("sequence: []", "sequence: [\"[[Shapes]]\", \"[[Indexing]]\"]");
         write(&v, "Learning/Calculus/Calculus.md", &lesson);
         let shapes = new_note(Kind::Skill, "Shapes", "Calculus", &[], None).replace("reps: 0\n", "reps: 0\ncontent:\n  - kind: video\n    source: \"https://youtu.be/x\"\n    range: \"01:48–32:17\"\n    minutes: 31\n  - kind: explainer\n    source: \"[[Shapes.html]]\"\n    minutes: 12\n");
         write(&v, "Learning/Calculus/Atoms/Skills/Shapes.md", &shapes);
         write(&v, "Learning/Calculus/Content/Shapes.html", "<html></html>");
         write(&v, "Learning/Calculus/Atoms/Skills/Indexing.md", &new_note(Kind::Skill, "Indexing", "Calculus", &["Shapes".into()], None));
-        let note = crate::assignment::tests::NOTE.replace("[\"[[Backward closures]]\", \"[[Topological sort]]\", \"[[MLP classes]]\"]", "[\"[[Shapes]]\", \"[[Indexing]]\"]");
+        let note = crate::assignment::tests::NOTE
+            .replace("[\"[[Backward closures]]\", \"[[Topological sort]]\", \"[[MLP classes]]\"]", "[\"[[Shapes]]\", \"[[Indexing]]\"]");
         write(&v, "Learning/Calculus/Atoms/Assignments/Rebuild.md", &note);
         let library = Library::scan(&v, today);
         (v, library)
@@ -2261,9 +2457,15 @@ mod tests {
         assert_eq!(youtube_id("https://youtu.be/PaCmpygFfXo?t=3"), Some("PaCmpygFfXo"));
         assert_eq!(youtube_id("https://youtu.be/x"), None);
         let (v, _) = course();
-        write(&v, "Learning/Calculus/Research/Sources/Makemore Part 1 video.md", "---\ntype: source\n---\n# Makemore Part 1 video (pointer)\n\n**What:** the lecture, <https://www.youtube.com/watch?v=PaCmpygFfXo>.\n");
+        write(
+            &v,
+            "Learning/Calculus/Research/Sources/Makemore Part 1 video.md",
+            "---\ntype: source\n---\n# Makemore Part 1 video (pointer)\n\n**What:** the lecture, <https://www.youtube.com/watch?v=PaCmpygFfXo>.\n",
+        );
         let path = "Learning/Calculus/Atoms/Skills/Shapes.md";
-        let text = std::fs::read_to_string(v.join(path)).unwrap().replace("https://youtu.be/x", "https://www.youtube.com/watch?v=PaCmpygFfXo&t=108s");
+        let text = std::fs::read_to_string(v.join(path))
+            .unwrap()
+            .replace("https://youtu.be/x", "https://www.youtube.com/watch?v=PaCmpygFfXo&t=108s");
         write(&v, path, &text);
         let library = Library::scan(&v, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap());
         let data = &library.lessons[0];
@@ -2277,8 +2479,15 @@ mod tests {
         let (v, _) = course();
         // A third skill after the assignment's two, and a memory of Indexing.
         write(&v, "Learning/Calculus/Atoms/Skills/Limits.md", &new_note(Kind::Skill, "Limits", "Calculus", &["Indexing".into()], None));
-        write(&v, "Learning/Calculus/Atoms/Memory/Index rule.md", &new_note(Kind::Memory, "Index rule", "Calculus", &["Indexing".into()], None));
-        let lesson = std::fs::read_to_string(v.join("Learning/Calculus/Calculus.md")).unwrap().replace("sequence: [\"[[Shapes]]\", \"[[Indexing]]\"]", "sequence: [\"[[Shapes]]\", \"[[Indexing]]\", \"[[Index rule]]\", \"[[Limits]]\"]");
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Memory/Index rule.md",
+            &new_note(Kind::Memory, "Index rule", "Calculus", &["Indexing".into()], None),
+        );
+        let lesson = std::fs::read_to_string(v.join("Learning/Calculus/Calculus.md")).unwrap().replace(
+            "sequence: [\"[[Shapes]]\", \"[[Indexing]]\"]",
+            "sequence: [\"[[Shapes]]\", \"[[Indexing]]\", \"[[Index rule]]\", \"[[Limits]]\"]",
+        );
         write(&v, "Learning/Calculus/Calculus.md", &lesson);
         let library = Library::scan(&v, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap());
         let data = &library.lessons[0];
@@ -2304,7 +2513,11 @@ mod tests {
         let path = library.lessons[0].atoms[shapes].path.clone();
         let text = crate::atom::mark_studied(&std::fs::read_to_string(v.join(&path)).unwrap(), "https://youtu.be/x · 01:48–32:17").unwrap();
         write(&v, &path, &text);
-        write(&v, "Learning/Calculus/Atoms/Quizzes/Quiz Shapes.md", &crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, "Quiz Shapes", "Calculus", &[("Shapes".into(), None)], None));
+        write(
+            &v,
+            "Learning/Calculus/Atoms/Quizzes/Quiz Shapes.md",
+            &crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, "Quiz Shapes", "Calculus", &[("Shapes".into(), None)], None),
+        );
         library = Library::scan(&v, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap());
         assert_eq!(names(&library)[0], ("study Shapes 1".to_owned(), 12));
         library.set_reading(|p| p == "Learning/Calculus/Content/Shapes.html");
@@ -2346,8 +2559,14 @@ mod tests {
         let now = at("2026-11-02T09:00:00Z");
         let names = |l: &Library| l.queue(&s, now, None).iter().map(|q| title(&l.lessons[0], q)).collect::<Vec<_>>();
         // A practice after the video (31 minutes of study), one question.
-        let practice = crate::test_atom::new_note(crate::test_atom::TestKind::Practice, "Practice Shapes", "Calculus", &[("Shapes".into(), None)], Some("## Question 1\n\n- type: multiple-choice\n- time: 3m\n\nWhich?\n\n- [x] A\n- [ ] B\n"))
-            .replace("kind: practice\n", "kind: practice\nafter: \"https://youtu.be/x · 01:48–32:17\"\n");
+        let practice = crate::test_atom::new_note(
+            crate::test_atom::TestKind::Practice,
+            "Practice Shapes",
+            "Calculus",
+            &[("Shapes".into(), None)],
+            Some("## Question 1\n\n- type: multiple-choice\n- time: 3m\n\nWhich?\n\n- [x] A\n- [ ] B\n"),
+        )
+        .replace("kind: practice\n", "kind: practice\nafter: \"https://youtu.be/x · 01:48–32:17\"\n");
         let practice_path = "Learning/Calculus/Atoms/Quizzes/Practice Shapes.md";
         write(&v, practice_path, &practice);
         library = Library::scan(&v, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap());
@@ -2368,7 +2587,12 @@ mod tests {
         assert_eq!(data.step_label(&step), "Practice Shapes · 3 min");
         // Missed: scored, no evidence, no review of the skill; its own schedule.
         let start = practice.len() - crate::props::body(&practice).len();
-        let answered = crate::question::with_response(crate::props::body(&practice), 0, &crate::question::Response::choice(1, false, 20, String::new())).unwrap();
+        let answered = crate::question::with_response(
+            crate::props::body(&practice),
+            0,
+            &crate::question::Response::choice(1, false, 20, String::new()),
+        )
+        .unwrap();
         let text = format!("{}{answered}", &practice[..start]);
         let mut data = library.lessons[0].clone();
         data.tests[0] = TestAtom::parse(practice_path, &text).unwrap();
@@ -2382,7 +2606,11 @@ mod tests {
         assert!(!after.measure(shapes).has_evidence(), "never mastery");
         assert_eq!(after.scheduled_practices(), [0]);
         assert!(after.tests[0].memory.due.is_some());
-        assert!(scored.files.iter().all(|(p, _)| p == practice_path), "only the practice's note: {:?}", scored.files.iter().map(|(p, _)| p).collect::<Vec<_>>());
+        assert!(
+            scored.files.iter().all(|(p, _)| p == practice_path),
+            "only the practice's note: {:?}",
+            scored.files.iter().map(|(p, _)| p).collect::<Vec<_>>()
+        );
         for (p, t) in &scored.files {
             write(&v, p, t);
         }
@@ -2400,8 +2628,18 @@ mod tests {
         let now = at("2026-11-02T09:00:00Z");
         // Twenty minutes a day: a re-check of ten questions (2 min each) fills it; the video waits.
         let indexing = library.lessons[0].atom_named("Indexing").unwrap();
-        let questions = (1..=10).map(|i| format!("## Q{i}\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n")).collect::<Vec<_>>().join("\n");
-        let recheck = crate::test_atom::new_note(crate::test_atom::TestKind::Quiz, "Re-check Indexing", "Calculus", &[("Indexing".into(), None)], Some(&questions)).replace("status: pending", "status: pending\nrecheck: true\ntargets: [\"paired indexing\"]");
+        let questions = (1..=10)
+            .map(|i| format!("## Q{i}\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let recheck = crate::test_atom::new_note(
+            crate::test_atom::TestKind::Quiz,
+            "Re-check Indexing",
+            "Calculus",
+            &[("Indexing".into(), None)],
+            Some(&questions),
+        )
+        .replace("status: pending", "status: pending\nrecheck: true\ntargets: [\"paired indexing\"]");
         library.lessons[0].tests.push(TestAtom::parse("Learning/Calculus/Atoms/Quizzes/Re-check Indexing.md", &recheck).unwrap());
         library.lessons[0].atoms[indexing].memory = s.review(&library.lessons[0].atoms[indexing].memory, Rating::Again, now).unwrap();
         library.lessons[0].lesson.minutes_per_day = Some(20);
@@ -2410,8 +2648,23 @@ mod tests {
         assert_eq!(library.lessons[0].next_step(&s, now), Some(Step::Recheck { test: 0, minutes: 20 }));
         assert_eq!(library.lessons[0].step_label(&Step::Recheck { test: 0, minutes: 20 }), "Re-check Indexing · 20 min");
         // A placement of 30 candidates asks only some, within its 20 minutes, and is taken, not re-checked.
-        let candidates = (1..=30).map(|i| format!("## Q{i}\n\n- type: free-response\n- objective: [[Indexing]]\n\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n")).collect::<Vec<_>>().join("\n");
-        let placement = TestAtom::parse("Learning/Calculus/Atoms/Quizzes/Placement Calculus.md", &crate::test_atom::new_note(crate::test_atom::TestKind::Placement, "Placement Calculus", "Calculus", &[("Indexing".into(), None)], Some(&candidates))).unwrap();
+        let candidates = (1..=30)
+            .map(|i| {
+                format!("## Q{i}\n\n- type: free-response\n- objective: [[Indexing]]\n\nWhy?\n\n### Answer\n\nx\n\n### Rubric\n\n- x (1)\n")
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let placement = TestAtom::parse(
+            "Learning/Calculus/Atoms/Quizzes/Placement Calculus.md",
+            &crate::test_atom::new_note(
+                crate::test_atom::TestKind::Placement,
+                "Placement Calculus",
+                "Calculus",
+                &[("Indexing".into(), None)],
+                Some(&candidates),
+            ),
+        )
+        .unwrap();
         assert_eq!(placement.minutes(), 20);
         let mut placing = library.lessons[0].clone();
         placing.tests = vec![placement];

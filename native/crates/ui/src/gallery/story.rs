@@ -16,7 +16,14 @@ pub fn page_header(title: &str, summary: &str, code: &str, cx: &App) -> Div {
         .flex_col()
         .gap(px(6.))
         .pb(px(8.))
-        .child(div().flex().items_baseline().gap(px(10.)).child(div().text_style(Type::Display).text_color(c.foreground).child(title.to_owned())).when(!code.is_empty(), |d| d.child(mono(code, cx).text_color(c.muted_foreground))))
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(10.))
+                .child(div().text_style(Type::Display).text_color(c.foreground).child(title.to_owned()))
+                .when(!code.is_empty(), |d| d.child(mono(code, cx).text_color(c.muted_foreground))),
+        )
         .child(div().max_w(px(640.)).text_style(Type::Large).text_color(c.muted_foreground).child(summary.to_owned()))
 }
 
@@ -33,7 +40,9 @@ pub fn section(title: &str, description: Option<&str>, content: impl IntoElement
                 .flex_col()
                 .gap(px(2.))
                 .child(div().text_style(Type::Title).text_color(c.foreground).child(title.to_owned()))
-                .when_some(description, |d, text| d.child(div().max_w(px(640.)).text_style(Type::Small).text_color(c.muted_foreground).child(text.to_owned()))),
+                .when_some(description, |d, text| {
+                    d.child(div().max_w(px(640.)).text_style(Type::Small).text_color(c.muted_foreground).child(text.to_owned()))
+                }),
         )
         .child(content)
 }
@@ -58,11 +67,10 @@ pub fn row(label: &str, items: impl IntoIterator<Item = AnyElement>, cx: &App) -
 /// A grid: `columns` across the top, one row per `(label, cells)`.
 pub fn matrix(columns: &[&str], rows: Vec<(String, Vec<AnyElement>)>, column_width: Pixels, cx: &App) -> Div {
     let c = crate::colors(cx);
-    let header = div()
-        .flex()
-        .gap(px(12.))
-        .child(div().w(px(96.)).flex_none())
-        .children(columns.iter().map(|name| div().w(column_width).flex_none().text_style(Type::Caption).text_color(c.muted_foreground).child(name.to_string())));
+    let header =
+        div().flex().gap(px(12.)).child(div().w(px(96.)).flex_none()).children(columns.iter().map(|name| {
+            div().w(column_width).flex_none().text_style(Type::Caption).text_color(c.muted_foreground).child(name.to_string())
+        }));
     div().flex().flex_col().gap(px(12.)).child(header).children(rows.into_iter().map(|(label, cells)| {
         div()
             .flex()
@@ -83,18 +91,18 @@ pub fn mono(text: &str, cx: &App) -> Div {
 /// and comments in the theme's colours.
 pub fn code(text: &str, cx: &App) -> Div {
     let c = crate::colors(cx);
-    div()
-        .flex()
-        .flex_col()
-        .p(px(14.))
-        .rounded(radius::LG)
-        .bg(c.surface_sunken)
-        .border_1()
-        .border_color(c.border)
-        .children(text.lines().map(|line| {
+    div().flex().flex_col().p(px(14.)).rounded(radius::LG).bg(c.surface_sunken).border_1().border_color(c.border).children(
+        text.lines().map(|line| {
             let line = if line.is_empty() { " " } else { line };
-            div().font_family("Menlo").text_size(px(12.)).line_height(px(18.)).text_color(c.foreground).whitespace_nowrap().child(StyledText::new(line.to_owned()).with_highlights(highlights(line, c)))
-        }))
+            div()
+                .font_family("Menlo")
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(c.foreground)
+                .whitespace_nowrap()
+                .child(StyledText::new(line.to_owned()).with_highlights(highlights(line, c)))
+        }),
+    )
 }
 
 /// Ranges of `line` to colour: "strings", `// comments`, and Capitalised
@@ -133,7 +141,16 @@ pub fn caption(text: impl Into<SharedString>, cx: &App) -> Div {
 /// The interface font, for page roots.
 pub fn page(cx: &App) -> Div {
     let c = crate::colors(cx);
-    div().flex().flex_col().gap(px(32.)).px(px(40.)).py(px(32.)).max_w(px(1080.)).font_family(FONT).text_style(Type::Body).text_color(c.foreground)
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(32.))
+        .px(px(40.))
+        .py(px(32.))
+        .max_w(px(1080.))
+        .font_family(FONT)
+        .text_style(Type::Body)
+        .text_color(c.foreground)
 }
 
 thread_local! {
@@ -143,10 +160,13 @@ thread_local! {
 /// `element`, its window bounds recorded under `name` as it's painted, so
 /// the app's hidden check can click it (`probed`).
 pub fn probe(name: &'static str, element: impl IntoElement) -> Div {
-    div()
-        .relative()
-        .child(element)
-        .child(canvas(move |bounds, _, _| PROBES.with(|probes| probes.borrow_mut().insert(name, bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+    div().relative().child(element).child(
+        canvas(move |bounds, _, _| PROBES.with(|probes| probes.borrow_mut().insert(name, bounds)), |_, _, _, _| {})
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+    )
 }
 
 /// A probe that fills its container's width (sidebar rows).

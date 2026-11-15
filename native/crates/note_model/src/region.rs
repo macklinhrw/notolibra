@@ -34,10 +34,12 @@ pub fn outline(points: &[(f32, f32)], pad: f32) -> Option<((f32, f32), Vec<Piece
     }
     // The hull's turning direction (+1 counter-clockwise in these
     // coordinates), so each edge's normal points outward.
-    let area: f32 = (0..n).map(|i| {
-        let (a, b) = (hull[i], hull[(i + 1) % n]);
-        a.0 * b.1 - b.0 * a.1
-    }).sum();
+    let area: f32 = (0..n)
+        .map(|i| {
+            let (a, b) = (hull[i], hull[(i + 1) % n]);
+            a.0 * b.1 - b.0 * a.1
+        })
+        .sum();
     let turn = if n == 2 || area >= 0. { 1. } else { -1. };
     let normal = |i: usize| {
         let (a, b) = (hull[i], hull[(i + 1) % n]);
@@ -91,16 +93,21 @@ pub fn turns(start: (f32, f32), pieces: &[Piece]) -> Option<f32> {
     let angle = |v: (f32, f32)| v.1.atan2(v.0);
     let long = |v: (f32, f32)| v.0.hypot(v.1) > 1e-4;
     let n = tangents.len();
-    Some((0..n).filter(|&i| long(tangents[i].1) && long(tangents[(i + 1) % n].0)).map(|i| {
-        let mut d = angle(tangents[(i + 1) % n].0) - angle(tangents[i].1);
-        while d > std::f32::consts::PI {
-            d -= std::f32::consts::TAU;
-        }
-        while d < -std::f32::consts::PI {
-            d += std::f32::consts::TAU;
-        }
-        d.abs()
-    }).fold(0f32, f32::max))
+    Some(
+        (0..n)
+            .filter(|&i| long(tangents[i].1) && long(tangents[(i + 1) % n].0))
+            .map(|i| {
+                let mut d = angle(tangents[(i + 1) % n].0) - angle(tangents[i].1);
+                while d > std::f32::consts::PI {
+                    d -= std::f32::consts::TAU;
+                }
+                while d < -std::f32::consts::PI {
+                    d += std::f32::consts::TAU;
+                }
+                d.abs()
+            })
+            .fold(0f32, f32::max),
+    )
 }
 
 /// An arc round `centre` at `radius` from angle `from`, turning `sweep`,
@@ -134,7 +141,8 @@ fn convex_hull(mut points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
     let mut hull: Vec<(f32, f32)> = Vec::new();
     for pass in 0..2 {
         let start = hull.len();
-        let ordered: Box<dyn Iterator<Item = &(f32, f32)>> = if pass == 0 { Box::new(points.iter()) } else { Box::new(points.iter().rev()) };
+        let ordered: Box<dyn Iterator<Item = &(f32, f32)>> =
+            if pass == 0 { Box::new(points.iter()) } else { Box::new(points.iter().rev()) };
         for &p in ordered {
             while hull.len() >= start + 2 && cross(hull[hull.len() - 2], hull[hull.len() - 1], p) <= 0. {
                 hull.pop();
@@ -162,14 +170,24 @@ mod outline_tests {
             vec![(0., 0.), (100., 0.), (200., 0.)],
             // Makemore's kind: a sharp wedge, points inside, a near-duplicate.
             vec![(0., 0.), (600., 40.), (590., 60.), (20., 300.), (300., 120.), (300.0001, 120.)],
-            (0..40).map(|i| { let a = i as f32 * 0.7; (a.cos() * (100. + 37. * (i % 5) as f32), a.sin() * (60. + 11. * (i % 3) as f32)) }).collect(),
+            (0..40)
+                .map(|i| {
+                    let a = i as f32 * 0.7;
+                    (a.cos() * (100. + 37. * (i % 5) as f32), a.sin() * (60. + 11. * (i % 3) as f32))
+                })
+                .collect(),
         ];
         for points in cases {
             let (start, pieces) = outline(&points, 30.).unwrap();
             let worst = turns(start, &pieces).expect("closed");
             assert!(worst < 1e-3, "a corner of {worst} rad around {points:?}");
             // Every point stays inside, at least the margin away from the edge.
-            let ends: Vec<(f32, f32)> = pieces.iter().map(|p| match *p { Piece::Line(t) | Piece::Cubic(_, _, t) => t }).collect();
+            let ends: Vec<(f32, f32)> = pieces
+                .iter()
+                .map(|p| match *p {
+                    Piece::Line(t) | Piece::Cubic(_, _, t) => t,
+                })
+                .collect();
             for p in &points {
                 let nearest = ends.iter().map(|e| (e.0 - p.0).hypot(e.1 - p.1)).fold(f32::INFINITY, f32::min);
                 assert!(nearest >= 30. - 0.01, "{p:?} is {nearest} from the edge");

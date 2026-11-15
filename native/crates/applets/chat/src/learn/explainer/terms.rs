@@ -97,12 +97,21 @@ impl Terms {
             {
                 let label = rest[..end].trim().trim_end_matches(':');
                 let after = rest[end + 2..].trim_start();
-                let definition = after.strip_prefix(':').or_else(|| after.strip_prefix('—')).or_else(|| after.strip_prefix("–")).or_else(|| after.strip_prefix("- ")).map(str::trim);
+                let definition = after
+                    .strip_prefix(':')
+                    .or_else(|| after.strip_prefix('—'))
+                    .or_else(|| after.strip_prefix("–"))
+                    .or_else(|| after.strip_prefix("- "))
+                    .map(str::trim);
                 if let Some(definition) = definition {
                     let mut text = definition.to_owned();
                     // Continuation lines, indented under the item.
                     let mut j = i + 1;
-                    while j < lines.len() && lines[j].starts_with("  ") && !lines[j].trim().is_empty() && !lines[j].trim_start().starts_with("- ") {
+                    while j < lines.len()
+                        && lines[j].starts_with("  ")
+                        && !lines[j].trim().is_empty()
+                        && !lines[j].trim_start().starts_with("- ")
+                    {
                         text.push(' ');
                         text.push_str(lines[j].trim());
                         j += 1;
@@ -148,7 +157,10 @@ pub fn inlines(markdown: &str) -> Inlines {
             };
             text(&mut out, &rest[..at]);
             let tail = &rest[at..];
-            let closed = |open: &str, close: &str| tail.strip_prefix(open).and_then(|inner| inner.find(close).filter(|e| *e > 0).map(|e| (inner[..e].to_owned(), open.len() + e + close.len())));
+            let closed = |open: &str, close: &str| {
+                tail.strip_prefix(open)
+                    .and_then(|inner| inner.find(close).filter(|e| *e > 0).map(|e| (inner[..e].to_owned(), open.len() + e + close.len())))
+            };
             if let Some((inner, len)) = closed("`", "`") {
                 out.push(Inline::Code(vec![Inline::Text(inner)]));
                 rest = &tail[len..];
@@ -189,14 +201,27 @@ mod tests {
         assert_eq!(terms.find("swaps").map(|e| e.0.as_str()), Some("Routes / swaps"));
         assert_eq!(terms.find("Leaf node").map(|e| e.1.as_str()), Some("A node no operation produced."));
         assert!(terms.find("tensor").is_none());
-        assert_eq!(inlines("a `b` **c**"), vec![Inline::Text("a ".into()), Inline::Code(vec![Inline::Text("b".into())]), Inline::Text(" ".into()), Inline::Bold(vec![Inline::Text("c".into())])]);
+        assert_eq!(
+            inlines("a `b` **c**"),
+            vec![
+                Inline::Text("a ".into()),
+                Inline::Code(vec![Inline::Text("b".into())]),
+                Inline::Text(" ".into()),
+                Inline::Bold(vec![Inline::Text("c".into())])
+            ]
+        );
     }
 }
 
 impl crate::learn::pane::LearnPane {
     /// The term link under the pointer changed (from one term link to
     /// another, or off one).
-    pub fn explainer_term_hover(&mut self, from: Option<(String, gpui_kit::Bounds<gpui_kit::Pixels>)>, to: Option<(String, gpui_kit::Bounds<gpui_kit::Pixels>)>, cx: &mut gpui_kit::Context<Self>) {
+    pub fn explainer_term_hover(
+        &mut self,
+        from: Option<(String, gpui_kit::Bounds<gpui_kit::Pixels>)>,
+        to: Option<(String, gpui_kit::Bounds<gpui_kit::Pixels>)>,
+        cx: &mut gpui_kit::Context<Self>,
+    ) {
         let Some(state) = self.explainer.as_ref() else { return };
         let mut hover = state.term_hover.borrow_mut();
         if to.is_some() && *hover == to {
@@ -225,7 +250,7 @@ impl crate::learn::pane::LearnPane {
 
     /// The hovered term's card: its definition, or that it isn't in the terminology.
     pub(super) fn term_card(&self, draw: &super::view::Draw, _window: &mut gpui_kit::Window) -> Option<gpui_kit::AnyElement> {
-                use gpui_kit::*;
+        use gpui_kit::*;
         let state = self.explainer.as_ref()?;
         let (term, bounds) = state.term_hover.borrow().clone()?;
         let terms = self.explainer_terms().unwrap_or_default();
@@ -251,6 +276,15 @@ impl crate::learn::pane::LearnPane {
         });
         let c = draw.c;
         let card = ui::floating_surface(&c).w(px(380.)).px(px(14.)).py(px(10.)).child(content);
-        Some(deferred(anchored().position(point(bounds.left(), bounds.bottom() + px(6.))).snap_to_window_with_margin(px(8.)).child(ui::floating(ui::themed(c.floating_scope(), card), ui::radius::LG))).with_priority(1).into_any_element())
+        Some(
+            deferred(
+                anchored()
+                    .position(point(bounds.left(), bounds.bottom() + px(6.)))
+                    .snap_to_window_with_margin(px(8.))
+                    .child(ui::floating(ui::themed(c.floating_scope(), card), ui::radius::LG)),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
     }
 }

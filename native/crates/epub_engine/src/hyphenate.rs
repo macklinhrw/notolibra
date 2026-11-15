@@ -81,7 +81,14 @@ mod core_foundation {
         fn CFStringCreateWithCharacters(allocator: CFTypeRef, chars: *const u16, length: isize) -> CFTypeRef;
         fn CFLocaleCreate(allocator: CFTypeRef, identifier: CFTypeRef) -> CFTypeRef;
         fn CFStringIsHyphenationAvailableForLocale(locale: CFTypeRef) -> u8;
-        fn CFStringGetHyphenationLocationBeforeIndex(string: CFTypeRef, location: isize, limit: CFRange, options: usize, locale: CFTypeRef, character: *mut u32) -> isize;
+        fn CFStringGetHyphenationLocationBeforeIndex(
+            string: CFTypeRef,
+            location: isize,
+            limit: CFRange,
+            options: usize,
+            locale: CFTypeRef,
+            character: *mut u32,
+        ) -> isize;
         fn CFRelease(cf: CFTypeRef);
     }
 
@@ -154,7 +161,9 @@ mod core_foundation {
             }
             let limit = CFRange { location: 0, length: word.len() as isize };
             // SAFETY: valid string and locale; `before` is within the string.
-            let at = unsafe { CFStringGetHyphenationLocationBeforeIndex(string, before.min(word.len()) as isize, limit, 0, locale, std::ptr::null_mut()) };
+            let at = unsafe {
+                CFStringGetHyphenationLocationBeforeIndex(string, before.min(word.len()) as isize, limit, 0, locale, std::ptr::null_mut())
+            };
             (at >= 0).then_some(at as usize)
         }
     }
@@ -317,11 +326,7 @@ fn cached_locations(locale: &str, word: &str) -> Vec<usize> {
         return Vec::new();
     }
     let lead: usize = word[..word.len() - word.trim_start_matches(|c: char| !c.is_alphabetic()).len()].encode_utf16().count();
-    bare_points(locale, bare)
-        .into_iter()
-        .map(|at| at as usize + lead)
-        .filter(|&at| at >= MIN_PREFIX && at + MIN_SUFFIX <= length)
-        .collect()
+    bare_points(locale, bare).into_iter().map(|at| at as usize + lead).filter(|&at| at >= MIN_PREFIX && at + MIN_SUFFIX <= length).collect()
 }
 
 /// Installs [`hook`] in Blitz (once per process).
@@ -339,7 +344,12 @@ fn pretty(style: &style::properties::ComputedValues) -> bool {
 /// Whether a style asks for automatic hyphenation (`--sb-hyphens: auto`).
 fn hyphens_auto(style: &style::properties::ComputedValues) -> bool {
     let name = style::Atom::from("sb-hyphens");
-    style.custom_properties().inherited.get(&name).and_then(|value| value.as_universal()).is_some_and(|value| value.css.trim().eq_ignore_ascii_case("auto"))
+    style
+        .custom_properties()
+        .inherited
+        .get(&name)
+        .and_then(|value| value.as_universal())
+        .is_some_and(|value| value.css.trim().eq_ignore_ascii_case("auto"))
 }
 
 fn locale_of(style: &style::properties::ComputedValues) -> String {
@@ -387,7 +397,11 @@ fn hyphenate_context(pieces: &[Piece<'_>], out: &mut [Vec<(usize, char)>]) {
     }
     // Each piece's `hyphens` and language, once.
     let auto: Vec<bool> = pieces.iter().map(|piece| piece.text.is_some() && piece.style.as_deref().is_some_and(hyphens_auto)).collect();
-    let locales: Vec<String> = pieces.iter().zip(&auto).map(|(piece, &auto)| if auto { piece.style.as_deref().map(locale_of).unwrap_or_default() } else { String::new() }).collect();
+    let locales: Vec<String> = pieces
+        .iter()
+        .zip(&auto)
+        .map(|(piece, &auto)| if auto { piece.style.as_deref().map(locale_of).unwrap_or_default() } else { String::new() })
+        .collect();
     let piece_at = |byte: usize| starts.partition_point(|&start| start <= byte).saturating_sub(1);
     // Blink's `ShouldHyphenate`: not the paragraph's last word, unless it's
     // its only word.

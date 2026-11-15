@@ -59,19 +59,10 @@ impl Sources {
             let mut found: Vec<PathBuf> = fs::read_dir(&jd)?
                 .filter_map(|e| e.ok())
                 .map(|e| e.path())
-                .filter(|p| {
-                    p.file_name()
-                        .and_then(|n| n.to_str())
-                        .is_some_and(|n| n.starts_with(prefix) && n.ends_with(".json"))
-                })
+                .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix) && n.ends_with(".json")))
                 .collect();
             found.sort();
-            found.pop().ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("no {prefix}*.json in {}", jd.display()),
-                )
-            })
+            found.pop().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no {prefix}*.json in {}", jd.display())))
         };
         let jmdict = pick("jmdict-examples-eng-").or_else(|_| pick("jmdict-eng-3"))?;
         let kana = dir.join("animCJK/svgsJaKana");
@@ -214,18 +205,12 @@ pub fn sha256_svg_dir(dir: &Path) -> io::Result<(String, usize)> {
 
 fn lines(path: &Path) -> io::Result<impl Iterator<Item = String>> {
     let reader = BufReader::with_capacity(1 << 20, File::open(path)?);
-    Ok(reader
-        .lines()
-        .map_while(Result::ok)
-        .map(|l| l.trim_end_matches('\r').to_string()))
+    Ok(reader.lines().map_while(Result::ok).map(|l| l.trim_end_matches('\r').to_string()))
 }
 
 /// Today, as YYYY-MM-DD (UTC).
 pub fn today() -> String {
-    let secs = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0) as i64;
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0) as i64;
     let days = secs.div_euclid(86_400);
     // Howard Hinnant's civil_from_days.
     let z = days + 719_468;
@@ -267,14 +252,7 @@ fn best_rank(entry: &Entry, ranks: &HashMap<String, u32>) -> Option<u32> {
         .iter()
         .map(|k| k.text.as_str())
         .chain(entry.kana.iter().map(|k| k.text.as_str()))
-        .flat_map(|f| {
-            [
-                ranks.get(f).copied(),
-                ranks
-                    .get(&f.nfkc().collect::<String>().to_lowercase())
-                    .copied(),
-            ]
-        })
+        .flat_map(|f| [ranks.get(f).copied(), ranks.get(&f.nfkc().collect::<String>().to_lowercase()).copied()])
         .flatten()
         .min()
 }
@@ -303,10 +281,7 @@ pub fn parse_anim_cjk_svg(svg: &str) -> Vec<Stroke> {
             // url(#z39135c3a)
             let id = clip.trim_start_matches("url(#").trim_end_matches(')');
             if let Some((n, suffix)) = stroke_number(id, 'c') {
-                medians
-                    .entry(n)
-                    .or_default()
-                    .push((suffix, parse_median(d)));
+                medians.entry(n).or_default().push((suffix, parse_median(d)));
             }
         } else if let Some(id) = attr("id")
             && let Some((n, suffix)) = stroke_number(id, 'd')
@@ -334,9 +309,7 @@ fn stroke_number(id: &str, kind: char) -> Option<(u32, String)> {
     let digits_end = body.find(|c: char| !c.is_ascii_digit())?;
     let tail = &body[digits_end..];
     let tail = tail.strip_prefix(kind)?;
-    let n_end = tail
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(tail.len());
+    let n_end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
     let n = tail[..n_end].parse().ok()?;
     Some((n, tail[n_end..].to_string()))
 }
@@ -349,16 +322,9 @@ pub fn parse_median(d: &str) -> Vec<[i32; 2]> {
     let flush = |command: char, numbers: &mut Vec<f32>, points: &mut Vec<[i32; 2]>| {
         let last = points.last().copied().unwrap_or([0, 0]);
         match command.to_ascii_uppercase() {
-            'H' => numbers
-                .iter()
-                .for_each(|x| points.push([*x as i32, last[1]])),
-            'V' => numbers
-                .iter()
-                .for_each(|y| points.push([last[0], *y as i32])),
-            'M' | 'L' => numbers
-                .chunks(2)
-                .filter(|c| c.len() == 2)
-                .for_each(|c| points.push([c[0] as i32, c[1] as i32])),
+            'H' => numbers.iter().for_each(|x| points.push([*x as i32, last[1]])),
+            'V' => numbers.iter().for_each(|y| points.push([last[0], *y as i32])),
+            'M' | 'L' => numbers.chunks(2).filter(|c| c.len() == 2).for_each(|c| points.push([c[0] as i32, c[1] as i32])),
             _ => {
                 if numbers.len() >= 2 {
                     let n = numbers.len();
@@ -396,10 +362,7 @@ fn svg_strokes(dir: &Path) -> io::Result<BTreeMap<u32, Vec<Stroke>>> {
     for e in fs::read_dir(dir)? {
         let e = e?;
         let name = e.file_name().into_string().unwrap_or_default();
-        let Some(cp) = name
-            .strip_suffix(".svg")
-            .and_then(|n| n.parse::<u32>().ok())
-        else {
+        let Some(cp) = name.strip_suffix(".svg").and_then(|n| n.parse::<u32>().ok()) else {
             continue;
         };
         let strokes = parse_anim_cjk_svg(&fs::read_to_string(e.path())?);
@@ -416,10 +379,7 @@ fn anim_cjk_date(readme: &Path) -> Option<String> {
     text.lines()
         .map(|l| l.trim().trim_end_matches(':'))
         .find(|l| {
-            l.len() == 10
-                && l.as_bytes()[4] == b'/'
-                && l.as_bytes()[7] == b'/'
-                && l.chars().filter(|c| c.is_ascii_digit()).count() == 8
+            l.len() == 10 && l.as_bytes()[4] == b'/' && l.as_bytes()[7] == b'/' && l.chars().filter(|c| c.is_ascii_digit()).count() == 8
         })
         .map(|l| l.replace('/', "-"))
 }
@@ -430,31 +390,15 @@ pub type PoolExample = (String, String, String);
 pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Result<Report> {
     let started = Instant::now();
     let mut infos = Vec::new();
-    let step = |what: &str, log: &mut dyn FnMut(&str)| {
-        log(&format!(
-            "[{:>6.1}s] {what}",
-            started.elapsed().as_secs_f64()
-        ))
-    };
+    let step = |what: &str, log: &mut dyn FnMut(&str)| log(&format!("[{:>6.1}s] {what}", started.elapsed().as_secs_f64()));
 
     let sha = |p: &Path| sha256_file(p);
 
     // JMdict.
     step("reading JMdict", log);
-    let jm: JmdictFile = serde_json::from_reader(BufReader::with_capacity(
-        1 << 20,
-        File::open(&sources.jmdict)?,
-    ))
-    .map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("{}: {e}", sources.jmdict.display()),
-        )
-    })?;
-    let with_examples = jm
-        .words
-        .iter()
-        .any(|w| w.sense.iter().any(|s| !s.examples.is_empty()));
+    let jm: JmdictFile = serde_json::from_reader(BufReader::with_capacity(1 << 20, File::open(&sources.jmdict)?))
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", sources.jmdict.display())))?;
+    let with_examples = jm.words.iter().any(|w| w.sense.iter().any(|s| !s.examples.is_empty()));
     infos.push(SourceInfo {
         name: if with_examples {
             "JMdict (English, with examples), via jmdict-simplified".into()
@@ -486,12 +430,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
     });
     step("merging Kanjium pitch accents", log);
     let covered: HashSet<String> = unidic.rows.iter().map(|r| r.entry_id.clone()).collect();
-    let kanjium = pitch::import_kanjium(
-        lines(&sources.kanjium)?,
-        &words,
-        Some(&index),
-        Some(&covered),
-    );
+    let kanjium = pitch::import_kanjium(lines(&sources.kanjium)?, &words, Some(&index), Some(&covered));
     infos.push(SourceInfo {
         name: "Kanjium pitch accents".into(),
         file: file_name(&sources.kanjium),
@@ -502,29 +441,14 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
         license: "CC BY-SA 4.0".into(),
     });
     drop(index);
-    let forms: HashMap<String, (String, String)> = words
-        .iter()
-        .map(|w| {
-            (
-                w.id.clone(),
-                (w.headword().to_string(), w.first_reading().to_string()),
-            )
-        })
-        .collect();
-    let tagged: Vec<(pitch::PitchRow, bool)> = unidic
-        .rows
-        .iter()
-        .cloned()
-        .map(|r| (r, true))
-        .chain(kanjium.rows.iter().cloned().map(|r| (r, false)))
-        .collect();
+    let forms: HashMap<String, (String, String)> =
+        words.iter().map(|w| (w.id.clone(), (w.headword().to_string(), w.first_reading().to_string()))).collect();
+    let tagged: Vec<(pitch::PitchRow, bool)> =
+        unidic.rows.iter().cloned().map(|r| (r, true)).chain(kanjium.rows.iter().cloned().map(|r| (r, false))).collect();
     let audit = pitch::audit(&tagged, &forms, 25);
     drop(tagged);
     let mut by_entry: HashMap<String, Vec<(u8, u8, u8, PitchAccent)>> = HashMap::new();
-    for (rows, source, rank) in [
-        (&unidic.rows, PitchSource::Unidic, 0u8),
-        (&kanjium.rows, PitchSource::Kanjium, 1u8),
-    ] {
+    for (rows, source, rank) in [(&unidic.rows, PitchSource::Unidic, 0u8), (&kanjium.rows, PitchSource::Kanjium, 1u8)] {
         for r in rows.iter() {
             by_entry.entry(r.entry_id.clone()).or_default().push((
                 rank,
@@ -541,11 +465,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
             ));
         }
     }
-    let pitch_report = PitchReport {
-        unidic: unidic.stats,
-        kanjium: kanjium.stats,
-        audit,
-    };
+    let pitch_report = PitchReport { unidic: unidic.stats, kanjium: kanjium.stats, audit };
 
     // Frequency.
     step("ranking by TUBELEX frequency", log);
@@ -567,15 +487,9 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
             // remlang's primary order (UniDic before Kanjium, then accent
             // order, then number), with the entry's own reading order first so
             // a word's main reading comes before its rare ones (六: ろく, む).
-            let kana: Vec<String> = w
-                .kana
-                .iter()
-                .map(|k| crate::kana::katakana_to_hiragana(&k.text))
-                .collect();
+            let kana: Vec<String> = w.kana.iter().map(|k| crate::kana::katakana_to_hiragana(&k.text)).collect();
             let reading_rank = |r: &str| kana.iter().position(|k| k == r).unwrap_or(usize::MAX);
-            rows.sort_by_key(|(rank, order, number, p)| {
-                (*rank, reading_rank(&p.reading), *order, *number)
-            });
+            rows.sort_by_key(|(rank, order, number, p)| (*rank, reading_rank(&p.reading), *order, *number));
             let mut seen = HashSet::new();
             for (_, _, _, p) in rows {
                 if seen.insert((p.reading.clone(), p.drop, p.source)) {
@@ -596,18 +510,8 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
         for s in &w.sense {
             for e in &s.examples {
                 sense_examples += 1;
-                let ja = e
-                    .sentences
-                    .iter()
-                    .find(|x| x.lang == "jpn")
-                    .map(|x| x.text.clone())
-                    .unwrap_or_default();
-                let en = e
-                    .sentences
-                    .iter()
-                    .find(|x| x.lang == "eng")
-                    .map(|x| x.text.clone())
-                    .unwrap_or_default();
+                let ja = e.sentences.iter().find(|x| x.lang == "jpn").map(|x| x.text.clone()).unwrap_or_default();
+                let en = e.sentences.iter().find(|x| x.lang == "eng").map(|x| x.text.clone()).unwrap_or_default();
                 if !ja.is_empty() && seen_examples.insert(ja.clone()) {
                     pool.push((ja, en, e.source.value.clone()));
                 }
@@ -618,11 +522,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
         for line in lines(path)? {
             let cols: Vec<&str> = line.split('\t').collect();
             if cols.len() >= 4 && !cols[1].is_empty() && seen_examples.insert(cols[1].to_string()) {
-                pool.push((
-                    cols[1].to_string(),
-                    cols[3].to_string(),
-                    cols[0].to_string(),
-                ));
+                pool.push((cols[1].to_string(), cols[3].to_string(), cols[0].to_string()));
             }
         }
         infos.push(SourceInfo {
@@ -639,31 +539,18 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
     // Characters.
     step("reading KANJIDIC2, KRADFILE and animCJK", log);
     let kd: KanjidicFile = serde_json::from_reader(BufReader::new(File::open(&sources.kanjidic)?))
-        .map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{}: {e}", sources.kanjidic.display()),
-            )
-        })?;
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", sources.kanjidic.display())))?;
     infos.push(SourceInfo {
         name: "KANJIDIC2 (English), via jmdict-simplified".into(),
         file: file_name(&sources.kanjidic),
-        version: Some(format!(
-            "jmdict-simplified {}; database {}",
-            kd.version, kd.database_version
-        )),
+        version: Some(format!("jmdict-simplified {}; database {}", kd.version, kd.database_version)),
         date: Some(kd.dict_date.clone()).filter(|d| !d.is_empty()),
         sha256: sha(&sources.kanjidic)?,
         url: "https://github.com/scriptin/jmdict-simplified".into(),
         license: "CC BY-SA 4.0 (EDRDG licence)".into(),
     });
     let krad: KradFile = serde_json::from_reader(BufReader::new(File::open(&sources.kradfile)?))
-        .map_err(|e| {
-            io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("{}: {e}", sources.kradfile.display()),
-            )
-        })?;
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("{}: {e}", sources.kradfile.display())))?;
     infos.push(SourceInfo {
         name: "KRADFILE, via jmdict-simplified".into(),
         file: file_name(&sources.kradfile),
@@ -678,11 +565,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
     infos.push(SourceInfo {
         name: format!("animCJK svgsJa ({svg_count} kanji, components and strokes)"),
         file: "animCJK/svgsJa".into(),
-        version: sources
-            .anim_cjk_readme
-            .as_deref()
-            .and_then(anim_cjk_date)
-            .map(|d| format!("changelog {d}")),
+        version: sources.anim_cjk_readme.as_deref().and_then(anim_cjk_date).map(|d| format!("changelog {d}")),
         date: None,
         sha256: svg_sha,
         url: "https://github.com/parsimonhi/animCJK".into(),
@@ -722,20 +605,11 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
                         _ => {}
                     }
                 }
-                meanings.extend(
-                    g.meanings
-                        .into_iter()
-                        .filter(|m| m.lang == "en")
-                        .map(|m| m.value),
-                );
+                meanings.extend(g.meanings.into_iter().filter(|m| m.lang == "en").map(|m| m.value));
             }
             nanori = rm.nanori;
         }
-        let radical = c
-            .radicals
-            .iter()
-            .find(|r| r.kind == "classical")
-            .and_then(|r| u8::try_from(r.value).ok());
+        let radical = c.radicals.iter().find(|r| r.kind == "classical").and_then(|r| u8::try_from(r.value).ok());
         characters.insert(
             ch as u32,
             Character {
@@ -755,10 +629,9 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
         );
     }
     for (cp, s) in strokes {
-        let ch = characters.entry(cp).or_insert_with(|| Character {
-            literal: char::from_u32(cp).map(String::from).unwrap_or_default(),
-            ..Default::default()
-        });
+        let ch = characters
+            .entry(cp)
+            .or_insert_with(|| Character { literal: char::from_u32(cp).map(String::from).unwrap_or_default(), ..Default::default() });
         if ch.stroke_count.is_none() {
             ch.stroke_count = u8::try_from(s.len()).ok();
         }
@@ -779,12 +652,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
     let mut keys: BTreeMap<String, Vec<u32>> = BTreeMap::new();
     for (i, w) in words.iter().enumerate() {
         let mut own = HashSet::new();
-        for f in w
-            .kanji
-            .iter()
-            .map(|k| &k.text)
-            .chain(w.kana.iter().map(|k| &k.text))
-        {
+        for f in w.kanji.iter().map(|k| &k.text).chain(w.kana.iter().map(|k| &k.text)) {
             let key = crate::kana::fold(f);
             if own.insert(key.clone()) {
                 keys.entry(key).or_default().push(i as u32);
@@ -794,10 +662,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
 
     step("writing", log);
     let mut writer = Writer::new();
-    let ids: Vec<u32> = words
-        .iter()
-        .map(|w| w.id.parse::<u32>().unwrap_or(u32::MAX))
-        .collect();
+    let ids: Vec<u32> = words.iter().map(|w| w.id.parse::<u32>().unwrap_or(u32::MAX)).collect();
     let key_list: Vec<&str> = keys.keys().map(|k| k.as_str()).collect();
     let (key_blob, key_offsets) = format::string_table(&key_list);
     let mut posting_offsets = vec![0u32];
@@ -821,10 +686,7 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
         pool_examples: pool.len() as u32,
         characters: chars.len() as u32,
         characters_with_strokes: chars.iter().filter(|c| !c.strokes.is_empty()).count() as u32,
-        kanjidic_characters: chars
-            .iter()
-            .filter(|c| !c.meanings.is_empty() || !c.on.is_empty() || !c.kun.is_empty())
-            .count() as u32,
+        kanjidic_characters: chars.iter().filter(|c| !c.meanings.is_empty() || !c.on.is_empty() || !c.kun.is_empty()).count() as u32,
     };
     let meta = Meta {
         format: format::FORMAT_VERSION,
@@ -860,17 +722,11 @@ pub fn build(sources: &Sources, out: &Path, log: &mut dyn FnMut(&str)) -> io::Re
     };
     fs::rename(&tmp, out)?;
     step("done", log);
-    Ok(Report {
-        meta,
-        bytes,
-        seconds: started.elapsed().as_secs_f64(),
-    })
+    Ok(Report { meta, bytes, seconds: started.elapsed().as_secs_f64() })
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -879,18 +735,9 @@ mod tests {
 
     #[test]
     fn median_and_stroke_numbers_parse() {
-        assert_eq!(
-            parse_median("M454 53L492 97L359 308"),
-            vec![[454, 53], [492, 97], [359, 308]]
-        );
-        assert_eq!(
-            parse_median("M-170 442L-210 484"),
-            vec![[-170, 442], [-210, 484]]
-        );
-        assert_eq!(
-            parse_median("M10 20H30V40"),
-            vec![[10, 20], [30, 20], [30, 40]]
-        );
+        assert_eq!(parse_median("M454 53L492 97L359 308"), vec![[454, 53], [492, 97], [359, 308]]);
+        assert_eq!(parse_median("M-170 442L-210 484"), vec![[-170, 442], [-210, 484]]);
+        assert_eq!(parse_median("M10 20H30V40"), vec![[10, 20], [30, 20], [30, 40]]);
         assert_eq!(stroke_number("z39135d3a", 'd'), Some((3, "a".into())));
         assert_eq!(stroke_number("z39135c12", 'c'), Some((12, "".into())));
         assert_eq!(stroke_number("z39135c12", 'd'), None);

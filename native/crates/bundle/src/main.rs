@@ -151,7 +151,8 @@ const LOCAL_IDENTITY: &str = "Notolibra Local Code Signing";
 #[cfg(target_os = "macos")]
 fn local_identity() -> anyhow::Result<String> {
     let home = PathBuf::from(std::env::var_os("HOME").context("no HOME")?);
-    let (old, support) = (home.join("Library/Application Support/Notolibra Native Prototype"), home.join("Library/Application Support/Notolibra"));
+    let (old, support) =
+        (home.join("Library/Application Support/Notolibra Native Prototype"), home.join("Library/Application Support/Notolibra"));
     if old.is_dir() && !support.exists() {
         std::fs::rename(&old, &support).with_context(|| format!("moving {} to {}", old.display(), support.display()))?;
     }
@@ -166,7 +167,10 @@ fn local_identity() -> anyhow::Result<String> {
         let mut bytes = [0u8; 24];
         std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut bytes)?;
         let password: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-        std::io::Write::write_all(&mut std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&password_file)?, password.as_bytes())?;
+        std::io::Write::write_all(
+            &mut std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&password_file)?,
+            password.as_bytes(),
+        )?;
         // The system's LibreSSL: OpenSSL 3 and later write PKCS #12 files
         // the keychain can't import.
         let config = dir.join("certificate.cnf");
@@ -178,9 +182,42 @@ fn local_identity() -> anyhow::Result<String> {
         )?;
         let (key, certificate, bundle) = (dir.join("key.pem"), dir.join("certificate.pem"), dir.join("identity.p12"));
         let made = (|| -> anyhow::Result<()> {
-            run("/usr/bin/openssl", &["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "36500", "-config", &arg(&config), "-keyout", &arg(&key), "-out", &arg(&certificate)])?;
+            run(
+                "/usr/bin/openssl",
+                &[
+                    "req",
+                    "-x509",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-days",
+                    "36500",
+                    "-config",
+                    &arg(&config),
+                    "-keyout",
+                    &arg(&key),
+                    "-out",
+                    &arg(&certificate),
+                ],
+            )?;
             let pass = format!("pass:{password}");
-            run("/usr/bin/openssl", &["pkcs12", "-export", "-inkey", &arg(&key), "-in", &arg(&certificate), "-name", LOCAL_IDENTITY, "-passout", &pass, "-out", &arg(&bundle)])?;
+            run(
+                "/usr/bin/openssl",
+                &[
+                    "pkcs12",
+                    "-export",
+                    "-inkey",
+                    &arg(&key),
+                    "-in",
+                    &arg(&certificate),
+                    "-name",
+                    LOCAL_IDENTITY,
+                    "-passout",
+                    &pass,
+                    "-out",
+                    &arg(&bundle),
+                ],
+            )?;
             run("security", &["create-keychain", "-p", &password, &keychain_arg])?;
             // No automatic locking; signing unlocks it anyway.
             run("security", &["set-keychain-settings", &keychain_arg])?;
@@ -202,7 +239,8 @@ fn local_identity() -> anyhow::Result<String> {
     let password = std::fs::read_to_string(&password_file).with_context(|| format!("reading {}", password_file.display()))?;
     run("security", &["unlock-keychain", "-p", password.trim(), &keychain_arg])?;
     let listed = run("security", &["list-keychains", "-d", "user"])?;
-    let mut search: Vec<String> = listed.lines().map(|line| line.trim().trim_matches('"').to_owned()).filter(|line| !line.is_empty()).collect();
+    let mut search: Vec<String> =
+        listed.lines().map(|line| line.trim().trim_matches('"').to_owned()).filter(|line| !line.is_empty()).collect();
     if !search.iter().any(|path| Path::new(path) == keychain) {
         search.push(keychain_arg.clone());
         let mut args = vec!["list-keychains", "-d", "user", "-s"];
@@ -227,7 +265,12 @@ fn arg(path: &Path) -> String {
 #[cfg(target_os = "macos")]
 fn run(program: &str, args: &[&str]) -> anyhow::Result<String> {
     let output = std::process::Command::new(program).args(args).output().with_context(|| format!("running {program}"))?;
-    anyhow::ensure!(output.status.success(), "{program} {} failed: {}", args.first().unwrap_or(&""), String::from_utf8_lossy(&output.stderr).trim());
+    anyhow::ensure!(
+        output.status.success(),
+        "{program} {} failed: {}",
+        args.first().unwrap_or(&""),
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 

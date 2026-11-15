@@ -21,10 +21,7 @@ mod tests;
 use std::cell::RefCell;
 use std::ops::Range;
 
-pub use catalog::{
-    CATALOG, LanguageDescription, description_for_filename, description_for_info, info_language_name,
-    match_language_name,
-};
+pub use catalog::{CATALOG, LanguageDescription, description_for_filename, description_for_info, info_language_name, match_language_name};
 use grammars::Grammar;
 use tree_sitter_highlight::{HighlightEvent, Highlighter};
 
@@ -221,9 +218,8 @@ pub fn highlight(language: &Language, code: &str) -> Vec<(Range<usize>, TokenCla
     let Some(config) = grammar.config() else { return Vec::new() };
     HIGHLIGHTER.with(|highlighter| {
         let mut highlighter = highlighter.borrow_mut();
-        let Ok(events) = highlighter.highlight(config, code.as_bytes(), None, |name| {
-            grammar.injection(name).and_then(Grammar::config)
-        }) else {
+        let Ok(events) = highlighter.highlight(config, code.as_bytes(), None, |name| grammar.injection(name).and_then(Grammar::config))
+        else {
             return Vec::new();
         };
         let mut tokens: Vec<(Range<usize>, TokenClass)> = Vec::new();

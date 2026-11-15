@@ -126,7 +126,9 @@ impl PaneWorkspace {
         {
             self.show_group(group, cx);
         }
-        let same = |this: &Self, id: &String| this.layout.panels.get(id).is_some_and(|p| p.kind == "note" && p.resource.as_deref() == Some(relative.as_str()));
+        let same = |this: &Self, id: &String| {
+            this.layout.panels.get(id).is_some_and(|p| p.kind == "note" && p.resource.as_deref() == Some(relative.as_str()))
+        };
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
         let mut reused = false;
         let shown = if let Some(existing) = views.iter().find(|id| !options.side && same(self, id)).cloned() {
@@ -209,7 +211,13 @@ impl PaneWorkspace {
     /// browser tab, a sound, video or office document in the system's app.
     /// A folder shows in Files (in the vault) or Finder. Returns the browser
     /// pane a page opened in.
-    pub(super) fn open_other_file(&mut self, path: &Path, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub(super) fn open_other_file(
+        &mut self,
+        path: &Path,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         use vault_index::links::FileOpener;
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         if path.is_dir() {
@@ -235,7 +243,14 @@ impl PaneWorkspace {
     /// Opens where a link resolved to (`vault_index::links::Destination`):
     /// notes' links, chat's and the tools' all come here, so a file opens
     /// the same way from each. Returns the pane shown, if any.
-    pub fn follow_destination(&mut self, destination: vault_index::links::Destination, from: Option<&str>, options: super::LinkOptions, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn follow_destination(
+        &mut self,
+        destination: vault_index::links::Destination,
+        from: Option<&str>,
+        options: super::LinkOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         use vault_index::links::Destination;
         match destination {
             Destination::External { url } => {
@@ -244,7 +259,10 @@ impl PaneWorkspace {
             }
             Destination::File { path, .. } => self.open_note_at(&path, from, options, None, false, window, cx),
             // A lesson, an atom or a test opens in Learn, as Learn shows it.
-            Destination::Note { path, .. } if path.starts_with(&format!("{}/", learn::FOLDER)) && std::fs::read_to_string(self.vault.join(&path)).is_ok_and(|text| learn::is_learn_note(&text)) => {
+            Destination::Note { path, .. }
+                if path.starts_with(&format!("{}/", learn::FOLDER))
+                    && std::fs::read_to_string(self.vault.join(&path)).is_ok_and(|text| learn::is_learn_note(&text)) =>
+            {
                 // The Learn pane the link was clicked in (the tutor's chat), else the first.
                 let id = match from.filter(|f| self.learn_view(f).is_some()) {
                     Some(own) => own.to_owned(),
@@ -254,7 +272,10 @@ impl PaneWorkspace {
                 view.update(cx, |learn, cx| learn.open_learn_note(&path, window, cx));
                 Some(id)
             }
-            Destination::Note { path, fragment } | Destination::Pdf { path, fragment } | Destination::Epub { path, fragment } | Destination::Code { path, fragment } => {
+            Destination::Note { path, fragment }
+            | Destination::Pdf { path, fragment }
+            | Destination::Epub { path, fragment }
+            | Destination::Code { path, fragment } => {
                 let target = Some(fragment).filter(|f| !f.is_empty()).map(NoteTarget::Fragment);
                 self.open_note_at(&self.vault.join(path), from, options, target, false, window, cx)
             }
@@ -266,7 +287,9 @@ impl PaneWorkspace {
         let relative = path.strip_prefix(&self.vault).ok().map(|r| r.to_string_lossy().replace('\\', "/"));
         match (place, relative) {
             (crate::file_actions::RevealIn::Files, Some(relative)) => self.reveal_in_files(&relative, window, cx),
-            (crate::file_actions::RevealIn::Files, None) => self.show_status(format!("{} is outside the vault, so it isn't in Files", path.display()), cx),
+            (crate::file_actions::RevealIn::Files, None) => {
+                self.show_status(format!("{} is outside the vault, so it isn't in Files", path.display()), cx)
+            }
             (crate::file_actions::RevealIn::Finder, _) => {
                 if let Err(error) = crate::file_actions::reveal_in_finder(path) {
                     self.show_status(format!("Could not reveal in Finder: {error}"), cx);
@@ -277,14 +300,29 @@ impl PaneWorkspace {
 
     /// Reveals the file a link written in `from` (vault path; empty for the
     /// vault's root) goes to, resolved as following it would.
-    pub fn reveal_link(&mut self, from: &str, target: &str, place: crate::file_actions::RevealIn, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn reveal_link(
+        &mut self,
+        from: &str,
+        target: &str,
+        place: crate::file_actions::RevealIn,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.with_link_path(from, target, "reveal", window, cx, move |this, path, window, cx| this.reveal_path(&path, place, window, cx));
     }
 
     /// Runs `then` with the file on disk a link written in `from` goes to,
     /// resolved as following it would; says why when there's none (`what`
     /// names the action: "reveal", "open", "copy").
-    fn with_link_path(&mut self, from: &str, target: &str, what: &'static str, window: &mut Window, cx: &mut Context<Self>, then: impl FnOnce(&mut Self, std::path::PathBuf, &mut Window, &mut Context<Self>) + 'static) {
+    fn with_link_path(
+        &mut self,
+        from: &str,
+        target: &str,
+        what: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, std::path::PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let index = crate::index::of(&self.vault);
         let (from, raw) = (from.to_owned(), target.to_owned());
         let task = cx.background_executor().spawn(async move { index.link(&from, &raw) });
@@ -308,7 +346,15 @@ impl PaneWorkspace {
 
     /// A link's right-click menu row (`file_actions::link_rows`), for a link
     /// written in `from` and drawn in the pane `origin`.
-    pub fn link_action(&mut self, from: &str, target: &str, action: crate::file_actions::LinkAction, origin: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn link_action(
+        &mut self,
+        from: &str,
+        target: &str,
+        action: crate::file_actions::LinkAction,
+        origin: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         use crate::file_actions::LinkAction;
         let web = crate::file_actions::is_web_link(target);
         match action {
@@ -385,7 +431,10 @@ impl PaneWorkspace {
                 let started = std::time::Instant::now();
                 let found = note.update(cx, |note, cx| note.go_to_fragment(&fragment, cx));
                 let ms = started.elapsed().as_secs_f64() * 1000.;
-                log::info!("links: opened {} at #{fragment} (found: {found}, {ms:.1} ms)", self.pane(id).and_then(|p| p.resource.clone()).unwrap_or_default());
+                log::info!(
+                    "links: opened {} at #{fragment} (found: {found}, {ms:.1} ms)",
+                    self.pane(id).and_then(|p| p.resource.clone()).unwrap_or_default()
+                );
             }
             Some(NoteTarget::Viewport(viewport)) => note.update(cx, |note, cx| note.restore_viewport(&viewport, cx)),
             _ => {}
@@ -397,7 +446,9 @@ impl PaneWorkspace {
     fn save_departing_viewport(&mut self, from: Option<&str>, cx: &mut Context<Self>) {
         let Some(group) = self.document_group(from) else { return };
         let Some(departing) = self.layout.group(&group).and_then(|g| g.active_view.clone()) else { return };
-        let Some(resource) = self.layout.panels.get(&departing).filter(|p| p.kind == "note").and_then(|p| p.resource.clone()) else { return };
+        let Some(resource) = self.layout.panels.get(&departing).filter(|p| p.kind == "note").and_then(|p| p.resource.clone()) else {
+            return;
+        };
         if let Some(PaneContent::Note(note)) = self.contents.get(&departing)
             && note.read(cx).is_loaded()
         {

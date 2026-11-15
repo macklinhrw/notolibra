@@ -63,8 +63,10 @@ pub fn quarantine_download(path: &Path, url: &str) {
     let Some(file) = file else { return };
     // `kLSQuarantine…` keys and the web download type.
     let mut keys = vec![NSString::from_str("LSQuarantineAgentName"), NSString::from_str("LSQuarantineType")];
-    let mut values: Vec<Retained<AnyObject>> =
-        vec![Retained::into_super(Retained::into_super(NSString::from_str("Notolibra"))), Retained::into_super(Retained::into_super(NSString::from_str("LSQuarantineTypeWebDownload")))];
+    let mut values: Vec<Retained<AnyObject>> = vec![
+        Retained::into_super(Retained::into_super(NSString::from_str("Notolibra"))),
+        Retained::into_super(Retained::into_super(NSString::from_str("LSQuarantineTypeWebDownload"))),
+    ];
     let source = NSString::from_str(url);
     let source: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSURL), URLWithString: &*source] };
     if let Some(source) = source.filter(|_| url.starts_with("http")) {
@@ -117,7 +119,11 @@ pub enum LinkAction {
 /// tab), its place in Files and Finder, the system's app, and copying its
 /// path or link; for a web address, opening it in the app's browser or the
 /// default one, and copying it. `act` runs the chosen one.
-pub fn link_rows(menu: ::ui::menu::PopupMenu, target: &str, act: impl Fn(LinkAction, &mut Window, &mut App) + 'static) -> ::ui::menu::PopupMenu {
+pub fn link_rows(
+    menu: ::ui::menu::PopupMenu,
+    target: &str,
+    act: impl Fn(LinkAction, &mut Window, &mut App) + 'static,
+) -> ::ui::menu::PopupMenu {
     use ::ui::menu::{PopupMenuItem, icon};
     let act = std::rc::Rc::new(act);
     let row = |label: &'static str, name: &str, action: LinkAction| {
@@ -203,6 +209,17 @@ pub struct FilesChange {
 /// vault path and the recovery note, with Cancel the default button (Enter
 /// and Escape cancel) and Move to Trash beside it, as macOS lays out
 /// `showMessageBox`'s `['Cancel', 'Move to Trash']` with `defaultId: 0`.
-pub fn trash_dialog(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, title: String, detail: String, confirm: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static) {
-    ::ui::confirm(window, cx, ::ui::Confirm::new("trash", title).description(detail).confirm("Move to Trash").cancel("Cancel").danger().default_cancel(), confirm);
+pub fn trash_dialog(
+    window: &mut gpui_kit::Window,
+    cx: &mut gpui_kit::App,
+    title: String,
+    detail: String,
+    confirm: impl Fn(&mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+) {
+    ::ui::confirm(
+        window,
+        cx,
+        ::ui::Confirm::new("trash", title).description(detail).confirm("Move to Trash").cancel("Cancel").danger().default_cancel(),
+        confirm,
+    );
 }

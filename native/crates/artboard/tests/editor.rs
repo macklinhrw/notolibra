@@ -128,7 +128,8 @@ fn snaps_to_neighbours_with_shift_space() {
 
 #[test]
 fn arranges_groups_crops_and_reorders_as_single_steps() {
-    let mut editor = fresh(vec![image("a", "a0", 0., 0., 200., 100.), image("b", "a1", 30., 30., 120., 300.), image("c", "a2", 60., 60., 80., 80.)]);
+    let mut editor =
+        fresh(vec![image("a", "a0", 0., 0., 200., 100.), image("b", "a1", 30., 30., 120., 300.), image("c", "a2", 60., 60., 80., 80.)]);
     editor.arrange_optimal();
     let boxes: Vec<Rect> = ["a", "b", "c"].iter().map(|id| editor.r#box(&editor.store.get(id).unwrap())).collect();
     for i in 0..3 {
@@ -236,7 +237,10 @@ fn places_images_packed_in_one_step_and_runs_a_slideshow() {
     let mut editor = fresh(vec![]);
     let clock = now.clone();
     editor.set_clock(Box::new(move || clock.get()));
-    editor.place(&[("Refs/x.png".into(), 400., 300.), ("Refs/y.png".into(), 200., 200.), ("Refs/z.png".into(), 3000., 2000.)], Some(point(0., 0.)));
+    editor.place(
+        &[("Refs/x.png".into(), 400., 300.), ("Refs/y.png".into(), 200., 200.), ("Refs/z.png".into(), 3000., 2000.)],
+        Some(point(0., 0.)),
+    );
     assert_eq!(editor.store.len(), 3);
     assert_eq!(editor.selection().len(), 3);
     editor.undo();

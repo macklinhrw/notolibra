@@ -79,11 +79,19 @@ impl LearnPane {
         self.text_with(key, text, width, super::render::card_metrics(), cx)
     }
 
-    fn text_with(&self, key: String, text: &str, width: f32, metrics: crate::editor::layout::Metrics, cx: &mut Context<Self>) -> AnyElement {
+    fn text_with(
+        &self,
+        key: String,
+        text: &str,
+        width: f32,
+        metrics: crate::editor::layout::Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         use ui::menu::ContextMenuExt as _;
         let (key, doc) = self.doc_for(key, text);
         self.drawn_docs.borrow_mut().insert(key.clone());
-        let element = MarkdownElement::new(doc.clone(), self.note_theme(cx), metrics, px(width.max(120.))).actions(self.block_actions(&doc, cx));
+        let element =
+            MarkdownElement::new(doc.clone(), self.note_theme(cx), metrics, px(width.max(120.))).actions(self.block_actions(&doc, cx));
         let id = {
             use std::hash::{Hash as _, Hasher as _};
             let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -100,7 +108,10 @@ impl LearnPane {
             .cursor(CursorStyle::IBeam)
             .child(element)
             .children(toolbar)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select_down(&key, event, window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select_down(&key, event, window, cx)),
+            )
             // The link under a right-click, before the menu builds (in the bubble phase, a frame later).
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, _| {
                 if event.button == MouseButton::Right {
@@ -108,25 +119,37 @@ impl LearnPane {
                 }
             }))
             .context_menu(move |menu, _, cx| {
-                let (selected, link) = pane.upgrade().map(|this| {
-                    let this = this.read(cx);
-                    (this.selected_text().is_some(), this.selecting.menu_link.clone())
-                }).unwrap_or_default();
+                let (selected, link) = pane
+                    .upgrade()
+                    .map(|this| {
+                        let this = this.read(cx);
+                        (this.selected_text().is_some(), this.selecting.menu_link.clone())
+                    })
+                    .unwrap_or_default();
                 let mut menu = menu;
                 if let Some(link) = link {
                     let (pane, from, target) = (pane.clone(), from.clone(), link.clone());
                     menu = crate::file_actions::link_rows(menu, &link, move |action, _, cx| {
-                        let _ = pane.update(cx, |_, cx| cx.emit(super::pane::LearnEvent::LinkAction { from: from.clone(), target: target.clone(), action }));
+                        let _ = pane.update(cx, |_, cx| {
+                            cx.emit(super::pane::LearnEvent::LinkAction { from: from.clone(), target: target.clone(), action })
+                        });
                     })
                     .separator();
                 }
                 let (copy, tutor) = (pane.clone(), pane.clone());
-                menu.item(ui::menu::PopupMenuItem::new("Copy").icon(ui::menu::icon("copy")).disabled(!selected).on_click(move |_, window, cx| {
-                    let _ = copy.update(cx, |this, cx| this.copy_selection(&CopyLearnSelection, window, cx));
-                }))
-                .item(ui::menu::PopupMenuItem::new("Add to Tutor").icon(ui::menu::icon("message-circle-question-mark")).disabled(!selected).on_click(move |_, _, cx| {
-                    let _ = tutor.update(cx, |this, cx| this.add_selection_to_tutor(cx));
-                }))
+                menu.item(ui::menu::PopupMenuItem::new("Copy").icon(ui::menu::icon("copy")).disabled(!selected).on_click(
+                    move |_, window, cx| {
+                        let _ = copy.update(cx, |this, cx| this.copy_selection(&CopyLearnSelection, window, cx));
+                    },
+                ))
+                .item(
+                    ui::menu::PopupMenuItem::new("Add to Tutor")
+                        .icon(ui::menu::icon("message-circle-question-mark"))
+                        .disabled(!selected)
+                        .on_click(move |_, _, cx| {
+                            let _ = tutor.update(cx, |this, cx| this.add_selection_to_tutor(cx));
+                        }),
+                )
             })
             .into_any_element()
     }
@@ -244,7 +267,8 @@ impl LearnPane {
             );
         // Painted after what follows the text (a review card's rating buttons), which drew over it.
         // In the floating material (`ui::floating`), as every surface over the window is.
-        let placed = div().absolute().left(px(left)).top(end.y + px(16.)).child(ui::floating(ui::themed(c.floating_scope(), bar), ui::radius::LG));
+        let placed =
+            div().absolute().left(px(left)).top(end.y + px(16.)).child(ui::floating(ui::themed(c.floating_scope(), bar), ui::radius::LG));
         Some(AboveSiblings(Some(placed.into_any_element())).into_any_element())
     }
 
@@ -254,8 +278,13 @@ impl LearnPane {
         let Some(text) = self.selected_text() else { return };
         let (source, path, title, place) = self.selection_place(&key);
         let lesson = self.lesson_holding(&path).or_else(|| self.current_lesson());
-        let named = lesson.as_ref().and_then(|l| self.library.lesson_at(l)).map(|li| self.library.lessons[li].lesson.title.clone()).unwrap_or_default();
-        let record = super::agents::learn_selection_record(&source, &path, &title, &place, lesson.as_deref().map(|l| (l, named.as_str())), &text);
+        let named = lesson
+            .as_ref()
+            .and_then(|l| self.library.lesson_at(l))
+            .map(|li| self.library.lessons[li].lesson.title.clone())
+            .unwrap_or_default();
+        let record =
+            super::agents::learn_selection_record(&source, &path, &title, &place, lesson.as_deref().map(|l| (l, named.as_str())), &text);
         // Added: the selection (and its button) goes, as an explainer's does.
         self.clear_selection();
         self.add_to_tutor(lesson, record.into_iter().collect(), cx);
@@ -323,7 +352,9 @@ impl LearnPane {
                 let _ = pane.update(cx, |_, cx| cx.notify());
             })
         };
-        let toolbar = Box::new(move |block: &ActionBlock, state: ToolbarState, _: &mut Window, cx: &mut App| -> AnyElement { toolbar(&pane, &weak, block, state, cx) });
+        let toolbar = Box::new(move |block: &ActionBlock, state: ToolbarState, _: &mut Window, cx: &mut App| -> AnyElement {
+            toolbar(&pane, &weak, block, state, cx)
+        });
         Rc::new(BlockActions { toolbar, changed })
     }
 
@@ -353,7 +384,13 @@ impl LearnPane {
 }
 
 /// Wrap and Copy for a code block, Copy for a table, flat over its top right.
-fn toolbar(pane: &WeakEntity<LearnPane>, doc: &Weak<std::cell::RefCell<MessageDoc>>, block: &ActionBlock, state: ToolbarState, cx: &mut App) -> AnyElement {
+fn toolbar(
+    pane: &WeakEntity<LearnPane>,
+    doc: &Weak<std::cell::RefCell<MessageDoc>>,
+    block: &ActionBlock,
+    state: ToolbarState,
+    cx: &mut App,
+) -> AnyElement {
     let pal = *ui::colors(cx);
     let from = block.from;
     let tag = doc.as_ptr() as usize;
@@ -389,13 +426,28 @@ fn toolbar(pane: &WeakEntity<LearnPane>, doc: &Weak<std::cell::RefCell<MessageDo
                     let _ = pane.update(cx, |_, cx| cx.notify());
                 }
             };
-            bar.child(ui::Button::new(key("code-wrap")).icon("text-wrap").ghost().xsmall().selected(state.wrapped).tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" }).on_click(wrap))
+            bar.child(
+                ui::Button::new(key("code-wrap"))
+                    .icon("text-wrap")
+                    .ghost()
+                    .xsmall()
+                    .selected(state.wrapped)
+                    .tooltip(if state.wrapped { "Turn off line wrap" } else { "Wrap lines" })
+                    .on_click(wrap),
+            )
         })
-        .child(ui::Button::new(key("block-copy")).icon(copy_icon).ghost().xsmall().tooltip(match (state.copied, code) {
-            (true, _) => "Copied",
-            (false, true) => "Copy code",
-            (false, false) => "Copy table",
-        }).on_click(copy))
+        .child(
+            ui::Button::new(key("block-copy"))
+                .icon(copy_icon)
+                .ghost()
+                .xsmall()
+                .tooltip(match (state.copied, code) {
+                    (true, _) => "Copied",
+                    (false, true) => "Copy code",
+                    (false, false) => "Copy table",
+                })
+                .on_click(copy),
+        )
         .into_any_element()
 }
 
@@ -424,17 +476,41 @@ impl Element for AboveSiblings {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let child = self.0.as_mut().expect("laid out once");
         (child.request_layout(window, cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) {
         if let Some(child) = self.0.take() {
             let (offset, mask) = (window.element_offset(), window.content_mask());
             window.defer_draw(child, offset, 1, Some(mask));
         }
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, _: Bounds<Pixels>, _: &mut (), _: &mut (), _: &mut Window, _: &mut App) {}
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        _: &mut Window,
+        _: &mut App,
+    ) {
+    }
 }

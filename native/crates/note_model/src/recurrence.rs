@@ -204,17 +204,21 @@ fn suffix(day: i32) -> &'static str {
 
 /// `formatRecurrence`: canonical Obsidian Tasks wording.
 pub fn format_recurrence(rule: &Recurrence) -> String {
-    let every = if rule.interval == 1 { format!("every {}", rule.unit.name()) } else { format!("every {} {}s", rule.interval, rule.unit.name()) };
+    let every =
+        if rule.interval == 1 { format!("every {}", rule.unit.name()) } else { format!("every {} {}s", rule.interval, rule.unit.name()) };
     let mut text = every.clone();
     if let (Unit::Week, Some(days)) = (rule.unit, &rule.weekdays) {
         if !days.is_empty() {
             text = if rule.interval == 1 && days == &[1, 2, 3, 4, 5] {
                 "every weekday".to_string()
             } else {
-                let names: Vec<String> = days.iter().map(|d| {
-                    let name = WEEKDAY_NAMES[*d as usize];
-                    format!("{}{}", name[..1].to_uppercase(), &name[1..])
-                }).collect();
+                let names: Vec<String> = days
+                    .iter()
+                    .map(|d| {
+                        let name = WEEKDAY_NAMES[*d as usize];
+                        format!("{}{}", name[..1].to_uppercase(), &name[1..])
+                    })
+                    .collect();
                 format!("{every} on {}", names.join(", "))
             };
         }
@@ -307,7 +311,9 @@ pub fn falls_on(rule: &Recurrence, anchor: &str, day: &str) -> bool {
         Unit::Day => days.rem_euclid(interval) == 0,
         Unit::Week => match rule.weekdays.as_ref().filter(|d| !d.is_empty()) {
             None => days.rem_euclid(7 * interval) == 0,
-            Some(weekdays) => weekdays.contains(&(calendar::weekday(date) as u8)) && (week_index(date) - week_index(start)).rem_euclid(interval) == 0,
+            Some(weekdays) => {
+                weekdays.contains(&(calendar::weekday(date) as u8)) && (week_index(date) - week_index(start)).rem_euclid(interval) == 0
+            }
         },
         Unit::Month => {
             if months.rem_euclid(interval) != 0 {
@@ -441,7 +447,13 @@ mod tests {
     // tests/reminders.test.ts › expands recurring series within a range
     #[test]
     fn expands_series() {
-        assert_eq!(occurrences(&p("every weekday"), "2026-09-25", "2026-09-26", "2026-09-30", 400), ["2026-09-28", "2026-09-29", "2026-09-30"]);
-        assert_eq!(occurrences(&p("every week"), "2026-09-01", "2026-09-01", "2026-09-30", 400), ["2026-09-01", "2026-09-08", "2026-09-15", "2026-09-22", "2026-09-29"]);
+        assert_eq!(
+            occurrences(&p("every weekday"), "2026-09-25", "2026-09-26", "2026-09-30", 400),
+            ["2026-09-28", "2026-09-29", "2026-09-30"]
+        );
+        assert_eq!(
+            occurrences(&p("every week"), "2026-09-01", "2026-09-01", "2026-09-30", 400),
+            ["2026-09-01", "2026-09-08", "2026-09-15", "2026-09-22", "2026-09-29"]
+        );
     }
 }

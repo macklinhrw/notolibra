@@ -9,7 +9,7 @@
 //! kept with the chat; after Stop, a failure or a restart it comes back to
 //! the composer instead of sending by itself.
 
-use super::{ChatPane};
+use super::ChatPane;
 use super::follow_up::SendAction;
 use chat_model::*;
 use gpui_kit::*;
@@ -321,8 +321,23 @@ impl ChatPane {
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .child(::ui::Button::new("chat-queue-edit-cancel").label("Cancel").ghost().small().tooltip("Keep the queued message as it was (Esc)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_queue_edit(cx))))
-                .child(::ui::Button::new("chat-queue-edit-save").icon("check").label("Save").primary().small().tooltip("Save the queued message (↩)").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_queue_edit(cx))))
+                .child(
+                    ::ui::Button::new("chat-queue-edit-cancel")
+                        .label("Cancel")
+                        .ghost()
+                        .small()
+                        .tooltip("Keep the queued message as it was (Esc)")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cancel_queue_edit(cx))),
+                )
+                .child(
+                    ::ui::Button::new("chat-queue-edit-save")
+                        .icon("check")
+                        .label("Save")
+                        .primary()
+                        .small()
+                        .tooltip("Save the queued message (↩)")
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_queue_edit(cx))),
+                )
                 .into_any_element(),
         )
     }
@@ -350,13 +365,17 @@ impl ChatPane {
             };
             let send = round("chat-send").tooltip(move |window, cx| ::ui::Tip::new(tip.clone()).build(window, cx));
             let send = if off {
-                send.bg(pal.foreground.opacity(0.12)).child(::ui::Icon::new(action.icon()).size(::ui::IconSize::Md).color(pal.muted_foreground))
+                send.bg(pal.foreground.opacity(0.12))
+                    .child(::ui::Icon::new(action.icon()).size(::ui::IconSize::Md).color(pal.muted_foreground))
             } else {
                 send.bg(pal.primary)
                     .shadow(vec![::ui::Elevation::rim_flush(gpui_kit::white(), 0.16), contact.clone()])
                     .cursor_pointer()
                     .hover(move |s| s.bg(pal.primary_hover))
-                    .active({ let pushed = pushed.clone(); move |s| s.shadow(vec![pushed.clone()]) })
+                    .active({
+                        let pushed = pushed.clone();
+                        move |s| s.shadow(vec![pushed.clone()])
+                    })
                     .child(::ui::Icon::new(action.icon()).size(::ui::IconSize::Md).color(pal.primary_foreground))
             };
             buttons = buttons.child(send.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx))));
@@ -378,4 +397,3 @@ impl ChatPane {
         buttons
     }
 }
-

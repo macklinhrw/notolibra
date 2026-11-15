@@ -128,7 +128,11 @@ mod tests {
 
     #[test]
     fn keeps_existing_scalar_values_and_merges_lists_without_changing_the_note_body() {
-        let result = template_insertion("---\ntype: note\ntags: [old]\n---\nExisting body", "---\ntype: meeting\ntags: [old, new]\nstatus: open\n---\nInserted body").unwrap();
+        let result = template_insertion(
+            "---\ntype: note\ntags: [old]\n---\nExisting body",
+            "---\ntype: meeting\ntags: [old, new]\nstatus: open\n---\nInserted body",
+        )
+        .unwrap();
         let header = result.header.unwrap();
         assert!(header.contains("type: note"), "{header}");
         assert!(header.contains("status: open"), "{header}");

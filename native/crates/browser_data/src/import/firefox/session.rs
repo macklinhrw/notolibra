@@ -58,8 +58,12 @@ pub fn encode_mozlz4(bytes: &[u8]) -> Vec<u8> {
 
 /// The session files to try, Zen's own first.
 pub const ZEN_SESSION: &str = "zen-sessions.jsonlz4";
-pub const SESSION_FILES: &[&str] =
-    &["sessionstore-backups/recovery.jsonlz4", "sessionstore.jsonlz4", "sessionstore-backups/recovery.baklz4", "sessionstore-backups/previous.jsonlz4"];
+pub const SESSION_FILES: &[&str] = &[
+    "sessionstore-backups/recovery.jsonlz4",
+    "sessionstore.jsonlz4",
+    "sessionstore-backups/recovery.baklz4",
+    "sessionstore-backups/previous.jsonlz4",
+];
 
 /// A space's name and icon from an older Zen's `zen_workspaces` table.
 #[derive(Clone, Debug, Default)]
@@ -100,7 +104,11 @@ fn tab_entry(tab: &Value) -> Option<(String, String)> {
 }
 
 fn restorable(url: &str) -> bool {
-    !url.is_empty() && !url.starts_with("about:") && !url.starts_with("chrome:") && !url.starts_with("moz-extension:") && !url.starts_with("javascript:")
+    !url.is_empty()
+        && !url.starts_with("about:")
+        && !url.starts_with("chrome:")
+        && !url.starts_with("moz-extension:")
+        && !url.starts_with("javascript:")
 }
 
 /// One parsed tab, before grouping.
@@ -167,7 +175,8 @@ fn spaces_of(list: Option<&Value>) -> Vec<(i64, SessionSpace)> {
 /// Builds the session from a parsed session file. `legacy` names spaces an
 /// older Zen kept in places.sqlite.
 pub fn parse(session: &Value, source: &str, label: &str, legacy: &HashMap<String, LegacySpace>) -> ImportedSession {
-    let mut out = ImportedSession { source: source.to_owned(), label: label.to_owned(), collected: collected(session), ..Default::default() };
+    let mut out =
+        ImportedSession { source: source.to_owned(), label: label.to_owned(), collected: collected(session), ..Default::default() };
     // Zen's file is one flat window; sessionstore has windows.
     let windows: Vec<&Value> = match session.get("windows").and_then(Value::as_array) {
         Some(windows) => windows.iter().collect(),
@@ -209,7 +218,9 @@ pub fn parse(session: &Value, source: &str, label: &str, legacy: &HashMap<String
             if !known.contains(&space_id) {
                 known.insert(space_id.clone());
                 let legacy_space = legacy.get(&space_id);
-                let name = legacy_space.map(|s| s.name.clone()).unwrap_or_else(|| if space_id.starts_with("window-") { format!("Window {}", number + 1) } else { "Space".into() });
+                let name = legacy_space
+                    .map(|s| s.name.clone())
+                    .unwrap_or_else(|| if space_id.starts_with("window-") { format!("Window {}", number + 1) } else { "Space".into() });
                 spaces.push(SessionSpace { id: space_id.clone(), name, icon: legacy_space.and_then(|s| s.icon.clone()), tabs: Vec::new() });
             }
             if let Some(space) = spaces.iter_mut().find(|s| s.id == space_id) {

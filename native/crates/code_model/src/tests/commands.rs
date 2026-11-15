@@ -327,15 +327,7 @@ mod expanding {
         let text = "fn f() {\n    body();\n}\n";
         assert_eq!(
             steps(text, cursor(14), "rust"),
-            [
-                "body",
-                "body();",
-                "    body();",
-                "\n    body();\n",
-                "{\n    body();\n}",
-                "fn f() {\n    body();\n}",
-                text
-            ]
+            ["body", "body();", "    body();", "\n    body();\n", "{\n    body();\n}", "fn f() {\n    body();\n}", text]
         );
     }
 
@@ -490,19 +482,10 @@ mod python_clauses {
     #[test]
     fn lines_a_clause_up_with_its_opener() {
         assert_eq!(dedent("if a:\n    x\n    else:"), some("if a:\n    x\nelse:"));
-        assert_eq!(
-            dedent("if a:\n    if b:\n        y\n        else:"),
-            some("if a:\n    if b:\n        y\n    else:")
-        );
+        assert_eq!(dedent("if a:\n    if b:\n        y\n        else:"), some("if a:\n    if b:\n        y\n    else:"));
         assert_eq!(dedent("if a:\n    x\n\n    elif b == 1:"), some("if a:\n    x\n\nelif b == 1:"));
-        assert_eq!(
-            dedent("try:\n    x()\n    except ValueError as e:"),
-            some("try:\n    x()\nexcept ValueError as e:")
-        );
-        assert_eq!(
-            dedent("try:\n    a\nexcept E:\n    b\n    finally:"),
-            some("try:\n    a\nexcept E:\n    b\nfinally:")
-        );
+        assert_eq!(dedent("try:\n    x()\n    except ValueError as e:"), some("try:\n    x()\nexcept ValueError as e:"));
+        assert_eq!(dedent("try:\n    a\nexcept E:\n    b\n    finally:"), some("try:\n    a\nexcept E:\n    b\nfinally:"));
         assert_eq!(dedent("async for x in y:\n    pass\n    else:"), some("async for x in y:\n    pass\nelse:"));
         assert_eq!(dedent_with("if a:\n\tx\n\telse:", TABS), some("if a:\n\tx\nelse:"));
     }
@@ -517,10 +500,7 @@ mod python_clauses {
     fn needs_a_matching_opener_not_closed_off() {
         assert_eq!(dedent("for x in y:\n    if a:\n        pass\n    z\n    elif b:"), None);
         assert_eq!(dedent("if a:\n    pass\nx = 1\n    else:"), None);
-        assert_eq!(
-            dedent("while x:\n    with f:\n        g\n        else:"),
-            some("while x:\n    with f:\n        g\nelse:")
-        );
+        assert_eq!(dedent("while x:\n    with f:\n        g\n        else:"), some("while x:\n    with f:\n        g\nelse:"));
         assert_eq!(dedent("    else:"), None);
     }
 

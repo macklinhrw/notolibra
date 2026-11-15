@@ -8,13 +8,12 @@
 //! and keyboard events while the page has focus.
 
 use crate::browser_engine::{
-    self, Answer, DialogKind, FileMode, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, PageHandle, PageRequestKind,
-    PageState, PinchInput, PinchPhase, SharedPage, WheelInput,
+    self, Answer, DialogKind, FileMode, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, PageHandle, PageRequestKind, PageState,
+    PinchInput, PinchPhase, SharedPage, WheelInput,
 };
 use crate::osr::SharedSink;
 use gpui_kit::component::{
-    ActiveTheme as _, WindowExt as _,
-    h_flex,
+    ActiveTheme as _, WindowExt as _, h_flex,
     input::{InputEvent, InputState},
     menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
     popover::Popover,
@@ -52,7 +51,10 @@ pub enum BrowserPaneEvent {
     OpenTab(OpenedTab),
     /// The PDF view's Save to vault: copy `file` (the PDF cache's) into the
     /// vault as `name` (`covers`).
-    SaveToVault { file: std::path::PathBuf, name: String },
+    SaveToVault {
+        file: std::path::PathBuf,
+        name: String,
+    },
     /// Save page made the note at this vault path (`save_page`).
     PageSaved(String),
     /// Open the note at this vault path (a saved page's button).
@@ -202,32 +204,28 @@ struct NativePage {
 impl BrowserPane {
     pub fn new(url: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let address = cx.new(|cx| InputState::new(window, cx).default_value(url.to_string()));
-        cx.subscribe_in(
-            &address,
-            window,
-            |this: &mut Self, input, event: &InputEvent, window, cx| match event {
-                InputEvent::PressEnter { .. } => {
-                    if let Some(url) = this.suggestions.chosen().map(str::to_owned) {
-                        this.open_suggestion(url, window, cx);
-                        return;
-                    }
-                    this.suggestions.close();
-                    let text = input.read(cx).value().to_string();
-                    this.navigate_as(&normalize_url(&text), browser_data::Transition::Typed);
+        cx.subscribe_in(&address, window, |this: &mut Self, input, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => {
+                if let Some(url) = this.suggestions.chosen().map(str::to_owned) {
+                    this.open_suggestion(url, window, cx);
+                    return;
                 }
-                // Suggestions from history and bookmarks (`browsing::address`).
-                InputEvent::Change => {
-                    let focused = input.read(cx).focus_handle(cx).is_focused(window);
-                    let text = input.read(cx).value().to_string();
-                    this.address_changed(text, focused, cx);
-                }
-                InputEvent::Blur => {
-                    this.suggestions.close();
-                    cx.notify();
-                }
-                _ => {}
-            },
-        )
+                this.suggestions.close();
+                let text = input.read(cx).value().to_string();
+                this.navigate_as(&normalize_url(&text), browser_data::Transition::Typed);
+            }
+            // Suggestions from history and bookmarks (`browsing::address`).
+            InputEvent::Change => {
+                let focused = input.read(cx).focus_handle(cx).is_focused(window);
+                let text = input.read(cx).value().to_string();
+                this.address_changed(text, focused, cx);
+            }
+            InputEvent::Blur => {
+                this.suggestions.close();
+                cx.notify();
+            }
+            _ => {}
+        })
         .detach();
         let star_editor = cx.new(|cx| crate::browsing::star::BookmarkEditor::new(window, cx));
         cx.subscribe(&star_editor, |this: &mut Self, _, event: &crate::browsing::star::EditorEvent, cx| match event {
@@ -242,9 +240,7 @@ impl BrowserPane {
         // The engine's handlers run between gpui's frames; redraw when they changed the page.
         cx.spawn_in(window, async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(browser_engine::POLL_INTERVAL)
-                    .await;
+                cx.background_executor().timer(browser_engine::POLL_INTERVAL).await;
                 let Ok(()) = this.update_in(cx, |this, window, cx| this.poll(window, cx)) else {
                     break;
                 };
@@ -348,11 +344,7 @@ impl BrowserPane {
             }
             state.dirty = false;
             crate::osr::perf::count(&crate::osr::perf::DIRTY_POLLS);
-            let title = if state.title.is_empty() {
-                state.url.clone()
-            } else {
-                state.title.clone()
-            };
+            let title = if state.title.is_empty() { state.url.clone() } else { state.title.clone() };
             // The tab's favicon follows the page's icon, as its title does.
             let icon_changed = state.favicon.is_some() && state.favicon_url != self.tab_icon_url;
             if icon_changed {
@@ -440,7 +432,10 @@ impl BrowserPane {
         if painted && let Some(created) = self.created {
             // The first frame shown: verification runs check it's never white.
             let background = self.sink.lock().unwrap().background();
-            log::info!("page shown {:.0} ms after the pane's page was created, background {background:?}", created.elapsed().as_secs_f64() * 1000.);
+            log::info!(
+                "page shown {:.0} ms after the pane's page was created, background {background:?}",
+                created.elapsed().as_secs_f64() * 1000.
+            );
         }
         if self.last_geometry.is_some()
             && let Some(native) = &self.surface
@@ -514,10 +509,7 @@ impl BrowserPane {
         let top = bounds.origin.y.round();
         let right = (bounds.origin.x + bounds.size.width).round();
         let bottom = (bounds.origin.y + bounds.size.height).round();
-        let bounds = Bounds::new(
-            point(left, top),
-            size((right - left).max(px(0.)), (bottom - top).max(px(0.))),
-        );
+        let bounds = Bounds::new(point(left, top), size((right - left).max(px(0.)), (bottom - top).max(px(0.))));
         let visible = bounds.intersect(&clip);
         if self.surface.is_none() {
             if visible.is_empty() || !browser_engine::context_ready() {
@@ -551,34 +543,20 @@ impl BrowserPane {
             return;
         }
         let scale = window.scale_factor();
-        let page_size = (
-            f32::from(bounds.size.width).round() as i32,
-            f32::from(bounds.size.height).round() as i32,
-        );
+        let page_size = (f32::from(bounds.size.width).round() as i32, f32::from(bounds.size.height).round() as i32);
         let _ = platform.set_bounds(bounds.to_device_pixels(scale));
         let _ = platform.set_visible(self.revealed);
         crate::osr::flash::push(crate::osr::flash::Event::Visible(std::time::Instant::now(), self.revealed));
         let scale_changed = {
             let mut sink = self.sink.lock().unwrap();
             let changed = sink.scale != 0. && sink.scale != scale;
-            sink.set_geometry(
-                page_size,
-                (f32::from(bounds.origin.x), f32::from(bounds.origin.y)),
-                scale,
-            );
+            sink.set_geometry(page_size, (f32::from(bounds.origin.x), f32::from(bounds.origin.y)), scale);
             changed
         };
         match self.page() {
             None => {
                 let parent = platform::window_view(window);
-                if browser_engine::create_page(
-                    parent,
-                    &self.initial_url,
-                    self.page.clone(),
-                    self.sink.clone(),
-                )
-                .is_none()
-                {
+                if browser_engine::create_page(parent, &self.initial_url, self.page.clone(), self.sink.clone()).is_none() {
                     log::error!("the browser engine did not create a page");
                 }
             }
@@ -586,10 +564,7 @@ impl BrowserPane {
                 if scale_changed {
                     page.screen_info_changed();
                 }
-                if self
-                    .last_geometry
-                    .is_none_or(|(old, _)| old.size != bounds.size)
-                {
+                if self.last_geometry.is_none_or(|(old, _)| old.size != bounds.size) {
                     page.resized();
                 }
             }
@@ -729,19 +704,14 @@ impl BrowserPane {
         let (message, origin, default_text) = {
             let dialog = answer.borrow();
             let dialog = dialog.as_ref().unwrap();
-            (
-                dialog.message.clone(),
-                dialog.origin.clone(),
-                dialog.default_text.clone(),
-            )
+            (dialog.message.clone(), dialog.origin.clone(), dialog.default_text.clone())
         };
         let request = answer.borrow().as_ref().and_then(|dialog| dialog.request);
         self.shown_dialog = Some(ShownDialog {
             info: DialogInfo { kind, message: message.clone(), default_text: default_text.clone(), origin: origin.clone(), request },
             answer: answer.clone(),
         });
-        let input = (kind == DialogKind::Prompt)
-            .then(|| cx.new(|cx| InputState::new(window, cx).default_value(default_text)));
+        let input = (kind == DialogKind::Prompt).then(|| cx.new(|cx| InputState::new(window, cx).default_value(default_text)));
         let (ok_answer, cancel_answer, close_answer) = (answer.clone(), answer.clone(), answer.clone());
         let (ok_input, body_input) = (input.clone(), input.clone());
         let mut question = ::ui::Confirm::new("page-dialog", format!("{} says", host_of(&origin)))
@@ -806,7 +776,13 @@ impl BrowserPane {
             return Some(shown.info.clone());
         }
         let state = self.page.lock().unwrap();
-        state.dialogs.first().map(|dialog| DialogInfo { kind: dialog.kind, message: dialog.message.clone(), default_text: dialog.default_text.clone(), origin: dialog.origin.clone(), request: dialog.request })
+        state.dialogs.first().map(|dialog| DialogInfo {
+            kind: dialog.kind,
+            message: dialog.message.clone(),
+            default_text: dialog.default_text.clone(),
+            origin: dialog.origin.clone(),
+            request: dialog.request,
+        })
     }
 
     /// Answers the dialog the page waits on as its buttons would (`text`:
@@ -814,7 +790,8 @@ impl BrowserPane {
     /// shows it; the dialog answered, if there was one.
     pub fn answer_dialog(&mut self, accept: bool, text: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<DialogInfo> {
         let answer = |dialog: browser_engine::PendingDialog| {
-            let text = (dialog.kind == DialogKind::Prompt && accept).then(|| text.map(str::to_owned).unwrap_or_else(|| dialog.default_text.clone()));
+            let text = (dialog.kind == DialogKind::Prompt && accept)
+                .then(|| text.map(str::to_owned).unwrap_or_else(|| dialog.default_text.clone()));
             dialog.answer(accept, text.as_deref());
         };
         if let Some(shown) = self.shown_dialog.take() {
@@ -835,24 +812,24 @@ impl BrowserPane {
             state.dirty = true;
             state.dialogs.remove(0)
         };
-        let info = DialogInfo { kind: dialog.kind, message: dialog.message.clone(), default_text: dialog.default_text.clone(), origin: dialog.origin.clone(), request: dialog.request };
+        let info = DialogInfo {
+            kind: dialog.kind,
+            message: dialog.message.clone(),
+            default_text: dialog.default_text.clone(),
+            origin: dialog.origin.clone(),
+            request: dialog.request,
+        };
         answer(dialog);
         cx.notify();
         Some(info)
     }
 }
 
-fn create_native_page(
-    window: &mut Window,
-    page: SharedPage,
-    sink: SharedSink,
-) -> anyhow::Result<NativePage> {
+fn create_native_page(window: &mut Window, page: SharedPage, sink: SharedSink) -> anyhow::Result<NativePage> {
     let composition = window.enable_window_composition()?;
     let surface = composition.create_native_surface()?;
     let handle = surface.platform_surface()?.platform_handle()?;
-    let surface_view = *handle
-        .downcast::<usize>()
-        .map_err(|_| anyhow::anyhow!("native surface is not a platform view"))?;
+    let surface_view = *handle.downcast::<usize>().map_err(|_| anyhow::anyhow!("native surface is not a platform view"))?;
     anyhow::ensure!(surface_view != 0, "native surface has no view");
     // The pane divider's grab area straddles the pane's left edge: there
     // the pointer stays with GPUI, though the page draws beneath it.
@@ -868,15 +845,9 @@ fn create_native_page(
     // Pointer input over the page goes to Chromium; GPUI capture still runs first.
     composition.on_input(surface.id(), move |input| {
         forward_pointer(input, &page, &sink);
-        DispatchEventResult {
-            propagate: false,
-            default_prevented: true,
-        }
+        DispatchEventResult { propagate: false, default_prevented: true }
     })?;
-    Ok(NativePage {
-        surface,
-        surface_view,
-    })
+    Ok(NativePage { surface, surface_view })
 }
 
 /// Tells Chromium about releases it never got for presses on the page (see
@@ -1038,11 +1009,7 @@ pub fn normalize_url(text: &str) -> String {
 }
 
 fn host_of(url: &str) -> String {
-    url.split("://")
-        .nth(1)
-        .and_then(|rest| rest.split('/').next())
-        .unwrap_or(url)
-        .to_string()
+    url.split("://").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or(url).to_string()
 }
 
 impl BrowserPane {
@@ -1117,26 +1084,15 @@ impl Render for BrowserPane {
         self.drop_unfocused_hints(window);
         let (url, loading, can_back, can_forward, blocked, dark_status) = {
             let state = self.page.lock().unwrap();
-            (
-                state.url.clone(),
-                state.loading,
-                state.can_go_back,
-                state.can_go_forward,
-                state.blocked,
-                state.dark,
-            )
+            (state.url.clone(), state.loading, state.can_go_back, state.can_go_forward, state.blocked, state.dark)
         };
         let dark = crate::dark_mode::active(&url, dark_status);
         let dark_detected = !dark && crate::dark_mode::settings().enabled && crate::dark_mode::own_dark_theme(&url, dark_status);
         let blocking = crate::ad_block::enabled_for(&url);
         let scrollbar = (self.scrollbar_column && !self.zen).then(|| self.render_scrollbar(cx));
         // Keep the address bar in step with navigation unless the user is typing in it.
-        if !self.address.read(cx).focus_handle(cx).is_focused(window)
-            && self.address.read(cx).value().as_ref() != url
-            && !url.is_empty()
-        {
-            self.address
-                .update(cx, |input, cx| input.set_value(url.clone(), window, cx));
+        if !self.address.read(cx).focus_handle(cx).is_focused(window) && self.address.read(cx).value().as_ref() != url && !url.is_empty() {
+            self.address.update(cx, |input, cx| input.set_value(url.clone(), window, cx));
         }
 
         let entity = cx.entity();
@@ -1197,7 +1153,11 @@ impl Render for BrowserPane {
                         .leading(if starred { ::ui::Icon::filled("star").color(accent) } else { ::ui::Icon::new("star") })
                         .quiet()
                         .xsmall()
-                        .tooltip_with(crate::keymap::tip(::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }), "browser::Bookmark", cx)),
+                        .tooltip_with(crate::keymap::tip(
+                            ::ui::Tip::new(if starred { "Edit this bookmark" } else { "Bookmark this page" }),
+                            "browser::Bookmark",
+                            cx,
+                        )),
                 )
                 .content(move |_, _, _| editor.clone())
         };
@@ -1205,11 +1165,12 @@ impl Render for BrowserPane {
         // `PageField` in both modes while a field in the page has focus
         // (Chromium's text input state), so ⌘← ⌘→ stay the field's then.
         let field = self.page.lock().unwrap().editable;
-        let root = v_flex().track_focus(&self.focus_handle).key_context(match (crate::vim_mode::enabled(cx) && self.vim_takes_text(), field) {
-            (true, _) => "BrowserPane VimText PageField",
-            (false, true) => "BrowserPane PageField",
-            (false, false) => "BrowserPane",
-        });
+        let root =
+            v_flex().track_focus(&self.focus_handle).key_context(match (crate::vim_mode::enabled(cx) && self.vim_takes_text(), field) {
+                (true, _) => "BrowserPane VimText PageField",
+                (false, true) => "BrowserPane PageField",
+                (false, false) => "BrowserPane",
+            });
         self.vim_listeners(root, cx)
             .on_action(cx.listener(|this, _: &crate::browsing::BookmarkPage, window, cx| this.star(window, cx)))
             .on_action(cx.listener(|this, _: &PageTab, window, cx| this.page_tab(false, window, cx)))
@@ -1238,173 +1199,234 @@ impl Render for BrowserPane {
             .on_action(cx.listener(|this, _: &ZoomOut, _, _| this.zoom_page(Some(false))))
             .on_action(cx.listener(|this, _: &ResetZoom, _, _| this.zoom_page(None)))
             .size_full()
-            .when(chrome > 0., |pane| pane.child(
-                div().flex_none().overflow_hidden().when(chrome < 1., |clip| clip.h(px(toolbar_height.get() - hidden))).child(
-                h_flex()
-                    .when(chrome < 1., |toolbar| toolbar.mt(px(-hidden)))
-                    .gap_1()
-                    .p_1()
-                    .items_center()
-                    .relative()
-                    .border_b_1()
-                    .border_color(::ui::colors(cx).border)
-                    .when(loading, |toolbar| toolbar.child(loading_strip(accent)))
-                    .when(chrome >= 1., |toolbar| {
-                        toolbar.child(canvas(move |bounds, _, _| toolbar_height.set(f32::from(bounds.size.height)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                    })
-                    .child(
-                        // The note header's metrics (`.note-navigation`, `.editor-actions`):
-                        // the Electron app has no browser pane to measure.
-                        ::ui::Button::new("back").icon("chevron-left").quiet().small()
-                            .disabled(!can_back)
-                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Back"), "browser::Back", cx))
-                            .on_click(cx.listener(Self::go_back)),
-                    )
-                    .child(
-                        ::ui::Button::new("forward").icon("chevron-right").quiet().small()
-                            .disabled(!can_forward)
-                            .tooltip_with(crate::keymap::tip(::ui::Tip::new("Forward"), "browser::Forward", cx))
-                            .on_click(cx.listener(Self::go_forward)),
-                    )
-                    .child(
-                        // A spinner while the page loads; a click then stops it.
-                        ::ui::Button::new("reload").icon("rotate-cw").busy(loading).quiet().small()
-                            .tooltip_with(if loading {
-                                crate::keymap::tip(::ui::Tip::new("Stop loading"), "browser::Stop", cx)
-                            } else {
-                                crate::keymap::tip(::ui::Tip::new("Reload"), "browser::Reload", cx)
+            .when(chrome > 0., |pane| {
+                pane.child(
+                    div().flex_none().overflow_hidden().when(chrome < 1., |clip| clip.h(px(toolbar_height.get() - hidden))).child(
+                        h_flex()
+                            .when(chrome < 1., |toolbar| toolbar.mt(px(-hidden)))
+                            .gap_1()
+                            .p_1()
+                            .items_center()
+                            .relative()
+                            .border_b_1()
+                            .border_color(::ui::colors(cx).border)
+                            .when(loading, |toolbar| toolbar.child(loading_strip(accent)))
+                            .when(chrome >= 1., |toolbar| {
+                                toolbar.child(
+                                    canvas(move |bounds, _, _| toolbar_height.set(f32::from(bounds.size.height)), |_, _, _, _| {})
+                                        .absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .size_full(),
+                                )
                             })
-                            .on_click(cx.listener(Self::reload)),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .mx_1()
-                            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveDown, window, cx| {
-                                if this.move_suggestion(1, window, cx) {
-                                    cx.stop_propagation();
-                                }
-                            }))
-                            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveUp, window, cx| {
-                                if this.move_suggestion(-1, window, cx) {
-                                    cx.stop_propagation();
-                                }
-                            }))
-                            .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
-                                if !this.dismiss_suggestions(window, cx) {
-                                    this.leave_address_bar(window, cx);
-                                }
-                                cx.stop_propagation();
-                            }))
                             .child(
-                                ::ui::TextField::new(&self.address)
-                                    .small()
-                                    .filled()
-                                    .leading(::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" }).size(::ui::IconSize::Xs).color(muted))
-                                    .trailing(star),
-                            )
-                            .child(canvas(move |bounds, _, _| field_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
-                    )
-                    .child({
-                        // Mark an area of the page for the chat (`annotate`).
-                        let marking = self.annotating();
-                        ::ui::Button::new("annotate-page")
-                            .leading(::ui::Icon::new("square-dashed-mouse-pointer").when(marking, |icon| icon.color(accent)))
-                            .quiet()
-                            .small()
-                            .tooltip(if marking { "Cancel marking" } else { "Mark an area for the chat or a note" })
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_annotation(window, cx)))
-                    })
-                    .child({
-                        // Save page (⌘⇧S): the page as a note (`save_page`).
-                        let (icon, tip) = self.save_button_state(&url);
-                        let saved = icon == "file-check";
-                        ::ui::Button::new("save-page")
-                            .leading(::ui::Icon::new(icon).when(saved, |icon| icon.color(accent)))
-                            .quiet()
-                            .small()
-                            .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "browser::SavePage", cx))
-                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_page(cx)))
-                    })
-                    .child(
-                        ::ui::Button::new("ad-block")
-                            .icon(if blocking { "shield-check" } else { "shield-off" })
-                            .quiet()
-                            .small()
-                            .when(blocking && blocked > 0, |button| {
-                                button.label(blocked.to_string())
-                            })
-                            .tooltip(if blocking {
-                                "Ads and trackers blocked on this page. Click to allow them on this site."
-                            } else {
-                                "Ad blocking is off for this site. Click to turn it on."
-                            })
-                            .on_click(cx.listener(Self::toggle_ad_block)),
-                    )
-                    .child({
-                        // Dark mode for web pages (`dark_mode_popover`).
-                        let panel = self.dark_panel.clone();
-                        let pane = entity.clone();
-                        Popover::new("dark-mode")
-                            .anchor(Anchor::TopRight)
-                            .open(self.dark_open)
-                            .on_open_change(move |open, _, cx| {
-                                pane.update(cx, |pane, cx| {
-                                    pane.dark_open = *open;
-                                    cx.notify();
-                                });
-                            })
-                            .trigger(
-                                ::ui::Button::new("dark-mode-button")
-                                    .icon(if dark { "moon" } else if dark_detected { "sun-moon" } else { "sun" })
+                                // The note header's metrics (`.note-navigation`, `.editor-actions`):
+                                // the Electron app has no browser pane to measure.
+                                ::ui::Button::new("back")
+                                    .icon("chevron-left")
                                     .quiet()
                                     .small()
-                                    .tooltip(if dark {
-                                        "Dark mode is on for this page"
-                                    } else if dark_detected {
-                                        "This page has its own dark theme"
-                                    } else {
-                                        "Dark mode is off for this page"
-                                    }),
+                                    .disabled(!can_back)
+                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Back"), "browser::Back", cx))
+                                    .on_click(cx.listener(Self::go_back)),
                             )
-                            .content(move |_, _, _| panel.clone())
-                    })
-                    .children(downloads_button)
-                    .child(
-                        div()
-                            .relative()
                             .child(
-                                ::ui::Button::new("more").icon("ellipsis").quiet().small()
-                                    .dropdown_menu_with_anchor(Anchor::TopRight, {
-                                        let pane = entity.clone();
-                                        // The page, Zen mode, then the browser's
-                                        // history and bookmarks, as a browser's ⋯
-                                        // holds them (the toolbar has the rest).
-                                        move |menu, _, _| {
-                                            let reload = pane.clone();
-                                            menu.item(PopupMenuItem::new("Reload").icon(::ui::menu::icon("rotate-cw")).on_click(move |_, _, cx| {
-                                                if let Some(page) = reload.read(cx).page() {
-                                                    page.reload();
-                                                }
-                                            }))
-                                            .item(PopupMenuItem::new("Save page as note").icon(::ui::menu::icon("file-down")).on_click({
-                                                let pane = pane.clone();
-                                                move |_, _, cx| pane.update(cx, |pane, cx| pane.save_page(cx))
-                                            }))
-                                            .item(PopupMenuItem::new("Mark area").icon(::ui::menu::icon("square-dashed-mouse-pointer")).on_click({
-                                                let pane = pane.clone();
-                                                move |_, window, cx| pane.update(cx, |pane, cx| pane.toggle_annotation(window, cx))
-                                            }))
-                                            .menu_with_icon("Zen mode", ::ui::menu::icon("fullscreen"), Box::new(crate::host::ToggleZenMode))
-                                            .separator()
-                                            .menu_with_icon("History", ::ui::menu::icon("clock-fading"), Box::new(crate::browsing::ShowHistory))
-                                            .menu_with_icon("Web bookmarks", ::ui::menu::icon("bookmark"), Box::new(crate::browsing::ShowBookmarks))
-                                        }
-                                    }),
+                                ::ui::Button::new("forward")
+                                    .icon("chevron-right")
+                                    .quiet()
+                                    .small()
+                                    .disabled(!can_forward)
+                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new("Forward"), "browser::Forward", cx))
+                                    .on_click(cx.listener(Self::go_forward)),
                             )
-                            .child(canvas(move |bounds, _, _| more_bounds.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full()),
+                            .child(
+                                // A spinner while the page loads; a click then stops it.
+                                ::ui::Button::new("reload")
+                                    .icon("rotate-cw")
+                                    .busy(loading)
+                                    .quiet()
+                                    .small()
+                                    .tooltip_with(if loading {
+                                        crate::keymap::tip(::ui::Tip::new("Stop loading"), "browser::Stop", cx)
+                                    } else {
+                                        crate::keymap::tip(::ui::Tip::new("Reload"), "browser::Reload", cx)
+                                    })
+                                    .on_click(cx.listener(Self::reload)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .mx_1()
+                                    .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveDown, window, cx| {
+                                        if this.move_suggestion(1, window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    }))
+                                    .capture_action(cx.listener(|this, _: &gpui_kit::component::input::MoveUp, window, cx| {
+                                        if this.move_suggestion(-1, window, cx) {
+                                            cx.stop_propagation();
+                                        }
+                                    }))
+                                    .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Escape, window, cx| {
+                                        if !this.dismiss_suggestions(window, cx) {
+                                            this.leave_address_bar(window, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }))
+                                    .child(
+                                        ::ui::TextField::new(&self.address)
+                                            .small()
+                                            .filled()
+                                            .leading(
+                                                ::ui::Icon::new(if url.starts_with("https://") { "lock" } else { "globe" })
+                                                    .size(::ui::IconSize::Xs)
+                                                    .color(muted),
+                                            )
+                                            .trailing(star),
+                                    )
+                                    .child(
+                                        canvas(move |bounds, _, _| field_bounds.set(Some(bounds)), |_, _, _, _| {})
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size_full(),
+                                    ),
+                            )
+                            .child({
+                                // Mark an area of the page for the chat (`annotate`).
+                                let marking = self.annotating();
+                                ::ui::Button::new("annotate-page")
+                                    .leading(::ui::Icon::new("square-dashed-mouse-pointer").when(marking, |icon| icon.color(accent)))
+                                    .quiet()
+                                    .small()
+                                    .tooltip(if marking { "Cancel marking" } else { "Mark an area for the chat or a note" })
+                                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_annotation(window, cx)))
+                            })
+                            .child({
+                                // Save page (⌘⇧S): the page as a note (`save_page`).
+                                let (icon, tip) = self.save_button_state(&url);
+                                let saved = icon == "file-check";
+                                ::ui::Button::new("save-page")
+                                    .leading(::ui::Icon::new(icon).when(saved, |icon| icon.color(accent)))
+                                    .quiet()
+                                    .small()
+                                    .tooltip_with(crate::keymap::tip(::ui::Tip::new(tip), "browser::SavePage", cx))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_page(cx)))
+                            })
+                            .child(
+                                ::ui::Button::new("ad-block")
+                                    .icon(if blocking { "shield-check" } else { "shield-off" })
+                                    .quiet()
+                                    .small()
+                                    .when(blocking && blocked > 0, |button| button.label(blocked.to_string()))
+                                    .tooltip(if blocking {
+                                        "Ads and trackers blocked on this page. Click to allow them on this site."
+                                    } else {
+                                        "Ad blocking is off for this site. Click to turn it on."
+                                    })
+                                    .on_click(cx.listener(Self::toggle_ad_block)),
+                            )
+                            .child({
+                                // Dark mode for web pages (`dark_mode_popover`).
+                                let panel = self.dark_panel.clone();
+                                let pane = entity.clone();
+                                Popover::new("dark-mode")
+                                    .anchor(Anchor::TopRight)
+                                    .open(self.dark_open)
+                                    .on_open_change(move |open, _, cx| {
+                                        pane.update(cx, |pane, cx| {
+                                            pane.dark_open = *open;
+                                            cx.notify();
+                                        });
+                                    })
+                                    .trigger(
+                                        ::ui::Button::new("dark-mode-button")
+                                            .icon(if dark {
+                                                "moon"
+                                            } else if dark_detected {
+                                                "sun-moon"
+                                            } else {
+                                                "sun"
+                                            })
+                                            .quiet()
+                                            .small()
+                                            .tooltip(if dark {
+                                                "Dark mode is on for this page"
+                                            } else if dark_detected {
+                                                "This page has its own dark theme"
+                                            } else {
+                                                "Dark mode is off for this page"
+                                            }),
+                                    )
+                                    .content(move |_, _, _| panel.clone())
+                            })
+                            .children(downloads_button)
+                            .child(
+                                div()
+                                    .relative()
+                                    .child(::ui::Button::new("more").icon("ellipsis").quiet().small().dropdown_menu_with_anchor(
+                                        Anchor::TopRight,
+                                        {
+                                            let pane = entity.clone();
+                                            // The page, Zen mode, then the browser's
+                                            // history and bookmarks, as a browser's ⋯
+                                            // holds them (the toolbar has the rest).
+                                            move |menu, _, _| {
+                                                let reload = pane.clone();
+                                                menu.item(PopupMenuItem::new("Reload").icon(::ui::menu::icon("rotate-cw")).on_click(
+                                                    move |_, _, cx| {
+                                                        if let Some(page) = reload.read(cx).page() {
+                                                            page.reload();
+                                                        }
+                                                    },
+                                                ))
+                                                .item(PopupMenuItem::new("Save page as note").icon(::ui::menu::icon("file-down")).on_click(
+                                                    {
+                                                        let pane = pane.clone();
+                                                        move |_, _, cx| pane.update(cx, |pane, cx| pane.save_page(cx))
+                                                    },
+                                                ))
+                                                .item(
+                                                    PopupMenuItem::new("Mark area")
+                                                        .icon(::ui::menu::icon("square-dashed-mouse-pointer"))
+                                                        .on_click({
+                                                            let pane = pane.clone();
+                                                            move |_, window, cx| {
+                                                                pane.update(cx, |pane, cx| pane.toggle_annotation(window, cx))
+                                                            }
+                                                        }),
+                                                )
+                                                .menu_with_icon(
+                                                    "Zen mode",
+                                                    ::ui::menu::icon("fullscreen"),
+                                                    Box::new(crate::host::ToggleZenMode),
+                                                )
+                                                .separator()
+                                                .menu_with_icon(
+                                                    "History",
+                                                    ::ui::menu::icon("clock-fading"),
+                                                    Box::new(crate::browsing::ShowHistory),
+                                                )
+                                                .menu_with_icon(
+                                                    "Web bookmarks",
+                                                    ::ui::menu::icon("bookmark"),
+                                                    Box::new(crate::browsing::ShowBookmarks),
+                                                )
+                                            }
+                                        },
+                                    ))
+                                    .child(
+                                        canvas(move |bounds, _, _| more_bounds.set(Some(bounds)), |_, _, _, _| {})
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .size_full(),
+                                    ),
+                            ),
                     ),
-            )))
+                )
+            })
             // Which chat may act in the tab, if any (`agent_control`).
             .children(crate::host::agent_strip(cx.entity_id(), None, false, cx))
             .children(self.render_find(cx))
@@ -1422,13 +1444,8 @@ impl Render for BrowserPane {
             .when_some(self.page_menu.as_ref(), |pane, menu| {
                 // Over the page, as gpui's other menus are.
                 pane.child(
-                    deferred(
-                        anchored()
-                            .position(menu.position)
-                            .snap_to_window_with_margin(px(8.))
-                            .child(menu.menu.clone()),
-                    )
-                    .with_priority(1),
+                    deferred(anchored().position(menu.position).snap_to_window_with_margin(px(8.)).child(menu.menu.clone()))
+                        .with_priority(1),
                 )
             })
     }
@@ -1438,18 +1455,11 @@ impl Render for BrowserPane {
 /// segment sweeping across (the engine reports no progress fraction).
 fn loading_strip(accent: Hsla) -> impl IntoElement {
     div().absolute().left_0().right_0().bottom(px(-1.)).h(px(2.)).overflow_hidden().child(
-        div()
-            .absolute()
-            .top_0()
-            .h_full()
-            .w(relative(0.3))
-            .rounded_full()
-            .bg(accent)
-            .with_animation(
-                "page-loading",
-                Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(ease_in_out),
-                |bar, t| bar.left(relative(-0.3 + 1.3 * t)),
-            ),
+        div().absolute().top_0().h_full().w(relative(0.3)).rounded_full().bg(accent).with_animation(
+            "page-loading",
+            Animation::new(std::time::Duration::from_millis(1200)).repeat().with_easing(ease_in_out),
+            |bar, t| bar.left(relative(-0.3 + 1.3 * t)),
+        ),
     )
 }
 
@@ -1459,10 +1469,7 @@ impl BrowserPane {
     /// the pane on the same frame, so resizing doesn't make it jump.
     fn render_scrollbar(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let metrics = self.page.lock().unwrap().scroll;
-        let track = self
-            .last_geometry
-            .map(|(bounds, _)| bounds.size.height)
-            .unwrap_or(px(0.));
+        let track = self.last_geometry.map(|(bounds, _)| bounds.size.height).unwrap_or(px(0.));
         let thumb = metrics.and_then(|metrics| thumb_geometry(metrics, track));
         div()
             .id("page-scrollbar")
@@ -1492,10 +1499,7 @@ impl BrowserPane {
                     } else {
                         // Page up or down, like a native scrollbar's track.
                         let direction = if y < top { -1. } else { 1. };
-                        this.run_script(&format!(
-                            "window.scrollBy(0, {})",
-                            direction * metrics.viewport * 0.9
-                        ));
+                        this.run_script(&format!("window.scrollBy(0, {})", direction * metrics.viewport * 0.9));
                     }
                     cx.stop_propagation();
                 }),
@@ -1560,10 +1564,7 @@ impl BrowserPane {
         let Some(metrics) = self.page.lock().unwrap().scroll else {
             return;
         };
-        let track = self
-            .last_geometry
-            .map(|(bounds, _)| bounds.size.height)
-            .unwrap_or(px(0.));
+        let track = self.last_geometry.map(|(bounds, _)| bounds.size.height).unwrap_or(px(0.));
         let Some((_, height)) = thumb_geometry(metrics, track) else {
             return;
         };
@@ -1580,9 +1581,7 @@ impl BrowserPane {
         if let Some(metrics) = self.page.lock().unwrap().scroll.as_mut() {
             metrics.top = top;
         }
-        self.run_script(&format!(
-            "(document.scrollingElement || document.documentElement).scrollTop = {top}"
-        ));
+        self.run_script(&format!("(document.scrollingElement || document.documentElement).scrollTop = {top}"));
     }
 }
 
@@ -1592,9 +1591,7 @@ fn thumb_geometry(metrics: browser_engine::ScrollMetrics, track: Pixels) -> Opti
         return None;
     }
     let track_height = f64::from(f32::from(track));
-    let height = (track_height * metrics.viewport / metrics.document)
-        .max(24.)
-        .min(track_height);
+    let height = (track_height * metrics.viewport / metrics.document).max(24.).min(track_height);
     let range = metrics.document - metrics.viewport;
     let top = (metrics.top / range).clamp(0., 1.) * (track_height - height);
     Some((px(top as f32), px(height as f32)))
@@ -1604,8 +1601,7 @@ impl BrowserPane {
     /// The x position of the pane divider to the page's left, in window
     /// coordinates, once the page has been laid out.
     pub fn divider_x(&self) -> Option<f32> {
-        self.last_geometry
-            .map(|(bounds, _)| f32::from(bounds.origin.x))
+        self.last_geometry.map(|(bounds, _)| f32::from(bounds.origin.x))
     }
 
     /// The page's last reported vertical scroll position.
@@ -1618,16 +1614,12 @@ impl BrowserPane {
     pub fn thumb_center(&self) -> Option<(f32, f32)> {
         let (bounds, _) = self.last_geometry?;
         let (top, height) = thumb_geometry(self.scroll_metrics()?, bounds.size.height)?;
-        Some((
-            f32::from(bounds.origin.x + bounds.size.width + SCROLLBAR_WIDTH / 2.),
-            f32::from(bounds.origin.y + top + height / 2.),
-        ))
+        Some((f32::from(bounds.origin.x + bounds.size.width + SCROLLBAR_WIDTH / 2.), f32::from(bounds.origin.y + top + height / 2.)))
     }
 
     /// The page's top-left corner in window coordinates, once laid out.
     pub fn page_origin(&self) -> Option<(f32, f32)> {
-        self.last_geometry
-            .map(|(bounds, _)| (f32::from(bounds.origin.x), f32::from(bounds.origin.y)))
+        self.last_geometry.map(|(bounds, _)| (f32::from(bounds.origin.x), f32::from(bounds.origin.y)))
     }
 
     /// The page's shared state, for tests.
@@ -1659,7 +1651,13 @@ impl BrowserPane {
 
     /// [`Self::evaluate`] in a frame of the page (`Page::frames`'s id;
     /// `None`: the main frame), in that frame's own isolated app world.
-    pub fn evaluate_in_frame(&self, frame: Option<&str>, script: &str, timeout: std::time::Duration, cx: &App) -> Task<Result<String, String>> {
+    pub fn evaluate_in_frame(
+        &self,
+        frame: Option<&str>,
+        script: &str,
+        timeout: std::time::Duration,
+        cx: &App,
+    ) -> Task<Result<String, String>> {
         let Some(page) = self.page() else { return Task::ready(Err("This tab has no page loaded.".into())) };
         let (send, receive) = futures::channel::oneshot::channel::<Result<String, String>>();
         let done: browser_engine::EvalDone = Box::new(move |result| drop(send.send(result)));
@@ -1671,7 +1669,9 @@ impl BrowserPane {
         cx.background_spawn(async move {
             match futures::future::select(receive, timer).await {
                 futures::future::Either::Left((answer, _)) => answer.unwrap_or_else(|_| Err("The page went away.".into())),
-                futures::future::Either::Right(_) => Err(format!("The page didn’t answer within {} s: it is busy or has stopped responding.", timeout.as_secs())),
+                futures::future::Either::Right(_) => {
+                    Err(format!("The page didn’t answer within {} s: it is busy or has stopped responding.", timeout.as_secs()))
+                }
             }
         })
     }
@@ -1731,11 +1731,7 @@ impl Element for PageElement {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, Self::RequestLayoutState) {
-        let style = Style {
-            size: Size::full(),
-            flex_shrink: 1.,
-            ..Default::default()
-        };
+        let style = Style { size: Size::full(), flex_shrink: 1., ..Default::default() };
         (window.request_layout(style, [], cx), ())
     }
 
@@ -1755,8 +1751,7 @@ impl Element for PageElement {
         window.set_focus_handle(&page_focus, cx);
         // A frozen page keeps its size and its surface stays hidden.
         if self.pane.read(cx).frozen.is_none() {
-            self.pane
-                .update(cx, |pane, cx| pane.layout_page(bounds, clip, cx.entity_id(), window));
+            self.pane.update(cx, |pane, cx| pane.layout_page(bounds, clip, cx.entity_id(), window));
         }
         let visible = bounds.intersect(&clip);
         // The page covers this area; GPUI content below it must not take its input.
@@ -1785,9 +1780,8 @@ impl Element for PageElement {
             // The document's own background colour, as its script reports it,
             // never a frame pixel (a video at the page's edge would tint it).
             let background = pane.page.lock().unwrap().page_background.filter(|_| pane.revealed);
-            let color = background.map_or(::ui::colors(cx).document, |[r, g, b]| {
-                gpui_kit::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into()
-            });
+            let color = background
+                .map_or(::ui::colors(cx).document, |[r, g, b]| gpui_kit::rgb((r as u32) << 16 | (g as u32) << 8 | b as u32).into());
             // A translucent pane's live page shows alone: a fill beneath it
             // would show through it twice.
             if !(pane.translucent && pane.revealed && pane.frozen.is_none()) {
@@ -1887,16 +1881,14 @@ impl Element for PageElement {
         window.on_key_event(move |event: &KeyDownEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && focus.is_focused(window) {
                 pressed_keys.borrow_mut().insert(event.keystroke.key.clone());
-                pane.read(cx)
-                    .forward_key(KeyPhase::Down, Some(&event.keystroke));
+                pane.read(cx).forward_key(KeyPhase::Down, Some(&event.keystroke));
             }
         });
         let (pane, focus) = (self.pane.clone(), page_focus.clone());
         let pressed_keys = self.pane.read(cx).pressed_keys.clone();
         window.on_key_event(move |event: &KeyUpEvent, phase, window, cx| {
             if phase == DispatchPhase::Bubble && focus.is_focused(window) && pressed_keys.borrow_mut().remove(&event.keystroke.key) {
-                pane.read(cx)
-                    .forward_key(KeyPhase::Up, Some(&event.keystroke));
+                pane.read(cx).forward_key(KeyPhase::Up, Some(&event.keystroke));
             }
         });
         let (pane, focus) = (self.pane.clone(), page_focus);
@@ -1915,7 +1907,28 @@ pub enum KeyPhase {
     Modifiers,
 }
 
-actions!(browser_pane, [PageTab, PageBacktab, SavePage, FocusAddressBar, Back, Forward, Reload, HardReload, StopLoading, MarkArea, CapturePageToChat, FindInPage, FindNextInPage, FindPreviousInPage, ZoomIn, ZoomOut, ResetZoom]);
+actions!(
+    browser_pane,
+    [
+        PageTab,
+        PageBacktab,
+        SavePage,
+        FocusAddressBar,
+        Back,
+        Forward,
+        Reload,
+        HardReload,
+        StopLoading,
+        MarkArea,
+        CapturePageToChat,
+        FindInPage,
+        FindNextInPage,
+        FindPreviousInPage,
+        ZoomIn,
+        ZoomOut,
+        ResetZoom
+    ]
+);
 
 /// Chrome's zoom levels, which ⌘+ and ⌘− step through.
 const ZOOM_LEVELS: [f64; 16] = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1., 1.1, 1.25, 1.5, 1.75, 2., 2.5, 3., 4.];
@@ -2032,9 +2045,30 @@ impl BrowserPane {
                 .border_b_1()
                 .border_color(c.border)
                 .child(div().flex_1().max_w(px(320.)).child(::ui::TextField::input(&field).small().leading_icon("search")))
-                .child(::ui::Button::new("find-previous").icon("arrow-up").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Previous match"), "browser::FindPrevious", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(false, cx))))
-                .child(::ui::Button::new("find-next").icon("arrow-down").quiet().small().tooltip_with(crate::keymap::tip(::ui::Tip::new("Next match"), "browser::FindNext", cx)).on_click(cx.listener(|this, _, _, cx| this.find_again(true, cx))))
-                .child(::ui::Button::new("find-close").icon("x").quiet().small().tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx)))),
+                .child(
+                    ::ui::Button::new("find-previous")
+                        .icon("arrow-up")
+                        .quiet()
+                        .small()
+                        .tooltip_with(crate::keymap::tip(::ui::Tip::new("Previous match"), "browser::FindPrevious", cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.find_again(false, cx))),
+                )
+                .child(
+                    ::ui::Button::new("find-next")
+                        .icon("arrow-down")
+                        .quiet()
+                        .small()
+                        .tooltip_with(crate::keymap::tip(::ui::Tip::new("Next match"), "browser::FindNext", cx))
+                        .on_click(cx.listener(|this, _, _, cx| this.find_again(true, cx))),
+                )
+                .child(
+                    ::ui::Button::new("find-close")
+                        .icon("x")
+                        .quiet()
+                        .small()
+                        .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                        .on_click(cx.listener(|this, _, window, cx| this.close_find(window, cx))),
+                ),
         )
     }
 }
@@ -2184,11 +2218,7 @@ mod platform {
         }
         unsafe {
             let utf8: *const std::ffi::c_char = msg_send![text, UTF8String];
-            if utf8.is_null() {
-                String::new()
-            } else {
-                std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned()
-            }
+            if utf8.is_null() { String::new() } else { std::ffi::CStr::from_ptr(utf8).to_string_lossy().into_owned() }
         }
     }
 
@@ -2229,10 +2259,7 @@ mod platform {
 
     /// The same, built from GPUI's keystroke when AppKit's current event isn't
     /// the key (events sent straight to the window, as background tests do).
-    pub fn keystroke_input(
-        phase: super::KeyPhase,
-        keystroke: &gpui_kit::Keystroke,
-    ) -> Option<KeyInput> {
+    pub fn keystroke_input(phase: super::KeyPhase, keystroke: &gpui_kit::Keystroke) -> Option<KeyInput> {
         let (key_code, special) = mac_key(&keystroke.key)?;
         let character = special.or_else(|| {
             keystroke
@@ -2242,8 +2269,7 @@ mod platform {
                 .filter(|text| text.chars().count() == 1)
                 .and_then(|text| text.encode_utf16().next())
         })?;
-        let unmodified =
-            special.unwrap_or_else(|| keystroke.key.encode_utf16().next().unwrap_or(0));
+        let unmodified = special.unwrap_or_else(|| keystroke.key.encode_utf16().next().unwrap_or(0));
         let modifiers = &keystroke.modifiers;
         let mut flags = 0;
         if modifiers.shift {
@@ -2344,10 +2370,7 @@ mod platform {
                 let (Some(first), None) = (chars.next(), chars.next()) else {
                     return None;
                 };
-                LAYOUT
-                    .iter()
-                    .find(|(character, _)| *character == first.to_ascii_lowercase())
-                    .map(|(_, code)| (*code, None))
+                LAYOUT.iter().find(|(character, _)| *character == first.to_ascii_lowercase()).map(|(_, code)| (*code, None))
             }
         }
     }
@@ -2535,10 +2558,7 @@ impl BrowserPane {
             }
             // Downloads never wait for anything.
             let busy = self.page_menu.is_some() || window.has_active_dialog(cx);
-            let next = state
-                .requests
-                .iter()
-                .position(|request| !busy || matches!(request.kind, PageRequestKind::Download { .. }));
+            let next = state.requests.iter().position(|request| !busy || matches!(request.kind, PageRequestKind::Download { .. }));
             match next {
                 Some(index) => state.requests.remove(index),
                 None => {
@@ -2594,7 +2614,11 @@ impl BrowserPane {
                 let what = permission_label(&what);
                 self.request_dialog(id, window, cx, answer, move |question, answer| {
                     let (allow, block) = (answer.clone(), answer);
-                    let question = question.title(format!("{host} wants to {what}")).confirm("Allow").cancel("Block").on_cancel(move |_, _| block.borrow_mut().send(Some((false, true))));
+                    let question = question
+                        .title(format!("{host} wants to {what}"))
+                        .confirm("Allow")
+                        .cancel("Block")
+                        .on_cancel(move |_, _| block.borrow_mut().send(Some((false, true))));
                     (question, Box::new(move |_: &mut Window, _: &mut App| allow.borrow_mut().send(Some((true, true)))))
                 });
             }
@@ -2636,7 +2660,9 @@ impl BrowserPane {
                     let proceed = answer.clone();
                     let question = question
                         .title("Your connection isn’t private")
-                        .description(format!("{host}’s certificate isn’t trusted ({error}). Someone may be trying to read what you send it."))
+                        .description(format!(
+                            "{host}’s certificate isn’t trusted ({error}). Someone may be trying to read what you send it."
+                        ))
                         .confirm("Back to safety");
                     let question = if can_proceed {
                         question.cancel(format!("Continue to {host}")).on_cancel(move |_, _| proceed.borrow_mut().send(Some(true)))
@@ -2828,9 +2854,9 @@ fn permission_label(what: &str) -> String {
 
 /// The downloads folder: `NOTOLIBRA_DOWNLOAD_DIR`, else ~/Downloads.
 fn dirs_downloads() -> PathBuf {
-    std::env::var_os("NOTOLIBRA_DOWNLOAD_DIR").map(PathBuf::from).unwrap_or_else(|| {
-        PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads")
-    })
+    std::env::var_os("NOTOLIBRA_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Downloads"))
 }
 
 /// A download the app tools asked the engine for (`download_file`, when a
@@ -2869,7 +2895,11 @@ impl BrowserPane {
         let mut source = crate::audio::Source::new("page", crate::audio::Kind::Page, title, browser_data::url::host(&state.url));
         source.favicon = state.favicon.clone();
         source.playing = match audible {
-            Some(_) => (state.audio.sounding(audible) && !state.audio.paused) || audible == Some(true) || ((state.audio.muted || state.audio.silenced) && !state.audio.paused),
+            Some(_) => {
+                (state.audio.sounding(audible) && !state.audio.paused)
+                    || audible == Some(true)
+                    || ((state.audio.muted || state.audio.silenced) && !state.audio.paused)
+            }
             None => state.audio.playing(),
         };
         vec![source]
@@ -2903,7 +2933,9 @@ impl BrowserPane {
     /// Web Audio gains, for verification runs (`AUDIO_SCRIPT`'s `levels`):
     /// written to the page's title as `levels:<nonce>:{…}`.
     pub fn report_audio_levels(&self, nonce: u32) {
-        self.run_script(&format!("document.title = 'levels:{nonce}:' + JSON.stringify(window.__notolibraAudio ? window.__notolibraAudio.levels() : null)"));
+        self.run_script(&format!(
+            "document.title = 'levels:{nonce}:' + JSON.stringify(window.__notolibraAudio ? window.__notolibraAudio.levels() : null)"
+        ));
     }
 }
 
@@ -2922,7 +2954,11 @@ fn claimed_download(url: &str, file_name: &str) -> Option<PathBuf> {
     let index = claims.iter().position(|claim| claim.url == url).or_else(|| (claims.len() == 1).then_some(0))?;
     let claim = claims.remove(index);
     let _ = std::fs::create_dir_all(&claim.folder);
-    let name = std::path::Path::new(file_name).file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "download".into());
+    let name = std::path::Path::new(file_name)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "download".into());
     let path = claim.folder.join(name);
     *claim.saved.lock().unwrap() = Some(path.clone());
     Some(path)
@@ -2942,14 +2978,17 @@ fn download_path(file_name: &str) -> PathBuf {
         Some((stem, extension)) if !stem.is_empty() => (stem.to_owned(), format!(".{extension}")),
         _ => (name.clone(), String::new()),
     };
-    (1..)
-        .map(|n| directory.join(format!("{stem} ({n}){extension}")))
-        .find(|path| !path.exists())
-        .unwrap_or(candidate)
+    (1..).map(|n| directory.join(format!("{stem} ({n}){extension}"))).find(|path| !path.exists()).unwrap_or(candidate)
 }
 
 impl EntityInputHandler for BrowserPane {
-    fn text_for_range(&mut self, _: std::ops::Range<usize>, _: &mut Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        _: std::ops::Range<usize>,
+        _: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         None
     }
 
@@ -3001,7 +3040,13 @@ impl EntityInputHandler for BrowserPane {
         self.ime_marked = Some(0..length);
     }
 
-    fn bounds_for_range(&mut self, _: std::ops::Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _: std::ops::Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let (x, y, width, height) = self.page()?.ime_caret_rect()?;
         let (left, top) = self.page_origin()?;
         Some(Bounds::new(point(px(left + x), px(top + y)), size(px(width.max(1.)), px(height.max(1.)))))
@@ -3024,16 +3069,18 @@ impl BrowserPane {
         let kinds = state
             .requests
             .iter()
-            .map(|request| match &request.kind {
-                PageRequestKind::Select { .. } => "select",
-                PageRequestKind::ContextMenu { .. } => "context-menu",
-                PageRequestKind::Permission { .. } => "permission",
-                PageRequestKind::Auth { .. } => "auth",
-                PageRequestKind::Certificate { .. } => "certificate",
-                PageRequestKind::FileChooser { .. } => "file-chooser",
-                PageRequestKind::Download { .. } => "download",
-            }
-            .to_owned())
+            .map(|request| {
+                match &request.kind {
+                    PageRequestKind::Select { .. } => "select",
+                    PageRequestKind::ContextMenu { .. } => "context-menu",
+                    PageRequestKind::Permission { .. } => "permission",
+                    PageRequestKind::Auth { .. } => "auth",
+                    PageRequestKind::Certificate { .. } => "certificate",
+                    PageRequestKind::FileChooser { .. } => "file-chooser",
+                    PageRequestKind::Download { .. } => "download",
+                }
+                .to_owned()
+            })
             .collect();
         (kinds, self.page_menu.is_some())
     }

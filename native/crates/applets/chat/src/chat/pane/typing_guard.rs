@@ -77,7 +77,12 @@ impl TypingGuard {
 impl ChatPane {
     /// The requests of the shown chat go through the guard.
     pub(super) fn guard_requests(&mut self, cx: &mut Context<Self>) {
-        let ids: Vec<String> = self.thread.as_ref().and_then(|id| self.hub.read(cx).service.engine().thread(id)).map(|t| t.approvals.iter().map(|a| a.request_id.clone()).collect()).unwrap_or_default();
+        let ids: Vec<String> = self
+            .thread
+            .as_ref()
+            .and_then(|id| self.hub.read(cx).service.engine().thread(id))
+            .map(|t| t.approvals.iter().map(|a| a.request_id.clone()).collect())
+            .unwrap_or_default();
         self.typing_guard.requests(ids.iter().map(String::as_str), Instant::now());
         self.schedule_release(cx);
     }

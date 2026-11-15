@@ -87,7 +87,13 @@ pub fn blocks_in(text: &str, tree: &Tree) -> Vec<BlockRecord> {
     let ids = identified_blocks(text, tree);
     let mut result = Vec::new();
     let mut headings: Vec<(usize, String)> = Vec::new();
-    fn visit(node: Node<'_>, text: &str, ids: &[crate::embeds::IdentifiedBlock], headings: &mut Vec<(usize, String)>, out: &mut Vec<BlockRecord>) {
+    fn visit(
+        node: Node<'_>,
+        text: &str,
+        ids: &[crate::embeds::IdentifiedBlock],
+        headings: &mut Vec<(usize, String)>,
+        out: &mut Vec<BlockRecord>,
+    ) {
         let kind = node.kind();
         let block = matches!(kind, ListItem | Paragraph | Blockquote | Table | FencedCode | CodeBlock) || heading_level(kind).is_some();
         let mut descend = true;
@@ -108,11 +114,8 @@ pub fn blocks_in(text: &str, tree: &Tree) -> Vec<BlockRecord> {
                         headings.pop();
                     }
                 }
-                let nested: Vec<Node<'_>> = if kind == ListItem {
-                    node.children().filter(|c| c.is(BulletList) || c.is(OrderedList)).collect()
-                } else {
-                    Vec::new()
-                };
+                let nested: Vec<Node<'_>> =
+                    if kind == ListItem { node.children().filter(|c| c.is(BulletList) || c.is(OrderedList)).collect() } else { Vec::new() };
                 let own_to = nested.iter().map(|n| n.from() as usize).min().unwrap_or(to);
                 let block_text = strip_lead(strip_trailing_ids(&text[from..own_to])).trim().to_owned();
                 let mut parents = Vec::new();
@@ -162,10 +165,7 @@ pub fn blocks_in(text: &str, tree: &Tree) -> Vec<BlockRecord> {
 
 /// `blockAt`: the smallest block containing `position` (inclusive ends).
 pub fn block_at(blocks: &[BlockRecord], position: usize) -> Option<&BlockRecord> {
-    blocks
-        .iter()
-        .filter(|b| b.from <= position && position <= b.to)
-        .min_by_key(|b| b.to - b.from)
+    blocks.iter().filter(|b| b.from <= position && position <= b.to).min_by_key(|b| b.to - b.from)
 }
 
 /// `identifyBlock`'s edit: where to insert the `^id` marker and its text
@@ -178,13 +178,14 @@ pub fn identify_edit(text: &str, block: &BlockRecord, id: &str) -> Option<(usize
     let inline = matches!(block.kind, NodeKind::ListItem | NodeKind::Paragraph)
         || matches!(
             block.kind,
-            NodeKind::ATXHeading1 | NodeKind::ATXHeading2 | NodeKind::ATXHeading3 | NodeKind::ATXHeading4 | NodeKind::ATXHeading5 | NodeKind::ATXHeading6
+            NodeKind::ATXHeading1
+                | NodeKind::ATXHeading2
+                | NodeKind::ATXHeading3
+                | NodeKind::ATXHeading4
+                | NodeKind::ATXHeading5
+                | NodeKind::ATXHeading6
         );
-    if inline {
-        Some((text[..block.own_to].trim_end().len(), format!(" ^{id}")))
-    } else {
-        Some((block.to, format!("\n\n^{id}\n")))
-    }
+    if inline { Some((text[..block.own_to].trim_end().len(), format!(" ^{id}"))) } else { Some((block.to, format!("\n\n^{id}\n"))) }
 }
 
 /// `blockTarget(path, id)`: `/path#^id` without `.md`, `%#|[]?` escaped.

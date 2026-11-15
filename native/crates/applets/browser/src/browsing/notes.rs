@@ -131,7 +131,12 @@ fn migrate_legacy(root: &Path, index: Arc<BookmarkIndex>) {
         };
         match browser_data::bookmark_notes::write_tree(store, &target, None, &tree, &|_| true) {
             Ok(written) => {
-                log::info!("bookmarks: {} old bookmarks written as notes in {} ({} already had notes)", written.added, target.folder, written.existing);
+                log::info!(
+                    "bookmarks: {} old bookmarks written as notes in {} ({} already had notes)",
+                    written.added,
+                    target.folder,
+                    written.existing
+                );
                 if let Err(error) = store.retire_legacy_bookmarks() {
                     log::warn!("bookmarks: {error}");
                 }

@@ -22,8 +22,26 @@ pub struct PaneDescriptor {
 /// neighbour closes, and lend space last. ("pavilion" is a retired applet's
 /// id, kept so layouts saved by older versions still parse.)
 pub const TOOL_KINDS: &[&str] = &[
-    "files", "search", "bookmarks", "recent", "outline", "calendar", "activity", "references", "graph", "ebooks",
-    "chat", "tasks", "schedule", "pomodoro", "feeds", "terminal", "timer", "piano", "learn", "pavilion",
+    "files",
+    "search",
+    "bookmarks",
+    "recent",
+    "outline",
+    "calendar",
+    "activity",
+    "references",
+    "graph",
+    "ebooks",
+    "chat",
+    "tasks",
+    "schedule",
+    "pomodoro",
+    "feeds",
+    "terminal",
+    "timer",
+    "piano",
+    "learn",
+    "pavilion",
 ];
 
 pub fn is_tool_kind(kind: &str) -> bool {
@@ -86,9 +104,7 @@ impl PaneDescriptor {
             "code" => last().unwrap_or_else(|| "Code".into()),
             // A score's file name without `.ly` (the Score applet, docs/sheet-music.md).
             "score" => last().map(|name| name.strip_suffix(".ly").unwrap_or(&name).to_owned()).unwrap_or_else(|| "Score".into()),
-            "note" | "pdf" | "epub" => last()
-                .map(|name| strip_md(&name).to_owned())
-                .unwrap_or_else(|| "Note".into()),
+            "note" | "pdf" | "epub" => last().map(|name| strip_md(&name).to_owned()).unwrap_or_else(|| "Note".into()),
             "launcher" => "New tab".into(),
             // A page's title as last known (imported tabs), else its address.
             "browser" => match self.state.get("title") {
@@ -442,7 +458,11 @@ impl Layout {
                 root: node(grid.get("root")?)?,
                 width: grid.get("width").and_then(Value::as_f64).unwrap_or(1200.),
                 height: grid.get("height").and_then(Value::as_f64).unwrap_or(800.),
-                orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") { Orientation::Vertical } else { Orientation::Horizontal },
+                orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") {
+                    Orientation::Vertical
+                } else {
+                    Orientation::Horizontal
+                },
             },
             active_group: object.get("activeGroup").and_then(Value::as_str).map(str::to_owned),
             floating: object
@@ -504,7 +524,11 @@ fn read_minimized(raw: &Value) -> Option<MinimizedGroup> {
         Some(Bounds::new(number("left")?, number("top")?, number("width")?, number("height")?)).filter(|b| b.width > 0. && b.height > 0.)
     });
     Some(MinimizedGroup {
-        group: Group { id: data.get("id")?.as_str()?.to_owned(), active_view: data.get("activeView").and_then(Value::as_str).map(str::to_owned), views },
+        group: Group {
+            id: data.get("id")?.as_str()?.to_owned(),
+            active_view: data.get("activeView").and_then(Value::as_str).map(str::to_owned),
+            views,
+        },
         bounds,
         anchor: raw.get("anchor").and_then(DockAnchor::parse),
     })
@@ -629,10 +653,8 @@ pub fn decode_layout(value: &Value) -> Option<Layout> {
         if raw.get("type").and_then(Value::as_str) == Some("branch")
             && let Some(children) = raw.get("data").and_then(Value::as_array)
         {
-            let children = children
-                .iter()
-                .map(|child| walk(child, depth + 1, count, panels, used, groups, size))
-                .collect::<Option<Vec<_>>>()?;
+            let children =
+                children.iter().map(|child| walk(child, depth + 1, count, panels, used, groups, size)).collect::<Option<Vec<_>>>()?;
             return Some(GridNode { size: size(raw.get("size")), visible, data: NodeData::Branch(children) });
         }
         if raw.get("type").and_then(Value::as_str) != Some("leaf") {
@@ -729,7 +751,11 @@ pub fn decode_layout(value: &Value) -> Option<Layout> {
             root,
             width: size(grid.get("width")).unwrap_or(1200.),
             height: size(grid.get("height")).unwrap_or(800.),
-            orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") { Orientation::Vertical } else { Orientation::Horizontal },
+            orientation: if grid.get("orientation").and_then(Value::as_str) == Some("VERTICAL") {
+                Orientation::Vertical
+            } else {
+                Orientation::Horizontal
+            },
         },
         active_group,
         floating,
@@ -785,7 +811,8 @@ mod tests {
 
     #[test]
     fn retains_future_pane_resources_and_state_without_treating_a_position_as_a_source() {
-        let future = json!({ "kind": "conversation", "resource": "session-42", "state": { "workingDirectory": "Course", "contextPaneId": "a" } });
+        let future =
+            json!({ "kind": "conversation", "resource": "session-42", "state": { "workingDirectory": "Course", "contextPaneId": "a" } });
         assert_eq!(PaneDescriptor::parse(&future).unwrap().to_value(), future);
         assert!(PaneDescriptor::parse(&json!({ "kind": "note", "state": {} })).is_none());
         assert!(!PaneDescriptor::parse(&future).unwrap().is_preview());

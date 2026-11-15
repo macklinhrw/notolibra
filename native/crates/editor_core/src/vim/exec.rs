@@ -12,7 +12,7 @@ use super::motion::{self, Kind, Motion, Target as MTarget, Want};
 use super::object::{self, in_indent};
 use super::parse::{Act, Cmd, InsertAt, Op, ScrollCmd, Target, VKind};
 use super::registers::{Register, RegisterKind};
-use super::{HostRequest, ModeState, Prompt, Repeatable, RepeatRec, Run, Scroll, Vim, VimHost, search};
+use super::{HostRequest, ModeState, Prompt, RepeatRec, Repeatable, Run, Scroll, Vim, VimHost, search};
 
 /// The text an operator works on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,7 +21,13 @@ pub(crate) enum Span {
     /// First and last line numbers.
     Lines(usize, usize),
     /// Lines, and screen columns `left..=right` (`to_end`: each line's end).
-    Block { first: usize, last: usize, left: usize, right: usize, to_end: bool },
+    Block {
+        first: usize,
+        last: usize,
+        left: usize,
+        right: usize,
+        to_end: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +184,10 @@ impl Vim {
                 };
                 if c == 's' {
                     // `s` on an empty line still inserts.
-                    let empty = { let st = run.state(); st.line_at(cursor(st)).is_empty() };
+                    let empty = {
+                        let st = run.state();
+                        st.line_at(cursor(st)).is_empty()
+                    };
                     if empty {
                         let begin = Repeatable::Normal(cmd.clone());
                         self.start_insert(run, InsertAt::Before, 1, Some(begin), false);
@@ -195,7 +204,10 @@ impl Vim {
                 Some(ok)
             }
             Act::Join { spaces } => {
-                let line = { let st = run.state(); st.line_at(cursor(st)).number };
+                let line = {
+                    let st = run.state();
+                    st.line_at(cursor(st)).number
+                };
                 let ok = self.join(run, line, line + n.max(2) - 1, spaces);
                 if ok {
                     self.remember(Repeatable::Normal(cmd));
@@ -398,7 +410,16 @@ impl Vim {
     /// Where a motion goes from `from`, or `None` when it can't move (with
     /// a message for errors).
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn resolve(&mut self, buf: &Buf, host: &dyn VimHost, from: usize, motion: &Motion, count: Option<usize>, op: Option<Op>, visual: bool) -> Option<MTarget> {
+    pub(crate) fn resolve(
+        &mut self,
+        buf: &Buf,
+        host: &dyn VimHost,
+        from: usize,
+        motion: &Motion,
+        count: Option<usize>,
+        op: Option<Op>,
+        visual: bool,
+    ) -> Option<MTarget> {
         use Kind::*;
         use Motion::*;
         let n = count.unwrap_or(1).max(1);
@@ -607,7 +628,15 @@ impl Vim {
     }
 
     /// `find`, a match counting from its end when `by_end` (an `e` offset).
-    pub(crate) fn find_by(&mut self, buf: &Buf, pattern: &str, from: usize, forward: bool, count: usize, by_end: bool) -> Option<search::Hit> {
+    pub(crate) fn find_by(
+        &mut self,
+        buf: &Buf,
+        pattern: &str,
+        from: usize,
+        forward: bool,
+        count: usize,
+        by_end: bool,
+    ) -> Option<search::Hit> {
         let compiled = match self.compile(pattern) {
             Ok(p) => p,
             Err(e) => {
@@ -651,22 +680,32 @@ impl Vim {
                 Span::Block { first, last, left, right, to_end } => search::Area::Block { first, last, left, right, to_end },
             }
         });
-        search::Ctx { buf, visual, cursor: match &self.mode {
-            ModeState::Visual(v) => v.head,
-            _ => buf.state.selection().main().head(),
-        } }
+        search::Ctx {
+            buf,
+            visual,
+            cursor: match &self.mode {
+                ModeState::Visual(v) => v.head,
+                _ => buf.state.selection().main().head(),
+            },
+        }
     }
 
     /// A pattern, compiled once while it stays the same.
     pub(crate) fn compile(&mut self, pattern: &str) -> Result<search::Pattern, String> {
         let replacement = self.last_sub.as_ref().map(|s| s.replacement.clone());
-        let key = format!("{}{}{}\0{pattern}", u8::from(self.options.ignore_case), u8::from(self.options.smart_case), replacement.as_deref().unwrap_or(""));
+        let key = format!(
+            "{}{}{}\0{pattern}",
+            u8::from(self.options.ignore_case),
+            u8::from(self.options.smart_case),
+            replacement.as_deref().unwrap_or("")
+        );
         if let Some((k, _, p)) = &self.pattern_cache
             && *k == key
         {
             return Ok(p.clone());
         }
-        let compiled = search::translate(pattern, self.options.ignore_case, self.options.smart_case, replacement.as_deref()).map_err(|e| e.0)?;
+        let compiled =
+            search::translate(pattern, self.options.ignore_case, self.options.smart_case, replacement.as_deref()).map_err(|e| e.0)?;
         self.pattern_cache = Some((key, true, compiled.clone()));
         Ok(compiled)
     }
@@ -730,7 +769,15 @@ impl Vim {
 
     /// Where a search with `offset` lands, and how an operator takes it
     /// (`:h search-offset`: a line offset is linewise, `e` inclusive).
-    pub(crate) fn search_target(&mut self, buf: &Buf, from: usize, pattern: &str, forward: bool, offset: Offset, count: usize) -> Option<(usize, Kind)> {
+    pub(crate) fn search_target(
+        &mut self,
+        buf: &Buf,
+        from: usize,
+        pattern: &str,
+        forward: bool,
+        offset: Offset,
+        count: usize,
+    ) -> Option<(usize, Kind)> {
         // A character offset is taken back first, so `n` after `/x/s-1`
         // doesn't find the same match (Vim's do_search).
         let origin = match offset {
@@ -818,7 +865,11 @@ impl Vim {
                     Some(Region { span: Span::Lines(first, last.min(buf.lines())), start: from })
                 }
                 Target::Object(object, inner) => object::select(&buf, from, *object, *inner, cmd.n()).map(|r| Region {
-                    span: if r.linewise { Span::Lines(buf.line_at(r.from).number, buf.line_at(r.to).number) } else { Span::Chars(r.from, r.to) },
+                    span: if r.linewise {
+                        Span::Lines(buf.line_at(r.from).number, buf.line_at(r.to).number)
+                    } else {
+                        Span::Chars(r.from, r.to)
+                    },
                     start: r.from,
                 }),
                 Target::Motion(m) => {
@@ -852,7 +903,13 @@ impl Vim {
                             VKind::Block => {
                                 let end = buf.prev(b).max(a);
                                 let (ca, cb) = (buf.col(a), buf.col(end));
-                                Span::Block { first: buf.line_at(a).number, last: buf.line_at(end).number, left: ca.min(cb), right: ca.max(cb), to_end: false }
+                                Span::Block {
+                                    first: buf.line_at(a).number,
+                                    last: buf.line_at(end).number,
+                                    left: ca.min(cb),
+                                    right: ca.max(cb),
+                                    to_end: false,
+                                }
                             }
                         };
                         Region { span, start: a }
@@ -933,7 +990,10 @@ impl Vim {
                     }
                 }
                 Span::Block { first, last, left, right, to_end } => {
-                    let specs: Vec<_> = (first..=last).filter_map(|n| block_cols(&buf, buf.line(n), left, right, to_end)).map(|(s, e)| ChangeSpec::delete(s, e)).collect();
+                    let specs: Vec<_> = (first..=last)
+                        .filter_map(|n| block_cols(&buf, buf.line(n), left, right, to_end))
+                        .map(|(s, e)| ChangeSpec::delete(s, e))
+                        .collect();
                     let top = buf.line(first);
                     let pos = buf.pos_at_col(top, left, true);
                     let end = block_cols(&buf, top, left, right, to_end).map_or(pos, |(_, e)| e);
@@ -957,7 +1017,9 @@ impl Vim {
             let (pos, ends) = match region.span {
                 Span::Chars(a, b) => (region.start, (a, b)),
                 Span::Lines(f, l) => (region.start, (buf.line(f).from, buf.line(l).to)),
-                Span::Block { first, last, left, .. } => (buf.pos_at_col(buf.line(first), left, false), (buf.line(first).from, buf.line(last).to)),
+                Span::Block { first, last, left, .. } => {
+                    (buf.pos_at_col(buf.line(first), left, false), (buf.line(first).from, buf.line(last).to))
+                }
             };
             let pos = buf.clamp_normal(pos);
             (register, st.select(EditorSelection::single_cursor(pos)), ends)
@@ -1122,7 +1184,11 @@ impl Vim {
             let tr = st.update([ChangeSpec::replace(start.from, end, acc.clone())]);
             // On a grapheme of the joined line.
             let line_end = start.from + acc.len();
-            let pos = if pos >= line_end && line_end > start.from { start.from + crate::text::cluster_break(&acc, acc.len(), false) } else { pos };
+            let pos = if pos >= line_end && line_end > start.from {
+                start.from + crate::text::cluster_break(&acc, acc.len(), false)
+            } else {
+                pos
+            };
             tr.with_cursor(pos).user_event("input")
         };
         self.push(run, tr);
@@ -1432,12 +1498,19 @@ impl Vim {
             match s {
                 ScrollCmd::Cursor { at, first_non_blank } => {
                     let number = count.unwrap_or(line).clamp(1, lines);
-                    let pos = if first_non_blank { buf.first_non_blank(buf.line(number)) } else if number == line { from } else { at_line(number) };
+                    let pos = if first_non_blank {
+                        buf.first_non_blank(buf.line(number))
+                    } else if number == line {
+                        from
+                    } else {
+                        at_line(number)
+                    };
                     (Some(pos), Scroll::Cursor(at))
                 }
                 ScrollCmd::Lines { down } => {
                     let n = count.unwrap_or(1).max(1);
-                    let (new_top, new_bottom) = if down { (top + n, bottom + n) } else { (top.saturating_sub(n).max(1), bottom.saturating_sub(n)) };
+                    let (new_top, new_bottom) =
+                        if down { (top + n, bottom + n) } else { (top.saturating_sub(n).max(1), bottom.saturating_sub(n)) };
                     let pos = if line < new_top {
                         Some(at_line(new_top))
                     } else if line > new_bottom && new_bottom >= 1 {
@@ -1494,11 +1567,8 @@ fn word_under(buf: &Buf, pos: usize) -> Option<(usize, usize)> {
     let col = pos - line.from;
     let find = |pred: &dyn Fn(char) -> bool| -> Option<(usize, usize)> {
         // Under the cursor, else the first after it.
-        let mut start = if text[col..].chars().next().is_some_and(pred) {
-            col
-        } else {
-            col + text[col..].char_indices().find(|&(_, c)| pred(c))?.0
-        };
+        let mut start =
+            if text[col..].chars().next().is_some_and(pred) { col } else { col + text[col..].char_indices().find(|&(_, c)| pred(c))?.0 };
         while let Some(c) = text[..start].chars().next_back() {
             if !pred(c) {
                 break;
@@ -1555,7 +1625,10 @@ pub(crate) fn parse_offset(text: &str) -> Result<(Offset, Option<String>), Strin
             "" => Ok(0),
             "+" => Ok(1),
             "-" => Ok(-1),
-            _ => s.trim_start_matches('+').parse::<i64>().map_err(|_| format!("E59: invalid search offset: {text} (supported: [+-]N, e[+-N], s[+-N], b[+-N] and ;/next)")),
+            _ => s
+                .trim_start_matches('+')
+                .parse::<i64>()
+                .map_err(|_| format!("E59: invalid search offset: {text} (supported: [+-]N, e[+-N], s[+-N], b[+-N] and ;/next)")),
         }
     };
     let offset = match off.chars().next() {
@@ -1728,7 +1801,11 @@ impl Vim {
             while !undo.original.is_char_boundary(at) {
                 at -= 1;
             }
-            (st.update([ChangeSpec::replace(line.from, line.to, undo.original.clone())]).with_cursor(line.from + at).user_event("input"), current, col)
+            (
+                st.update([ChangeSpec::replace(line.from, line.to, undo.original.clone())]).with_cursor(line.from + at).user_event("input"),
+                current,
+                col,
+            )
         };
         self.undoing_line = true;
         self.push(run, tr);

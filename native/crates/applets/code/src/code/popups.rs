@@ -325,7 +325,8 @@ pub fn hover_markdown(text: &str, fallback_language: &str) -> Vec<HoverBlock> {
                 "c++" => "cpp",
                 other => other,
             };
-            let highlights = code_highlight::language_for_info(info).map(|language| code_highlight::highlight(&language, &code)).unwrap_or_default();
+            let highlights =
+                code_highlight::language_for_info(info).map(|language| code_highlight::highlight(&language, &code)).unwrap_or_default();
             if !code.trim().is_empty() {
                 blocks.push(HoverBlock::Code { text: code, highlights });
             }
@@ -364,7 +365,8 @@ fn decode_entities(text: &str) -> std::borrow::Cow<'_, str> {
     if !text.contains('&') {
         return text.into();
     }
-    const ENTITIES: [(&str, &str); 7] = [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&amp;", "&")];
+    const ENTITIES: [(&str, &str); 7] =
+        [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&#x27;", "'"), ("&amp;", "&")];
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('&') {
@@ -437,7 +439,8 @@ pub fn inline_markdown(text: &str) -> (String, Vec<(std::ops::Range<usize>, Inli
             i += close + 2;
             continue;
         }
-        if c == '*' && chars.get(i + 1) == Some(&'*')
+        if c == '*'
+            && chars.get(i + 1) == Some(&'*')
             && let Some(close) = (i + 2..chars.len().saturating_sub(1)).find(|&j| chars[j] == '*' && chars[j + 1] == '*')
         {
             let start = out.len();
@@ -603,7 +606,11 @@ impl CodeEditor {
         trigger: Trigger,
         manual: bool,
         cx: &mut Context<Self>,
-    ) -> Option<(Option<std::pin::Pin<Box<dyn std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>>>>>, usize, bool)> {
+    ) -> Option<(
+        Option<std::pin::Pin<Box<dyn std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>>>>>,
+        usize,
+        bool,
+    )> {
         if !self.language_on() || self.selections().len() != 1 {
             self.completion.close();
             cx.notify();
@@ -630,7 +637,14 @@ impl CodeEditor {
         }
     }
 
-    fn finish_completion(&mut self, answer: Option<code_lsp::Versioned<code_lsp::CompletionList>>, start: usize, local: bool, manual: bool, cx: &mut Context<Self>) {
+    fn finish_completion(
+        &mut self,
+        answer: Option<code_lsp::Versioned<code_lsp::CompletionList>>,
+        start: usize,
+        local: bool,
+        manual: bool,
+        cx: &mut Context<Self>,
+    ) {
         let head = self.primary().head;
         let version = self.document.read(cx).version();
         let (items, incomplete, list_version) = if local {
@@ -695,9 +709,22 @@ impl CodeEditor {
             }
             return;
         }
-        let (source, language) = (hover_docs::Source::from_server_id(self.document.read(cx).lsp_server().unwrap_or("")), self.language(cx).id);
+        let (source, language) =
+            (hover_docs::Source::from_server_id(self.document.read(cx).lsp_server().unwrap_or("")), self.language(cx).id);
         let by_typing = self.completion.opening_by_typing;
-        self.completion.session = Some(Session { word_start: start, items, version: list_version, incomplete, typed: None, filtered: Vec::new(), selected: 0, source, language, doc: None, by_typing });
+        self.completion.session = Some(Session {
+            word_start: start,
+            items,
+            version: list_version,
+            incomplete,
+            typed: None,
+            filtered: Vec::new(),
+            selected: 0,
+            source,
+            language,
+            doc: None,
+            by_typing,
+        });
         self.refilter(cx);
     }
 
@@ -708,7 +735,11 @@ impl CodeEditor {
         let head = self.primary().head;
         let single = self.selections().len() == 1;
         let Some(session) = self.completion.session.as_mut() else { return };
-        let typed = if head >= session.word_start { self.state.doc().rope().byte_slice(session.word_start..head).to_string() } else { String::new() };
+        let typed = if head >= session.word_start {
+            self.state.doc().rope().byte_slice(session.word_start..head).to_string()
+        } else {
+            String::new()
+        };
         if head < session.word_start || !single || !typed.chars().all(is_word) {
             self.completion.close();
             cx.notify();
@@ -716,7 +747,8 @@ impl CodeEditor {
         }
         if session.typed.as_deref() != Some(typed.as_str()) {
             let indexed: Vec<Indexed<'_>> = session.items.iter().enumerate().map(|(index, item)| Indexed { index, item }).collect();
-            session.filtered = code_model::rank_completions(&indexed, &typed).into_iter().take(MAX_ROWS).map(|ranked| ranked.index).collect();
+            session.filtered =
+                code_model::rank_completions(&indexed, &typed).into_iter().take(MAX_ROWS).map(|ranked| ranked.index).collect();
             // A list typing opened goes when its word is deleted or nothing
             // matches (VS Code); ⌃Space's and a trigger character's stay.
             if session.by_typing && (typed.is_empty() || (session.filtered.is_empty() && !session.incomplete)) {
@@ -830,7 +862,14 @@ impl CodeEditor {
         if item.snippet {
             let rope = self.rope();
             let line = code_model::Text::line(rope, rope.byte_to_line(start));
-            let expanded = code_model::expand_snippet(&text, &code_model::SnippetOptions { indent: code_model::leading_whitespace(&line).to_owned(), unit: code_model::indent_unit(indent), ..Default::default() });
+            let expanded = code_model::expand_snippet(
+                &text,
+                &code_model::SnippetOptions {
+                    indent: code_model::leading_whitespace(&line).to_owned(),
+                    unit: code_model::indent_unit(indent),
+                    ..Default::default()
+                },
+            );
             text = expanded.text.clone();
             snippet = Some(expanded);
         }
@@ -847,7 +886,9 @@ impl CodeEditor {
         extras.push(main.clone());
         let edits = code_model::tidy_edits(&extras);
         // Where the text lands, after extra edits before it moved it.
-        let at = edits.iter().take_while(|e| **e != main).fold(start as isize, |at, e| at + e.text.len() as isize - (e.end - e.start) as isize) as usize;
+        let at =
+            edits.iter().take_while(|e| **e != main).fold(start as isize, |at, e| at + e.text.len() as isize - (e.end - e.start) as isize)
+                as usize;
         let (cursor, stops) = match &snippet {
             Some(snippet) => {
                 let stops: Vec<(usize, usize)> = snippet.stops.iter().map(|s| (at + s.start, at + s.end)).collect();
@@ -991,7 +1032,10 @@ impl CodeEditor {
             };
             rest.await;
             // The docs, lifted into one structure for every server's conventions.
-            let doc = reply.as_ref().map(|r| hover_docs::from_hover(&r.contents, hover_docs::Source::from_server_id(r.server), language)).filter(|d| !d.is_empty());
+            let doc = reply
+                .as_ref()
+                .map(|r| hover_docs::from_hover(&r.contents, hover_docs::Source::from_server_id(r.server), language))
+                .filter(|d| !d.is_empty());
             let info = reply.as_ref().map(|r| code_lsp::convert::text_of(&r.contents)).filter(|i| !i.trim().is_empty());
             let blocks = info.as_deref().map(|i| hover_markdown(i, language)).unwrap_or_default();
             let _ = this.update(cx, |this, cx| {
@@ -1026,7 +1070,8 @@ impl CodeEditor {
         if !self.language_on() {
             return;
         }
-        let mut problems: Vec<_> = self.document.read(cx).problems.iter().filter(|p| p.severity != code_lsp::Severity::Hint).cloned().collect();
+        let mut problems: Vec<_> =
+            self.document.read(cx).problems.iter().filter(|p| p.severity != code_lsp::Severity::Hint).cloned().collect();
         if problems.is_empty() {
             cx.emit(super::EditorEvent::Notice("No problems in this file.".into()));
             return;
@@ -1072,7 +1117,10 @@ impl CodeEditor {
                     let text = rope.byte_slice(from..head).to_string();
                     let language = this.language(cx).id;
                     let status = this.server_status(cx);
-                    if this.selections().len() != 1 || code_model::open_call(&text, text.len(), language).is_none() || !matches!(status, Status::Ready | Status::Starting) {
+                    if this.selections().len() != 1
+                        || code_model::open_call(&text, text.len(), language).is_none()
+                        || !matches!(status, Status::Ready | Status::Starting)
+                    {
                         this.signature.close();
                         cx.notify();
                         return None;
@@ -1089,16 +1137,24 @@ impl CodeEditor {
                     Some(help) => {
                         let source = hover_docs::Source::from_server_id(this.document.read(cx).lsp_server().unwrap_or(""));
                         let language = this.language(cx).id;
-                        let same = this.signature.help.as_ref().is_some_and(|old| old.documentation == help.documentation && old.parameter_docs == help.parameter_docs);
+                        let same = this
+                            .signature
+                            .help
+                            .as_ref()
+                            .is_some_and(|old| old.documentation == help.documentation && old.parameter_docs == help.parameter_docs);
                         if !same {
                             let doc = help.documentation.as_ref().map(|text| {
                                 let mut doc = markup_doc(text, help.docs_markdown, source, language);
                                 // Types from the label (a parameter list, or the whole declaration).
-                                hover_docs::fill_parameter_types(&mut doc, &hover_docs::CodeBlock { language: language.to_owned(), text: help.label.clone() });
+                                hover_docs::fill_parameter_types(
+                                    &mut doc,
+                                    &hover_docs::CodeBlock { language: language.to_owned(), text: help.label.clone() },
+                                );
                                 doc
                             });
                             this.signature.doc = doc.filter(|d| !d.is_empty()).map(std::rc::Rc::new);
-                            let parameter = help.parameter_docs.as_ref().map(|(text, markdown)| markup_doc(text, *markdown, source, language));
+                            let parameter =
+                                help.parameter_docs.as_ref().map(|(text, markdown)| markup_doc(text, *markdown, source, language));
                             this.signature.parameter_doc = parameter.filter(|d| !d.is_empty()).map(std::rc::Rc::new);
                         }
                         this.signature.help = Some(help);
@@ -1126,14 +1182,22 @@ impl CodeEditor {
     /// The open popups' bounds (completion list, its docs, the parameter
     /// hint) and the primary cursor's line, in window coordinates.
     #[allow(clippy::type_complexity)]
-    pub fn popup_bounds_for_test(&self, cx: &App) -> (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>, Option<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
+    pub fn popup_bounds_for_test(
+        &self,
+        cx: &App,
+    ) -> (Option<Bounds<Pixels>>, Option<Bounds<Pixels>>, Option<Bounds<Pixels>>, Option<Bounds<Pixels>>) {
         let line = self.metrics.map(|metrics| {
             let (_, y) = self.offset_position(self.primary().head, cx);
             let origin = self.content_origin();
             Bounds::new(point(self.bounds.left(), origin.y + y), size(self.bounds.size.width, metrics.line_height))
         });
         let open = self.completion.visible();
-        (open.then(|| self.completion.drawn.get()).flatten(), open.then(|| self.completion.docs_drawn.get()).flatten(), self.signature.help.as_ref().and(self.signature.drawn.get()), line)
+        (
+            open.then(|| self.completion.drawn.get()).flatten(),
+            open.then(|| self.completion.docs_drawn.get()).flatten(),
+            self.signature.help.as_ref().and(self.signature.drawn.get()),
+            line,
+        )
     }
 
     pub fn completion_labels_for_test(&self) -> Option<Vec<String>> {
@@ -1180,4 +1244,3 @@ impl CodeEditor {
         self.schedule_hover(offset, cx);
     }
 }
-

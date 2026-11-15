@@ -9,8 +9,8 @@ use crate::paint::{Paint, PaintOp, PathOp};
 use crate::render::PaintCache;
 use canvas_core::geom::Rect;
 use canvas_core::json::number;
-use canvas_core::raster::kurbo::{BezPath, PathEl};
 use canvas_core::raster::Rgba;
+use canvas_core::raster::kurbo::{BezPath, PathEl};
 use canvas_core::text::Family;
 use std::collections::HashMap;
 use std::fmt::Write as _;
@@ -124,8 +124,17 @@ pub fn render_svg(shapes: &[Arc<Shape>], palette: &'static Palette, cache: &Pain
                     let _ = write!(parts, "<path d=\"{d}\" fill=\"url(#{id})\"/>");
                 }
                 if let Some(stroke) = stroke {
-                    let dash = dash.as_ref().map(|dash| format!(" stroke-dasharray=\"{}\"", dash.iter().map(|v| n(*v)).collect::<Vec<_>>().join(" "))).unwrap_or_default();
-                    let _ = write!(parts, "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{dash}{}/>", escape(&color(*stroke)), n(*width), opacity("stroke"));
+                    let dash = dash
+                        .as_ref()
+                        .map(|dash| format!(" stroke-dasharray=\"{}\"", dash.iter().map(|v| n(*v)).collect::<Vec<_>>().join(" ")))
+                        .unwrap_or_default();
+                    let _ = write!(
+                        parts,
+                        "<path d=\"{d}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"{dash}{}/>",
+                        escape(&color(*stroke)),
+                        n(*width),
+                        opacity("stroke")
+                    );
                 }
                 parts
             }
@@ -136,14 +145,35 @@ pub fn render_svg(shapes: &[Arc<Shape>], palette: &'static Palette, cache: &Pain
                 let mut out = String::from("<text style=\"white-space: pre\">");
                 for run in runs {
                     let alpha = if run.alpha != 1.0 { format!(" fill-opacity=\"{}\"", n(run.alpha)) } else { String::new() };
-                    let _ = write!(out, "<tspan x=\"{}\" y=\"{}\" style=\"font: {}\" fill=\"{}\"{alpha}>{}</tspan>", n(run.x), n(run.y), escape(&css_font(run.font)), escape(&color(run.color)), escape(&run.text));
+                    let _ = write!(
+                        out,
+                        "<tspan x=\"{}\" y=\"{}\" style=\"font: {}\" fill=\"{}\"{alpha}>{}</tspan>",
+                        n(run.x),
+                        n(run.y),
+                        escape(&css_font(run.font)),
+                        escape(&color(run.color)),
+                        escape(&run.text)
+                    );
                 }
                 out.push_str("</text>");
                 out
             }
             PaintOp::Image { src, x, y, w, h } => match images.get(src).cloned().flatten() {
-                Some(href) => format!("<image href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>", escape(&href), n(*x), n(*y), n(*w), n(*h)),
-                None => format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"#888\" stroke-dasharray=\"6 4\"/>", n(*x), n(*y), n(*w), n(*h)),
+                Some(href) => format!(
+                    "<image href=\"{}\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" preserveAspectRatio=\"none\"/>",
+                    escape(&href),
+                    n(*x),
+                    n(*y),
+                    n(*w),
+                    n(*h)
+                ),
+                None => format!(
+                    "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"#888\" stroke-dasharray=\"6 4\"/>",
+                    n(*x),
+                    n(*y),
+                    n(*w),
+                    n(*h)
+                ),
             },
         }
     };
@@ -153,7 +183,8 @@ pub fn render_svg(shapes: &[Arc<Shape>], palette: &'static Palette, cache: &Pain
         let ops: String = paint.ops.iter().map(|op| op_svg(op, defs)).collect();
         format!("<g transform=\"translate({} {}){rotate}\"{opacity}>{ops}</g>", n(paint.x), n(paint.y))
     };
-    let frames: HashMap<&str, &Arc<Shape>> = shapes.iter().filter(|s| matches!(s.kind, ShapeKind::Frame { .. })).map(|s| (s.id.as_str(), s)).collect();
+    let frames: HashMap<&str, &Arc<Shape>> =
+        shapes.iter().filter(|s| matches!(s.kind, ShapeKind::Frame { .. })).map(|s| (s.id.as_str(), s)).collect();
     for shape in shapes {
         if shape.frame.as_deref().is_some_and(|frame| frames.contains_key(frame)) {
             continue;
@@ -166,7 +197,13 @@ pub fn render_svg(shapes: &[Arc<Shape>], palette: &'static Palette, cache: &Pain
         }
         let clip = format!("clip-{}", shape.id);
         let rotate = if shape.rotation != 0.0 { format!(" rotate({})", n(shape.rotation.to_degrees())) } else { String::new() };
-        defs.push(format!("<clipPath id=\"{clip}\"><rect width=\"{}\" height=\"{}\" transform=\"translate({} {}){rotate}\"/></clipPath>", n(w), n(h), n(shape.x), n(shape.y)));
+        defs.push(format!(
+            "<clipPath id=\"{clip}\"><rect width=\"{}\" height=\"{}\" transform=\"translate({} {}){rotate}\"/></clipPath>",
+            n(w),
+            n(h),
+            n(shape.x),
+            n(shape.y)
+        ));
         let children: String = inside.iter().map(|child| group(&cache.get(child, palette), &mut defs)).collect();
         body.push(format!("<g clip-path=\"url(#{clip})\">{children}</g>"));
     }
@@ -175,7 +212,19 @@ pub fn render_svg(shapes: &[Arc<Shape>], palette: &'static Palette, cache: &Pain
     let defs = if defs.is_empty() { String::new() } else { format!("<defs>{}</defs>", defs.concat()) };
     let background = options
         .background
-        .map(|background| format!("<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>", n(bounds.x), n(bounds.y), n(bounds.w), n(bounds.h), escape(&color(background))))
+        .map(|background| {
+            format!(
+                "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>",
+                n(bounds.x),
+                n(bounds.y),
+                n(bounds.w),
+                n(bounds.h),
+                escape(&color(background))
+            )
+        })
         .unwrap_or_default();
-    format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"{viewbox}\">{defs}{background}{}</svg>", body.concat())
+    format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"{viewbox}\">{defs}{background}{}</svg>",
+        body.concat()
+    )
 }

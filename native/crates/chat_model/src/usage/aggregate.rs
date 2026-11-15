@@ -137,14 +137,17 @@ impl<'a> Aggregator<'a> {
         let priced = price(self.options.rates, self.options.overrides, record);
         let savings = cache_savings(self.options.rates, self.options.overrides, record);
         let hours = self.options.hours;
-        let bucket = self.buckets.entry((day.clone(), hour, record.provider, record.model.clone(), record.session_id.clone())).or_insert_with(|| Bucket {
-            day,
-            hour_start_ms: hours.map(|(since, _)| since + hour * HOUR_MS),
-            provider: Some(record.provider),
-            model: record.model.clone(),
-            session_id: record.session_id.clone(),
-            ..Bucket::default()
-        });
+        let bucket = self
+            .buckets
+            .entry((day.clone(), hour, record.provider, record.model.clone(), record.session_id.clone()))
+            .or_insert_with(|| Bucket {
+                day,
+                hour_start_ms: hours.map(|(since, _)| since + hour * HOUR_MS),
+                provider: Some(record.provider),
+                model: record.model.clone(),
+                session_id: record.session_id.clone(),
+                ..Bucket::default()
+            });
         bucket.totals.add(&record.totals);
         bucket.cost_usd += priced.cost_usd;
         if let Some(categories) = priced.categories {
@@ -170,7 +173,15 @@ impl<'a> Aggregator<'a> {
     /// The buckets in time, provider, model order.
     pub fn finish(self) -> Vec<Bucket> {
         let mut buckets: Vec<Bucket> = self.buckets.into_values().collect();
-        buckets.sort_by(|a, b| (&a.day, a.hour_start_ms, a.provider, &a.model, &a.session_id).cmp(&(&b.day, b.hour_start_ms, b.provider, &b.model, &b.session_id)));
+        buckets.sort_by(|a, b| {
+            (&a.day, a.hour_start_ms, a.provider, &a.model, &a.session_id).cmp(&(
+                &b.day,
+                b.hour_start_ms,
+                b.provider,
+                &b.model,
+                &b.session_id,
+            ))
+        });
         buckets
     }
 }
@@ -201,7 +212,11 @@ mod tests {
             serde_json::json!({ "input_cost_per_token": 1e-5, "output_cost_per_token": 5e-5, "cache_read_input_token_cost": 1e-6, "cache_creation_input_token_cost": 1.25e-5, "provider_specific_entry": { "fast": 2 } }),
         );
         let table = RateTable::parse(&serde_json::Value::Object(doc));
-        let expected = ModelRate { standard: Rates { input: 1e-5, output: 5e-5, cache_read: 1e-6, cache_write: 1.25e-5 }, fast: Some(Rates { input: 2e-5, output: 1e-4, cache_read: 2e-6, cache_write: 2.5e-5 }), ultrafast: None };
+        let expected = ModelRate {
+            standard: Rates { input: 1e-5, output: 5e-5, cache_read: 1e-6, cache_write: 1.25e-5 },
+            fast: Some(Rates { input: 2e-5, output: 1e-4, cache_read: 2e-6, cache_write: 2.5e-5 }),
+            ultrafast: None,
+        };
         assert_eq!(table.lookup("claude-fable-5"), Some(&expected));
         table
     }
@@ -256,7 +271,13 @@ mod tests {
         let (buckets, ..) = aggregate(&[record(), UsageRecord { speed: Speed::Fast, ..record() }], &utc_day, false);
         let bucket = &buckets[0];
         let c = bucket.categories.unwrap();
-        assert!(close(bucket.cost_usd, 0.013875) && close(c.input, 0.003) && close(c.cache_read, 0.003) && close(c.cache_write, 0.000375) && close(c.output, 0.0075));
+        assert!(
+            close(bucket.cost_usd, 0.013875)
+                && close(c.input, 0.003)
+                && close(c.cache_read, 0.003)
+                && close(c.cache_write, 0.000375)
+                && close(c.output, 0.0075)
+        );
         assert!(close(bucket.fast_cost_usd, 0.00925) && close(bucket.speed_premium_usd, 0.004625) && bucket.ultrafast_cost_usd == 0.);
     }
 
@@ -282,30 +303,55 @@ mod tests {
             UsageRecord { timestamp_ms: at("2026-08-01T18:15:00.000Z"), model: "claude-opus-5".into(), ..record() },
             UsageRecord { timestamp_ms: at("2026-08-01T18:16:00.000Z"), ..record() },
         ];
-        let got: Vec<(String, String, u32)> = aggregate(&records, &offset_day(5 * 60 + 45), false).0.into_iter().map(|b| (b.day, b.model, b.records)).collect();
-        assert_eq!(got, [("2026-08-01".into(), "claude-fable-5".into(), 1), ("2026-08-02".into(), "claude-fable-5".into(), 2), ("2026-08-02".into(), "claude-opus-5".into(), 1)]);
+        let got: Vec<(String, String, u32)> =
+            aggregate(&records, &offset_day(5 * 60 + 45), false).0.into_iter().map(|b| (b.day, b.model, b.records)).collect();
+        assert_eq!(
+            got,
+            [
+                ("2026-08-01".into(), "claude-fable-5".into(), 1),
+                ("2026-08-02".into(), "claude-fable-5".into(), 2),
+                ("2026-08-02".into(), "claude-opus-5".into(), 1)
+            ]
+        );
         // A fixed offset's midnight between quarter hours.
-        let records = [UsageRecord { timestamp_ms: at("2026-08-01T23:58:59.999Z"), ..record() }, UsageRecord { timestamp_ms: at("2026-08-01T23:59:00.000Z"), ..record() }];
+        let records = [
+            UsageRecord { timestamp_ms: at("2026-08-01T23:58:59.999Z"), ..record() },
+            UsageRecord { timestamp_ms: at("2026-08-01T23:59:00.000Z"), ..record() },
+        ];
         let got: Vec<(String, u32)> = aggregate(&records, &offset_day(1), false).0.into_iter().map(|b| (b.day, b.records)).collect();
         assert_eq!(got, [("2026-08-01".into(), 1), ("2026-08-02".into(), 1)]);
     }
 
     #[test]
     fn hourly_buckets_anchor_to_the_windows_exact_start() {
-        let records = [UsageRecord { timestamp_ms: at("2026-08-07T02:40:13.944Z"), ..record() }, UsageRecord { timestamp_ms: at("2026-08-07T03:40:13.944Z"), ..record() }];
-        let got: Vec<(String, Option<i64>)> = aggregate(&records, &offset_day(-7 * 60), true).0.into_iter().map(|b| (b.day, b.hour_start_ms)).collect();
-        assert_eq!(got, [("2026-08-06".into(), Some(at("2026-08-07T02:37:00.000Z"))), ("2026-08-06".into(), Some(at("2026-08-07T03:37:00.000Z")))]);
+        let records = [
+            UsageRecord { timestamp_ms: at("2026-08-07T02:40:13.944Z"), ..record() },
+            UsageRecord { timestamp_ms: at("2026-08-07T03:40:13.944Z"), ..record() },
+        ];
+        let got: Vec<(String, Option<i64>)> =
+            aggregate(&records, &offset_day(-7 * 60), true).0.into_iter().map(|b| (b.day, b.hour_start_ms)).collect();
+        assert_eq!(
+            got,
+            [("2026-08-06".into(), Some(at("2026-08-07T02:37:00.000Z"))), ("2026-08-06".into(), Some(at("2026-08-07T03:37:00.000Z")))]
+        );
         // Inclusive start, exclusive end.
-        let records = ["2026-08-06T04:36:59.999Z", "2026-08-06T04:37:00.000Z", "2026-08-07T04:36:59.999Z", "2026-08-07T04:37:00.000Z"].map(|t| UsageRecord { timestamp_ms: at(t), ..record() });
+        let records = ["2026-08-06T04:36:59.999Z", "2026-08-06T04:37:00.000Z", "2026-08-07T04:36:59.999Z", "2026-08-07T04:37:00.000Z"]
+            .map(|t| UsageRecord { timestamp_ms: at(t), ..record() });
         let (buckets, _, out) = aggregate(&records, &utc_day, true);
         assert_eq!(out, 2);
-        assert_eq!(buckets.iter().map(|b| b.hour_start_ms).collect::<Vec<_>>(), [Some(at("2026-08-06T04:37:00.000Z")), Some(at("2026-08-07T03:37:00.000Z"))]);
+        assert_eq!(
+            buckets.iter().map(|b| b.hour_start_ms).collect::<Vec<_>>(),
+            [Some(at("2026-08-06T04:37:00.000Z")), Some(at("2026-08-07T03:37:00.000Z"))]
+        );
     }
 
     #[test]
     fn unknown_models_count_tokens_and_reported_costs_win() {
         let (buckets, ..) = aggregate(&[UsageRecord { model: "kimi-k3".into(), ..record() }], &utc_day, false);
-        assert_eq!((buckets[0].cost_usd, buckets[0].source(), buckets[0].unpriced_records, buckets[0].totals.output), (0., CostSource::Unpriced, 1, 50));
+        assert_eq!(
+            (buckets[0].cost_usd, buckets[0].source(), buckets[0].unpriced_records, buckets[0].totals.output),
+            (0., CostSource::Unpriced, 1, 50)
+        );
         let (buckets, ..) = aggregate(&[UsageRecord { reported_cost_usd: Some(1.25), ..record() }], &utc_day, false);
         assert_eq!((buckets[0].cost_usd, buckets[0].source()), (1.25, CostSource::ProviderReported));
     }
@@ -314,18 +360,39 @@ mod tests {
     fn a_mapped_model_folds_into_its_target_and_prices_there() {
         let (rates, none) = (rates(), RateTable::default());
         let aliases = resolve_aliases(&HashMap::from([("example-preview".to_owned(), "claude-fable-5".to_owned())]));
-        let mut aggregator = Aggregator::new(Options { day_of: &utc_day, since_day: "2026-08-01".into(), until_day: "2026-08-31".into(), hours: None, rates: &rates, overrides: &none, aliases: &aliases });
+        let mut aggregator = Aggregator::new(Options {
+            day_of: &utc_day,
+            since_day: "2026-08-01".into(),
+            until_day: "2026-08-31".into(),
+            hours: None,
+            rates: &rates,
+            overrides: &none,
+            aliases: &aliases,
+        });
         aggregator.add(&record());
         aggregator.add(&UsageRecord { model: "example-preview".into(), ..record() });
         let buckets = aggregator.finish();
-        assert_eq!((buckets.len(), buckets[0].model.as_str(), buckets[0].records, buckets[0].unpriced_records), (1, "claude-fable-5", 2, 0));
+        assert_eq!(
+            (buckets.len(), buckets[0].model.as_str(), buckets[0].records, buckets[0].unpriced_records),
+            (1, "claude-fable-5", 2, 0)
+        );
         assert!((buckets[0].cost_usd - 0.00925).abs() < 1e-9);
     }
 
     #[test]
     fn aliases_follow_chains_and_drop_loops() {
-        let pairs = [("preview[1m]", "preview"), ("preview", "example-model"), ("loop", "back"), ("back", "loop"), ("intoLoop", "loop"), ("self", "self")];
+        let pairs = [
+            ("preview[1m]", "preview"),
+            ("preview", "example-model"),
+            ("loop", "back"),
+            ("back", "loop"),
+            ("intoLoop", "loop"),
+            ("self", "self"),
+        ];
         let resolved = resolve_aliases(&pairs.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect());
-        assert_eq!(resolved, HashMap::from([("preview[1m]".to_owned(), "example-model".to_owned()), ("preview".to_owned(), "example-model".to_owned())]));
+        assert_eq!(
+            resolved,
+            HashMap::from([("preview[1m]".to_owned(), "example-model".to_owned()), ("preview".to_owned(), "example-model".to_owned())])
+        );
     }
 }

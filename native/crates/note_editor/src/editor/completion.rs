@@ -2,11 +2,13 @@
 //! and src/editor/tag-completion.ts. Matching and insertion come from
 //! `note_model`; this is the state and the popup.
 
-use gpui_kit::gpui;
-use gpui::{AnyElement, App, ParentElement, SharedString, Styled, Window, div, prelude::*, px};
 use crate::appearance::Colors;
+use gpui::{AnyElement, App, ParentElement, SharedString, Styled, Window, div, prelude::*, px};
+use gpui_kit::gpui;
 use note_model::{
-    completion::{CompletionRanking, WikiFile, match_wiki_files, picker_signature, picker_status, wiki_context, wiki_insertion, wiki_query},
+    completion::{
+        CompletionRanking, WikiFile, match_wiki_files, picker_signature, picker_status, wiki_context, wiki_insertion, wiki_query,
+    },
     tags::{TagOption, match_tags, tag_candidates, tag_context, tag_insertion, tag_query},
 };
 use ui::StyledExt as _;
@@ -55,11 +57,7 @@ impl Completion {
     /// The first visible row, keeping the selection in view.
     pub fn first_visible(&self) -> usize {
         let count = self.rows.len();
-        if count <= Self::VISIBLE {
-            0
-        } else {
-            self.selected.saturating_sub(Self::VISIBLE - 1).min(count - Self::VISIBLE)
-        }
+        if count <= Self::VISIBLE { 0 } else { self.selected.saturating_sub(Self::VISIBLE - 1).min(count - Self::VISIBLE) }
     }
 }
 
@@ -156,7 +154,9 @@ pub fn render(
     let rows = completion.rows[first..end].iter().enumerate().map(|(offset, row)| {
         let index = first + offset;
         let accept = on_accept.clone();
-        let item = ::ui::MenuRow::new(("completion", index), row.title.clone()).active(index == completion.selected).on_press(move |_, window, cx| accept(index, window, cx));
+        let item = ::ui::MenuRow::new(("completion", index), row.title.clone())
+            .active(index == completion.selected)
+            .on_press(move |_, window, cx| accept(index, window, cx));
         match completion.kind {
             Kind::Wiki => item.icon("file-text").description(row.detail.clone()),
             Kind::Tag => item.icon("hash").detail(row.detail.clone()).when_some(row.count, |item, count| item.hint(count.to_string())),
@@ -173,7 +173,18 @@ pub fn render(
         .p(px(4.))
         .child(div().flex().flex_col().children(rows))
         .when(completion.kind == Kind::Wiki, |popup| {
-            popup.child(div().mt(px(4.)).px(px(8.)).pt(px(6.)).pb(px(2.)).border_t_1().border_color(u.border).text_style(::ui::Type::Caption).text_color(u.muted_foreground).child(completion.status.clone()))
+            popup.child(
+                div()
+                    .mt(px(4.))
+                    .px(px(8.))
+                    .pt(px(6.))
+                    .pb(px(2.))
+                    .border_t_1()
+                    .border_color(u.border)
+                    .text_style(::ui::Type::Caption)
+                    .text_color(u.muted_foreground)
+                    .child(completion.status.clone()),
+            )
         });
     crate::popup_place::place(popup, at)
 }

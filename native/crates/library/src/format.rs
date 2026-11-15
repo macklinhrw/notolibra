@@ -91,7 +91,8 @@ pub fn parse_library(content: &str) -> Result<ParsedLibrary, LibraryFormatError>
     let Some((range, data)) = found else {
         return Ok(ParsedLibrary { frontmatter: frontmatter.into(), notes: body.into(), ..Default::default() });
     };
-    let record = json::parse(data).map_err(|_| LibraryFormatError("The library data is not valid JSON. Open the source view to repair it.".into()))?;
+    let record = json::parse(data)
+        .map_err(|_| LibraryFormatError("The library data is not valid JSON. Open the source view to repair it.".into()))?;
     let Some(record) = record.as_object().filter(|r| r.get("items").and_then(Value::as_array).is_some()) else {
         return Err(LibraryFormatError("The library data has no item list.".into()));
     };
@@ -106,7 +107,13 @@ pub fn parse_library(content: &str) -> Result<ParsedLibrary, LibraryFormatError>
         notes.push('\n');
     }
     let files = record.get("files").and_then(Value::as_str).map(js::trim).filter(|f| !f.is_empty()).map(str::to_owned);
-    Ok(ParsedLibrary { frontmatter: frontmatter.into(), notes: if js::trim(&notes).is_empty() { String::new() } else { notes }, files, data, unknown })
+    Ok(ParsedLibrary {
+        frontmatter: frontmatter.into(),
+        notes: if js::trim(&notes).is_empty() { String::new() } else { notes },
+        files,
+        data,
+        unknown,
+    })
 }
 
 /// Backticks and percent signs only occur inside JSON strings, where unicode
@@ -194,7 +201,10 @@ pub fn serialize_library(previous: &ParsedLibrary, data: &LibraryData) -> String
         format!("\"folders\":{}", list(data.folders.iter().map(model::folder_value))),
         format!("\"smartFolders\":{}", list(data.smart_folders.iter().map(model::smart_folder_value))),
         format!("\"tagGroups\":{}", list(data.tag_groups.iter().map(model::tag_group_value))),
-        format!("\"quickAccess\":{}", inert(&json::stringify(&Value::Array(data.quick_access.iter().map(model::shortcut_value).collect())))),
+        format!(
+            "\"quickAccess\":{}",
+            inert(&json::stringify(&Value::Array(data.quick_access.iter().map(model::shortcut_value).collect())))
+        ),
         format!("\"starredTags\":{}", inert(&json::stringify(&Value::from(data.starred_tags.to_vec())))),
         format!("\"items\":[{}]}}", if items.is_empty() { String::new() } else { format!("\n{}\n", items.join(",\n")) }),
     ];
@@ -233,7 +243,10 @@ mod tests {
     #[test]
     fn empty_libraries_and_errors() {
         assert_eq!(parse_library(&empty_library(Some("X"))).unwrap().files.as_deref(), Some("X"));
-        assert_eq!(empty_library(None), "---\nlibrary: v1\n---\n%%\n```library\n{\"version\":1,\n\"folders\":[],\n\"smartFolders\":[],\n\"tagGroups\":[],\n\"quickAccess\":[],\n\"starredTags\":[],\n\"items\":[]}\n```\n%%\n");
+        assert_eq!(
+            empty_library(None),
+            "---\nlibrary: v1\n---\n%%\n```library\n{\"version\":1,\n\"folders\":[],\n\"smartFolders\":[],\n\"tagGroups\":[],\n\"quickAccess\":[],\n\"starredTags\":[],\n\"items\":[]}\n```\n%%\n"
+        );
         assert!(parse_library("---\nlibrary: v1\n---\n```library\n{bad\n```\n").is_err());
         let newer = parse_library("---\nlibrary: v1\n---\n```library\n{\"version\":5,\"items\":[]}\n```\n").unwrap_err();
         assert!(newer.0.contains("newer"));

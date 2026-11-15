@@ -202,7 +202,11 @@ impl LearnPane {
         let task = cx.background_executor().spawn(async move {
             let html = std::fs::read_to_string(&full).map_err(|e| format!("Couldn't read the explainer: {e}"))?;
             let doc = doc::parse(&html);
-            let components = doc.uses_components.then(|| full.parent().map(|p| p.join(learn::explainer::COMPONENTS_FILE))).flatten().and_then(|p| std::fs::read_to_string(p).ok());
+            let components = doc
+                .uses_components
+                .then(|| full.parent().map(|p| p.join(learn::explainer::COMPONENTS_FILE)))
+                .flatten()
+                .and_then(|p| std::fs::read_to_string(p).ok());
             let problems = learn::explainer::check_with(&html, components.as_deref());
             Ok::<_, String>((doc, components, problems))
         });
@@ -224,7 +228,13 @@ impl LearnPane {
                             doc.visit(&mut |b| match b {
                                 Block::Checklist { id: Some(id), items } => {
                                     let mut row = vec![false; items.len()];
-                                    for i in kept.get(&format!("checklist:{id}")).and_then(serde_json::Value::as_array).into_iter().flatten().filter_map(serde_json::Value::as_u64) {
+                                    for i in kept
+                                        .get(&format!("checklist:{id}"))
+                                        .and_then(serde_json::Value::as_array)
+                                        .into_iter()
+                                        .flatten()
+                                        .filter_map(serde_json::Value::as_u64)
+                                    {
                                         if let Some(t) = row.get_mut(i as usize) {
                                             *t = true;
                                         }
@@ -233,7 +243,10 @@ impl LearnPane {
                                 }
                                 Block::StopWatch { id, .. } => {
                                     let key = format!("stop-watch:{}", id.clone().unwrap_or_else(|| stopwatch_keys.len().to_string()));
-                                    let watch = kept.get(&key).and_then(|v| serde_json::from_value::<StopWatch>(v.clone()).ok()).unwrap_or_default();
+                                    let watch = kept
+                                        .get(&key)
+                                        .and_then(|v| serde_json::from_value::<StopWatch>(v.clone()).ok())
+                                        .unwrap_or_default();
                                     watches.insert(key.clone(), watch);
                                     stopwatch_keys.push(key);
                                 }
@@ -243,10 +256,19 @@ impl LearnPane {
                         let palette = super::palette::Palette::of(ui::colors(cx));
                         state.live.palette.set(Some(palette));
                         state.live.reduced_motion.set(cx.reduce_motion());
-                        let run = engine::run(&doc, components.as_deref(), state.ticks.clone(), cx.text_system().clone(), figure_fonts(cx), &palette.host_json(), cx.reduce_motion());
+                        let run = engine::run(
+                            &doc,
+                            components.as_deref(),
+                            state.ticks.clone(),
+                            cx.text_system().clone(),
+                            figure_fonts(cx),
+                            &palette.host_json(),
+                            cx.reduce_motion(),
+                        );
                         problems.extend(run.problems);
                         for (script, mounted) in doc.figures.iter().zip(run.figures.iter()) {
-                            let place = script.id.as_ref().map_or_else(|| format!("figure {}", script.figure + 1), |id| format!("figure #{id}"));
+                            let place =
+                                script.id.as_ref().map_or_else(|| format!("figure {}", script.figure + 1), |id| format!("figure #{id}"));
                             if let Mounted::Frame(frame) = mounted {
                                 problems.extend(frame.problems.iter().map(|p| format!("{place}: {p}")));
                             }
@@ -255,18 +277,33 @@ impl LearnPane {
                         // Its outline, and where it was left (not when drawn again in place).
                         state.reader.outline = Some(super::reading::OutlineState::of(&doc));
                         if !reopened {
-                            let kept = kept.get(super::reading::KEY).and_then(|v| serde_json::from_value::<learn::explainer::reading::Progress>(v.clone()).ok()).unwrap_or_default();
+                            let kept = kept
+                                .get(super::reading::KEY)
+                                .and_then(|v| serde_json::from_value::<learn::explainer::reading::Progress>(v.clone()).ok())
+                                .unwrap_or_default();
                             // Back where it was left, laid out there in its first frame (`reading::Hold`);
                             // a place saved before blocks were recorded goes back by its scroll.
                             match kept.block.filter(|_| kept.y > 0.) {
-                                Some(block) => state.reader.anchor.set(Some(super::reading::Anchor { block, into: kept.into, until: std::time::Instant::now() + super::reading::OPEN_HOLD, last: None })),
+                                Some(block) => state.reader.anchor.set(Some(super::reading::Anchor {
+                                    block,
+                                    into: kept.into,
+                                    until: std::time::Instant::now() + super::reading::OPEN_HOLD,
+                                    last: None,
+                                })),
                                 None if kept.y > 0. => state.reader.restore.set(Some((kept.y, kept.max))),
                                 None => {}
                             }
                             *state.reader.progress.borrow_mut() = kept;
                             state.reader.touched.set(Some(std::time::Instant::now()));
                         }
-                        state.loaded = Some(Loaded { doc: Rc::new(doc), figures: run.figures, engine: run.engine, stopwatch_keys, problems, millis: run.millis });
+                        state.loaded = Some(Loaded {
+                            doc: Rc::new(doc),
+                            figures: run.figures,
+                            engine: run.engine,
+                            stopwatch_keys,
+                            problems,
+                            millis: run.millis,
+                        });
                     }
                     Err(error) => state.error = Some(error),
                 }
@@ -383,9 +420,23 @@ impl LearnPane {
             .figures
             .iter()
             .zip(loaded.figures.iter())
-            .filter_map(|(s, m)| m.error().map(|e| (s.id.clone().unwrap_or_else(|| format!("figure {}", s.figure + 1)), e.lines().next().unwrap_or("").to_owned())))
+            .filter_map(|(s, m)| {
+                m.error().map(|e| {
+                    (s.id.clone().unwrap_or_else(|| format!("figure {}", s.figure + 1)), e.lines().next().unwrap_or("").to_owned())
+                })
+            })
             .collect();
-        Some(ExplainerReport { path: state.path.clone(), sections, figures, programs: loaded.doc.figures.len(), mounted: loaded.figures.iter().filter(|m| matches!(m, Mounted::Frame(_))).count(), drawn: state.drawn.get(), failed, problems: loaded.problems.clone(), millis: loaded.millis })
+        Some(ExplainerReport {
+            path: state.path.clone(),
+            sections,
+            figures,
+            programs: loaded.doc.figures.len(),
+            mounted: loaded.figures.iter().filter(|m| matches!(m, Mounted::Frame(_))).count(),
+            drawn: state.drawn.get(),
+            failed,
+            problems: loaded.problems.clone(),
+            millis: loaded.millis,
+        })
     }
 
     /// Verification runs: every folded section opened (or all closed again).

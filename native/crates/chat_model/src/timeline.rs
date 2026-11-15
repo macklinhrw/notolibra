@@ -39,20 +39,33 @@ pub enum Entry {
     Message(String),
     /// Consecutive steps, by id.
     Work(Vec<String>),
-    Fold { turn: String, label: String, expanded: bool },
+    Fold {
+        turn: String,
+        label: String,
+        expanded: bool,
+    },
     /// The live turn's "Working for" header.
     Working,
     /// A compaction, standing on its own as a divider.
     Compaction(String),
     /// The files a finished turn changed, under its answer.
-    Changes { turn: String, files: Vec<ChangedFile> },
+    Changes {
+        turn: String,
+        files: Vec<ChangedFile>,
+    },
     /// A visual an agent showed (`html_render`), by its step's id and the
     /// visual's (`crate::visuals`). It stays in view when its turn folds,
     /// above the reply, as T3 keeps its HTML renders out of folds.
-    Visual { step: String, visual: String },
+    Visual {
+        step: String,
+        visual: String,
+    },
     /// Proposed task changes (`crate::proposals`), by the id of the latest
     /// step that named the proposal and the proposal's: one card, after it.
-    Proposal { step: String, proposal: String },
+    Proposal {
+        step: String,
+        proposal: String,
+    },
     /// A model or effort change, by its step's id (`engine::Switch`): a divider.
     Divider(String),
 }
@@ -86,7 +99,12 @@ pub fn format_duration(ms: i64) -> String {
     }
     let total = (ms + 500) / 1_000;
     let (hours, minutes, seconds) = (total / 3_600, (total % 3_600) / 60, total % 60);
-    [(hours, "h"), (minutes, "m"), (seconds, "s")].iter().filter(|(n, _)| *n > 0).map(|(n, unit)| format!("{n}{unit}")).collect::<Vec<_>>().join(" ")
+    [(hours, "h"), (minutes, "m"), (seconds, "s")]
+        .iter()
+        .filter(|(n, _)| *n > 0)
+        .map(|(n, unit)| format!("{n}{unit}"))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// Lines a unified diff adds and removes (its `+++`/`---` headers aside).
@@ -114,7 +132,11 @@ pub fn changed_files<'a>(activities: impl IntoIterator<Item = &'a ChatActivity>)
             let (added, removed) = diff_stat(file.diff.as_deref());
             match files.iter_mut().find(|f| f.path == file.path) {
                 Some(known) => {
-                    known.kind = if known.kind == FileChangeKind::Add && file.kind != FileChangeKind::Delete { FileChangeKind::Add } else { file.kind };
+                    known.kind = if known.kind == FileChangeKind::Add && file.kind != FileChangeKind::Delete {
+                        FileChangeKind::Add
+                    } else {
+                        file.kind
+                    };
                     known.added += added;
                     known.removed += removed;
                     known.diffs.extend(file.diff.clone());
@@ -122,7 +144,14 @@ pub fn changed_files<'a>(activities: impl IntoIterator<Item = &'a ChatActivity>)
                         known.moved_to = file.moved_to.clone();
                     }
                 }
-                None => files.push(ChangedFile { path: file.path.clone(), kind: file.kind, moved_to: file.moved_to.clone(), added, removed, diffs: file.diff.clone().into_iter().collect() }),
+                None => files.push(ChangedFile {
+                    path: file.path.clone(),
+                    kind: file.kind,
+                    moved_to: file.moved_to.clone(),
+                    added,
+                    removed,
+                    diffs: file.diff.clone().into_iter().collect(),
+                }),
             }
         }
     }
@@ -163,7 +192,8 @@ impl Item<'_> {
     }
 
     fn failed(&self) -> bool {
-        self.activity().is_some_and(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined))
+        self.activity()
+            .is_some_and(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined))
     }
 }
 
@@ -176,7 +206,8 @@ pub const GENERATED_PICTURE: &str = "assistant:generated-image:";
 /// `expanded`; a running chat gets a "Working" header after its last message
 /// from you.
 pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Vec<Entry> {
-    let mut items: Vec<Item> = record.messages.iter().map(|m| Item::Message(m)).chain(record.activities.iter().map(|a| Item::Activity(a))).collect();
+    let mut items: Vec<Item> =
+        record.messages.iter().map(|m| Item::Message(m)).chain(record.activities.iter().map(|a| Item::Activity(a))).collect();
     items.sort_by_key(Item::at);
     // By item index: hidden in a closed fold, a fold's row before it, changed files after it.
     let mut hidden = vec![false; items.len()];
@@ -259,7 +290,11 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
             let (key, label) = match steer {
                 None => {
                     let duration = format_duration(ended - turn.started_at);
-                    let label = if turn.state == TurnState::Interrupted { format!("You stopped after {duration}") } else { format!("Worked for {duration}") };
+                    let label = if turn.state == TurnState::Interrupted {
+                        format!("You stopped after {duration}")
+                    } else {
+                        format!("Worked for {duration}")
+                    };
                     (turn.id.clone(), label)
                 }
                 Some(steer) => {
@@ -267,7 +302,10 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
                         Item::Message(m) => m.id.as_str(),
                         Item::Activity(a) => a.id.as_str(),
                     };
-                    let segment_end = (start..stop).map(|i| group[i].activity().map(|a| a.updated_at).unwrap_or_else(|| group[i].at())).max().unwrap_or(items[steer].at());
+                    let segment_end = (start..stop)
+                        .map(|i| group[i].activity().map(|a| a.updated_at).unwrap_or_else(|| group[i].at()))
+                        .max()
+                        .unwrap_or(items[steer].at());
                     (format!("{}:steer:{id}", turn.id), format!("Continued for {}", format_duration(segment_end - items[steer].at())))
                 }
             };
@@ -283,7 +321,8 @@ pub fn timeline_entries(record: &ThreadRecord, expanded: &HashSet<String>) -> Ve
     // A compaction running owns the Working row ("Compacting for 12s") at the
     // end, and its divider shows once it ends (T3 0345e852e, 3ef161007).
     let compacting = live && record.running_turn().is_some_and(ChatTurn::is_compaction);
-    let last_user = if live && !compacting { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
+    let last_user =
+        if live && !compacting { items.iter().rposition(|item| matches!(item, Item::Message(m) if m.role == Role::User)) } else { None };
     // Each finished turn's changed files follow its answer (its last reply), or its last step when it has none.
     let mut changes: Vec<Option<Entry>> = vec![None; items.len()];
     for turn in &record.turns {
@@ -429,7 +468,12 @@ pub fn is_folder(file: &str) -> bool {
 pub fn path_title(title: &str, paths: &[String]) -> String {
     let names: Vec<&str> = paths.iter().map(|file| file.split('/').filter(|s| !s.is_empty()).next_back().unwrap_or(file)).collect();
     fn word(title: &str, verbs: &[&'static str]) -> Option<&'static str> {
-        verbs.iter().find(|verb| title.strip_prefix(**verb).is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_'))).copied()
+        verbs
+            .iter()
+            .find(|verb| {
+                title.strip_prefix(**verb).is_some_and(|rest| rest.chars().next().is_none_or(|c| !c.is_alphanumeric() && c != '_'))
+            })
+            .copied()
     }
     if let Some(verb) = word(title, &["Reading", "Read", "Listing", "Listed"]) {
         let mut rest = title[verb.len()..].trim();
@@ -439,7 +483,10 @@ pub fn path_title(title: &str, paths: &[String]) -> String {
             rest = &rest[..at];
         }
         let parts: Vec<&str> = rest.split(", ").filter(|s| !s.is_empty()).collect();
-        let named = |name: &str| names.contains(&name) || names.iter().any(|file| file.strip_suffix(".md").or_else(|| file.strip_suffix(".MD")).unwrap_or(file) == name);
+        let named = |name: &str| {
+            names.contains(&name)
+                || names.iter().any(|file| file.strip_suffix(".md").or_else(|| file.strip_suffix(".MD")).unwrap_or(file) == name)
+        };
         if !parts.is_empty() && parts.iter().all(|p| named(p)) {
             return verb.to_owned();
         }
@@ -491,7 +538,8 @@ pub fn step_class(activity: &ChatActivity) -> StepClass {
 /// rest "performed N other actions"; thinking alone is "Thought (×3)".
 /// Also the kind whose icon the summary takes, and whether a step failed.
 pub fn summarize_steps(steps: &[&ChatActivity]) -> (String, StepClass, bool) {
-    let failed = steps.iter().any(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined));
+    let failed =
+        steps.iter().any(|a| a.kind == ActivityKind::Error || matches!(a.status, ActivityStatus::Failed | ActivityStatus::Declined));
     let tools: Vec<&ChatActivity> = steps.iter().copied().filter(|a| a.kind != ActivityKind::Reasoning).collect();
     if tools.is_empty() {
         let label = if steps.len() == 1 { "Thought".to_owned() } else { format!("Thought (×{})", steps.len()) };
@@ -554,7 +602,11 @@ pub fn summarize_steps(steps: &[&ChatActivity]) -> (String, StepClass, bool) {
         chars.next().map(|c| c.to_lowercase().chain(chars).collect::<String>()).unwrap_or_default()
     };
     let words: Vec<String> = labels.iter().enumerate().map(|(i, l)| if i == 0 { l.clone() } else { lower(l) }).collect();
-    let summary = if words.len() < 3 { words.join(" and ") } else { format!("{}, and {}", words[..words.len() - 1].join(", "), words[words.len() - 1]) };
+    let summary = if words.len() < 3 {
+        words.join(" and ")
+    } else {
+        format!("{}, and {}", words[..words.len() - 1].join(", "), words[words.len() - 1])
+    };
     (summary, groups[chosen[0]].0, failed)
 }
 
@@ -573,7 +625,19 @@ mod tests {
     use std::sync::Arc;
 
     fn message(id: &str, role: Role, text: &str, created_at: Millis, turn: Option<&str>) -> Arc<ChatMessage> {
-        Arc::new(ChatMessage { id: id.into(), role, text: text.into(), created_at, turn_id: turn.map(Into::into), streaming: None, steer: None, context: None, workspace: None, images: None, files: None })
+        Arc::new(ChatMessage {
+            id: id.into(),
+            role,
+            text: text.into(),
+            created_at,
+            turn_id: turn.map(Into::into),
+            streaming: None,
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        })
     }
 
     fn activity(id: &str, created_at: Millis) -> ChatActivity {
@@ -601,9 +665,21 @@ mod tests {
         meta.status = status;
         ThreadRecord {
             meta,
-            messages: vec![message("u", Role::User, "q", 1_000, None), message("c", Role::Assistant, "Looking.", 2_000, Some("t")), message("r", Role::Assistant, "Answer", 9_000, Some("t"))],
+            messages: vec![
+                message("u", Role::User, "q", 1_000, None),
+                message("c", Role::Assistant, "Looking.", 2_000, Some("t")),
+                message("r", Role::Assistant, "Answer", 9_000, Some("t")),
+            ],
             activities: activities.into_iter().map(Arc::new).collect(),
-            turns: vec![ChatTurn { id: "t".into(), started_at: 1_000, completed_at: Some(140_000), state, error: None, kind: None, anchor: None }],
+            turns: vec![ChatTurn {
+                id: "t".into(),
+                started_at: 1_000,
+                completed_at: Some(140_000),
+                state,
+                error: None,
+                kind: None,
+                anchor: None,
+            }],
         }
     }
 
@@ -639,27 +715,49 @@ mod tests {
         let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
         assert_eq!(entries(&done(vec![activity("a", 3_000), activity("b", 4_000)])), ["u", "fold:Worked for 2m 19s", "r"]);
         let open: HashSet<String> = ["t".to_owned()].into();
-        assert_eq!(shape(&timeline_entries(&done(vec![activity("a", 3_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:a", "r"]);
-        assert_eq!(entries(&thread(vec![activity("a", 3_000)], TurnState::Interrupted, ThreadStatus::Idle))[1], "fold:You stopped after 2m 19s");
+        assert_eq!(
+            shape(&timeline_entries(&done(vec![activity("a", 3_000)]), &open)),
+            ["u", "fold:Worked for 2m 19s (open)", "c", "work:a", "r"]
+        );
+        assert_eq!(
+            entries(&thread(vec![activity("a", 3_000)], TurnState::Interrupted, ThreadStatus::Idle))[1],
+            "fold:You stopped after 2m 19s"
+        );
     }
 
     #[test]
     fn folds_one_step_after_the_answer_but_not_several_a_failure_or_an_error() {
         let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
         assert_eq!(entries(&done(vec![activity("a", 3_000), activity("z", 10_000)])), ["u", "fold:Worked for 2m 19s", "r"]);
-        assert_eq!(entries(&done(vec![activity("a", 3_000), activity("y", 10_000), activity("z", 11_000)])), ["u", "fold:Worked for 2m 19s", "r", "work:y,z"]);
-        assert_eq!(entries(&done(vec![activity("a", 3_000), with("z", 10_000, |a| a.status = ActivityStatus::Failed)])), ["u", "fold:Worked for 2m 19s", "r", "work:z"]);
-        assert_eq!(entries(&done(vec![with("e", 3_000, |a| a.kind = ActivityKind::Error)])), ["u", "fold:Worked for 2m 19s", "work:e", "r"]);
+        assert_eq!(
+            entries(&done(vec![activity("a", 3_000), activity("y", 10_000), activity("z", 11_000)])),
+            ["u", "fold:Worked for 2m 19s", "r", "work:y,z"]
+        );
+        assert_eq!(
+            entries(&done(vec![activity("a", 3_000), with("z", 10_000, |a| a.status = ActivityStatus::Failed)])),
+            ["u", "fold:Worked for 2m 19s", "r", "work:z"]
+        );
+        assert_eq!(
+            entries(&done(vec![with("e", 3_000, |a| a.kind = ActivityKind::Error)])),
+            ["u", "fold:Worked for 2m 19s", "work:e", "r"]
+        );
     }
 
     #[test]
     fn a_steer_stays_where_it_was_sent_and_the_work_after_it_folds_below_it() {
         let mut record = thread(vec![activity("a", 3_000), activity("b", 6_000)], TurnState::Completed, ThreadStatus::Idle);
-        let steer = Arc::new(ChatMessage { steer: Some(true), turn_id: Some("t".into()), ..(*message("s", Role::User, "Shorter", 5_000, None)).clone() });
+        let steer = Arc::new(ChatMessage {
+            steer: Some(true),
+            turn_id: Some("t".into()),
+            ..(*message("s", Role::User, "Shorter", 5_000, None)).clone()
+        });
         record.messages.push(steer);
         assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "fold:Continued for 4.0s", "r"]);
         let open: HashSet<String> = ["t:steer:s".to_owned()].into();
-        assert_eq!(shape(&timeline_entries(&record, &open)), ["u", "fold:Worked for 2m 19s", "s", "fold:Continued for 4.0s (open)", "work:b", "r"]);
+        assert_eq!(
+            shape(&timeline_entries(&record, &open)),
+            ["u", "fold:Worked for 2m 19s", "s", "fold:Continued for 4.0s (open)", "work:b", "r"]
+        );
         // Nothing worked on after the steer but the answer: no second fold.
         record.activities.retain(|a| a.id != "b");
         assert_eq!(entries(&record), ["u", "fold:Worked for 2m 19s", "s", "r"]);
@@ -683,7 +781,10 @@ mod tests {
         let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
         assert_eq!(entries(&done(vec![activity("a", 3_000), shown(4_000)])), ["u", "fold:Worked for 2m 19s", "visual:abc", "r"]);
         let open: HashSet<String> = ["t".to_owned()].into();
-        assert_eq!(shape(&timeline_entries(&done(vec![activity("a", 3_000), shown(4_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:a,v", "visual:abc", "r"]);
+        assert_eq!(
+            shape(&timeline_entries(&done(vec![activity("a", 3_000), shown(4_000)]), &open)),
+            ["u", "fold:Worked for 2m 19s (open)", "c", "work:a,v", "visual:abc", "r"]
+        );
         // Still running: no visual yet.
         let running = with("v", 4_000, |a| {
             a.kind = ActivityKind::Tool;
@@ -703,12 +804,18 @@ mod tests {
         let done = |a| thread(a, TurnState::Completed, ThreadStatus::Idle);
         assert_eq!(entries(&done(vec![proposed("m", 3_000), proposed("n", 4_000)])), ["u", "fold:Worked for 2m 19s", "proposal:p-1", "r"]);
         let open: HashSet<String> = ["t".to_owned()].into();
-        assert_eq!(shape(&timeline_entries(&done(vec![proposed("m", 3_000), proposed("n", 4_000)]), &open)), ["u", "fold:Worked for 2m 19s (open)", "c", "work:m,n", "proposal:p-1", "r"]);
+        assert_eq!(
+            shape(&timeline_entries(&done(vec![proposed("m", 3_000), proposed("n", 4_000)]), &open)),
+            ["u", "fold:Worked for 2m 19s (open)", "c", "work:m,n", "proposal:p-1", "r"]
+        );
     }
 
     #[test]
     fn a_running_turn_stays_open_under_working() {
-        assert_eq!(entries(&thread(vec![activity("a", 3_000)], TurnState::Running, ThreadStatus::Running)), ["u", "working", "c", "work:a", "r"]);
+        assert_eq!(
+            entries(&thread(vec![activity("a", 3_000)], TurnState::Running, ThreadStatus::Running)),
+            ["u", "working", "c", "work:a", "r"]
+        );
     }
 
     #[test]
@@ -721,7 +828,8 @@ mod tests {
     #[test]
     fn changed_files_follow_the_answer_and_compaction_stands_alone() {
         assert_eq!(diff_stat(Some("@@\n-a\n+b\n+c\n--- x\n+++ y")), (2, 1));
-        let change = |path: &str, kind, diff: Option<&str>| FileChange { path: path.into(), kind, moved_to: None, diff: diff.map(Into::into) };
+        let change =
+            |path: &str, kind, diff: Option<&str>| FileChange { path: path.into(), kind, moved_to: None, diff: diff.map(Into::into) };
         let files = changed_files(&[
             with("1", 1, |a| {
                 a.kind = ActivityKind::FileChange;
@@ -737,12 +845,31 @@ mod tests {
                 a.files = Some(vec![change("c.md", FileChangeKind::Update, Some("+z"))]);
             }),
         ]);
-        assert_eq!(files.iter().map(|f| (f.path.as_str(), f.kind, f.added, f.removed)).collect::<Vec<_>>(), [("a.md", FileChangeKind::Add, 2, 1), ("b.md", FileChangeKind::Delete, 0, 0)]);
+        assert_eq!(
+            files.iter().map(|f| (f.path.as_str(), f.kind, f.added, f.removed)).collect::<Vec<_>>(),
+            [("a.md", FileChangeKind::Add, 2, 1), ("b.md", FileChangeKind::Delete, 0, 0)]
+        );
         let mut record = thread(Vec::new(), TurnState::Completed, ThreadStatus::Idle);
         record.messages = vec![message("u", Role::User, "Edit it", 1, None), message("a", Role::Assistant, "Done.", 8, Some("t1"))];
         record.turns = vec![
-            ChatTurn { id: "t1".into(), started_at: 1, completed_at: Some(9), state: TurnState::Completed, error: None, kind: None, anchor: None },
-            ChatTurn { id: "t2".into(), started_at: 10, completed_at: Some(12), state: TurnState::Completed, error: None, kind: Some(TurnKind::Compaction), anchor: None },
+            ChatTurn {
+                id: "t1".into(),
+                started_at: 1,
+                completed_at: Some(9),
+                state: TurnState::Completed,
+                error: None,
+                kind: None,
+                anchor: None,
+            },
+            ChatTurn {
+                id: "t2".into(),
+                started_at: 10,
+                completed_at: Some(12),
+                state: TurnState::Completed,
+                error: None,
+                kind: Some(TurnKind::Compaction),
+                anchor: None,
+            },
         ];
         record.activities = vec![
             Arc::new(with("e", 3, |a| {
@@ -780,7 +907,15 @@ mod tests {
             }
             record.messages.push(message(&format!("a-{n}"), Role::Assistant, "Reply", at + 500, Some(&turn)));
             record.messages.push(message(&format!("b-{n}"), Role::Assistant, "Reply", at + 3000, Some(&turn)));
-            record.turns.push(ChatTurn { id: turn, started_at: at, completed_at: Some(at + 4000), state: TurnState::Completed, error: None, kind: None, anchor: None });
+            record.turns.push(ChatTurn {
+                id: turn,
+                started_at: at,
+                completed_at: Some(at + 4000),
+                state: TurnState::Completed,
+                error: None,
+                kind: None,
+                anchor: None,
+            });
         }
         let mut best = std::time::Duration::MAX;
         let mut entries = Vec::new();
@@ -820,7 +955,23 @@ mod tests {
 
     #[test]
     fn step_groups_summarize() {
-        let step = |kind: ActivityKind, title: &str, status: ActivityStatus| ChatActivity { id: title.into(), turn_id: None, kind, status, title: title.into(), detail: None, output: None, exit_code: None, files: None, created_at: 0, updated_at: 0, paths: None, tokens_before: None, tokens_after: None, site: None };
+        let step = |kind: ActivityKind, title: &str, status: ActivityStatus| ChatActivity {
+            id: title.into(),
+            turn_id: None,
+            kind,
+            status,
+            title: title.into(),
+            detail: None,
+            output: None,
+            exit_code: None,
+            files: None,
+            created_at: 0,
+            updated_at: 0,
+            paths: None,
+            tokens_before: None,
+            tokens_after: None,
+            site: None,
+        };
         let done = ActivityStatus::Completed;
         let steps = [
             step(ActivityKind::Tool, "Read Garden", done),
@@ -833,9 +984,17 @@ mod tests {
         let (summary, class, failed) = summarize_steps(&refs);
         assert_eq!(summary, "Read 2 files and ran 2 commands");
         assert_eq!((class, failed), (StepClass::Read, false));
-        let more = [step(ActivityKind::Command, "Ran a", done), step(ActivityKind::Tool, "Searched for x", done), step(ActivityKind::WebSearch, "w", done), step(ActivityKind::Tool, "Notion", ActivityStatus::Failed)];
+        let more = [
+            step(ActivityKind::Command, "Ran a", done),
+            step(ActivityKind::Tool, "Searched for x", done),
+            step(ActivityKind::WebSearch, "w", done),
+            step(ActivityKind::Tool, "Notion", ActivityStatus::Failed),
+        ];
         let refs: Vec<&ChatActivity> = more.iter().collect();
-        assert_eq!(summarize_steps(&refs), ("Ran 1 command, searched code 1 time, and performed 2 other actions".to_owned(), StepClass::Command, true));
+        assert_eq!(
+            summarize_steps(&refs),
+            ("Ran 1 command, searched code 1 time, and performed 2 other actions".to_owned(), StepClass::Command, true)
+        );
         let thoughts = [step(ActivityKind::Reasoning, "a", done), step(ActivityKind::Reasoning, "b", done)];
         let refs: Vec<&ChatActivity> = thoughts.iter().collect();
         assert_eq!(summarize_steps(&refs).0, "Thought (×2)");
@@ -844,12 +1003,18 @@ mod tests {
 
     #[test]
     fn a_model_switch_is_a_divider_between_turns() {
-        let switch = |id: &str, at: Millis, detail: &str| with(id, at, |a| {
-            a.turn_id = None;
-            a.kind = ActivityKind::Notice;
-            a.detail = Some(detail.into());
-        });
-        let record = thread(vec![switch("switch:1", 10_000, "fake-model\t\tfake-large\thigh"), switch("switch:2", 11_000, "a\t\ta\t")], TurnState::Completed, ThreadStatus::Idle);
+        let switch = |id: &str, at: Millis, detail: &str| {
+            with(id, at, |a| {
+                a.turn_id = None;
+                a.kind = ActivityKind::Notice;
+                a.detail = Some(detail.into());
+            })
+        };
+        let record = thread(
+            vec![switch("switch:1", 10_000, "fake-model\t\tfake-large\thigh"), switch("switch:2", 11_000, "a\t\ta\t")],
+            TurnState::Completed,
+            ThreadStatus::Idle,
+        );
         let shown = entries(&record);
         assert!(shown.contains(&"divider:switch:1".to_owned()), "{shown:?}");
         // Changed and changed back: no divider.

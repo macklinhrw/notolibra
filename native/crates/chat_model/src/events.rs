@@ -100,36 +100,77 @@ impl PendingRequest {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum RuntimeEvent {
-    TurnStarted { turn: String },
-    TurnCompleted { turn: String, state: TurnState, error: Option<String>, anchor: Option<String> },
+    TurnStarted {
+        turn: String,
+    },
+    TurnCompleted {
+        turn: String,
+        state: TurnState,
+        error: Option<String>,
+        anchor: Option<String>,
+    },
     /// Claude saved an entry of this turn to its session (its uuid): the
     /// session has moved past where a rewind or fork started it, even if the
     /// turn is then stopped, fails or the app quits.
-    Anchor { turn: String, anchor: String },
-    Item { phase: Phase, turn: String, item: RuntimeItem },
-    Delta { turn: String, item: String, stream: DeltaStream, text: String },
+    Anchor {
+        turn: String,
+        anchor: String,
+    },
+    Item {
+        phase: Phase,
+        turn: String,
+        item: RuntimeItem,
+    },
+    Delta {
+        turn: String,
+        item: String,
+        stream: DeltaStream,
+        text: String,
+    },
     RequestOpened(PendingRequest),
-    RequestResolved { request: String, decision: ApprovalDecision },
-    Error { message: String, will_retry: bool },
+    RequestResolved {
+        request: String,
+        decision: ApprovalDecision,
+    },
+    Error {
+        message: String,
+        will_retry: bool,
+    },
     /// Shown in the chat as a notice (a feature that degrades, a CLI outside the tested range).
-    Warning { message: String },
+    Warning {
+        message: String,
+    },
     /// Context use after the latest response.
-    Usage { used: i64, max: Option<i64>, total: Option<i64> },
+    Usage {
+        used: i64,
+        max: Option<i64>,
+        total: Option<i64>,
+    },
     /// How long the prompt cache written by the turn's last request lives
     /// (Claude's `cache_creation`: 1 h or 5 min), `None` when it wrote none
     /// (a request served from cache reports no lifetime). Idle compaction.
-    PromptCache { ttl_ms: Option<i64> },
+    PromptCache {
+        ttl_ms: Option<i64>,
+    },
     /// The account's rate limits as the provider reports them while it works.
     Limits(crate::limits::LimitReport),
     /// A usage limit stopped the turn under way: when it resets, if known.
-    LimitReached { resets_at: Option<Millis>, message: String },
-    Exited { message: String },
+    LimitReached {
+        resets_at: Option<Millis>,
+        message: String,
+    },
+    Exited {
+        message: String,
+    },
     /// A task's lifecycle: an agent, a workflow, a background command.
     Task(TaskEvent),
     /// Every piece of background work still running (replaces the last set).
     Background(Vec<BackgroundTask>),
     /// Something in a subagent's own conversation (an item or a delta), for its chat.
-    Child { task: String, event: Box<RuntimeEvent> },
+    Child {
+        task: String,
+        event: Box<RuntimeEvent>,
+    },
     /// The chat's goal as Codex reports it (`None`: cleared or none).
     Goal(Option<crate::goals::ThreadGoal>),
 }
@@ -149,9 +190,26 @@ pub enum TaskEvent {
         background: bool,
         depth: Option<i64>,
     },
-    Progress { task: String, summary: Option<String>, last_tool: Option<String>, tool_uses: Option<i64>, tokens: Option<i64> },
-    Updated { task: String, status: Option<SubagentStatus>, background: Option<bool>, title: Option<String> },
-    Finished { task: String, status: SubagentStatus, summary: Option<String>, tool_uses: Option<i64>, tokens: Option<i64> },
+    Progress {
+        task: String,
+        summary: Option<String>,
+        last_tool: Option<String>,
+        tool_uses: Option<i64>,
+        tokens: Option<i64>,
+    },
+    Updated {
+        task: String,
+        status: Option<SubagentStatus>,
+        background: Option<bool>,
+        title: Option<String>,
+    },
+    Finished {
+        task: String,
+        status: SubagentStatus,
+        summary: Option<String>,
+        tool_uses: Option<i64>,
+        tokens: Option<i64>,
+    },
 }
 
 /// How a session starts (D1's `SessionSpec`).
@@ -228,7 +286,11 @@ pub enum ProviderCall {
     /// Claude a message with `priority: "next"`).
     Steer(TurnInput),
     Interrupt,
-    Respond { request: String, decision: ApprovalDecision, answers: Option<QuestionAnswers> },
+    Respond {
+        request: String,
+        decision: ApprovalDecision,
+        answers: Option<QuestionAnswers>,
+    },
     Compact,
     /// Claude changes permissions live; Codex reads them with each turn.
     SetMode(RuntimeMode),
@@ -237,13 +299,20 @@ pub enum ProviderCall {
     SetModel(Option<String>),
     /// Codex drops this turn and every later one from its history
     /// (`thread/revert`); Claude rewinds by resuming at an entry instead.
-    Revert { before_turn: String },
+    Revert {
+        before_turn: String,
+    },
     /// Stops a task: an agent or a background command (Claude `stop_task`,
     /// Codex `turn/interrupt` on the agent's thread).
-    StopTask { task: String },
+    StopTask {
+        task: String,
+    },
     /// A `/goal` command (Codex). Setting or resuming starts a turn with
     /// `input`'s settings and answers `Turn`; the others answer `Done`.
-    Goal { call: crate::goals::GoalCall, input: Option<TurnInput> },
+    Goal {
+        call: crate::goals::GoalCall,
+        input: Option<TurnInput>,
+    },
 }
 
 /// A one-shot run that names a chat (T3 Code's thread titles): the chat's

@@ -246,7 +246,11 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 fn file_digest(bytes: &PdfBytes, dir: &Path) -> String {
     let started = Instant::now();
     let remembered = bytes.identity.as_ref().map(|identity| dir.join(format!("{}.id", hex(&sha256(identity.as_bytes())))));
-    if let Some(digest) = remembered.as_ref().and_then(|file| std::fs::read_to_string(file).ok()).filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit())) {
+    if let Some(digest) = remembered
+        .as_ref()
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .filter(|digest| digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
         if let Some(file) = remembered.as_ref().and_then(|file| File::options().write(true).open(file).ok()) {
             let _ = file.set_modified(std::time::SystemTime::now());
         }
@@ -270,7 +274,10 @@ fn build(bytes: Arc<PdfBytes>, shared: Arc<(Mutex<State>, Condvar)>, events: Unb
     let workers = worker_count().min(pages.max(1));
     for index in 0..workers {
         let (bytes, shared, tx) = (bytes.clone(), shared.clone(), tx.clone());
-        let _ = std::thread::Builder::new().name(format!("pdf-text-{index}")).stack_size(32 * 1024 * 1024).spawn(move || extract(bytes, shared, tx));
+        let _ = std::thread::Builder::new()
+            .name(format!("pdf-text-{index}"))
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || extract(bytes, shared, tx));
     }
     drop(tx);
     let release = |shared: &Arc<(Mutex<State>, Condvar)>, go: bool| {
@@ -307,7 +314,9 @@ fn build(bytes: Arc<PdfBytes>, shared: Arc<(Mutex<State>, Condvar)>, events: Unb
         drop(state);
         shared.1.notify_all();
     };
-    let Ok(mut writer) = std::fs::OpenOptions::new().create(true).truncate(true).read(true).write(true).open(&partial) else { return stop(&shared) };
+    let Ok(mut writer) = std::fs::OpenOptions::new().create(true).truncate(true).read(true).write(true).open(&partial) else {
+        return stop(&shared);
+    };
     let Ok(reader) = File::open(&partial) else { return stop(&shared) };
     if writer.write_all(MAGIC).and_then(|_| writer.write_all(&(pages as u32).to_le_bytes())).is_err() {
         return stop(&shared);
@@ -350,7 +359,11 @@ fn build(bytes: Arc<PdfBytes>, shared: Arc<(Mutex<State>, Condvar)>, events: Unb
     index.extend_from_slice(END);
     if writer.write_all(&index).and_then(|_| writer.flush()).is_ok() && std::fs::rename(&partial, &path).is_ok() {
         shared.0.lock().unwrap().complete = true;
-        log::info!("pdf: text index: {pages} pages extracted by {workers} workers in {:.0} ms ({} KB cached)", started.elapsed().as_secs_f64() * 1000., (position as usize + index.len()) / 1024);
+        log::info!(
+            "pdf: text index: {pages} pages extracted by {workers} workers in {:.0} ms ({} KB cached)",
+            started.elapsed().as_secs_f64() * 1000.,
+            (position as usize + index.len()) / 1024
+        );
         trim_cache(&dir, &path);
         let _ = events.unbounded_send(IndexEvent::Complete { cached: false, elapsed: started.elapsed() });
     } else {
@@ -445,7 +458,10 @@ fn read_cache(path: &Path, pages: usize) -> Option<(File, Vec<(u64, u32)>)> {
     let mut index = vec![0u8; pages * 12];
     file.seek(SeekFrom::Start(index_at)).ok()?;
     file.read_exact(&mut index).ok()?;
-    let offsets = index.chunks_exact(12).map(|c| (u64::from_le_bytes(c[..8].try_into().unwrap()), u32::from_le_bytes(c[8..].try_into().unwrap()))).collect();
+    let offsets = index
+        .chunks_exact(12)
+        .map(|c| (u64::from_le_bytes(c[..8].try_into().unwrap()), u32::from_le_bytes(c[8..].try_into().unwrap())))
+        .collect();
     Some((file, offsets))
 }
 
@@ -593,7 +609,10 @@ mod tests {
             assert_eq!(back.view, page.view);
             assert_eq!(back.items.len(), page.items.len());
             for (a, b) in back.items.iter().zip(&page.items) {
-                assert_eq!((&a.text, a.transform, a.width, a.height, a.has_eol, &a.font, a.units), (&b.text, b.transform, b.width, b.height, b.has_eol, &b.font, b.units));
+                assert_eq!(
+                    (&a.text, a.transform, a.width, a.height, a.has_eol, &a.font, a.units),
+                    (&b.text, b.transform, b.width, b.height, b.has_eol, &b.font, b.units)
+                );
             }
             assert_eq!(back.styles.len(), page.styles.len());
         }
@@ -621,7 +640,8 @@ mod tests {
         assert!(bytes.identity.is_some());
         let digest = file_digest(&bytes, &dir);
         assert_eq!(digest, hex(&sha256(&bytes)));
-        let remembered: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "id")).collect();
+        let remembered: Vec<_> =
+            std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "id")).collect();
         assert_eq!(remembered.len(), 1);
         // The remembered digest is used as is (here, a stand-in for it).
         std::fs::write(remembered[0].path(), "ab".repeat(32)).unwrap();
@@ -648,7 +668,8 @@ mod tests {
             let mut buffer = vec![0u8; len as usize];
             file.read_exact_at(&mut buffer, offset).unwrap();
             let text = decode(&buffer).unwrap();
-            let got: Vec<(String, [f64; 6], f64, bool)> = text.items.iter().map(|i| (i.text.clone(), i.transform, i.width, i.has_eol)).collect();
+            let got: Vec<(String, [f64; 6], f64, bool)> =
+                text.items.iter().map(|i| (i.text.clone(), i.transform, i.width, i.has_eol)).collect();
             assert_eq!(&got, want, "page {}", page + 1);
             items += got.len();
         }

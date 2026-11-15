@@ -51,7 +51,10 @@ impl Place {
             return None;
         }
         if raw.starts_with("http") {
-            let seconds = ["&t=", "?t=", "#t="].iter().find_map(|k| raw.find(k).map(|i| &raw[i + k.len()..])).and_then(|t| seconds_of(t.split('&').next().unwrap_or(t)));
+            let seconds = ["&t=", "?t=", "#t="]
+                .iter()
+                .find_map(|k| raw.find(k).map(|i| &raw[i + k.len()..]))
+                .and_then(|t| seconds_of(t.split('&').next().unwrap_or(t)));
             let target = raw.split("&t=").next().unwrap_or(raw).split("#t=").next().unwrap_or(raw).to_owned();
             return Some(Place { target, anchor: seconds.map_or(Anchor::Whole, Anchor::Seconds) });
         }
@@ -121,7 +124,8 @@ pub fn last_time(range: &str) -> Option<u32> {
 
 /// The first and last times a range names.
 pub fn times(range: &str) -> Option<(u32, u32)> {
-    let all: Vec<u32> = range.split(|c: char| !(c.is_ascii_digit() || c == ':')).filter(|t| t.contains(':')).filter_map(seconds_of).collect();
+    let all: Vec<u32> =
+        range.split(|c: char| !(c.is_ascii_digit() || c == ':')).filter(|t| t.contains(':')).filter_map(seconds_of).collect();
     Some((*all.iter().min()?, *all.iter().max()?))
 }
 
@@ -162,7 +166,9 @@ impl LessonData {
             let path = self.explainer_path(&place.target);
             if let Some(progress) = path.as_ref().and_then(|p| self.explainer_progress.get(p)) {
                 let reached = match &place.anchor {
-                    Anchor::Section(id) => progress.sections.iter().find(|(s, _)| s == id).is_some_and(|(_, end)| progress.furthest + REACHED_SLACK >= *end),
+                    Anchor::Section(id) => {
+                        progress.sections.iter().find(|(s, _)| s == id).is_some_and(|(_, end)| progress.furthest + REACHED_SLACK >= *end)
+                    }
                     _ => progress.furthest >= crate::explainer::reading::END,
                 };
                 if reached || progress.read {
@@ -175,7 +181,12 @@ impl LessonData {
         // book's back matter, a vocabulary booklet or an appendix, assigned
         // to a unit teaches only its own pages); when none does, any item
         // done past it.
-        let items = || self.atoms.iter().flat_map(|atom| atom.content.iter().enumerate().map(move |(i, item)| (atom, i, item))).filter(|(_, _, item)| self.item_is(item, place));
+        let items = || {
+            self.atoms
+                .iter()
+                .flat_map(|atom| atom.content.iter().enumerate().map(move |(i, item)| (atom, i, item)))
+                .filter(|(_, _, item)| self.item_is(item, place))
+        };
         if items().any(|(_, _, item)| item_covers(item, &place.anchor)) {
             return items().any(|(atom, i, item)| item_covers(item, &place.anchor) && item_done(atom, i));
         }
@@ -189,7 +200,12 @@ impl LessonData {
     pub fn skill_teaching(&self, place: &Place) -> Option<usize> {
         let order = self.order();
         let items = || {
-            order.iter().copied().filter(|&a| self.atoms[a].kind == crate::atom::Kind::Skill).flat_map(move |a| self.atoms[a].content.iter().map(move |item| (a, item))).filter(|(_, item)| self.item_is(item, place))
+            order
+                .iter()
+                .copied()
+                .filter(|&a| self.atoms[a].kind == crate::atom::Kind::Skill)
+                .flat_map(move |a| self.atoms[a].content.iter().map(move |item| (a, item)))
+                .filter(|(_, item)| self.item_is(item, place))
         };
         if let Some((a, _)) = items().find(|(_, item)| item_covers(item, &place.anchor)) {
             return Some(a);
@@ -199,10 +215,7 @@ impl LessonData {
             Anchor::Seconds(_) => last_time(item.range.as_deref().unwrap_or("")),
             _ => None,
         };
-        items()
-            .filter(|(_, item)| item_reaches(item, &place.anchor))
-            .min_by_key(|(_, item)| end(item).unwrap_or(u32::MAX))
-            .map(|(a, _)| a)
+        items().filter(|(_, item)| item_reaches(item, &place.anchor)).min_by_key(|(_, item)| end(item).unwrap_or(u32::MAX)).map(|(a, _)| a)
     }
 
     /// The skill a card belongs to: the first it requires, else the skill
@@ -213,7 +226,10 @@ impl LessonData {
             return Some(skill);
         }
         let card = self.atoms.get(memory)?.card.as_ref()?;
-        card.places.iter().filter(|(_, lesson)| lesson.is_none()).find_map(|(raw, _)| Place::parse(raw).and_then(|p| self.skill_teaching(&p)))
+        card.places
+            .iter()
+            .filter(|(_, lesson)| lesson.is_none())
+            .find_map(|(raw, _)| Place::parse(raw).and_then(|p| self.skill_teaching(&p)))
     }
 
     /// An explainer's vault path from a place's target (a name or a path).
@@ -238,7 +254,8 @@ impl LessonData {
         }
         let target = link_target(source);
         let file = |t: &str| t.rsplit('/').next().unwrap_or(t).trim().to_lowercase();
-        let matches = file(&target) == file(&place.target) || file(&target).trim_end_matches(".md") == file(&place.target).trim_end_matches(".md");
+        let matches =
+            file(&target) == file(&place.target) || file(&target).trim_end_matches(".md") == file(&place.target).trim_end_matches(".md");
         matches && (item.kind != ContentKind::Explainer || place.is_explainer())
     }
 }
@@ -285,7 +302,10 @@ mod tests {
     #[test]
     fn places_parse() {
         assert_eq!(Place::parse("[[Tobira 1.pdf#page=74]]"), Some(Place { target: "Tobira 1.pdf".into(), anchor: Anchor::Page(74) }));
-        assert_eq!(Place::parse("\"[[Content/Verbs.html#ichidan|the verbs]]\""), Some(Place { target: "Content/Verbs.html".into(), anchor: Anchor::Section("ichidan".into()) }));
+        assert_eq!(
+            Place::parse("\"[[Content/Verbs.html#ichidan|the verbs]]\""),
+            Some(Place { target: "Content/Verbs.html".into(), anchor: Anchor::Section("ichidan".into()) })
+        );
         assert_eq!(Place::parse("[[Notes]]"), Some(Place { target: "Notes".into(), anchor: Anchor::Whole }));
         assert_eq!(Place::parse("https://www.youtube.com/watch?v=TCH_1BHY58I&t=754").map(|p| p.anchor), Some(Anchor::Seconds(754)));
         assert_eq!(Place::parse("[[Lecture.mp4#t=12:34]]").map(|p| p.anchor), Some(Anchor::Seconds(754)));

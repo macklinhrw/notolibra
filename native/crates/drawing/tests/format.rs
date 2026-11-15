@@ -8,18 +8,52 @@ use std::sync::Arc;
 
 fn shape(id: &str, index: &str, kind: ShapeKind) -> Shape {
     Shape {
-        id: id.into(), index: index.into(), x: 0., y: 0., rotation: 0., opacity: 1., color: DrawColor::Black, size: DrawSize::M,
-        fill: DrawFill::None, dash: DrawDash::Draw, locked: false, groups: Vec::new(), frame: None, page: None, link: None, kind,
+        id: id.into(),
+        index: index.into(),
+        x: 0.,
+        y: 0.,
+        rotation: 0.,
+        opacity: 1.,
+        color: DrawColor::Black,
+        size: DrawSize::M,
+        fill: DrawFill::None,
+        dash: DrawDash::Draw,
+        locked: false,
+        groups: Vec::new(),
+        frame: None,
+        page: None,
+        link: None,
+        kind,
     }
 }
 fn geo(id: &str, index: &str, label: &str) -> Shape {
-    shape(id, index, ShapeKind::Geo { geo: GeoKind::Rectangle, w: 100., h: 50., label: label.into(), font: DrawFont::Draw, align: TextAlign::Middle, vertical_align: TextAlign::Middle })
+    shape(
+        id,
+        index,
+        ShapeKind::Geo {
+            geo: GeoKind::Rectangle,
+            w: 100.,
+            h: 50.,
+            label: label.into(),
+            font: DrawFont::Draw,
+            align: TextAlign::Middle,
+            vertical_align: TextAlign::Middle,
+        },
+    )
 }
 fn ink() -> Shape {
-    Shape { x: 10., y: 10., ..shape("ink", "a1", ShapeKind::Draw { points: vec![0., 0., 0.5, 50., 0., 0.5, 100., 20., 0.5], pen: false, closed: false }) }
+    Shape {
+        x: 10.,
+        y: 10.,
+        ..shape("ink", "a1", ShapeKind::Draw { points: vec![0., 0., 0.5, 50., 0., 0.5, 100., 20., 0.5], pen: false, closed: false })
+    }
 }
 fn text_shape(id: &str, text: &str) -> Shape {
-    shape(id, "a0", ShapeKind::Text { text: text.into(), w: 200., h: 64., font: DrawFont::Sans, align: TextAlign::Start, auto_size: true, scale: 1. })
+    shape(
+        id,
+        "a0",
+        ShapeKind::Text { text: text.into(), w: 200., h: 64., font: DrawFont::Sans, align: TextAlign::Start, auto_size: true, scale: 1. },
+    )
 }
 fn label() -> Shape {
     Shape { index: "a2".into(), y: 100., ..text_shape("label", "Kafka [[cluster]] #queue\nsecond `line` 50% done") }
@@ -73,34 +107,59 @@ fn writes_one_record_per_line_omits_defaults_and_escapes_fence_and_comment_chara
 
 #[test]
 fn upgrades_first_increment_records() {
-    let rect = parse_shape(&parse_value(r#"{"id":"r","type":"rect","index":"a0","x":1,"y":2,"w":10,"h":20,"color":"blue","size":"l","fill":"semi","dash":"solid"}"#)).unwrap();
+    let rect = parse_shape(&parse_value(
+        r#"{"id":"r","type":"rect","index":"a0","x":1,"y":2,"w":10,"h":20,"color":"blue","size":"l","fill":"semi","dash":"solid"}"#,
+    ))
+    .unwrap();
     assert!(matches!(rect.kind, ShapeKind::Geo { geo: GeoKind::Rectangle, w: 10., ref label, .. } if label.is_empty()));
     assert_eq!((rect.rotation, rect.opacity, rect.dash, rect.fill), (0., 1., DrawDash::Draw, DrawFill::Semi));
-    let ellipse = parse_shape(&parse_value(r#"{"id":"e","type":"ellipse","index":"a0","x":0,"y":0,"w":10,"h":10,"color":"red","size":"s","fill":"none","dash":"dashed"}"#)).unwrap();
+    let ellipse = parse_shape(&parse_value(
+        r#"{"id":"e","type":"ellipse","index":"a0","x":0,"y":0,"w":10,"h":10,"color":"red","size":"s","fill":"none","dash":"dashed"}"#,
+    ))
+    .unwrap();
     assert!(matches!(ellipse.kind, ShapeKind::Geo { geo: GeoKind::Ellipse, .. }));
     assert_eq!(ellipse.dash, DrawDash::Dashed);
-    let line = parse_shape(&parse_value(r#"{"id":"l","type":"line","index":"a0","x":0,"y":0,"dx":5,"dy":6,"color":"red","size":"s","fill":"none","dash":"solid"}"#)).unwrap();
+    let line = parse_shape(&parse_value(
+        r#"{"id":"l","type":"line","index":"a0","x":0,"y":0,"dx":5,"dy":6,"color":"red","size":"s","fill":"none","dash":"solid"}"#,
+    ))
+    .unwrap();
     assert_eq!(line.kind, ShapeKind::Line { points: vec![0., 0., 5., 6.], spline: Spline::Line });
     let arrow = parse_shape(&parse_value(r#"{"id":"a","type":"arrow","index":"a0","x":0,"y":0,"dx":5,"dy":6,"color":"red","size":"s","fill":"none","dash":"solid","rotation":1}"#)).unwrap();
     assert!(matches!(arrow.kind, ShapeKind::Arrow { bend: 0., end_head: Arrowhead::Arrow, start_head: Arrowhead::None, .. }));
     assert_eq!(arrow.rotation, 0.);
-    assert!(parse_shape(&parse_value(r#"{"id":"i","type":"image","index":"a0","x":0,"y":0,"w":5,"h":5,"color":"black","size":"m","src":"../outside.png"}"#)).is_none());
+    assert!(
+        parse_shape(&parse_value(
+            r#"{"id":"i","type":"image","index":"a0","x":0,"y":0,"w":5,"h":5,"color":"black","size":"m","src":"../outside.png"}"#
+        ))
+        .is_none()
+    );
     // The retired hand-drawn/solid pair both read as the one solid stroke.
     for (dash, expected) in [("solid", DrawDash::Draw), ("draw", DrawDash::Draw), ("dotted", DrawDash::Dotted), ("bogus", DrawDash::Draw)] {
-        let record = format!(r#"{{"id":"b","type":"geo","geo":"rectangle","index":"a0","x":0,"y":0,"w":200,"h":100,"color":"blue","size":"m","fill":"semi","dash":"{dash}"}}"#);
+        let record = format!(
+            r#"{{"id":"b","type":"geo","geo":"rectangle","index":"a0","x":0,"y":0,"w":200,"h":100,"color":"blue","size":"m","fill":"semi","dash":"{dash}"}}"#
+        );
         assert_eq!(parse_shape(&parse_value(&record)).unwrap().dash, expected);
     }
 }
 
 #[test]
 fn validates_untrusted_records() {
-    let base = |extra: &str| parse_shape(&parse_value(&format!(r#"{{"id":"g","type":"geo","index":"a0","x":1,"y":2,"w":10,"h":20,"color":"blue","size":"l"{extra}}}"#)));
+    let base = |extra: &str| {
+        parse_shape(&parse_value(&format!(
+            r#"{{"id":"g","type":"geo","index":"a0","x":1,"y":2,"w":10,"h":20,"color":"blue","size":"l"{extra}}}"#
+        )))
+    };
     assert_eq!(base(r#","opacity":0.05"#).unwrap().opacity, 1.);
     assert_eq!(base(r#","opacity":0.1"#).unwrap().opacity, 0.1);
     assert_eq!(base(r#","rotation":7"#).unwrap().rotation, 7. % (std::f64::consts::PI * 2.));
     assert_eq!(base(r#","rotation":-7"#).unwrap().rotation, -7. % (std::f64::consts::PI * 2.));
-    assert!(base(&format!(r#","groups":[{}]"#, (0..33).map(|i| format!("\"g{i}\"")).collect::<Vec<_>>().join(","))).unwrap().groups.is_empty());
-    assert_eq!(base(&format!(r#","groups":[{}]"#, (0..32).map(|i| format!("\"g{i}\"")).collect::<Vec<_>>().join(","))).unwrap().groups.len(), 32);
+    assert!(
+        base(&format!(r#","groups":[{}]"#, (0..33).map(|i| format!("\"g{i}\"")).collect::<Vec<_>>().join(","))).unwrap().groups.is_empty()
+    );
+    assert_eq!(
+        base(&format!(r#","groups":[{}]"#, (0..32).map(|i| format!("\"g{i}\"")).collect::<Vec<_>>().join(","))).unwrap().groups.len(),
+        32
+    );
     assert!(base(r#","groups":["ok","bad id"]"#).unwrap().groups.is_empty());
     assert_eq!(base(r#","link":"javascript:alert(1)""#).unwrap().link, None);
     assert_eq!(base(r#","link":"HTTPS://X""#).unwrap().link.as_deref(), Some("HTTPS://X"));
@@ -112,9 +171,21 @@ fn validates_untrusted_records() {
     assert!(matches!(base(&long).unwrap().kind, ShapeKind::Geo { ref label, .. } if utf16_len(label) == 100_000 && !label.ends_with('x')));
     // A cut through a surrogate pair keeps JavaScript's length; the lone half reads as U+FFFD.
     let odd = format!(r#","label":"x{}""#, "😀".repeat(50_000));
-    assert!(matches!(base(&odd).unwrap().kind, ShapeKind::Geo { ref label, .. } if utf16_len(label) == 100_000 && label.ends_with('\u{fffd}')));
-    for (src, ok) in [("a/b.png", true), ("/abs.png", false), ("http://x/y.png", false), ("a/./b.png", false), ("C:x.png", false), ("x..y.png", true), ("a/...", true), ("ä:x.png", true)] {
-        let record = format!(r#"{{"id":"i","type":"image","index":"a0","x":0,"y":0,"w":5,"h":5,"color":"black","size":"m","src":"{src}"}}"#);
+    assert!(
+        matches!(base(&odd).unwrap().kind, ShapeKind::Geo { ref label, .. } if utf16_len(label) == 100_000 && label.ends_with('\u{fffd}'))
+    );
+    for (src, ok) in [
+        ("a/b.png", true),
+        ("/abs.png", false),
+        ("http://x/y.png", false),
+        ("a/./b.png", false),
+        ("C:x.png", false),
+        ("x..y.png", true),
+        ("a/...", true),
+        ("ä:x.png", true),
+    ] {
+        let record =
+            format!(r#"{{"id":"i","type":"image","index":"a0","x":0,"y":0,"w":5,"h":5,"color":"black","size":"m","src":"{src}"}}"#);
         assert_eq!(parse_shape(&parse_value(&record)).is_some(), ok, "{src}");
     }
 }
@@ -127,10 +198,17 @@ fn indexes_canvas_text_and_its_links_and_tags_without_shape_data_or_markdown_str
     assert!(!text.contains("\"points\""));
     assert!(text.contains("Kafka [[cluster]] #queue"));
     assert!(text.contains("Queue label"));
-    assert!(text.contains("\\# Heading\n\\- item \\*\\*bold\\*\\*\n1\\. step \\`\\[\\[Not a link\\]\\] \\#not-a-tag\\`\n\\\\\\[\\[Escaped\\]\\]"));
+    assert!(
+        text.contains(
+            "\\# Heading\n\\- item \\*\\*bold\\*\\*\n1\\. step \\`\\[\\[Not a link\\]\\] \\#not-a-tag\\`\n\\\\\\[\\[Escaped\\]\\]"
+        )
+    );
     // The searchable copy keeps TeX inert.
     let math = text_shape("m", "Area $\\pi r^2$ and $\\frac{a$");
-    assert!(knowledge_text(&serialize_drawing(EMPTY, &[math], &[PageRecord::default_page()], &SerializeExtras::default())).contains("Area \\$\\\\pi r^2\\$"));
+    assert!(
+        knowledge_text(&serialize_drawing(EMPTY, &[math], &[PageRecord::default_page()], &SerializeExtras::default()))
+            .contains("Area \\$\\\\pi r^2\\$")
+    );
     // Lines starting with a live reference stay live; others never start a list.
     assert_eq!(searchable_lines("[[a]] - b\n- [[c]]\n+ x\n2) y\n  #tag z", true), ["[[a]] - b", "\\- [[c]]", "\\+ x", "2\\) y", "#tag z"]);
     assert_eq!(searchable_lines("[[Frame]] #name", false), ["\\[\\[Frame\\]\\] \\#name"]);
@@ -144,7 +222,12 @@ fn reports_unreadable_or_newer_data() {
     assert_eq!(parse_drawing("---\ndrawing: v1\n---\n%%\n```drawing\n{nope\n```\n%%\n"), Err(FormatError::InvalidJson));
     let newer = parse_drawing("---\ndrawing: v1\n---\n%%\n```drawing\n{\"version\":9,\"shapes\":[]}\n```\n%%\n").unwrap_err();
     assert!(newer.to_string().contains("newer version"));
-    let twice = serialize_drawing(EMPTY, &[geo("same", "a0", ""), geo("same", "a1", "")], &[PageRecord::default_page()], &SerializeExtras::default());
+    let twice = serialize_drawing(
+        EMPTY,
+        &[geo("same", "a0", ""), geo("same", "a1", "")],
+        &[PageRecord::default_page()],
+        &SerializeExtras::default(),
+    );
     assert_eq!(parse_drawing(&twice).unwrap().unknown.len(), 1);
 }
 
@@ -156,7 +239,9 @@ fn packs_freehand_points_into_base64_at_a_tenth_of_a_unit_and_reads_both_forms()
     assert_eq!(encode_points(&[0., 0., 0.5, 5000., 0., 0.5]), None);
     let json = shape_json(&ink());
     assert!(json.contains("\"points\":\"b64:"));
-    assert!(matches!(parse_shape(&parse_value(&json)).unwrap().kind, ShapeKind::Draw { ref points, .. } if points == &[0., 0., 0.5, 50., 0., 0.5, 100., 20., 0.5]));
+    assert!(
+        matches!(parse_shape(&parse_value(&json)).unwrap().kind, ShapeKind::Draw { ref points, .. } if points == &[0., 0., 0.5, 50., 0., 0.5, 100., 20., 0.5])
+    );
     let long: Vec<f64> = (0..3000).flat_map(|i| [i as f64 * 1.3, (i as f64).sin() * 20., 0.5]).collect();
     let plain = json::stringify(&Value::Array(long.iter().map(|v| Value::Number(*v)).collect()));
     let compact = shape_json(&shape("ink", "a1", ShapeKind::Draw { points: long, pen: false, closed: false }));

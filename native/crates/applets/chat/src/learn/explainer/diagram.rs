@@ -75,7 +75,12 @@ impl Draw<'_> {
             Some(Diagram::Image { image, natural }) => {
                 let width = natural.0.min(avail);
                 let height = natural.1 * width / natural.0;
-                div().w_full().flex().justify_center().child(img(ImageSource::Render(image.clone())).w(px(width)).h(px(height))).into_any_element()
+                div()
+                    .w_full()
+                    .flex()
+                    .justify_center()
+                    .child(img(ImageSource::Render(image.clone())).w(px(width)).h(px(height)))
+                    .into_any_element()
             }
             Some(Diagram::Failed(message)) => div()
                 .w_full()
@@ -83,7 +88,14 @@ impl Draw<'_> {
                 .flex_col()
                 .gap(px(6.))
                 .child(div().text_size(self.sz(13.)).text_color(self.pal.class("red").unwrap_or(self.pal.ink)).child(message.clone()))
-                .child(div().font_family(self.mono.clone()).text_size(self.sz(13.)).text_color(self.pal.muted).whitespace_normal().child(source.to_owned()))
+                .child(
+                    div()
+                        .font_family(self.mono.clone())
+                        .text_size(self.sz(13.))
+                        .text_color(self.pal.muted)
+                        .whitespace_normal()
+                        .child(source.to_owned()),
+                )
                 .into_any_element(),
             None => div().w_full().h(px(48.)).into_any_element(),
         }

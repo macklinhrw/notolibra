@@ -48,7 +48,15 @@ unsafe extern "C" {
     fn CGPDFDocumentGetPage(document: CFRef, number: usize) -> CFRef;
     fn CGPDFPageGetBoxRect(page: CFRef, kind: i32) -> CGRect;
     fn CGPDFPageGetRotationAngle(page: CFRef) -> i32;
-    fn CGBitmapContextCreate(data: *mut c_void, width: usize, height: usize, bits_per_component: usize, bytes_per_row: usize, space: CFRef, info: u32) -> CFRef;
+    fn CGBitmapContextCreate(
+        data: *mut c_void,
+        width: usize,
+        height: usize,
+        bits_per_component: usize,
+        bytes_per_row: usize,
+        space: CFRef,
+        info: u32,
+    ) -> CFRef;
     fn CGContextSetRGBFillColor(context: CFRef, red: f64, green: f64, blue: f64, alpha: f64);
     fn CGContextFillRect(context: CFRef, rect: CGRect);
     fn CGContextTranslateCTM(context: CFRef, tx: f64, ty: f64);
@@ -214,6 +222,14 @@ mod tests {
             }
         }
         drop(document);
-        println!("cg: boxes on their own document +{:.0} MB, after dropping it +{:.0}; a document opened +{:.0}, every box +{:.0}, {}, dropped +{:.0}", measuring - base, measured - base, opened - base, boxed - base, report.join(", "), footprint_mb() - base);
+        println!(
+            "cg: boxes on their own document +{:.0} MB, after dropping it +{:.0}; a document opened +{:.0}, every box +{:.0}, {}, dropped +{:.0}",
+            measuring - base,
+            measured - base,
+            opened - base,
+            boxed - base,
+            report.join(", "),
+            footprint_mb() - base
+        );
     }
 }

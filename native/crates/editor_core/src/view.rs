@@ -19,26 +19,14 @@ pub trait ViewHooks {
     /// `view.moveToLineBoundary(range, forward, includeWrap)`: the start or
     /// end of the visual line at `pos` (when `include_wrap`) or of the
     /// logical line. `None` means "use the logical line".
-    fn line_boundary(
-        &self,
-        _state: &EditorState,
-        _pos: usize,
-        _forward: bool,
-        _include_wrap: bool,
-    ) -> Option<usize> {
+    fn line_boundary(&self, _state: &EditorState, _pos: usize, _forward: bool, _include_wrap: bool) -> Option<usize> {
         None
     }
 
     /// `view.moveVertically(range, forward)` (or by a page): the cursor one
     /// visual line (page) up or down, keeping the goal column. `None` falls
     /// back to logical lines and grapheme columns.
-    fn move_vertically(
-        &self,
-        _state: &EditorState,
-        _range: SelectionRange,
-        _forward: bool,
-        _by_page: bool,
-    ) -> Option<SelectionRange> {
+    fn move_vertically(&self, _state: &EditorState, _range: SelectionRange, _forward: bool, _by_page: bool) -> Option<SelectionRange> {
         None
     }
 }
@@ -78,19 +66,12 @@ pub struct CommandContext<'a> {
 
 impl Default for CommandContext<'_> {
     fn default() -> Self {
-        CommandContext {
-            view: &NoView,
-            focus: None,
-            collapsed_folds: &[],
-        }
+        CommandContext { view: &NoView, focus: None, collapsed_folds: &[] }
     }
 }
 
 impl<'a> CommandContext<'a> {
     pub fn with_view(view: &'a dyn ViewHooks) -> Self {
-        CommandContext {
-            view,
-            ..CommandContext::default()
-        }
+        CommandContext { view, ..CommandContext::default() }
     }
 }

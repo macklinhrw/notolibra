@@ -9,8 +9,6 @@ use app_core::app_theme;
 #[allow(unused_imports)]
 use app_core::appearance;
 #[allow(unused_imports)]
-use applet_code::code;
-#[allow(unused_imports)]
 use app_core::host;
 #[allow(unused_imports)]
 use app_core::vaults;
@@ -18,3 +16,5 @@ use app_core::vaults;
 use app_core::vim_layer;
 #[allow(unused_imports)]
 use app_core::vim_mode;
+#[allow(unused_imports)]
+use applet_code::code;

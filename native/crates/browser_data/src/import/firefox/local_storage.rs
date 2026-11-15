@@ -254,7 +254,11 @@ impl Importer for SiteStorageImporter {
         }
         let mut notes = Vec::new();
         if written.origins > 0 {
-            notes.push(format!("Local storage of {} ({})", count_label(written.origins, "site", "sites"), count_label(read_items, "value", "values")));
+            notes.push(format!(
+                "Local storage of {} ({})",
+                count_label(written.origins, "site", "sites"),
+                count_label(read_items, "value", "values")
+            ));
         }
         let mut values = |n: u64, text: &str| {
             if n > 0 {
@@ -346,7 +350,11 @@ mod tests {
         assert_eq!(decode_value(ValueRef::Blob(&compressed), 1, 1, text.len() as i64), Some(utf16(&text)));
         assert_eq!(decode_value(ValueRef::Blob("café".as_bytes()), 1, 0, 4), Some(utf16("café")));
         assert_eq!(decode_value(ValueRef::Text(b"plain"), 1, 0, 5), Some(utf16("plain")));
-        assert_eq!(decode_value(ValueRef::Blob(&[0x00, 0xD8, 0x41, 0x00]), 0, 0, 2), Some(vec![0xD800, 0x41]), "raw UTF-16 keeps a lone surrogate");
+        assert_eq!(
+            decode_value(ValueRef::Blob(&[0x00, 0xD8, 0x41, 0x00]), 0, 0, 2),
+            Some(vec![0xD800, 0x41]),
+            "raw UTF-16 keeps a lone surrogate"
+        );
         assert_eq!(decode_value(ValueRef::Blob(&[0xE9, 0x41]), 0, 0, 2), Some(vec![0xE9, 0x41]), "Latin-1 bytes");
         assert_eq!(decode_value(ValueRef::Blob(b"x"), 7, 0, 1), None);
     }
@@ -360,7 +368,10 @@ mod tests {
         let store = Arc::new(MapStore::default());
         let mut registry = Registry::new();
         registry.register(Arc::new(SiteStorageImporter::new(store.clone())));
-        assert_eq!(registry.available(&profile), [(DataKind::SiteStorage, Probe::Available { detail: Some("Local storage of 2 sites".into()) })]);
+        assert_eq!(
+            registry.available(&profile),
+            [(DataKind::SiteStorage, Probe::Available { detail: Some("Local storage of 2 sites".into()) })]
+        );
 
         let request = ImportRequest { profile: profile.clone(), kinds: vec![DataKind::SiteStorage] };
         let first = registry.run(&request, &|_| {}, &AtomicBool::new(false), &Decline).kinds[0].result.clone().unwrap();

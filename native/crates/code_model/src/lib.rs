@@ -35,8 +35,8 @@
 
 pub mod brackets;
 pub mod commands;
-pub mod display;
 pub mod comments;
+pub mod display;
 pub mod expand;
 pub mod files;
 pub mod filter;
@@ -54,12 +54,8 @@ pub mod text;
 #[cfg(test)]
 mod tests;
 
-pub use brackets::{
-    Brackets, Unclosed, closer_of, enclosing_pair, jump_to_bracket, lex_brackets, match_bracket, open_call, opener_of,
-};
-pub use commands::{
-    case, delete_to_line_end, delete_to_line_start, join_lines, select_line_ends, sort_lines, transpose,
-};
+pub use brackets::{Brackets, Unclosed, closer_of, enclosing_pair, jump_to_bracket, lex_brackets, match_bracket, open_call, opener_of};
+pub use commands::{case, delete_to_line_end, delete_to_line_start, join_lines, select_line_ends, sort_lines, transpose};
 pub use comments::{CommentSyntax, toggle_comment};
 pub use expand::expand_selection;
 pub use files::{CodeFileError, CreatedCodeFile, DEFAULT_CODE_FOLDER, create_code_file, new_file_name, safe_path};
@@ -73,8 +69,8 @@ pub use languages::{CODE_LANGUAGES, CodeLanguage, extension_of, is_code_path, is
 pub use lines::{Direction, copy_lines, delete_lines, insert_line_below, move_lines};
 pub use pairs::{TypedChange, TypingContext, inside_empty_pair, quote_count, quotes_for, typed_change};
 pub use plans::{
-    Bias, Edit, IndentConfig, Plan, Selection, apply_edits, indent_unit, leading_whitespace, map_offset, row_groups,
-    selected_rows, tidy_edits,
+    Bias, Edit, IndentConfig, Plan, Selection, apply_edits, indent_unit, leading_whitespace, map_offset, row_groups, selected_rows,
+    tidy_edits,
 };
 pub use snippets::{Snippet, SnippetOptions, SnippetStop, expand_snippet};
 pub use text::Text;

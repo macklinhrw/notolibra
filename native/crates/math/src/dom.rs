@@ -202,7 +202,17 @@ pub struct SymbolNode {
 
 impl SymbolNode {
     pub fn new(text: &str, height: f64, depth: f64, italic: f64, skew: f64, width: f64, classes: Vec<&'static str>) -> Self {
-        let mut node = SymbolNode { text: text.to_owned(), height, depth, italic, skew, width, max_font_size: 0.0, classes, style: CssStyle::default() };
+        let mut node = SymbolNode {
+            text: text.to_owned(),
+            height,
+            depth,
+            italic,
+            skew,
+            width,
+            max_font_size: 0.0,
+            classes,
+            style: CssStyle::default(),
+        };
         let code = crate::font_metrics::char_code_at0(text);
         if let Some(class) = crate::unicode::script_fallback_class(code) {
             node.classes.push(class);

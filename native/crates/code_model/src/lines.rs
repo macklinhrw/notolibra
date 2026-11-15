@@ -72,10 +72,7 @@ pub fn move_lines<T: Text + ?Sized>(text: &T, selections: &[Selection], directio
         let by = groups.group_of(text, offset).map_or(0, |k| shifts[k]);
         (offset as isize + by).max(0) as usize
     };
-    let selections = selections
-        .iter()
-        .map(|s| Selection { tail: shift(s.tail), head: shift(s.head), goal: s.goal })
-        .collect();
+    let selections = selections.iter().map(|s| Selection { tail: shift(s.tail), head: shift(s.head), goal: s.goal }).collect();
     Some(Plan { edits, selections })
 }
 
@@ -83,8 +80,7 @@ pub fn move_lines<T: Text + ?Sized>(text: &T, selections: &[Selection], directio
 /// copy at the same height (up) or moves to the new lower copy (down).
 pub fn copy_lines<T: Text + ?Sized>(text: &T, selections: &[Selection], direction: Direction) -> Plan {
     let groups = Groups::of(text, selections);
-    let sizes: Vec<usize> =
-        groups.groups.iter().map(|&(first, last)| text.line_end(last) - text.line_start(first) + 1).collect();
+    let sizes: Vec<usize> = groups.groups.iter().map(|&(first, last)| text.line_end(last) - text.line_start(first) + 1).collect();
     let edits = groups
         .groups
         .iter()

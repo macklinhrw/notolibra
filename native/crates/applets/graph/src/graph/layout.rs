@@ -49,9 +49,18 @@ pub struct Frame {
 
 enum Command {
     /// A new graph: node ids (positions carry over by id), degrees, links.
-    Set { version: u64, ids: Arc<Vec<String>>, degrees: Vec<u32>, links: Vec<(u32, u32)> },
+    Set {
+        version: u64,
+        ids: Arc<Vec<String>>,
+        degrees: Vec<u32>,
+        links: Vec<(u32, u32)>,
+    },
     /// Pins a node (`fx`, `fy`) or lets it go.
-    Drag { version: u64, node: usize, at: Option<(f32, f32)> },
+    Drag {
+        version: u64,
+        node: usize,
+        at: Option<(f32, f32)>,
+    },
     Resume,
     Stop,
 }
@@ -77,7 +86,12 @@ impl Layout {
     /// should start drawing frames.
     pub fn start(wake: impl Fn() + Send + 'static) -> Layout {
         let (commands, receiver) = channel();
-        let shared = Arc::new(Shared { frame: Mutex::new(Frame::default()), seen: AtomicU64::new(0), epoch: Instant::now(), waking: AtomicBool::new(false) });
+        let shared = Arc::new(Shared {
+            frame: Mutex::new(Frame::default()),
+            seen: AtomicU64::new(0),
+            epoch: Instant::now(),
+            waking: AtomicBool::new(false),
+        });
         let thread = {
             let shared = shared.clone();
             std::thread::Builder::new().name("vault-graph-layout".into()).spawn(move || run(receiver, shared, wake)).ok()
@@ -129,9 +143,18 @@ struct State {
 }
 
 fn run(receiver: Receiver<Command>, shared: Arc<Shared>, wake: impl Fn()) {
-    let mut state = State { version: 0, ids: Arc::new(Vec::new()), sim: None, started: Instant::now(), ticks: 0, settled_after: None, scratch: Vec::new() };
+    let mut state = State {
+        version: 0,
+        ids: Arc::new(Vec::new()),
+        sim: None,
+        started: Instant::now(),
+        ticks: 0,
+        settled_after: None,
+        scratch: Vec::new(),
+    };
     let mut next = Instant::now();
-    let unseen = |shared: &Shared| shared.epoch.elapsed().saturating_sub(Duration::from_millis(shared.seen.load(Ordering::Relaxed))) > UNSEEN;
+    let unseen =
+        |shared: &Shared| shared.epoch.elapsed().saturating_sub(Duration::from_millis(shared.seen.load(Ordering::Relaxed))) > UNSEEN;
     loop {
         let warm = state.sim.as_ref().is_some_and(|s| !s.settled());
         let hidden = warm && unseen(&shared);
@@ -161,7 +184,13 @@ fn run(receiver: Receiver<Command>, shared: Arc<Shared>, wake: impl Fn()) {
                 }
                 Command::Set { version, ids, degrees, links } => {
                     let previous: HashMap<&str, (f64, f64)> = match &state.sim {
-                        Some(sim) => state.ids.iter().enumerate().filter(|(i, _)| *i < sim.len()).map(|(i, id)| (id.as_str(), (sim.x[i], sim.y[i]))).collect(),
+                        Some(sim) => state
+                            .ids
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| *i < sim.len())
+                            .map(|(i, id)| (id.as_str(), (sim.x[i], sim.y[i])))
+                            .collect(),
                         None => HashMap::new(),
                     };
                     let mut sim = Simulation::new(&degrees, links, |i| previous.get(ids[i].as_str()).copied());
@@ -172,7 +201,15 @@ fn run(receiver: Receiver<Command>, shared: Arc<Shared>, wake: impl Fn()) {
                         sim.tick();
                         ticks += 1;
                     }
-                    state = State { version, ids, sim: Some(sim), started: began, ticks: ticks as u64, settled_after: None, scratch: std::mem::take(&mut state.scratch) };
+                    state = State {
+                        version,
+                        ids,
+                        sim: Some(sim),
+                        started: began,
+                        ticks: ticks as u64,
+                        settled_after: None,
+                        scratch: std::mem::take(&mut state.scratch),
+                    };
                     let running = !state.sim.as_ref().is_some_and(Simulation::settled);
                     publish(&shared, &state, running, false, 0.);
                     wake_main(&shared, &wake);
@@ -203,7 +240,12 @@ fn run(receiver: Receiver<Command>, shared: Arc<Shared>, wake: impl Fn()) {
         let settled = sim.settled();
         if settled && state.settled_after.is_none() {
             state.settled_after = Some(state.started.elapsed());
-            log::info!("graph layout: {} nodes settled after {} ticks, {:.0} ms", sim.len(), state.ticks, state.started.elapsed().as_secs_f64() * 1000.);
+            log::info!(
+                "graph layout: {} nodes settled after {} ticks, {:.0} ms",
+                sim.len(),
+                state.ticks,
+                state.started.elapsed().as_secs_f64() * 1000.
+            );
         }
         publish(&shared, &state, !settled, false, tick_ms);
         next += TICK;
@@ -220,7 +262,15 @@ fn publish(shared: &Shared, state: &State, running: bool, paused: bool, tick_ms:
         sim.positions(&mut positions);
     }
     if let Ok(mut frame) = shared.frame.lock() {
-        *frame = Frame { version: state.version, positions: Arc::new(positions), running, paused, ticks: state.ticks, settled_after: state.settled_after, tick_ms };
+        *frame = Frame {
+            version: state.version,
+            positions: Arc::new(positions),
+            running,
+            paused,
+            ticks: state.ticks,
+            settled_after: state.settled_after,
+            tick_ms,
+        };
     }
 }
 

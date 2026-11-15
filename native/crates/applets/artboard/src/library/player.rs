@@ -293,7 +293,8 @@ mod mac {
                     let time: CMTime = msg_send![&*self.item, currentTime];
                     let fresh: Bool = msg_send![&**output, hasNewPixelBufferForItemTime: time];
                     if fresh.as_bool() {
-                        let buffer: BufferRef = msg_send![&**output, copyPixelBufferForItemTime: time, itemTimeForDisplay: std::ptr::null_mut::<CMTime>()];
+                        let buffer: BufferRef =
+                            msg_send![&**output, copyPixelBufferForItemTime: time, itemTimeForDisplay: std::ptr::null_mut::<CMTime>()];
                         if let Some(buffer) = NonNull::new(buffer.0.cast::<CVPixelBuffer>()) {
                             self.frame = Some(CFRetained::from_raw(buffer));
                         }

@@ -40,7 +40,12 @@ pub fn parse(diff: &str) -> Vec<DiffLine> {
     for line in diff.lines() {
         if line.starts_with("@@") {
             // @@ -12,3 +14,4 @@
-            let number = |sign: char| line.split_whitespace().find_map(|part| part.strip_prefix(sign)).and_then(|p| p.split(',').next()).and_then(|n| n.parse::<usize>().ok());
+            let number = |sign: char| {
+                line.split_whitespace()
+                    .find_map(|part| part.strip_prefix(sign))
+                    .and_then(|p| p.split(',').next())
+                    .and_then(|n| n.parse::<usize>().ok())
+            };
             old = number('-').unwrap_or(old);
             new = number('+').unwrap_or(new);
             lines.push(DiffLine { kind: DiffKind::Header, old: None, new: None, text: line.to_owned() });
@@ -103,7 +108,15 @@ impl RenderOnce for DiffView {
         // The widest number sets the gutter's columns.
         let widest = self.lines.iter().flat_map(|l| [l.old, l.new]).flatten().max().unwrap_or(1).to_string().len().max(2);
         let column = px(7.3 * widest as f32 + 8.);
-        let number = move |n: Option<usize>| div().w(column).flex_none().pr(px(6.)).text_right().text_color(c.muted_foreground).child(n.map(|n| n.to_string()).unwrap_or_default());
+        let number = move |n: Option<usize>| {
+            div()
+                .w(column)
+                .flex_none()
+                .pr(px(6.))
+                .text_right()
+                .text_color(c.muted_foreground)
+                .child(n.map(|n| n.to_string()).unwrap_or_default())
+        };
         // As wide as its longest line (at least the view): long lines
         // scroll sideways rather than being cut.
         let mut rows = div().flex().flex_col().flex_none().min_w_full();
@@ -127,7 +140,16 @@ impl RenderOnce for DiffView {
                     .when_some(fill, |d, fill| d.bg(fill))
                     .when(self.numbers && !header, |d| d.child(number(line.old)).child(number(line.new)))
                     .when(!header, |d| d.child(div().w(px(16.)).flex_none().text_center().text_color(sign_ink).child(sign)))
-                    .child(div().flex_grow(1.).flex_shrink_0().pr(px(8.)).when(header, |d| d.pl(px(8.))).text_color(ink).whitespace_nowrap().child(if line.text.is_empty() { " ".to_owned() } else { line.text })),
+                    .child(
+                        div()
+                            .flex_grow(1.)
+                            .flex_shrink_0()
+                            .pr(px(8.))
+                            .when(header, |d| d.pl(px(8.)))
+                            .text_color(ink)
+                            .whitespace_nowrap()
+                            .child(if line.text.is_empty() { " ".to_owned() } else { line.text }),
+                    ),
             );
         }
         div()

@@ -267,7 +267,9 @@ impl TerminalPane {
         let mut copy = None;
         let mut passed = None;
         match (pending, key.code) {
-            (Some(Pending::G), KeyCode::Char('g')) if plain => normal.cursor.1 = count.map_or(0, |c| (c as u64).saturating_sub(1).min(last_row)),
+            (Some(Pending::G), KeyCode::Char('g')) if plain => {
+                normal.cursor.1 = count.map_or(0, |c| (c as u64).saturating_sub(1).min(last_row))
+            }
             (Some(Pending::G), _) => passed = Some(vec![Key::char('g'), key]),
             (Some(Pending::Previous), KeyCode::Char('[')) | (Some(Pending::Next), KeyCode::Char(']')) if plain => {
                 let forward = pending == Some(Pending::Next);
@@ -295,7 +297,9 @@ impl TerminalPane {
             (None, KeyCode::Char('k') | KeyCode::Up) if plain => normal.cursor.1 = normal.cursor.1.saturating_sub(n),
             (None, KeyCode::Char('p')) if key.ctrl => normal.cursor.1 = normal.cursor.1.saturating_sub(n),
             (None, KeyCode::Char('h') | KeyCode::Left) if plain => normal.cursor.0 = normal.cursor.0.saturating_sub(n as u16),
-            (None, KeyCode::Char('l') | KeyCode::Right) if plain => normal.cursor.0 = (normal.cursor.0 + n as u16).min(columns.saturating_sub(1) as u16),
+            (None, KeyCode::Char('l') | KeyCode::Right) if plain => {
+                normal.cursor.0 = (normal.cursor.0 + n as u16).min(columns.saturating_sub(1) as u16)
+            }
             (None, KeyCode::Char('0') | KeyCode::Home) if plain => normal.cursor.0 = 0,
             (None, KeyCode::Char('^')) if plain => normal.cursor.0 = 0,
             (None, KeyCode::Char('$') | KeyCode::End) if plain => {
@@ -305,8 +309,12 @@ impl TerminalPane {
             }
             (None, KeyCode::Char('d')) if key.ctrl => normal.cursor.1 = (normal.cursor.1 + (len / 2).max(1) * n).min(last_row),
             (None, KeyCode::Char('u')) if key.ctrl => normal.cursor.1 = normal.cursor.1.saturating_sub((len / 2).max(1) * n),
-            (None, KeyCode::Char('f') | KeyCode::PageDown) if key.ctrl || key.code == KeyCode::PageDown => normal.cursor.1 = (normal.cursor.1 + len.max(1) * n).min(last_row),
-            (None, KeyCode::Char('b') | KeyCode::PageUp) if key.ctrl || key.code == KeyCode::PageUp => normal.cursor.1 = normal.cursor.1.saturating_sub(len.max(1) * n),
+            (None, KeyCode::Char('f') | KeyCode::PageDown) if key.ctrl || key.code == KeyCode::PageDown => {
+                normal.cursor.1 = (normal.cursor.1 + len.max(1) * n).min(last_row)
+            }
+            (None, KeyCode::Char('b') | KeyCode::PageUp) if key.ctrl || key.code == KeyCode::PageUp => {
+                normal.cursor.1 = normal.cursor.1.saturating_sub(len.max(1) * n)
+            }
             (None, KeyCode::Char('g')) if plain => normal.pending = Some(Pending::G),
             (None, KeyCode::Char('G')) if plain => normal.cursor.1 = count.map_or(last_row, |c| (c as u64).saturating_sub(1).min(last_row)),
             (None, KeyCode::Char(c @ ('w' | 'b' | 'e' | 'W' | 'B' | 'E'))) if plain => {
@@ -319,8 +327,12 @@ impl TerminalPane {
             }
             (None, KeyCode::Char('[')) if plain => normal.pending = Some(Pending::Previous),
             (None, KeyCode::Char(']')) if plain => normal.pending = Some(Pending::Next),
-            (None, KeyCode::Char('v')) if plain => normal.visual = if normal.visual.is_some_and(|(_, lines)| !lines) { None } else { Some((normal.cursor, false)) },
-            (None, KeyCode::Char('V')) if plain => normal.visual = if normal.visual.is_some_and(|(_, lines)| lines) { None } else { Some((normal.cursor, true)) },
+            (None, KeyCode::Char('v')) if plain => {
+                normal.visual = if normal.visual.is_some_and(|(_, lines)| !lines) { None } else { Some((normal.cursor, false)) }
+            }
+            (None, KeyCode::Char('V')) if plain => {
+                normal.visual = if normal.visual.is_some_and(|(_, lines)| lines) { None } else { Some((normal.cursor, true)) }
+            }
             (None, KeyCode::Char('y')) if plain => {
                 if normal.visual.take().is_some() {
                     copy = terminal.selection_text();
@@ -391,25 +403,30 @@ impl TerminalPane {
     fn open_search(&mut self, forward: bool, window: &mut Window, cx: &mut Context<Self>) {
         let pane = cx.entity().downgrade();
         let focus = self.focus_handle.clone();
-        crate::vim_layer::open_prompt(crate::vim_mode::PromptKind::Search { forward }, move |answer, window, cx| {
-            window.focus(&focus, cx);
-            let crate::vim_mode::Answer::Submit(_, needle) = answer else { return };
-            let _ = pane.update(cx, |pane, cx| {
-                let (Some(terminal), Some(normal)) = (pane.terminal.clone(), pane.vim.normal.as_mut()) else { return };
-                normal.search = Some((needle.clone(), forward));
-                match find_row(&terminal.row_text(), &needle, normal.cursor.1, forward) {
-                    Some(row) => {
-                        normal.cursor = (0, row);
-                        let (_, offset, len) = terminal.scroll_position();
-                        if row < offset || row >= offset + len {
-                            terminal.scroll_to_row(row.saturating_sub(len / 2));
+        crate::vim_layer::open_prompt(
+            crate::vim_mode::PromptKind::Search { forward },
+            move |answer, window, cx| {
+                window.focus(&focus, cx);
+                let crate::vim_mode::Answer::Submit(_, needle) = answer else { return };
+                let _ = pane.update(cx, |pane, cx| {
+                    let (Some(terminal), Some(normal)) = (pane.terminal.clone(), pane.vim.normal.as_mut()) else { return };
+                    normal.search = Some((needle.clone(), forward));
+                    match find_row(&terminal.row_text(), &needle, normal.cursor.1, forward) {
+                        Some(row) => {
+                            normal.cursor = (0, row);
+                            let (_, offset, len) = terminal.scroll_position();
+                            if row < offset || row >= offset + len {
+                                terminal.scroll_to_row(row.saturating_sub(len / 2));
+                            }
                         }
+                        None => crate::vim_layer::say(&format!("E486: Pattern not found: {needle}"), window, cx),
                     }
-                    None => crate::vim_layer::say(&format!("E486: Pattern not found: {needle}"), window, cx),
-                }
-                cx.notify();
-            });
-        }, window, cx);
+                    cx.notify();
+                });
+            },
+            window,
+            cx,
+        );
     }
 }
 

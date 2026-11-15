@@ -107,25 +107,58 @@ pub enum KernelStatus {
 pub enum KernelEvent {
     Status(KernelStatus),
     /// The request started running, with its execution count.
-    ExecuteInput { parent: String, execution_count: i64 },
+    ExecuteInput {
+        parent: String,
+        execution_count: i64,
+    },
     /// An nbformat output object to append to the request's cell.
-    Output { parent: String, output: serde_json::Value },
+    Output {
+        parent: String,
+        output: serde_json::Value,
+    },
     /// `clear_output`: with `wait`, clear when the next output arrives.
-    ClearOutput { parent: String, wait: bool },
+    ClearOutput {
+        parent: String,
+        wait: bool,
+    },
     /// `update_display_data`: replace every output with this
     /// `transient.display_id` (in any cell) with `output`.
-    UpdateDisplay { display_id: String, output: serde_json::Value },
+    UpdateDisplay {
+        display_id: String,
+        output: serde_json::Value,
+    },
     /// The request finished: `status` is `ok`, `error` or `aborted`.
-    ExecuteReply { parent: String, status: String, execution_count: Option<i64> },
+    ExecuteReply {
+        parent: String,
+        status: String,
+        execution_count: Option<i64>,
+    },
     /// `input()`: the kernel waits for [`Kernel::input_reply`].
-    InputRequest { parent: String, prompt: String, password: bool },
+    InputRequest {
+        parent: String,
+        prompt: String,
+        password: bool,
+    },
     /// `comm_open` from the kernel (ipywidgets' `jupyter.widget` models):
     /// `data` is the message's content data, `buffers` its binary buffers.
-    CommOpen { parent: String, comm_id: String, target_name: String, data: serde_json::Value, buffers: Vec<Vec<u8>> },
+    CommOpen {
+        parent: String,
+        comm_id: String,
+        target_name: String,
+        data: serde_json::Value,
+        buffers: Vec<Vec<u8>>,
+    },
     /// `comm_msg` from the kernel (a widget's state changed, or a custom message).
-    CommMsg { parent: String, comm_id: String, data: serde_json::Value, buffers: Vec<Vec<u8>> },
+    CommMsg {
+        parent: String,
+        comm_id: String,
+        data: serde_json::Value,
+        buffers: Vec<Vec<u8>>,
+    },
     /// `comm_close`: the comm (and its widget) is gone.
-    CommClose { comm_id: String },
+    CommClose {
+        comm_id: String,
+    },
     /// Something went wrong outside a request (the kernel failed to start,
     /// its process exited): a message for the user.
     Problem(String),
@@ -150,11 +183,22 @@ impl Kernel {
     /// starting (say, its Python lacks ipykernel) reports
     /// [`KernelStatus::Dead`] and a [`KernelEvent::Problem`] with the last
     /// lines it printed.
-    pub fn start(spec: &KernelSpec, cwd: &Path, path_env: Option<&str>, on_event: Arc<dyn Fn(KernelEvent) + Send + Sync>) -> Result<Kernel, String> {
+    pub fn start(
+        spec: &KernelSpec,
+        cwd: &Path,
+        path_env: Option<&str>,
+        on_event: Arc<dyn Fn(KernelEvent) + Send + Sync>,
+    ) -> Result<Kernel, String> {
         let (commands, commands_rx) = tokio::sync::mpsc::unbounded_channel();
         let (started_tx, started_rx) = std::sync::mpsc::channel();
         let pid = Arc::new(AtomicU32::new(0));
-        let launch = session::Launch { spec: spec.clone(), cwd: cwd.to_path_buf(), path_env: path_env.map(str::to_owned), on_event: on_event.clone(), pid: pid.clone() };
+        let launch = session::Launch {
+            spec: spec.clone(),
+            cwd: cwd.to_path_buf(),
+            path_env: path_env.map(str::to_owned),
+            on_event: on_event.clone(),
+            pid: pid.clone(),
+        };
         let thread = std::thread::Builder::new()
             .name(format!("kernel {}", spec.name))
             .spawn(move || session::run(launch, commands_rx, started_tx))

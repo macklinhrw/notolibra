@@ -35,11 +35,11 @@
 use crate::atom::Atom;
 use crate::library::DEFAULT_STUDY_MINUTES;
 use crate::props::{body, link};
-use note_model::frontmatter::json_string;
 use crate::question::{self, Kind};
 use crate::schedule::{Memory, Rating, Scheduler};
 use crate::test_atom::{self, TestAtom, TestKind};
 use chrono::{DateTime, NaiveDate, Utc};
+use note_model::frontmatter::json_string;
 use std::path::{Path, PathBuf};
 
 /// The longest a practice may take, in minutes (its questions' `time`s).
@@ -93,14 +93,24 @@ pub fn problems(skill: &Atom, content: usize, practiced: &[usize], questions: &[
             Some(i) => format!(" The first item after which there is: {} (\"{}\").", i + 1, skill.content[i].key()),
             None => " No later item of the skill reaches it either: its check covers the rest.".to_owned(),
         };
-        return Some(format!("A practice follows at least {MIN_STUDY_MINUTES} minutes of study since the skill's previous practice (or its first item); after item {} there are {study}.{hint}", content + 1));
+        return Some(format!(
+            "A practice follows at least {MIN_STUDY_MINUTES} minutes of study since the skill's previous practice (or its first item); after item {} there are {study}.{hint}",
+            content + 1
+        ));
     }
     let seconds: u32 = questions.iter().map(|q| q.time.unwrap_or(test_atom::DEFAULT_QUESTION_MINUTES * 60)).sum();
     if seconds > MAX_MINUTES * 60 {
-        return Some(format!("A practice takes at most {MAX_MINUTES} minutes; these questions take {} (each question's `time`, else {} minutes). Use fewer or shorter ones.", seconds.div_ceil(60), test_atom::DEFAULT_QUESTION_MINUTES));
+        return Some(format!(
+            "A practice takes at most {MAX_MINUTES} minutes; these questions take {} (each question's `time`, else {} minutes). Use fewer or shorter ones.",
+            seconds.div_ceil(60),
+            test_atom::DEFAULT_QUESTION_MINUTES
+        ));
     }
     if let Some(q) = questions.iter().find(|q| matches!(&q.kind, Kind::Code { check: None, .. })) {
-        return Some(format!("{}: a practice's code question needs a `check`: its check grades it, so the learner hears at once whether it worked.", q.heading));
+        return Some(format!(
+            "{}: a practice's code question needs a `check`: its check grades it, so the learner hears at once whether it worked.",
+            q.heading
+        ));
     }
     None
 }
@@ -108,7 +118,12 @@ pub fn problems(skill: &Atom, content: usize, practiced: &[usize], questions: &[
 /// The questions a practice (or a review) missed: graded under full credit,
 /// "I don't know" included.
 pub fn missed(test: &TestAtom) -> Vec<usize> {
-    test.questions.iter().enumerate().filter(|(_, q)| q.is_supported() && q.grade().is_some_and(|g| g < 1. - 1e-6)).map(|(i, _)| i).collect()
+    test.questions
+        .iter()
+        .enumerate()
+        .filter(|(_, q)| q.is_supported() && q.grade().is_some_and(|g| g < 1. - 1e-6))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// The rating a practice's (or a review's) result gives the practice's
@@ -146,7 +161,11 @@ pub fn review_note(practice: &TestAtom, practice_text: &str, title: &str, lesson
     }
     let body = body(practice_text);
     let sections = question::sections(body);
-    let questions: Vec<String> = missed.iter().enumerate().filter_map(|(n, &i)| sections.get(i).map(|s| question::unanswered_section(&body[s.range.clone()], n + 1))).collect();
+    let questions: Vec<String> = missed
+        .iter()
+        .enumerate()
+        .filter_map(|(n, &i)| sections.get(i).map(|s| question::unanswered_section(&body[s.range.clone()], n + 1)))
+        .collect();
     let skills: Vec<(String, Option<crate::atom::Bloom>)> = practice.tests.iter().map(|s| (s.clone(), None)).collect();
     let note = test_atom::new_note(TestKind::Practice, title, lesson, &skills, Some(&questions.join("\n")));
     let extra = format!("review_of: {}\n", json_string(&link(&practice.title)));
@@ -195,8 +214,16 @@ mod tests {
     use crate::question::{Response, with_grade, with_response};
 
     fn skill(minutes: &[u32]) -> Atom {
-        let items: String = minutes.iter().enumerate().map(|(i, m)| format!("  - kind: reading\n    source: \"[[Book]]\"\n    range: \"§{}\"\n    minutes: {m}\n", i + 1)).collect();
-        Atom::parse("Learning/L/Atoms/Skills/S.md", &format!("---\ntype: skill-atom\nlesson: \"[[L]]\"\nbloom: apply\ncontent:\n{items}---\n# S\n")).unwrap()
+        let items: String = minutes
+            .iter()
+            .enumerate()
+            .map(|(i, m)| format!("  - kind: reading\n    source: \"[[Book]]\"\n    range: \"§{}\"\n    minutes: {m}\n", i + 1))
+            .collect();
+        Atom::parse(
+            "Learning/L/Atoms/Skills/S.md",
+            &format!("---\ntype: skill-atom\nlesson: \"[[L]]\"\nbloom: apply\ncontent:\n{items}---\n# S\n"),
+        )
+        .unwrap()
     }
 
     #[test]
@@ -205,14 +232,25 @@ mod tests {
         assert_eq!(study_before(&s, 1, &[]), 12);
         assert_eq!(points(&s), vec![1, 2, 5], "4+8, then 15, then 3+2+6");
         assert_eq!(study_before(&s, 4, &[1, 2]), 5);
-        let q = question::sections("## Question 1\n\n- type: free-response\n- time: 4m\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says why (1).\n").remove(0).question;
+        let q = question::sections(
+            "## Question 1\n\n- type: free-response\n- time: 4m\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says why (1).\n",
+        )
+        .remove(0)
+        .question;
         let why = problems(&s, 0, &[], &[&q]).unwrap();
-        assert!(why.contains("at least 10 minutes") && why.contains("after item 1 there are 4") && why.contains("item after which there is: 2"), "{why}");
+        assert!(
+            why.contains("at least 10 minutes") && why.contains("after item 1 there are 4") && why.contains("item after which there is: 2"),
+            "{why}"
+        );
         assert!(problems(&s, 1, &[], &[&q]).is_none());
         assert!(problems(&s, 1, &[1], &[&q]).unwrap().contains("one per content item"));
         let later = problems(&s, 3, &[1, 2], &[&q]).unwrap();
         assert!(later.contains("there are 3") && later.contains("item after which there is: 6"), "item 6 still reaches 11: {later}");
-        let long = question::sections("## Question 1\n\n- type: free-response\n- time: 11m\n\nWhy?\n\n### Answer\n\nB.\n\n### Rubric\n\n- C (1).\n").remove(0).question;
+        let long = question::sections(
+            "## Question 1\n\n- type: free-response\n- time: 11m\n\nWhy?\n\n### Answer\n\nB.\n\n### Rubric\n\n- C (1).\n",
+        )
+        .remove(0)
+        .question;
         assert!(problems(&s, 1, &[], &[&long]).unwrap().contains("at most 10 minutes"));
         let code = question::sections("## Question 1\n\n- type: code\n- language: python\n- file: Exercises/a.py\n\nWrite f.\n\n### Starter\n\n```python\ndef f(): ...\n```\n\n### Answer\n\n```python\ndef f(): return 1\n```\n").remove(0).question;
         assert!(problems(&s, 1, &[], &[&code]).unwrap().contains("needs a `check`"));
@@ -221,7 +259,8 @@ mod tests {
     const PRACTICE: &str = "## Question 1\n\n- type: free-response\n- objective: [[S]]\n- difficulty: 3\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Says why (1).\n\n## Question 2\n\n- type: multiple-choice\n- objective: [[S]]\n- difficulty: 3\n\nWhich?\n\n- [x] A\n- [ ] B\n";
 
     fn taken(grades: (f32, bool)) -> (TestAtom, String) {
-        let note = test_atom::new_note(TestKind::Practice, "Practice S", "L", &[("S".into(), None)], Some(PRACTICE)).replace("kind: practice\n", "kind: practice\nafter: \"[[Book]] · §2\"\n");
+        let note = test_atom::new_note(TestKind::Practice, "Practice S", "L", &[("S".into(), None)], Some(PRACTICE))
+            .replace("kind: practice\n", "kind: practice\nafter: \"[[Book]] · §2\"\n");
         let start = note.len() - body(&note).len();
         let mut b = body(&note).to_owned();
         b = with_response(&b, 0, &Response { answered: Some(Utc::now()), answer: "Since.".into(), ..Default::default() }).unwrap();
@@ -256,7 +295,10 @@ mod tests {
         let reviewed = TestAtom { review_of: Some("Practice S".into()), ..all_right };
         let next = schedule(&practice, &reviewed, &scheduler, now + chrono::Duration::days(1)).unwrap().unwrap();
         assert!(next.reps > practice.memory.reps);
-        assert_eq!(review_title("Practice S", NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(), |t| t == "Review Practice S 2026-11-03"), "Review Practice S 2026-11-03 2");
+        assert_eq!(
+            review_title("Practice S", NaiveDate::from_ymd_opt(2026, 11, 3).unwrap(), |t| t == "Review Practice S 2026-11-03"),
+            "Review Practice S 2026-11-03 2"
+        );
     }
 
     #[test]

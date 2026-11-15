@@ -23,7 +23,8 @@ pub fn scope_name(scope: &Scope, data: &LibraryData) -> String {
 }
 
 /// The fixed views with their shortcuts (⌘1–⌘6), in order.
-pub const VIEWS: [(&str, &str); 6] = [("All", "⌘1"), ("Uncategorized", "⌘2"), ("Untagged", "⌘3"), ("Recently added", "⌘4"), ("Random", "⌘5"), ("Trash", "⌘6")];
+pub const VIEWS: [(&str, &str); 6] =
+    [("All", "⌘1"), ("Uncategorized", "⌘2"), ("Untagged", "⌘3"), ("Recently added", "⌘4"), ("Random", "⌘5"), ("Trash", "⌘6")];
 
 /// `matchesTree`: a folder matches the filter box when its name or a
 /// subfolder's does.
@@ -32,7 +33,12 @@ pub fn matches_tree(data: &LibraryData, folder: &LibraryFolder, filter: &str) ->
 }
 
 fn matches_tree_at(data: &LibraryData, folder: &LibraryFolder, filter: &str, depth: usize) -> bool {
-    folder.name.to_lowercase().contains(filter) || (depth < 64 && data.folders.iter().any(|child| child.parent.as_deref() == Some(folder.id.as_str()) && matches_tree_at(data, child, filter, depth + 1)))
+    folder.name.to_lowercase().contains(filter)
+        || (depth < 64
+            && data
+                .folders
+                .iter()
+                .any(|child| child.parent.as_deref() == Some(folder.id.as_str()) && matches_tree_at(data, child, filter, depth + 1)))
 }
 
 /// A row of the folder tree.
@@ -59,7 +65,14 @@ fn sorted_children<'a>(data: &'a LibraryData, parent: Option<&str>) -> Vec<&'a L
     children
 }
 
-fn folder_rows_at<'a>(data: &'a LibraryData, collapsed: &HashSet<String>, filter: &str, parent: Option<&str>, depth: usize, rows: &mut Vec<FolderRow<'a>>) {
+fn folder_rows_at<'a>(
+    data: &'a LibraryData,
+    collapsed: &HashSet<String>,
+    filter: &str,
+    parent: Option<&str>,
+    depth: usize,
+    rows: &mut Vec<FolderRow<'a>>,
+) {
     for folder in sorted_children(data, parent) {
         if !filter.is_empty() && !matches_tree(data, folder, filter) {
             continue;
@@ -114,7 +127,11 @@ pub type TagSection<'a> = (&'a crate::model::TagGroup, Vec<&'a (String, usize)>)
 /// The tags section: each tag group with its tags that pass the filter (in
 /// the tags' order), then the tags in no group. `tags` is the controller's
 /// [`crate::LibraryController::tags`] (starred first).
-pub fn tag_sections<'a>(data: &'a LibraryData, tags: &'a [(String, usize)], filter: &str) -> (Vec<TagSection<'a>>, Vec<&'a (String, usize)>) {
+pub fn tag_sections<'a>(
+    data: &'a LibraryData,
+    tags: &'a [(String, usize)],
+    filter: &str,
+) -> (Vec<TagSection<'a>>, Vec<&'a (String, usize)>) {
     let filter = filter.to_lowercase();
     let shown: Vec<&(String, usize)> = tags.iter().filter(|(tag, _)| filter.is_empty() || tag.to_lowercase().contains(&filter)).collect();
     let mut grouped: HashSet<String> = HashSet::new();
@@ -124,7 +141,16 @@ pub fn tag_sections<'a>(data: &'a LibraryData, tags: &'a [(String, usize)], filt
     let groups = data
         .tag_groups
         .iter()
-        .map(|group| (group, shown.iter().copied().filter(|(tag, _)| group.tags.iter().any(|own| own.to_lowercase() == tag.to_lowercase())).collect::<Vec<_>>()))
+        .map(|group| {
+            (
+                group,
+                shown
+                    .iter()
+                    .copied()
+                    .filter(|(tag, _)| group.tags.iter().any(|own| own.to_lowercase() == tag.to_lowercase()))
+                    .collect::<Vec<_>>(),
+            )
+        })
         .filter(|(_, members)| !members.is_empty())
         .collect();
     let rest = shown.into_iter().filter(|(tag, _)| !grouped.contains(&tag.to_lowercase())).collect();
@@ -150,7 +176,9 @@ pub fn quick_access(data: &LibraryData) -> Vec<(Scope, &str, Option<crate::model
         .iter()
         .filter_map(|entry| match entry.kind {
             ShortcutKind::Folder => data.folder(&entry.id).map(|f| (Scope::Folder { id: f.id.clone() }, f.name.as_str(), f.color)),
-            ShortcutKind::Smart => data.smart_folders.iter().find(|f| f.id == entry.id).map(|f| (Scope::Smart { id: f.id.clone() }, f.name.as_str(), None)),
+            ShortcutKind::Smart => {
+                data.smart_folders.iter().find(|f| f.id == entry.id).map(|f| (Scope::Smart { id: f.id.clone() }, f.name.as_str(), None))
+            }
             ShortcutKind::Tag => None,
         })
         .collect()

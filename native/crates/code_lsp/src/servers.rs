@@ -147,7 +147,10 @@ impl Toolchain {
                 all.extend(list.split(':').filter(|d| !d.is_empty()).map(PathBuf::from));
             }
             all.extend([home.join("go/bin"), home.join(".cargo/bin"), home.join(".local/bin")]);
-            all.extend(["/opt/homebrew/bin", "/opt/homebrew/opt/llvm/bin", "/usr/local/bin", "/usr/local/opt/llvm/bin", "/usr/bin"].map(PathBuf::from));
+            all.extend(
+                ["/opt/homebrew/bin", "/opt/homebrew/opt/llvm/bin", "/usr/local/bin", "/usr/local/opt/llvm/bin", "/usr/bin"]
+                    .map(PathBuf::from),
+            );
             let mut seen = std::collections::HashSet::new();
             all.retain(|dir| seen.insert(dir.clone()));
             all
@@ -168,7 +171,8 @@ impl Toolchain {
             return Some(known);
         }
         let mut candidates: Vec<PathBuf> = self.search_path().iter().map(|dir| dir.join(name)).collect();
-        if name == "clangd" && cfg!(target_os = "macos")
+        if name == "clangd"
+            && cfg!(target_os = "macos")
             && let Some(found) = xcrun_find(name)
         {
             candidates.push(found);
@@ -201,29 +205,52 @@ fn xcrun_find(name: &str) -> Option<PathBuf> {
 fn system(command: &'static str, verify: Option<fn(&Path) -> bool>) -> Resolver {
     Arc::new(move |toolchain: &Toolchain| {
         let path = toolchain.find(command, verify)?;
-        Some(Launch { path: path.clone(), command: path, args: Vec::new(), env: vec![("PATH".into(), toolchain.path_variable())], bundled: false })
+        Some(Launch {
+            path: path.clone(),
+            command: path,
+            args: Vec::new(),
+            env: vec![("PATH".into(), toolchain.path_variable())],
+            bundled: false,
+        })
     })
 }
 
 /// `process.platform`-`process.arch`, as the TypeScript 7 package names it.
 fn platform() -> String {
-    let os = if cfg!(target_os = "macos") { "darwin" } else if cfg!(windows) { "win32" } else { "linux" };
+    let os = if cfg!(target_os = "macos") {
+        "darwin"
+    } else if cfg!(windows) {
+        "win32"
+    } else {
+        "linux"
+    };
     let arch = if cfg!(target_arch = "aarch64") { "arm64" } else { "x64" };
     format!("{os}-{arch}")
 }
-
 
 fn typescript(toolchain: &Toolchain) -> Option<Launch> {
     // TypeScript 7's native binary; one package per platform.
     for bundle in toolchain.bundles() {
         let path = bundle.join("node_modules/@typescript").join(format!("typescript-{}", platform())).join("lib/tsc");
         if is_file(&path) {
-            return Some(Launch { path: path.clone(), command: path, args: vec!["--lsp".into(), "--stdio".into()], env: Vec::new(), bundled: true });
+            return Some(Launch {
+                path: path.clone(),
+                command: path,
+                args: vec!["--lsp".into(), "--stdio".into()],
+                env: Vec::new(),
+                bundled: true,
+            });
         }
     }
     let path_env = vec![("PATH".into(), toolchain.path_variable())];
     if let Some(path) = toolchain.find("tsgo", None) {
-        return Some(Launch { path: path.clone(), command: path, args: vec!["--lsp".into(), "--stdio".into()], env: path_env, bundled: false });
+        return Some(Launch {
+            path: path.clone(),
+            command: path,
+            args: vec!["--lsp".into(), "--stdio".into()],
+            env: path_env,
+            bundled: false,
+        });
     }
     let path = toolchain.find("typescript-language-server", None)?;
     Some(Launch { path: path.clone(), command: path, args: vec!["--stdio".into()], env: path_env, bundled: false })
@@ -247,7 +274,13 @@ fn pyright(toolchain: &Toolchain) -> Option<Launch> {
         if is_file(&script)
             && let Some(node) = toolchain.find("node", None)
         {
-            return Some(Launch { path: script.clone(), command: node, args: vec![script.to_string_lossy().into_owned(), "--stdio".into()], env: Vec::new(), bundled: true });
+            return Some(Launch {
+                path: script.clone(),
+                command: node,
+                args: vec![script.to_string_lossy().into_owned(), "--stdio".into()],
+                env: Vec::new(),
+                bundled: true,
+            });
         }
     }
     let path_env = vec![("PATH".into(), toolchain.path_variable())];

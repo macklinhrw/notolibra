@@ -66,7 +66,12 @@ impl Connection {
         ended: impl FnOnce(&str) + Send + 'static,
         describe_end: impl FnOnce() -> String + Send + 'static,
     ) -> Connection {
-        let shared = Arc::new(Shared { pending: Mutex::new(HashMap::new()), closed: AtomicBool::new(false), reason: Mutex::new(None), active: Mutex::new(Default::default()) });
+        let shared = Arc::new(Shared {
+            pending: Mutex::new(HashMap::new()),
+            closed: AtomicBool::new(false),
+            reason: Mutex::new(None),
+            active: Mutex::new(Default::default()),
+        });
         let (writer, lines): (Sender<Option<Vec<u8>>>, Receiver<Option<Vec<u8>>>) = mpsc::channel();
         std::thread::Builder::new()
             .name("chat-writer".into())
@@ -136,7 +141,8 @@ impl Connection {
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
         self.shared.pending.lock().unwrap().insert(id, tx.clone());
-        let message = if params.is_null() { json!({ "id": id, "method": method }) } else { json!({ "id": id, "method": method, "params": params }) };
+        let message =
+            if params.is_null() { json!({ "id": id, "method": method }) } else { json!({ "id": id, "method": method, "params": params }) };
         if let Err(error) = self.send(&message) {
             self.shared.pending.lock().unwrap().remove(&id);
             let _ = tx.send(Err(error));
@@ -264,7 +270,8 @@ fn repair_surrogates(text: &[u8]) -> Option<Vec<u8>> {
         u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
     };
     // An escape `\uXXXX` starting at `at`.
-    let escape = |at: usize| -> Option<u16> { (text.get(at) == Some(&b'\\') && text.get(at + 1) == Some(&b'u')).then(|| hex(at + 2)).flatten() };
+    let escape =
+        |at: usize| -> Option<u16> { (text.get(at) == Some(&b'\\') && text.get(at + 1) == Some(&b'u')).then(|| hex(at + 2)).flatten() };
     let mut out = Vec::with_capacity(text.len());
     let mut changed = false;
     let mut i = 0;

@@ -27,7 +27,36 @@ const VIM_NAMES: &[(&[&str], &[&str])] = &[
 
 /// Names the editors' own engine runs (`editor_core::vim::ex`), which an
 /// editor's `:` keeps.
-const ENGINE_NAMES: &[&str] = &["w", "write", "q", "quit", "q!", "quit!", "wq", "x", "xit", "s", "substitute", "&", "d", "delete", "y", "yank", "j", "join", ">", "<", "noh", "nohlsearch", "u", "undo", "red", "redo", "set", "se"];
+const ENGINE_NAMES: &[&str] = &[
+    "w",
+    "write",
+    "q",
+    "quit",
+    "q!",
+    "quit!",
+    "wq",
+    "x",
+    "xit",
+    "s",
+    "substitute",
+    "&",
+    "d",
+    "delete",
+    "y",
+    "yank",
+    "j",
+    "join",
+    ">",
+    "<",
+    "noh",
+    "nohlsearch",
+    "u",
+    "undo",
+    "red",
+    "redo",
+    "set",
+    "se",
+];
 
 /// What `:` says it supports.
 pub const SUPPORTED: &str = "Vim's :split :vsplit :q :qa :only :tabnew :tabnext :tabprevious :tabfirst :tablast :w :e :help :Explore :terminal, or any command's id or title from the Commands palette (:pane::SplitRight, :split right); see docs/keymaps.md → Command line";
@@ -45,7 +74,9 @@ pub fn resolve(line: &str, registry: &Registry) -> Result<Vec<&'static str>, Str
         return Ok(vec![action.id]);
     }
     let wanted = line.to_lowercase();
-    if let Some(action) = registry.actions.iter().find(|a| a.title.to_lowercase() == wanted || a.title.to_lowercase().replace('’', "'") == wanted) {
+    if let Some(action) =
+        registry.actions.iter().find(|a| a.title.to_lowercase() == wanted || a.title.to_lowercase().replace('’', "'") == wanted)
+    {
         return Ok(vec![action.id]);
     }
     Err(format!("E492: Not a command: {line}. Supported: {SUPPORTED}"))
@@ -57,7 +88,11 @@ pub fn resolve(line: &str, registry: &Registry) -> Result<Vec<&'static str>, Str
 pub fn for_editor(line: &str, registry: &Registry) -> Option<Vec<&'static str>> {
     let word = line.trim().trim_start_matches(':').trim();
     let name = word.split_whitespace().next().unwrap_or("");
-    if word.is_empty() || ENGINE_NAMES.contains(&name) || name.starts_with(|c: char| c.is_ascii_digit() || "%.$',+-/?&<>".contains(c)) || name.starts_with("s/") {
+    if word.is_empty()
+        || ENGINE_NAMES.contains(&name)
+        || name.starts_with(|c: char| c.is_ascii_digit() || "%.$',+-/?&<>".contains(c))
+        || name.starts_with("s/")
+    {
         return None;
     }
     resolve(word, registry).ok().filter(|ids| !ids.is_empty())

@@ -112,7 +112,8 @@ pub(super) fn frame_label(frame: &FrameInfo) -> String {
     if bare.is_empty() || url.starts_with("about:") {
         return "a frame".into();
     }
-    let short: String = if bare.chars().count() > 60 { format!("{}…", bare.chars().take(59).collect::<String>()) } else { bare.to_owned() };
+    let short: String =
+        if bare.chars().count() > 60 { format!("{}…", bare.chars().take(59).collect::<String>()) } else { bare.to_owned() };
     format!("a frame showing {short}")
 }
 
@@ -141,6 +142,9 @@ mod tests {
         assert_eq!(parse_ref(&json!("f7:3")), Ok(Ref { frame: Some("7".into()), n: 3 }));
         assert_eq!(Ref { frame: Some("7".into()), n: 3 }.to_string(), "f7:3");
         assert!(parse_ref(&json!("f:3")).is_err() && parse_ref(&json!(0)).is_err() && parse_ref(&json!("button")).is_err());
-        assert_eq!(frame_label(&FrameInfo { id: "4".into(), url: "https://ads.example.com/frame?x=1".into(), main: false }), "a frame showing ads.example.com/frame?x=1");
+        assert_eq!(
+            frame_label(&FrameInfo { id: "4".into(), url: "https://ads.example.com/frame?x=1".into(), main: false }),
+            "a frame showing ads.example.com/frame?x=1"
+        );
     }
 }

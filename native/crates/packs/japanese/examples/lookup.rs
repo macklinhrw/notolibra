@@ -30,10 +30,7 @@ fn main() {
         let a = &args[i];
         let t = Instant::now();
         if a == "--kanji" {
-            let c = args
-                .get(i + 1)
-                .and_then(|s| s.chars().next())
-                .unwrap_or('食');
+            let c = args.get(i + 1).and_then(|s| s.chars().next()).unwrap_or('食');
             let k = pack.kanji(c);
             eprintln!("kanji {c}: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
             println!("{}", serde_json::to_string_pretty(&k).unwrap_or_default());
@@ -42,24 +39,13 @@ fn main() {
             let id = args.get(i + 1).cloned().unwrap_or_default();
             let sense: usize = args.get(i + 2).and_then(|s| s.parse().ok()).unwrap_or(0);
             let ex = pack.examples(&id, sense);
-            eprintln!(
-                "examples {id} {sense}: {:.3} ms",
-                t.elapsed().as_secs_f64() * 1e3
-            );
+            eprintln!("examples {id} {sense}: {:.3} ms", t.elapsed().as_secs_f64() * 1e3);
             println!("{}", serde_json::to_string_pretty(&ex).unwrap_or_default());
             i += 3;
         } else {
             let r = pack.lookup(a);
-            eprintln!(
-                "lookup {a}: {} entries, {:.3} ms",
-                r.len(),
-                t.elapsed().as_secs_f64() * 1e3
-            );
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&r.iter().take(3).collect::<Vec<_>>())
-                    .unwrap_or_default()
-            );
+            eprintln!("lookup {a}: {} entries, {:.3} ms", r.len(), t.elapsed().as_secs_f64() * 1e3);
+            println!("{}", serde_json::to_string_pretty(&r.iter().take(3).collect::<Vec<_>>()).unwrap_or_default());
             i += 1;
         }
     }
@@ -113,9 +99,5 @@ fn bench(pack: &pack_japanese::Pack) {
     println!("kanji: {:.3} ms for 7", t.elapsed().as_secs_f64() * 1e3);
     let t = Instant::now();
     let e = pack.examples("1358280", 0);
-    println!(
-        "examples (sense-linked): {} in {:.3} ms",
-        e.len(),
-        t.elapsed().as_secs_f64() * 1e3
-    );
+    println!("examples (sense-linked): {} in {:.3} ms", e.len(), t.elapsed().as_secs_f64() * 1e3);
 }

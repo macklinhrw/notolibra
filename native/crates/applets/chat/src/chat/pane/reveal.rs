@@ -31,7 +31,12 @@ impl ChatPane {
         if self.thread.as_deref() != Some(thread) {
             self.open_thread(Some(thread.to_owned()), cx);
         }
-        self.reveal.pending = message.map(|message| Pending { thread: thread.to_owned(), message, mark: mark.filter(|m| !m.trim().is_empty()), since: Instant::now() });
+        self.reveal.pending = message.map(|message| Pending {
+            thread: thread.to_owned(),
+            message,
+            mark: mark.filter(|m| !m.trim().is_empty()),
+            since: Instant::now(),
+        });
         cx.notify();
     }
 

@@ -108,5 +108,7 @@ pub const CONTAINER: &str = r#"<?xml version="1.0"?>
 </container>"#;
 
 pub fn chapter(title: &str, body: &str) -> String {
-    format!(r#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body>{body}</body></html>"#)
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>{title}</title></head><body>{body}</body></html>"#
+    )
 }

@@ -75,7 +75,14 @@ pub fn generate(launch: &Launch, request: &TitleRequest) -> Result<String, Strin
 /// (`instructions::sanitize_title`). Blocks; run it off the UI thread.
 pub fn generate_title(model: &TextModel, prompt: String, timeout_ms: u64) -> Result<String, String> {
     let launch = resolve(model.provider)?;
-    let request = TitleRequest { provider: model.provider, model: Some(model.model.clone()), effort: model.effort.clone(), prompt, images: Vec::new(), timeout_ms };
+    let request = TitleRequest {
+        provider: model.provider,
+        model: Some(model.model.clone()),
+        effort: model.effort.clone(),
+        prompt,
+        images: Vec::new(),
+        timeout_ms,
+    };
     let raw = generate(&launch, &request)?;
     chat_model::instructions::sanitize_title(&raw).ok_or_else(|| "The model gave no usable title.".to_owned())
 }
@@ -89,7 +96,10 @@ pub fn ask_json(model: &TextModel, prompt: &str, schema: &str, timeout_ms: u64) 
     let launch = resolve(model.provider)?;
     match run_once(&launch, model, prompt, schema, &[], timeout_ms)? {
         Answer::Object(object) => Ok(object),
-        Answer::Text(text) => serde_json::from_str::<Value>(text.trim()).ok().filter(Value::is_object).ok_or_else(|| "The model answered in an unexpected format.".to_owned()),
+        Answer::Text(text) => serde_json::from_str::<Value>(text.trim())
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| "The model answered in an unexpected format.".to_owned()),
     }
 }
 
@@ -117,7 +127,9 @@ fn run_once(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, imag
         ProviderId::Codex => codex(launch, model, prompt, schema, images, &folder.0, limit).map(Answer::Text),
         // OpenCode's shared server answers in a session of its own, deleted after.
         ProviderId::OpenCode => {
-            let prompt = format!("{ONE_SHOT_PLAIN}\n\n{prompt}\n\nAnswer with only a JSON object matching this JSON Schema, and nothing else: {schema}");
+            let prompt = format!(
+                "{ONE_SHOT_PLAIN}\n\n{prompt}\n\nAnswer with only a JSON object matching this JSON Schema, and nothing else: {schema}"
+            );
             let reply = crate::opencode::one_shot(launch, &folder.0, &model.model, model.effort.as_deref(), &prompt, limit)?;
             Ok(json_object(&reply).map(Answer::Object).unwrap_or(Answer::Text(reply)))
         }
@@ -178,17 +190,35 @@ fn claude(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, cwd: &
         None => None,
     };
     if !output.success || result.as_ref().is_some_and(|r| r.get("is_error") == Some(&Value::Bool(true))) {
-        let detail = result.as_ref().and_then(|r| r.get("result")).and_then(Value::as_str).map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
+        let detail = result
+            .as_ref()
+            .and_then(|r| r.get("result"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+            .map(str::to_owned);
         return Err(format!("Claude Code could not answer: {}", detail.unwrap_or_else(|| output.detail())));
     }
     let result = result.ok_or_else(|| "Claude Code answered in an unexpected format.".to_owned())?;
     if let Some(object) = result.get("structured_output").filter(|s| s.is_object()) {
         return Ok(Answer::Object(object.clone()));
     }
-    result.get("result").and_then(Value::as_str).map(|text| Answer::Text(text.to_owned())).ok_or_else(|| "Claude Code gave no answer.".to_owned())
+    result
+        .get("result")
+        .and_then(Value::as_str)
+        .map(|text| Answer::Text(text.to_owned()))
+        .ok_or_else(|| "Claude Code gave no answer.".to_owned())
 }
 
-fn codex(launch: &Launch, model: &TextModel, prompt: &str, schema_text: &str, images: &[String], cwd: &Path, limit: Duration) -> Result<String, String> {
+fn codex(
+    launch: &Launch,
+    model: &TextModel,
+    prompt: &str,
+    schema_text: &str,
+    images: &[String],
+    cwd: &Path,
+    limit: Duration,
+) -> Result<String, String> {
     let started = Instant::now();
     let schema = cwd.join("schema.json");
     let answer = cwd.join("answer.json");
@@ -197,31 +227,28 @@ fn codex(launch: &Launch, model: &TextModel, prompt: &str, schema_text: &str, im
     // A user's MCP server could act on the prompt: those enabled are turned
     // off by name (Codex merges `mcp_servers={}` rather than replacing it).
     let servers = codex_mcp_servers(launch, cwd, Duration::from_secs(10).min(limit));
-    let off = (!servers.is_empty())
-        .then(|| format!("mcp_servers={{{}}}", servers.iter().map(|name| format!("{}={{enabled=false}}", serde_json::to_string(name).unwrap_or_default())).collect::<Vec<_>>().join(",")));
-    let effort = model.effort.as_ref().map(|effort| format!("model_reasoning_effort={}", serde_json::to_string(effort).unwrap_or_default()));
+    let off = (!servers.is_empty()).then(|| {
+        format!(
+            "mcp_servers={{{}}}",
+            servers
+                .iter()
+                .map(|name| format!("{}={{enabled=false}}", serde_json::to_string(name).unwrap_or_default()))
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+    });
+    let effort =
+        model.effort.as_ref().map(|effort| format!("model_reasoning_effort={}", serde_json::to_string(effort).unwrap_or_default()));
     let mut args: Vec<&str> = vec!["exec", "--config", "features.plugins=false", "--config", "features.apps=false"];
     if let Some(off) = &off {
         args.extend(["--config", off.as_str()]);
     }
     let (schema_path, answer_path) = (schema.to_string_lossy().into_owned(), answer.to_string_lossy().into_owned());
-    args.extend([
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "-s",
-        "read-only",
-        "--model",
-        model.model.as_str(),
-    ]);
+    args.extend(["--ephemeral", "--skip-git-repo-check", "-s", "read-only", "--model", model.model.as_str()]);
     if let Some(effort) = &effort {
         args.extend(["--config", effort.as_str()]);
     }
-    args.extend([
-        "--output-schema",
-        schema_path.as_str(),
-        "--output-last-message",
-        answer_path.as_str(),
-    ]);
+    args.extend(["--output-schema", schema_path.as_str(), "--output-last-message", answer_path.as_str()]);
     for image in images {
         args.extend(["--image", image.as_str()]);
     }
@@ -247,7 +274,11 @@ fn codex_mcp_servers(launch: &Launch, cwd: &Path, limit: Duration) -> Vec<String
         return Vec::new();
     }
     let Ok(Value::Array(servers)) = serde_json::from_str::<Value>(output.stdout.trim()) else { return Vec::new() };
-    servers.iter().filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true)).filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned)).collect()
+    servers
+        .iter()
+        .filter(|s| s.get("enabled").and_then(Value::as_bool).unwrap_or(true))
+        .filter_map(|s| s.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
 struct Output {
@@ -263,7 +294,11 @@ impl Output {
         // The last lines say what went wrong.
         let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
         let tail = lines[lines.len().saturating_sub(3)..].join(" ");
-        if tail.is_empty() { format!("it stopped with code {}", self.code.map(|c| c.to_string()).unwrap_or_else(|| "?".into())) } else { tail.chars().take(400).collect() }
+        if tail.is_empty() {
+            format!("it stopped with code {}", self.code.map(|c| c.to_string()).unwrap_or_else(|| "?".into()))
+        } else {
+            tail.chars().take(400).collect()
+        }
     }
 }
 
@@ -272,7 +307,8 @@ impl Output {
 fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: &str, limit: Duration) -> Result<Output, String> {
     // Under the group watchdog, as sessions are: a run the app quits during stops with it.
     let all: Vec<String> = launch.args.iter().cloned().chain(args.iter().map(|a| (*a).to_owned())).collect();
-    let crate::process::Watched { mut command, read, write: _watch } = crate::process::watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
+    let crate::process::Watched { mut command, read, write: _watch } =
+        crate::process::watched(&launch.program, &all).map_err(|e| format!("Could not start {}: {e}", launch.program.display()))?;
     command.current_dir(cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::process::clean_env(&mut command);
     for (key, value) in env {
@@ -322,5 +358,10 @@ fn run(launch: &Launch, args: &[&str], cwd: &Path, env: &[(&str, &str)], input: 
         }
     };
     let _ = writer.join();
-    Ok(Output { success: status.success(), code: status.code(), stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
+    Ok(Output {
+        success: status.success(),
+        code: status.code(),
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
 }

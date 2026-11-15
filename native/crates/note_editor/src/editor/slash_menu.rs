@@ -2,8 +2,8 @@
 //! built by `render` in src/editor/block-commands.ts).
 
 use crate::appearance::Colors;
-use gpui_kit::gpui;
 use gpui::{AnyElement, App, ParentElement, Styled, Window, div, prelude::*, px};
+use gpui_kit::gpui;
 use note_model::slash::EditorCommand;
 use ui::StyledExt as _;
 
@@ -26,13 +26,21 @@ impl SlashMenu {
 
 /// The popup, its top-left at `position` (window coordinates): 300px wide,
 /// a row per command (label over description), and the key hint footer.
-pub fn render(menu: &SlashMenu, c: &Colors, at: crate::popup_place::Anchor, on_accept: impl Fn(usize, &mut Window, &mut App) + 'static) -> AnyElement {
+pub fn render(
+    menu: &SlashMenu,
+    c: &Colors,
+    at: crate::popup_place::Anchor,
+    on_accept: impl Fn(usize, &mut Window, &mut App) + 'static,
+) -> AnyElement {
     let u = crate::app_theme::ui_colors(c);
     let on_accept = std::rc::Rc::new(on_accept);
     // Rows choose on press, so the editor keeps its caret.
     let rows = menu.commands.iter().enumerate().map(|(index, command)| {
         let accept = on_accept.clone();
-        ::ui::MenuRow::new(("slash-command", index), command.label).description(command.description).active(index == menu.selected).on_press(move |_, window, cx| accept(index, window, cx))
+        ::ui::MenuRow::new(("slash-command", index), command.label)
+            .description(command.description)
+            .active(index == menu.selected)
+            .on_press(move |_, window, cx| accept(index, window, cx))
     });
     let footer = if menu.commands.is_empty() { "No matching commands" } else { "↑↓ Choose · ↵ Select · Esc Dismiss" };
     let popup = ::ui::floating_surface(&u)

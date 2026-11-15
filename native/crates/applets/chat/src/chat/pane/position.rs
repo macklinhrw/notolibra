@@ -56,7 +56,8 @@ fn file() -> PathBuf {
 
 fn with_positions<T>(f: impl FnOnce(&mut Vec<(String, Position)>) -> T) -> T {
     let mut guard = POSITIONS.lock().unwrap_or_else(|e| e.into_inner());
-    let positions = guard.get_or_insert_with(|| std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    let positions =
+        guard.get_or_insert_with(|| std::fs::read(file()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
     f(positions)
 }
 

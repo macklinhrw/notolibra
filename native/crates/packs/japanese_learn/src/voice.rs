@@ -54,15 +54,32 @@ pub fn ipa(mora: &str, next: Option<&str>) -> String {
             match small.as_str() {
                 "" => format!("{consonant}{vowel}"),
                 "ゃ" | "ゅ" | "ょ" => {
-                    let v = match small.as_str() { "ゃ" => "a", "ゅ" => "ɯ", _ => "o" };
+                    let v = match small.as_str() {
+                        "ゃ" => "a",
+                        "ゅ" => "ɯ",
+                        _ => "o",
+                    };
                     match consonant {
                         "ɕ" | "ʨ" | "ʥ" | "ɲ" | "ç" => format!("{consonant}{v}"),
                         _ => format!("{consonant}j{v}"),
                     }
                 }
                 "ぁ" | "ぃ" | "ぅ" | "ぇ" | "ぉ" => {
-                    let v = match small.as_str() { "ぁ" => "a", "ぃ" => "i", "ぅ" => "ɯ", "ぇ" => "e", _ => "o" };
-                    let c = match base.as_str() { "ふ" => "ɸ", "て" => "t", "で" => "d", "う" => "w", "ゔ" => "v", _ => consonant };
+                    let v = match small.as_str() {
+                        "ぁ" => "a",
+                        "ぃ" => "i",
+                        "ぅ" => "ɯ",
+                        "ぇ" => "e",
+                        _ => "o",
+                    };
+                    let c = match base.as_str() {
+                        "ふ" => "ɸ",
+                        "て" => "t",
+                        "で" => "d",
+                        "う" => "w",
+                        "ゔ" => "v",
+                        _ => consonant,
+                    };
                     format!("{c}{v}")
                 }
                 _ => format!("{consonant}{vowel}"),
@@ -180,7 +197,8 @@ pub fn sing(reading: &str, drop: u8) -> Result<Sung, String> {
                 .collect()
         })
         .map_err(|e| format!("The voice failed: {e}"))?;
-    let morae = spans.iter().zip(&levels).map(|(&(a, b), &h)| ((a.min(b) * FRAME).min(samples.len())..(b * FRAME).min(samples.len()), h)).collect();
+    let morae =
+        spans.iter().zip(&levels).map(|(&(a, b), &h)| ((a.min(b) * FRAME).min(samples.len())..(b * FRAME).min(samples.len()), h)).collect();
     Ok(Sung { samples, morae, low, high })
 }
 

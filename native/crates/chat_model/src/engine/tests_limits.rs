@@ -28,7 +28,13 @@ struct H {
 impl H {
     fn new() -> H {
         let time = Arc::new(AtomicI64::new(1_000_000));
-        H { engine: ChatEngine::new(EngineConfig::new("/vault"), Box::new(Clock2(time.clone()))), time, effects: Vec::new(), error: None, stored: None }
+        H {
+            engine: ChatEngine::new(EngineConfig::new("/vault"), Box::new(Clock2(time.clone()))),
+            time,
+            effects: Vec::new(),
+            error: None,
+            stored: None,
+        }
     }
 
     fn at(&self, now: Millis) {
@@ -62,7 +68,13 @@ impl H {
 
     /// Sends; answers the session start and the turn; returns the text sent.
     fn send(&mut self, text: &str) -> Vec<String> {
-        self.command(Command::Send { thread: "t".into(), client_id: format!("u-{text}"), text: text.into(), context: Vec::new(), workspace: None });
+        self.command(Command::Send {
+            thread: "t".into(),
+            client_id: format!("u-{text}"),
+            text: text.into(),
+            context: Vec::new(),
+            workspace: None,
+        });
         self.run_effects()
     }
 
@@ -72,7 +84,10 @@ impl H {
         for effect in std::mem::take(&mut self.effects) {
             match effect {
                 Effect::StartSession { id, .. } => {
-                    let outcome = self.engine.completed(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })));
+                    let outcome = self.engine.completed(
+                        id,
+                        EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })),
+                    );
                     self.take(outcome);
                     sent.extend(self.run_effects());
                 }
@@ -105,7 +120,12 @@ fn limited(resets: Option<Millis>) -> H {
     h.at(1_000_100);
     h.ingest(vec![
         RuntimeEvent::LimitReached { resets_at: resets, message: "Codex usage limit reached.".into() },
-        RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Failed, error: Some("You've hit your usage limit.".into()), anchor: None },
+        RuntimeEvent::TurnCompleted {
+            turn: "turn-1".into(),
+            state: TurnState::Failed,
+            error: Some("You've hit your usage limit.".into()),
+            anchor: None,
+        },
     ]);
     h
 }
@@ -121,7 +141,13 @@ fn live_reports_merge_per_provider_and_probes_replace_them() {
     assert_eq!(limits.windows.len(), 2);
     assert_eq!(limits.level(1_000_000), crate::limits::Level::Warning);
     assert!(h.engine.limits(ProviderId::Claude).is_none());
-    let probe = UsageLimits { plan: Some("plus".into()), windows: vec![UsageWindow { used_percent: 10., minutes: Some(300), resets_at: Some(2_000_000) }], reached: false, reset_credits: None, checked_at: 1_000_050 };
+    let probe = UsageLimits {
+        plan: Some("plus".into()),
+        windows: vec![UsageWindow { used_percent: 10., minutes: Some(300), resets_at: Some(2_000_000) }],
+        reached: false,
+        reset_credits: None,
+        checked_at: 1_000_050,
+    };
     h.engine.set_limits(ProviderId::Codex, crate::limits::AccountLimits::from_probe(&probe, ProviderId::Codex));
     let limits = h.engine.limits(ProviderId::Codex).unwrap();
     assert_eq!((limits.windows.len(), limits.windows[0].id.as_str(), limits.plan.as_deref()), (1, "primary", Some("plus")));
@@ -216,7 +242,10 @@ fn a_repeated_limit_keeps_its_choices_and_a_finished_reply_clears_it() {
     let mut h = H::new();
     h.command(Command::Create { id: "t".into(), settings: SettingsPatch::default() });
     h.send("Hi");
-    h.ingest(vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::LimitReached { resets_at: None, message: "Claude usage limit reached.".into() }]);
+    h.ingest(vec![
+        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+        RuntimeEvent::LimitReached { resets_at: None, message: "Claude usage limit reached.".into() },
+    ]);
     h.ingest(vec![RuntimeEvent::LimitReached { resets_at: Some(7_000_000), message: "again".into() }]);
     let stop = h.stop().unwrap();
     assert_eq!(stop.resets_at, Some(7_000_000));

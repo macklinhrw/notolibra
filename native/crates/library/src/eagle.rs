@@ -8,7 +8,10 @@
 use crate::files::{VaultError, copy_new, describe, free_name, safe_path};
 use crate::fractional;
 use crate::js;
-use crate::model::{FolderColor, LibraryData, LibraryFolder, LibraryItem, Rule, RuleGroup, RuleNode, Shortcut, ShortcutKind, SmartFolder, TagGroup, valid_id};
+use crate::model::{
+    FolderColor, LibraryData, LibraryFolder, LibraryItem, Rule, RuleGroup, RuleNode, Shortcut, ShortcutKind, SmartFolder, TagGroup,
+    valid_id,
+};
 use canvas_core::json::{self, Map, Value};
 use std::path::Path;
 use std::sync::Arc;
@@ -62,7 +65,11 @@ fn walk(list: &[Value], parent: Option<&str>, depth: usize, out: &mut Vec<Librar
     let keys = order_keys(list.len());
     for (index, value) in list.iter().enumerate() {
         let Some(record) = value.as_object() else { continue };
-        let (Some(id), Some(name)) = (record.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), record.get("name").and_then(Value::as_str)) else { continue };
+        let (Some(id), Some(name)) =
+            (record.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), record.get("name").and_then(Value::as_str))
+        else {
+            continue;
+        };
         let name = js::slice(name, 200);
         out.push(LibraryFolder {
             id: id.into(),
@@ -70,7 +77,11 @@ fn walk(list: &[Value], parent: Option<&str>, depth: usize, out: &mut Vec<Librar
             order: keys[index].clone(),
             parent: parent.map(str::to_owned),
             color: colour(record.get("iconColor")),
-            description: record.get("description").and_then(Value::as_str).filter(|d| !js::trim(d).is_empty()).map(|d| js::slice(d, 2000).to_owned()),
+            description: record
+                .get("description")
+                .and_then(Value::as_str)
+                .filter(|d| !js::trim(d).is_empty())
+                .map(|d| js::slice(d, 2000).to_owned()),
             icon: None,
         });
         if let Some(children) = record.get("children").and_then(Value::as_array) {
@@ -86,7 +97,11 @@ fn smart(list: &[Value], parent: Option<&str>, depth: usize, out: &mut Vec<Smart
     let keys = order_keys(list.len());
     for (index, value) in list.iter().enumerate() {
         let Some(record) = value.as_object() else { continue };
-        let (Some(id), Some(name)) = (record.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), record.get("name").and_then(Value::as_str)) else { continue };
+        let (Some(id), Some(name)) =
+            (record.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), record.get("name").and_then(Value::as_str))
+        else {
+            continue;
+        };
         out.push(SmartFolder {
             id: id.into(),
             name: js::slice(name, 200).into(),
@@ -102,7 +117,12 @@ fn smart(list: &[Value], parent: Option<&str>, depth: usize, out: &mut Vec<Smart
 }
 
 /// `importEagleLibrary(root, source, folder, progress)`.
-pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progress: impl FnMut(usize, usize)) -> Result<EagleImport, VaultError> {
+pub fn import_eagle_library(
+    root: &Path,
+    source: &Path,
+    folder: &str,
+    mut progress: impl FnMut(usize, usize),
+) -> Result<EagleImport, VaultError> {
     if !source.is_absolute() {
         return fail("Choose an Eagle library folder.");
     }
@@ -119,8 +139,15 @@ pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progre
     let mut tag_groups = Vec::new();
     for value in library.get("tagsGroups").and_then(Value::as_array).unwrap_or(&[]) {
         let Some(r) = value.as_object() else { continue };
-        let (Some(id), Some(name)) = (r.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), r.get("name").and_then(Value::as_str)) else { continue };
-        let tags = r.get("tags").and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+        let (Some(id), Some(name)) = (r.get("id").and_then(Value::as_str).filter(|id| valid_id(id)), r.get("name").and_then(Value::as_str))
+        else {
+            continue;
+        };
+        let tags = r
+            .get("tags")
+            .and_then(Value::as_array)
+            .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         tag_groups.push(TagGroup { id: id.into(), name: js::slice(name, 200).into(), tags, color: colour(r.get("color")) });
     }
     let mut quick_access = Vec::new();
@@ -136,12 +163,18 @@ pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progre
             quick_access.push(Shortcut { kind, id: id.into() });
         }
     }
-    let starred_tags: Vec<String> =
-        tags.as_ref().and_then(|t| t.get("starredTags")).and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+    let starred_tags: Vec<String> = tags
+        .as_ref()
+        .and_then(|t| t.get("starredTags"))
+        .and_then(Value::as_array)
+        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+        .unwrap_or_default();
 
     // Items: images/<ID>.info/{metadata.json, <name>.<ext>, <name>_thumbnail.png}.
     let mut infos: Vec<String> = std::fs::read_dir(source.join("images"))
-        .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".info")).collect())
+        .map(|entries| {
+            entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".info")).collect()
+        })
         .unwrap_or_default();
     infos.sort_by(|a, b| js::compare_utf16(a, b));
     let target = folder.trim_matches('/');
@@ -164,7 +197,13 @@ pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progre
         let name = meta.get("name").and_then(Value::as_str).unwrap_or(id).to_owned();
         // Directory order isn't fixed; sorted names keep imports repeatable.
         let mut files: Vec<String> = std::fs::read_dir(&directory)
-            .map(|entries| entries.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|f| f != "metadata.json" && !f.starts_with('.')).collect())
+            .map(|entries| {
+                entries
+                    .flatten()
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .filter(|f| f != "metadata.json" && !f.starts_with('.'))
+                    .collect()
+            })
             .unwrap_or_default();
         files.sort_by(|a, b| js::compare_utf16(a, b));
         let thumbnail = |f: &str| f.to_lowercase().ends_with("_thumbnail.png");
@@ -187,7 +226,14 @@ pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progre
         let file = describe(root, &relative)?;
         // Eagle's modificationTime is when the item was added; lastModified when its record last changed.
         let added = time(meta.get("modificationTime")).or(time(meta.get("btime"))).unwrap_or(file.modified);
-        let mut item = LibraryItem::new(id, format!("[[{relative}]]"), js::slice(&name, 500), if ext.is_empty() { file.ext.clone() } else { ext.clone() }, file.size, added);
+        let mut item = LibraryItem::new(
+            id,
+            format!("[[{relative}]]"),
+            js::slice(&name, 500),
+            if ext.is_empty() { file.ext.clone() } else { ext.clone() },
+            file.size,
+            added,
+        );
         item.modified = time(meta.get("lastModified")).or(time(meta.get("modificationTime"))).unwrap_or(file.modified);
         let mut tags: Vec<String> = Vec::new();
         for tag in meta.get("tags").and_then(Value::as_array).unwrap_or(&[]).iter().filter_map(Value::as_str) {
@@ -196,7 +242,15 @@ pub fn import_eagle_library(root: &Path, source: &Path, folder: &str, mut progre
             }
         }
         item.tags = tags;
-        item.folders = meta.get("folders").and_then(Value::as_array).unwrap_or(&[]).iter().filter_map(Value::as_str).filter(|id| valid_id(id)).map(str::to_owned).collect();
+        item.folders = meta
+            .get("folders")
+            .and_then(Value::as_array)
+            .unwrap_or(&[])
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|id| valid_id(id))
+            .map(str::to_owned)
+            .collect();
         let w = time(meta.get("width")).or(file.w);
         let h = time(meta.get("height")).or(file.h);
         if let (Some(w), Some(h)) = (w.filter(|w| *w != 0.), h.filter(|h| *h != 0.)) {
@@ -262,7 +316,8 @@ pub fn eagle_rules(conditions: Option<&Value>) -> RuleGroup {
                 rules.push(RuleNode::Rule(mapped));
             }
         }
-        let upper = |key: &str| condition.and_then(|c| c.get(key)).map(|v| js::string(v).to_uppercase()).unwrap_or_else(|| "UNDEFINED".into());
+        let upper =
+            |key: &str| condition.and_then(|c| c.get(key)).map(|v| js::string(v).to_uppercase()).unwrap_or_else(|| "UNDEFINED".into());
         groups.push(RuleGroup { all: upper("match") != "OR", not: upper("boolean") == "FALSE", rules });
     }
     if groups.len() == 1 && !groups[0].not {

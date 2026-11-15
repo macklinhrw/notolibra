@@ -55,7 +55,8 @@ impl PaneWorkspace {
             log::warn!("workspace: Open vault… needs a chosen folder in checks");
             return;
         }
-        let chosen = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open".into()) });
+        let chosen =
+            cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Open".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let folder = match chosen.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),

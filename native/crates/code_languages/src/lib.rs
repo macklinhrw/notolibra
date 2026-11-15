@@ -105,12 +105,7 @@ pub static CODE_LANGUAGES: [CodeLanguage; 14] = [
         template: Some("$0\n"),
         ..base("typescript", "TypeScript", &["ts", "mts", "cts"], SPACES_2)
     },
-    CodeLanguage {
-        line_comment: Some("//"),
-        block_comment: C_BLOCK,
-        server: Some("typescript"),
-        ..base("tsx", "TSX", &["tsx"], SPACES_2)
-    },
+    CodeLanguage { line_comment: Some("//"), block_comment: C_BLOCK, server: Some("typescript"), ..base("tsx", "TSX", &["tsx"], SPACES_2) },
     CodeLanguage {
         line_comment: Some("//"),
         block_comment: C_BLOCK,

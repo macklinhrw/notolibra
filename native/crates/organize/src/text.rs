@@ -9,9 +9,15 @@ pub enum Span {
     Text(String),
     Code(String),
     /// A wiki link: its target and the text shown.
-    Wiki { target: String, label: String },
+    Wiki {
+        target: String,
+        label: String,
+    },
     /// A Markdown link or bare URL.
-    Link { href: String, label: String },
+    Link {
+        href: String,
+        label: String,
+    },
     /// `#tag`, without the `#` in `tag`.
     Tag(String),
     Strong(String),
@@ -35,18 +41,20 @@ fn pattern() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| {
         let w = "A-Za-z0-9_";
-        Regex::new(&[
-            r"(?P<code>`[^`]+`)".to_owned(),
-            r"(?P<wiki>\[\[(?P<target>[^\]|]+)(?:\|(?P<alias>[^\]]+))?\]\])".to_owned(),
-            r"(?P<link>\[(?P<label>[^\]]+)\]\((?P<href>[^)\s]+)\))".to_owned(),
-            r"(?P<url>https?://[^\s)]+)".to_owned(),
-            r"(?P<tag>(?:^|(?<=\s))#[\p{L}\p{N}_\-/]*[\p{L}_\-/][\p{L}\p{N}_\-/]*)".to_owned(),
-            r"(?P<strong>\*\*[^*]+\*\*|__[^_]+__)".to_owned(),
-            format!(r"(?P<em>(?<![*{w}])\*[^*\s][^*]*\*(?![*{w}])|(?<![_{w}])_[^_\s][^_]*_(?![_{w}]))"),
-            r"(?P<strike>~~[^~]+~~)".to_owned(),
-            r"(?P<mark>==[^=]+==)".to_owned(),
-        ]
-        .join("|"))
+        Regex::new(
+            &[
+                r"(?P<code>`[^`]+`)".to_owned(),
+                r"(?P<wiki>\[\[(?P<target>[^\]|]+)(?:\|(?P<alias>[^\]]+))?\]\])".to_owned(),
+                r"(?P<link>\[(?P<label>[^\]]+)\]\((?P<href>[^)\s]+)\))".to_owned(),
+                r"(?P<url>https?://[^\s)]+)".to_owned(),
+                r"(?P<tag>(?:^|(?<=\s))#[\p{L}\p{N}_\-/]*[\p{L}_\-/][\p{L}\p{N}_\-/]*)".to_owned(),
+                r"(?P<strong>\*\*[^*]+\*\*|__[^_]+__)".to_owned(),
+                format!(r"(?P<em>(?<![*{w}])\*[^*\s][^*]*\*(?![*{w}])|(?<![_{w}])_[^_\s][^_]*_(?![_{w}]))"),
+                r"(?P<strike>~~[^~]+~~)".to_owned(),
+                r"(?P<mark>==[^=]+==)".to_owned(),
+            ]
+            .join("|"),
+        )
         .expect("a valid inline pattern")
     })
 }
@@ -102,10 +110,13 @@ pub fn spans(text: &str) -> Vec<Span> {
 
 /// The text a title shows, spans flattened (for measuring and plain lists).
 pub fn plain(text: &str) -> String {
-    spans(text).iter().map(|s| match s {
-        Span::Tag(tag) => format!("#{tag}"),
-        other => other.text().to_owned(),
-    }).collect()
+    spans(text)
+        .iter()
+        .map(|s| match s {
+            Span::Tag(tag) => format!("#{tag}"),
+            other => other.text().to_owned(),
+        })
+        .collect()
 }
 
 #[cfg(test)]

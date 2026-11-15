@@ -132,7 +132,16 @@ pub fn releases() -> Vec<Release> {
         // from Code, where ⌥⌘↑↓ add cursors.
         Release {
             context: "Artboard",
-            keys: &["cmd-shift-p", "cmd-shift-o", "cmd-alt-left", "cmd-alt-right", "cmd-alt-up", "cmd-alt-down", "cmd-alt-shift-up", "cmd-alt-shift-down"],
+            keys: &[
+                "cmd-shift-p",
+                "cmd-shift-o",
+                "cmd-alt-left",
+                "cmd-alt-right",
+                "cmd-alt-up",
+                "cmd-alt-down",
+                "cmd-alt-shift-up",
+                "cmd-alt-shift-down",
+            ],
             why: "the Artboard's own PureRef keys",
         },
     ]
@@ -149,7 +158,10 @@ pub fn actions() -> Vec<Action> {
         // Toggle Vim mode has no key, so it can't be hit by accident (§5.1).
         a("keymap::ToggleVimMode", "keymap::ToggleVimMode", "Toggle Vim mode", App, GLOBAL),
         // HIG's ⌘? and Vim's `?`: the keys that work where focus is.
-        a("app::KeysHere", "keymap::KeysHere", "Keys for this pane", App, GLOBAL).keys(&["cmd-?", "cmd-shift-/"]).vim(&["space h", "space s k"]).vim_in(VIM_NAV, &["?"]),
+        a("app::KeysHere", "keymap::KeysHere", "Keys for this pane", App, GLOBAL)
+            .keys(&["cmd-?", "cmd-shift-/"])
+            .vim(&["space h", "space s k"])
+            .vim_in(VIM_NAV, &["?"]),
         // Vim mode's own commands (`crate::vim_layer`).
         a("vim::CommandLine", "vim_layer::CommandLine", "Command line", App, WORKSPACE).vim_in(VIM_PANES, &[":"]),
         a("vim::ResizeMode", "vim_layer::ResizeMode", "Resize panes with h j k l", Panes, WORKSPACE).vim(&["space w r"]),
@@ -161,11 +173,20 @@ pub fn actions() -> Vec<Action> {
         // Files (`explorer`): Zed's project panel keys in Vim mode.
         a("files::SelectPrevious", "explorer::SelectPrevious", "Select previous", Files, FILES).keys(&["up"]).vim(&["k"]).quiet(),
         a("files::SelectNext", "explorer::SelectNext", "Select next", Files, FILES).keys(&["down"]).vim(&["j"]).quiet(),
-        a("files::ExtendPrevious", "explorer::ExtendPrevious", "Extend selection up", Files, FILES).keys(&["shift-up"]).vim(&["shift-k"]).quiet(),
-        a("files::ExtendNext", "explorer::ExtendNext", "Extend selection down", Files, FILES).keys(&["shift-down"]).vim(&["shift-j"]).quiet(),
+        a("files::ExtendPrevious", "explorer::ExtendPrevious", "Extend selection up", Files, FILES)
+            .keys(&["shift-up"])
+            .vim(&["shift-k"])
+            .quiet(),
+        a("files::ExtendNext", "explorer::ExtendNext", "Extend selection down", Files, FILES)
+            .keys(&["shift-down"])
+            .vim(&["shift-j"])
+            .quiet(),
         a("files::SelectFirst", "explorer::SelectFirst", "Select first", Files, FILES).keys(&["home"]).vim(&["g g"]).quiet(),
         a("files::SelectLast", "explorer::SelectLast", "Select last", Files, FILES).keys(&["end"]).vim(&["shift-g"]).quiet(),
-        a("files::CollapseOrParent", "explorer::CollapseOrParent", "Collapse or go to parent", Files, FILES).keys(&["left"]).vim(&["h", "-"]).quiet(),
+        a("files::CollapseOrParent", "explorer::CollapseOrParent", "Collapse or go to parent", Files, FILES)
+            .keys(&["left"])
+            .vim(&["h", "-"])
+            .quiet(),
         a("files::ExpandOrChild", "explorer::ExpandOrChild", "Expand or go to child", Files, FILES).keys(&["right"]).quiet(),
         // Vim's `l` opens a file too (netrw, Zed's project panel).
         a("files::OpenOrExpand", "explorer::OpenOrExpand", "Open, or expand a folder", Files, FILES).vim(&["l"]).quiet(),
@@ -177,7 +198,9 @@ pub fn actions() -> Vec<Action> {
         a("files::OpenSplitDown", "explorer::OpenSplitDown", "Open in a split below", Files, FILES).vim(&["o"]),
         a("files::SelectAll", "explorer::SelectAllVisible", "Select all visible", Files, FILES).keys(&["cmd-a"]),
         a("files::Rename", "explorer::RenameSelected", "Rename selected", Files, FILES).keys(&["f2"]).vim(&["shift-r"]),
-        a("files::Trash", "explorer::TrashSelected", "Move selected to Trash", Files, FILES).keys(&["cmd-backspace", "delete", "backspace"]).vim(&["shift-d"]),
+        a("files::Trash", "explorer::TrashSelected", "Move selected to Trash", Files, FILES)
+            .keys(&["cmd-backspace", "delete", "backspace"])
+            .vim(&["shift-d"]),
         a("files::Cut", "explorer::CutFiles", "Cut files", Files, FILES).keys(&["cmd-x"]),
         a("files::Copy", "explorer::CopyFiles", "Copy files", Files, FILES).keys(&["cmd-c"]).vim(&["y"]),
         a("files::Paste", "explorer::PasteFiles", "Paste files", Files, FILES).keys(&["cmd-v"]).vim(&["p"]),
@@ -231,7 +254,9 @@ pub fn actions() -> Vec<Action> {
         a("epub::GoToPage", "epub_pane::GoToPage", "Go to page", Books, EPUB).keys(&["cmd-alt-g"]),
         // ⌘D bookmarks, as in a browser.
         a("epub::ToggleBookmark", "epub_pane::ToggleBookmark", "Bookmark this page", Books, EPUB).keys(&["cmd-d"]).vim(&["space e b"]),
-        a("epub::ShowContents", "epub_pane::ShowContents", "Show or hide the contents", Books, EPUB).regular(&["tab"]).vim(&["tab", "space e t"]),
+        a("epub::ShowContents", "epub_pane::ShowContents", "Show or hide the contents", Books, EPUB)
+            .regular(&["tab"])
+            .vim(&["tab", "space e t"]),
         // Find in the book and the text size (`epub::vim`), as in a PDF.
         a("epub::Find", "epub_pane::Find", "Find in book", Books, EPUB).keys(&["cmd-f"]).vim(&["/"]),
         a("epub::FindNext", "epub_pane::FindNext", "Find next in book", Books, EPUB).keys(&["cmd-g"]).vim(&["n"]),
@@ -249,16 +274,37 @@ pub fn actions() -> Vec<Action> {
         a("epub::DrawerUp", "epub_pane::DrawerUp", "Previous row", Books, EPUB_DRAWER).keys(&["up"]).vim(&["k"]).quiet(),
         a("epub::DrawerFirst", "epub_pane::DrawerFirst", "First row", Books, EPUB_DRAWER).keys(&["home"]).vim(&["g g"]).quiet(),
         a("epub::DrawerLast", "epub_pane::DrawerLast", "Last row", Books, EPUB_DRAWER).keys(&["end"]).vim(&["shift-g"]).quiet(),
-        a("epub::DrawerOpen", "epub_pane::DrawerOpen", "Go to the row’s place", Books, EPUB_DRAWER).keys(&["enter"]).regular(&["space"]).quiet(),
+        a("epub::DrawerOpen", "epub_pane::DrawerOpen", "Go to the row’s place", Books, EPUB_DRAWER)
+            .keys(&["enter"])
+            .regular(&["space"])
+            .quiet(),
         a("epub::DrawerNextTab", "epub_pane::DrawerNextTab", "Next sidebar tab", Books, EPUB_DRAWER).keys(&["right"]).vim(&["l"]).quiet(),
-        a("epub::DrawerPreviousTab", "epub_pane::DrawerPreviousTab", "Previous sidebar tab", Books, EPUB_DRAWER).keys(&["left"]).vim(&["h"]).quiet(),
-        a("epub::DrawerRemove", "epub_pane::DrawerRemove", "Remove the bookmark", Books, EPUB_DRAWER).keys(&["backspace", "delete"]).vim(&["shift-d"]).quiet(),
-        a("epub::DrawerShowInNote", "epub_pane::DrawerShowInNote", "Show the row in its note", Books, EPUB_DRAWER).keys(&["cmd-enter"]).vim(&["o"]).quiet(),
+        a("epub::DrawerPreviousTab", "epub_pane::DrawerPreviousTab", "Previous sidebar tab", Books, EPUB_DRAWER)
+            .keys(&["left"])
+            .vim(&["h"])
+            .quiet(),
+        a("epub::DrawerRemove", "epub_pane::DrawerRemove", "Remove the bookmark", Books, EPUB_DRAWER)
+            .keys(&["backspace", "delete"])
+            .vim(&["shift-d"])
+            .quiet(),
+        a("epub::DrawerShowInNote", "epub_pane::DrawerShowInNote", "Show the row in its note", Books, EPUB_DRAWER)
+            .keys(&["cmd-enter"])
+            .vim(&["o"])
+            .quiet(),
         a("epub::SettingDown", "epub_pane::SettingDown", "Next setting", Books, EPUB_SETTINGS).keys(&["down"]).vim(&["j"]).quiet(),
         a("epub::SettingUp", "epub_pane::SettingUp", "Previous setting", Books, EPUB_SETTINGS).keys(&["up"]).vim(&["k"]).quiet(),
-        a("epub::SettingLess", "epub_pane::SettingLess", "Less, or the previous choice", Books, EPUB_SETTINGS).keys(&["left"]).vim(&["h"]).quiet(),
-        a("epub::SettingMore", "epub_pane::SettingMore", "More, or the next choice", Books, EPUB_SETTINGS).keys(&["right"]).vim(&["l"]).quiet(),
-        a("epub::SettingPress", "epub_pane::SettingPress", "Switch or press the setting", Books, EPUB_SETTINGS).keys(&["enter"]).regular(&["space"]).quiet(),
+        a("epub::SettingLess", "epub_pane::SettingLess", "Less, or the previous choice", Books, EPUB_SETTINGS)
+            .keys(&["left"])
+            .vim(&["h"])
+            .quiet(),
+        a("epub::SettingMore", "epub_pane::SettingMore", "More, or the next choice", Books, EPUB_SETTINGS)
+            .keys(&["right"])
+            .vim(&["l"])
+            .quiet(),
+        a("epub::SettingPress", "epub_pane::SettingPress", "Switch or press the setting", Books, EPUB_SETTINGS)
+            .keys(&["enter"])
+            .regular(&["space"])
+            .quiet(),
         // The Books library (`epub::books_keys`): a cursor over the shelf, ⇥ to the folders.
         a("books::Left", "books_pane::MoveLeft", "Move left", Books, BOOKS).keys(&["left"]).vim(&["h"]).quiet(),
         a("books::Right", "books_pane::MoveRight", "Move right", Books, BOOKS).keys(&["right"]).vim(&["l"]).quiet(),
@@ -268,10 +314,15 @@ pub fn actions() -> Vec<Action> {
         a("books::Last", "books_pane::MoveLast", "Last item", Books, BOOKS).keys(&["end"]).vim(&["shift-g"]).quiet(),
         a("books::Open", "books_pane::Open", "Open the book or folder", Books, BOOKS).keys(&["enter"]).regular(&["space"]).quiet(),
         // ⇧↵ as ⇧-click: beside.
-        a("books::OpenBeside", "books_pane::OpenBeside", "Open the book in a split to the right", Books, BOOKS).keys(&["shift-enter"]).vim(&["v"]),
+        a("books::OpenBeside", "books_pane::OpenBeside", "Open the book in a split to the right", Books, BOOKS)
+            .keys(&["shift-enter"])
+            .vim(&["v"]),
         a("books::Parent", "books_pane::Parent", "Go to the folder above", Books, BOOKS).keys(&["cmd-up"]).vim(&["-"]),
         a("books::NextPage", "books_pane::NextPage", "Next page of books", Books, BOOKS).keys(&["pagedown"]).vim(&["ctrl-f"]).quiet(),
-        a("books::PreviousPage", "books_pane::PreviousPage", "Previous page of books", Books, BOOKS).keys(&["pageup"]).vim(&["ctrl-b"]).quiet(),
+        a("books::PreviousPage", "books_pane::PreviousPage", "Previous page of books", Books, BOOKS)
+            .keys(&["pageup"])
+            .vim(&["ctrl-b"])
+            .quiet(),
         a("books::Search", "books_pane::FocusSearch", "Search books", Books, BOOKS).keys(&["cmd-f"]).vim(&["/"]),
         a("books::GoToFolder", "books_pane::GoToFolder", "Go to folder", Books, BOOKS).vim(&["space e g"]),
         a("books::SwitchSide", "books_pane::SwitchSide", "Move between the books and the folders", Books, BOOKS).keys(&["tab"]).quiet(),
@@ -282,28 +333,68 @@ pub fn actions() -> Vec<Action> {
         a("books::ToggleFolders", "books_pane::ToggleFolders", "Show or hide the folders", Books, BOOKS).vim(&["space e t"]),
         a("books::Hints", "books_pane::Hints", "Click a control by its hint", Books, BOOKS).vim(&["f"]),
         // Panes (`workspace`): Ghostty's keys (§5.2, Q9).
-        a("pane::SplitRight", "pane_workspace::SplitRight", "Split right", Panes, WORKSPACE).keys(&["cmd-\\"]).vim(&["ctrl-w v", "space w v", "space |"]),
+        a("pane::SplitRight", "pane_workspace::SplitRight", "Split right", Panes, WORKSPACE).keys(&["cmd-\\"]).vim(&[
+            "ctrl-w v",
+            "space w v",
+            "space |",
+        ]),
         // Shift with a symbol arrives as the shifted symbol: ⇧⌘\ is ⌘|.
-        a("pane::SplitDown", "pane_workspace::SplitDown", "Split down", Panes, WORKSPACE).keys(&["cmd-|"]).vim(&["ctrl-w s", "space w s", "space -"]),
-        a("pane::ToggleMaximize", "pane_workspace::ToggleMaximize", "Maximize or restore pane", Panes, WORKSPACE).keys(&["cmd-shift-m"]).vim(&["ctrl-w _", "ctrl-w z", "ctrl-w o", "space w m", "space w o"]),
+        a("pane::SplitDown", "pane_workspace::SplitDown", "Split down", Panes, WORKSPACE).keys(&["cmd-|"]).vim(&[
+            "ctrl-w s",
+            "space w s",
+            "space -",
+        ]),
+        a("pane::ToggleMaximize", "pane_workspace::ToggleMaximize", "Maximize or restore pane", Panes, WORKSPACE)
+            .keys(&["cmd-shift-m"])
+            .vim(&["ctrl-w _", "ctrl-w z", "ctrl-w o", "space w m", "space w o"]),
         // Float the active tab, or dock the active floating pane (`floats`):
         // Hyprland's `togglefloating` is Super+V.
-        a("pane::ToggleFloat", "pane_workspace::ToggleFloat", "Float or dock tab", Tabs, WORKSPACE).keys(&["ctrl-cmd-v"]).vim(&["space d f"]),
-        a("pane::FocusNext", "pane_workspace::FocusNextGroup", "Focus next pane", Panes, WORKSPACE).keys(&["f6"]).vim(&["ctrl-w w", "space w w"]),
-        a("pane::FocusPrevious", "pane_workspace::FocusPreviousGroup", "Focus previous pane", Panes, WORKSPACE).keys(&["shift-f6"]).vim(&["ctrl-w p", "ctrl-w shift-w", "space w p", "space w shift-w"]),
-        a("pane::CloseTab", "pane_workspace::CloseTab", "Close tab", Tabs, WORKSPACE).keys(&["cmd-w"]).vim(&["ctrl-w c", "ctrl-w q", "space d d", "space w c", "space w q"]).vim_in(VIM_NAV, &["x"]),
+        a("pane::ToggleFloat", "pane_workspace::ToggleFloat", "Float or dock tab", Tabs, WORKSPACE)
+            .keys(&["ctrl-cmd-v"])
+            .vim(&["space d f"]),
+        a("pane::FocusNext", "pane_workspace::FocusNextGroup", "Focus next pane", Panes, WORKSPACE)
+            .keys(&["f6"])
+            .vim(&["ctrl-w w", "space w w"]),
+        a("pane::FocusPrevious", "pane_workspace::FocusPreviousGroup", "Focus previous pane", Panes, WORKSPACE).keys(&["shift-f6"]).vim(&[
+            "ctrl-w p",
+            "ctrl-w shift-w",
+            "space w p",
+            "space w shift-w",
+        ]),
+        a("pane::CloseTab", "pane_workspace::CloseTab", "Close tab", Tabs, WORKSPACE)
+            .keys(&["cmd-w"])
+            .vim(&["ctrl-w c", "ctrl-w q", "space d d", "space w c", "space w q"])
+            .vim_in(VIM_NAV, &["x"]),
         // Q4: ⇧⌘T, the browsers' Reopen closed tab (Insert template moved).
-        a("pane::ReopenClosedTab", "pane_workspace::ReopenClosedTab", "Reopen closed tab", Tabs, WORKSPACE).keys(&["cmd-shift-t"]).vim(&["space d u"]).vim_in(VIM_NAV, &["shift-x"]),
+        a("pane::ReopenClosedTab", "pane_workspace::ReopenClosedTab", "Reopen closed tab", Tabs, WORKSPACE)
+            .keys(&["cmd-shift-t"])
+            .vim(&["space d u"])
+            .vim_in(VIM_NAV, &["shift-x"]),
         // §5.2: the palette's Recently closed scope (`tools::commands`).
         a("palette::RecentlyClosed", "tools::RecentlyClosed", "Recently closed tabs", Tabs, WORKSPACE).vim(&["space d shift-u"]),
-        a("pane::KeepOpen", "pane_workspace::KeepOpen", "Keep preview tab open", Tabs, WORKSPACE).keys(&["cmd-shift-enter"]).vim(&["space d p"]),
-        a("pane::NewTab", "pane_workspace::NewTab", "New tab", Tabs, WORKSPACE).keys(&["cmd-t"]).vim(&["space d n", "space g a"]).vim_in("BrowserPane", &["t"]),
+        a("pane::KeepOpen", "pane_workspace::KeepOpen", "Keep preview tab open", Tabs, WORKSPACE)
+            .keys(&["cmd-shift-enter"])
+            .vim(&["space d p"]),
+        a("pane::NewTab", "pane_workspace::NewTab", "New tab", Tabs, WORKSPACE)
+            .keys(&["cmd-t"])
+            .vim(&["space d n", "space g a"])
+            .vim_in("BrowserPane", &["t"]),
         // Zen mode (`zen`): Z for Zen; ⌃⌘F is macOS's full screen. Bound
         // everywhere, so View → Zen Mode shows it.
-        a("workspace::ToggleZenMode", "pane_workspace::ToggleZenMode", "Toggle Zen mode", Workspace, GLOBAL).keys(&["ctrl-cmd-z"]).vim(&["space u z"]),
+        a("workspace::ToggleZenMode", "pane_workspace::ToggleZenMode", "Toggle Zen mode", Workspace, GLOBAL)
+            .keys(&["ctrl-cmd-z"])
+            .vim(&["space u z"]),
         // The control centre (the ribbon's bell; `ribbon::control`, November
         // 10, 2026): B for bell, beside Zen's and Edit layout's ⌃⌘ keys.
-        a("workspace::ToggleControlCentre", "pane_workspace::ToggleControlCentre", "Open or close the control centre", Workspace, WORKSPACE).keys(&["ctrl-cmd-b"]).vim(&["space b"]),
+        a(
+            "workspace::ToggleControlCentre",
+            "pane_workspace::ToggleControlCentre",
+            "Open or close the control centre",
+            Workspace,
+            WORKSPACE,
+        )
+        .keys(&["ctrl-cmd-b"])
+        .vim(&["space b"]),
         // Audio (`crate::audio`, docs/audio.md → Keys). A pane's volume and
         // mute under `Space v`, and on a page `(` `)` (mpv's 9 and 0,
         // shifted: digits are counts); the master under `Space u`, j down and
@@ -328,10 +419,16 @@ pub fn actions() -> Vec<Action> {
         a("audio::ToggleMasterMute", "pane_workspace::ToggleMasterMute", "Mute or unmute all audio", Audio, WORKSPACE).vim(&["space u m"]),
         // New notes (`launcher_host`); the Files explorer keeps its own ⌘N.
         a("workspace::NewNote", "pane_workspace::NewNote", "New note", Workspace, WORKSPACE).keys(&["cmd-n"]).vim(&["space n n"]),
-        a("workspace::NewNoteOptions", "pane_workspace::NewNoteOptions", "New note with options", Workspace, WORKSPACE).keys(&["cmd-shift-n"]).vim(&["space n shift-n"]),
-        a("workspace::DailyNote", "pane_workspace::DailyNote", "Open today’s note", Workspace, WORKSPACE).keys(&["cmd-shift-d"]).vim(&["space n d"]),
+        a("workspace::NewNoteOptions", "pane_workspace::NewNoteOptions", "New note with options", Workspace, WORKSPACE)
+            .keys(&["cmd-shift-n"])
+            .vim(&["space n shift-n"]),
+        a("workspace::DailyNote", "pane_workspace::DailyNote", "Open today’s note", Workspace, WORKSPACE)
+            .keys(&["cmd-shift-d"])
+            .vim(&["space n d"]),
         // Q4: off ⇧⌘T; also `/template` in a note.
-        a("workspace::InsertTemplate", "pane_workspace::InsertTemplate", "Insert template", Workspace, WORKSPACE).keys(&["cmd-alt-shift-t"]).vim(&["space n t"]),
+        a("workspace::InsertTemplate", "pane_workspace::InsertTemplate", "Insert template", Workspace, WORKSPACE)
+            .keys(&["cmd-alt-shift-t"])
+            .vim(&["space n t"]),
         // Tabs by position (⌃1–9, second to workspaces' ⌘1–9) and in turn
         // (`switching`); ⇧⌘[ ⇧⌘] everywhere (Q7).
         a("pane::ShowTab1", "pane_workspace::ShowTab1", "Show tab 1", Tabs, WORKSPACE).keys(&["ctrl-1"]).vim_in(VIM_NAV, &["1 g t"]),
@@ -344,38 +441,85 @@ pub fn actions() -> Vec<Action> {
         a("pane::ShowTab8", "pane_workspace::ShowTab8", "Show tab 8", Tabs, WORKSPACE).keys(&["ctrl-8"]).vim_in(VIM_NAV, &["8 g t"]),
         a("pane::ShowLastTab", "pane_workspace::ShowLastTab", "Show last tab", Tabs, WORKSPACE).keys(&["ctrl-9"]).vim_in(VIM_NAV, &["g $"]),
         a("pane::AlternateTab", "pane_workspace::AlternateTab", "Last tab", Tabs, WORKSPACE).vim(&["space l"]),
-        a("pane::NextTab", "pane_workspace::NextTab", "Next tab", Tabs, WORKSPACE).keys(&["ctrl-tab", "cmd-shift-]", "cmd-}"]).vim(&["space j"]).vim_in(VIM_NAV, &["g t", "] b"]),
-        a("pane::PreviousTab", "pane_workspace::PreviousTab", "Previous tab", Tabs, WORKSPACE).keys(&["ctrl-shift-tab", "cmd-shift-[", "cmd-{"]).vim(&["space k"]).vim_in(VIM_NAV, &["g shift-t", "[ b"]),
+        a("pane::NextTab", "pane_workspace::NextTab", "Next tab", Tabs, WORKSPACE)
+            .keys(&["ctrl-tab", "cmd-shift-]", "cmd-}"])
+            .vim(&["space j"])
+            .vim_in(VIM_NAV, &["g t", "] b"]),
+        a("pane::PreviousTab", "pane_workspace::PreviousTab", "Previous tab", Tabs, WORKSPACE)
+            .keys(&["ctrl-shift-tab", "cmd-shift-[", "cmd-{"])
+            .vim(&["space k"])
+            .vim_in(VIM_NAV, &["g shift-t", "[ b"]),
         // Directional panes (`pane_keys`): ⌥⌘ arrows focus (Ghostty's
         // goto_split), ⌥⇧⌘ swap (the WMs' "add ⇧ to move"), ⌃⌘ resize.
-        a("pane::FocusLeft", "pane_workspace::FocusLeft", "Focus pane left", Panes, WORKSPACE).keys(&["cmd-alt-left"]).vim(&["ctrl-h", "ctrl-w h", "space w h"]),
-        a("pane::FocusRight", "pane_workspace::FocusRight", "Focus pane right", Panes, WORKSPACE).keys(&["cmd-alt-right"]).vim(&["ctrl-l", "ctrl-w l", "space w l"]),
-        a("pane::FocusUp", "pane_workspace::FocusUp", "Focus pane up", Panes, WORKSPACE).keys(&["cmd-alt-up"]).vim(&["ctrl-k", "ctrl-w k", "space w k"]),
-        a("pane::FocusDown", "pane_workspace::FocusDown", "Focus pane down", Panes, WORKSPACE).keys(&["cmd-alt-down"]).vim(&["ctrl-j", "ctrl-w j", "space w j"]),
-        a("pane::SwapLeft", "pane_workspace::SwapLeft", "Swap pane left", Panes, WORKSPACE).keys(&["cmd-alt-shift-left"]).vim(&["ctrl-w shift-left", "space w shift-left"]),
-        a("pane::SwapRight", "pane_workspace::SwapRight", "Swap pane right", Panes, WORKSPACE).keys(&["cmd-alt-shift-right"]).vim(&["ctrl-w shift-right", "space w shift-right"]),
+        a("pane::FocusLeft", "pane_workspace::FocusLeft", "Focus pane left", Panes, WORKSPACE).keys(&["cmd-alt-left"]).vim(&[
+            "ctrl-h",
+            "ctrl-w h",
+            "space w h",
+        ]),
+        a("pane::FocusRight", "pane_workspace::FocusRight", "Focus pane right", Panes, WORKSPACE).keys(&["cmd-alt-right"]).vim(&[
+            "ctrl-l",
+            "ctrl-w l",
+            "space w l",
+        ]),
+        a("pane::FocusUp", "pane_workspace::FocusUp", "Focus pane up", Panes, WORKSPACE).keys(&["cmd-alt-up"]).vim(&[
+            "ctrl-k",
+            "ctrl-w k",
+            "space w k",
+        ]),
+        a("pane::FocusDown", "pane_workspace::FocusDown", "Focus pane down", Panes, WORKSPACE).keys(&["cmd-alt-down"]).vim(&[
+            "ctrl-j",
+            "ctrl-w j",
+            "space w j",
+        ]),
+        a("pane::SwapLeft", "pane_workspace::SwapLeft", "Swap pane left", Panes, WORKSPACE)
+            .keys(&["cmd-alt-shift-left"])
+            .vim(&["ctrl-w shift-left", "space w shift-left"]),
+        a("pane::SwapRight", "pane_workspace::SwapRight", "Swap pane right", Panes, WORKSPACE)
+            .keys(&["cmd-alt-shift-right"])
+            .vim(&["ctrl-w shift-right", "space w shift-right"]),
         a("pane::SwapNext", "pane_workspace::SwapNext", "Swap with the next pane", Panes, WORKSPACE).vim(&["ctrl-w x", "space w x"]),
         a("pane::SwapUp", "pane_workspace::SwapUp", "Swap pane up", Panes, WORKSPACE).keys(&["cmd-alt-shift-up"]).vim(&["ctrl-w shift-up"]),
-        a("pane::SwapDown", "pane_workspace::SwapDown", "Swap pane down", Panes, WORKSPACE).keys(&["cmd-alt-shift-down"]).vim(&["ctrl-w shift-down"]),
+        a("pane::SwapDown", "pane_workspace::SwapDown", "Swap pane down", Panes, WORKSPACE)
+            .keys(&["cmd-alt-shift-down"])
+            .vim(&["ctrl-w shift-down"]),
         a("pane::MoveLeft", "pane_workspace::MovePaneLeft", "Move pane left", Panes, WORKSPACE).vim(&["ctrl-w shift-h", "space w shift-h"]),
-        a("pane::MoveRight", "pane_workspace::MovePaneRight", "Move pane right", Panes, WORKSPACE).vim(&["ctrl-w shift-l", "space w shift-l"]),
+        a("pane::MoveRight", "pane_workspace::MovePaneRight", "Move pane right", Panes, WORKSPACE)
+            .vim(&["ctrl-w shift-l", "space w shift-l"]),
         a("pane::MoveUp", "pane_workspace::MovePaneUp", "Move pane up", Panes, WORKSPACE).vim(&["ctrl-w shift-k", "space w shift-k"]),
         a("pane::MoveDown", "pane_workspace::MovePaneDown", "Move pane down", Panes, WORKSPACE).vim(&["ctrl-w shift-j", "space w shift-j"]),
-        a("pane::Wider", "pane_workspace::Wider", "Make pane wider", Panes, WORKSPACE).keys(&["ctrl-cmd-right"]).vim(&["ctrl-w >", "space w >"]),
-        a("pane::Narrower", "pane_workspace::Narrower", "Make pane narrower", Panes, WORKSPACE).keys(&["ctrl-cmd-left"]).vim(&["ctrl-w <", "space w <"]),
-        a("pane::Taller", "pane_workspace::Taller", "Make pane taller", Panes, WORKSPACE).keys(&["ctrl-cmd-down"]).vim(&["ctrl-w +", "space w +"]),
-        a("pane::Shorter", "pane_workspace::Shorter", "Make pane shorter", Panes, WORKSPACE).keys(&["ctrl-cmd-up"]).vim(&["ctrl-w -", "space w -"]),
+        a("pane::Wider", "pane_workspace::Wider", "Make pane wider", Panes, WORKSPACE)
+            .keys(&["ctrl-cmd-right"])
+            .vim(&["ctrl-w >", "space w >"]),
+        a("pane::Narrower", "pane_workspace::Narrower", "Make pane narrower", Panes, WORKSPACE)
+            .keys(&["ctrl-cmd-left"])
+            .vim(&["ctrl-w <", "space w <"]),
+        a("pane::Taller", "pane_workspace::Taller", "Make pane taller", Panes, WORKSPACE)
+            .keys(&["ctrl-cmd-down"])
+            .vim(&["ctrl-w +", "space w +"]),
+        a("pane::Shorter", "pane_workspace::Shorter", "Make pane shorter", Panes, WORKSPACE)
+            .keys(&["ctrl-cmd-up"])
+            .vim(&["ctrl-w -", "space w -"]),
         // Ghostty's ⌃⌘= (equalize_splits), Vim's ⌃W =.
-        a("pane::Equalize", "pane_workspace::Equalize", "Equalize pane sizes", Panes, WORKSPACE).keys(&["ctrl-cmd-="]).vim(&["ctrl-w =", "space w ="]),
+        a("pane::Equalize", "pane_workspace::Equalize", "Equalize pane sizes", Panes, WORKSPACE)
+            .keys(&["ctrl-cmd-="])
+            .vim(&["ctrl-w =", "space w ="]),
         // Q9: ⇧⌘W closes the pane, all its tabs (Safari's closes the window).
         a("pane::Close", "pane_workspace::ClosePane", "Close pane", Panes, WORKSPACE).keys(&["cmd-shift-w"]).vim(&["space w d"]),
         a("pane::FloatPane", "pane_workspace::FloatPane", "Float pane", Panes, WORKSPACE).keys(&["cmd-alt-v"]).vim(&["space w f"]),
         a("pane::EditLayout", "pane_workspace::EditLayout", "Edit layout", Panes, WORKSPACE).keys(&["ctrl-cmd-l"]).vim(&["space w e"]),
         a("pane::ResetLayout", "pane_workspace::ResetLayout", "Reset pane arrangement", Panes, WORKSPACE).vim(&["space w shift-r"]),
-        a("pane::MoveTabToSplitRight", "pane_workspace::MoveTabToSplitRight", "Move tab to a new split right", Tabs, WORKSPACE).keys(&["cmd-alt-\\"]).vim(&["space w shift-v"]),
-        a("pane::MoveTabToSplitDown", "pane_workspace::MoveTabToSplitDown", "Move tab to a new split below", Tabs, WORKSPACE).keys(&["cmd-alt-|", "cmd-alt-shift-\\"]).vim(&["space w shift-s"]),
-        a("pane::MoveTabLeft", "pane_workspace::MoveTabLeft", "Move tab left", Tabs, WORKSPACE).keys(&["ctrl-cmd-{", "ctrl-shift-cmd-["]).vim(&["space d <"]),
-        a("pane::MoveTabRight", "pane_workspace::MoveTabRight", "Move tab right", Tabs, WORKSPACE).keys(&["ctrl-cmd-}", "ctrl-shift-cmd-]"]).vim(&["space d >"]),
+        a("pane::MoveTabToSplitRight", "pane_workspace::MoveTabToSplitRight", "Move tab to a new split right", Tabs, WORKSPACE)
+            .keys(&["cmd-alt-\\"])
+            .vim(&["space w shift-v"]),
+        a("pane::MoveTabToSplitDown", "pane_workspace::MoveTabToSplitDown", "Move tab to a new split below", Tabs, WORKSPACE)
+            .keys(&["cmd-alt-|", "cmd-alt-shift-\\"])
+            .vim(&["space w shift-s"]),
+        a("pane::MoveTabLeft", "pane_workspace::MoveTabLeft", "Move tab left", Tabs, WORKSPACE)
+            .keys(&["ctrl-cmd-{", "ctrl-shift-cmd-["])
+            .vim(&["space d <"]),
+        a("pane::MoveTabRight", "pane_workspace::MoveTabRight", "Move tab right", Tabs, WORKSPACE)
+            .keys(&["ctrl-cmd-}", "ctrl-shift-cmd-]"])
+            .vim(&["space d >"]),
         a("pane::CloseOtherTabs", "pane_workspace::CloseOtherTabs", "Close other tabs", Tabs, WORKSPACE).vim(&["space d o"]),
         a("pane::CloseTabsToRight", "pane_workspace::CloseTabsToRight", "Close tabs to the right", Tabs, WORKSPACE).vim(&["space d r"]),
         a("pane::MinimizeTab", "pane_workspace::MinimizeTab", "Minimize tab", Tabs, WORKSPACE).vim(&["space d m"]),
@@ -383,15 +527,25 @@ pub fn actions() -> Vec<Action> {
         // them before the editor's indent keys), and in pages (`browser`).
         // Code keeps ⌘[ ⌘] for indent and has VS Code's and Zed's ⌃− ⌃⇧−
         // (`code::history`); the engine passes ⌃O ⌃I on past its jump list.
-        a("pane::GoBack", "pane_workspace::GoBack", "Go back", Navigation, WORKSPACE).keys(&["cmd-["]).also(Some("CodeEditor"), &["ctrl--"]).vim_in(VIM_NAV, &["ctrl-o", "shift-h"]),
-        a("pane::GoForward", "pane_workspace::GoForward", "Go forward", Navigation, WORKSPACE).keys(&["cmd-]"]).also(Some("CodeEditor"), &["ctrl-_", "ctrl-shift--"]).vim_in(VIM_NAV, &["ctrl-i", "shift-l"]),
+        a("pane::GoBack", "pane_workspace::GoBack", "Go back", Navigation, WORKSPACE)
+            .keys(&["cmd-["])
+            .also(Some("CodeEditor"), &["ctrl--"])
+            .vim_in(VIM_NAV, &["ctrl-o", "shift-h"]),
+        a("pane::GoForward", "pane_workspace::GoForward", "Go forward", Navigation, WORKSPACE)
+            .keys(&["cmd-]"])
+            .also(Some("CodeEditor"), &["ctrl-_", "ctrl-shift--"])
+            .vim_in(VIM_NAV, &["ctrl-i", "shift-l"]),
         // Workspaces (`spaces`): ⌘1–⌘8 by place and ⌘9 the last, a WM's
         // Super+N (Macklin, Nov 4: workspaces come before tabs); ⌃⌥Q and ⌃⌥E
         // (Zen's); ⌃⇧1–9 sends the tab there (Q8; not ⇧⌘N, which macOS takes
         // for screenshots). Bound for the whole window, as the Electron app
         // listens on the window.
-        a("workspace::Next", "pane_workspace::NextWorkspace", "Next workspace", Workspace, GLOBAL).keys(&["ctrl-alt-e"]).vim(&["space t ]"]),
-        a("workspace::Previous", "pane_workspace::PreviousWorkspace", "Previous workspace", Workspace, GLOBAL).keys(&["ctrl-alt-q"]).vim(&["space t ["]),
+        a("workspace::Next", "pane_workspace::NextWorkspace", "Next workspace", Workspace, GLOBAL)
+            .keys(&["ctrl-alt-e"])
+            .vim(&["space t ]"]),
+        a("workspace::Previous", "pane_workspace::PreviousWorkspace", "Previous workspace", Workspace, GLOBAL)
+            .keys(&["ctrl-alt-q"])
+            .vim(&["space t ["]),
         a("workspace::Show1", "pane_workspace::ShowWorkspace1", "Show workspace 1", Workspace, GLOBAL).keys(&["cmd-1"]).vim(&["space t 1"]),
         a("workspace::Show2", "pane_workspace::ShowWorkspace2", "Show workspace 2", Workspace, GLOBAL).keys(&["cmd-2"]).vim(&["space t 2"]),
         a("workspace::Show3", "pane_workspace::ShowWorkspace3", "Show workspace 3", Workspace, GLOBAL).keys(&["cmd-3"]).vim(&["space t 3"]),
@@ -400,20 +554,42 @@ pub fn actions() -> Vec<Action> {
         a("workspace::Show6", "pane_workspace::ShowWorkspace6", "Show workspace 6", Workspace, GLOBAL).keys(&["cmd-6"]).vim(&["space t 6"]),
         a("workspace::Show7", "pane_workspace::ShowWorkspace7", "Show workspace 7", Workspace, GLOBAL).keys(&["cmd-7"]).vim(&["space t 7"]),
         a("workspace::Show8", "pane_workspace::ShowWorkspace8", "Show workspace 8", Workspace, GLOBAL).keys(&["cmd-8"]).vim(&["space t 8"]),
-        a("workspace::ShowLast", "pane_workspace::ShowLastWorkspace", "Show last workspace", Workspace, GLOBAL).keys(&["cmd-9"]).vim(&["space t 9"]),
-        a("workspace::MoveTabTo1", "pane_workspace::MoveTabToWorkspace1", "Move tab to workspace 1", Workspace, GLOBAL).keys(&["ctrl-shift-1", "ctrl-!"]).vim(&["space t m 1"]),
-        a("workspace::MoveTabTo2", "pane_workspace::MoveTabToWorkspace2", "Move tab to workspace 2", Workspace, GLOBAL).keys(&["ctrl-shift-2", "ctrl-@"]).vim(&["space t m 2"]),
-        a("workspace::MoveTabTo3", "pane_workspace::MoveTabToWorkspace3", "Move tab to workspace 3", Workspace, GLOBAL).keys(&["ctrl-shift-3", "ctrl-#"]).vim(&["space t m 3"]),
-        a("workspace::MoveTabTo4", "pane_workspace::MoveTabToWorkspace4", "Move tab to workspace 4", Workspace, GLOBAL).keys(&["ctrl-shift-4", "ctrl-$"]).vim(&["space t m 4"]),
-        a("workspace::MoveTabTo5", "pane_workspace::MoveTabToWorkspace5", "Move tab to workspace 5", Workspace, GLOBAL).keys(&["ctrl-shift-5", "ctrl-%"]).vim(&["space t m 5"]),
-        a("workspace::MoveTabTo6", "pane_workspace::MoveTabToWorkspace6", "Move tab to workspace 6", Workspace, GLOBAL).keys(&["ctrl-shift-6", "ctrl-^"]).vim(&["space t m 6"]),
-        a("workspace::MoveTabTo7", "pane_workspace::MoveTabToWorkspace7", "Move tab to workspace 7", Workspace, GLOBAL).keys(&["ctrl-shift-7", "ctrl-&"]).vim(&["space t m 7"]),
-        a("workspace::MoveTabTo8", "pane_workspace::MoveTabToWorkspace8", "Move tab to workspace 8", Workspace, GLOBAL).keys(&["ctrl-shift-8", "ctrl-*"]).vim(&["space t m 8"]),
-        a("workspace::MoveTabToLast", "pane_workspace::MoveTabToLastWorkspace", "Move tab to the last workspace", Workspace, GLOBAL).keys(&["ctrl-shift-9", "ctrl-("]).vim(&["space t m 9"]),
+        a("workspace::ShowLast", "pane_workspace::ShowLastWorkspace", "Show last workspace", Workspace, GLOBAL)
+            .keys(&["cmd-9"])
+            .vim(&["space t 9"]),
+        a("workspace::MoveTabTo1", "pane_workspace::MoveTabToWorkspace1", "Move tab to workspace 1", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-1", "ctrl-!"])
+            .vim(&["space t m 1"]),
+        a("workspace::MoveTabTo2", "pane_workspace::MoveTabToWorkspace2", "Move tab to workspace 2", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-2", "ctrl-@"])
+            .vim(&["space t m 2"]),
+        a("workspace::MoveTabTo3", "pane_workspace::MoveTabToWorkspace3", "Move tab to workspace 3", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-3", "ctrl-#"])
+            .vim(&["space t m 3"]),
+        a("workspace::MoveTabTo4", "pane_workspace::MoveTabToWorkspace4", "Move tab to workspace 4", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-4", "ctrl-$"])
+            .vim(&["space t m 4"]),
+        a("workspace::MoveTabTo5", "pane_workspace::MoveTabToWorkspace5", "Move tab to workspace 5", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-5", "ctrl-%"])
+            .vim(&["space t m 5"]),
+        a("workspace::MoveTabTo6", "pane_workspace::MoveTabToWorkspace6", "Move tab to workspace 6", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-6", "ctrl-^"])
+            .vim(&["space t m 6"]),
+        a("workspace::MoveTabTo7", "pane_workspace::MoveTabToWorkspace7", "Move tab to workspace 7", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-7", "ctrl-&"])
+            .vim(&["space t m 7"]),
+        a("workspace::MoveTabTo8", "pane_workspace::MoveTabToWorkspace8", "Move tab to workspace 8", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-8", "ctrl-*"])
+            .vim(&["space t m 8"]),
+        a("workspace::MoveTabToLast", "pane_workspace::MoveTabToLastWorkspace", "Move tab to the last workspace", Workspace, GLOBAL)
+            .keys(&["ctrl-shift-9", "ctrl-("])
+            .vim(&["space t m 9"]),
         // Opening applets from the leader (§5.12's `<l>e`, `<l>o`, `<l>s`, `<l>f`).
         a("workspace::OpenFiles", "pane_workspace::OpenFiles", "Open Files", Workspace, WORKSPACE).vim(&["space f e"]),
         // Vimium's `O` in a page: the address bar, for a new tab.
-        a("workspace::OpenWebPage", "pane_workspace::OpenWebPage", "Open a web page", Workspace, WORKSPACE).vim(&["space g b"]).vim_in("BrowserPane", &["shift-o"]),
+        a("workspace::OpenWebPage", "pane_workspace::OpenWebPage", "Open a web page", Workspace, WORKSPACE)
+            .vim(&["space g b"])
+            .vim_in("BrowserPane", &["shift-o"]),
         a("workspace::OpenCalendar", "pane_workspace::OpenCalendar", "Open Calendar", Workspace, WORKSPACE).vim(&["space g c"]),
         a("workspace::OpenTerminal", "pane_workspace::OpenTerminal", "Open a terminal", Workspace, WORKSPACE).vim(&["space g t"]),
         a("workspace::OpenCode", "pane_workspace::OpenCode", "Open Code", Workspace, WORKSPACE).vim(&["space g v"]),
@@ -436,7 +612,10 @@ pub fn actions() -> Vec<Action> {
         a("launcher::Down", "launcher::GridDown", "Move down", Launcher, LAUNCHER_GRID).keys(&["down"]).vim(&["j"]).quiet(),
         a("launcher::First", "launcher::GridHome", "First applet", Launcher, LAUNCHER_GRID).keys(&["home"]).quiet(),
         a("launcher::Last", "launcher::GridEnd", "Last applet", Launcher, LAUNCHER_GRID).keys(&["end"]).quiet(),
-        a("launcher::Activate", "launcher::Activate", "Open applet", Launcher, LAUNCHER_BUTTON).keys(&["enter"]).regular(&["space"]).quiet(),
+        a("launcher::Activate", "launcher::Activate", "Open applet", Launcher, LAUNCHER_BUTTON)
+            .keys(&["enter"])
+            .regular(&["space"])
+            .quiet(),
         a("launcher::NextControl", "launcher::NextControl", "Next control", Launcher, LAUNCHER).keys(&["tab"]).quiet(),
         a("launcher::FocusSearch", "launcher::FocusSearch", "Search applets", Launcher, LAUNCHER).vim(&["/"]).quiet(),
         a("launcher::PreviousControl", "launcher::PreviousControl", "Previous control", Launcher, LAUNCHER).keys(&["shift-tab"]).quiet(),
@@ -445,7 +624,9 @@ pub fn actions() -> Vec<Action> {
         a("palette::Open", "tools::SearchNotes", "Search everything", Palette, GLOBAL).keys(&["cmd-k"]).vim(&["space /"]),
         a("palette::OpenTabs", "tools::SearchTabs", "Search open tabs", Palette, GLOBAL).keys(&["cmd-shift-k"]).vim(&["space ,"]),
         a("palette::Commands", "tools::OpenCommands", "Commands", Palette, GLOBAL).keys(&["cmd-p", "cmd-shift-p"]).vim(&["space ;"]),
-        a("palette::QuickOpen", "tools::QuickOpen", "Quick open notes and files", Palette, GLOBAL).keys(&["cmd-o"]).vim(&["space space", "space f f"]),
+        a("palette::QuickOpen", "tools::QuickOpen", "Quick open notes and files", Palette, GLOBAL)
+            .keys(&["cmd-o"])
+            .vim(&["space space", "space f f"]),
         a("palette::NextKind", "tools::NextKind", "Next kind or scope", Palette, PALETTE).keys(&["tab"]).quiet(),
         a("palette::PreviousKind", "tools::PreviousKind", "Previous kind or scope", Palette, PALETTE).keys(&["shift-tab"]).quiet(),
         a("palette::OpenResult1", "tools::OpenResult1", "Open result 1", Palette, PALETTE).keys(&["cmd-1"]).quiet(),
@@ -462,7 +643,10 @@ pub fn actions() -> Vec<Action> {
         a("outline::Down", "outline::OutlineDown", "Next heading", Outline, OUTLINE).keys(&["down"]).vim(&["j"]).quiet(),
         a("outline::First", "outline::OutlineHome", "First heading", Outline, OUTLINE).keys(&["home"]).vim(&["g g"]).quiet(),
         a("outline::Last", "outline::OutlineEnd", "Last heading", Outline, OUTLINE).keys(&["end"]).vim(&["shift-g"]).quiet(),
-        a("outline::Collapse", "outline::OutlineLeft", "Collapse or go to parent", Outline, OUTLINE).keys(&["left"]).vim(&["h", "z c"]).quiet(),
+        a("outline::Collapse", "outline::OutlineLeft", "Collapse or go to parent", Outline, OUTLINE)
+            .keys(&["left"])
+            .vim(&["h", "z c"])
+            .quiet(),
         // netrw's and Zed's `-`.
         a("outline::Parent", "outline::OutlineParent", "Go to the parent heading", Outline, OUTLINE).vim(&["-"]).quiet(),
         a("outline::Expand", "outline::OutlineRight", "Expand", Outline, OUTLINE).keys(&["right"]).vim(&["l", "z o"]).quiet(),
@@ -478,7 +662,10 @@ pub fn actions() -> Vec<Action> {
         a("calendar::WeekEnd", "calendar::CalendarEnd", "End of the week", Calendar, CALENDAR).keys(&["end"]).quiet(),
         a("calendar::PreviousMonth", "calendar::CalendarPageUp", "Previous month", Calendar, CALENDAR).keys(&["pageup"]).vim(&["shift-h"]),
         a("calendar::NextMonth", "calendar::CalendarPageDown", "Next month", Calendar, CALENDAR).keys(&["pagedown"]).vim(&["shift-l"]),
-        a("calendar::Open", "calendar::CalendarOpen", "Open the day’s note", Calendar, CALENDAR).keys(&["enter"]).regular(&["space"]).quiet(),
+        a("calendar::Open", "calendar::CalendarOpen", "Open the day’s note", Calendar, CALENDAR)
+            .keys(&["enter"])
+            .regular(&["space"])
+            .quiet(),
         a("calendar::Today", "calendar::CalendarToday", "Go to today", Calendar, CALENDAR).vim(&["t"]),
         // Graph.
         a("graph::NextControl", "graph::NextControl", "Next control", Graph, GRAPH).keys(&["tab"]).quiet(),
@@ -510,31 +697,55 @@ pub fn actions() -> Vec<Action> {
         a("tasks::Open", "tasks_pane::OpenAtCursor", "Open the task", Tasks, TASKS).vim(&["enter"]).quiet(),
         // Web pages (`browsing`, `browser_pane`): §5.5, Q5.
         a("import::Close", "import_dialog::CloseImport", "Close import", Dialogs, Some("ImportDialog")).keys(&["escape"]).quiet(),
-        a("bookmarks::NewerPage", "bookmarks_browser::NewerPage", "Newer bookmarks", Browser, Some("BookmarksBrowser")).keys(&["left"]).vim(&["h"]).quiet(),
-        a("bookmarks::OlderPage", "bookmarks_browser::OlderPage", "Older bookmarks", Browser, Some("BookmarksBrowser")).keys(&["right"]).vim(&["l"]).quiet(),
+        a("bookmarks::NewerPage", "bookmarks_browser::NewerPage", "Newer bookmarks", Browser, Some("BookmarksBrowser"))
+            .keys(&["left"])
+            .vim(&["h"])
+            .quiet(),
+        a("bookmarks::OlderPage", "bookmarks_browser::OlderPage", "Older bookmarks", Browser, Some("BookmarksBrowser"))
+            .keys(&["right"])
+            .vim(&["l"])
+            .quiet(),
         // Tab and Shift-Tab go to the page (its next field) before the
         // window's own Tab does.
         a("browser::PageTab", "browser_pane::PageTab", "Tab in page", Browser, BROWSER).keys(&["tab"]).quiet(),
         a("browser::PageBacktab", "browser_pane::PageBacktab", "Shift-Tab in page", Browser, BROWSER).keys(&["shift-tab"]).quiet(),
         a("browser::SavePage", "browser_pane::SavePage", "Save page as note", Browser, BROWSER).keys(&["cmd-shift-s"]).vim(&["space e s"]),
-        a("browser::FocusAddressBar", "browser_pane::FocusAddressBar", "Focus the address bar", Browser, BROWSER).keys(&["cmd-l"]).vim(&["o", "g e"]),
+        a("browser::FocusAddressBar", "browser_pane::FocusAddressBar", "Focus the address bar", Browser, BROWSER)
+            .keys(&["cmd-l"])
+            .vim(&["o", "g e"]),
         // ⌘← ⌘→ (Safari, Chrome) only while no field in the page has focus.
-        a("browser::Back", "browser_pane::Back", "Back", Browser, BROWSER).keys(&["cmd-["]).also(PAGE_NOT_IN_FIELD, &["cmd-left"]).vim(&["shift-h", "ctrl-o"]),
-        a("browser::Forward", "browser_pane::Forward", "Forward", Browser, BROWSER).keys(&["cmd-]"]).also(PAGE_NOT_IN_FIELD, &["cmd-right"]).vim(&["shift-l", "ctrl-i"]),
+        a("browser::Back", "browser_pane::Back", "Back", Browser, BROWSER)
+            .keys(&["cmd-["])
+            .also(PAGE_NOT_IN_FIELD, &["cmd-left"])
+            .vim(&["shift-h", "ctrl-o"]),
+        a("browser::Forward", "browser_pane::Forward", "Forward", Browser, BROWSER)
+            .keys(&["cmd-]"])
+            .also(PAGE_NOT_IN_FIELD, &["cmd-right"])
+            .vim(&["shift-l", "ctrl-i"]),
         a("browser::Reload", "browser_pane::Reload", "Reload page", Browser, BROWSER).keys(&["cmd-r"]).vim(&["r"]),
-        a("browser::HardReload", "browser_pane::HardReload", "Reload, bypassing the cache", Browser, BROWSER).keys(&["cmd-shift-r"]).vim(&["shift-r"]),
+        a("browser::HardReload", "browser_pane::HardReload", "Reload, bypassing the cache", Browser, BROWSER)
+            .keys(&["cmd-shift-r"])
+            .vim(&["shift-r"]),
         // HIG's ⌘. (Safari's Stop), Vim's ⌃C.
         a("browser::Stop", "browser_pane::StopLoading", "Stop loading", Browser, BROWSER).keys(&["cmd-."]).vim(&["ctrl-c"]),
         a("browser::MarkArea", "browser_pane::MarkArea", "Mark an area for the chat or a note", Browser, BROWSER).vim(&["space e m"]),
-        a("browser::CapturePageToChat", "browser_pane::CapturePageToChat", "Add a picture of the page to the chat", Browser, BROWSER).keys(&["alt-cmd-shift-l"]).vim(&["space a s"]),
+        a("browser::CapturePageToChat", "browser_pane::CapturePageToChat", "Add a picture of the page to the chat", Browser, BROWSER)
+            .keys(&["alt-cmd-shift-l"])
+            .vim(&["space a s"]),
         a("browser::Find", "browser_pane::FindInPage", "Find in page", Browser, BROWSER).keys(&["cmd-f"]).vim(&["/"]),
         a("browser::FindNext", "browser_pane::FindNextInPage", "Find next in page", Browser, BROWSER).keys(&["cmd-g"]).vim(&["n"]),
-        a("browser::FindPrevious", "browser_pane::FindPreviousInPage", "Find previous in page", Browser, BROWSER).keys(&["cmd-shift-g"]).vim(&["shift-n"]),
+        a("browser::FindPrevious", "browser_pane::FindPreviousInPage", "Find previous in page", Browser, BROWSER)
+            .keys(&["cmd-shift-g"])
+            .vim(&["shift-n"]),
         a("browser::ZoomIn", "browser_pane::ZoomIn", "Zoom in", Browser, BROWSER).keys(&["cmd-=", "cmd-+"]).vim(&["z i"]),
         a("browser::ZoomOut", "browser_pane::ZoomOut", "Zoom out", Browser, BROWSER).keys(&["cmd--"]).vim(&["z o"]),
         a("browser::ResetZoom", "browser_pane::ResetZoom", "Actual size", Browser, BROWSER).keys(&["cmd-0"]).vim(&["z 0"]),
-        a("browser::ShowHistory", "browsing::ShowHistory", "Show browsing history", Browser, GLOBAL).keys(&["cmd-shift-h"]).vim(&["space s h"]),
-        a("browser::ShowBookmarks", "browsing::ShowBookmarks", "Show web bookmarks", Browser, GLOBAL).keys(&["cmd-shift-o"]).vim(&["space s b"]),
+        a("browser::ShowHistory", "browsing::ShowHistory", "Show browsing history", Browser, GLOBAL)
+            .keys(&["cmd-shift-h"])
+            .vim(&["space s h"]),
+        a("browser::ShowBookmarks", "browsing::ShowBookmarks", "Show web bookmarks", Browser, GLOBAL)
+            .keys(&["cmd-shift-o"])
+            .vim(&["space s b"]),
         a("browser::Bookmark", "browsing::BookmarkPage", "Bookmark the page", Browser, BROWSER).keys(&["cmd-d"]).vim(&["space e d"]),
         // Vimium's keys in a page's normal mode (`browser_pane::vim`): they
         // never fire while a page field has focus or in passthrough, where
@@ -554,17 +765,30 @@ pub fn actions() -> Vec<Action> {
         a("browser::SeekBack", "browser_pane::SeekBack", "Seek back 10 seconds", Browser, BROWSER).vim(&["<"]),
         a("browser::SeekForward", "browser_pane::SeekForward", "Seek forward 10 seconds", Browser, BROWSER).vim(&[">"]),
         a("browser::LinkHints", "browser_pane::LinkHints", "Follow a link by its hint", Browser, BROWSER).vim(&["f"]).quiet(),
-        a("browser::LinkHintsNewTab", "browser_pane::LinkHintsNewTab", "Open a link in a new tab by its hint", Browser, BROWSER).vim(&["shift-f"]).quiet(),
+        a("browser::LinkHintsNewTab", "browser_pane::LinkHintsNewTab", "Open a link in a new tab by its hint", Browser, BROWSER)
+            .vim(&["shift-f"])
+            .quiet(),
         a("browser::CopyUrl", "browser_pane::CopyUrl", "Copy the page’s address", Browser, BROWSER).vim(&["y y"]),
         a("browser::OpenCopiedUrl", "browser_pane::OpenCopiedUrl", "Open the copied address", Browser, BROWSER).vim(&["p"]),
         a("browser::FocusFirstInput", "browser_pane::FocusFirstInput", "Focus the first field", Browser, BROWSER).vim(&["g i"]),
-        a("browser::Passthrough", "browser_pane::Passthrough", "Pass every key to the page until Esc", Browser, BROWSER).vim(&["i"]).quiet(),
+        a("browser::Passthrough", "browser_pane::Passthrough", "Pass every key to the page until Esc", Browser, BROWSER)
+            .vim(&["i"])
+            .quiet(),
         // Vimium's `yf`, `ym` (Tridactyl's), `P`, `]]` `[[` and `gu`.
         a("browser::CopyLinkHint", "browser_pane::CopyLinkHint", "Copy a link by its hint", Browser, BROWSER).vim(&["y f"]),
-        a("browser::CopyMarkdownLink", "browser_pane::CopyMarkdownLink", "Copy the page as a Markdown link", Browser, BROWSER).vim(&["y m"]),
-        a("browser::OpenCopiedUrlInNewTab", "browser_pane::OpenCopiedUrlInNewTab", "Open the copied address in a new tab", Browser, BROWSER).vim(&["shift-p"]),
+        a("browser::CopyMarkdownLink", "browser_pane::CopyMarkdownLink", "Copy the page as a Markdown link", Browser, BROWSER)
+            .vim(&["y m"]),
+        a(
+            "browser::OpenCopiedUrlInNewTab",
+            "browser_pane::OpenCopiedUrlInNewTab",
+            "Open the copied address in a new tab",
+            Browser,
+            BROWSER,
+        )
+        .vim(&["shift-p"]),
         a("browser::NextPageLink", "browser_pane::NextPageLink", "Next page (its “next” link)", Browser, BROWSER).vim(&["] ]"]),
-        a("browser::PreviousPageLink", "browser_pane::PreviousPageLink", "Previous page (its “previous” link)", Browser, BROWSER).vim(&["[ ["]),
+        a("browser::PreviousPageLink", "browser_pane::PreviousPageLink", "Previous page (its “previous” link)", Browser, BROWSER)
+            .vim(&["[ ["]),
         a("browser::UpUrl", "browser_pane::UpUrl", "Up one level of the address", Browser, BROWSER).vim(&["g u"]),
         // Note text (`editor`): CodeMirror's macOS keymap plus the Electron
         // editor's list keys. ⌃↑ ⌃↓ (Page up and down) are gone: macOS
@@ -587,29 +811,63 @@ pub fn actions() -> Vec<Action> {
         a("editor::SelectCharRight", "note_editor::SelectCharRight", "Select right", NoteText, NOTE_TEXT).keys(&["shift-right"]).quiet(),
         a("editor::SelectLineUp", "note_editor::SelectLineUp", "Select up", NoteText, NOTE_TEXT).keys(&["shift-up"]).quiet(),
         a("editor::SelectLineDown", "note_editor::SelectLineDown", "Select down", NoteText, NOTE_TEXT).keys(&["shift-down"]).quiet(),
-        a("editor::SelectGroupLeft", "note_editor::SelectGroupLeft", "Select a word left", NoteText, NOTE_TEXT).keys(&["alt-shift-left"]).quiet(),
-        a("editor::SelectGroupRight", "note_editor::SelectGroupRight", "Select a word right", NoteText, NOTE_TEXT).keys(&["alt-shift-right"]).quiet(),
-        a("editor::SelectHome", "note_editor::SelectHome", "Select to line start", NoteText, NOTE_TEXT).keys(&["cmd-shift-left", "shift-home"]).quiet(),
-        a("editor::SelectEnd", "note_editor::SelectEnd", "Select to line end", NoteText, NOTE_TEXT).keys(&["cmd-shift-right", "shift-end"]).quiet(),
-        a("editor::SelectLineStart", "note_editor::SelectLineStart", "Select to paragraph start", NoteText, NOTE_TEXT).keys(&["ctrl-shift-a"]).quiet(),
-        a("editor::SelectLineEnd", "note_editor::SelectLineEnd", "Select to paragraph end", NoteText, NOTE_TEXT).keys(&["ctrl-shift-e"]).quiet(),
-        a("editor::SelectDocStart", "note_editor::SelectDocStart", "Select to the start", NoteText, NOTE_TEXT).keys(&["cmd-shift-up"]).quiet(),
+        a("editor::SelectGroupLeft", "note_editor::SelectGroupLeft", "Select a word left", NoteText, NOTE_TEXT)
+            .keys(&["alt-shift-left"])
+            .quiet(),
+        a("editor::SelectGroupRight", "note_editor::SelectGroupRight", "Select a word right", NoteText, NOTE_TEXT)
+            .keys(&["alt-shift-right"])
+            .quiet(),
+        a("editor::SelectHome", "note_editor::SelectHome", "Select to line start", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-left", "shift-home"])
+            .quiet(),
+        a("editor::SelectEnd", "note_editor::SelectEnd", "Select to line end", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-right", "shift-end"])
+            .quiet(),
+        a("editor::SelectLineStart", "note_editor::SelectLineStart", "Select to paragraph start", NoteText, NOTE_TEXT)
+            .keys(&["ctrl-shift-a"])
+            .quiet(),
+        a("editor::SelectLineEnd", "note_editor::SelectLineEnd", "Select to paragraph end", NoteText, NOTE_TEXT)
+            .keys(&["ctrl-shift-e"])
+            .quiet(),
+        a("editor::SelectDocStart", "note_editor::SelectDocStart", "Select to the start", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-up"])
+            .quiet(),
         a("editor::SelectDocEnd", "note_editor::SelectDocEnd", "Select to the end", NoteText, NOTE_TEXT).keys(&["cmd-shift-down"]).quiet(),
         a("editor::SelectPageUp", "note_editor::SelectPageUp", "Select a page up", NoteText, NOTE_TEXT).keys(&["shift-pageup"]).quiet(),
-        a("editor::SelectPageDown", "note_editor::SelectPageDown", "Select a page down", NoteText, NOTE_TEXT).keys(&["shift-pagedown"]).quiet(),
+        a("editor::SelectPageDown", "note_editor::SelectPageDown", "Select a page down", NoteText, NOTE_TEXT)
+            .keys(&["shift-pagedown"])
+            .quiet(),
         a("editor::SelectAll", "note_editor::SelectAll", "Select all", NoteText, NOTE_TEXT).keys(&["cmd-a"]).quiet(),
         a("editor::SelectLine", "note_editor::SelectLine", "Select line", NoteText, NOTE_TEXT).keys(&["ctrl-l"]),
-        a("editor::SimplifySelection", "note_editor::SimplifySelection", "Simplify selection", NoteText, NOTE_TEXT).keys(&["escape"]).quiet(),
-        a("editor::Backspace", "note_editor::Backspace", "Delete backward", NoteText, NOTE_TEXT).keys(&["backspace", "shift-backspace"]).quiet(),
+        a("editor::SimplifySelection", "note_editor::SimplifySelection", "Simplify selection", NoteText, NOTE_TEXT)
+            .keys(&["escape"])
+            .quiet(),
+        a("editor::Backspace", "note_editor::Backspace", "Delete backward", NoteText, NOTE_TEXT)
+            .keys(&["backspace", "shift-backspace"])
+            .quiet(),
         a("editor::Delete", "note_editor::Delete", "Delete forward", NoteText, NOTE_TEXT).keys(&["delete", "ctrl-d"]).quiet(),
-        a("editor::DeleteCharBackward", "note_editor::DeleteCharBackward", "Delete a character backward", NoteText, NOTE_TEXT).keys(&["ctrl-h"]).quiet(),
-        a("editor::DeleteGroupBackward", "note_editor::DeleteGroupBackward", "Delete a word backward", NoteText, NOTE_TEXT).keys(&["alt-backspace", "ctrl-alt-h"]).quiet(),
-        a("editor::DeleteGroupForward", "note_editor::DeleteGroupForward", "Delete a word forward", NoteText, NOTE_TEXT).keys(&["alt-delete"]).quiet(),
-        a("editor::DeleteLineBoundaryBackward", "note_editor::DeleteLineBoundaryBackward", "Delete to line start", NoteText, NOTE_TEXT).keys(&["cmd-backspace"]).quiet(),
-        a("editor::DeleteLineBoundaryForward", "note_editor::DeleteLineBoundaryForward", "Delete to line end", NoteText, NOTE_TEXT).keys(&["cmd-delete"]).quiet(),
-        a("editor::DeleteToLineEnd", "note_editor::DeleteToLineEnd", "Delete to paragraph end", NoteText, NOTE_TEXT).keys(&["ctrl-k"]).quiet(),
+        a("editor::DeleteCharBackward", "note_editor::DeleteCharBackward", "Delete a character backward", NoteText, NOTE_TEXT)
+            .keys(&["ctrl-h"])
+            .quiet(),
+        a("editor::DeleteGroupBackward", "note_editor::DeleteGroupBackward", "Delete a word backward", NoteText, NOTE_TEXT)
+            .keys(&["alt-backspace", "ctrl-alt-h"])
+            .quiet(),
+        a("editor::DeleteGroupForward", "note_editor::DeleteGroupForward", "Delete a word forward", NoteText, NOTE_TEXT)
+            .keys(&["alt-delete"])
+            .quiet(),
+        a("editor::DeleteLineBoundaryBackward", "note_editor::DeleteLineBoundaryBackward", "Delete to line start", NoteText, NOTE_TEXT)
+            .keys(&["cmd-backspace"])
+            .quiet(),
+        a("editor::DeleteLineBoundaryForward", "note_editor::DeleteLineBoundaryForward", "Delete to line end", NoteText, NOTE_TEXT)
+            .keys(&["cmd-delete"])
+            .quiet(),
+        a("editor::DeleteToLineEnd", "note_editor::DeleteToLineEnd", "Delete to paragraph end", NoteText, NOTE_TEXT)
+            .keys(&["ctrl-k"])
+            .quiet(),
         a("editor::Enter", "note_editor::Enter", "New line or list item", NoteText, NOTE_TEXT).keys(&["enter"]).quiet(),
-        a("editor::ShiftEnter", "note_editor::ShiftEnter", "Line break within a list item", NoteText, NOTE_TEXT).keys(&["shift-enter"]).quiet(),
+        a("editor::ShiftEnter", "note_editor::ShiftEnter", "Line break within a list item", NoteText, NOTE_TEXT)
+            .keys(&["shift-enter"])
+            .quiet(),
         a("editor::InsertBlankLine", "note_editor::InsertBlankLine", "Insert blank line", NoteText, NOTE_TEXT).keys(&["cmd-enter"]),
         a("editor::Tab", "note_editor::Tab", "Indent list item", NoteText, NOTE_TEXT).keys(&["tab"]).quiet(),
         a("editor::ShiftTab", "note_editor::ShiftTab", "Outdent list item", NoteText, NOTE_TEXT).keys(&["shift-tab"]).quiet(),
@@ -618,16 +876,33 @@ pub fn actions() -> Vec<Action> {
         a("editor::IndentMore", "note_editor::IndentMore", "Indent more", NoteText, NOTE_TEXT).keys(&["cmd-]"]).vim(&["> >"]),
         a("editor::IndentLess", "note_editor::IndentLess", "Indent less", NoteText, NOTE_TEXT).keys(&["cmd-["]).vim(&["< <"]),
         a("editor::Copy", "note_editor::Copy", "Copy", NoteText, NOTE_TEXT).keys(&["cmd-c"]).quiet(),
-        a("editor::CopyBlockEmbed", "note_editor::CopyBlockEmbed", "Copy block embed", NoteText, NOTE_TEXT).keys(&["cmd-e"]).vim(&["space e e"]),
+        a("editor::CopyBlockEmbed", "note_editor::CopyBlockEmbed", "Copy block embed", NoteText, NOTE_TEXT)
+            .keys(&["cmd-e"])
+            .vim(&["space e e"]),
         // `blockCommands`' Mod-Shift-B (reference) and Mod-Alt-Shift-B (embed).
-        a("editor::ChooseBlockReference", "note_editor::ChooseBlockReference", "Choose block reference", NoteText, NOTE_TEXT).keys(&["cmd-shift-b", "ctrl-shift-b"]).vim(&["space e r"]),
-        a("editor::ChooseBlockEmbed", "note_editor::ChooseBlockEmbed", "Choose block embed", NoteText, NOTE_TEXT).keys(&["cmd-alt-shift-b", "ctrl-alt-shift-b"]).vim(&["space e shift-r"]),
-        a("editor::SelectNextOccurrence", "note_editor::SelectNextOccurrence", "Select next occurrence", NoteText, NOTE_TEXT).keys(&["cmd-d"]),
-        a("editor::SelectAllMatches", "note_editor::SelectSelectionMatches", "Select all occurrences", NoteText, NOTE_TEXT).keys(&["cmd-shift-l"]),
+        a("editor::ChooseBlockReference", "note_editor::ChooseBlockReference", "Choose block reference", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-b", "ctrl-shift-b"])
+            .vim(&["space e r"]),
+        a("editor::ChooseBlockEmbed", "note_editor::ChooseBlockEmbed", "Choose block embed", NoteText, NOTE_TEXT)
+            .keys(&["cmd-alt-shift-b", "ctrl-alt-shift-b"])
+            .vim(&["space e shift-r"]),
+        a("editor::SelectNextOccurrence", "note_editor::SelectNextOccurrence", "Select next occurrence", NoteText, NOTE_TEXT)
+            .keys(&["cmd-d"]),
+        a("editor::SelectAllMatches", "note_editor::SelectSelectionMatches", "Select all occurrences", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-l"]),
         // The same keys while the search panel's fields have focus.
-        a("editor::Find", "note_editor::OpenSearch", "Find in note", NoteText, NOTE_TEXT).keys(&["cmd-f"]).also(Some("SearchPanel"), &["cmd-f"]).vim(&["/"]),
-        a("editor::FindNext", "note_editor::FindNext", "Find next", NoteText, NOTE_TEXT).keys(&["cmd-g", "f3"]).also(Some("SearchPanel"), &["cmd-g"]).vim(&["n"]),
-        a("editor::FindPrevious", "note_editor::FindPrevious", "Find previous", NoteText, NOTE_TEXT).keys(&["cmd-shift-g", "shift-f3"]).also(Some("SearchPanel"), &["cmd-shift-g"]).vim(&["shift-n"]),
+        a("editor::Find", "note_editor::OpenSearch", "Find in note", NoteText, NOTE_TEXT)
+            .keys(&["cmd-f"])
+            .also(Some("SearchPanel"), &["cmd-f"])
+            .vim(&["/"]),
+        a("editor::FindNext", "note_editor::FindNext", "Find next", NoteText, NOTE_TEXT)
+            .keys(&["cmd-g", "f3"])
+            .also(Some("SearchPanel"), &["cmd-g"])
+            .vim(&["n"]),
+        a("editor::FindPrevious", "note_editor::FindPrevious", "Find previous", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-g", "shift-f3"])
+            .also(Some("SearchPanel"), &["cmd-shift-g"])
+            .vim(&["shift-n"]),
         a("editor::Cut", "note_editor::Cut", "Cut", NoteText, NOTE_TEXT).keys(&["cmd-x"]).quiet(),
         a("editor::Paste", "note_editor::Paste", "Paste", NoteText, NOTE_TEXT).keys(&["cmd-v"]).quiet(),
         a("editor::Undo", "note_editor::Undo", "Undo", NoteText, NOTE_TEXT).keys(&["cmd-z"]).vim(&["u"]),
@@ -638,7 +913,9 @@ pub fn actions() -> Vec<Action> {
         // link on ⌥⌘K (⌘K is search everything, Q3).
         a("editor::Bold", "note_editor::ToggleBold", "Bold", NoteText, NOTE_TEXT).keys(&["cmd-b"]).vim(&["space e b"]),
         a("editor::Italic", "note_editor::ToggleItalic", "Italic", NoteText, NOTE_TEXT).keys(&["cmd-i"]).vim(&["space e i"]),
-        a("editor::Strikethrough", "note_editor::ToggleStrikethrough", "Strikethrough", NoteText, NOTE_TEXT).keys(&["cmd-shift-x"]).vim(&["space e s"]),
+        a("editor::Strikethrough", "note_editor::ToggleStrikethrough", "Strikethrough", NoteText, NOTE_TEXT)
+            .keys(&["cmd-shift-x"])
+            .vim(&["space e s"]),
         a("editor::Highlight", "note_editor::ToggleHighlight", "Highlight", NoteText, NOTE_TEXT).vim(&["space e h"]),
         a("editor::InlineCode", "note_editor::ToggleInlineCode", "Inline code", NoteText, NOTE_TEXT).vim(&["space e c"]),
         a("editor::InsertLink", "note_editor::InsertLink", "Insert link", NoteText, NOTE_TEXT).keys(&["cmd-alt-k"]).vim(&["space e l"]),
@@ -651,9 +928,16 @@ pub fn actions() -> Vec<Action> {
         a("editor::Fold", "note_editor::FoldHere", "Fold", NoteText, NOTE_EDIT).keys(&["cmd-alt-["]).vim(&["z c"]),
         a("editor::Unfold", "note_editor::UnfoldHere", "Unfold", NoteText, NOTE_EDIT).keys(&["cmd-alt-]"]).vim(&["z o"]),
         a("editor::ToggleFold", "note_editor::ToggleFoldHere", "Toggle fold", NoteText, NOTE_EDIT).vim(&["z a"]),
-        a("editor::FoldAll", "note_editor::FoldAll", "Fold all", NoteText, NOTE_EDIT).keys(&["cmd-alt-shift-[", "cmd-alt-{"]).vim(&["z shift-m"]),
-        a("editor::UnfoldAll", "note_editor::UnfoldAll", "Unfold all", NoteText, NOTE_EDIT).keys(&["cmd-alt-shift-]", "cmd-alt-}"]).vim(&["z shift-r"]),
-        a("editor::ToggleComment", "note_editor::ToggleComment", "Comment", NoteText, NOTE_EDIT).keys(&["cmd-/"]).vim_in(NOTE_EDIT_NORMAL, &["g c c"]).vim_in(NOTE_EDIT_VISUAL, &["g c"]),
+        a("editor::FoldAll", "note_editor::FoldAll", "Fold all", NoteText, NOTE_EDIT)
+            .keys(&["cmd-alt-shift-[", "cmd-alt-{"])
+            .vim(&["z shift-m"]),
+        a("editor::UnfoldAll", "note_editor::UnfoldAll", "Unfold all", NoteText, NOTE_EDIT)
+            .keys(&["cmd-alt-shift-]", "cmd-alt-}"])
+            .vim(&["z shift-r"]),
+        a("editor::ToggleComment", "note_editor::ToggleComment", "Comment", NoteText, NOTE_EDIT)
+            .keys(&["cmd-/"])
+            .vim_in(NOTE_EDIT_NORMAL, &["g c c"])
+            .vim_in(NOTE_EDIT_VISUAL, &["g c"]),
         // Reading view in Vim mode: it has no cursor, so these scroll.
         a("editor::ReadingDown", "note_editor::ReadingDown", "Scroll down", NoteText, READING).vim(&["j", "ctrl-e"]).quiet(),
         a("editor::ReadingUp", "note_editor::ReadingUp", "Scroll up", NoteText, READING).vim(&["k", "ctrl-y"]).quiet(),
@@ -684,12 +968,22 @@ pub fn actions() -> Vec<Action> {
         a("code::SelectWordRight", "code_editor::SelectWordRight", "Select a word right", Code, CODE).keys(&["alt-shift-right"]).quiet(),
         a("code::SelectPageUp", "code_editor::SelectPageUp", "Select a page up", Code, CODE).keys(&["shift-pageup"]).quiet(),
         a("code::SelectPageDown", "code_editor::SelectPageDown", "Select a page down", Code, CODE).keys(&["shift-pagedown"]).quiet(),
-        a("code::SelectLineStart", "code_editor::SelectLineStart", "Select to line start", Code, CODE).keys(&["cmd-shift-left", "shift-home", "ctrl-shift-a"]).quiet(),
-        a("code::SelectLineEnd", "code_editor::SelectLineEnd", "Select to line end", Code, CODE).keys(&["cmd-shift-right", "shift-end", "ctrl-shift-e"]).quiet(),
-        a("code::SelectDocumentStart", "code_editor::SelectDocumentStart", "Select to the start", Code, CODE).keys(&["cmd-shift-up", "cmd-shift-home"]).quiet(),
-        a("code::SelectDocumentEnd", "code_editor::SelectDocumentEnd", "Select to the end", Code, CODE).keys(&["cmd-shift-down", "cmd-shift-end"]).quiet(),
+        a("code::SelectLineStart", "code_editor::SelectLineStart", "Select to line start", Code, CODE)
+            .keys(&["cmd-shift-left", "shift-home", "ctrl-shift-a"])
+            .quiet(),
+        a("code::SelectLineEnd", "code_editor::SelectLineEnd", "Select to line end", Code, CODE)
+            .keys(&["cmd-shift-right", "shift-end", "ctrl-shift-e"])
+            .quiet(),
+        a("code::SelectDocumentStart", "code_editor::SelectDocumentStart", "Select to the start", Code, CODE)
+            .keys(&["cmd-shift-up", "cmd-shift-home"])
+            .quiet(),
+        a("code::SelectDocumentEnd", "code_editor::SelectDocumentEnd", "Select to the end", Code, CODE)
+            .keys(&["cmd-shift-down", "cmd-shift-end"])
+            .quiet(),
         a("code::SelectAll", "code_editor::SelectAll", "Select all", Code, CODE).keys(&["cmd-a"]).quiet(),
-        a("code::DeleteLeft", "code_editor::DeleteLeft", "Delete backward", Code, CODE).keys(&["backspace", "shift-backspace", "ctrl-h"]).quiet(),
+        a("code::DeleteLeft", "code_editor::DeleteLeft", "Delete backward", Code, CODE)
+            .keys(&["backspace", "shift-backspace", "ctrl-h"])
+            .quiet(),
         a("code::DeleteWordLeft", "code_editor::DeleteWordLeft", "Delete a word backward", Code, CODE).keys(&["alt-backspace"]).quiet(),
         a("code::DeleteRight", "code_editor::DeleteRight", "Delete forward", Code, CODE).keys(&["delete", "ctrl-d"]).quiet(),
         a("code::Newline", "code_editor::Newline", "New line", Code, CODE).keys(&["enter"]).quiet(),
@@ -697,7 +991,10 @@ pub fn actions() -> Vec<Action> {
         a("code::Outdent", "code_editor::Outdent", "Outdent", Code, CODE).keys(&["shift-tab"]).quiet(),
         // With no cell focused, a notebook undoes and redoes its cells'.
         a("code::Undo", "code_editor::Undo", "Undo", Code, CODE).keys(&["cmd-z"]).also(Some("Notebook"), &["cmd-z"]).vim(&["u"]),
-        a("code::Redo", "code_editor::Redo", "Redo", Code, CODE).keys(&["cmd-shift-z", "cmd-y"]).also(Some("Notebook"), &["cmd-shift-z"]).vim(&["ctrl-r"]),
+        a("code::Redo", "code_editor::Redo", "Redo", Code, CODE)
+            .keys(&["cmd-shift-z", "cmd-y"])
+            .also(Some("Notebook"), &["cmd-shift-z"])
+            .vim(&["ctrl-r"]),
         // ⌥⌘↑↓ stay Add cursor here (VS Code); the deeper context wins over
         // the workspace's Focus pane up and down (Q9).
         a("code::AddCursorAbove", "code_editor::AddCursorAbove", "Add cursor above", Code, CODE).keys(&["cmd-alt-up"]),
@@ -715,8 +1012,14 @@ pub fn actions() -> Vec<Action> {
         a("code::InsertLineBelow", "code_editor::InsertLineBelow", "Insert line below", Code, CODE).keys(&["cmd-enter"]),
         a("code::Find", "code_editor::Find", "Find in file", Code, CODE).keys(&["cmd-f"]).also(CODE_FIND, &["cmd-f"]).vim(&["/"]),
         a("code::Replace", "code_editor::Replace", "Replace in file", Code, CODE).keys(&["cmd-alt-f"]).also(CODE_FIND, &["cmd-alt-f"]),
-        a("code::FindNext", "code_editor::FindNext", "Find next", Code, CODE).keys(&["cmd-g", "f3"]).also(CODE_FIND, &["cmd-g", "f3"]).vim(&["n"]),
-        a("code::FindPrevious", "code_editor::FindPrevious", "Find previous", Code, CODE).keys(&["cmd-shift-g", "shift-f3"]).also(CODE_FIND, &["cmd-shift-g", "shift-f3"]).vim(&["shift-n"]),
+        a("code::FindNext", "code_editor::FindNext", "Find next", Code, CODE)
+            .keys(&["cmd-g", "f3"])
+            .also(CODE_FIND, &["cmd-g", "f3"])
+            .vim(&["n"]),
+        a("code::FindPrevious", "code_editor::FindPrevious", "Find previous", Code, CODE)
+            .keys(&["cmd-shift-g", "shift-f3"])
+            .also(CODE_FIND, &["cmd-shift-g", "shift-f3"])
+            .vim(&["shift-n"]),
         a("code::FormatDocument", "code_editor::FormatDocument", "Format document", Code, CODE).keys(&["alt-shift-f"]).vim(&["space r f"]),
         a("code::TriggerCompletion", "code_editor::TriggerCompletion", "Show suggestions", Code, CODE).keys(&["ctrl-space"]),
         a("code::TriggerSignatureHelp", "code_editor::TriggerSignatureHelp", "Show signature help", Code, CODE).keys(&["ctrl-shift-space"]),
@@ -726,11 +1029,15 @@ pub fn actions() -> Vec<Action> {
         a("code::Fold", "code_editor::Fold", "Fold", Code, CODE).keys(&["cmd-alt-["]).vim(&["z c"]),
         a("code::Unfold", "code_editor::Unfold", "Unfold", Code, CODE).keys(&["cmd-alt-]"]).vim(&["z o"]),
         a("code::FoldAll", "code_editor::FoldAll", "Fold all", Code, CODE).keys(&["cmd-alt-shift-[", "cmd-alt-{"]).vim(&["z shift-m"]),
-        a("code::UnfoldAll", "code_editor::UnfoldAll", "Unfold all", Code, CODE).keys(&["cmd-alt-shift-]", "cmd-alt-}"]).vim(&["z shift-r"]),
+        a("code::UnfoldAll", "code_editor::UnfoldAll", "Unfold all", Code, CODE)
+            .keys(&["cmd-alt-shift-]", "cmd-alt-}"])
+            .vim(&["z shift-r"]),
         // ⌥-letter keys a macOS window manager may take: kept, and in the
         // Commands palette; Vim mode adds leader forms.
         a("code::ToggleWordWrap", "code_editor::ToggleWordWrap", "Toggle word wrap", Code, CODE).keys(&["alt-z"]).vim(&["space u w"]),
-        a("code::ToggleLanguageServers", "code_editor::ToggleLanguageServers", "Toggle language servers", Code, CODE).keys(&["alt-l"]).vim(&["space u l"]),
+        a("code::ToggleLanguageServers", "code_editor::ToggleLanguageServers", "Toggle language servers", Code, CODE)
+            .keys(&["alt-l"])
+            .vim(&["space u l"]),
         a("code::NextProblem", "code_editor::NextProblem", "Next problem", Code, CODE).keys(&["f8"]).vim(&["] d"]),
         a("code::PreviousProblem", "code_editor::PreviousProblem", "Previous problem", Code, CODE).keys(&["shift-f8"]).vim(&["[ d"]),
         a("code::UndoSelection", "code_editor::UndoSelection", "Undo selection", Code, CODE).keys(&["cmd-u"]),
@@ -746,8 +1053,12 @@ pub fn actions() -> Vec<Action> {
         a("code::DeleteToLineEnd", "code_editor::DeleteToLineEnd", "Delete to line end", Code, CODE).keys(&["ctrl-k"]).quiet(),
         a("code::SubwordLeft", "code_editor::SubwordLeft", "Move a subword left", Code, CODE).keys(&["ctrl-alt-left"]).quiet(),
         a("code::SubwordRight", "code_editor::SubwordRight", "Move a subword right", Code, CODE).keys(&["ctrl-alt-right"]).quiet(),
-        a("code::SelectSubwordLeft", "code_editor::SelectSubwordLeft", "Select a subword left", Code, CODE).keys(&["ctrl-alt-shift-left"]).quiet(),
-        a("code::SelectSubwordRight", "code_editor::SelectSubwordRight", "Select a subword right", Code, CODE).keys(&["ctrl-alt-shift-right"]).quiet(),
+        a("code::SelectSubwordLeft", "code_editor::SelectSubwordLeft", "Select a subword left", Code, CODE)
+            .keys(&["ctrl-alt-shift-left"])
+            .quiet(),
+        a("code::SelectSubwordRight", "code_editor::SelectSubwordRight", "Select a subword right", Code, CODE)
+            .keys(&["ctrl-alt-shift-right"])
+            .quiet(),
         a("code::JumpToBracket", "code_editor::JumpToBracket", "Jump to bracket", Code, CODE).keys(&["ctrl-m"]).vim(&["%"]),
         a("code::ExpandSelection", "code_editor::ExpandSelection", "Expand selection", Code, CODE).keys(&["ctrl-shift-cmd-right"]),
         a("code::ShrinkSelection", "code_editor::ShrinkSelection", "Shrink selection", Code, CODE).keys(&["ctrl-shift-cmd-left"]),
@@ -765,10 +1076,19 @@ pub fn actions() -> Vec<Action> {
         // Their keys follow JupyterLab 4 and VS Code (docs/code.md → Notebook
         // keys, with the sources): ⌘↵ and ⌃↵ run, ⇧↵ runs and advances, ⌥↵
         // runs and inserts, in a cell and in command mode.
-        a("notebook::RunCell", "notebook::RunCell", "Run cell", Notebook, NOTEBOOK_CELL).keys(&["cmd-enter", "ctrl-enter"]).also(NB_COMMAND, &["cmd-enter", "ctrl-enter"]).vim_in("Notebook", &["space e r"]),
-        a("notebook::RunCellAndAdvance", "notebook::RunCellAndAdvance", "Run cell and advance", Notebook, NOTEBOOK_CELL).keys(&["shift-enter"]).also(NB_COMMAND, &["shift-enter"]),
-        a("notebook::RunCellAndInsert", "notebook::RunCellAndInsert", "Run cell and insert below", Notebook, NOTEBOOK_CELL).keys(&["alt-enter"]).also(NB_COMMAND, &["alt-enter"]),
-        a("notebook::Save", "notebook::SaveNotebook", "Save notebook", Notebook, NOTEBOOK_CELL).keys(&["cmd-s"]).also(Some("Notebook"), &["cmd-s"]),
+        a("notebook::RunCell", "notebook::RunCell", "Run cell", Notebook, NOTEBOOK_CELL)
+            .keys(&["cmd-enter", "ctrl-enter"])
+            .also(NB_COMMAND, &["cmd-enter", "ctrl-enter"])
+            .vim_in("Notebook", &["space e r"]),
+        a("notebook::RunCellAndAdvance", "notebook::RunCellAndAdvance", "Run cell and advance", Notebook, NOTEBOOK_CELL)
+            .keys(&["shift-enter"])
+            .also(NB_COMMAND, &["shift-enter"]),
+        a("notebook::RunCellAndInsert", "notebook::RunCellAndInsert", "Run cell and insert below", Notebook, NOTEBOOK_CELL)
+            .keys(&["alt-enter"])
+            .also(NB_COMMAND, &["alt-enter"]),
+        a("notebook::Save", "notebook::SaveNotebook", "Save notebook", Notebook, NOTEBOOK_CELL)
+            .keys(&["cmd-s"])
+            .also(Some("Notebook"), &["cmd-s"]),
         // Edit mode and command mode. Escape in a cell (in Vim mode, from its
         // normal mode with nothing pending) is the cell's propagated
         // Escape (`code::SingleCursor`), handled by the notebook.
@@ -776,25 +1096,55 @@ pub fn actions() -> Vec<Action> {
         a("notebook::EditCellInsert", "notebook::EditCellInsert", "Edit the cell in insert mode", Notebook, NB_COMMAND).vim(&["i"]),
         a("notebook::EnterCommandMode", "notebook::EnterCommandMode", "Command mode", Notebook, NB_COMMAND).keys(&["escape"]),
         a("notebook::SelectNext", "notebook::SelectNext", "Next cell", Notebook, NB_COMMAND).keys(&["down"]).regular(&["j"]).vim(&["j"]),
-        a("notebook::SelectPrevious", "notebook::SelectPrevious", "Previous cell", Notebook, NB_COMMAND).keys(&["up"]).regular(&["k"]).vim(&["k"]),
-        a("notebook::SelectFirst", "notebook::SelectFirst", "First cell", Notebook, NB_COMMAND).keys(&["cmd-up", "home"]).regular(&["g g"]).vim(&["g g"]),
-        a("notebook::SelectLast", "notebook::SelectLast", "Last cell", Notebook, NB_COMMAND).keys(&["cmd-down", "end"]).regular(&["shift-g"]).vim(&["shift-g"]),
-        a("notebook::ExtendDown", "notebook::ExtendDown", "Extend the selection down", Notebook, NB_COMMAND).keys(&["shift-down"]).regular(&["shift-j"]).vim(&["shift-j"]),
-        a("notebook::ExtendUp", "notebook::ExtendUp", "Extend the selection up", Notebook, NB_COMMAND).keys(&["shift-up"]).regular(&["shift-k"]).vim(&["shift-k"]),
+        a("notebook::SelectPrevious", "notebook::SelectPrevious", "Previous cell", Notebook, NB_COMMAND)
+            .keys(&["up"])
+            .regular(&["k"])
+            .vim(&["k"]),
+        a("notebook::SelectFirst", "notebook::SelectFirst", "First cell", Notebook, NB_COMMAND)
+            .keys(&["cmd-up", "home"])
+            .regular(&["g g"])
+            .vim(&["g g"]),
+        a("notebook::SelectLast", "notebook::SelectLast", "Last cell", Notebook, NB_COMMAND)
+            .keys(&["cmd-down", "end"])
+            .regular(&["shift-g"])
+            .vim(&["shift-g"]),
+        a("notebook::ExtendDown", "notebook::ExtendDown", "Extend the selection down", Notebook, NB_COMMAND)
+            .keys(&["shift-down"])
+            .regular(&["shift-j"])
+            .vim(&["shift-j"]),
+        a("notebook::ExtendUp", "notebook::ExtendUp", "Extend the selection up", Notebook, NB_COMMAND)
+            .keys(&["shift-up"])
+            .regular(&["shift-k"])
+            .vim(&["shift-k"]),
         a("notebook::SelectAllCells", "notebook::SelectAllCells", "Select all cells", Notebook, NB_COMMAND).keys(&["cmd-a"]),
         a("notebook::InsertAbove", "notebook::InsertAbove", "Insert cell above", Notebook, NB_COMMAND).regular(&["a"]).vim(&["a"]),
         a("notebook::InsertBelow", "notebook::InsertBelow", "Insert cell below", Notebook, NB_COMMAND).regular(&["b"]).vim(&["b"]),
-        a("notebook::DeleteCells", "notebook::DeleteCells", "Delete cells", Notebook, NB_COMMAND).keys(&["cmd-backspace"]).regular(&["d d"]).vim(&["d d"]),
+        a("notebook::DeleteCells", "notebook::DeleteCells", "Delete cells", Notebook, NB_COMMAND)
+            .keys(&["cmd-backspace"])
+            .regular(&["d d"])
+            .vim(&["d d"]),
         a("notebook::UndoCells", "notebook::UndoCells", "Undo cell change", Notebook, NB_COMMAND).regular(&["z"]).vim(&["z", "u"]),
-        a("notebook::RedoCells", "notebook::RedoCells", "Redo cell change", Notebook, NB_COMMAND).regular(&["shift-z"]).vim(&["shift-z", "ctrl-r"]),
+        a("notebook::RedoCells", "notebook::RedoCells", "Redo cell change", Notebook, NB_COMMAND)
+            .regular(&["shift-z"])
+            .vim(&["shift-z", "ctrl-r"]),
         a("notebook::CutCells", "notebook::CutCells", "Cut cells", Notebook, NB_COMMAND).keys(&["cmd-x"]).regular(&["x"]).vim(&["x"]),
         a("notebook::CopyCells", "notebook::CopyCells", "Copy cells", Notebook, NB_COMMAND).keys(&["cmd-c"]).regular(&["c"]).vim(&["c"]),
-        a("notebook::PasteBelow", "notebook::PasteBelow", "Paste cells below", Notebook, NB_COMMAND).keys(&["cmd-v"]).regular(&["v"]).vim(&["v"]),
-        a("notebook::PasteAbove", "notebook::PasteAbove", "Paste cells above", Notebook, NB_COMMAND).keys(&["cmd-shift-v"]).regular(&["shift-v"]).vim(&["shift-v"]),
+        a("notebook::PasteBelow", "notebook::PasteBelow", "Paste cells below", Notebook, NB_COMMAND)
+            .keys(&["cmd-v"])
+            .regular(&["v"])
+            .vim(&["v"]),
+        a("notebook::PasteAbove", "notebook::PasteAbove", "Paste cells above", Notebook, NB_COMMAND)
+            .keys(&["cmd-shift-v"])
+            .regular(&["shift-v"])
+            .vim(&["shift-v"]),
         // VS Code's ⌥↑ ⌥↓ and JupyterLab 4's ⌃⇧↑ ⌃⇧↓; in Vim mode also
         // `[e` `]e`, as Code's Move lines (⇧J ⇧K are Jupyter's extend).
-        a("notebook::MoveCellsUp", "notebook::MoveCellsUp", "Move cells up", Notebook, NB_COMMAND).keys(&["alt-up", "ctrl-shift-up"]).vim(&["[ e"]),
-        a("notebook::MoveCellsDown", "notebook::MoveCellsDown", "Move cells down", Notebook, NB_COMMAND).keys(&["alt-down", "ctrl-shift-down"]).vim(&["] e"]),
+        a("notebook::MoveCellsUp", "notebook::MoveCellsUp", "Move cells up", Notebook, NB_COMMAND)
+            .keys(&["alt-up", "ctrl-shift-up"])
+            .vim(&["[ e"]),
+        a("notebook::MoveCellsDown", "notebook::MoveCellsDown", "Move cells down", Notebook, NB_COMMAND)
+            .keys(&["alt-down", "ctrl-shift-down"])
+            .vim(&["] e"]),
         a("notebook::MakeCode", "notebook::MakeCode", "Make code", Notebook, NB_COMMAND).regular(&["y"]).vim(&["y"]),
         a("notebook::MakeMarkdown", "notebook::MakeMarkdown", "Make Markdown", Notebook, NB_COMMAND).regular(&["m"]).vim(&["m"]),
         a("notebook::MakeRaw", "notebook::MakeRaw", "Make raw", Notebook, NB_COMMAND).regular(&["r"]).vim(&["r"]),
@@ -803,19 +1153,38 @@ pub fn actions() -> Vec<Action> {
         a("notebook::MergeBelow", "notebook::MergeBelow", "Merge with the cell below", Notebook, NB_COMMAND).keys(&["ctrl-shift-m"]),
         // In the cell: both spellings, as ⇧− can arrive as `_`. Bound
         // after Code's ⌃⇧− (Go forward), so this wins in a cell.
-        a("notebook::SplitCell", "notebook::SplitCell", "Split the cell at the cursor", Notebook, NOTEBOOK_CELL).keys(&["ctrl-shift--", "ctrl-_"]).vim_in("Notebook", &["space e s"]),
+        a("notebook::SplitCell", "notebook::SplitCell", "Split the cell at the cursor", Notebook, NOTEBOOK_CELL)
+            .keys(&["ctrl-shift--", "ctrl-_"])
+            .vim_in("Notebook", &["space e s"]),
         a("notebook::RunAll", "notebook::RunAll", "Run all cells", Notebook, NOTEBOOK).vim(&["space e a"]),
         a("notebook::RunAbove", "notebook::RunAbove", "Run the cells above", Notebook, NOTEBOOK).vim(&["space e k"]),
         a("notebook::RunBelow", "notebook::RunBelow", "Run this cell and below", Notebook, NOTEBOOK).vim(&["space e j"]),
         // `i i` is regular mode's: in Vim mode `i` edits the cell, so ⌃C
         // (the chat's Stop) interrupts.
-        a("notebook::InterruptKernel", "notebook::InterruptKernel", "Interrupt the kernel", Notebook, NOTEBOOK).keys(&["cmd-."]).regular_in(NB_COMMAND_KEYS, &["i i"]).vim(&["space e i"]).vim_in(NB_COMMAND_KEYS, &["ctrl-c"]),
-        a("notebook::RestartKernel", "notebook::RestartKernel", "Restart the kernel", Notebook, NOTEBOOK).regular_in(NB_COMMAND_KEYS, &["0 0"]).vim(&["space e shift-r"]).vim_in(NB_COMMAND_KEYS, &["0 0"]),
+        a("notebook::InterruptKernel", "notebook::InterruptKernel", "Interrupt the kernel", Notebook, NOTEBOOK)
+            .keys(&["cmd-."])
+            .regular_in(NB_COMMAND_KEYS, &["i i"])
+            .vim(&["space e i"])
+            .vim_in(NB_COMMAND_KEYS, &["ctrl-c"]),
+        a("notebook::RestartKernel", "notebook::RestartKernel", "Restart the kernel", Notebook, NOTEBOOK)
+            .regular_in(NB_COMMAND_KEYS, &["0 0"])
+            .vim(&["space e shift-r"])
+            .vim_in(NB_COMMAND_KEYS, &["0 0"]),
         a("notebook::RestartRunAll", "notebook::RestartRunAll", "Restart and run all", Notebook, NOTEBOOK).vim(&["space e shift-a"]),
         a("notebook::ToggleOutput", "notebook::ToggleOutput", "Hide or show outputs", Notebook, NB_COMMAND).regular(&["o"]).vim(&["o"]),
-        a("notebook::ToggleOutputScrolling", "notebook::ToggleOutputScrolling", "Scroll long outputs or show them in full", Notebook, NB_COMMAND).regular(&["shift-o"]).vim(&["shift-o"]),
+        a(
+            "notebook::ToggleOutputScrolling",
+            "notebook::ToggleOutputScrolling",
+            "Scroll long outputs or show them in full",
+            Notebook,
+            NB_COMMAND,
+        )
+        .regular(&["shift-o"])
+        .vim(&["shift-o"]),
         a("notebook::ToggleInput", "notebook::ToggleInput", "Hide or show the input", Notebook, NOTEBOOK).vim(&["space e h"]),
-        a("notebook::ClearOutputs", "notebook::ClearOutputs", "Clear the cells’ outputs", Notebook, NB_COMMAND).keys(&["alt-delete"]).vim(&["space e c"]),
+        a("notebook::ClearOutputs", "notebook::ClearOutputs", "Clear the cells’ outputs", Notebook, NB_COMMAND)
+            .keys(&["alt-delete"])
+            .vim(&["space e c"]),
         a("notebook::ClearAllOutputs", "notebook::ClearAllOutputs", "Clear all outputs", Notebook, NOTEBOOK).vim(&["space e shift-c"]),
         a("notebook::ToggleAllOutputs", "notebook::ToggleAllOutputs", "Hide or show all outputs", Notebook, NOTEBOOK).vim(&["space e o"]),
         a("notebook::ChooseKernel", "notebook::ChooseKernel", "Choose the kernel", Notebook, NOTEBOOK).vim(&["space e n"]),
@@ -829,15 +1198,28 @@ pub fn actions() -> Vec<Action> {
         // Chat: T3 Code's keys, but ⇧⌘[ ⇧⌘] are tabs everywhere and chats
         // move to ⌥⌘[ ⌥⌘] (Q7).
         a("chat::Copy", "chat_pane::CopySelection", "Copy", Chat, CHAT).keys(&["cmd-c"]).quiet(),
-        a("chat::Find", "chat_find::FindInChat", "Find in chat", Chat, CHAT).keys(&["cmd-f"]).also(Some("ChatFindBar"), &["cmd-f"]).vim(&["/"]),
-        a("chat::FindNext", "chat_find::FindNextInChat", "Find next in chat", Chat, CHAT).keys(&["cmd-g"]).also(Some("ChatFindBar"), &["cmd-g"]).vim(&["n"]),
-        a("chat::FindPrevious", "chat_find::FindPreviousInChat", "Find previous in chat", Chat, CHAT).keys(&["cmd-shift-g"]).also(Some("ChatFindBar"), &["cmd-shift-g"]).vim(&["shift-n"]),
+        a("chat::Find", "chat_find::FindInChat", "Find in chat", Chat, CHAT)
+            .keys(&["cmd-f"])
+            .also(Some("ChatFindBar"), &["cmd-f"])
+            .vim(&["/"]),
+        a("chat::FindNext", "chat_find::FindNextInChat", "Find next in chat", Chat, CHAT)
+            .keys(&["cmd-g"])
+            .also(Some("ChatFindBar"), &["cmd-g"])
+            .vim(&["n"]),
+        a("chat::FindPrevious", "chat_find::FindPreviousInChat", "Find previous in chat", Chat, CHAT)
+            .keys(&["cmd-shift-g"])
+            .also(Some("ChatFindBar"), &["cmd-shift-g"])
+            .vim(&["shift-n"]),
         a("chat::NewChat", "chat_keys::NewChatKey", "New chat", Chat, CHAT).keys(&["cmd-n"]).vim(&["space a n"]),
         a("chat::PreviousChat", "chat_keys::PreviousChat", "Previous chat", Chat, CHAT).keys(&["cmd-alt-["]).vim(&["space a ["]),
         a("chat::NextChat", "chat_keys::NextChat", "Next chat", Chat, CHAT).keys(&["cmd-alt-]"]).vim(&["space a ]"]),
-        a("chat::ToggleModelPicker", "chat_keys::ToggleModelPicker", "Choose the model", Chat, CHAT).keys(&["alt-cmd-/"]).vim(&["space a m"]),
+        a("chat::ToggleModelPicker", "chat_keys::ToggleModelPicker", "Choose the model", Chat, CHAT)
+            .keys(&["alt-cmd-/"])
+            .vim(&["space a m"]),
         a("chat::OpenEffortMenu", "chat_keys::OpenEffortMenu", "Choose the effort", Chat, CHAT).keys(&["cmd-shift-e"]).vim(&["space a e"]),
-        a("chat::OpenPermissionsMenu", "chat_keys::OpenPermissionsMenu", "Choose the permissions", Chat, CHAT).keys(&["cmd-shift-a"]).vim(&["space a p"]),
+        a("chat::OpenPermissionsMenu", "chat_keys::OpenPermissionsMenu", "Choose the permissions", Chat, CHAT)
+            .keys(&["cmd-shift-a"])
+            .vim(&["space a p"]),
         a("chat::Show1", "chat_keys::JumpToChat1", "Show chat 1", Chat, CHAT).keys(&["alt-cmd-1"]).vim(&["space a 1"]),
         a("chat::Show2", "chat_keys::JumpToChat2", "Show chat 2", Chat, CHAT).keys(&["alt-cmd-2"]).vim(&["space a 2"]),
         a("chat::Show3", "chat_keys::JumpToChat3", "Show chat 3", Chat, CHAT).keys(&["alt-cmd-3"]).vim(&["space a 3"]),
@@ -852,28 +1234,51 @@ pub fn actions() -> Vec<Action> {
         // ⇧⌘V pastes long text inline instead of as a file; ⇧⌘C Copy link and
         // ⇧⌘S Settle as T3; Pin on ⌥⌘P (⇧⌘P opens Commands) and the list on
         // ⌥⌘B (⌘B is bold), beside the chats' other ⌥⌘ keys; F2 renames.
-        a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT).keys(&["cmd-shift-v"]),
+        a("chat::PasteAsText", "chat_keys::PasteAsText", "Paste into the composer as text, however long", Chat, CHAT)
+            .keys(&["cmd-shift-v"]),
         // ⌘S stashes the prompt (T3's `composer.stash`); notes' ⌘S is NotePane's only.
-        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT).keys(&["cmd-s"]).vim(&["space a k"]),
+        a("chat::StashPrompt", "chat_keys::StashPrompt", "Stash the prompt, or bring a stashed one back", Chat, CHAT)
+            .keys(&["cmd-s"])
+            .vim(&["space a k"]),
         // ⌘Z off the text fields undoes the list's last action (T3's `thread.undo`).
-        a("chat::Undo", "chat_keys::UndoListAction", "Undo the chat list’s last action", Chat, Some("ChatPane && !NotolibraEditor && !Input")).keys(&["cmd-z"]),
+        a(
+            "chat::Undo",
+            "chat_keys::UndoListAction",
+            "Undo the chat list’s last action",
+            Chat,
+            Some("ChatPane && !NotolibraEditor && !Input"),
+        )
+        .keys(&["cmd-z"]),
         // Inside the open model picker, ⌘1–9 choose the listed model (T3's
         // `modelPicker.jump`); everywhere else they stay the workspaces' (Nov 4).
-        a("chat::PickModel1", "chat_model_picker::PickModel1", "Choose model 1 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-1"]),
-        a("chat::PickModel2", "chat_model_picker::PickModel2", "Choose model 2 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-2"]),
-        a("chat::PickModel3", "chat_model_picker::PickModel3", "Choose model 3 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-3"]),
-        a("chat::PickModel4", "chat_model_picker::PickModel4", "Choose model 4 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-4"]),
-        a("chat::PickModel5", "chat_model_picker::PickModel5", "Choose model 5 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-5"]),
-        a("chat::PickModel6", "chat_model_picker::PickModel6", "Choose model 6 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-6"]),
-        a("chat::PickModel7", "chat_model_picker::PickModel7", "Choose model 7 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-7"]),
-        a("chat::PickModel8", "chat_model_picker::PickModel8", "Choose model 8 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-8"]),
-        a("chat::PickModel9", "chat_model_picker::PickModel9", "Choose model 9 in the picker", Chat, Some("ChatModelPicker")).keys(&["cmd-9"]),
+        a("chat::PickModel1", "chat_model_picker::PickModel1", "Choose model 1 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-1"]),
+        a("chat::PickModel2", "chat_model_picker::PickModel2", "Choose model 2 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-2"]),
+        a("chat::PickModel3", "chat_model_picker::PickModel3", "Choose model 3 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-3"]),
+        a("chat::PickModel4", "chat_model_picker::PickModel4", "Choose model 4 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-4"]),
+        a("chat::PickModel5", "chat_model_picker::PickModel5", "Choose model 5 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-5"]),
+        a("chat::PickModel6", "chat_model_picker::PickModel6", "Choose model 6 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-6"]),
+        a("chat::PickModel7", "chat_model_picker::PickModel7", "Choose model 7 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-7"]),
+        a("chat::PickModel8", "chat_model_picker::PickModel8", "Choose model 8 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-8"]),
+        a("chat::PickModel9", "chat_model_picker::PickModel9", "Choose model 9 in the picker", Chat, Some("ChatModelPicker"))
+            .keys(&["cmd-9"]),
         a("chat::CopyChatLink", "chat_keys::CopyChatLink", "Copy the chat’s link", Chat, CHAT).keys(&["cmd-shift-c"]).vim(&["space a y"]),
-        a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT).keys(&["cmd-shift-s"]).vim(&["space a shift-s"]),
+        a("chat::SettleChat", "chat_keys::SettleChat", "Settle or un-settle the chat", Chat, CHAT)
+            .keys(&["cmd-shift-s"])
+            .vim(&["space a shift-s"]),
         a("chat::PinChat", "chat_keys::PinChat", "Pin or unpin the chat", Chat, CHAT).keys(&["alt-cmd-p"]).vim(&["space a shift-p"]),
         a("chat::RenameChat", "chat_keys::RenameChat", "Rename the chat", Chat, CHAT).keys(&["f2"]).vim(&["space a r"]),
         a("chat::MarkChatUnread", "chat_keys::MarkChatUnread", "Mark the chat unread", Chat, CHAT).vim(&["space a u"]),
-        a("chat::ToggleChatList", "chat_keys::ToggleChatList", "Show or hide the chats", Chat, CHAT).keys(&["alt-cmd-b"]).vim(&["space a l"]),
+        a("chat::ToggleChatList", "chat_keys::ToggleChatList", "Show or hide the chats", Chat, CHAT)
+            .keys(&["alt-cmd-b"])
+            .vim(&["space a l"]),
         a("chat::FocusChatList", "chat_keys::FocusChatList", "Search the chats", Chat, CHAT).vim(&["space a /"]),
         // §5.6: ⌘. (HIG), and ⌃C in the timeline or the composer's normal
         // mode (the composer passes it on there, `editor::view::vim`).
@@ -904,21 +1309,36 @@ pub fn actions() -> Vec<Action> {
         // ⌘L from notes, PDFs, books, code and terminals (Cursor's key),
         // handled by the workspace; ⇧⌘L in a page, where ⌘L is the
         // address bar (Q5).
-        a("chat::AddToChat", "chat::AddToChat", "Add to chat", Chat, WORKSPACE).keys(&["cmd-l"]).also(BROWSER, &["cmd-shift-l"]).vim(&["space a a"]),
+        a("chat::AddToChat", "chat::AddToChat", "Add to chat", Chat, WORKSPACE)
+            .keys(&["cmd-l"])
+            .also(BROWSER, &["cmd-shift-l"])
+            .vim(&["space a a"]),
         // Tutor mode: Add to chat goes to the lesson's tutor (docs/learn.md → Tutor mode).
         a("chat::ToggleTutorMode", "chat::ToggleTutorMode", "Toggle tutor mode", Chat, WORKSPACE).keys(&["alt-cmd-l"]).vim(&["space a t"]),
         // Learn: bound after the note editor's Escape, so Learn's wins in its
         // embedded editors (focus returns to the page, whose keys then work).
-        a("learn::CopyExplainerSelection", "learn_explainer::CopyExplainerSelection", "Copy", Learn, Some("LearnExplainer")).keys(&["cmd-c"]).quiet(),
-        a("learn::FindInExplainer", "learn_explainer_find::FindInExplainer", "Find in explainer", Learn, Some("LearnExplainer")).keys(&["cmd-f"]).vim(&["/"]),
+        a("learn::CopyExplainerSelection", "learn_explainer::CopyExplainerSelection", "Copy", Learn, Some("LearnExplainer"))
+            .keys(&["cmd-c"])
+            .quiet(),
+        a("learn::FindInExplainer", "learn_explainer_find::FindInExplainer", "Find in explainer", Learn, Some("LearnExplainer"))
+            .keys(&["cmd-f"])
+            .vim(&["/"]),
         a("learn::Copy", "learn::CopyLearnSelection", "Copy", Learn, Some("LearnPane")).keys(&["cmd-c"]).quiet(),
         // Back and forward through the chats a pane showed and Learn's pages
         // (§5.3): ⌘[ ⌘] off the text, Vim's `H` `L` and ⌃O ⌃I. Learn reads
         // its own unshifted letters only, so `H` `L` are free there too.
-        a("chat::Back", "chat_pane::ChatBack", "Previous chat viewed", Chat, Some(CHAT_TIMELINE)).keys(&["cmd-["]).vim(&["shift-h", "ctrl-o"]),
-        a("chat::Forward", "chat_pane::ChatForward", "Next chat viewed", Chat, Some(CHAT_TIMELINE)).keys(&["cmd-]"]).vim(&["shift-l", "ctrl-i"]),
-        a("learn::Back", "learn_pane::LearnBack", "Back", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-["]).vim(&["shift-h", "ctrl-o"]),
-        a("learn::Forward", "learn_pane::LearnForward", "Forward", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane")).keys(&["cmd-]"]).vim(&["shift-l", "ctrl-i"]),
+        a("chat::Back", "chat_pane::ChatBack", "Previous chat viewed", Chat, Some(CHAT_TIMELINE))
+            .keys(&["cmd-["])
+            .vim(&["shift-h", "ctrl-o"]),
+        a("chat::Forward", "chat_pane::ChatForward", "Next chat viewed", Chat, Some(CHAT_TIMELINE))
+            .keys(&["cmd-]"])
+            .vim(&["shift-l", "ctrl-i"]),
+        a("learn::Back", "learn_pane::LearnBack", "Back", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane"))
+            .keys(&["cmd-["])
+            .vim(&["shift-h", "ctrl-o"]),
+        a("learn::Forward", "learn_pane::LearnForward", "Forward", Learn, Some("LearnPane && !NotolibraEditor && !ChatPane"))
+            .keys(&["cmd-]"])
+            .vim(&["shift-l", "ctrl-i"]),
         // Learn by keyboard (docs/keymaps.md → Learn; `learn/vim_keys.rs`):
         // hints over every control, the page's scroll and its parts. They
         // keep clear of Learn's own letters, and stand aside while hints show.
@@ -946,15 +1366,25 @@ pub fn actions() -> Vec<Action> {
         a("library::GridRight", "library_grid::GridRight", "Move right", Library, Some("Library")).vim(&["l"]).quiet(),
         a("library::GridUp", "library_grid::GridUp", "Move up", Library, Some("Library")).vim(&["k"]).quiet(),
         a("library::GridDown", "library_grid::GridDown", "Move down", Library, Some("Library")).vim(&["j"]).quiet(),
-        a("learn::LeaveBox", "learn::LeaveLearnBox", "Leave the answer box", Learn, Some("LearnPane > NotolibraEditor")).keys(&["escape"]).quiet(),
+        a("learn::LeaveBox", "learn::LeaveLearnBox", "Leave the answer box", Learn, Some("LearnPane > NotolibraEditor"))
+            .keys(&["escape"])
+            .quiet(),
         // Learn's text boxes in turn (a question's answer, then its
         // thinking), as a form's Tab: from the page, and from a box in Vim's
         // normal mode (in insert and in regular mode Tab indents a list).
         // After the note editor's Tab, so these win in the box.
-        a("learn::NextField", "learn_vim::NextField", "Next text box", Learn, LEARN_PAGE).keys(&["tab"]).vim_in(LEARN_BOX_NORMAL, &["tab"]).quiet(),
-        a("learn::PreviousField", "learn_vim::PreviousField", "Previous text box", Learn, LEARN_PAGE).keys(&["shift-tab"]).vim_in(LEARN_BOX_NORMAL, &["shift-tab"]).quiet(),
+        a("learn::NextField", "learn_vim::NextField", "Next text box", Learn, LEARN_PAGE)
+            .keys(&["tab"])
+            .vim_in(LEARN_BOX_NORMAL, &["tab"])
+            .quiet(),
+        a("learn::PreviousField", "learn_vim::PreviousField", "Previous text box", Learn, LEARN_PAGE)
+            .keys(&["shift-tab"])
+            .vim_in(LEARN_BOX_NORMAL, &["shift-tab"])
+            .quiet(),
         // The forward button (Next, Finish) from anywhere in Learn, its
         // answer boxes too: after the note editor's ⌘↵, so this wins there.
-        a("learn::Next", "learn_vim::Next", "Next question (or Finish)", Learn, LEARN_PAGE).keys(&["cmd-enter"]).also(Some("LearnPane > NotolibraEditor"), &["cmd-enter"]),
+        a("learn::Next", "learn_vim::Next", "Next question (or Finish)", Learn, LEARN_PAGE)
+            .keys(&["cmd-enter"])
+            .also(Some("LearnPane > NotolibraEditor"), &["cmd-enter"]),
     ]
 }

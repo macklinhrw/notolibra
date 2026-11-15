@@ -145,17 +145,26 @@ pub enum HostRequest {
     SetClipboard(String),
     /// Show the `/` (forward) or `?` prompt; answer with
     /// [`Vim::submit_search`] or [`Vim::cancel_prompt`].
-    SearchPrompt { forward: bool },
+    SearchPrompt {
+        forward: bool,
+    },
     /// Show the `:` prompt holding `initial` (`'<,'>` from visual mode);
     /// answer with [`Vim::submit_command_line`] or [`Vim::cancel_prompt`].
-    CommandLine { initial: String },
+    CommandLine {
+        initial: String,
+    },
     Scroll(Scroll),
     /// `:w`, `ZZ`.
     Save,
     /// `:q` (`force`: `:q!`, `ZQ`).
-    Close { force: bool },
+    Close {
+        force: bool,
+    },
     /// `=`: reformat these lines (1-based), or ignore it.
-    Format { first_line: usize, last_line: usize },
+    Format {
+        first_line: usize,
+        last_line: usize,
+    },
     /// Highlight matches of this query (after a search), or none (`:noh`).
     Highlight(Option<SearchQuery>),
     SetOption(HostOption, OptionValue),
@@ -163,36 +172,64 @@ pub enum HostRequest {
     /// highlight `from..to`, the match it asks about; the cursor is already
     /// on it. The answer is the next key, through [`Vim::handle_key`] (or
     /// [`Vim::answer_confirm`]); the engine asks again for each match.
-    ConfirmPrompt { message: String, from: usize, to: usize },
+    ConfirmPrompt {
+        message: String,
+        from: usize,
+        to: usize,
+    },
     /// `:e[dit][!] [file]`: open `path` (relative to the current file's
     /// folder, as typed), or reload the current file when `None` (`force`:
     /// discard changes).
-    Edit { path: Option<String>, force: bool },
+    Edit {
+        path: Option<String>,
+        force: bool,
+    },
     /// `:r [file]`: read `path`'s text (the current file's when `None`) and
     /// answer with [`Vim::read_text`]`(after_line, text)` (0: above the
     /// first line).
-    ReadFile { path: Option<String>, after_line: usize },
+    ReadFile {
+        path: Option<String>,
+        after_line: usize,
+    },
     /// `:r !cmd`: run `command` and answer with [`Vim::read_text`] and its
     /// output.
-    ReadCommand { command: String, after_line: usize },
+    ReadCommand {
+        command: String,
+        after_line: usize,
+    },
     /// `!{motion}cmd`, `:{range}!cmd`: run `command` with `input` (the
     /// lines' text) on its standard input and answer with
     /// [`Vim::filter_text`]`(first_line, last_line, output)`.
-    Filter { command: String, first_line: usize, last_line: usize, input: String },
+    Filter {
+        command: String,
+        first_line: usize,
+        last_line: usize,
+        input: String,
+    },
     /// `:!cmd` without a range: run `command` and show its output; the text
     /// is unchanged.
-    Shell { command: String },
+    Shell {
+        command: String,
+    },
     /// `q:` (`Command`), `q/` and `q?` (`Search`): show that history
     /// ([`Vim::history`]); a chosen line is answered as the prompt's would
     /// be, through [`Vim::submit_command_line`] or [`Vim::submit_search`].
     HistoryWindow(HistoryKind),
     /// `m{A-Z}`: remember this position for global mark `name` (the host
     /// keeps the file). `line` is 1-based, `column` a byte offset in it.
-    SetGlobalMark { name: char, pos: usize, line: usize, column: usize },
+    SetGlobalMark {
+        name: char,
+        pos: usize,
+        line: usize,
+        column: usize,
+    },
     /// `'{A-Z0-9}` and `` `{A-Z0-9} ``: go to global mark `name` (to its
     /// line's first non-blank when `linewise`); in this text, answer with
     /// [`Vim::jump_to`].
-    JumpToGlobalMark { name: char, linewise: bool },
+    JumpToGlobalMark {
+        name: char,
+        linewise: bool,
+    },
 }
 
 /// The prompt histories, `q:` and `q/`.
@@ -362,7 +399,12 @@ pub(crate) enum Repeatable {
     Normal(Cmd),
     /// A visual-mode command, on the same extent from the cursor: lines and
     /// (for one line) graphemes, or the block's height and width.
-    Visual { cmd: Cmd, kind: VKind, lines: usize, width: usize },
+    Visual {
+        cmd: Cmd,
+        kind: VKind,
+        lines: usize,
+        width: usize,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -378,7 +420,11 @@ pub(crate) struct RepeatRec {
 /// A prompt the engine waits on.
 #[derive(Clone, Debug)]
 pub(crate) enum Prompt {
-    Search { forward: bool, cmd: Cmd, visual: bool },
+    Search {
+        forward: bool,
+        cmd: Cmd,
+        visual: bool,
+    },
     Command,
     /// `:s///c` asking about each match.
     Confirm(Box<ex::Confirm>),
@@ -548,7 +594,8 @@ fn undo_cursor_fix(state: &EditorState) -> Option<Transaction> {
     let from = state.selection().ranges().iter().map(|r| r.from).min().unwrap_or(main.from);
     let pos = buf.clamp_normal(from);
     let sel = state.selection();
-    (sel.ranges().len() > 1 || !main.is_empty() || main.head() != pos).then(|| state.select(EditorSelection::single_cursor(pos)).add_to_history(false))
+    (sel.ranges().len() > 1 || !main.is_empty() || main.head() != pos)
+        .then(|| state.select(EditorSelection::single_cursor(pos)).add_to_history(false))
 }
 
 impl Vim {
@@ -760,7 +807,17 @@ impl Vim {
         self.pending.clear();
         let pos = state.selection().main().head();
         self.begin_change();
-        self.mode = ModeState::Insert(Session { begin: None, at: InsertAt::Before, count: 1, start: pos, end: pos, replace: false, replaced: vec![], block: false, backspaced: 0 });
+        self.mode = ModeState::Insert(Session {
+            begin: None,
+            at: InsertAt::Before,
+            count: 1,
+            start: pos,
+            end: pos,
+            replace: false,
+            replaced: vec![],
+            block: false,
+            backspaced: 0,
+        });
     }
 
     /// The host replaced the whole text (a chat composer cleared after
@@ -1336,7 +1393,9 @@ impl Vim {
                 let st = run.state();
                 let head = st.selection().main().head();
                 match self.resume_pos.take() {
-                    Some(p) if p != head && p <= st.doc().len() && Buf::new(st).clamp_normal(p) == head => (p, Some(st.select(EditorSelection::single_cursor(p)))),
+                    Some(p) if p != head && p <= st.doc().len() && Buf::new(st).clamp_normal(p) == head => {
+                        (p, Some(st.select(EditorSelection::single_cursor(p))))
+                    }
                     _ => (head, None),
                 }
             };
@@ -1417,4 +1476,3 @@ impl Vim {
         self.registers.get(name, || host.clipboard(), self.options.unnamed_clipboard)
     }
 }
-

@@ -3,10 +3,10 @@
 
 use super::{Call, Category, Effect, Tool, ToolResult, string};
 use crate::browser_pane::BrowserPane;
+pub use crate::chat::tab_control::*;
 use gpui_kit::*;
 use serde_json::json;
 use std::time::Instant;
-pub use crate::chat::tab_control::*;
 
 /// The tab a request is about: a web tab, or a terminal when `tab` names one.
 struct Target {
@@ -29,7 +29,11 @@ fn target(call: &Call, cx: &App) -> Result<Target, String> {
         let cwd = terminal.pane.read(cx).terminal().and_then(|t| t.cwd());
         let folder = cwd.as_deref().map(super::terminal::folder_name).unwrap_or_else(|| "terminal".into());
         // The cards name its folder by its last part.
-        let site = cwd.as_deref().and_then(|cwd| cwd.file_name()).map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| folder.clone());
+        let site = cwd
+            .as_deref()
+            .and_then(|cwd| cwd.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| folder.clone());
         let named = format!("terminal [{}] “{}” (in {folder})", terminal.id, terminal.title);
         return Ok(Target { id: terminal.id, pane: terminal.pane.downgrade().into(), terminal: true, title: terminal.title, site, named });
     }
@@ -55,7 +59,11 @@ fn request_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
     let Some(chat) = call.chat.clone() else {
         return super::ready(Ok(format!("Granted: the developer screen may act in any tab, {named} included.")));
     };
-    let (works, own) = if tab.terminal { ("run_in_terminal, send_terminal_keys and close_terminal work in it", "open_terminal opens a terminal of your own") } else { ("click_on_page, type_on_page, scroll_page and navigate_tab work in it", "browse opens a tab of your own") };
+    let (works, own) = if tab.terminal {
+        ("run_in_terminal, send_terminal_keys and close_terminal work in it", "open_terminal opens a terminal of your own")
+    } else {
+        ("click_on_page, type_on_page, scroll_page and navigate_tab work in it", "browse opens a tab of your own")
+    };
     let control = TabControl::of(tab.pane.entity_id(), cx);
     if control.lets(&chat) {
         let whose = if control.owner.is_some() { "is this chat's own tab" } else { "is granted to this chat already" };
@@ -81,7 +89,11 @@ fn request_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
     let (id, mut answer) = control_entity.update(cx, |control, cx| control.ask(request, cx));
     let pane = tab.pane;
     let vault = call.vault.clone();
-    let instead = if tab.terminal { "read it with read_terminal, open your own with open_terminal" } else { "read it, open your own tab with browse" };
+    let instead = if tab.terminal {
+        "read it with read_terminal, open your own with open_terminal"
+    } else {
+        "read it, open your own tab with browse"
+    };
     cx.spawn(async move |cx: &mut AsyncApp| {
         let started = Instant::now();
         loop {
@@ -118,7 +130,9 @@ fn capitalized(text: &str) -> String {
 
 fn hand_over_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
     let Some(task) = call.args.text("task").map(|r| r.trim().to_owned()).filter(|r| !r.is_empty()) else {
-        return super::ready(Err("Give `task`: one short line telling the user what to do in the tab (\"Sign in to example.com\").".into()));
+        return super::ready(
+            Err("Give `task`: one short line telling the user what to do in the tab (\"Sign in to example.com\").".into()),
+        );
     };
     let tab = match target(&call, cx) {
         Ok(tab) => tab,
@@ -190,39 +204,42 @@ fn hand_over_tab(call: Call, cx: &mut App) -> Task<ToolResult> {
 }
 
 pub fn tools() -> Vec<Tool> {
-    vec![Tool {
-        name: "hand_over_tab",
-        category: Category::Web,
-        effect: Effect::Shows,
-        description: "Hand a web tab or a terminal to the user for a step that is theirs to do: a CAPTCHA or bot check that didn't clear, signing in, a two-factor code, a password or passphrase prompt in a terminal (sudo, ssh, gh auth), or anything that pays, sends money or agrees to terms. `task` (one short line) is shown with Done and Skip, in the chat and on the tab, which comes on screen; the call waits while your turn runs and returns Done (read the page or terminal again, it has changed) or Skipped. Never try to solve these steps yourself or ask for passwords or codes in the chat.",
-        schema: || {
-            (
-                json!({
-                    "tab": string("The web tab or terminal: its id from list_tabs, or the address a web tab shows. Default: the focused web tab, else the one viewed last."),
-                    "task": string("One short line: what the user should do in the tab (\"Sign in to example.com\", \"Complete the site's check\")."),
-                }),
-                &["task"],
-            )
+    vec![
+        Tool {
+            name: "hand_over_tab",
+            category: Category::Web,
+            effect: Effect::Shows,
+            description: "Hand a web tab or a terminal to the user for a step that is theirs to do: a CAPTCHA or bot check that didn't clear, signing in, a two-factor code, a password or passphrase prompt in a terminal (sudo, ssh, gh auth), or anything that pays, sends money or agrees to terms. `task` (one short line) is shown with Done and Skip, in the chat and on the tab, which comes on screen; the call waits while your turn runs and returns Done (read the page or terminal again, it has changed) or Skipped. Never try to solve these steps yourself or ask for passwords or codes in the chat.",
+            schema: || {
+                (
+                    json!({
+                        "tab": string("The web tab or terminal: its id from list_tabs, or the address a web tab shows. Default: the focused web tab, else the one viewed last."),
+                        "task": string("One short line: what the user should do in the tab (\"Sign in to example.com\", \"Complete the site's check\")."),
+                    }),
+                    &["task"],
+                )
+            },
+            title: |_, now| (if now { "Waiting for you in a tab" } else { "Handed a tab to you" }).to_owned(),
+            run: hand_over_tab,
         },
-        title: |_, now| (if now { "Waiting for you in a tab" } else { "Handed a tab to you" }).to_owned(),
-        run: hand_over_tab,
-    }, Tool {
-        name: "request_tab",
-        category: Category::Web,
-        effect: Effect::Shows,
-        description: "Ask the user to let this chat act in one of their web tabs or terminals: click_on_page, type_on_page, scroll_page and navigate_tab work only in web tabs this chat opened with browse or was granted, and run_in_terminal, send_terminal_keys and close_terminal only in terminals it opened with open_terminal or was granted. Reading tools work on every tab without asking. `reason` (one short line, what you'll do) is shown to the user with Allow and Deny, in the chat and on the tab; the call waits for their answer while your turn runs and returns Granted or Denied. A grant lasts until the user takes the tab back. Never ask for another chat's tab, and ask for a terminal only when the user wants you to use it.",
-        schema: || {
-            (
-                json!({
-                    "tab": string("The web tab or terminal: its id from list_tabs, or the address a web tab shows. Default: the focused web tab, else the one viewed last."),
-                    "reason": string("One short line the user sees: what you will do in the tab (\"Fill in the shipping form\")."),
-                }),
-                &["reason"],
-            )
+        Tool {
+            name: "request_tab",
+            category: Category::Web,
+            effect: Effect::Shows,
+            description: "Ask the user to let this chat act in one of their web tabs or terminals: click_on_page, type_on_page, scroll_page and navigate_tab work only in web tabs this chat opened with browse or was granted, and run_in_terminal, send_terminal_keys and close_terminal only in terminals it opened with open_terminal or was granted. Reading tools work on every tab without asking. `reason` (one short line, what you'll do) is shown to the user with Allow and Deny, in the chat and on the tab; the call waits for their answer while your turn runs and returns Granted or Denied. A grant lasts until the user takes the tab back. Never ask for another chat's tab, and ask for a terminal only when the user wants you to use it.",
+            schema: || {
+                (
+                    json!({
+                        "tab": string("The web tab or terminal: its id from list_tabs, or the address a web tab shows. Default: the focused web tab, else the one viewed last."),
+                        "reason": string("One short line the user sees: what you will do in the tab (\"Fill in the shipping form\")."),
+                    }),
+                    &["reason"],
+                )
+            },
+            title: |_, now| (if now { "Asking to use a tab" } else { "Asked to use a tab" }).to_owned(),
+            run: request_tab,
         },
-        title: |_, now| (if now { "Asking to use a tab" } else { "Asked to use a tab" }).to_owned(),
-        run: request_tab,
-    }]
+    ]
 }
 
 #[cfg(test)]

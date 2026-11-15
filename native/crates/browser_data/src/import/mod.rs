@@ -251,12 +251,7 @@ pub struct ImportContext<'a> {
 impl<'a> ImportContext<'a> {
     /// A context outside a registry run: an importer's own tests, or a
     /// preview of what it would bring (`firefox::preview_session`).
-    pub fn for_test(
-        profile: &'a SourceProfile,
-        kind: DataKind,
-        snapshots: &'a snapshot::Snapshots,
-        cancel: &'a AtomicBool,
-    ) -> Self {
+    pub fn for_test(profile: &'a SourceProfile, kind: DataKind, snapshots: &'a snapshot::Snapshots, cancel: &'a AtomicBool) -> Self {
         static NO_EVENTS: fn(ImportEvent) = |_| {};
         ImportContext { profile, kind, snapshots, events: &NO_EVENTS, cancel, prompter: &Decline }
     }
@@ -395,12 +390,8 @@ impl Registry {
     /// The kinds the profile's family has importers for, in run order, with
     /// what each found.
     pub fn available(&self, profile: &SourceProfile) -> Vec<(DataKind, Probe)> {
-        let mut kinds: Vec<(DataKind, Probe)> = self
-            .importers
-            .iter()
-            .filter(|i| i.family() == profile.browser.family)
-            .map(|i| (i.kind(), i.probe(profile)))
-            .collect();
+        let mut kinds: Vec<(DataKind, Probe)> =
+            self.importers.iter().filter(|i| i.family() == profile.browser.family).map(|i| (i.kind(), i.probe(profile))).collect();
         kinds.sort_by_key(|(kind, _)| *kind);
         kinds
     }
@@ -483,7 +474,12 @@ mod tests {
     }
 
     fn profile() -> SourceProfile {
-        SourceProfile { browser: profiles::browser("zen").unwrap(), name: "Default".into(), path: "/nonexistent/abc.Default".into(), default: true }
+        SourceProfile {
+            browser: profiles::browser("zen").unwrap(),
+            name: "Default".into(),
+            path: "/nonexistent/abc.Default".into(),
+            default: true,
+        }
     }
 
     #[test]
@@ -494,11 +490,17 @@ mod tests {
             registry.register(Arc::new(Fake { kind, fail, ran: ran.clone() }));
         }
         let events = Mutex::new(Vec::new());
-        let request = ImportRequest { profile: profile(), kinds: vec![DataKind::Cookies, DataKind::History, DataKind::Bookmarks, DataKind::Passwords] };
+        let request = ImportRequest {
+            profile: profile(),
+            kinds: vec![DataKind::Cookies, DataKind::History, DataKind::Bookmarks, DataKind::Passwords],
+        };
         let report = registry.run(&request, &|event| events.lock().unwrap().push(format!("{event:?}")), &AtomicBool::new(false), &Decline);
         assert_eq!(*ran.lock().unwrap(), [DataKind::Bookmarks, DataKind::History, DataKind::Cookies]);
         let results: Vec<(DataKind, bool)> = report.kinds.iter().map(|k| (k.kind, k.result.is_ok())).collect();
-        assert_eq!(results, [(DataKind::Bookmarks, true), (DataKind::History, false), (DataKind::Passwords, false), (DataKind::Cookies, true)]);
+        assert_eq!(
+            results,
+            [(DataKind::Bookmarks, true), (DataKind::History, false), (DataKind::Passwords, false), (DataKind::Cookies, true)]
+        );
         assert!(report.summary()[0].starts_with("Bookmarks: 2 added"));
         assert_eq!(events.lock().unwrap().iter().filter(|e| e.starts_with("Progress")).count(), 3);
     }

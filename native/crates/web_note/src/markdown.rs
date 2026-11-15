@@ -47,12 +47,21 @@ pub fn convert(html: &str, base: Option<&str>) -> Converted {
     let dom = html5ever::parse_document(RcDom::default(), Default::default()).one(html);
     let base = base.and_then(|b| Url::parse(b).ok());
     let body = find(&dom.document, "body").unwrap_or_else(|| dom.document.clone());
-    let mut converter = Converter { base, footnotes: Vec::new(), images: Vec::new(), table_depth: 0, footnote_count: 0, headings: None, body: body.clone() };
+    let mut converter = Converter {
+        base,
+        footnotes: Vec::new(),
+        images: Vec::new(),
+        table_depth: 0,
+        footnote_count: 0,
+        headings: None,
+        body: body.clone(),
+    };
     let mut blocks = Vec::new();
     converter.blocks(&body, &mut blocks);
     let mut markdown = blocks.join("\n\n");
     if !converter.footnotes.is_empty() {
-        let definitions: Vec<String> = converter.footnotes.iter().map(|(label, text)| format!("[^{label}]: {}", indent_rest(text, 4))).collect();
+        let definitions: Vec<String> =
+            converter.footnotes.iter().map(|(label, text)| format!("[^{label}]: {}", indent_rest(text, 4))).collect();
         if !markdown.is_empty() {
             markdown.push_str("\n\n");
         }
@@ -101,10 +110,54 @@ fn heading_ids(node: &Handle, out: &mut std::collections::HashMap<String, String
 fn is_block_tag(tag: &str) -> bool {
     matches!(
         tag,
-        "address" | "article" | "aside" | "blockquote" | "body" | "center" | "dd" | "details" | "dialog" | "dir" | "div" | "dl" | "dt" | "fieldset"
-            | "figcaption" | "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "li" | "main"
-            | "menu" | "nav" | "ol" | "p" | "pre" | "section" | "summary" | "table" | "tbody" | "td" | "tfoot" | "th" | "thead" | "tr" | "ul"
-            | "iframe" | "video" | "audio" | "picture-block"
+        "address"
+            | "article"
+            | "aside"
+            | "blockquote"
+            | "body"
+            | "center"
+            | "dd"
+            | "details"
+            | "dialog"
+            | "dir"
+            | "div"
+            | "dl"
+            | "dt"
+            | "fieldset"
+            | "figcaption"
+            | "figure"
+            | "footer"
+            | "form"
+            | "h1"
+            | "h2"
+            | "h3"
+            | "h4"
+            | "h5"
+            | "h6"
+            | "header"
+            | "hgroup"
+            | "hr"
+            | "li"
+            | "main"
+            | "menu"
+            | "nav"
+            | "ol"
+            | "p"
+            | "pre"
+            | "section"
+            | "summary"
+            | "table"
+            | "tbody"
+            | "td"
+            | "tfoot"
+            | "th"
+            | "thead"
+            | "tr"
+            | "ul"
+            | "iframe"
+            | "video"
+            | "audio"
+            | "picture-block"
     )
 }
 
@@ -112,8 +165,23 @@ fn is_block_tag(tag: &str) -> bool {
 fn is_skipped(tag: &str) -> bool {
     matches!(
         tag,
-        "script" | "style" | "noscript" | "template" | "button" | "select" | "textarea" | "input" | "svg" | "canvas" | "object" | "embed" | "head" | "title"
-            | "meta" | "link" | "nav"
+        "script"
+            | "style"
+            | "noscript"
+            | "template"
+            | "button"
+            | "select"
+            | "textarea"
+            | "input"
+            | "svg"
+            | "canvas"
+            | "object"
+            | "embed"
+            | "head"
+            | "title"
+            | "meta"
+            | "link"
+            | "nav"
     )
 }
 
@@ -238,7 +306,8 @@ fn has_block_descendant(node: &Handle) -> bool {
 }
 
 fn is_footnotes(node: &Handle) -> bool {
-    attr_ref(node, "id", |id| id == "footnotes").unwrap_or(false) || ((is(node, "section") || is(node, "div") || is(node, "ol")) && has_class(node, "footnotes"))
+    attr_ref(node, "id", |id| id == "footnotes").unwrap_or(false)
+        || ((is(node, "section") || is(node, "div") || is(node, "ol")) && has_class(node, "footnotes"))
 }
 
 impl Converter {
@@ -407,7 +476,10 @@ impl Converter {
         // A task list item's checkbox.
         let mut boxes = Vec::new();
         find_all(node, &|n| is(n, "input") && attr(n, "type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox")), &mut boxes);
-        let task = boxes.first().filter(|b| !has_block_ancestor_below(node, b)).map(|b| if attr(b, "checked").is_some() { "[x] " } else { "[ ] " });
+        let task = boxes
+            .first()
+            .filter(|b| !has_block_ancestor_below(node, b))
+            .map(|b| if attr(b, "checked").is_some() { "[x] " } else { "[ ] " });
         let mut blocks = Vec::new();
         self.blocks(node, &mut blocks);
         let width = marker.len();
@@ -719,7 +791,11 @@ impl Converter {
         }
         let mut inner = String::new();
         self.inline_children(node, &mut inner);
-        let joined = if inner.contains('\n') { std::borrow::Cow::Owned(inner.replace('\n', " ")) } else { std::borrow::Cow::Borrowed(inner.as_str()) };
+        let joined = if inner.contains('\n') {
+            std::borrow::Cow::Owned(inner.replace('\n', " "))
+        } else {
+            std::borrow::Cow::Borrowed(inner.as_str())
+        };
         let text = collapse_spaces(&joined);
         let text = text.trim();
         // A same-page link to a heading becomes the note's own heading link.
@@ -748,7 +824,11 @@ impl Converter {
             return;
         }
         // Other same-page anchors and scripts keep their words only.
-        let target = if href.is_empty() || href.starts_with('#') || href.to_ascii_lowercase().starts_with("javascript:") { None } else { self.absolute(href) };
+        let target = if href.is_empty() || href.starts_with('#') || href.to_ascii_lowercase().starts_with("javascript:") {
+            None
+        } else {
+            self.absolute(href)
+        };
         match target {
             Some(url) if !text.is_empty() => {
                 if inner.starts_with(' ') && !out.ends_with(' ') && !out.is_empty() {
@@ -768,10 +848,10 @@ impl Converter {
     }
 
     fn image(&mut self, node: &Handle, out: &mut String) {
-        let source = attr(node, "src")
-            .filter(|s| !s.trim().is_empty() && !s.starts_with("data:"))
-            .or_else(|| attr(node, "data-src"))
-            .or_else(|| attr(node, "srcset").and_then(|s| s.split(',').next().map(|c| c.split_whitespace().next().unwrap_or("").to_owned())));
+        let source =
+            attr(node, "src").filter(|s| !s.trim().is_empty() && !s.starts_with("data:")).or_else(|| attr(node, "data-src")).or_else(
+                || attr(node, "srcset").and_then(|s| s.split(',').next().map(|c| c.split_whitespace().next().unwrap_or("").to_owned())),
+            );
         let Some(source) = source.filter(|s| !s.trim().is_empty() && !s.starts_with("data:")) else { return };
         let Some(url) = self.absolute(source.trim()) else { return };
         // Alt text is text: escaped like any (some sites put markup in it).
@@ -799,7 +879,10 @@ impl Converter {
             "audio" => "Audio",
             _ => "Embedded content",
         };
-        let title = attr(node, "title").map(|t| collapse_whitespace(&t).trim().to_owned()).filter(|t| !t.is_empty()).unwrap_or_else(|| label.to_owned());
+        let title = attr(node, "title")
+            .map(|t| collapse_whitespace(&t).trim().to_owned())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| label.to_owned());
         out.push_str(&format!("[{}]({})", escape(&title), destination(&url)));
     }
 
@@ -820,8 +903,44 @@ impl Converter {
 /// parsing serializes unchanged: a lowercase named host, then a path, and
 /// only characters no part of it percent-encodes; no port, user, dot
 /// segments or backslashes. Anything else is parsed.
-const SUPERSCRIPTS: &[(char, char)] = &[('0', '⁰'), ('1', '¹'), ('2', '²'), ('3', '³'), ('4', '⁴'), ('5', '⁵'), ('6', '⁶'), ('7', '⁷'), ('8', '⁸'), ('9', '⁹'), ('+', '⁺'), ('-', '⁻'), ('−', '⁻'), ('=', '⁼'), ('(', '⁽'), (')', '⁾'), ('n', 'ⁿ'), ('i', 'ⁱ')];
-const SUBSCRIPTS: &[(char, char)] = &[('0', '₀'), ('1', '₁'), ('2', '₂'), ('3', '₃'), ('4', '₄'), ('5', '₅'), ('6', '₆'), ('7', '₇'), ('8', '₈'), ('9', '₉'), ('+', '₊'), ('-', '₋'), ('−', '₋'), ('=', '₌'), ('(', '₍'), (')', '₎')];
+const SUPERSCRIPTS: &[(char, char)] = &[
+    ('0', '⁰'),
+    ('1', '¹'),
+    ('2', '²'),
+    ('3', '³'),
+    ('4', '⁴'),
+    ('5', '⁵'),
+    ('6', '⁶'),
+    ('7', '⁷'),
+    ('8', '⁸'),
+    ('9', '⁹'),
+    ('+', '⁺'),
+    ('-', '⁻'),
+    ('−', '⁻'),
+    ('=', '⁼'),
+    ('(', '⁽'),
+    (')', '⁾'),
+    ('n', 'ⁿ'),
+    ('i', 'ⁱ'),
+];
+const SUBSCRIPTS: &[(char, char)] = &[
+    ('0', '₀'),
+    ('1', '₁'),
+    ('2', '₂'),
+    ('3', '₃'),
+    ('4', '₄'),
+    ('5', '₅'),
+    ('6', '₆'),
+    ('7', '₇'),
+    ('8', '₈'),
+    ('9', '₉'),
+    ('+', '₊'),
+    ('-', '₋'),
+    ('−', '₋'),
+    ('=', '₌'),
+    ('(', '₍'),
+    (')', '₎'),
+];
 
 fn plain_absolute(href: &str) -> bool {
     let rest = match href.strip_prefix("https://").or_else(|| href.strip_prefix("http://")) {
@@ -839,7 +958,9 @@ fn plain_absolute(href: &str) -> bool {
     if !host_ok {
         return false;
     }
-    if !path.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~!$&()*+,;=:@/?#%".contains(&b)) || path.bytes().filter(|&b| b == b'#').count() > 1 {
+    if !path.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~!$&()*+,;=:@/?#%".contains(&b))
+        || path.bytes().filter(|&b| b == b'#').count() > 1
+    {
         return false;
     }
     // Dot segments, plain or encoded (`%2e`), are resolved by parsing.
@@ -927,7 +1048,9 @@ fn code_block(pre: &Handle) -> String {
         .flatten()
         .find_map(|n| {
             attr(&n, "data-lang").or_else(|| attr(&n, "data-language")).filter(|l| !l.trim().is_empty()).or_else(|| {
-                attr(&n, "class").and_then(|c| c.split_whitespace().find_map(|c| c.strip_prefix("language-").or_else(|| c.strip_prefix("lang-")).map(str::to_owned)))
+                attr(&n, "class").and_then(|c| {
+                    c.split_whitespace().find_map(|c| c.strip_prefix("language-").or_else(|| c.strip_prefix("lang-")).map(str::to_owned))
+                })
             })
         })
         .map(|l| l.trim().to_lowercase())
@@ -970,7 +1093,10 @@ fn youtube_id(url: &str) -> Option<String> {
     let id = match host {
         "youtube.com" | "youtube-nocookie.com" => {
             let path = parsed.path();
-            path.strip_prefix("/embed/").or_else(|| path.strip_prefix("/shorts/")).map(str::to_owned).or_else(|| parsed.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.into_owned()))?
+            path.strip_prefix("/embed/")
+                .or_else(|| path.strip_prefix("/shorts/"))
+                .map(str::to_owned)
+                .or_else(|| parsed.query_pairs().find(|(k, _)| k == "v").map(|(_, v)| v.into_owned()))?
         }
         "youtu.be" => parsed.path().trim_start_matches('/').to_owned(),
         _ => return None,
@@ -1258,7 +1384,9 @@ fn escape_line_start(line: &str) -> std::borrow::Cow<'_, str> {
         b'#' if !line.starts_with("\\#") => return std::borrow::Cow::Owned(format!("\\{line}")),
         b'>' => return std::borrow::Cow::Owned(format!("\\{line}")),
         b'-' | b'+' if bytes.get(1).is_none_or(|b| *b == b' ') => return std::borrow::Cow::Owned(format!("\\{line}")),
-        b'-' if line.chars().all(|c| c == '-' || c == ' ') && line.matches('-').count() >= 3 => return std::borrow::Cow::Owned(format!("\\{line}")),
+        b'-' if line.chars().all(|c| c == '-' || c == ' ') && line.matches('-').count() >= 3 => {
+            return std::borrow::Cow::Owned(format!("\\{line}"));
+        }
         b'=' if line.chars().all(|c| c == '=' || c == ' ') => return std::borrow::Cow::Owned(format!("\\{line}")),
         b'0'..=b'9' => {
             let digits = line.chars().take_while(char::is_ascii_digit).count();
@@ -1387,26 +1515,44 @@ mod tests {
 
     #[test]
     fn headings_paragraphs_and_emphasis() {
-        assert_eq!(md("<h2>Intro</h2><p>Some <strong>bold</strong> and <em> italic </em>text.</p>"), "## Intro\n\nSome **bold** and *italic* text.\n");
+        assert_eq!(
+            md("<h2>Intro</h2><p>Some <strong>bold</strong> and <em> italic </em>text.</p>"),
+            "## Intro\n\nSome **bold** and *italic* text.\n"
+        );
         assert_eq!(md("<p>a<br>b</p>"), "a\nb\n");
         assert_eq!(md("<p><del>gone</del> <mark>marked</mark></p>"), "~~gone~~ ==marked==\n");
     }
 
     #[test]
     fn escapes_vault_syntax() {
-        assert_eq!(md("<p>#rust is fun, costs $5 and $10, [[not a link]], ==not== %%no%% 2*3</p>"), "\\#rust is fun, costs \\$5 and \\$10, \\[\\[not a link\\]\\], \\=\\=not\\=\\= \\%\\%no\\%\\% 2\\*3\n");
-        assert_eq!(md("<p># not a heading</p><p>- not a list</p><p>1. not a list</p><p>&gt; no quote</p>"), "\\# not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\> no quote\n");
-        assert_eq!(md("<p>snake_case and _emphasis_ and &lt;div&gt; and &amp;amp;</p>"), "snake_case and \\_emphasis\\_ and \\<div> and \\&amp;\n");
+        assert_eq!(
+            md("<p>#rust is fun, costs $5 and $10, [[not a link]], ==not== %%no%% 2*3</p>"),
+            "\\#rust is fun, costs \\$5 and \\$10, \\[\\[not a link\\]\\], \\=\\=not\\=\\= \\%\\%no\\%\\% 2\\*3\n"
+        );
+        assert_eq!(
+            md("<p># not a heading</p><p>- not a list</p><p>1. not a list</p><p>&gt; no quote</p>"),
+            "\\# not a heading\n\n\\- not a list\n\n1\\. not a list\n\n\\> no quote\n"
+        );
+        assert_eq!(
+            md("<p>snake_case and _emphasis_ and &lt;div&gt; and &amp;amp;</p>"),
+            "snake_case and \\_emphasis\\_ and \\<div> and \\&amp;\n"
+        );
         assert_eq!(md("<p>C# and issue # 5</p>"), "C# and issue # 5\n");
     }
 
     #[test]
     fn links_and_images_absolute() {
-        let converted = convert("<p><a href=\"/about\">About</a> <a href=\"#top\">top</a> <img src=\"img/a b.png\" alt=\"A [b]\"></p>", Some("https://example.com/blog/post"));
+        let converted = convert(
+            "<p><a href=\"/about\">About</a> <a href=\"#top\">top</a> <img src=\"img/a b.png\" alt=\"A [b]\"></p>",
+            Some("https://example.com/blog/post"),
+        );
         assert_eq!(converted.markdown, "[About](https://example.com/about) top ![A b](https://example.com/blog/img/a%20b.png)\n");
         assert_eq!(converted.images, ["https://example.com/blog/img/a%20b.png"]);
         assert_eq!(md("<p><a href=\"javascript:void(0)\">x</a></p>"), "x\n");
-        assert_eq!(md("<img src=\"/a.png\" alt=\"&lt;a href=&quot;x&quot;&gt;Teams&lt;/a&gt; $5\">"), "![\\<a href=\"x\">Teams\\</a> \\$5](https://example.com/a.png)\n");
+        assert_eq!(
+            md("<img src=\"/a.png\" alt=\"&lt;a href=&quot;x&quot;&gt;Teams&lt;/a&gt; $5\">"),
+            "![\\<a href=\"x\">Teams\\</a> \\$5](https://example.com/a.png)\n"
+        );
     }
 
     #[test]
@@ -1417,7 +1563,10 @@ mod tests {
 
     #[test]
     fn code_blocks_keep_their_language_and_text() {
-        assert_eq!(md("<pre><code data-lang=\"rust\">fn main() {\n    let x = 1;\n}\n</code></pre>"), "```rust\nfn main() {\n    let x = 1;\n}\n```\n");
+        assert_eq!(
+            md("<pre><code data-lang=\"rust\">fn main() {\n    let x = 1;\n}\n</code></pre>"),
+            "```rust\nfn main() {\n    let x = 1;\n}\n```\n"
+        );
         assert_eq!(md("<pre><code class=\"language-py\">a = \"```\"</code></pre>"), "````py\na = \"```\"\n````\n");
         assert_eq!(md("<p>Use <code>a*b</code> or <code>`x`</code></p>"), "Use `a*b` or `` `x` ``\n");
     }
@@ -1426,7 +1575,10 @@ mod tests {
     fn lists_nested_and_tasks() {
         assert_eq!(md("<ul><li>one</li><li>two<ul><li>inner</li></ul></li></ul>"), "- one\n- two\n  - inner\n");
         assert_eq!(md("<ol start=\"3\"><li>c</li><li>d</li></ol>"), "3. c\n4. d\n");
-        assert_eq!(md("<ul><li><input type=\"checkbox\" checked> done</li><li><input type=\"checkbox\"> todo</li></ul>"), "- [x] done\n- [ ] todo\n");
+        assert_eq!(
+            md("<ul><li><input type=\"checkbox\" checked> done</li><li><input type=\"checkbox\"> todo</li></ul>"),
+            "- [x] done\n- [ ] todo\n"
+        );
         assert_eq!(md("<ul><li><p>first</p><p>more</p></li><li><p>second</p></li></ul>"), "- first\n\n  more\n\n- second\n");
     }
 
@@ -1454,7 +1606,12 @@ mod tests {
     fn tables_with_spans() {
         let html = "<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td colspan=\"2\">wide | cell</td></tr><tr><td>1</td><td><p>x</p><p>y</p></td></tr></tbody></table>";
         assert_eq!(md(html), "| A | B |\n| --- | --- |\n| wide \\| cell |  |\n| 1 | x · y |\n");
-        assert_eq!(md("<table><tr><th>A</th><th>B</th></tr><tr><td>k</td><td><p>One.</p><p>Two</p><ul><li>x</li><li>y</li></ul></td></tr></table>"), "| A | B |\n| --- | --- |\n| k | One. Two · • x · • y |\n");
+        assert_eq!(
+            md(
+                "<table><tr><th>A</th><th>B</th></tr><tr><td>k</td><td><p>One.</p><p>Two</p><ul><li>x</li><li>y</li></ul></td></tr></table>"
+            ),
+            "| A | B |\n| --- | --- |\n| k | One. Two · • x · • y |\n"
+        );
         assert_eq!(md("<p>10<sup>9</sup> H<sub>2</sub>O, 4<sup>th</sup> and x<sup>n+1</sup></p>"), "10⁹ H₂O, 4th and xⁿ⁺¹\n");
         assert_eq!(md("<table><tr><td>layout</td></tr></table>"), "layout\n");
     }
@@ -1471,15 +1628,24 @@ mod tests {
     fn one_line_pre_in_a_paragraph_is_a_code_span() {
         assert_eq!(md("<p>calls to <pre><code>MakeRequest</code></pre> decrease</p>"), "calls to `MakeRequest` decrease\n");
         assert_eq!(md("<pre><code>MakeRequest</code></pre>"), "```\nMakeRequest\n```\n");
-        assert_eq!(md("<ul><li>The frontend calls <pre><code>MakeRequest</code></pre> at a constant rate</li></ul>"), "- The frontend calls `MakeRequest` at a constant rate\n");
+        assert_eq!(
+            md("<ul><li>The frontend calls <pre><code>MakeRequest</code></pre> at a constant rate</li></ul>"),
+            "- The frontend calls `MakeRequest` at a constant rate\n"
+        );
         assert_eq!(md("<p>Run:</p> <pre><code>make</code></pre> <p>then</p>"), "Run:\n\n```\nmake\n```\n\nthen\n");
     }
 
     #[test]
     fn quotes_callouts_figures_and_video() {
         assert_eq!(md("<blockquote><p>One</p><p>Two</p></blockquote>"), "> One\n>\n> Two\n");
-        assert_eq!(md("<figure><img src=\"/a.png\" alt=\"A\"><figcaption>The caption</figcaption></figure>"), "![A](https://example.com/a.png)\n\n*The caption*\n");
-        assert_eq!(md("<iframe src=\"https://www.youtube.com/embed/dQw4w9WgXcQ?si=1\"></iframe>"), "![](https://www.youtube.com/watch?v=dQw4w9WgXcQ)\n");
+        assert_eq!(
+            md("<figure><img src=\"/a.png\" alt=\"A\"><figcaption>The caption</figcaption></figure>"),
+            "![A](https://example.com/a.png)\n\n*The caption*\n"
+        );
+        assert_eq!(
+            md("<iframe src=\"https://www.youtube.com/embed/dQw4w9WgXcQ?si=1\"></iframe>"),
+            "![](https://www.youtube.com/watch?v=dQw4w9WgXcQ)\n"
+        );
     }
 
     #[test]

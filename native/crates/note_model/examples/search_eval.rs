@@ -7,9 +7,12 @@ fn walk(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, St
     for e in rd.flatten() {
         let p = e.path();
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with('.') { continue; }
-        if p.is_dir() { walk(&p, root, out); }
-        else if name.ends_with(".md") {
+        if name.starts_with('.') {
+            continue;
+        }
+        if p.is_dir() {
+            walk(&p, root, out);
+        } else if name.ends_with(".md") {
             if let Ok(t) = std::fs::read_to_string(&p) {
                 out.push((p.strip_prefix(root).unwrap().to_string_lossy().into_owned(), t));
             }
@@ -36,7 +39,8 @@ fn main() {
         for q in v["queries"].as_array().unwrap() {
             let r = index.search(q["query"].as_str().unwrap(), &SearchOptions { limit: 100, ..Default::default() });
             let mut seen = std::collections::HashSet::new();
-            let ranked: Vec<String> = r.pages.iter().chain(&r.blocks).map(|h| h.path.clone()).filter(|p| seen.insert(p.clone())).take(50).collect();
+            let ranked: Vec<String> =
+                r.pages.iter().chain(&r.blocks).map(|h| h.path.clone()).filter(|p| seen.insert(p.clone())).take(50).collect();
             let pages: Vec<(String, u8)> = r.pages.iter().map(|h| (h.path.clone(), h.score)).collect();
             let mut seen_blocks = std::collections::HashSet::new();
             let blocks: Vec<String> = r.blocks.iter().map(|h| h.path.clone()).filter(|p| seen_blocks.insert(p.clone())).take(50).collect();
@@ -51,7 +55,9 @@ fn main() {
         let r = index.search(&q, &SearchOptions { limit: 100, ..Default::default() });
         let el = t.elapsed();
         println!("\n=== {q:?}  pages {} blocks {}  {:?}", r.page_count, r.block_count, el);
-        for h in r.pages.iter().take(limit) { println!("  P{} {}", h.score, h.path); }
+        for h in r.pages.iter().take(limit) {
+            println!("  P{} {}", h.score, h.path);
+        }
         for h in r.blocks.iter().take(limit) {
             let ex: String = h.text.chars().take(110).collect::<String>().replace('\n', " ");
             println!("  B{} {}  | {}", h.score, h.path, ex);

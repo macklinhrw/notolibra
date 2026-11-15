@@ -33,11 +33,11 @@
 
 use super::colors::{hsla, oklch};
 use super::notes::vault_books;
-use shelf::{Shelf, natural};
 use super::store;
 use epub::position::SavedPosition;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use serde_json::{Map, Value};
+use shelf::{Shelf, natural};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -56,7 +56,10 @@ pub(super) const NARROW: f32 = 640.;
 
 pub enum BooksPaneEvent {
     /// Open a book (`openNote(path, { ...linkOptions(event), keep: true })`).
-    Open { path: String, options: crate::host::LinkOptions },
+    Open {
+        path: String,
+        options: crate::host::LinkOptions,
+    },
     Patch(Map<String, Value>),
 }
 
@@ -266,7 +269,11 @@ impl BooksPane {
             goto_query: String::new(),
             goto_selected: 0,
             view: View::parse(&text("booksView")),
-            open: state.get("booksOpen").and_then(Value::as_array).map(|paths| paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()).unwrap_or_default(),
+            open: state
+                .get("booksOpen")
+                .and_then(Value::as_array)
+                .map(|paths| paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default(),
             order: match text("booksOrder").as_str() {
                 "title" => Order::Title,
                 "added" => Order::Added,
@@ -304,15 +311,18 @@ impl BooksPane {
             let books = task.await;
             let _ = this.update(cx, |this, cx| {
                 this.positions_seen = store::positions_revision();
-                let positions: HashMap<String, SavedPosition> = books.iter().filter_map(|(path, _)| store::position(&this.vault, path).map(|p| (path.clone(), p))).collect();
-                let same = books.len() == this.books.len() && books.iter().zip(&this.books).all(|((p, m), b)| *p == b.path && *m == b.modified);
+                let positions: HashMap<String, SavedPosition> =
+                    books.iter().filter_map(|(path, _)| store::position(&this.vault, path).map(|p| (path.clone(), p))).collect();
+                let same =
+                    books.len() == this.books.len() && books.iter().zip(&this.books).all(|((p, m), b)| *p == b.path && *m == b.modified);
                 if same && positions == this.positions {
                     return;
                 }
                 if !same {
                     let paths: Vec<String> = books.iter().map(|(path, _)| path.clone()).collect();
                     this.shelf = Shelf::build(&paths);
-                    this.books = books.into_iter().map(|(path, modified)| Book { name: epub::names::book_name(&path), path, modified }).collect();
+                    this.books =
+                        books.into_iter().map(|(path, modified)| Book { name: epub::names::book_name(&path), path, modified }).collect();
                     if let View::Folder(path) = &this.view
                         && this.shelf.find(path).is_none_or(|f| f == 0)
                     {
@@ -370,7 +380,12 @@ impl BooksPane {
 
     fn by_date(&self) -> Vec<usize> {
         let mut books: Vec<usize> = (0..self.books.len()).collect();
-        books.sort_by(|a, b| self.books[*b].modified.cmp(&self.books[*a].modified).then_with(|| natural(&self.books[*a].name.title, &self.books[*b].name.title)));
+        books.sort_by(|a, b| {
+            self.books[*b]
+                .modified
+                .cmp(&self.books[*a].modified)
+                .then_with(|| natural(&self.books[*a].name.title, &self.books[*b].name.title))
+        });
         books
     }
 
@@ -384,7 +399,15 @@ impl BooksPane {
     fn matches(&self, book: usize, terms: &[String]) -> bool {
         let b = &self.books[book];
         let details = self.details.get(&b.path);
-        let text = format!("{} {} {} {} {}", b.path, b.name.title, b.name.author, details.map_or("", |d| d.title.as_str()), details.map_or("", |d| d.author.as_str())).to_lowercase();
+        let text = format!(
+            "{} {} {} {} {}",
+            b.path,
+            b.name.title,
+            b.name.author,
+            details.map_or("", |d| d.title.as_str()),
+            details.map_or("", |d| d.author.as_str())
+        )
+        .to_lowercase();
         terms.iter().all(|term| text.contains(term))
     }
 
@@ -397,7 +420,11 @@ impl BooksPane {
                 _ => (0..self.books.len()).collect(),
             };
             let hits = self.sorted(scope.into_iter().filter(|&b| self.matches(b, &terms)).collect(), false);
-            return Body { results: Some(hits.len()), sections: vec![Section { title: None, books: hits, series: false }], ..Body::default() };
+            return Body {
+                results: Some(hits.len()),
+                sections: vec![Section { title: None, books: hits, series: false }],
+                ..Body::default()
+            };
         }
         match &self.view {
             View::Reading => Body { reading: self.reading(), ..Body::default() },
@@ -415,7 +442,11 @@ impl BooksPane {
                     sections.push(Section { title, books: self.sorted(root.books.clone(), root.series), series: root.series });
                 }
                 if !root.children.is_empty() {
-                    sections.push(Section { title: Some("Recently added".into()), books: self.by_date().into_iter().take(HOME_RECENT).collect(), series: false });
+                    sections.push(Section {
+                        title: Some("Recently added".into()),
+                        books: self.by_date().into_iter().take(HOME_RECENT).collect(),
+                        series: false,
+                    });
                 }
                 Body { reading, stacks: root.children.clone(), sections, results: None }
             }
@@ -432,7 +463,17 @@ impl BooksPane {
                         .map(|g| {
                             let inner = &self.shelf.folders[g];
                             // The folder's own books, then each folder inside by its path from here.
-                            let title = if g == f { inner.name.clone() } else { self.shelf.trail(g).iter().skip(depth + 1).map(|&t| self.shelf.folders[t].name.clone()).collect::<Vec<_>>().join(" › ") };
+                            let title = if g == f {
+                                inner.name.clone()
+                            } else {
+                                self.shelf
+                                    .trail(g)
+                                    .iter()
+                                    .skip(depth + 1)
+                                    .map(|&t| self.shelf.folders[t].name.clone())
+                                    .collect::<Vec<_>>()
+                                    .join(" › ")
+                            };
                             Section { title: Some(title), books: self.sorted(inner.books.clone(), inner.series), series: inner.series }
                         })
                         .collect();
@@ -699,7 +740,11 @@ impl BooksPane {
     /// Book cards shown, for tests: (path, title shown, status label).
     pub fn cards(&self) -> Vec<(String, String, String)> {
         let (sections, _, _) = self.paged(self.body().sections);
-        sections.iter().flat_map(|s| s.books.iter()).map(|&b| (self.books[b].path.clone(), self.title(b), status_label(self.position(b)))).collect()
+        sections
+            .iter()
+            .flat_map(|s| s.books.iter())
+            .map(|&b| (self.books[b].path.clone(), self.title(b), status_label(self.position(b))))
+            .collect()
     }
 
     /// Home's Continue reading, for tests.
@@ -710,7 +755,13 @@ impl BooksPane {
     /// Every folder below the root, depth first, for tests: (path, name,
     /// books inside, series).
     pub fn folders(&self) -> Vec<(String, String, usize, bool)> {
-        self.shelf.folders_under(0).into_iter().skip(1).map(|f| &self.shelf.folders[f]).map(|f| (f.path.clone(), f.name.clone(), f.total, f.series)).collect()
+        self.shelf
+            .folders_under(0)
+            .into_iter()
+            .skip(1)
+            .map(|f| &self.shelf.folders[f])
+            .map(|f| (f.path.clone(), f.name.clone(), f.total, f.series))
+            .collect()
     }
 
     /// The sidebar's folder rows, as shown, for tests.
@@ -727,7 +778,11 @@ impl BooksPane {
 
     /// The body's section titles and their books, for tests.
     pub fn sections(&self) -> Vec<(String, Vec<String>)> {
-        self.body().sections.iter().map(|s| (s.title.clone().unwrap_or_default(), s.books.iter().map(|&b| self.books[b].path.clone()).collect())).collect()
+        self.body()
+            .sections
+            .iter()
+            .map(|s| (s.title.clone().unwrap_or_default(), s.books.iter().map(|&b| self.books[b].path.clone()).collect()))
+            .collect()
     }
 
     pub fn view(&self) -> &View {
@@ -819,11 +874,22 @@ impl BooksPane {
     fn cover(&self, book: usize, size: CoverSize) -> AnyElement {
         let path = &self.books[book].path;
         if let Some(image) = self.details.get(path).and_then(|d| d.cover.clone()) {
-            return div().size_full().flex().items_end().justify_center().child(img(ImageSource::Render(image)).max_w_full().max_h_full().rounded(px(3.)).shadow_md()).into_any_element();
+            return div()
+                .size_full()
+                .flex()
+                .items_end()
+                .justify_center()
+                .child(img(ImageSource::Render(image)).max_w_full().max_h_full().rounded(px(3.)).shadow_md())
+                .into_any_element();
         }
         let color = cover_color(path);
         let dark = super::colors::mix_oklab(color, 0.45, note_model::palette::Color { r: 0., g: 0., b: 0., a: 1. });
-        let fallback = div().size_full().rounded(px(3.)).shadow_md().bg(linear_gradient(155., linear_color_stop(hsla(color), 0.), linear_color_stop(hsla(dark), 1.))).overflow_hidden();
+        let fallback = div()
+            .size_full()
+            .rounded(px(3.))
+            .shadow_md()
+            .bg(linear_gradient(155., linear_color_stop(hsla(color), 0.), linear_color_stop(hsla(dark), 1.)))
+            .overflow_hidden();
         let (title, author) = (self.title(book), self.author(book));
         match size {
             CoverSize::Tiny => fallback.into_any_element(),
@@ -833,7 +899,15 @@ impl BooksPane {
                 .pt(px(8.))
                 .px(px(7.))
                 .text_color(gpui_kit::white())
-                .child(div().font_family("Georgia").font_weight(FontWeight::SEMIBOLD).text_size(px(10.)).line_height(relative(1.25)).line_clamp(4).child(title))
+                .child(
+                    div()
+                        .font_family("Georgia")
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(10.))
+                        .line_height(relative(1.25))
+                        .line_clamp(4)
+                        .child(title),
+                )
                 .into_any_element(),
             CoverSize::Card => fallback
                 .flex()
@@ -845,8 +919,18 @@ impl BooksPane {
                 .pl(px(22.))
                 .pr(px(16.))
                 .text_color(gpui_kit::white())
-                .child(div().font_family("Georgia").font_weight(FontWeight::SEMIBOLD).text_size(px(18.)).line_height(relative(1.25)).line_clamp(6).child(title))
-                .when(!author.is_empty(), |this| this.child(div().text_size(px(12.5)).line_height(relative(1.4)).opacity(0.88).line_clamp(3).child(author)))
+                .child(
+                    div()
+                        .font_family("Georgia")
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(18.))
+                        .line_height(relative(1.25))
+                        .line_clamp(6)
+                        .child(title),
+                )
+                .when(!author.is_empty(), |this| {
+                    this.child(div().text_size(px(12.5)).line_height(relative(1.4)).opacity(0.88).line_clamp(3).child(author))
+                })
                 .into_any_element(),
         }
     }
@@ -858,7 +942,13 @@ impl BooksPane {
     fn rail(&self, reading: &HashSet<usize>, overlay: bool, cursor: Option<usize>, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = *ui::colors(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
-        let library = |id: &'static str, label: &'static str, icon: &'static str, count: Option<usize>, view: View, row: usize, cx: &mut Context<Self>| {
+        let library = |id: &'static str,
+                       label: &'static str,
+                       icon: &'static str,
+                       count: Option<usize>,
+                       view: View,
+                       row: usize,
+                       cx: &mut Context<Self>| {
             let selected = self.view == view && self.query.is_empty();
             let item = ui::ListItem::new(id, label)
                 .icon(icon)
@@ -871,7 +961,15 @@ impl BooksPane {
         if !self.goto_query.trim().is_empty() {
             let hits = self.goto_hits();
             if hits.is_empty() {
-                rows.push(div().px_3().py_2().text_style(ui::Type::Small).text_color(c.muted_foreground).child("No folders match").into_any_element());
+                rows.push(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .text_style(ui::Type::Small)
+                        .text_color(c.muted_foreground)
+                        .child("No folders match")
+                        .into_any_element(),
+                );
             }
             for (index, &f) in hits.iter().enumerate() {
                 let folder = &self.shelf.folders[f];
@@ -898,7 +996,15 @@ impl BooksPane {
             if !self.shelf.folders[0].children.is_empty() {
                 let root = &self.shelf.folders[0].path;
                 let label = if root.is_empty() { "vault".to_owned() } else { format!("{root}/") };
-                rows.push(ui::SectionHeader::new("Folders").overline().action(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(label)).px_2().pt_4().pb_1().into_any_element());
+                rows.push(
+                    ui::SectionHeader::new("Folders")
+                        .overline()
+                        .action(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(label))
+                        .px_2()
+                        .pt_4()
+                        .pb_1()
+                        .into_any_element(),
+                );
                 let mut folders = Vec::new();
                 self.visit_tree(0, &mut |f| folders.push(f));
                 for (i, f) in folders.into_iter().enumerate() {
@@ -918,7 +1024,19 @@ impl BooksPane {
             .border_color(c.border)
             .when(overlay, |this| this.absolute().top_0().left_0().bottom_0().shadow_lg())
             .child(div().p_2().child(ui::TextField::input(&self.goto).leading_icon("search").cleanable()))
-            .child(div().id("books-tree").track_scroll(&self.keys.rail_scroll).flex_1().min_h_0().overflow_y_scroll().px_1p5().pb_3().flex().flex_col().children(rows))
+            .child(
+                div()
+                    .id("books-tree")
+                    .track_scroll(&self.keys.rail_scroll)
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px_1p5()
+                    .pb_3()
+                    .flex()
+                    .flex_col()
+                    .children(rows),
+            )
     }
 
     fn tree_row(&self, f: usize, reading: &HashSet<usize>, ringed: bool, cx: &mut Context<Self>) -> AnyElement {
@@ -964,7 +1082,11 @@ impl BooksPane {
                 let folder = &self.shelf.folders[f];
                 let mut meta = format!("{} {}", folder.total, if folder.total == 1 { "book" } else { "books" });
                 if !folder.children.is_empty() {
-                    meta.push_str(&format!(" · {} {}", folder.children.len(), if folder.children.len() == 1 { "folder" } else { "folders" }));
+                    meta.push_str(&format!(
+                        " · {} {}",
+                        folder.children.len(),
+                        if folder.children.len() == 1 { "folder" } else { "folders" }
+                    ));
                 }
                 if folder.series {
                     meta.push_str(" · series");
@@ -988,7 +1110,14 @@ impl BooksPane {
                     .flex()
                     .items_center()
                     .gap(px(2.))
-                    .child(ui::Button::new(("books-crumb", i)).label(name).ghost().xsmall().text_color(c.muted_foreground).on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))))
+                    .child(
+                        ui::Button::new(("books-crumb", i))
+                            .label(name)
+                            .ghost()
+                            .xsmall()
+                            .text_color(c.muted_foreground)
+                            .on_click(cx.listener(move |this, _, window, cx| this.go(view.clone(), window, cx))),
+                    )
                     .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child("›"))
                     .into_any_element()
             }))
@@ -1018,11 +1147,40 @@ impl BooksPane {
                     .gap_x(px(12.))
                     .gap_y(px(10.))
                     .when(rail_button, |this| {
-                        this.child(ui::Button::new("books-rail-toggle").icon("panel-left").quiet().small().tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" }).on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))))
+                        this.child(
+                            ui::Button::new("books-rail-toggle")
+                                .icon("panel-left")
+                                .quiet()
+                                .small()
+                                .tooltip(if self.rail && !narrow { "Hide folders" } else { "Show folders" })
+                                .on_click(cx.listener(|this, _, _, cx| this.toggle_rail(cx))),
+                        )
                     })
-                    .child(div().flex().items_baseline().gap(px(10.)).min_w_0().child(div().text_style(ui::Type::Heading).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(title)).child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)))
+                    .child(
+                        div()
+                            .flex()
+                            .items_baseline()
+                            .gap(px(10.))
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .text_style(ui::Type::Heading)
+                                    .text_color(c.foreground)
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .whitespace_nowrap()
+                                    .child(title),
+                            )
+                            .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).whitespace_nowrap().child(meta)),
+                    )
                     .child(div().flex_1())
-                    .child(ui::TextField::input(&self.search).leading_icon("search").cleanable().w(px(240.)).when(narrow, |this| this.w_full())),
+                    .child(
+                        ui::TextField::input(&self.search)
+                            .leading_icon("search")
+                            .cleanable()
+                            .w(px(240.))
+                            .when(narrow, |this| this.w_full()),
+                    ),
             )
             .when(controls, |this| {
                 this.child(
@@ -1031,20 +1189,36 @@ impl BooksPane {
                         .flex_wrap()
                         .items_center()
                         .gap(px(12.))
-                        .child(ui::Segmented::new("books-order").segments(["Recent", "Title", "Added"]).selected(order).small().on_change(cx.listener(|this, index: &usize, _, cx| {
-                            let order = match index {
-                                1 => Order::Title,
-                                2 => Order::Added,
-                                _ => Order::Recent,
-                            };
-                            this.set_order(order, cx);
-                        })))
-                        .child(ui::Segmented::new("books-layout").segment(ui::Segment::icon_only("layout-grid", "Grid")).segment(ui::Segment::icon_only("list", "List")).selected(usize::from(self.list)).small().on_change(cx.listener(|this, index: &usize, _, cx| {
-                            this.list = *index == 1;
-                            this.save(cx);
-                            cx.notify();
-                        })))
-                        .when(nested, |this| this.child(ui::Switch::new("books-nested").label("Show books in subfolders").checked(self.nested).on_change(cx.listener(|this, on: &bool, _, cx| this.set_nested(*on, cx))))),
+                        .child(ui::Segmented::new("books-order").segments(["Recent", "Title", "Added"]).selected(order).small().on_change(
+                            cx.listener(|this, index: &usize, _, cx| {
+                                let order = match index {
+                                    1 => Order::Title,
+                                    2 => Order::Added,
+                                    _ => Order::Recent,
+                                };
+                                this.set_order(order, cx);
+                            }),
+                        ))
+                        .child(
+                            ui::Segmented::new("books-layout")
+                                .segment(ui::Segment::icon_only("layout-grid", "Grid"))
+                                .segment(ui::Segment::icon_only("list", "List"))
+                                .selected(usize::from(self.list))
+                                .small()
+                                .on_change(cx.listener(|this, index: &usize, _, cx| {
+                                    this.list = *index == 1;
+                                    this.save(cx);
+                                    cx.notify();
+                                })),
+                        )
+                        .when(nested, |this| {
+                            this.child(
+                                ui::Switch::new("books-nested")
+                                    .label("Show books in subfolders")
+                                    .checked(self.nested)
+                                    .on_change(cx.listener(|this, on: &bool, _, cx| this.set_nested(*on, cx))),
+                            )
+                        }),
                 )
             })
     }
@@ -1075,7 +1249,14 @@ impl BooksPane {
             .cursor_pointer()
             .child(div().relative().w(px(70.)).h(px(64.)).flex_none().children(books.iter().rev().enumerate().map(|(i, &b)| {
                 let depth = count - 1 - i;
-                div().absolute().bottom_0().left(px(depth as f32 * 14.)).w(px(42.)).h(px(63. - depth as f32 * 5.)).opacity(1. - depth as f32 * 0.22).child(self.cover(b, CoverSize::Tiny))
+                div()
+                    .absolute()
+                    .bottom_0()
+                    .left(px(depth as f32 * 14.))
+                    .w(px(42.))
+                    .h(px(63. - depth as f32 * 5.))
+                    .opacity(1. - depth as f32 * 0.22)
+                    .child(self.cover(b, CoverSize::Tiny))
             })))
             .child(
                 div()
@@ -1086,10 +1267,16 @@ impl BooksPane {
                     .when(folder.series, |this| this.child(div().flex().child(ui::Badge::new("Series").outline())))
                     .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).line_clamp(2).child(folder.name.clone()))
                     .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(detail))
-                    .when(being_read > 0, |this| this.child(div().text_style(ui::Type::Small).text_color(c.accent).child(format!("{being_read} being read")))),
+                    .when(being_read > 0, |this| {
+                        this.child(div().text_style(ui::Type::Small).text_color(c.accent).child(format!("{being_read} being read")))
+                    }),
             )
             .on_click(cx.listener(move |this, _, window, cx| this.go(View::Folder(path.clone()), window, cx)))
-            .when(ringed, |this| this.relative().child(ui::focus::inset_ring(px(10.), c.ring, c.surface)).child(self.keys.reveal.marker(&self.keys.list_scroll)))
+            .when(ringed, |this| {
+                this.relative()
+                    .child(ui::focus::inset_ring(px(10.), c.ring, c.surface))
+                    .child(self.keys.reveal.marker(&self.keys.list_scroll))
+            })
             .into_any_element()
     }
 
@@ -1123,12 +1310,47 @@ impl BooksPane {
                     .gap(px(3.))
                     .pb(px(2.))
                     .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).line_clamp(2).child(self.title(book)))
-                    .when(!author.is_empty(), |this| this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author)))
-                    .when_some(position.as_ref().map(|p| p.chapter.clone()).filter(|c| !c.is_empty()), |this, chapter| this.child(div().text_style(ui::Type::Small).italic().text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(chapter)))
-                    .child(div().mt(px(8.)).flex().items_center().gap(px(8.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child(div().flex_1().max_w(px(160.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
+                    .when(!author.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_style(ui::Type::Small)
+                                .text_color(c.muted_foreground)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(author),
+                        )
+                    })
+                    .when_some(position.as_ref().map(|p| p.chapter.clone()).filter(|c| !c.is_empty()), |this, chapter| {
+                        this.child(
+                            div()
+                                .text_style(ui::Type::Small)
+                                .italic()
+                                .text_color(c.muted_foreground)
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .whitespace_nowrap()
+                                .child(chapter),
+                        )
+                    })
+                    .child(
+                        div()
+                            .mt(px(8.))
+                            .flex()
+                            .items_center()
+                            .gap(px(8.))
+                            .text_style(ui::Type::Caption)
+                            .text_color(c.muted_foreground)
+                            .child(div().flex_1().max_w(px(160.)).child(self.meter(p as f32 / 100.)))
+                            .child(format!("{p}%")),
+                    ),
             )
             .on_click(open_listener(path, cx))
-            .when(ringed, |this| this.relative().child(ui::focus::inset_ring(px(10.), c.ring, c.surface)).child(self.keys.reveal.marker(&self.keys.list_scroll)))
+            .when(ringed, |this| {
+                this.relative()
+                    .child(ui::focus::inset_ring(px(10.), c.ring, c.surface))
+                    .child(self.keys.reveal.marker(&self.keys.list_scroll))
+            })
             .into_any_element()
     }
 
@@ -1153,20 +1375,55 @@ impl BooksPane {
                     .gap(px(10.))
                     .cursor_pointer()
                     .tooltip(move |window, cx| ui::Tip::new(tip.clone()).build(window, cx))
-                    .child(div().relative().w_full().h(px(width * 1.5)).child(self.cover(book, CoverSize::Card)).when(ringed, |this| this.child(ui::focus::ring(px(3.), c.ring))).when_some(number, |this, n| this.child(div().absolute().top(px(6.)).left(px(6.)).child(ui::Badge::count(n.to_string()).tone(ui::Tone::Neutral).solid()))))
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .h(px(width * 1.5))
+                            .child(self.cover(book, CoverSize::Card))
+                            .when(ringed, |this| this.child(ui::focus::ring(px(3.), c.ring)))
+                            .when_some(number, |this, n| {
+                                this.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(6.))
+                                        .left(px(6.))
+                                        .child(ui::Badge::count(n.to_string()).tone(ui::Tone::Neutral).solid()),
+                                )
+                            }),
+                    )
                     .child(
                         div()
                             .flex()
                             .flex_col()
                             .gap(px(3.))
                             .child(div().text_style(ui::Type::Body).text_color(c.foreground).line_clamp(2).child(title))
-                            .when(!author.is_empty(), |this| this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(author))),
+                            .when(!author.is_empty(), |this| {
+                                this.child(
+                                    div()
+                                        .text_style(ui::Type::Small)
+                                        .text_color(c.muted_foreground)
+                                        .overflow_hidden()
+                                        .text_ellipsis()
+                                        .whitespace_nowrap()
+                                        .child(author),
+                                )
+                            }),
                     )
                     .on_click(open_listener(path, cx)),
             )
             .map(|this| match position {
                 Some(_) if p >= 99 => this.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Finished")),
-                Some(_) if p > 0 => this.child(div().flex().items_center().gap(px(8.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child(div().w(px(44.)).child(self.meter(p as f32 / 100.))).child(format!("{p}%"))),
+                Some(_) if p > 0 => this.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .text_style(ui::Type::Small)
+                        .text_color(c.muted_foreground)
+                        .child(div().w(px(44.)).child(self.meter(p as f32 / 100.)))
+                        .child(format!("{p}%")),
+                ),
                 _ => this,
             })
             .when(ringed, |this| this.relative().child(self.keys.reveal.marker(&self.keys.list_scroll)))
@@ -1257,7 +1514,11 @@ impl Render for BooksPane {
                 block(stacks.iter().map(|&f| Item::Folder(self.shelf.folders[f].path.clone())).collect(), stack_columns, false);
             }
             for section in &sections {
-                block(section.books.iter().map(|&b| Item::Book(self.books[b].path.clone())).collect(), if list { 1 } else { columns }, true);
+                block(
+                    section.books.iter().map(|&b| Item::Book(self.books[b].path.clone())).collect(),
+                    if list { 1 } else { columns },
+                    true,
+                );
             }
         }
         self.settle_cursor(slots);
@@ -1273,31 +1534,58 @@ impl Render for BooksPane {
         let mut content: Vec<AnyElement> = Vec::new();
         if let Some(count) = results {
             let scoped = !self.search_all && self.folder().is_some();
-            let place = if scoped { self.folder().map(|f| format!(" in {}", self.shelf.folders[f].name)).unwrap_or_default() } else { " in all books".to_owned() };
+            let place = if scoped {
+                self.folder().map(|f| format!(" in {}", self.shelf.folders[f].name)).unwrap_or_default()
+            } else {
+                " in all books".to_owned()
+            };
             content.push(
                 div()
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(div().text_style(ui::Type::BodyStrong).text_color(c.foreground).child(format!("{count} {}{place}", if count == 1 { "result" } else { "results" })))
+                    .child(
+                        div()
+                            .text_style(ui::Type::BodyStrong)
+                            .text_color(c.foreground)
+                            .child(format!("{count} {}{place}", if count == 1 { "result" } else { "results" })),
+                    )
                     .when(scoped, |this| {
-                        this.child(ui::Button::new("books-search-all").label("Search all books").link().on_click(cx.listener(|this, _, _, cx| {
-                            this.search_all = true;
-                            this.page = 0;
-                            this.load_visible(cx);
-                            cx.notify();
-                        })))
+                        this.child(ui::Button::new("books-search-all").label("Search all books").link().on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.search_all = true;
+                                this.page = 0;
+                                this.load_visible(cx);
+                                cx.notify();
+                            },
+                        )))
                     })
                     .into_any_element(),
             );
         }
         if !continuing.is_empty() {
             let cards: Vec<AnyElement> = continuing.iter().map(|&b| self.continue_card(b, continue_width, next_ringed(), cx)).collect();
-            content.push(div().flex().flex_col().gap(px(14.)).when(self.view == View::Home, |this| this.child(ui::SectionHeader::new("Continue reading"))).child(div().flex().flex_wrap().gap(px(14.)).children(cards)).into_any_element());
+            content.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .when(self.view == View::Home, |this| this.child(ui::SectionHeader::new("Continue reading")))
+                    .child(div().flex().flex_wrap().gap(px(14.)).children(cards))
+                    .into_any_element(),
+            );
         }
         if !stacks.is_empty() && page == 0 {
             let tiles: Vec<AnyElement> = stacks.iter().map(|&f| self.stack(f, stack_width, &reading, next_ringed(), cx)).collect();
-            content.push(div().flex().flex_col().gap(px(14.)).child(ui::SectionHeader::new("Folders")).child(div().flex().flex_wrap().gap(px(12.)).children(tiles)).into_any_element());
+            content.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .child(ui::SectionHeader::new("Folders"))
+                    .child(div().flex().flex_wrap().gap(px(12.)).children(tiles))
+                    .into_any_element(),
+            );
         }
         for section in &sections {
             let items: Vec<AnyElement> = if list {
@@ -1305,8 +1593,20 @@ impl Render for BooksPane {
             } else {
                 section.books.iter().map(|&b| self.card(b, card_width, section.series, next_ringed(), cx)).collect()
             };
-            let books = if list { div().flex().flex_col().gap(px(2.)).children(items) } else { div().flex().flex_wrap().gap_x(px(gap_x)).gap_y(px(if narrow { 28. } else { 36. })).children(items) };
-            content.push(div().flex().flex_col().gap(px(14.)).when_some(section.title.clone(), |this, title| this.child(ui::SectionHeader::new(title))).child(books).into_any_element());
+            let books = if list {
+                div().flex().flex_col().gap(px(2.)).children(items)
+            } else {
+                div().flex().flex_wrap().gap_x(px(gap_x)).gap_y(px(if narrow { 28. } else { 36. })).children(items)
+            };
+            content.push(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(14.))
+                    .when_some(section.title.clone(), |this, title| this.child(ui::SectionHeader::new(title)))
+                    .child(books)
+                    .into_any_element(),
+            );
         }
         let nothing = continuing.is_empty() && stacks.is_empty() && sections.is_empty();
         if nothing {
@@ -1319,7 +1619,15 @@ impl Render for BooksPane {
             } else {
                 ("No books here", "This folder has no books.")
             };
-            content.push(div().min_h(px(250.)).flex().items_center().justify_center().child(ui::EmptyState::new(title).icon("book-open").description(description)).into_any_element());
+            content.push(
+                div()
+                    .min_h(px(250.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(ui::EmptyState::new(title).icon("book-open").description(description))
+                    .into_any_element(),
+            );
         }
 
         let width_cell = self.width.clone();
@@ -1331,11 +1639,14 @@ impl Render for BooksPane {
             .key_context("BooksPane")
             .track_focus(&self.keys.focus)
             // A click on the shelf gives it the keys (fields and controls take their own).
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if !this.keys.focus.contains_focused(window, cx) {
-                    window.focus(&this.keys.focus, cx);
-                }
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !this.keys.focus.contains_focused(window, cx) {
+                        window.focus(&this.keys.focus, cx);
+                    }
+                }),
+            )
             .relative()
             .size_full()
             .flex()
@@ -1361,7 +1672,21 @@ impl Render for BooksPane {
                     .flex()
                     .flex_col()
                     .child(header)
-                    .child(div().id("books-list").track_scroll(&self.keys.list_scroll).flex_1().min_h_0().overflow_y_scroll().pt(px(22.)).px(px(pad)).pb(px(40.)).flex().flex_col().gap(px(32.)).children(content))
+                    .child(
+                        div()
+                            .id("books-list")
+                            .track_scroll(&self.keys.list_scroll)
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pt(px(22.))
+                            .px(px(pad))
+                            .pb(px(40.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(32.))
+                            .children(content),
+                    )
                     .when(pages > 1, |this| {
                         this.child(
                             div()
@@ -1380,9 +1705,21 @@ impl Render for BooksPane {
                                         .flex()
                                         .items_center()
                                         .gap(px(10.))
-                                        .child(ui::Button::new("books-previous").icon("chevron-left").quiet().disabled(page == 0).on_click(cx.listener(|this, _, _, cx| this.turn_page(-1, cx))))
+                                        .child(
+                                            ui::Button::new("books-previous")
+                                                .icon("chevron-left")
+                                                .quiet()
+                                                .disabled(page == 0)
+                                                .on_click(cx.listener(|this, _, _, cx| this.turn_page(-1, cx))),
+                                        )
                                         .child(format!("{} / {pages}", page + 1))
-                                        .child(ui::Button::new("books-next").icon("chevron-right").quiet().disabled(page + 1 >= pages).on_click(cx.listener(|this, _, _, cx| this.turn_page(1, cx)))),
+                                        .child(
+                                            ui::Button::new("books-next")
+                                                .icon("chevron-right")
+                                                .quiet()
+                                                .disabled(page + 1 >= pages)
+                                                .on_click(cx.listener(|this, _, _, cx| this.turn_page(1, cx))),
+                                        ),
                                 ),
                         )
                     }),

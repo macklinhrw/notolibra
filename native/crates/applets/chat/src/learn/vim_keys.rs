@@ -30,7 +30,30 @@ use crate::hints::{HintAction, HintKey, NativeHints};
 use app_core::key_scroll::{self, KeyScroll, KeyScrolled};
 use gpui_kit::*;
 
-actions!(learn_vim, [Hints, FocusText, NextField, PreviousField, TypeAnswer, Next, ScrollDown, ScrollUp, HalfPageDown, HalfPageUp, ScrollToTop, ScrollToBottom, NextPart, PreviousPart, PanLeft, PanRight, ZoomIn, ZoomOut, FitMap]);
+actions!(
+    learn_vim,
+    [
+        Hints,
+        FocusText,
+        NextField,
+        PreviousField,
+        TypeAnswer,
+        Next,
+        ScrollDown,
+        ScrollUp,
+        HalfPageDown,
+        HalfPageUp,
+        ScrollToTop,
+        ScrollToBottom,
+        NextPart,
+        PreviousPart,
+        PanLeft,
+        PanRight,
+        ZoomIn,
+        ZoomOut,
+        FitMap
+    ]
+);
 
 /// A text box Tab and `i` move to: by its handle (a test's boxes), or
 /// by the focus id its hint found.
@@ -145,7 +168,9 @@ impl LearnPane {
                 HintAction::Click(_) => None,
             })
             .collect();
-        found.sort_by(|a, b| f32::from(a.0.origin.y).total_cmp(&f32::from(b.0.origin.y)).then(f32::from(a.0.origin.x).total_cmp(&f32::from(b.0.origin.x))));
+        found.sort_by(|a, b| {
+            f32::from(a.0.origin.y).total_cmp(&f32::from(b.0.origin.y)).then(f32::from(a.0.origin.x).total_cmp(&f32::from(b.0.origin.x)))
+        });
         found.into_iter().map(|(_, id)| TextBox::Id(id)).collect()
     }
 
@@ -217,7 +242,11 @@ impl LearnPane {
             // Typing, on to the next question: into its answer box, if it has one.
             let moved = self.test_run.as_ref().map(|r| r.index) != at;
             let written = self.test_run.as_ref().is_some_and(|r| r.answers.get(r.index).is_some_and(|a| a.written.is_some()));
-            if typing && moved && written && let Some(first) = self.text_boxes(window, cx).into_iter().next() {
+            if typing
+                && moved
+                && written
+                && let Some(first) = self.text_boxes(window, cx).into_iter().next()
+            {
                 self.type_in(&first, window, cx);
             }
         } else {
@@ -250,7 +279,12 @@ impl LearnPane {
         if self.map_shown() {
             let graph = self.graph.read(cx);
             let stage = graph.stage_bounds();
-            let near = |a: Bounds<Pixels>| (a.origin.x - stage.origin.x).abs() < px(2.) && (a.origin.y - stage.origin.y).abs() < px(2.) && (a.size.width - stage.size.width).abs() < px(2.) && (a.size.height - stage.size.height).abs() < px(2.);
+            let near = |a: Bounds<Pixels>| {
+                (a.origin.x - stage.origin.x).abs() < px(2.)
+                    && (a.origin.y - stage.origin.y).abs() < px(2.)
+                    && (a.size.width - stage.size.width).abs() < px(2.)
+                    && (a.size.height - stage.size.height).abs() < px(2.)
+            };
             for (at, radius) in graph.node_points() {
                 // Not under the floating bar or a card: a press there reaches the stage.
                 let reaches = window.hitboxes_reached(at).into_iter().any(near);

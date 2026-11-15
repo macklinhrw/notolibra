@@ -223,7 +223,14 @@ fn arc(steps: &mut Vec<Step>, from: (f32, f32), rx: f32, ry: f32, rotation: f32,
         let (p0, d0) = (point(t), deriv(t));
         let t1 = t + step;
         let (p1, d1) = (point(t1), deriv(t1));
-        steps.push(Step::Cubic { c1x: p0.0 + k * d0.0, c1y: p0.1 + k * d0.1, c2x: p1.0 - k * d1.0, c2y: p1.1 - k * d1.1, x: p1.0, y: p1.1 });
+        steps.push(Step::Cubic {
+            c1x: p0.0 + k * d0.0,
+            c1y: p0.1 + k * d0.1,
+            c2x: p1.0 - k * d1.0,
+            c2y: p1.1 - k * d1.1,
+            x: p1.0,
+            y: p1.1,
+        });
         t = t1;
     }
 }
@@ -235,7 +242,10 @@ mod tests {
     #[test]
     fn the_commands_figures_use_parse() {
         assert_eq!(parse("M10,20L30,40"), vec![Step::Move(10., 20.), Step::Line(30., 40.)]);
-        assert_eq!(parse("M0 0 l10 0 v5 h-10 z"), vec![Step::Move(0., 0.), Step::Line(10., 0.), Step::Line(10., 5.), Step::Line(0., 5.), Step::Close]);
+        assert_eq!(
+            parse("M0 0 l10 0 v5 h-10 z"),
+            vec![Step::Move(0., 0.), Step::Line(10., 0.), Step::Line(10., 5.), Step::Line(0., 5.), Step::Close]
+        );
         assert_eq!(parse("M1,2 Q3,4 5,6"), vec![Step::Move(1., 2.), Step::Quad { cx: 3., cy: 4., x: 5., y: 6. }]);
         assert_eq!(parse("M0,0 L1e1,-2.5"), vec![Step::Move(0., 0.), Step::Line(10., -2.5)]);
         // Implicit line-tos after a move, and an arc ends where it says.

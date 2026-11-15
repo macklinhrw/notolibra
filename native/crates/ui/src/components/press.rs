@@ -49,7 +49,10 @@ pub fn reopens(key: &str, position: Point<Pixels>) -> bool {
     CLOSED.with(|closed| {
         let mut closed = closed.borrow_mut();
         let hit = closed.as_ref().is_some_and(|(k, at, when)| {
-            k.as_ref() == key && (f32::from(at.x - position.x)).abs() < 0.5 && (f32::from(at.y - position.y)).abs() < 0.5 && when.elapsed() < SAME_PRESS
+            k.as_ref() == key
+                && (f32::from(at.x - position.x)).abs() < 0.5
+                && (f32::from(at.y - position.y)).abs() < 0.5
+                && when.elapsed() < SAME_PRESS
         });
         if hit {
             *closed = None;
@@ -64,7 +67,11 @@ pub trait PressOutside: InteractiveElement + Sized {
     /// press under `key` first, so the trigger the press lands on (which
     /// checks [`reopens_click`] with the same key) leaves the popup closed
     /// instead of opening it again.
-    fn close_on_press_outside(self, key: impl Into<SharedString>, on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static) -> Self {
+    fn close_on_press_outside(
+        self,
+        key: impl Into<SharedString>,
+        on_close: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
         let key: SharedString = key.into();
         // press-outside: the one sanctioned use; it records the press.
         self.on_mouse_down_out(move |event, window, cx| {
@@ -156,7 +163,10 @@ mod tests {
             for (i, line) in lines.iter().enumerate() {
                 let code = line.split("//").next().unwrap_or("");
                 if code.contains(".on_mouse_down_out(") && !excused(&lines, i) {
-                    problems.push(format!("{path}:{}: a bare on_mouse_down_out (use close_on_press_outside, and reopens_click in the trigger)", i + 1));
+                    problems.push(format!(
+                        "{path}:{}: a bare on_mouse_down_out (use close_on_press_outside, and reopens_click in the trigger)",
+                        i + 1
+                    ));
                 }
                 for pat in [".close_on_press_outside(", "popover_at(", "popover_anchored("] {
                     if !code.contains(pat) || code.contains("fn ") || excused(&lines, i) {
@@ -167,9 +177,14 @@ mod tests {
                     let first_arg = call.split(',').next().unwrap_or("");
                     match key_after(first_arg) {
                         Some(key) if checked.iter().any(|k| *k == key || k.starts_with(&key) || key.starts_with(k.as_str())) => {}
-                        Some(key) => problems.push(format!("{path}:{}: popup \"{key}\" closes on a press outside, but no trigger checks reopens_click(\"{key}\", ..)", i + 1)),
+                        Some(key) => problems.push(format!(
+                            "{path}:{}: popup \"{key}\" closes on a press outside, but no trigger checks reopens_click(\"{key}\", ..)",
+                            i + 1
+                        )),
                         None if path.contains("/ui/src/") => {}
-                        None => problems.push(format!("{path}:{}: give the popup a literal key its trigger checks with reopens_click", i + 1)),
+                        None => {
+                            problems.push(format!("{path}:{}: give the popup a literal key its trigger checks with reopens_click", i + 1))
+                        }
                     }
                 }
             }

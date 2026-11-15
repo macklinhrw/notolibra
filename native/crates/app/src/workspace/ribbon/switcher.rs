@@ -14,8 +14,8 @@
 use super::{PaneWorkspace, Ribbon};
 use ::ui::{InputEvent, InputState};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use ui::prelude::*;
 use pane_layout::workspaces::{DEFAULT_ID, WorkspaceEntry};
+use ui::prelude::*;
 
 /// `suggestions` in `WorkspaceSwitcher.tsx`.
 pub const SUGGESTIONS: [&str; 12] = ["🏠", "💼", "📚", "🧠", "✍️", "🧪", "💻", "🎯", "🌱", "🎨", "🏃", "🗂️"];
@@ -84,7 +84,20 @@ impl SwitcherPanel {
         if let Some(ws) = workspace.upgrade() {
             subscriptions.push(cx.observe(&ws, |_, _, cx| cx.notify()));
         }
-        SwitcherPanel { workspace, ribbon, focus: cx.focus_handle(), editing: None, name, emoji, icon: String::new(), highlighted: None, drawn: Default::default(), rows_drawn: Default::default(), pointer_over: Default::default(), _subscriptions: subscriptions }
+        SwitcherPanel {
+            workspace,
+            ribbon,
+            focus: cx.focus_handle(),
+            editing: None,
+            name,
+            emoji,
+            icon: String::new(),
+            highlighted: None,
+            drawn: Default::default(),
+            rows_drawn: Default::default(),
+            pointer_over: Default::default(),
+            _subscriptions: subscriptions,
+        }
     }
 
     fn entries(&self, cx: &App) -> (Vec<WorkspaceEntry>, String, bool) {
@@ -235,11 +248,33 @@ impl SwitcherPanel {
             && id != DEFAULT_ID
         {
             let id = id.clone();
-            actions = actions.child(Button::new("workspace-delete").label("Delete").icon("trash").ghost().small().text_color(c.danger).mr_auto().on_click(cx.listener(move |this, _, window, cx| this.delete(&id, window, cx))));
+            actions = actions.child(
+                Button::new("workspace-delete")
+                    .label("Delete")
+                    .icon("trash")
+                    .ghost()
+                    .small()
+                    .text_color(c.danger)
+                    .mr_auto()
+                    .on_click(cx.listener(move |this, _, window, cx| this.delete(&id, window, cx))),
+            );
         }
         actions = actions
-            .child(Button::new("workspace-cancel").label("Cancel").ghost().small().on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))))
-            .child(Button::new("workspace-save").label(if matches!(editing, Editing::New) { "Create" } else { "Save" }).primary().small().disabled(!ready).on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))));
+            .child(
+                Button::new("workspace-cancel")
+                    .label("Cancel")
+                    .ghost()
+                    .small()
+                    .on_click(cx.listener(|this, _, window, cx| this.edit(None, window, cx))),
+            )
+            .child(
+                Button::new("workspace-save")
+                    .label(if matches!(editing, Editing::New) { "Create" } else { "Save" })
+                    .primary()
+                    .small()
+                    .disabled(!ready)
+                    .on_click(cx.listener(|this, _, window, cx| this.submit(window, cx))),
+            );
         div()
             .flex()
             .flex_col()
@@ -247,7 +282,13 @@ impl SwitcherPanel {
             .p(px(6.))
             .rounded(ui::radius::MD)
             .bg(c.hover.opacity(0.6))
-            .child(div().flex().gap(px(6.)).child(TextField::new(&self.emoji).small().w(px(44.)).flex_none().text_size(px(15.))).child(TextField::new(&self.name).small().flex_1().min_w_0()))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .child(TextField::new(&self.emoji).small().w(px(44.)).flex_none().text_size(px(15.)))
+                    .child(TextField::new(&self.name).small().flex_1().min_w_0()),
+            )
             .child(suggestions)
             .child(actions)
     }
@@ -264,7 +305,9 @@ pub fn mark(entry: &WorkspaceEntry, size: f32, cx: &App) -> Div {
         .items_center()
         .justify_center()
         .rounded(if size < 20. { ui::radius::SM } else { ui::radius::MD })
-        .when(!emoji, |d| d.bg(c.accent_soft).text_color(c.foreground).font_weight(FontWeight::SEMIBOLD).text_size(px(if size < 20. { 10. } else { 12. })))
+        .when(!emoji, |d| {
+            d.bg(c.accent_soft).text_color(c.foreground).font_weight(FontWeight::SEMIBOLD).text_size(px(if size < 20. { 10. } else { 12. }))
+        })
         .when(emoji, |d| d.text_size(px(if size < 20. { 13. } else { 16. })))
         .line_height(px(size))
         .child(entry.mark())
@@ -282,7 +325,8 @@ impl Render for SwitcherPanel {
         let (list, active, can_create) = self.entries(cx);
         let focused = self.focus.is_focused(window);
         let highlighted = self.highlighted.clone().or_else(|| focused.then(|| active.clone()));
-        let heading = SectionHeader::new("Workspaces").overline().px(px(6.)).pt(px(4.)).pb(px(2.)).action(Kbd::new("⌃⌥Q")).action(Kbd::new("⌃⌥E"));
+        let heading =
+            SectionHeader::new("Workspaces").overline().px(px(6.)).pt(px(4.)).pb(px(2.)).action(Kbd::new("⌃⌥Q")).action(Kbd::new("⌃⌥E"));
         let mut rows = div().flex().flex_col().gap(px(1.));
         let count = list.len();
         for (index, entry) in list.iter().enumerate() {
@@ -292,11 +336,15 @@ impl Render for SwitcherPanel {
             }
             let is_active = entry.id == active;
             let keyboard = highlighted.as_deref() == Some(entry.id.as_str()) && focused;
-            let action = |name: &'static str, label: &'static str, enabled: bool, id: &str| Button::new(SharedString::from(format!("workspace-{label}-{id}"))).icon(name).quiet().xsmall().disabled(!enabled).tooltip(match label {
-                "up" => "Move up",
-                "down" => "Move down",
-                _ => "Rename or change icon",
-            });
+            let action = |name: &'static str, label: &'static str, enabled: bool, id: &str| {
+                Button::new(SharedString::from(format!("workspace-{label}-{id}"))).icon(name).quiet().xsmall().disabled(!enabled).tooltip(
+                    match label {
+                        "up" => "Move up",
+                        "down" => "Move down",
+                        _ => "Rename or change icon",
+                    },
+                )
+            };
             let (up, down, edit) = (entry.id.clone(), entry.id.clone(), entry.id.clone());
             let choose = entry.id.clone();
             let mut item = ListItem::new(SharedString::from(format!("workspace-choose-{}", entry.id)), entry.name.clone())
@@ -308,7 +356,10 @@ impl Render for SwitcherPanel {
                 .hover_action(action("arrow-down", "down", index + 1 < count, &entry.id).on_click(cx.listener(move |this, _, _, cx| {
                     let _ = this.workspace.update(cx, |ws, cx| ws.move_workspace(&down, 1, cx));
                 })))
-                .hover_action(action("pencil", "edit", true, &entry.id).on_click(cx.listener(move |this, _, window, cx| this.edit(Some(Editing::Edit(edit.clone())), window, cx))))
+                .hover_action(
+                    action("pencil", "edit", true, &entry.id)
+                        .on_click(cx.listener(move |this, _, window, cx| this.edit(Some(Editing::Edit(edit.clone())), window, cx))),
+                )
                 .on_click(cx.listener(move |this, _, window, cx| this.choose(&choose, window, cx)));
             if is_active {
                 item = item.trailing(Icon::new("check").size(IconSize::Sm).color(c.accent)).font_weight(FontWeight::SEMIBOLD);
@@ -371,7 +422,10 @@ impl Render for SwitcherPanel {
                     // A press elsewhere closes it; the button's own press keeps or toggles it.
                     // press-outside: the ribbon button is excluded by its bounds and toggles it itself.
                     .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                        let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("workspaces", cx).is_some_and(|b| b.contains(&event.position)));
+                        let on_button = this
+                            .ribbon
+                            .upgrade()
+                            .is_some_and(|r| r.read(cx).button_bounds("workspaces", cx).is_some_and(|b| b.contains(&event.position)));
                         if !on_button {
                             this.close(window, cx);
                         }

@@ -40,7 +40,15 @@ pub struct FolderDrag {
 impl Render for FolderDrag {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let colors = ::ui::colors(cx);
-        div().px(px(8.)).py(px(3.)).rounded(px(6.)).bg(colors.surface).border_1().border_color(colors.border).text_size(px(12.)).child(self.name.clone())
+        div()
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(6.))
+            .bg(colors.surface)
+            .border_1()
+            .border_color(colors.border)
+            .text_size(px(12.))
+            .child(self.name.clone())
     }
 }
 
@@ -70,7 +78,8 @@ impl Sidebar {
             }
             _ => {}
         });
-        let collapsed = collapsed_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let collapsed =
+            collapsed_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Sidebar { model, view, filter: None, filter_text: String::new(), collapsed, renaming: None, _model: subscription }
     }
 
@@ -145,7 +154,15 @@ fn label(text: impl Into<SharedString>) -> Div {
 }
 
 fn heading(text: &'static str, colors: &::ui::Colors) -> Div {
-    h_flex().justify_between().mt(px(14.)).mb(px(4.)).mx(px(8.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(colors.muted_foreground).child(text.to_uppercase())
+    h_flex()
+        .justify_between()
+        .mt(px(14.))
+        .mb(px(4.))
+        .mx(px(8.))
+        .text_size(px(11.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(colors.muted_foreground)
+        .child(text.to_uppercase())
 }
 
 /// Records a row's bounds each frame, where dragged cards can drop.
@@ -160,7 +177,14 @@ fn drop_target(model: Entity<LibraryModel>, folder: Option<String>) -> impl Into
     .inset_0()
 }
 
-fn folder_menu(menu: PopupMenu, model: Entity<LibraryModel>, sidebar: WeakEntity<Sidebar>, id: String, window: &mut Window, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn folder_menu(
+    menu: PopupMenu,
+    model: Entity<LibraryModel>,
+    sidebar: WeakEntity<Sidebar>,
+    id: String,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let Some(folder) = model.read(cx).controller.data.folder(&id).cloned() else { return menu };
     let quick = model.read(cx).controller.data.quick_access.iter().any(|e| e.kind == ShortcutKind::Folder && e.id == id);
     let (m1, m2, m3, m4) = (model.clone(), model.clone(), model.clone(), model.clone());
@@ -184,17 +208,32 @@ fn folder_menu(menu: PopupMenu, model: Entity<LibraryModel>, sidebar: WeakEntity
                 }))
             })
         })
-        .item(PopupMenuItem::new(if quick { "Remove from quick access" } else { "Add to quick access" }).icon(::ui::menu::icon("star")).on_click(move |_, _, cx| {
-            m3.update(cx, |m, cx| m.apply(cx, |c| c.toggle_quick_access(ShortcutKind::Folder, &i4)))
-        }));
+        .item(
+            PopupMenuItem::new(if quick { "Remove from quick access" } else { "Add to quick access" })
+                .icon(::ui::menu::icon("star"))
+                .on_click(move |_, _, cx| m3.update(cx, |m, cx| m.apply(cx, |c| c.toggle_quick_access(ShortcutKind::Folder, &i4)))),
+        );
     if folder.parent.is_some() {
         let (m, id) = (model.clone(), id.clone());
-        menu = menu.item(PopupMenuItem::new("Move to top level").on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.move_folder(&id, None, None)))));
+        menu = menu.item(
+            PopupMenuItem::new("Move to top level")
+                .on_click(move |_, _, cx| m.update(cx, |m, cx| m.apply(cx, |c| c.move_folder(&id, None, None)))),
+        );
     }
-    menu.separator().item(PopupMenuItem::new("Delete folder (items stay)").icon(::ui::menu::icon("trash")).on_click(move |_, _, cx| m4.update(cx, |m, cx| m.apply(cx, |c| c.delete_folder(&i5)))))
+    menu.separator().item(
+        PopupMenuItem::new("Delete folder (items stay)")
+            .icon(::ui::menu::icon("trash"))
+            .on_click(move |_, _, cx| m4.update(cx, |m, cx| m.apply(cx, |c| c.delete_folder(&i5)))),
+    )
 }
 
-fn smart_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<LibraryView>, id: String, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn smart_menu(
+    menu: PopupMenu,
+    model: Entity<LibraryModel>,
+    view: WeakEntity<LibraryView>,
+    id: String,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let quick = model.read(cx).controller.data.quick_access.iter().any(|e| e.kind == ShortcutKind::Smart && e.id == id);
     let (v1, v2, m1, m2) = (view.clone(), view.clone(), model.clone(), model.clone());
     let (i1, i2, i3, i4) = (id.clone(), id.clone(), id.clone(), id.clone());
@@ -210,14 +249,26 @@ fn smart_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Lib
             v.open_dialog(dialog, cx);
         });
     }))
-    .item(PopupMenuItem::new(if quick { "Remove from quick access" } else { "Add to quick access" }).icon(::ui::menu::icon("star")).on_click(move |_, _, cx| {
-        m1.update(cx, |m, cx| m.apply(cx, |c| c.toggle_quick_access(ShortcutKind::Smart, &i3)))
-    }))
+    .item(
+        PopupMenuItem::new(if quick { "Remove from quick access" } else { "Add to quick access" })
+            .icon(::ui::menu::icon("star"))
+            .on_click(move |_, _, cx| m1.update(cx, |m, cx| m.apply(cx, |c| c.toggle_quick_access(ShortcutKind::Smart, &i3)))),
+    )
     .separator()
-    .item(PopupMenuItem::new("Delete smart folder").icon(::ui::menu::icon("trash")).on_click(move |_, _, cx| m2.update(cx, |m, cx| m.apply(cx, |c| c.delete_smart_folder(&i4)))))
+    .item(
+        PopupMenuItem::new("Delete smart folder")
+            .icon(::ui::menu::icon("trash"))
+            .on_click(move |_, _, cx| m2.update(cx, |m, cx| m.apply(cx, |c| c.delete_smart_folder(&i4)))),
+    )
 }
 
-fn tag_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<LibraryView>, tag: String, cx: &mut Context<PopupMenu>) -> PopupMenu {
+fn tag_menu(
+    menu: PopupMenu,
+    model: Entity<LibraryModel>,
+    view: WeakEntity<LibraryView>,
+    tag: String,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
     let starred = model.read(cx).controller.data.starred_tags.contains(&tag);
     let (v, m1, m2, m3) = (view.clone(), model.clone(), model.clone(), model.clone());
     let (t1, t2, t3, t4) = (tag.clone(), tag.clone(), tag.clone(), tag.clone());
@@ -227,16 +278,26 @@ fn tag_menu(menu: PopupMenu, model: Entity<LibraryModel>, view: WeakEntity<Libra
             v.open_dialog(dialog, cx);
         });
     }))
-    .item(PopupMenuItem::new(if starred { "Unstar" } else { "Star" }).icon(::ui::menu::icon("star")).on_click(move |_, _, cx| m1.update(cx, |m, cx| m.apply(cx, |c| c.toggle_star(&t2)))))
+    .item(
+        PopupMenuItem::new(if starred { "Unstar" } else { "Star" })
+            .icon(::ui::menu::icon("star"))
+            .on_click(move |_, _, cx| m1.update(cx, |m, cx| m.apply(cx, |c| c.toggle_star(&t2)))),
+    )
     .item(PopupMenuItem::new("Hide items with this tag").icon(::ui::menu::icon("x")).on_click(move |_, _, cx| {
         m2.update(cx, |m, cx| {
             let mut filters = m.controller.view.filters.clone();
             filters.tags = Some(library::query::TagFilter { values: vec![t3.clone()], mode: library::query::TagMode::None });
-            m.act(cx, |c| c.set_view(library::controller::ViewPatch { show_filters: Some(true), filters: Some(filters), ..Default::default() }))
+            m.act(cx, |c| {
+                c.set_view(library::controller::ViewPatch { show_filters: Some(true), filters: Some(filters), ..Default::default() })
+            })
         })
     }))
     .separator()
-    .item(PopupMenuItem::new("Remove from all items").icon(::ui::menu::icon("trash")).on_click(move |_, _, cx| m3.update(cx, |m, cx| m.apply(cx, |c| c.delete_tag(&t4)))))
+    .item(
+        PopupMenuItem::new("Remove from all items")
+            .icon(::ui::menu::icon("trash"))
+            .on_click(move |_, _, cx| m3.update(cx, |m, cx| m.apply(cx, |c| c.delete_tag(&t4)))),
+    )
 }
 
 impl Render for Sidebar {
@@ -269,7 +330,17 @@ impl Render for Sidebar {
                 library::sidebar::smart_rows(&c.data).into_iter().map(|(f, d)| (f.id.clone(), f.name.clone(), d)).collect::<Vec<_>>(),
                 library::sidebar::folder_rows(&c.data, &self.collapsed, &self.filter_text.to_lowercase())
                     .into_iter()
-                    .map(|r| (r.folder.id.clone(), r.folder.name.clone(), r.folder.color, r.folder.description.clone(), r.depth, r.has_children, r.open))
+                    .map(|r| {
+                        (
+                            r.folder.id.clone(),
+                            r.folder.name.clone(),
+                            r.folder.color,
+                            r.folder.description.clone(),
+                            r.depth,
+                            r.has_children,
+                            r.open,
+                        )
+                    })
                     .collect::<Vec<_>>(),
                 m.drop_over.clone(),
             )
@@ -279,11 +350,17 @@ impl Render for Sidebar {
         let (tag_groups, ungrouped) = {
             let data = &self.model.read(cx).controller.data;
             let (groups, rest) = library::sidebar::tag_sections(data, &tag_list, &self.filter_text);
-            let groups: Vec<(String, Option<FolderColor>, Vec<(String, usize)>)> = groups.into_iter().map(|(g, members)| (g.name.clone(), g.color, members.into_iter().cloned().collect())).collect();
+            let groups: Vec<(String, Option<FolderColor>, Vec<(String, usize)>)> =
+                groups.into_iter().map(|(g, members)| (g.name.clone(), g.color, members.into_iter().cloned().collect())).collect();
             (groups, rest.into_iter().cloned().collect::<Vec<_>>())
         };
         let starred: HashSet<String> = self.model.read(cx).controller.data.starred_tags.iter().cloned().collect();
-        let entry = |scope_value: Scope, name: &'static str, icon: &'static str, count: Option<usize>, keys: &'static str, cx: &mut Context<Self>| {
+        let entry = |scope_value: Scope,
+                     name: &'static str,
+                     icon: &'static str,
+                     count: Option<usize>,
+                     keys: &'static str,
+                     cx: &mut Context<Self>| {
             let active = scope == scope_value;
             row_base(SharedString::from(format!("library-view-{name}")), active, &colors)
                 .tooltip(move |window, cx| ::ui::Tip::new(format!("{name} ({keys})")).build(window, cx))
@@ -309,7 +386,9 @@ impl Render for Sidebar {
                     _ => None,
                 };
                 let icon: AnyElement = match &target {
-                    Scope::Folder { .. } => div().size(px(9.)).rounded_full().bg(folder_color(color, colors.muted_foreground)).into_any_element(),
+                    Scope::Folder { .. } => {
+                        div().size(px(9.)).rounded_full().bg(folder_color(color, colors.muted_foreground)).into_any_element()
+                    }
                     _ => ::ui::Icon::new("sparkles").size_px(px(15.)).color(colors.muted_foreground).into_any_element(),
                 };
                 list = list.child(
@@ -323,12 +402,14 @@ impl Render for Sidebar {
         }
         let new_smart = (!readonly).then(|| {
             let view = view.clone();
-            ::ui::Button::new("library-new-smart").icon("plus").quiet().small().tooltip("New smart folder").on_click(move |_, window, cx| {
-                let _ = view.update(cx, |v, cx| {
-                    let dialog = super::dialogs::Dialog::smart(v.model.clone(), None, None, window, cx);
-                    v.open_dialog(dialog, cx);
-                });
-            })
+            ::ui::Button::new("library-new-smart").icon("plus").quiet().small().tooltip("New smart folder").on_click(
+                move |_, window, cx| {
+                    let _ = view.update(cx, |v, cx| {
+                        let dialog = super::dialogs::Dialog::smart(v.model.clone(), None, None, window, cx);
+                        v.open_dialog(dialog, cx);
+                    });
+                },
+            )
         });
         list = list.child(heading("Smart folders", &colors).children(new_smart));
         for (id, name, depth) in smart {
@@ -346,20 +427,19 @@ impl Render for Sidebar {
             );
         }
         let new_folder = (!readonly).then(|| {
-            ::ui::Button::new("library-new-folder").icon("folder-plus").quiet().small().tooltip("New folder").on_click(cx.listener(|this, _, window, cx| {
-                let folder = this.model.update(cx, |m, cx| m.act(cx, |c| c.create_folder("New folder", None)));
-                this.rename(&folder.id, window, cx);
-            }))
+            ::ui::Button::new("library-new-folder").icon("folder-plus").quiet().small().tooltip("New folder").on_click(cx.listener(
+                |this, _, window, cx| {
+                    let folder = this.model.update(cx, |m, cx| m.act(cx, |c| c.create_folder("New folder", None)));
+                    this.rename(&folder.id, window, cx);
+                },
+            ))
         });
-        list = list.child(
-            heading("Folders", &colors)
-                .id("library-folders-root")
-                .children(new_folder)
-                .on_drop(cx.listener(|this, drag: &FolderDrag, _, cx| {
-                    let id = drag.id.clone();
-                    this.model.update(cx, |m, cx| m.act(cx, |c| c.move_folder(&id, None, None)));
-                })),
-        );
+        list = list.child(heading("Folders", &colors).id("library-folders-root").children(new_folder).on_drop(cx.listener(
+            |this, drag: &FolderDrag, _, cx| {
+                let id = drag.id.clone();
+                this.model.update(cx, |m, cx| m.act(cx, |c| c.move_folder(&id, None, None)));
+            },
+        )));
         for (id, name, color, description, depth, has_children, open) in folders {
             let active = scope == Scope::Folder { id: id.clone() };
             let over = drop_over.as_ref().is_some_and(|o| o.as_deref() == Some(id.as_str()));
@@ -367,7 +447,8 @@ impl Render for Sidebar {
             let renaming = self.renaming.as_ref().filter(|(r, _)| *r == id).map(|(_, f)| f.clone());
             let (menu_model, menu_sidebar, menu_id) = (model.clone(), sidebar.clone(), id.clone());
             let target = Scope::Folder { id: id.clone() };
-            let (toggle_id, rename_id, drag, drop_id) = (id.clone(), id.clone(), FolderDrag { id: id.clone(), name: name.clone().into() }, id.clone());
+            let (toggle_id, rename_id, drag, drop_id) =
+                (id.clone(), id.clone(), FolderDrag { id: id.clone(), name: name.clone().into() }, id.clone());
             let twisty = div()
                 .id(SharedString::from(format!("library-twisty-{id}")))
                 .w(px(16.))
@@ -376,7 +457,11 @@ impl Render for Sidebar {
                 .items_center()
                 .justify_center()
                 .when(!has_children, |d| d.invisible())
-                .child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Xs).color(colors.muted_foreground))
+                .child(
+                    ::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" })
+                        .size(::ui::IconSize::Xs)
+                        .color(colors.muted_foreground),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle(&toggle_id, cx)));
             let body: AnyElement = match renaming {
                 Some(field) => div().flex_1().px(px(6.)).child(field).into_any_element(),
@@ -401,7 +486,9 @@ impl Render for Sidebar {
                         this.model.update(cx, |m, cx| m.act(cx, |c| c.move_folder(&id, Some(&parent), None)));
                     }))
                     .drag_over::<FolderDrag>(|style, _, _, _| style.border_1())
-                    .context_menu(move |menu, window, cx| folder_menu(menu, menu_model.clone(), menu_sidebar.clone(), menu_id.clone(), window, cx))
+                    .context_menu(move |menu, window, cx| {
+                        folder_menu(menu, menu_model.clone(), menu_sidebar.clone(), menu_id.clone(), window, cx)
+                    })
                     .into_any_element(),
             };
             list = list.child(
@@ -422,7 +509,11 @@ impl Render for Sidebar {
             let (menu_model, menu_view, menu_tag) = (model.clone(), view.clone(), tag.clone());
             let target = Scope::Tag { tag: tag.clone() };
             row_base(SharedString::from(format!("library-tag-{tag}")), active, &colors)
-                .child(::ui::Icon::new(if star { "star" } else { "hash" }).size_px(px(15.)).color(if star { folder_color(Some(FolderColor::Yellow), colors.muted_foreground) } else { colors.muted_foreground }))
+                .child(::ui::Icon::new(if star { "star" } else { "hash" }).size_px(px(15.)).color(if star {
+                    folder_color(Some(FolderColor::Yellow), colors.muted_foreground)
+                } else {
+                    colors.muted_foreground
+                }))
                 .child(label(tag))
                 .child(div().text_size(px(11.)).child(count.to_string()))
                 .on_click(cx.listener(move |this, _, _, cx| this.set_scope(target.clone(), cx)))
@@ -430,7 +521,16 @@ impl Render for Sidebar {
         };
         let no_tags = tag_groups.is_empty() && ungrouped.is_empty();
         for (name, color, members) in tag_groups {
-            list = list.child(div().mt(px(8.)).mx(px(10.)).mb(px(2.)).text_size(px(11.)).font_weight(FontWeight::SEMIBOLD).text_color(folder_color(color, colors.muted_foreground)).child(name));
+            list = list.child(
+                div()
+                    .mt(px(8.))
+                    .mx(px(10.))
+                    .mb(px(2.))
+                    .text_size(px(11.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(folder_color(color, colors.muted_foreground))
+                    .child(name),
+            );
             for (tag, count) in members {
                 list = list.child(tag_row(tag, count, cx));
             }
@@ -453,8 +553,27 @@ impl Render for Sidebar {
             .border_r_1()
             .border_color(colors.border)
             .bg(colors.surface_sunken)
-            .child(h_flex().gap(px(8.)).px(px(8.)).pt(px(4.)).pb(px(8.)).text_size(px(14.)).child(::ui::Icon::new("images").size_px(px(15.)).color(colors.muted_foreground)).child(label(title).font_weight(FontWeight::SEMIBOLD)))
-            .child(div().mx(px(2.)).mb(px(8.)).px(px(8.)).py(px(4.)).rounded(px(6.)).border_1().border_color(colors.border).children(self.filter.clone()))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .px(px(8.))
+                    .pt(px(4.))
+                    .pb(px(8.))
+                    .text_size(px(14.))
+                    .child(::ui::Icon::new("images").size_px(px(15.)).color(colors.muted_foreground))
+                    .child(label(title).font_weight(FontWeight::SEMIBOLD)),
+            )
+            .child(
+                div()
+                    .mx(px(2.))
+                    .mb(px(8.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(colors.border)
+                    .children(self.filter.clone()),
+            )
             .child(list)
     }
 }

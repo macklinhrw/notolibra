@@ -42,7 +42,10 @@ thread_local! {
 #[derive(Clone, Debug)]
 enum Row {
     /// What's typed: its address, and whether it's a search.
-    Typed { url: String, search: bool },
+    Typed {
+        url: String,
+        search: bool,
+    },
     Page(Suggestion),
 }
 
@@ -100,7 +103,9 @@ fn show(workspace: WeakEntity<PaneWorkspace>, target: Target, window: &mut Windo
     let bar = cx.new(|cx| AddressBar::new(workspace, target, window, cx));
     CURRENT.with(|current| *current.borrow_mut() = Some(bar.downgrade()));
     let view = bar.clone();
-    ui::open_dialog(window, cx, move |_, _| ui::Dialog::new("address-bar").bare(px(6.)).width(px(640.)).top(px(120.)).keyboard(false).child(view.clone()));
+    ui::open_dialog(window, cx, move |_, _| {
+        ui::Dialog::new("address-bar").bare(px(6.)).width(px(640.)).top(px(120.)).keyboard(false).child(view.clone())
+    });
     let input = bar.read(cx).input.clone();
     input.update(cx, |state, cx| state.focus(window, cx));
     bar.update(cx, |bar, cx| bar.query(String::new(), cx));
@@ -239,7 +244,11 @@ impl AddressBar {
                 let text = self.input.read(cx).value().trim().to_owned();
                 (ui::Icon::new("search").size(ui::IconSize::Sm).into_any_element(), text, format!("Search {engine}"))
             }
-            Row::Typed { url, search: false } => (ui::Icon::new("globe").size(ui::IconSize::Sm).into_any_element(), browser_data::url::strip_prefix(url).to_owned(), "Open".into()),
+            Row::Typed { url, search: false } => (
+                ui::Icon::new("globe").size(ui::IconSize::Sm).into_any_element(),
+                browser_data::url::strip_prefix(url).to_owned(),
+                "Open".into(),
+            ),
             Row::Page(page) => {
                 let icon = match (page.bookmarked, page.icon.and_then(crate::browsing::icon_image)) {
                     (true, _) => ui::Icon::new("bookmark").size(ui::IconSize::Sm).color(c.accent).into_any_element(),
@@ -307,7 +316,9 @@ impl Render for AddressBar {
                 ui::close_dialog(window, cx);
                 cx.stop_propagation();
             }))
-            .child(ui::TextField::new(&self.input).bare().leading_icon("search").input_text_size(px(17.)).h(px(44.)).px(px(12.)).gap(px(10.)))
+            .child(
+                ui::TextField::new(&self.input).bare().leading_icon("search").input_text_size(px(17.)).h(px(44.)).px(px(12.)).gap(px(10.)),
+            )
             .when(!rows.is_empty(), |d| d.child(div().h(px(1.)).mx(px(6.)).mb(px(4.)).bg(border)).children(rows))
     }
 }

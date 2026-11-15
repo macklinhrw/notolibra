@@ -98,7 +98,16 @@ pub struct GradingPart {
 
 /// A grading breakdown as the YAML block `grading:` holds (`props::set_raw`).
 pub fn grading_yaml(parts: &[GradingPart]) -> String {
-    let items: Vec<Vec<(&str, String)>> = parts.iter().map(|p| vec![("part", p.part.id().to_owned()), ("weight", format!("{}", (p.weight * 1000.).round() / 1000.)), ("required", if p.required { "true".into() } else { String::new() })]).collect();
+    let items: Vec<Vec<(&str, String)>> = parts
+        .iter()
+        .map(|p| {
+            vec![
+                ("part", p.part.id().to_owned()),
+                ("weight", format!("{}", (p.weight * 1000.).round() / 1000.)),
+                ("required", if p.required { "true".into() } else { String::new() }),
+            ]
+        })
+        .collect();
     crate::props::object_list(&items)
 }
 
@@ -280,7 +289,17 @@ pub fn title_from_goal(goal: &str) -> String {
     let line = goal.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let lower = line.to_lowercase();
     let mut rest = line;
-    for prefix in ["i want to learn about ", "i want to learn ", "i'd like to learn ", "i would like to learn ", "teach me about ", "teach me ", "learn about ", "learn ", "how to "] {
+    for prefix in [
+        "i want to learn about ",
+        "i want to learn ",
+        "i'd like to learn ",
+        "i would like to learn ",
+        "teach me about ",
+        "teach me ",
+        "learn about ",
+        "learn ",
+        "how to ",
+    ] {
         if lower.starts_with(prefix) {
             rest = &line[prefix.len()..];
             break;
@@ -408,7 +427,11 @@ pub fn finish_from(text: &str, unit: LengthUnit, today: NaiveDate) -> Result<Opt
         return Err("At most ten years.".into());
     }
     let whole_months = unit == LengthUnit::Months && n.fract() == 0.;
-    let finish = if whole_months { today.checked_add_months(chrono::Months::new(n as u32)) } else { today.checked_add_signed(chrono::Duration::days(days.round() as i64)) };
+    let finish = if whole_months {
+        today.checked_add_months(chrono::Months::new(n as u32))
+    } else {
+        today.checked_add_signed(chrono::Duration::days(days.round() as i64))
+    };
     Ok(finish)
 }
 
@@ -430,7 +453,11 @@ pub fn span_label(today: NaiveDate, finish: NaiveDate) -> String {
         plural(days, "day", "days")
     } else if days < 61 {
         let weeks = days as f64 / 7.;
-        if weeks.fract() < 0.01 { plural(weeks as i64, "week", "weeks") } else { format!("about {}", plural(weeks.round() as i64, "week", "weeks")) }
+        if weeks.fract() < 0.01 {
+            plural(weeks as i64, "week", "weeks")
+        } else {
+            format!("about {}", plural(weeks.round() as i64, "week", "weeks"))
+        }
     } else if days < 730 {
         format!("about {}", plural((days as f64 / 30.44).round() as i64, "month", "months"))
     } else {
@@ -496,7 +523,8 @@ pub fn paths(title: &str) -> (String, String) {
 /// new-chat default) and no tutor yet.
 pub fn new_note(title: &str, goal: &str, pace: Pace, model: Option<(&str, &str)>, today: NaiveDate) -> String {
     let (new, reviews) = limits_for_minutes(pace.minutes);
-    let mut out = format!("---\ntype: lesson\ngoal: {}\nstatus: planning\ncreated: {}\n", json_string(goal.trim()), today.format("%Y-%m-%d"));
+    let mut out =
+        format!("---\ntype: lesson\ngoal: {}\nstatus: planning\ncreated: {}\n", json_string(goal.trim()), today.format("%Y-%m-%d"));
     if let Some(minutes) = pace.minutes {
         out.push_str(&format!("minutes_per_day: {minutes}\n"));
     }
@@ -533,7 +561,10 @@ mod tests {
         assert_eq!(title_from_goal("I want to learn calculus, starting from limits"), "Calculus starting from limits");
         assert_eq!(title_from_goal("\n  backpropagation: derive it by hand\n"), "Backpropagation derive it by hand");
         assert_eq!(title_from_goal("   "), "New lesson");
-        assert_eq!(title_from_goal("Teach me Mandarin tones and the most common two hundred words quickly"), "Mandarin tones and the most common two hundred");
+        assert_eq!(
+            title_from_goal("Teach me Mandarin tones and the most common two hundred words quickly"),
+            "Mandarin tones and the most common two hundred"
+        );
     }
 
     #[test]
@@ -542,14 +573,26 @@ mod tests {
         let (folder, note) = paths("Calculus");
         assert_eq!((folder.as_str(), note.as_str()), ("Learning/Calculus", "Learning/Calculus/Calculus.md"));
         let finish = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
-        let text = new_note("Calculus", "Learn \"calculus\"", Pace { minutes: Some(30), finish_by: Some(finish) }, Some(("claude", "claude-opus-5-5")), today);
+        let text = new_note(
+            "Calculus",
+            "Learn \"calculus\"",
+            Pace { minutes: Some(30), finish_by: Some(finish) },
+            Some(("claude", "claude-opus-5-5")),
+            today,
+        );
         let lesson = Lesson::parse(&note, &text).unwrap();
         assert_eq!(lesson.folder, "Learning/Calculus");
         assert_eq!(lesson.goal, "Learn \"calculus\"");
         assert_eq!((lesson.status, lesson.created), (Status::Planning, Some(today)));
-        assert_eq!((lesson.new_per_day, lesson.reviews_per_day, lesson.minutes_per_day, lesson.finish_by), (10, 100, Some(30), Some(finish)));
+        assert_eq!(
+            (lesson.new_per_day, lesson.reviews_per_day, lesson.minutes_per_day, lesson.finish_by),
+            (10, 100, Some(30), Some(finish))
+        );
         assert!(lesson.sequence.is_empty());
-        assert_eq!((lesson.stage, lesson.provider.as_deref(), lesson.model.as_deref(), lesson.tutor.as_deref()), (Stage::Goal, Some("claude"), Some("claude-opus-5-5"), None));
+        assert_eq!(
+            (lesson.stage, lesson.provider.as_deref(), lesson.model.as_deref(), lesson.tutor.as_deref()),
+            (Stage::Goal, Some("claude"), Some("claude-opus-5-5"), None)
+        );
         let plain = Lesson::parse(&note, &new_note("Calculus", "x", Pace::default(), None, today)).unwrap();
         assert_eq!((plain.provider, plain.model, plain.minutes_per_day, plain.finish_by), (None, None, None, None));
         assert_eq!(limits_for_minutes(Some(10)), (3, 30));
@@ -563,7 +606,11 @@ mod tests {
         assert_eq!(minutes_from("", DayUnit::Minutes), Ok(None));
         assert_eq!(minutes_from(" 45 ", DayUnit::Minutes), Ok(Some(45)));
         assert_eq!(minutes_from("1,5", DayUnit::Hours), Ok(Some(90)));
-        assert!(minutes_from("0", DayUnit::Minutes).is_err() && minutes_from("abc", DayUnit::Minutes).is_err() && minutes_from("13", DayUnit::Hours).is_err());
+        assert!(
+            minutes_from("0", DayUnit::Minutes).is_err()
+                && minutes_from("abc", DayUnit::Minutes).is_err()
+                && minutes_from("13", DayUnit::Hours).is_err()
+        );
         assert_eq!(finish_from("", LengthUnit::Weeks, today), Ok(None));
         assert_eq!(finish_from("6", LengthUnit::Weeks, today), Ok(NaiveDate::from_ymd_opt(2026, 12, 12)));
         assert_eq!(finish_from("3", LengthUnit::Months, today), Ok(NaiveDate::from_ymd_opt(2027, 1, 31)));
@@ -574,7 +621,10 @@ mod tests {
         assert_eq!(minutes_label(120), "2 hours");
         let six_weeks = finish_from("6", LengthUnit::Weeks, today).unwrap();
         let pace = Pace { minutes: Some(30), finish_by: six_weeks };
-        assert_eq!(pace_summary(pace, today), "About 21 hours in all over 6 weeks, finishing by Saturday, December 12. Up to 10 new atoms a day.");
+        assert_eq!(
+            pace_summary(pace, today),
+            "About 21 hours in all over 6 weeks, finishing by Saturday, December 12. Up to 10 new atoms a day."
+        );
         assert_eq!(pace_summary(Pace { minutes: Some(30), finish_by: None }, today), "No end date. Up to 10 new atoms a day.");
         assert_eq!(span_label(today, NaiveDate::from_ymd_opt(2027, 1, 31).unwrap()), "about 3 months");
         assert_eq!(date_label(today, NaiveDate::from_ymd_opt(2027, 1, 31).unwrap()), "January 31, 2027");
@@ -585,7 +635,11 @@ mod tests {
         let text = new_note("Calculus", "x", Pace::default(), None, NaiveDate::from_ymd_opt(2026, 11, 2).unwrap());
         let lesson = Lesson::parse("Learning/Calculus/Calculus.md", &text).unwrap();
         assert_eq!((lesson.mastery_threshold, lesson.grading.len()), (0.8, 0));
-        let parts = [GradingPart { part: GradePart::Assignments, weight: 0.5, required: true }, GradingPart { part: GradePart::Checks, weight: 0.3, required: false }, GradingPart { part: GradePart::Capstone, weight: 0.2, required: true }];
+        let parts = [
+            GradingPart { part: GradePart::Assignments, weight: 0.5, required: true },
+            GradingPart { part: GradePart::Checks, weight: 0.3, required: false },
+            GradingPart { part: GradePart::Capstone, weight: 0.2, required: true },
+        ];
         let written = crate::props::set_raw(&text, "grading", &grading_yaml(&parts)).unwrap();
         let lesson = Lesson::parse("Learning/Calculus/Calculus.md", &written).unwrap();
         assert_eq!(lesson.grading, parts);

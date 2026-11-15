@@ -56,7 +56,8 @@ mod tests {
         use crate::change::ChangeSpec;
         use crate::selection::EditorSelection;
         let mut state = history_state("Top\nMiddle\nBottom");
-        let tr = state.update([ChangeSpec::insert(10, " typed")]).with_selection(EditorSelection::single_cursor(16)).user_event("input.type");
+        let tr =
+            state.update([ChangeSpec::insert(10, " typed")]).with_selection(EditorSelection::single_cursor(16)).user_event("input.type");
         state.apply(tr);
         // The draft now also has the agent's edits above and below the typing.
         let tr = draft_update(&state, "Top (agent)\nMiddle typed\nBottom (agent)").unwrap();
@@ -67,5 +68,4 @@ mod tests {
         assert_eq!(state.text(), "Top (agent)\nMiddle\nBottom (agent)");
         assert_eq!(diff_text("Top\nMiddle typed\nBottom", "Top (agent)\nMiddle typed\nBottom (agent)", DiffOptions::default()).len(), 2);
     }
-
 }

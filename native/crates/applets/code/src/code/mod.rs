@@ -13,6 +13,7 @@
 //! - [`settings`]: Settings → Code's controls.
 //! - `check`: the off-screen check (`NOTOLIBRA_CODE_TEST`).
 
+pub mod docs_view;
 pub mod document;
 mod editor;
 mod element;
@@ -22,7 +23,6 @@ mod goto;
 mod history;
 pub mod notebook;
 pub mod popups;
-pub mod docs_view;
 pub mod service;
 pub mod settings;
 pub mod start;
@@ -65,7 +65,10 @@ impl EventEmitter<CodePaneEvent> for CodePane {}
 
 enum Content {
     Start(Entity<start::CodeStart>),
-    File { document: Entity<CodeDocument>, editor: Entity<CodeEditor> },
+    File {
+        document: Entity<CodeDocument>,
+        editor: Entity<CodeEditor>,
+    },
     /// A Jupyter notebook (`.ipynb`), as cells.
     Notebook(Entity<notebook::NotebookView>),
     Failed(String),
@@ -131,7 +134,9 @@ impl CodePane {
                     let editor = cx.new(|cx| CodeEditor::with_features(document.clone(), features, window, cx));
                     subscriptions.push(cx.subscribe(&editor, |_, _, event: &EditorEvent, cx| match event {
                         EditorEvent::Selection => cx.notify(),
-                        EditorEvent::OpenLocation { path, line, character } => cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: Some((*line, *character)) }),
+                        EditorEvent::OpenLocation { path, line, character } => {
+                            cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: Some((*line, *character)) })
+                        }
                         EditorEvent::Notice(text) => cx.emit(CodePaneEvent::Notice(text.clone())),
                         EditorEvent::Used => cx.emit(CodePaneEvent::Used),
                         EditorEvent::OpenWeb(url) => cx.emit(CodePaneEvent::OpenWeb(url.clone())),
@@ -253,7 +258,13 @@ impl CodePane {
         let plural = |count: usize, word: &str| format!("{count} {word}{}", if count == 1 { "" } else { "s" });
         let (errors, warnings) = (document.errors(), document.warnings());
         let server = &document.server;
-        let saved = if document.error.is_some() { "Not saved" } else if document.dirty { "Unsaved" } else { "Saved" };
+        let saved = if document.error.is_some() {
+            "Not saved"
+        } else if document.dirty {
+            "Unsaved"
+        } else {
+            "Saved"
+        };
         let mut bar = div()
             .flex()
             .flex_none()
@@ -271,7 +282,9 @@ impl CodePane {
             // Back to Code home, at this file's folder.
             .child(div().ml(px(-6.)).child(home))
             // Vim mode's badge and the keys typed so far (`d2`).
-            .children(editor.read(cx).vim_badge().map(|(badge, pending)| div().flex().items_center().gap(px(6.)).child(badge).child(div().font_family(::ui::MONO).child(pending))))
+            .children(editor.read(cx).vim_badge().map(|(badge, pending)| {
+                div().flex().items_center().gap(px(6.)).child(badge).child(div().font_family(::ui::MONO).child(pending))
+            }))
             .child(format!("Ln {line}, Col {column}{}", if selected > 0 { format!(" ({selected} selected)") } else { String::new() }))
             .child(indent)
             .child(document.language.name);
@@ -335,15 +348,15 @@ impl CodePane {
                 )
             })
             .when_some(folder, |bar, folder| {
-            bar.child(
-                ::ui::Button::new("code-terminal")
-                    .icon("square-terminal")
-                    .quiet()
-                    .xsmall()
-                    .tooltip("New terminal in this file’s folder")
-                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenTerminal(folder.clone())))),
-            )
-        })
+                bar.child(
+                    ::ui::Button::new("code-terminal")
+                        .icon("square-terminal")
+                        .quiet()
+                        .xsmall()
+                        .tooltip("New terminal in this file’s folder")
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(CodePaneEvent::OpenTerminal(folder.clone())))),
+                )
+            })
     }
 
     /// The banner for a file whose new text on disk can't be read (not
@@ -351,11 +364,19 @@ impl CodePane {
     /// (`crate::text_files`), so this is the only one.
     fn unreadable_banner(&self, document: &Entity<CodeDocument>, reason: String, _: &mut Context<Self>) -> impl IntoElement {
         let keep_mine = document.clone();
-        let actions = div()
-            .flex()
-            .gap(px(8.))
-            .child(::ui::Button::new("code-keep-mine").label("Keep my edits").outline().xsmall().on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.overwrite(cx))));
-        div().mx(px(10.)).mt(px(8.)).child(::ui::Callout::new(format!("{reason} Your edits are kept here, not saved over it.")).title("This file can’t be read from disk.").tone(::ui::Tone::Warning).action(actions))
+        let actions = div().flex().gap(px(8.)).child(
+            ::ui::Button::new("code-keep-mine")
+                .label("Keep my edits")
+                .outline()
+                .xsmall()
+                .on_click(move |_, _, cx| keep_mine.update(cx, |d, cx| d.overwrite(cx))),
+        );
+        div().mx(px(10.)).mt(px(8.)).child(
+            ::ui::Callout::new(format!("{reason} Your edits are kept here, not saved over it."))
+                .title("This file can’t be read from disk.")
+                .tone(::ui::Tone::Warning)
+                .action(actions),
+        )
     }
 }
 
@@ -435,7 +456,12 @@ impl Render for CodePane {
 /// Code home in this tab: the status bar's first button, and the notebook
 /// toolbar's.
 pub(crate) fn home_button<T: EventEmitter<CodePaneEvent>>(cx: &mut Context<T>) -> ::ui::Button {
-    ::ui::Button::new("code-home").icon("house").quiet().xsmall().tooltip("Code home").on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenHome)))
+    ::ui::Button::new("code-home")
+        .icon("house")
+        .quiet()
+        .xsmall()
+        .tooltip("Code home")
+        .on_click(cx.listener(|_, _, _, cx| cx.emit(CodePaneEvent::OpenHome)))
 }
 
 /// The status bar's "Spaces: 4": a menu to indent with spaces or tabs, the
@@ -461,18 +487,27 @@ fn indent_menu(editor: &Entity<CodeEditor>, document: &Entity<CodeDocument>, cx:
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| document.update(cx, |d, cx| d.set_indent(to, cx))
             };
             let mut menu = menu
-                .item(MenuItem::new("Indent with spaces").checked(!indent.tabs).on_click(set(code_model::IndentConfig { tabs: false, ..indent })))
-                .item(MenuItem::new("Indent with tabs").checked(indent.tabs).on_click(set(code_model::IndentConfig { tabs: true, ..indent })))
+                .item(
+                    MenuItem::new("Indent with spaces")
+                        .checked(!indent.tabs)
+                        .on_click(set(code_model::IndentConfig { tabs: false, ..indent })),
+                )
+                .item(
+                    MenuItem::new("Indent with tabs").checked(indent.tabs).on_click(set(code_model::IndentConfig { tabs: true, ..indent })),
+                )
                 .separator();
             for size in [2, 3, 4, 8] {
                 let label = if indent.tabs { format!("Tab width {size}") } else { format!("{size} spaces") };
-                menu = menu.item(MenuItem::new(label).checked(indent.size == size).on_click(set(code_model::IndentConfig { size, ..indent })));
+                menu =
+                    menu.item(MenuItem::new(label).checked(indent.size == size).on_click(set(code_model::IndentConfig { size, ..indent })));
             }
             let detected_label = format!("Use the file’s ({}: {})", if detected.tabs { "Tabs" } else { "Spaces" }, detected.size);
             let convert = editor.clone();
-            menu.separator()
-                .item(MenuItem::new(detected_label).disabled(detected == indent).on_click(set(detected)))
-                .item(MenuItem::new("Convert the file’s indentation").disabled(detected == indent).on_click(move |_, _, cx| convert.update(cx, |e, cx| e.convert_indentation(cx))))
+            menu.separator().item(MenuItem::new(detected_label).disabled(detected == indent).on_click(set(detected))).item(
+                MenuItem::new("Convert the file’s indentation")
+                    .disabled(detected == indent)
+                    .on_click(move |_, _, cx| convert.update(cx, |e, cx| e.convert_indentation(cx))),
+            )
         })
 }
 
@@ -492,8 +527,13 @@ pub fn code_entries(vault: &std::path::Path) -> Vec<(String, i64)> {
     index.wait_ready(std::time::Duration::from_secs(5));
     // Files of other types once opened in Code count too.
     let opened = start::opened_files(vault);
-    let mut files: Vec<(String, i64)> = index.catalog().files().filter(|e| code_model::is_code_path(&e.path) || opened.contains_key(&e.path)).take(20_000).map(|e| (e.path.clone(), e.stamp.modified / 1_000_000)).collect();
+    let mut files: Vec<(String, i64)> = index
+        .catalog()
+        .files()
+        .filter(|e| code_model::is_code_path(&e.path) || opened.contains_key(&e.path))
+        .take(20_000)
+        .map(|e| (e.path.clone(), e.stamp.modified / 1_000_000))
+        .collect();
     files.sort_by(|a, b| a.0.cmp(&b.0));
     files
 }
-

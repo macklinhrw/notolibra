@@ -372,7 +372,8 @@ pub fn get_stroke_outline_points(points: &[StrokePoint], options: &StrokeOptions
         first_radius.get_or_insert(radius);
 
         let taper_start_strength = if running_length < taper_start { ease_taper_start(running_length / taper_start) } else { 1.0 };
-        let taper_end_strength = if total_length - running_length < taper_end { ease_taper_end((total_length - running_length) / taper_end) } else { 1.0 };
+        let taper_end_strength =
+            if total_length - running_length < taper_end { ease_taper_end((total_length - running_length) / taper_end) } else { 1.0 };
         radius = js_max(MIN_RADIUS, radius * js_min(taper_start_strength, taper_end_strength));
 
         // A turn sharper than a right angle gets a round cap of its own.
@@ -436,7 +437,11 @@ pub fn get_stroke_outline_points(points: &[StrokePoint], options: &StrokeOptions
     } else {
         // (The library also tests `taperEnd && length === 1` here, which can't hold.)
         if !tapers_start {
-            start_cap = if start.cap { round_start_cap(first_point, right[0], START_CAP_SEGMENTS) } else { flat_start_cap(first_point, left[0], right[0]) };
+            start_cap = if start.cap {
+                round_start_cap(first_point, right[0], START_CAP_SEGMENTS)
+            } else {
+                flat_start_cap(first_point, left[0], right[0])
+            };
         }
         let direction = per(neg(points[last_index].vector));
         end_cap = if tapers_end {

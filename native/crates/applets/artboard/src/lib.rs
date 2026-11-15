@@ -37,8 +37,6 @@ use app_core::audio;
 #[allow(unused_imports)]
 use app_core::board_commands;
 #[allow(unused_imports)]
-use applet_drawing::drawing;
-#[allow(unused_imports)]
 use app_core::host;
 #[allow(unused_imports)]
 use app_core::icons;
@@ -53,10 +51,12 @@ use app_core::motion;
 #[allow(unused_imports)]
 use app_core::note_applet;
 #[allow(unused_imports)]
-use note_editor::note_pane;
-#[allow(unused_imports)]
 use app_core::vaults;
 #[allow(unused_imports)]
 use app_core::vim_layer;
 #[allow(unused_imports)]
 use app_core::vim_mode;
+#[allow(unused_imports)]
+use applet_drawing::drawing;
+#[allow(unused_imports)]
+use note_editor::note_pane;

@@ -29,7 +29,9 @@ pub fn render(items: &[Arc<Item>], plan: &ExportPlan, vault: &Path, background: 
                 let radius = (8. / plan.scale).min(8.);
                 let path = drawing::paint::round_rect(b.w, b.h, radius, b.x, b.y);
                 let fill = match group.color.and_then(|c| drawing::model::DrawColor::parse(c.as_str())) {
-                    Some(color) => Rgba::parse(drawing::model::DARK_PALETTE.note(color)).unwrap_or(card).with_alpha(0.55 * item.opacity as f32),
+                    Some(color) => {
+                        Rgba::parse(drawing::model::DARK_PALETTE.note(color)).unwrap_or(card).with_alpha(0.55 * item.opacity as f32)
+                    }
                     None => card.with_alpha(0.6 * item.opacity as f32),
                 };
                 raster.fill(&path, fill);
@@ -38,8 +40,13 @@ pub fn render(items: &[Arc<Item>], plan: &ExportPlan, vault: &Path, background: 
                 let crop = crop_of(image);
                 let drawn = item.scale * plan.scale;
                 let side = (image.w.max(image.h) * drawn.min(1.) * 1.5).ceil().max(1.) as u32;
-                let Ok(bitmap) = image_cache::decode::decode(&vault.join(image_path(&image.src)), image_cache::Size::Fit(side)) else { continue };
-                let Some(pixmap) = canvas_core::raster::pixmap_from_rgba(bitmap.to_rgba(), bitmap.width as u16, bitmap.height as u16) else { continue };
+                let Ok(bitmap) = image_cache::decode::decode(&vault.join(image_path(&image.src)), image_cache::Size::Fit(side)) else {
+                    continue;
+                };
+                let Some(pixmap) = canvas_core::raster::pixmap_from_rgba(bitmap.to_rgba(), bitmap.width as u16, bitmap.height as u16)
+                else {
+                    continue;
+                };
                 raster.set_transform(item_affine);
                 // The crop's frame clips the whole picture, placed so the crop lands centred.
                 raster.push_clip(&canvas_core::raster::rect_path(Rect::new(-crop[2] / 2., -crop[3] / 2., crop[2] / 2., crop[3] / 2.)));
@@ -58,7 +65,9 @@ pub fn render(items: &[Arc<Item>], plan: &ExportPlan, vault: &Path, background: 
                     for p in rgba.chunks_exact_mut(4) {
                         p.swap(0, 2);
                     }
-                    let Some(pixmap) = canvas_core::raster::pixmap_from_rgba(rgba, size.width.0 as u16, size.height.0 as u16) else { continue };
+                    let Some(pixmap) = canvas_core::raster::pixmap_from_rgba(rgba, size.width.0 as u16, size.height.0 as u16) else {
+                        continue;
+                    };
                     raster.set_transform(item_affine);
                     let [x, y, w, h] = painted.local;
                     raster.image(&Arc::new(pixmap), Rect::new(x, y, x + w, y + h), item.opacity as f32);

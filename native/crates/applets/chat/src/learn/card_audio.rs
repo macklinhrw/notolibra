@@ -115,7 +115,11 @@ impl LearnPane {
         let atom = &data.atoms[ai];
         let cref = atom.card.as_ref()?;
         let looking = data.needs_first_look(ai);
-        let look = if looking { data.decks.iter().find(|d| d.path == cref.deck).and_then(|d| d.card(&cref.id)).map(learn::audio::card_clips).unwrap_or_default() } else { Vec::new() };
+        let look = if looking {
+            data.decks.iter().find(|d| d.path == cref.deck).and_then(|d| d.card(&cref.id)).map(learn::audio::card_clips).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         let shown = if looking {
             Shown::Look
         } else if session.revealed {
@@ -124,8 +128,17 @@ impl LearnPane {
             Shown::Front
         };
         // A pack's kind drawing the front (not one shown as a flip card).
-        let kind_front = matches!(cref.kind, ReviewKind::Other(_)) && session.kind.as_ref().is_some_and(|k| k.atom == atom.path && k.view.is_some());
-        Some(Now { atom: atom.path.clone(), deck: cref.deck.clone(), shown, look, front: learn::audio::side_clips(&cref.front), back: learn::audio::side_clips(&cref.back), kind_front })
+        let kind_front =
+            matches!(cref.kind, ReviewKind::Other(_)) && session.kind.as_ref().is_some_and(|k| k.atom == atom.path && k.view.is_some());
+        Some(Now {
+            atom: atom.path.clone(),
+            deck: cref.deck.clone(),
+            shown,
+            look,
+            front: learn::audio::side_clips(&cref.front),
+            back: learn::audio::side_clips(&cref.back),
+            kind_front,
+        })
     }
 
     /// Called as the review screen draws: a new card stops the clip; what
@@ -207,7 +220,14 @@ impl LearnPane {
         cx.notify();
     }
 
-    fn clip_found(&mut self, generation: u64, key: &str, how: &'static str, found: Result<(String, String, f64, String), String>, cx: &mut Context<Self>) {
+    fn clip_found(
+        &mut self,
+        generation: u64,
+        key: &str,
+        how: &'static str,
+        found: Result<(String, String, f64, String), String>,
+        cx: &mut Context<Self>,
+    ) {
         let clip_name = key.rsplit_once('#').map_or(key, |(_, c)| c).to_owned();
         let current = self.card_audio.generation == generation && self.card_audio.current.as_ref().is_some_and(|c| c.key == key);
         let (path, url, seconds) = match found {
@@ -336,7 +356,11 @@ impl LearnPane {
     /// For the hidden check: every play asked for, and the clip now (its
     /// key, state, and whether its player plays).
     pub fn card_audio_for_test(&self) -> (Vec<Played>, Option<(String, String, bool)>) {
-        let now = self.card_audio.current.as_ref().map(|c| (c.key.clone(), format!("{:?}", c.state), c.player.as_ref().is_some_and(|p| p.playing() || p.time() > 0.)));
+        let now = self
+            .card_audio
+            .current
+            .as_ref()
+            .map(|c| (c.key.clone(), format!("{:?}", c.state), c.player.as_ref().is_some_and(|p| p.playing() || p.time() > 0.)));
         (self.card_audio.played.clone(), now)
     }
 

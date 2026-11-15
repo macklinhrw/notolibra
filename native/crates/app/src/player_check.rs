@@ -317,16 +317,22 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     // The buttons present, for when a step can't find its own.
     log::info!("player: controls {controls}");
     if site.name == "Twitch" {
-        let footer = ask_line(&browser, "footer ", "report('footer ' + !!document.getElementById('twilight-sticky-footer-root'));", cx).await;
+        let footer =
+            ask_line(&browser, "footer ", "report('footer ' + !!document.getElementById('twilight-sticky-footer-root'));", cx).await;
         log::info!("player: signed-out footer present: {footer}");
     }
 
     let page_origin = |cx: &mut AsyncApp| {
-        cx.update(|cx| browser.read(cx).page_bounds_for_test()).map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))))
+        cx.update(|cx| browser.read(cx).page_bounds_for_test())
+            .map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))))
     };
     let shot = |name: &str| {
         mac::draw_frame(ns as *mut _);
-        let file = path.with_file_name(format!("{}-{}-{name}.png", path.file_stem().unwrap_or_default().to_string_lossy(), site.name.to_lowercase()));
+        let file = path.with_file_name(format!(
+            "{}-{}-{name}.png",
+            path.file_stem().unwrap_or_default().to_string_lossy(),
+            site.name.to_lowercase()
+        ));
         let _ = mac::save_window_png(ns as *mut _, &file);
     };
     // Hovers the player (its controls show), then the target, and clicks
@@ -366,7 +372,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             toggles.push(settle_shown(&browser, site.settings_menu, count % 2 == 1, 800, cx).await.0);
         }
         let seen = events(&browser, cx).await;
-        check.expect(&format!("{layout}: rapid clicks (click counts 1, 2, 3) each toggle the menu"), toggles == [true, false, true], format!("{toggles:?}; events {seen}"));
+        check.expect(
+            &format!("{layout}: rapid clicks (click counts 1, 2, 3) each toggle the menu"),
+            toggles == [true, false, true],
+            format!("{toggles:?}; events {seen}"),
+        );
         if !shown(&browser, site.settings_menu, cx).await.0 {
             click(x, y, 1, cx);
             timer(600).await;
@@ -440,7 +450,10 @@ fn serve_embed() -> Option<u16> {
             let _ = stream.read(&mut request);
             let body = "<!doctype html><title>embedded player</title><style>html,body{margin:0;height:100%;overflow:hidden;background:#000}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}</style>\
                 <iframe src=\"https://www.youtube-nocookie.com/embed/aqz-KE-bpKQ?autoplay=1&mute=1\" allow=\"autoplay; fullscreen\" allowfullscreen></iframe>";
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
             let _ = stream.write_all(head.as_bytes());
             let _ = stream.write_all(body.as_bytes());
         }
@@ -466,7 +479,9 @@ async fn settle_volume(browser: &Entity<BrowserPane>, site: &Site, wanted: std::
 
 /// Moves the pointer over the player so its controls show.
 async fn wake(browser: &Entity<BrowserPane>, ns: usize, cx: &mut AsyncApp) {
-    let origin = cx.update(|cx| browser.read(cx).page_bounds_for_test()).map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))));
+    let origin = cx
+        .update(|cx| browser.read(cx).page_bounds_for_test())
+        .map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))));
     if let (Some((x, y)), Some(origin)) = (locate(browser, "video", cx).await, origin) {
         mac::send_mouse(ns as *mut _, mac::MouseKind::Moved, origin.0 + x as f64, origin.1 + y as f64);
         mac::send_mouse(ns as *mut _, mac::MouseKind::Moved, origin.0 + x as f64 + 12., origin.1 + y as f64 + 12.);
@@ -483,7 +498,12 @@ async fn volume(browser: &Entity<BrowserPane>, site: &Site, ns: usize, check: &m
     }
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
-    let Some(origin) = cx.update(|cx| browser.read(cx).page_bounds_for_test()).map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y)))) else { return };
+    let Some(origin) = cx
+        .update(|cx| browser.read(cx).page_bounds_for_test())
+        .map(|b| (f64::from(f32::from(b.origin.x)), f64::from(f32::from(b.origin.y))))
+    else {
+        return;
+    };
     let Some((mx, my)) = locate(browser, site.mute_button, cx).await else {
         check.expect("the volume slider drags", false, "no mute button");
         return;
@@ -542,6 +562,9 @@ async fn volume(browser: &Entity<BrowserPane>, site: &Site, ns: usize, check: &m
     check.expect(
         "the volume slider drags",
         (0. ..0.1).contains(&low_v) && (0.5..0.95).contains(&high_v),
-        format!("track {track}; volume {before} → {low} (dragged to the left end) → {high} (to three quarters); events {}", seen.chars().take(1500).collect::<String>()),
+        format!(
+            "track {track}; volume {before} → {low} (dragged to the left end) → {high} (to three quarters); events {}",
+            seen.chars().take(1500).collect::<String>()
+        ),
     );
 }

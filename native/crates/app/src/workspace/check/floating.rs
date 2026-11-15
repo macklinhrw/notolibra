@@ -53,9 +53,12 @@ fn click(run: &Run, at: (f32, f32)) {
 
 pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     open_tabs(run, cx).await;
-    let (Some(group), Some(practice), Some(reference), Some(welcome)) =
-        (run.read(cx, |ws, _| note_group(ws, "Welcome")), first(run, cx, "Practice"), first(run, cx, "Reference"), first(run, cx, "Welcome"))
-    else {
+    let (Some(group), Some(practice), Some(reference), Some(welcome)) = (
+        run.read(cx, |ws, _| note_group(ws, "Welcome")),
+        first(run, cx, "Practice"),
+        first(run, cx, "Reference"),
+        first(run, cx, "Welcome"),
+    ) else {
         check.ok("float setup", false, "no note group");
         return;
     };
@@ -75,7 +78,11 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.settle(20, cx).await;
         let open = run.read(cx, |ws, _| ws.drawer_open.clone());
         check.ok("a click opens the drawer", open.as_deref() == Some(group.as_str()), format!("{open:?}"));
-        check.ok("opening the drawer runs nothing", run.read(cx, |ws, _| ws.maximized.is_none() && !ws.layout.is_floating(&group)), "an action ran");
+        check.ok(
+            "opening the drawer runs nothing",
+            run.read(cx, |ws, _| ws.maximized.is_none() && !ws.layout.is_floating(&group)),
+            "an action ran",
+        );
         click(run, maximize_row(at));
         run.settle(60, cx).await;
         check.ok("the drawer's Maximize pane maximizes", run.read(cx, |ws, _| ws.is_maximized(&group)), "not maximized");
@@ -141,7 +148,11 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.act(cx, |ws, window, cx| ws.run_drawer_action(&group, DrawerAction::FloatTab, window, cx));
     run.settle(60, cx).await;
     let practice_float = run.read(cx, |ws, _| ws.float_of(&practice));
-    check.ok("Float tab floats the next shown tab", practice_float.is_some() && run.read(cx, |ws, _| ws.views_of(&group)) == ["Welcome"], format!("{practice_float:?}"));
+    check.ok(
+        "Float tab floats the next shown tab",
+        practice_float.is_some() && run.read(cx, |ws, _| ws.views_of(&group)) == ["Welcome"],
+        format!("{practice_float:?}"),
+    );
     if let Some((practice_group, _)) = practice_float {
         run.act(cx, |ws, window, cx| ws.dock(&practice_group, window, cx));
         run.settle(60, cx).await;
@@ -159,7 +170,11 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(9, "v", mac::CTRL | mac::CMD);
     run.settle(60, cx).await;
     let views = run.read(cx, |ws, _| ws.views_of(&group));
-    check.ok("⌃⌘V docks it back where it was", run.read(cx, |ws, _| ws.float_of(&welcome).is_none()) && views == ["Welcome", "Practice"], format!("{views:?}"));
+    check.ok(
+        "⌃⌘V docks it back where it was",
+        run.read(cx, |ws, _| ws.float_of(&welcome).is_none()) && views == ["Welcome", "Practice"],
+        format!("{views:?}"),
+    );
 
     // Moved by its header, resized by its corner.
     let Some(before) = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| f.bounds)) else { return };
@@ -179,13 +194,16 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let resized = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| f.bounds));
     check.ok(
         "its corner resizes it",
-        resized.is_some_and(|r| (r.width - (moved.width + 80.)).abs() < 1.5 && (r.height - (moved.height + 40.)).abs() < 1.5 && r.x == moved.x),
+        resized.is_some_and(|r| {
+            (r.width - (moved.width + 80.)).abs() < 1.5 && (r.height - (moved.height + 40.)).abs() < 1.5 && r.x == moved.x
+        }),
         format!("{moved:?} → {resized:?}"),
     );
 
     // Maximized from its drawer (Dock, then Maximize), it fills the
     // workspace; the same row, now Restore panes, puts it back where it was.
-    let float_control = run.read(cx, |ws, _| ws.float_rect(&float).map(|r| ws.window_point(r.x + r.width - 4. - 28. - 2. - 14., r.y + 19.5)));
+    let float_control =
+        run.read(cx, |ws, _| ws.float_rect(&float).map(|r| ws.window_point(r.x + r.width - 4. - 28. - 2. - 14., r.y + 19.5)));
     let held = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| f.bounds));
     if let Some(at) = float_control {
         click(run, at);
@@ -193,25 +211,41 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         click(run, (at.0, at.1 + 35. + 30.));
         run.settle(60, cx).await;
         let (maximized, rect, area) = run.read(cx, |ws, _| (ws.is_maximized(&float), ws.float_rect(&float), ws.area()));
-        check.ok("a floating pane maximizes from its drawer, in one click", maximized && rect == Some(area), format!("{maximized} {rect:?}"));
+        check.ok(
+            "a floating pane maximizes from its drawer, in one click",
+            maximized && rect == Some(area),
+            format!("{maximized} {rect:?}"),
+        );
         run.shot("float-maximized");
-        let at = run.read(cx, |ws, _| ws.float_rect(&float).map(|r| ws.window_point(r.x + r.width - 4. - 28. - 2. - 14., r.y + 19.5))).unwrap_or(at);
+        let at = run
+            .read(cx, |ws, _| ws.float_rect(&float).map(|r| ws.window_point(r.x + r.width - 4. - 28. - 2. - 14., r.y + 19.5)))
+            .unwrap_or(at);
         click(run, at);
         run.settle(20, cx).await;
         click(run, (at.0, at.1 + 35. + 30.));
         run.settle(60, cx).await;
         let (maximized, bounds) = run.read(cx, |ws, _| (ws.is_maximized(&float), ws.layout.floating(&float).map(|f| f.bounds)));
-        check.ok("its Restore panes puts it back where it floated", !maximized && bounds == held, format!("{maximized} {held:?} → {bounds:?}"));
+        check.ok(
+            "its Restore panes puts it back where it floated",
+            !maximized && bounds == held,
+            format!("{maximized} {held:?} → {bounds:?}"),
+        );
     }
 
     // A click in it, over a tiled note, makes it the active pane.
     run.act(cx, |ws, window, cx| ws.activate(&welcome, false, window, cx));
-    let body = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.)));
+    let body = run.read(cx, |ws, _| {
+        ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.))
+    });
     if let Some(at) = body {
         click(run, at);
         run.settle(10, cx).await;
         let active = run.read(cx, |ws, _| ws.active_pane());
-        check.ok("a click on a floating pane over a note goes to the pane", active.as_deref() == Some(reference.as_str()), format!("{active:?}"));
+        check.ok(
+            "a click on a floating pane over a note goes to the pane",
+            active.as_deref() == Some(reference.as_str()),
+            format!("{active:?}"),
+        );
     }
     // Another pane maximized: clicking the floating pane's tab, then its
     // body, makes it active and leaves the other maximized.
@@ -220,14 +254,23 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         ws.toggle_maximize(&group, window, cx);
     });
     run.settle(60, cx).await;
-    for at in [run.read(cx, |ws, _| ws.tab_center(&reference)), run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.)))] {
+    for at in [
+        run.read(cx, |ws, _| ws.tab_center(&reference)),
+        run.read(cx, |ws, _| {
+            ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.))
+        }),
+    ] {
         let Some(at) = at else { continue };
         run.act(cx, |ws, window, cx| ws.activate(&welcome, false, window, cx));
         click(run, at);
         run.settle(20, cx).await;
     }
     let (maximized, active) = run.read(cx, |ws, _| (ws.maximized.clone(), ws.active_pane()));
-    check.ok("clicking a floating pane leaves another pane maximized", maximized.as_deref() == Some(group.as_str()) && active.as_deref() == Some(reference.as_str()), format!("{maximized:?} {active:?}"));
+    check.ok(
+        "clicking a floating pane leaves another pane maximized",
+        maximized.as_deref() == Some(group.as_str()) && active.as_deref() == Some(reference.as_str()),
+        format!("{maximized:?} {active:?}"),
+    );
     run.act(cx, |ws, window, cx| ws.toggle_maximize(&group, window, cx));
     run.settle(60, cx).await;
 
@@ -242,7 +285,8 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     while start.elapsed() < Duration::from_secs(20) {
         run.draw();
         run.wait(50, cx).await;
-        let shown = run.read(cx, |ws, cx| matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1));
+        let shown = run
+            .read(cx, |ws, cx| matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1));
         if shown {
             break;
         }
@@ -262,16 +306,23 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         });
         run.settle(60, cx).await;
         let live = run.read(cx, |ws, cx| {
-            !ws.frozen_browsers.contains(&browser) && matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1)
+            !ws.frozen_browsers.contains(&browser)
+                && matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1)
         });
         check.ok("a page under a floating pane stays live", live, "frozen or hidden");
         run.shot("float-over-page");
-        let body = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.)));
+        let body = run.read(cx, |ws, _| {
+            ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 20.))
+        });
         if let Some(at) = body {
             click(run, at);
             run.settle(10, cx).await;
             let active = run.read(cx, |ws, _| ws.active_pane());
-            check.ok("a click on a floating pane over a page goes to the pane", active.as_deref() == Some(reference.as_str()), format!("{active:?}"));
+            check.ok(
+                "a click on a floating pane over a page goes to the pane",
+                active.as_deref() == Some(reference.as_str()),
+                format!("{active:?}"),
+            );
         }
     } else {
         check.ok("float over a page: the page has bounds", false, "none");
@@ -279,7 +330,9 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 
     // A tab dragged into the floating pane, and out again.
     let from = run.read(cx, |ws, _| ws.tab_center(&practice));
-    let into = run.read(cx, |ws, _| ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 30.)));
+    let into = run.read(cx, |ws, _| {
+        ws.layout.floating(&float).map(|f| ws.window_point(f.bounds.x + f.bounds.width / 2., f.bounds.y + f.bounds.height / 2. + 30.))
+    });
     if let (Some(from), Some(into)) = (from, into) {
         run.drag(from, into, 12, true, cx).await;
         run.settle(60, cx).await;
@@ -294,14 +347,22 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             run.drag(back_from, back_to, 12, true, cx).await;
             run.settle(60, cx).await;
             let (views, floating) = (run.read(cx, |ws, _| ws.views_of(&group)), run.read(cx, |ws, _| ws.views_of(&float)));
-            check.ok("and dragged out, leaves it", views == ["Welcome", "Practice"] && floating == ["Reference"], format!("{views:?} {floating:?}"));
+            check.ok(
+                "and dragged out, leaves it",
+                views == ["Welcome", "Practice"] && floating == ["Reference"],
+                format!("{views:?} {floating:?}"),
+            );
         }
     }
     // Docked: after Practice, its neighbour.
     run.act(cx, |ws, window, cx| ws.dock(&float, window, cx));
     run.settle(60, cx).await;
     let views = run.read(cx, |ws, _| ws.views_of(&group));
-    check.ok("Reference docks back after Practice", views == ["Welcome", "Practice", "Reference"] && run.read(cx, |ws, _| ws.layout.floating.is_empty()), format!("{views:?}"));
+    check.ok(
+        "Reference docks back after Practice",
+        views == ["Welcome", "Practice", "Reference"] && run.read(cx, |ws, _| ws.layout.floating.is_empty()),
+        format!("{views:?}"),
+    );
 
     // Float pane: the page's group lifts, the page directly above its surface.
     let Some(page_group) = run.read(cx, |ws, _| ws.layout.group_of(&browser).map(|g| g.id.clone())) else { return };
@@ -325,13 +386,18 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         })
         .flatten();
     check.ok("a floating page is inside its pane's surface", page_above == Some(true), format!("{page_above:?}"));
-    let shown = run.read(cx, |ws, cx| !ws.frozen_browsers.contains(&browser) && matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1));
+    let shown = run.read(cx, |ws, cx| {
+        !ws.frozen_browsers.contains(&browser)
+            && matches!(ws.contents.get(&browser), Some(PaneContent::Browser(b)) if b.read(cx).reveal_state_for_test().1)
+    });
     check.ok("a floating page shows", shown, "frozen or hidden");
     run.shot("float-page");
 
     // The layout changes meanwhile: Files and Welcome's group swap. Docking
     // follows the neighbour, Welcome's group, to the left of Files now.
-    let files_group = run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "files").and_then(|id| ws.group_of_pane(&id)));
+    let files_group = run.read(cx, |ws, _| {
+        ws.ordered_panes().into_iter().find(|id| ws.layout.panels[id].kind == "files").and_then(|id| ws.group_of_pane(&id))
+    });
     if let Some(files_group) = files_group {
         run.act(cx, |ws, window, cx| {
             if let Some(plan) = geometry::plan_swap(&ws.layout, &files_group, &group) {
@@ -346,7 +412,11 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             rects.sort_by(|a, b| a.1.x.total_cmp(&b.1.x));
             rects.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
         });
-        check.ok("a pane docks beside its neighbour wherever it moved", order == [group.clone(), page_group.clone(), files_group.clone()], format!("{order:?}"));
+        check.ok(
+            "a pane docks beside its neighbour wherever it moved",
+            order == [group.clone(), page_group.clone(), files_group.clone()],
+            format!("{order:?}"),
+        );
 
         // Nothing remembered: it docks where a new tab opens.
         run.act(cx, |ws, window, cx| {
@@ -360,7 +430,11 @@ pub(super) async fn floating(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         });
         run.settle(60, cx).await;
         let joined = run.read(cx, |ws, _| ws.views_of(&group));
-        check.ok("with nothing remembered, it docks where a new tab opens", joined.last().map(String::as_str) == Some("Files") && run.read(cx, |ws, _| ws.layout.floating.is_empty()), format!("{joined:?}"));
+        check.ok(
+            "with nothing remembered, it docks where a new tab opens",
+            joined.last().map(String::as_str) == Some("Files") && run.read(cx, |ws, _| ws.layout.floating.is_empty()),
+            format!("{joined:?}"),
+        );
     }
 }
 
@@ -381,7 +455,8 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
         }
     });
     run.settle(40, cx).await;
-    let builder = run.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx).and_then(|d| d.read(cx).drawer_builder())).flatten();
+    let builder =
+        run.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx).and_then(|d| d.read(cx).drawer_builder())).flatten();
     let Some(builder) = builder else {
         check.ok("Settings → Pane drawer shows the builder", false, "none");
         return;
@@ -401,9 +476,15 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
         click(run, center(button));
         run.settle(20, cx).await;
     }
-    let shown = |cx: &mut AsyncApp| cx.update(|cx| super::super::floats::drawer_layout(cx).into_iter().filter(|e| e.visible).map(|e| e.id).collect::<Vec<_>>());
+    let shown = |cx: &mut AsyncApp| {
+        cx.update(|cx| super::super::floats::drawer_layout(cx).into_iter().filter(|e| e.visible).map(|e| e.id).collect::<Vec<_>>())
+    };
     let after = shown(cx);
-    check.ok("Remove from drawer takes Float tab out", after == ["maximize", "float-pane", "minimize-pane", "toggle-pane"], format!("{after:?}"));
+    check.ok(
+        "Remove from drawer takes Float tab out",
+        after == ["maximize", "float-pane", "minimize-pane", "toggle-pane"],
+        format!("{after:?}"),
+    );
     run.shot("drawer-settings-removed");
 
     // The pane's drawer follows.
@@ -414,8 +495,15 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
     });
     run.settle(20, cx).await;
     run.shot("drawer-settings-drawer");
-    let rows = run.read(cx, |ws, cx| ws.layout.group(&group).map(|g| ws.drawer_choices(g, cx).into_iter().map(|c| c.0.to_string()).collect::<Vec<_>>()));
-    check.ok("a pane's drawer shows only the chosen buttons", rows.as_deref() == Some(&["maximize".to_owned(), "float-pane".to_owned(), "minimize-pane".to_owned(), "toggle-pane".to_owned()][..]), format!("{rows:?}"));
+    let rows = run.read(cx, |ws, cx| {
+        ws.layout.group(&group).map(|g| ws.drawer_choices(g, cx).into_iter().map(|c| c.0.to_string()).collect::<Vec<_>>())
+    });
+    check.ok(
+        "a pane's drawer shows only the chosen buttons",
+        rows.as_deref()
+            == Some(&["maximize".to_owned(), "float-pane".to_owned(), "minimize-pane".to_owned(), "toggle-pane".to_owned()][..]),
+        format!("{rows:?}"),
+    );
     // Maximized, Restore panes stays even with Maximize pane removed.
     cx.update(|cx| builder.update(cx, |b, cx| b.set_visible("maximize", false, cx)));
     run.act(cx, |ws, window, cx| {
@@ -423,8 +511,14 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
         ws.toggle_maximize(&group, window, cx);
     });
     run.settle(60, cx).await;
-    let rows = run.read(cx, |ws, cx| ws.layout.group(&group).map(|g| ws.drawer_choices(g, cx).into_iter().map(|c| c.0.to_string()).collect::<Vec<_>>()));
-    check.ok("a maximized pane's drawer keeps Restore panes", rows.as_ref().and_then(|r| r.first()).map(String::as_str) == Some("maximize"), format!("{rows:?}"));
+    let rows = run.read(cx, |ws, cx| {
+        ws.layout.group(&group).map(|g| ws.drawer_choices(g, cx).into_iter().map(|c| c.0.to_string()).collect::<Vec<_>>())
+    });
+    check.ok(
+        "a maximized pane's drawer keeps Restore panes",
+        rows.as_ref().and_then(|r| r.first()).map(String::as_str) == Some("maximize"),
+        format!("{rows:?}"),
+    );
     run.act(cx, |ws, window, cx| ws.toggle_maximize(&group, window, cx));
     run.settle(60, cx).await;
 
@@ -438,7 +532,13 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
         let rect = ws.group_rect(&group)?;
         Some(ws.window_point(rect.x + rect.width - 4. - 28. - 2. - 14., rect.y + 19.5))
     });
-    let files = run.read(cx, |ws, _| ws.layout.tiled_groups().iter().find(|g| g.views.iter().any(|v| ws.pane(v).is_some_and(|p| p.kind == "files"))).map(|g| g.id.clone()));
+    let files = run.read(cx, |ws, _| {
+        ws.layout
+            .tiled_groups()
+            .iter()
+            .find(|g| g.views.iter().any(|v| ws.pane(v).is_some_and(|p| p.kind == "files")))
+            .map(|g| g.id.clone())
+    });
     let corner = run.read(cx, |ws, _| ws.toggle_label(super::super::toggles::Slot::Right));
     let (Some(at), Some(files)) = (control, files) else {
         check.ok("drawer toggle setup", false, "no control or Files pane");
@@ -456,9 +556,17 @@ pub(super) async fn drawer_settings(run: &Run, check: &mut Check, cx: &mut Async
     click(run, (at.0 - 60., at.1 + 35. + 24.));
     run.settle(20, cx).await;
     let target = run.read(cx, |ws, _| ws.toggle_target(super::super::toggles::Slot::Right));
-    check.ok("a right-click on Show or hide pane chooses its target", target.as_ref().is_some_and(|t| t.groups().contains(&files)), format!("{corner:?} → {target:?}"));
+    check.ok(
+        "a right-click on Show or hide pane chooses its target",
+        target.as_ref().is_some_and(|t| t.groups().contains(&files)),
+        format!("{corner:?} → {target:?}"),
+    );
     let (open, choosing) = run.read(cx, |ws, _| (ws.drawer_open.clone(), ws.drawer_choosing));
-    check.ok("after choosing, the drawer shows its buttons again", open.as_deref() == Some(group.as_str()) && !choosing, format!("{open:?} {choosing}"));
+    check.ok(
+        "after choosing, the drawer shows its buttons again",
+        open.as_deref() == Some(group.as_str()) && !choosing,
+        format!("{open:?} {choosing}"),
+    );
     run.shot("drawer-toggle");
     click(run, row);
     run.settle(60, cx).await;
@@ -474,8 +582,20 @@ fn right_click(run: &Run, at: (f32, f32), cx: &mut AsyncApp) {
     let position = point(px(at.0), px(at.1));
     run.mouse(mac::MouseKind::Moved, at.0, at.1);
     run.with_window(cx, |window, cx| {
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Right,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }),
+            cx,
+        );
     });
     run.draw();
 }

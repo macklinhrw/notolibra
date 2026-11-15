@@ -255,11 +255,7 @@ pub(crate) fn compact(node: Node) -> Node {
 }
 
 pub(crate) fn tree(layout: &Layout) -> Node {
-    compact(read(
-        &layout.grid.root,
-        Axis::of(layout.grid.orientation),
-        Bounds::new(0., 0., layout.grid.width, layout.grid.height),
-    ))
+    compact(read(&layout.grid.root, Axis::of(layout.grid.orientation), Bounds::new(0., 0., layout.grid.width, layout.grid.height)))
 }
 
 fn write(node: &Node, parent_axis: Axis) -> GridNode {
@@ -277,10 +273,9 @@ pub(crate) fn save(layout: &Layout, node: Node, active_group: Option<String>) ->
     let node = compact(node);
     let (axis, root) = match &node.body {
         Body::Split { axis, .. } => (*axis, write(&node, axis.other())),
-        Body::Group(_) => (
-            Axis::Width,
-            GridNode { size: Some(node.rect.height), visible: true, data: NodeData::Branch(vec![write(&node, Axis::Width)]) },
-        ),
+        Body::Group(_) => {
+            (Axis::Width, GridNode { size: Some(node.rect.height), visible: true, data: NodeData::Branch(vec![write(&node, Axis::Width)]) })
+        }
     };
     Layout {
         panels: layout.panels.clone(),
@@ -304,11 +299,11 @@ fn grow_destination(node: &mut Node, axis: Axis, amount: f64, target: &str, lead
         let own = *own;
         let shown: Vec<usize> = (0..children.len()).filter(|&i| children[i].shown()).collect();
         if own == axis {
-            let recipient = shown
-                .iter()
-                .copied()
-                .find(|&i| children[i].has_group(target))
-                .or(if leading { shown.first().copied() } else { shown.last().copied() });
+            let recipient = shown.iter().copied().find(|&i| children[i].has_group(target)).or(if leading {
+                shown.first().copied()
+            } else {
+                shown.last().copied()
+            });
             if let Some(i) = recipient {
                 grow_destination(&mut children[i], axis, amount, target, leading);
             }
@@ -347,15 +342,16 @@ pub(crate) fn remove_group(mut node: Node, id: &str, merge_target: Option<&str>,
         None => {
             let flexible = |child: &Node| {
                 child.shown()
-                    && child.leaves().iter().any(|leaf| {
-                        policy.is_none_or(|policy| !leaf.group().is_some_and(|g| policy.fixed.contains(&g.id)))
-                    })
+                    && child
+                        .leaves()
+                        .iter()
+                        .any(|leaf| policy.is_none_or(|policy| !leaf.group().is_some_and(|g| policy.fixed.contains(&g.id))))
             };
             let target = merge_target.or(policy.and_then(|policy| policy.origin));
             let preferred = target.and_then(|target| {
-                children.iter().position(|child| {
-                    (if merge_target.is_some() { child.shown() } else { flexible(child) }) && child.has_group(target)
-                })
+                children
+                    .iter()
+                    .position(|child| (if merge_target.is_some() { child.shown() } else { flexible(child) }) && child.has_group(target))
             });
             let nearest: Vec<usize> = (index..children.len()).chain((0..index).rev()).collect();
             let neighbor = preferred
@@ -365,9 +361,7 @@ pub(crate) fn remove_group(mut node: Node, id: &str, merge_target: Option<&str>,
                 .or_else(|| index.checked_sub(1).filter(|&i| i < children.len()));
             let neighbor = neighbor?;
             match (preferred, target) {
-                (Some(preferred), Some(target)) => {
-                    grow_destination(&mut children[preferred], axis, old_length, target, preferred >= index)
-                }
+                (Some(preferred), Some(target)) => grow_destination(&mut children[preferred], axis, old_length, target, preferred >= index),
                 _ => {
                     let rect = children[neighbor].rect;
                     resize(&mut children[neighbor], rect.with_len(axis, rect.len(axis) + old_length));
@@ -405,21 +399,16 @@ fn replace(node: Node, id: Option<&str>, f: &mut Option<impl FnOnce(Node) -> Nod
         return f(node);
     }
     match node.body {
-        Body::Split { axis, children } => Node {
-            body: Body::Split { axis, children: children.into_iter().map(|child| replace(child, id, f)).collect() },
-            ..node
-        },
+        Body::Split { axis, children } => {
+            Node { body: Body::Split { axis, children: children.into_iter().map(|child| replace(child, id, f)).collect() }, ..node }
+        }
         body => Node { body, ..node },
     }
 }
 
 /// The bounds of the group showing a pane.
 pub fn pane_bounds(layout: &Layout, pane: &str) -> Option<Bounds> {
-    tree(layout)
-        .leaves()
-        .into_iter()
-        .find(|node| node.group().is_some_and(|g| g.views.iter().any(|v| v == pane)))
-        .map(|node| node.rect)
+    tree(layout).leaves().into_iter().find(|node| node.group().is_some_and(|g| g.views.iter().any(|v| v == pane))).map(|node| node.rect)
 }
 
 /// Every group's bounds; hidden groups have no area.
@@ -429,11 +418,7 @@ pub fn group_bounds(layout: &Layout) -> BTreeMap<String, Bounds> {
 
 /// [`group_bounds`] in the tree's order, as hit tests walk them.
 pub fn group_rects(layout: &Layout) -> Vec<(String, Bounds)> {
-    tree(layout)
-        .leaves()
-        .into_iter()
-        .filter_map(|node| Some((node.group()?.id.clone(), node.rect)))
-        .collect()
+    tree(layout).leaves().into_iter().filter_map(|node| Some((node.group()?.id.clone(), node.rect))).collect()
 }
 
 /// Groups made only of tool panes keep their size when a neighbour closes.
@@ -442,8 +427,7 @@ pub(crate) fn tool_groups(layout: &Layout, root: &Node) -> HashSet<String> {
         .into_iter()
         .filter_map(Node::group)
         .filter(|group| {
-            !group.views.is_empty()
-                && group.views.iter().all(|view| layout.panels.get(view).is_some_and(|pane| is_tool_kind(&pane.kind)))
+            !group.views.is_empty() && group.views.iter().all(|view| layout.panels.get(view).is_some_and(|pane| is_tool_kind(&pane.kind)))
         })
         .map(|group| group.id.clone())
         .collect()
@@ -454,7 +438,9 @@ pub(crate) fn tool_groups(layout: &Layout, root: &Node) -> HashSet<String> {
 /// split, else to the nearest non-tool sibling. A closed active tab is
 /// replaced by `active_view` when it survives, else its left neighbour.
 pub fn close_geometry(layout: &Layout, pane: &str, active_view: Option<&str>, origin: Option<&str>) -> Layout {
-    if layout.floating.iter().any(|f| f.group.views.iter().any(|v| v == pane)) || layout.minimized.iter().any(|m| m.group.views.iter().any(|v| v == pane)) {
+    if layout.floating.iter().any(|f| f.group.views.iter().any(|v| v == pane))
+        || layout.minimized.iter().any(|m| m.group.views.iter().any(|v| v == pane))
+    {
         return crate::floating::close_floating(layout, pane, active_view);
     }
     let mut root = tree(layout);
@@ -565,10 +551,7 @@ pub(crate) fn plan_dock_tiled(
     if ids.is_empty() {
         return None;
     }
-    let active = panel
-        .map(str::to_owned)
-        .or_else(|| source.active_view.clone())
-        .unwrap_or_else(|| ids[0].clone());
+    let active = panel.map(str::to_owned).or_else(|| source.active_view.clone()).unwrap_or_else(|| ids[0].clone());
     source.views.retain(|v| !ids.contains(v));
     if source.active_view.as_ref().is_some_and(|a| ids.contains(a)) {
         source.active_view = source.views.first().cloned();
@@ -601,16 +584,12 @@ pub(crate) fn plan_dock_tiled(
             let length = target_rect.len(axis) / 2.;
             let group_id = if source_remains { fresh_group_id(&root, &active) } else { source_id.to_owned() };
             destination = Group { id: group_id, views: ids.clone(), active_view: Some(active.clone()) };
-            destination_rect = target_rect
-                .with_len(axis, length)
-                .with_start(axis, target_rect.start(axis) + if start { 0. } else { length });
+            destination_rect =
+                target_rect.with_len(axis, length).with_start(axis, target_rect.start(axis) + if start { 0. } else { length });
             let new_leaf = Node { rect: destination_rect, hidden_size: None, body: Body::Group(destination.clone()) };
             let mut f = Some(move |mut target: Node| {
                 let rect = target.rect;
-                resize(
-                    &mut target,
-                    rect.with_len(axis, length).with_start(axis, rect.start(axis) + if start { length } else { 0. }),
-                );
+                resize(&mut target, rect.with_len(axis, length).with_start(axis, rect.start(axis) + if start { length } else { 0. }));
                 Node {
                     rect,
                     hidden_size: None,
@@ -627,13 +606,7 @@ pub(crate) fn plan_dock_tiled(
         return None;
     }
     let group = destination.id.clone();
-    Some(DockPlan {
-        layout: save(layout, root, Some(group.clone())),
-        bounds: destination_rect,
-        panel_ids: ids,
-        displaced: None,
-        group,
-    })
+    Some(DockPlan { layout: save(layout, root, Some(group.clone())), bounds: destination_rect, panel_ids: ids, displaced: None, group })
 }
 
 /// `planReorder`: one tab to `index` within its own group.
@@ -832,9 +805,7 @@ fn shrink_along(node: &mut Node, axis: Axis, from_start: bool, amount: f64) {
         }
     }
     let rect = node.rect;
-    node.rect = rect
-        .with_len(axis, rect.len(axis) - amount)
-        .with_start(axis, rect.start(axis) + if from_start { amount } else { 0. });
+    node.rect = rect.with_len(axis, rect.len(axis) - amount).with_start(axis, rect.start(axis) + if from_start { amount } else { 0. });
     if matches!(&node.body, Body::Split { axis: own, .. } if *own == axis) {
         reposition(node);
     }
@@ -872,10 +843,7 @@ fn plan_edge_from(layout: &Layout, source_id: &str, panel: Option<&str>, side: E
     if ids.is_empty() {
         return None;
     }
-    let active = panel
-        .map(str::to_owned)
-        .or_else(|| source.active_view.clone())
-        .unwrap_or_else(|| ids[0].clone());
+    let active = panel.map(str::to_owned).or_else(|| source.active_view.clone()).unwrap_or_else(|| ids[0].clone());
     source.views.retain(|v| !ids.contains(v));
     if source.active_view.as_ref().is_some_and(|a| ids.contains(a)) {
         source.active_view = source.views.first().cloned();
@@ -891,9 +859,8 @@ fn plan_edge_from(layout: &Layout, source_id: &str, panel: Option<&str>, side: E
     }
     shrink_along(&mut root, axis, start, length);
     let group_id = if source_remains { fresh_group_id(&root, &active) } else { source_id.to_owned() };
-    let destination_rect = rect
-        .with_len(axis, length)
-        .with_start(axis, if start { rect.start(axis) } else { rect.start(axis) + rect.len(axis) - length });
+    let destination_rect =
+        rect.with_len(axis, length).with_start(axis, if start { rect.start(axis) } else { rect.start(axis) + rect.len(axis) - length });
     let destination = Node {
         rect: destination_rect,
         hidden_size: None,
@@ -980,7 +947,11 @@ pub fn dock_right_tool(layout: &Layout, pane: &str, requested_width: f64) -> Opt
         hidden_size: None,
         body: Body::Group(Group { id: group_id.clone(), views: vec![pane.to_owned()], active_view: Some(pane.to_owned()) }),
     };
-    Some(save(layout, Node { rect, hidden_size: None, body: Body::Split { axis: Axis::Width, children: vec![root, sidebar] } }, Some(group_id)))
+    Some(save(
+        layout,
+        Node { rect, hidden_size: None, body: Body::Split { axis: Axis::Width, children: vec![root, sidebar] } },
+        Some(group_id),
+    ))
 }
 
 /// Equalize (Vim's ⌃W =, Ghostty's `equalize_splits`): every split's
@@ -1112,9 +1083,7 @@ pub fn resize_group_edge(layout: &Layout, group_id: &str, edge: Edge, delta: f64
             }
         }
         let rect = node.rect;
-        node.rect = rect
-            .with_start(axis, rect.start(axis) - if start { amount } else { 0. })
-            .with_len(axis, rect.len(axis) + amount);
+        node.rect = rect.with_start(axis, rect.start(axis) - if start { amount } else { 0. }).with_len(axis, rect.len(axis) + amount);
     }
     let parent = at_path(&mut root, &path);
     let Body::Split { children, .. } = &mut parent.body else { return None };
@@ -1129,7 +1098,6 @@ pub fn resize_group_edge(layout: &Layout, group_id: &str, edge: Edge, delta: f64
     share(&mut pick(children, &after), true, -movement, axis);
     Some(save(layout, root, layout.active_group.clone()))
 }
-
 
 /// A boundary between two visible siblings of a split, as a draggable
 /// divider: `vertical` dividers separate side-by-side panes and move

@@ -9,7 +9,7 @@
 use super::*;
 use crate::vim_mode::{self, Answer, Gate, PromptKind};
 use editor_core::vim::{CursorShape, HistoryKind, HostOption, HostRequest, Message, Mode, Outcome, ScreenPos, Scroll, Vim, VimHost};
-use gpui::{AnyElement, Keystroke, Stateful, Div, WeakEntity};
+use gpui::{AnyElement, Div, Keystroke, Stateful, WeakEntity};
 
 actions!(
     note_editor,
@@ -57,7 +57,9 @@ pub(super) struct VimState {
 impl NoteEditor {
     /// Hands this editor's keys to it first while Vim mode is on.
     pub(super) fn register_vim(focus: &FocusHandle, editor: WeakEntity<NoteEditor>) {
-        vim_mode::register(focus, move |keystroke, window, cx| editor.update(cx, |editor, cx| editor.vim_keystroke(keystroke, window, cx)).unwrap_or(vim_mode::EditorKey::Own));
+        vim_mode::register(focus, move |keystroke, window, cx| {
+            editor.update(cx, |editor, cx| editor.vim_keystroke(keystroke, window, cx)).unwrap_or(vim_mode::EditorKey::Own)
+        });
     }
 
     /// Starts this editor in insert mode in Vim mode (the chat composer:
@@ -171,7 +173,14 @@ impl NoteEditor {
         }
         // ⌃C in the chat composer's normal mode, with nothing pending, is
         // the chat's Stop (docs/keymaps.md → Chat), not a second Escape.
-        if self.vim.enter_passes && key.ctrl && !key.alt && !key.cmd && key.code == editor_core::vim::KeyCode::Char('c') && vim.mode() == Mode::Normal && vim.pending_keys().is_empty() {
+        if self.vim.enter_passes
+            && key.ctrl
+            && !key.alt
+            && !key.cmd
+            && key.code == editor_core::vim::KeyCode::Char('c')
+            && vim.mode() == Mode::Normal
+            && vim.pending_keys().is_empty()
+        {
             return EditorKey::App(vec![key]);
         }
         let plain_k = key.code == editor_core::vim::KeyCode::Char('k') && !key.ctrl && !key.alt && !key.cmd;
@@ -203,7 +212,11 @@ impl NoteEditor {
             let last = doc.line_at(doc.len()).number;
             let big_g = key.code == editor_core::vim::KeyCode::Char('G') || (key.code == editor_core::vim::KeyCode::Char('g') && key.shift);
             let small_g = key.code == editor_core::vim::KeyCode::Char('g') && !key.shift;
-            let gg = small_g && pending.len() == 1 && pending[0].code == editor_core::vim::KeyCode::Char('g') && !pending[0].shift && !pending[0].ctrl;
+            let gg = small_g
+                && pending.len() == 1
+                && pending[0].code == editor_core::vim::KeyCode::Char('g')
+                && !pending[0].shift
+                && !pending[0].ctrl;
             if (big_g && pending.is_empty() && line == last) || (gg && line == 1) {
                 if gg {
                     // The engine's pending `g` goes.
@@ -229,7 +242,11 @@ impl NoteEditor {
     /// lines in view, the model's typing, and the view's key commands (its
     /// folds, bullet focus and wrapped rows, which a macro's replayed
     /// insert-mode keys go through) and display-line moves (`gj` `gk`).
-    fn run_vim(&mut self, cx: &App, run: impl FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome) -> Option<(Outcome, bool)> {
+    fn run_vim(
+        &mut self,
+        cx: &App,
+        run: impl FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome,
+    ) -> Option<(Outcome, bool)> {
         let visible = self.visible_lines();
         let (collapsed, focus) = self.command_context();
         let hooks = Hooks { lines: &self.lines, layouts: &self.layouts, atomic: &self.atomic };
@@ -303,7 +320,8 @@ impl NoteEditor {
                     HostOption::Number => "number",
                     HostOption::RelativeNumber => "relativenumber",
                 };
-                self.vim.ui.message = Some(Message::Error(format!("E518: Notes have no '{name}' option (they always wrap, without line numbers)")));
+                self.vim.ui.message =
+                    Some(Message::Error(format!("E518: Notes have no '{name}' option (they always wrap, without line numbers)")));
             }
             other => log::debug!("vim: unhandled host request {other:?}"),
         }
@@ -312,9 +330,15 @@ impl NoteEditor {
 
     fn open_vim_prompt(&mut self, kind: PromptKind, initial: &str, window: &mut Window, cx: &mut Context<Self>) {
         let editor = cx.weak_entity();
-        self.vim.ui.open_prompt(kind, initial, move |answer, window, cx| {
-            let _ = editor.update(cx, |editor, cx| editor.vim_answer(answer, window, cx));
-        }, window, cx);
+        self.vim.ui.open_prompt(
+            kind,
+            initial,
+            move |answer, window, cx| {
+                let _ = editor.update(cx, |editor, cx| editor.vim_answer(answer, window, cx));
+            },
+            window,
+            cx,
+        );
         let history = if kind == PromptKind::Command { HistoryKind::Command } else { HistoryKind::Search };
         let editor = cx.weak_entity();
         let recall = vim_mode::recall_from(history, move |cx, read| editor.upgrade().and_then(|e| e.read(cx).model.vim().and_then(read)));
@@ -348,7 +372,10 @@ impl NoteEditor {
     /// cursors and closes the find bar as without Vim; in normal mode with
     /// nothing of that to do it returns focus to the pane (§4.3).
     pub(super) fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let used = self.vim_popup_open() || self.search_panel.is_some() || self.model.selections().len() > 1 || !self.model.main_selection().is_empty();
+        let used = self.vim_popup_open()
+            || self.search_panel.is_some()
+            || self.model.selections().len() > 1
+            || !self.model.main_selection().is_empty();
         let mode = self.model.vim().map(|vim| vim.mode());
         self.exec(EditorCommand::SimplifySelection, cx);
         if vim_mode::escape_returns_focus(mode, used)
@@ -400,7 +427,8 @@ impl NoteEditor {
     }
 
     fn vim_line_shows(&self) -> bool {
-        self.model.vim().is_some() && (!self.vim.hosted_badge && self.compact.is_none() || self.vim.ui.prompt.is_some() || self.vim.ui.message.is_some())
+        self.model.vim().is_some()
+            && (!self.vim.hosted_badge && self.compact.is_none() || self.vim.ui.prompt.is_some() || self.vim.ui.message.is_some())
     }
 
     /// The Vim line at the editor's foot (with the find bar above it).
@@ -456,7 +484,12 @@ impl vim_mode::VimEditor for NoteEditor {
         self.focus_handle.clone()
     }
 
-    fn vim_continue(&mut self, run: Box<dyn FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome>, window: &mut Window, cx: &mut Context<Self>) {
+    fn vim_continue(
+        &mut self,
+        run: Box<dyn FnOnce(&mut Vim, &editor_core::EditorState, &dyn VimHost) -> Outcome>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some((outcome, changed)) = self.run_vim(cx, run) {
             self.vim_outcome(outcome, changed, window, cx);
         }
@@ -467,7 +500,10 @@ impl vim_mode::VimEditor for NoteEditor {
     /// is never anything to read again or discard.
     fn vim_reload(&mut self, _force: bool, _: &mut Window, cx: &mut Context<Self>) {
         let message = match &self.vim.file {
-            Some((file, _)) => Message::Info(format!("\"{}\" is up to date (notes follow their file and save as you type)", file.file_name().map(|n| n.to_string_lossy()).unwrap_or_default())),
+            Some((file, _)) => Message::Info(format!(
+                "\"{}\" is up to date (notes follow their file and save as you type)",
+                file.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+            )),
             None => Message::Error("E32: No file name".into()),
         };
         self.vim.ui.message = Some(message);
@@ -484,7 +520,8 @@ impl NoteEditor {
         if self.mode == ViewMode::Reading || self.cell.is_some() {
             return false;
         }
-        let specs: Vec<editor_core::ChangeSpec> = edit.changes.iter().map(|(from, to, text)| editor_core::ChangeSpec::replace(*from, *to, text.as_str())).collect();
+        let specs: Vec<editor_core::ChangeSpec> =
+            edit.changes.iter().map(|(from, to, text)| editor_core::ChangeSpec::replace(*from, *to, text.as_str())).collect();
         let (anchor, head) = edit.selection;
         let tr = self.model.state().update(specs).with_selection(EditorSelection::single(anchor, head)).user_event("input").scroll();
         let changed = self.model.apply_edit(tr);
@@ -533,7 +570,8 @@ impl NoteEditor {
         let start = crate::vim_app::offset_of(text, first, 0);
         let line_end = text[start..].find('\n').map_or(text.len(), |i| start + i);
         let first_non_blank = text[start..line_end].find(|c: char| c != ' ' && c != '\t').unwrap_or(0);
-        let indent_change: isize = edit.changes.iter().find(|(from, _, _)| *from == start).map_or(0, |(from, to, s)| s.len() as isize - (to - from) as isize);
+        let indent_change: isize =
+            edit.changes.iter().find(|(from, _, _)| *from == start).map_or(0, |(from, to, s)| s.len() as isize - (to - from) as isize);
         let caret = (start as isize + first_non_blank as isize + indent_change).max(start as isize) as usize;
         let edit = crate::editor::line_ops::LineEdit { selection: (caret, caret), ..edit };
         self.apply_line_edit(Some(edit), cx);
@@ -577,7 +615,13 @@ impl NoteEditor {
         self.autoscroll = false;
         let by = match by {
             ReadingStep::Lines(n) => line * n as f32,
-            ReadingStep::HalfPage(down) => if down { page / 2. } else { -page / 2. },
+            ReadingStep::HalfPage(down) => {
+                if down {
+                    page / 2.
+                } else {
+                    -page / 2.
+                }
+            }
             ReadingStep::Top | ReadingStep::Bottom => {
                 self.key_scroll.stop();
                 self.scroll_y = if matches!(by, ReadingStep::Top) { px(0.) } else { max };

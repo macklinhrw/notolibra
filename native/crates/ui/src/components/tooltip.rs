@@ -88,7 +88,13 @@ impl Render for TooltipView {
 pub fn bubble(tip: &Tip, cx: &App) -> Div {
     let c = crate::colors(cx);
     // One height whether or not a shortcut's cap is in it.
-    let head = div().flex().items_center().min_h(px(20.)).gap(px(8.)).child(div().min_w_0().child(tip.text.clone())).children(tip.shortcut.clone().map(Kbd::new));
+    let head = div()
+        .flex()
+        .items_center()
+        .min_h(px(20.))
+        .gap(px(8.))
+        .child(div().min_w_0().child(tip.text.clone()))
+        .children(tip.shortcut.clone().map(Kbd::new));
     div()
         .flex()
         .flex_col()
@@ -106,5 +112,9 @@ pub fn bubble(tip: &Tip, cx: &App) -> Div {
         .text_style(Type::Small)
         .text_color(c.foreground)
         .child(head)
-        .children(tip.details.iter().map(|line| div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c.muted_foreground).child(line.clone())))
+        .children(
+            tip.details
+                .iter()
+                .map(|line| div().overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(c.muted_foreground).child(line.clone())),
+        )
 }

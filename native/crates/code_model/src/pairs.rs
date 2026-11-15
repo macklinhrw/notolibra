@@ -140,8 +140,7 @@ pub fn typed_change(ctx: &TypingContext<'_>, c: char) -> Option<TypedChange> {
     }
 
     if let Some(close) = close {
-        return (next.is_none() || next.is_some_and(closable_before))
-            .then(|| TypedChange::insert(format!("{c}{close}"), c.len_utf8()));
+        return (next.is_none() || next.is_some_and(closable_before)).then(|| TypedChange::insert(format!("{c}{close}"), c.len_utf8()));
     }
 
     // A quote.

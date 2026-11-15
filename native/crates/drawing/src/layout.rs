@@ -9,9 +9,9 @@
 //! whitespace-separated token is measured on its own, as the TypeScript does,
 //! so wrapping decisions match the Electron app's for the same fonts.
 
-use crate::markdown::{markdown_lines, Line, BOLD, CODE, ITALIC, MATH_ERROR};
-use crate::math::{typeset, MathLayout, DISPLAY_PAD, MATH_SCALE};
-use canvas_core::text::{measure, metrics, Face, Family, FontMetrics};
+use crate::markdown::{BOLD, CODE, ITALIC, Line, MATH_ERROR, markdown_lines};
+use crate::math::{DISPLAY_PAD, MATH_SCALE, MathLayout, typeset};
+use canvas_core::text::{Face, Family, FontMetrics, measure, metrics};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -259,8 +259,20 @@ fn build_markdown(text: &str, family: Family, pixels: f64, max_width: Option<f64
         let right = if line.code { size * m::CODE_PAD } else { 0.0 };
         // Item lines are padded; continuation lines of an item aren't.
         let marker = line.list.as_ref().is_some_and(|list| list.marker.is_some());
-        let top = if line.heading.is_some() { pixels * m::HEADING_TOP } else if marker { pixels * m::LIST_PAD } else { 0.0 };
-        let bottom = if line.heading.is_some() { pixels * m::HEADING_BOTTOM } else if marker { pixels * m::LIST_PAD } else { 0.0 };
+        let top = if line.heading.is_some() {
+            pixels * m::HEADING_TOP
+        } else if marker {
+            pixels * m::LIST_PAD
+        } else {
+            0.0
+        };
+        let bottom = if line.heading.is_some() {
+            pixels * m::HEADING_BOTTOM
+        } else if marker {
+            pixels * m::LIST_PAD
+        } else {
+            0.0
+        };
         let metrics = font_metrics(if line.code { markdown_font(family, pixels, CODE) } else { markdown_font(family, pixels, base) });
         let available = match max_width {
             None => f64::INFINITY,
@@ -318,7 +330,17 @@ fn wrap_row(line: &Line, family: Family, pixels: f64, base: u16, available: f64)
             match typeset(&formula.source, formula.display) {
                 Ok(layout) => {
                     tokens.push(Token {
-                        piece: Piece { text: String::new(), x: 0.0, w: layout.width * pixels * MATH_SCALE, flags, font, size: pixels * MATH_SCALE, target: None, from: span.from, math: Some(layout) },
+                        piece: Piece {
+                            text: String::new(),
+                            x: 0.0,
+                            w: layout.width * pixels * MATH_SCALE,
+                            flags,
+                            font,
+                            size: pixels * MATH_SCALE,
+                            target: None,
+                            from: span.from,
+                            math: Some(layout),
+                        },
                         space: false,
                         display: formula.display,
                     });
@@ -331,7 +353,17 @@ fn wrap_row(line: &Line, family: Family, pixels: f64, base: u16, available: f64)
         let mut from = span.from;
         for part in tokens_of(&span.text) {
             tokens.push(Token {
-                piece: Piece { text: part.to_owned(), x: 0.0, w: width_in(part, font), flags, font, size, target: span.target.clone(), from, math: None },
+                piece: Piece {
+                    text: part.to_owned(),
+                    x: 0.0,
+                    w: width_in(part, font),
+                    flags,
+                    font,
+                    size,
+                    target: span.target.clone(),
+                    from,
+                    math: None,
+                },
                 space: part.starts_with(is_space),
                 display: false,
             });
@@ -373,7 +405,10 @@ fn wrap_row(line: &Line, family: Family, pixels: f64, base: u16, available: f64)
         }
         rows.push(std::mem::take(row));
     };
-    let measured = |token: &Token, text: &str, from: usize| Token { piece: Piece { text: text.to_owned(), from, w: width_in(text, token.piece.font), ..token.piece.clone() }, ..token.clone() };
+    let measured = |token: &Token, text: &str, from: usize| Token {
+        piece: Piece { text: text.to_owned(), from, w: width_in(text, token.piece.font), ..token.piece.clone() },
+        ..token.clone()
+    };
     let mut i = 0;
     while i < tokens.len() {
         if tokens[i].display {

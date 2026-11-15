@@ -126,13 +126,21 @@ impl PaneWorkspace {
                     .text_color(pal.foreground)
                     .child(format!("Pane settings · {title}")),
             )
-            .child(Button::new("look-close").icon("x").quiet().small().tooltip("Close").on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_pane_settings(cx))));
-        let tabs = Tabs::new("look-tabs").tabs(["This pane", "All panes"]).selected(tab).on_change(cx.listener(|this, index: &usize, _, cx| {
-            if let Some(panel) = &mut this.look_panel {
-                panel.tab = *index;
-                cx.notify();
-            }
-        }));
+            .child(
+                Button::new("look-close")
+                    .icon("x")
+                    .quiet()
+                    .small()
+                    .tooltip("Close")
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close_pane_settings(cx))),
+            );
+        let tabs =
+            Tabs::new("look-tabs").tabs(["This pane", "All panes"]).selected(tab).on_change(cx.listener(|this, index: &usize, _, cx| {
+                if let Some(panel) = &mut this.look_panel {
+                    panel.tab = *index;
+                    cx.notify();
+                }
+            }));
         let body = if tab == 0 {
             let own = self.layout.opacity.get(&group).copied();
             let default = self.default_opacity(&group, &look);
@@ -164,8 +172,22 @@ impl PaneWorkspace {
                 .flex()
                 .flex_col()
                 .gap(px(12.))
-                .child(row("Opacity", format!("{:.0}%", value * 100.), pal, Slider::new("look-pane-opacity", value).range(look::OPACITY.0, look::OPACITY.1).step(0.01).on_change(change).on_commit(commit)))
-                .child(div().text_size(ui::Type::Small.size()).text_color(pal.muted_foreground).child("The whole pane, its page included. The defaults are under All panes."))
+                .child(row(
+                    "Opacity",
+                    format!("{:.0}%", value * 100.),
+                    pal,
+                    Slider::new("look-pane-opacity", value)
+                        .range(look::OPACITY.0, look::OPACITY.1)
+                        .step(0.01)
+                        .on_change(change)
+                        .on_commit(commit),
+                ))
+                .child(
+                    div()
+                        .text_size(ui::Type::Small.size())
+                        .text_color(pal.muted_foreground)
+                        .child("The whole pane, its page included. The defaults are under All panes."),
+                )
                 .child(div().flex().child(reset))
                 .child({
                     let group = group.clone();
@@ -178,7 +200,13 @@ impl PaneWorkspace {
                 })
                 .into_any_element()
         } else {
-            let slider = |id: &'static str, label: &'static str, shown: String, value: f32, range: (f32, f32), step: f32, set: fn(&mut Look, f32)| {
+            let slider = |id: &'static str,
+                          label: &'static str,
+                          shown: String,
+                          value: f32,
+                          range: (f32, f32),
+                          step: f32,
+                          set: fn(&mut Look, f32)| {
                 let (wa, wb) = (workspace.clone(), workspace.clone());
                 row(
                     label,
@@ -199,11 +227,17 @@ impl PaneWorkspace {
                         }),
                 )
             };
-            let blur = Switch::new("look-blur").label("Blur behind translucent panes").checked(look.blur).on_change(cx.listener(|this, on: &bool, _, cx| {
-                let look = Look { blur: *on, ..look::current() };
-                this.set_look(look, true, cx);
-            }));
-            let reset = Button::new("look-reset").label("Reset all").outline().small().on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_look(Look::default(), true, cx)));
+            let blur = Switch::new("look-blur").label("Blur behind translucent panes").checked(look.blur).on_change(cx.listener(
+                |this, on: &bool, _, cx| {
+                    let look = Look { blur: *on, ..look::current() };
+                    this.set_look(look, true, cx);
+                },
+            ));
+            let reset = Button::new("look-reset")
+                .label("Reset all")
+                .outline()
+                .small()
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.set_look(Look::default(), true, cx)));
             div()
                 .flex()
                 .flex_col()
@@ -246,18 +280,28 @@ impl PaneWorkspace {
             .left_0()
             .size_full()
             .occlude()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.close_pane_settings(cx);
-            }))
-            .on_mouse_down(MouseButton::Right, cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                cx.stop_propagation();
-                this.close_pane_settings(cx);
-            }));
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.close_pane_settings(cx);
+                }),
+            )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.close_pane_settings(cx);
+                }),
+            );
         // The floating material's opacity and blur (`ui::floating`), as
         // every popover's; until October 31, 2026 it was drawn solid.
         let surface = ui::floating(surface, ui::radius::LG);
-        Some(deferred(anchored().position(point(px(0.), px(0.))).child(div().size(px(10000.)).child(catcher).child(surface))).with_priority(3).into_any_element())
+        Some(
+            deferred(anchored().position(point(px(0.), px(0.))).child(div().size(px(10000.)).child(catcher).child(surface)))
+                .with_priority(3)
+                .into_any_element(),
+        )
     }
 }
 

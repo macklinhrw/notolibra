@@ -49,7 +49,10 @@ pub enum Marker {
     Bullet,
     Number(String),
     /// `at` is the offset of the task's `[`.
-    Task { checked: bool, at: usize },
+    Task {
+        checked: bool,
+        at: usize,
+    },
 }
 
 /// List items and their continuation lines, in the note editor's pixels at 16px (scaled by the font size).
@@ -135,7 +138,13 @@ fn frontmatter_length(text: &str) -> usize {
         let at = search + found;
         let after = &body[at + 4..];
         if after.is_empty() || after.starts_with('\n') || after.starts_with("\r\n") {
-            let close = if after.starts_with('\n') { 1 } else if after.starts_with("\r\n") { 2 } else { 0 };
+            let close = if after.starts_with('\n') {
+                1
+            } else if after.starts_with("\r\n") {
+                2
+            } else {
+                0
+            };
             return open + at + 4 + close;
         }
         search = at + 1;
@@ -345,7 +354,9 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
                             raw_text[delimiter..raw_text.len() - delimiter].replace('\n', " ").trim().to_owned()
                         };
                         let parent = node.parent();
-                        let display = block || (delimiter == 2 && parent.is_some_and(|p| p.kind() == Paragraph && p.from() as usize == from && p.to() as usize == to));
+                        let display = block
+                            || (delimiter == 2
+                                && parent.is_some_and(|p| p.kind() == Paragraph && p.from() as usize == from && p.to() as usize == to));
                         replace(&mut replacements, from, to, Some(Widget::Math { source, display, raw: raw_text.to_owned() }));
                     }
                 }
@@ -391,10 +402,18 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
                         if text[starts[first]..mf].chars().all(is_js_space) {
                             let depth = node.ancestors().filter(|a| a.kind() == ListItem).count();
                             let task = is_task_start(&text[mt..line_end(first)]);
-                            let list = ListLine { indent: depth as f64 * 30.0, width: if task { 24.0 } else { (20.0f64).max((mt - mf) as f64 * 9.6 + 4.0) }, marker: None };
+                            let list = ListLine {
+                                indent: depth as f64 * 30.0,
+                                width: if task { 24.0 } else { (20.0f64).max((mt - mf) as f64 * 9.6 + 4.0) },
+                                marker: None,
+                            };
                             lines[first].list = Some(list.clone());
                             replace(&mut replacements, starts[first], mf, None);
-                            let paragraphs: Vec<(usize, usize)> = node.children_of(Paragraph).chain(node.children_of(Task)).map(|p| (p.from() as usize, p.to() as usize)).collect();
+                            let paragraphs: Vec<(usize, usize)> = node
+                                .children_of(Paragraph)
+                                .chain(node.children_of(Task))
+                                .map(|p| (p.from() as usize, p.to() as usize))
+                                .collect();
                             for (pf, pt) in paragraphs {
                                 for line_index in line_of(pf)..=line_of(pt).min(starts.len() - 1) {
                                     if line_index == first {
@@ -441,7 +460,11 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
                     }
                     let marks: Vec<_> = node.children_of(LinkMark).collect();
                     let reference = node.child(LinkLabel);
-                    let label = if kind == Autolink { &text[from + 1..to - 1] } else { &text[from + 1..marks.get(1).map_or(to - 1, |m| m.from() as usize)] };
+                    let label = if kind == Autolink {
+                        &text[from + 1..to - 1]
+                    } else {
+                        &text[from + 1..marks.get(1).map_or(to - 1, |m| m.from() as usize)]
+                    };
                     let reference_name = match reference {
                         Some(r) => {
                             let inner = &text[r.from() as usize + 1..r.to() as usize - 1];
@@ -465,8 +488,16 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
                 }
                 URL if !node.parent().is_some_and(|p| matches!(p.kind(), Link | Autolink | Image | LinkReference)) => {
                     let target = &text[from..to];
-                    if target.len() >= 7 && (target[..7].eq_ignore_ascii_case("http://") || target.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))) {
-                        replace(&mut replacements, from, to, Some(Widget::Span { text: target.to_owned(), flags: LINK, target: Some(target.to_owned()) }));
+                    if target.len() >= 7
+                        && (target[..7].eq_ignore_ascii_case("http://")
+                            || target.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://")))
+                    {
+                        replace(
+                            &mut replacements,
+                            from,
+                            to,
+                            Some(Widget::Span { text: target.to_owned(), flags: LINK, target: Some(target.to_owned()) }),
+                        );
                     }
                     protected.push((from, to));
                     descend = false;
@@ -495,14 +526,28 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
         let mut parts = inner.split('|');
         let target = parts.next().unwrap_or("");
         let label = parts.next().filter(|l| !l.is_empty()).unwrap_or(target);
-        replace(&mut replacements, from, to, Some(Widget::Span { text: label.to_owned(), flags: LINK, target: Some(format!("brain-note:{}", encode_uri_component(target))) }));
+        replace(
+            &mut replacements,
+            from,
+            to,
+            Some(Widget::Span {
+                text: label.to_owned(),
+                flags: LINK,
+                target: Some(format!("brain-note:{}", encode_uri_component(target))),
+            }),
+        );
     }
     for tag in note_model::tags::inline_tags(text, &tree) {
         if guarded(&protected, tag.from, tag.to) {
             continue;
         }
         if text[tag.from..].starts_with("#[[") {
-            replace(&mut replacements, tag.from, tag.to, Some(Widget::Span { text: format!("#{}", tag.name), flags: TAG, target: Some(page_link(&tag.name)) }));
+            replace(
+                &mut replacements,
+                tag.from,
+                tag.to,
+                Some(Widget::Span { text: format!("#{}", tag.name), flags: TAG, target: Some(page_link(&tag.name)) }),
+            );
         } else {
             mark(&mut flags, &mut target_index, tag.from, tag.to, TAG, Some(page_link(&tag.name)));
         }
@@ -545,11 +590,20 @@ fn build(text: &str, reveal: Option<(usize, usize)>) -> Vec<Line> {
                     // A marker that doesn't start its line (a list in a quote) takes the default list metrics.
                     Some(Widget::Marker(marker)) => {
                         let task = matches!(marker, Marker::Task { .. });
-                        lines[index].list.get_or_insert(ListLine { indent: 0.0, width: if task { 24.0 } else { 20.0 }, marker: None }).marker = Some(marker.clone());
+                        lines[index]
+                            .list
+                            .get_or_insert(ListLine { indent: 0.0, width: if task { 24.0 } else { 20.0 }, marker: None })
+                            .marker = Some(marker.clone());
                     }
                     Some(Widget::Rule) => lines[index].rule = true,
                     Some(Widget::Math { source, display, raw }) => {
-                        lines[index].spans.push(Span { text: raw.clone(), flags: flags[pos] & !(LINK | TAG | CODE), target: None, from: pos, math: Some(MathSpan { source: source.clone(), display: *display }) });
+                        lines[index].spans.push(Span {
+                            text: raw.clone(),
+                            flags: flags[pos] & !(LINK | TAG | CODE),
+                            target: None,
+                            from: pos,
+                            math: Some(MathSpan { source: source.clone(), display: *display }),
+                        });
                         // A formula spanning lines joins them, as the live preview's replacement does.
                         if replacement.to > end {
                             let last = line_of(replacement.to);
@@ -606,7 +660,11 @@ fn is_fence_line(line: &str) -> bool {
 /// `/^\s+\[[ xX]\]/`
 fn is_task_start(rest: &str) -> bool {
     let trimmed = rest.trim_start_matches(is_js_space);
-    trimmed.len() < rest.len() && trimmed.len() >= 3 && trimmed.as_bytes()[0] == b'[' && matches!(trimmed.as_bytes()[1], b' ' | b'x' | b'X') && trimmed.as_bytes()[2] == b']'
+    trimmed.len() < rest.len()
+        && trimmed.len() >= 3
+        && trimmed.as_bytes()[0] == b'['
+        && matches!(trimmed.as_bytes()[1], b' ' | b'x' | b'X')
+        && trimmed.as_bytes()[2] == b']'
 }
 
 /// `/^[a-z][a-z\d+.-]*:/i`
@@ -660,10 +718,25 @@ mod tests {
     // The cases of tests/drawings.test.ts "reads text as the live preview shows it".
     #[test]
     fn reads_text_as_the_live_preview_shows_it() {
-        let lines = markdown_lines("# Title\n**bold** and *it* ~~gone~~ `code` ==mark==\n- item\n  more\n1. one\n- [x] done\n> quote\n---\n[[Note|Alias]] [site](https://a.b) #tag https://c.d \\*x\\*");
+        let lines = markdown_lines(
+            "# Title\n**bold** and *it* ~~gone~~ `code` ==mark==\n- item\n  more\n1. one\n- [x] done\n> quote\n---\n[[Note|Alias]] [site](https://a.b) #tag https://c.d \\*x\\*",
+        );
         assert_eq!(lines[0].heading, Some(1));
         assert_eq!(spans(&lines[0]), [("Title", 0)]);
-        assert_eq!(spans(&lines[1]), [("bold", BOLD), (" and ", 0), ("it", ITALIC), (" ", 0), ("gone", STRIKE | MUTED), (" ", 0), ("code", CODE), (" ", 0), ("mark", HIGHLIGHT)]);
+        assert_eq!(
+            spans(&lines[1]),
+            [
+                ("bold", BOLD),
+                (" and ", 0),
+                ("it", ITALIC),
+                (" ", 0),
+                ("gone", STRIKE | MUTED),
+                (" ", 0),
+                ("code", CODE),
+                (" ", 0),
+                ("mark", HIGHLIGHT)
+            ]
+        );
         assert_eq!(lines[2].list.as_ref().unwrap().marker, Some(Marker::Bullet));
         assert_eq!(spans(&lines[2]), [("item", 0)]);
         assert!(lines[3].list.is_some() && lines[3].list.as_ref().unwrap().marker.is_none());

@@ -116,7 +116,14 @@ async fn settle(window: AnyWindowHandle, pane: &Entity<LearnPane>, ms: u64, cx: 
 
 /// The chat's view with `path` open and run: made, or read again when the
 /// file changed, `fresh` was asked or the width differs.
-async fn ready(key: &str, vault: &Path, path: &str, width: Option<f32>, fresh: bool, cx: &mut AsyncApp) -> Result<(AnyWindowHandle, Entity<LearnPane>), String> {
+async fn ready(
+    key: &str,
+    vault: &Path,
+    path: &str,
+    width: Option<f32>,
+    fresh: bool,
+    cx: &mut AsyncApp,
+) -> Result<(AnyWindowHandle, Entity<LearnPane>), String> {
     if !vault.join(path).is_file() {
         return Err(format!("There is no explainer at {path}."));
     }
@@ -131,7 +138,8 @@ async fn ready(key: &str, vault: &Path, path: &str, width: Option<f32>, fresh: b
     let wanted = width.unwrap_or_else(|| existing.as_ref().map_or(WIDTH, |e| e.4));
     let (window, pane) = match existing {
         Some((window, pane, open, kept, w)) if (w - wanted).abs() < 0.5 => {
-            let same = open == path && kept == now && !fresh && look(&pane, cx, |p| p.explainer.as_ref().is_some_and(|e| e.loaded.is_some()));
+            let same =
+                open == path && kept == now && !fresh && look(&pane, cx, |p| p.explainer.as_ref().is_some_and(|e| e.loaded.is_some()));
             if same {
                 return Ok((window, pane));
             }
@@ -197,7 +205,10 @@ fn open(key: &str, width: f32, cx: &mut AsyncApp) -> Result<(AnyWindowHandle, En
     cx.update(|cx| mark_hidden(window, cx));
     let key_owned = key.to_owned();
     cx.update(|cx| {
-        cx.default_global::<Views>().0.insert(key_owned.clone(), View { window, pane: pane.clone(), path: String::new(), stamp: (None, None), width, used: Instant::now() });
+        cx.default_global::<Views>().0.insert(
+            key_owned.clone(),
+            View { window, pane: pane.clone(), path: String::new(), stamp: (None, None), width, used: Instant::now() },
+        );
         // Closed once unused for a while.
         cx.spawn(async move |cx: &mut AsyncApp| {
             loop {
@@ -284,7 +295,11 @@ fn strip(tiles: &[image::RgbaImage], ground: [u8; 4]) -> Option<image::RgbaImage
         .collect();
     let rows: Vec<&[image::RgbaImage]> = scaled.chunks(per_row as usize).collect();
     let heights: Vec<u32> = rows.iter().map(|row| row.iter().map(image::RgbaImage::height).max().unwrap_or(1)).collect();
-    let mut out = image::RgbaImage::from_pixel(GAP + per_row * (tile_w + GAP), GAP + heights.iter().map(|h| h + GAP).sum::<u32>(), image::Rgba(ground));
+    let mut out = image::RgbaImage::from_pixel(
+        GAP + per_row * (tile_w + GAP),
+        GAP + heights.iter().map(|h| h + GAP).sum::<u32>(),
+        image::Rgba(ground),
+    );
     let mut y = GAP;
     for (row, height) in rows.iter().zip(&heights) {
         for (i, tile) in row.iter().enumerate() {
@@ -321,7 +336,13 @@ fn plain(html: &str) -> String {
             _ => {}
         }
     }
-    let out = out.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'");
+    let out = out
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
     out.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -345,19 +366,21 @@ fn find_figure(doc: &learn::explainer::doc::Doc, name: &str) -> Result<usize, St
     let name = name.trim();
     let bare = name.trim_start_matches('#');
     let number = name.trim_start_matches("Figure").trim_start_matches("figure").trim().parse::<usize>().ok();
-    doc.figures
-        .iter()
-        .position(|s| s.id.as_deref() == Some(bare) || (number.is_some() && s.number == number))
-        .ok_or_else(|| {
-            let known: Vec<String> = (0..doc.figures.len()).map(|p| figure_name(doc, p)).collect();
-            format!("No figure program is named {name}. The page's figure programs: {}.", if known.is_empty() { "none".into() } else { known.join(", ") })
-        })
+    doc.figures.iter().position(|s| s.id.as_deref() == Some(bare) || (number.is_some() && s.number == number)).ok_or_else(|| {
+        let known: Vec<String> = (0..doc.figures.len()).map(|p| figure_name(doc, p)).collect();
+        format!(
+            "No figure program is named {name}. The page's figure programs: {}.",
+            if known.is_empty() { "none".into() } else { known.join(", ") }
+        )
+    })
 }
 
 /// A control as agents name and act on it.
 fn control_line(control: &Control) -> Option<String> {
     Some(match control {
-        Control::Button { id, label, disabled, on } => format!("button `{id}` “{}”{}{}", plain(label), if *disabled { ", disabled" } else { "" }, if *on { ", on" } else { "" }),
+        Control::Button { id, label, disabled, on } => {
+            format!("button `{id}` “{}”{}{}", plain(label), if *disabled { ", disabled" } else { "" }, if *on { ", on" } else { "" })
+        }
         Control::Slider { id, label, min, max, value, .. } => format!("slider `{id}` “{}” at {value} (from {min} to {max})", plain(label)),
         Control::Choice { id, label, options, value } => {
             let options: Vec<String> = options.iter().map(|(v, l)| if v == value { format!("[{}]", plain(l)) } else { plain(l) }).collect();
@@ -365,7 +388,12 @@ fn control_line(control: &Control) -> Option<String> {
         }
         Control::Toggle { id, label, value } => format!("toggle `{id}` “{}” {}", plain(label), if *value { "on" } else { "off" }),
         Control::Input { id, label, value, .. } => format!("text field `{id}` “{}”: {value:?}", plain(label)),
-        Control::Stepper { id, value, count, word } => format!("stepper `{id}`: {} {} of {} (`next`, `back`)", if word.is_empty() { "step" } else { word }, *value as i64 + 1, *count as i64),
+        Control::Stepper { id, value, count, word } => format!(
+            "stepper `{id}`: {} {} of {} (`next`, `back`)",
+            if word.is_empty() { "step" } else { word },
+            *value as i64 + 1,
+            *count as i64
+        ),
         Control::Play { id, label, playing, scrub, .. } => format!(
             "play button `{id}` “{}”{}{}",
             plain(label),
@@ -378,14 +406,24 @@ fn control_line(control: &Control) -> Option<String> {
 
 fn control_id(control: &Control) -> Option<&str> {
     match control {
-        Control::Button { id, .. } | Control::Slider { id, .. } | Control::Choice { id, .. } | Control::Toggle { id, .. } | Control::Input { id, .. } | Control::Stepper { id, .. } | Control::Play { id, .. } => Some(id),
+        Control::Button { id, .. }
+        | Control::Slider { id, .. }
+        | Control::Choice { id, .. }
+        | Control::Toggle { id, .. }
+        | Control::Input { id, .. }
+        | Control::Stepper { id, .. }
+        | Control::Play { id, .. } => Some(id),
         Control::Unknown => None,
     }
 }
 
 fn control_label(control: &Control) -> String {
     match control {
-        Control::Button { label, .. } | Control::Slider { label, .. } | Control::Toggle { label, .. } | Control::Input { label, .. } | Control::Play { label, .. } => plain(label),
+        Control::Button { label, .. }
+        | Control::Slider { label, .. }
+        | Control::Toggle { label, .. }
+        | Control::Input { label, .. }
+        | Control::Play { label, .. } => plain(label),
         Control::Choice { label, .. } => label.as_deref().map(plain).unwrap_or_default(),
         Control::Stepper { word, .. } => word.clone(),
         Control::Unknown => String::new(),
@@ -399,13 +437,16 @@ fn handles(frame: &Frame) -> Vec<(Value, Option<(f32, f32)>)> {
     fn walk(shape: &Value, t: Affine, out: &mut Vec<(Value, Option<(f32, f32)>)>) {
         let num = |k: &str| shape.get(k).and_then(Value::as_f64).map(|v| v as f32);
         // Through each group's transform, to the drawing's coordinates.
-        let inner = if shape.get("k").and_then(Value::as_str) == Some("group") { compose(t, super::paint::group_transform(shape)) } else { t };
+        let inner =
+            if shape.get("k").and_then(Value::as_str) == Some("group") { compose(t, super::paint::group_transform(shape)) } else { t };
         if let Some(handle) = shape.get("drag").filter(|h| !h.is_null()) {
             let at = match shape.get("k").and_then(Value::as_str) {
                 Some("circle") => num("cx").zip(num("cy")),
                 Some("ellipse") => num("cx").zip(num("cy")),
                 // A 3D scene that turns under a drag: its middle.
-                Some("rect") | Some("scene3d") => num("x").zip(num("y")).map(|(x, y)| (x + num("w").unwrap_or(0.) / 2., y + num("h").unwrap_or(0.) / 2.)),
+                Some("rect") | Some("scene3d") => {
+                    num("x").zip(num("y")).map(|(x, y)| (x + num("w").unwrap_or(0.) / 2., y + num("h").unwrap_or(0.) / 2.))
+                }
                 Some("text") | Some("math") => num("x").zip(num("y")),
                 Some("group") => Some((0., 0.)),
                 _ => None,
@@ -438,7 +479,11 @@ fn stopped(loaded: &super::page::Loaded, place: usize, error: &str) -> String {
         let name = script.id.as_ref().map_or_else(|| format!("figure {}", script.figure + 1), |id| format!("figure #{id}"));
         loaded.problems.iter().find_map(|p| p.strip_prefix(&format!("{name}: ")).map(str::to_owned))
     });
-    let at = lines.iter().find(|l| l.contains("(figure ")).and_then(|l| l.rsplit_once("(figure ")).map(|(_, rest)| format!(" (at figure {}", rest));
+    let at = lines
+        .iter()
+        .find(|l| l.contains("(figure "))
+        .and_then(|l| l.rsplit_once("(figure "))
+        .map(|(_, rest)| format!(" (at figure {}", rest));
     format!("{}{}", message.unwrap_or_else(|| lines.first().copied().unwrap_or("an error").to_owned()), at.unwrap_or_default())
 }
 
@@ -490,11 +535,19 @@ fn answers_to(frame: &Frame) -> Option<String> {
             Some(match control {
                 Control::Button { label, .. } => format!("press “{}”", plain(label)),
                 Control::Slider { label, .. } => format!("move the slider “{}”", plain(label)),
-                Control::Choice { options, .. } => format!("choose {}", options.iter().map(|(_, l)| format!("“{}”", plain(l))).collect::<Vec<_>>().join(" or ")),
+                Control::Choice { options, .. } => {
+                    format!("choose {}", options.iter().map(|(_, l)| format!("“{}”", plain(l))).collect::<Vec<_>>().join(" or "))
+                }
                 Control::Toggle { label, .. } => format!("tick “{}”", plain(label)),
                 Control::Input { label, .. } => format!("type in “{}”", plain(label)),
-                Control::Stepper { count, word, .. } => format!("step through its {} {}s with Back and Next", *count as i64, if word.is_empty() { "step" } else { word.as_str() }.to_lowercase()),
-                Control::Play { label, scrub, .. } => format!("play it with “{}”{}", plain(label), if scrub.is_some() { " and drag its track to any moment" } else { "" }),
+                Control::Stepper { count, word, .. } => format!(
+                    "step through its {} {}s with Back and Next",
+                    *count as i64,
+                    if word.is_empty() { "step" } else { word.as_str() }.to_lowercase()
+                ),
+                Control::Play { label, scrub, .. } => {
+                    format!("play it with “{}”{}", plain(label), if scrub.is_some() { " and drag its track to any moment" } else { "" })
+                }
                 Control::Unknown => return None,
             })
         })
@@ -537,19 +590,34 @@ pub fn figure_lints(p: &LearnPane, place: usize, pane: Option<f32>, turned: bool
         let s = shape.get("s").cloned().unwrap_or(Value::Null);
         match shape.get("k").and_then(Value::as_str)? {
             "text" => {
-                let spans = shape.get("spans").cloned().unwrap_or_else(|| json!([{ "t": shape.get("text").and_then(Value::as_str).unwrap_or("") }]));
+                let spans = shape
+                    .get("spans")
+                    .cloned()
+                    .unwrap_or_else(|| json!([{ "t": shape.get("text").and_then(Value::as_str).unwrap_or("") }]));
                 let (width, above, below) = measurer.extent(&spans, &s);
                 Some(super::lint::Extent { width, above, below })
             }
             "math" => {
                 let tex = super::palette::Palette::tex(shape.get("tex").and_then(Value::as_str).unwrap_or(""));
                 let size = s.get("size").and_then(Value::as_f64).unwrap_or(16.) as f32;
-                let layout = crate::editor::math::with_shared(|cache| cache.layout(&tex, false, px(size * super::paint::MATH_SCALE), palette.ink, window));
-                Some(super::lint::Extent { width: f32::from(layout.width), above: f32::from(layout.height), below: f32::from(layout.depth) })
+                let layout = crate::editor::math::with_shared(|cache| {
+                    cache.layout(&tex, false, px(size * super::paint::MATH_SCALE), palette.ink, window)
+                });
+                Some(super::lint::Extent {
+                    width: f32::from(layout.width),
+                    above: f32::from(layout.height),
+                    below: f32::from(layout.depth),
+                })
             }
             "label" => {
                 let size = shape.get("size").and_then(Value::as_f64).unwrap_or(14.) as f32;
-                let laid = super::label::laid(shape.get("html").and_then(Value::as_str).unwrap_or(""), shape.get("width").and_then(Value::as_f64).map(|w| w as f32), size, &fonts, cx.text_system());
+                let laid = super::label::laid(
+                    shape.get("html").and_then(Value::as_str).unwrap_or(""),
+                    shape.get("width").and_then(Value::as_f64).map(|w| w as f32),
+                    size,
+                    &fonts,
+                    cx.text_system(),
+                );
                 Some(super::lint::Extent { width: laid.width, above: 0., below: laid.height })
             }
             _ => None,
@@ -577,7 +645,8 @@ pub fn page_lints(window: AnyWindowHandle, pane: &Entity<LearnPane>, pane_height
         .update(cx, |_, window, cx| {
             let p = pane.read(cx);
             let n = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).map_or(0, |l| l.figures.len());
-            let pane_height = pane_height.or_else(|| p.explainer.as_ref().map(|e| f32::from(e.scroll.bounds().size.height)).filter(|h| *h > 1.));
+            let pane_height =
+                pane_height.or_else(|| p.explainer.as_ref().map(|e| f32::from(e.scroll.bounds().size.height)).filter(|h| *h > 1.));
             (0..n).map(|place| figure_lints(p, place, pane_height, false, window, cx)).collect()
         })
         .unwrap_or_default()
@@ -646,7 +715,11 @@ fn covered_outlines(shapes: &[Value]) -> Vec<String> {
         keys.iter().find_map(|k| s.get(*k)).and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok())).map(|n| n as f32)
     }
     fn paint(s: &Value, key: &str) -> Option<String> {
-        s.get(key).and_then(Value::as_str).map(str::trim).filter(|c| !c.is_empty() && *c != "none" && *c != "transparent").map(str::to_owned)
+        s.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|c| !c.is_empty() && *c != "none" && *c != "transparent")
+            .map(str::to_owned)
     }
     // Boxes in drawing order, through groups that only move or scale them.
     fn collect(shapes: &[Value], (dx, dy, k): (f32, f32, f32), out: &mut Vec<Box>) {
@@ -666,7 +739,8 @@ fn covered_outlines(shapes: &[Value]) -> Vec<String> {
                     let width = style_num(&s, &["stroke-width", "strokeWidth", "width"]).unwrap_or(1.);
                     let dashed = s.get("stroke-dasharray").or_else(|| s.get("strokeDasharray")).is_some_and(|d| !d.is_null());
                     let stroke = paint(&s, "stroke").filter(|_| width > 0. && !dashed && opacity > 0.).map(|c| (c, width * k));
-                    let filled = paint(&s, "fill").is_some() && opacity * style_num(&s, &["fill-opacity", "fillOpacity"]).unwrap_or(1.) >= 0.5;
+                    let filled =
+                        paint(&s, "fill").is_some() && opacity * style_num(&s, &["fill-opacity", "fillOpacity"]).unwrap_or(1.) >= 0.5;
                     out.push(Box { x: dx + num("x") * k, y: dy + num("y") * k, w: w * k, h: h * k, stroke, filled });
                 }
                 _ => {}
@@ -740,7 +814,15 @@ fn page_text(p: &LearnPane, path: &str, width: f32, lints: &[Vec<String>]) -> St
         scrolled,
         scrolled + view,
         max + view,
-        if max <= 0.5 { " (the whole page)" } else if scrolled <= 0.5 { " (the top)" } else if scrolled >= max - 0.5 { " (the end)" } else { "" }
+        if max <= 0.5 {
+            " (the whole page)"
+        } else if scrolled <= 0.5 {
+            " (the top)"
+        } else if scrolled >= max - 0.5 {
+            " (the end)"
+        } else {
+            ""
+        }
     );
     // The outline, marking what's in view.
     if let Some(outline) = &state.reader.outline {
@@ -775,7 +857,13 @@ fn page_text(p: &LearnPane, path: &str, width: f32, lints: &[Vec<String>]) -> St
         let index = loaded.doc.figures.get(place).map(|s| s.figure);
         let where_ = index.and_then(|i| cards.get(&i)).map(|b| {
             let (t, bottom) = (f32::from(b.top()) - top, f32::from(b.bottom()) - top);
-            if bottom < 0. { "above" } else if t > view { "below" } else { "in view" }
+            if bottom < 0. {
+                "above"
+            } else if t > view {
+                "below"
+            } else {
+                "in view"
+            }
         });
         let where_ = where_.map(|w| format!(" ({w})")).unwrap_or_default();
         match mounted {
@@ -802,16 +890,30 @@ fn page_text(p: &LearnPane, path: &str, width: f32, lints: &[Vec<String>]) -> St
         out.push_str(&format!("\nFigure programs (explainer_figure acts on them):\n{}", figures.join("\n")));
     }
     // Layout advice, figure by figure, as drawn at this width.
-    let advice: Vec<String> = lints.iter().enumerate().filter(|(_, lines)| !lines.is_empty()).flat_map(|(place, lines)| lines.iter().map(move |line| (place, line))).map(|(place, line)| format!("- {}: {line}", figure_name(&loaded.doc, place))).collect();
+    let advice: Vec<String> = lints
+        .iter()
+        .enumerate()
+        .filter(|(_, lines)| !lines.is_empty())
+        .flat_map(|(place, lines)| lines.iter().map(move |line| (place, line)))
+        .map(|(place, line)| format!("- {}: {line}", figure_name(&loaded.doc, place)))
+        .collect();
     if !advice.is_empty() {
         let shown = advice.len().min(24);
-        out.push_str(&format!("\nLayout advice ({}; the figures as drawn at this width, text measured as it is painted):\n{}", advice.len(), advice[..shown].join("\n")));
+        out.push_str(&format!(
+            "\nLayout advice ({}; the figures as drawn at this width, text measured as it is painted):\n{}",
+            advice.len(),
+            advice[..shown].join("\n")
+        ));
         if advice.len() > shown {
             out.push_str(&format!("\n- {} more: explainer_figure gives a figure's own.", advice.len() - shown));
         }
     }
     if !loaded.problems.is_empty() {
-        out.push_str(&format!("\nThe page lists these problems at its top ({}): what the format doesn't have, and what its scripts raised:\n{}", loaded.problems.len(), loaded.problems.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")));
+        out.push_str(&format!(
+            "\nThe page lists these problems at its top ({}): what the format doesn't have, and what its scripts raised:\n{}",
+            loaded.problems.len(),
+            loaded.problems.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")
+        ));
     }
     out
 }
@@ -921,7 +1023,9 @@ fn target(p: &LearnPane, at: &str) -> Result<Target, String> {
             return Ok(Target::At(content(y)));
         }
     }
-    Err(format!("Nothing on the page is “{at}”: give top, bottom, down, up, a section's number or title, a figure (\"Figure 3\", \"#id\") or an element's id."))
+    Err(format!(
+        "Nothing on the page is “{at}”: give top, bottom, down, up, a section's number or title, a figure (\"Figure 3\", \"#id\") or an element's id."
+    ))
 }
 
 fn scroll(p: &mut LearnPane, target: Target, cx: &mut Context<LearnPane>) {
@@ -1014,7 +1118,9 @@ pub fn figure(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> T
             Err(error) => return fail(error),
         };
         // The figure in view, then pictured alone.
-        let index = look(&pane, cx, |p| p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).and_then(|l| l.doc.figures.get(place)).map(|s| s.figure));
+        let index = look(&pane, cx, |p| {
+            p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).and_then(|l| l.doc.figures.get(place)).map(|s| s.figure)
+        });
         let in_view = look(&pane, cx, |p| {
             let state = p.explainer.as_ref()?;
             let card = *state.live.cards.borrow().get(&index?)?;
@@ -1040,8 +1146,13 @@ pub fn figure(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> T
             let loaded = state.and_then(|e| e.loaded.as_ref());
             let label = loaded.map(|l| figure_name(&l.doc, place)).unwrap_or_default();
             let text = match (state.and_then(|s| s.frame_for(place)), loaded) {
-                (Some(frame), Some(loaded)) => figure_text(&label, frame, frame.error.as_deref().map(|e| stopped(loaded, place, e)), &lints),
-                (_, Some(loaded)) => format!("{label}: its program failed: {}", loaded.figures.get(place).and_then(Mounted::error).map(|e| stopped(loaded, place, e)).unwrap_or_default()),
+                (Some(frame), Some(loaded)) => {
+                    figure_text(&label, frame, frame.error.as_deref().map(|e| stopped(loaded, place, e)), &lints)
+                }
+                (_, Some(loaded)) => format!(
+                    "{label}: its program failed: {}",
+                    loaded.figures.get(place).and_then(Mounted::error).map(|e| stopped(loaded, place, e)).unwrap_or_default()
+                ),
                 _ => format!("{label}: the page isn't open."),
             };
             let card = state.and_then(|s| index.and_then(|i| s.live.cards.borrow().get(&i).copied()));
@@ -1051,9 +1162,18 @@ pub fn figure(call: Call, path: Task<Result<String, String>>, cx: &mut App) -> T
             (Some(card), Some(clip)) => Some(card.intersect(&clip)).filter(|b| b.size.width > px(1.) && b.size.height > px(1.)),
             _ => None,
         };
-        let note = if crop.is_some_and(|c| card.is_some_and(|card| c.size.height + px(1.) < card.size.height)) { " (taller than the view: its top part)" } else { "" };
+        let note = if crop.is_some_and(|c| card.is_some_and(|card| c.size.height + px(1.) < card.size.height)) {
+            " (taller than the view: its top part)"
+        } else {
+            ""
+        };
         match picture(window, crop, cx) {
-            Ok((png, w, h)) => with_picture(format!("{done}\n{text}\nThe picture: the figure as drawn now{note}, {w} × {h} px."), png, folder, &format!("{path} {name}")),
+            Ok((png, w, h)) => with_picture(
+                format!("{done}\n{text}\nThe picture: the figure as drawn now{note}, {w} × {h} px."),
+                png,
+                folder,
+                &format!("{path} {name}"),
+            ),
             Err(error) => fail(error),
         }
     })
@@ -1070,12 +1190,23 @@ fn find_control<'a>(frame: &'a Frame, name: &str) -> Result<&'a Control, String>
         .or_else(|| frame.controls.iter().find(|c| !lower.is_empty() && control_label(c).to_lowercase().contains(&lower)))
         .ok_or_else(|| {
             let known: Vec<String> = frame.controls.iter().filter_map(control_line).collect();
-            format!("This figure has no control “{name}”. Its controls: {}.", if known.is_empty() { "none".into() } else { known.join("; ") })
+            format!(
+                "This figure has no control “{name}”. Its controls: {}.",
+                if known.is_empty() { "none".into() } else { known.join("; ") }
+            )
         })
 }
 
-async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize, action: &str, args: &crate::agent_tools::Args, cx: &mut AsyncApp) -> Result<String, String> {
-    let frame = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).ok_or("This figure's program failed, so it can't be acted on.")?;
+async fn perform(
+    pane: &Entity<LearnPane>,
+    window: AnyWindowHandle,
+    place: usize,
+    action: &str,
+    args: &crate::agent_tools::Args,
+    cx: &mut AsyncApp,
+) -> Result<String, String> {
+    let frame = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned())
+        .ok_or("This figure's program failed, so it can't be acted on.")?;
     if frame.error.is_some() && action != "look" {
         return Err("This figure stopped with an error, so it can't be acted on (look shows the error).".into());
     }
@@ -1087,14 +1218,33 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
             let name = if action == "click" { control()? } else { args.text("control").unwrap_or_default() };
             // A stepper's next and back: "next", "back", or "<stepper> next".
             let stepper = |word: &str| -> Option<String> {
-                let steppers: Vec<&str> = frame.controls.iter().filter_map(|c| if let Control::Stepper { id, .. } = c { Some(id.as_str()) } else { None }).collect();
+                let steppers: Vec<&str> = frame
+                    .controls
+                    .iter()
+                    .filter_map(|c| if let Control::Stepper { id, .. } = c { Some(id.as_str()) } else { None })
+                    .collect();
                 let named = name.trim().trim_end_matches(word).trim_end_matches(':').trim();
-                let id = if named.is_empty() || named == word { steppers.first().copied() } else { steppers.iter().copied().find(|s| *s == named) };
+                let id = if named.is_empty() || named == word {
+                    steppers.first().copied()
+                } else {
+                    steppers.iter().copied().find(|s| *s == named)
+                };
                 id.map(|id| format!("{id}:{word}"))
             };
             let lower = name.trim().to_lowercase();
-            let word = if action != "click" { Some(action) } else if lower.ends_with("next") { Some("next") } else if lower.ends_with("back") { Some("back") } else { None };
-            match word.and_then(|w| stepper(w).map(|c| (w, c))).filter(|_| find_control(&frame, &name).map_or(true, |c| matches!(c, Control::Stepper { .. }))) {
+            let word = if action != "click" {
+                Some(action)
+            } else if lower.ends_with("next") {
+                Some("next")
+            } else if lower.ends_with("back") {
+                Some("back")
+            } else {
+                None
+            };
+            match word
+                .and_then(|w| stepper(w).map(|c| (w, c)))
+                .filter(|_| find_control(&frame, &name).map_or(true, |c| matches!(c, Control::Stepper { .. })))
+            {
                 Some((w, control)) => {
                     send(pane, json!({ "k": "click", "control": control }), cx);
                     format!("Clicked the stepper's {w}.")
@@ -1121,7 +1271,11 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
                             send(pane, json!({ "k": "click", "control": format!("{id}:next") }), cx);
                             "Clicked the stepper's next.".to_owned()
                         }
-                        _ => return Err("That control isn't clicked: use choose for a choice, set for a slider, toggle or text field.".into()),
+                        _ => {
+                            return Err(
+                                "That control isn't clicked: use choose for a choice, set for a slider, toggle or text field.".into()
+                            );
+                        }
                     }
                 }
             }
@@ -1134,8 +1288,18 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
             let (n, (value, label)) = options
                 .iter()
                 .enumerate()
-                .find(|(_, (v, l))| *v == wanted || plain(l).to_lowercase() == wanted_text || v.as_str().is_some_and(|s| s.to_lowercase() == wanted_text) || v.to_string() == wanted_text)
-                .ok_or_else(|| format!("The choice has no option {wanted}. Its options: {}.", options.iter().map(|(_, l)| plain(l)).collect::<Vec<_>>().join(", ")))?;
+                .find(|(_, (v, l))| {
+                    *v == wanted
+                        || plain(l).to_lowercase() == wanted_text
+                        || v.as_str().is_some_and(|s| s.to_lowercase() == wanted_text)
+                        || v.to_string() == wanted_text
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "The choice has no option {wanted}. Its options: {}.",
+                        options.iter().map(|(_, l)| plain(l)).collect::<Vec<_>>().join(", ")
+                    )
+                })?;
             send(pane, json!({ "k": "choose", "control": id, "value": value, "option": n }), cx);
             format!("Chose “{}”.", plain(label))
         }
@@ -1144,14 +1308,20 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
             let value = args.get("value").cloned().ok_or("Give `value`.")?;
             match c {
                 Control::Slider { id, min, max, .. } => {
-                    let v = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok())).ok_or("A slider's value is a number.")?;
+                    let v = value
+                        .as_f64()
+                        .or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))
+                        .ok_or("A slider's value is a number.")?;
                     let (lo, hi) = (min.as_f64().unwrap_or(f64::MIN), max.as_f64().unwrap_or(f64::MAX));
                     let v = v.clamp(lo.min(hi), hi.max(lo));
                     send(pane, json!({ "k": "input", "control": id, "value": v }), cx);
                     format!("Set the slider to {v}.")
                 }
                 Control::Toggle { id, .. } => {
-                    let v = value.as_bool().or_else(|| value.as_str().map(|s| matches!(s.trim(), "on" | "true" | "yes"))).ok_or("A toggle's value is true or false.")?;
+                    let v = value
+                        .as_bool()
+                        .or_else(|| value.as_str().map(|s| matches!(s.trim(), "on" | "true" | "yes")))
+                        .ok_or("A toggle's value is true or false.")?;
                     send(pane, json!({ "k": "input", "control": id, "value": v }), cx);
                     format!("Turned it {}.", if v { "on" } else { "off" })
                 }
@@ -1163,7 +1333,10 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
                 }
                 // A play button's track (`scrub`): to that second, paused there.
                 Control::Play { id, scrub: Some(scrub), .. } => {
-                    let v = value.as_f64().or_else(|| value.as_str().and_then(|s| s.trim().parse().ok())).ok_or("A track's value is a number of seconds.")?;
+                    let v = value
+                        .as_f64()
+                        .or_else(|| value.as_str().and_then(|s| s.trim().parse().ok()))
+                        .ok_or("A track's value is a number of seconds.")?;
                     let v = v.clamp(0., scrub.duration);
                     send(pane, json!({ "k": "input", "control": id, "value": v }), cx);
                     format!("Went to {v} s of {} s.", scrub.duration)
@@ -1178,7 +1351,9 @@ async fn perform(pane: &Entity<LearnPane>, window: AnyWindowHandle, place: usize
             }
             let n = args.get("handle").and_then(Value::as_u64).unwrap_or(0) as usize;
             let (handle, from) = list.get(n).cloned().ok_or_else(|| format!("The figure has handles 0 to {}.", list.len() - 1))?;
-            let pair = |key: &str| args.get(key).and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32)));
+            let pair = |key: &str| {
+                args.get(key).and_then(Value::as_array).and_then(|a| Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32)))
+            };
             let to = pair("to").ok_or("Give `to`: [x, y] in the drawing's coordinates.")?;
             // Where the press goes down: where asked (across a 3D scene, from one point to another), else on the handle.
             let from = pair("from").or(from).unwrap_or(to);
@@ -1214,7 +1389,13 @@ pub async fn lints_for_test(vault: &Path, path: &str, width: f32, cx: &mut Async
     let (window, pane) = ready(KEY, vault, path, Some(width), true, cx).await?;
     settle(window, &pane, 300, cx).await;
     let lints = page_lints(window, &pane, None, cx);
-    let names = look(&pane, cx, |p| p.explainer.as_ref().and_then(|e| e.loaded.as_ref()).map(|l| (0..l.doc.figures.len()).map(|place| figure_name(&l.doc, place)).collect::<Vec<_>>()).unwrap_or_default());
+    let names = look(&pane, cx, |p| {
+        p.explainer
+            .as_ref()
+            .and_then(|e| e.loaded.as_ref())
+            .map(|l| (0..l.doc.figures.len()).map(|place| figure_name(&l.doc, place)).collect::<Vec<_>>())
+            .unwrap_or_default()
+    });
     close(KEY, window, cx);
     Ok(names.into_iter().zip(lints).collect())
 }
@@ -1284,7 +1465,11 @@ fn other_states(frame: &Frame) -> Vec<OtherState> {
                 let now = options.iter().position(|(v, _)| v == value);
                 let back = now.map(|n| json!({ "k": "choose", "control": id, "value": value, "option": n }));
                 for (n, (v, label)) in options.iter().enumerate().filter(|(n, _)| Some(*n) != now).take(OPTIONS) {
-                    out.push(OtherState { label: format!("{id} = {}", plain(label)), enter: vec![json!({ "k": "choose", "control": id, "value": v, "option": n })], leave: back.clone().into_iter().collect() });
+                    out.push(OtherState {
+                        label: format!("{id} = {}", plain(label)),
+                        enter: vec![json!({ "k": "choose", "control": id, "value": v, "option": n })],
+                        leave: back.clone().into_iter().collect(),
+                    });
                 }
             }
             Control::Slider { id, min, max, value, .. } => {
@@ -1297,11 +1482,19 @@ fn other_states(frame: &Frame) -> Vec<OtherState> {
                         continue;
                     }
                     seen.push(to);
-                    out.push(OtherState { label: format!("{id} = {}", (to * 1000.).round() / 1000.), enter: vec![json!({ "k": "input", "control": id, "value": to })], leave: vec![json!({ "k": "input", "control": id, "value": value })] });
+                    out.push(OtherState {
+                        label: format!("{id} = {}", (to * 1000.).round() / 1000.),
+                        enter: vec![json!({ "k": "input", "control": id, "value": to })],
+                        leave: vec![json!({ "k": "input", "control": id, "value": value })],
+                    });
                 }
             }
             Control::Toggle { id, value, .. } => {
-                out.push(OtherState { label: format!("{id} {}", if *value { "off" } else { "on" }), enter: vec![json!({ "k": "input", "control": id, "value": !value })], leave: vec![json!({ "k": "input", "control": id, "value": value })] });
+                out.push(OtherState {
+                    label: format!("{id} {}", if *value { "off" } else { "on" }),
+                    enter: vec![json!({ "k": "input", "control": id, "value": !value })],
+                    leave: vec![json!({ "k": "input", "control": id, "value": value })],
+                });
             }
             _ => {}
         }
@@ -1319,7 +1512,10 @@ struct Extras {
 
 impl Extras {
     fn new(base: &[Vec<String>]) -> Extras {
-        Extras { said: base.iter().map(|lines| lines.iter().map(|l| Self::gist(l)).collect()).collect(), lines: vec![Vec::new(); base.len()] }
+        Extras {
+            said: base.iter().map(|lines| lines.iter().map(|l| Self::gist(l)).collect()).collect(),
+            lines: vec![Vec::new(); base.len()],
+        }
     }
 
     fn gist(line: &str) -> String {
@@ -1335,9 +1531,22 @@ impl Extras {
                 // page's newest problem, `ExplainerPage::apply`, and where it stopped in its stack.)
                 let error = p.explainer.as_ref().and_then(|e| {
                     let error = e.frame_for(place)?.error.as_ref()?;
-                    let at = error.lines().find(|l| l.contains("(figure ")).and_then(|l| l.rsplit_once("(figure ")).map(|(_, rest)| format!(" (at figure {rest}")).unwrap_or_default();
-                    let said = e.live.problems.borrow().iter().rev().find_map(|p| p.split_once(": ").filter(|(figure, _)| figure.starts_with("figure ")).map(|(_, message)| message.to_owned()));
-                    let message = error.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("at ")).map(str::to_owned).or(said).unwrap_or_else(|| "an error".into());
+                    let at = error
+                        .lines()
+                        .find(|l| l.contains("(figure "))
+                        .and_then(|l| l.rsplit_once("(figure "))
+                        .map(|(_, rest)| format!(" (at figure {rest}"))
+                        .unwrap_or_default();
+                    let said = e.live.problems.borrow().iter().rev().find_map(|p| {
+                        p.split_once(": ").filter(|(figure, _)| figure.starts_with("figure ")).map(|(_, message)| message.to_owned())
+                    });
+                    let message = error
+                        .lines()
+                        .map(str::trim)
+                        .find(|l| !l.is_empty() && !l.starts_with("at "))
+                        .map(str::to_owned)
+                        .or(said)
+                        .unwrap_or_else(|| "an error".into());
                     Some(format!("{message}{at}"))
                 });
                 (figure_lints(p, place, None, label.starts_with("turned"), window, cx), error)
@@ -1369,8 +1578,22 @@ fn set_control(pane: &Entity<LearnPane>, place: usize, control: &Control, value:
             let (n, (v, label)) = options
                 .iter()
                 .enumerate()
-                .find(|(_, (v, l))| v == value || plain(l).to_lowercase() == wanted || v.as_str().is_some_and(|s| s.to_lowercase() == wanted) || v.to_string() == wanted)
-                .ok_or_else(|| format!("The choice `{id}` has no option {value}. Its options: {}.", options.iter().map(|(v, l)| if v.as_str() == Some(l.as_str()) { plain(l) } else { format!("{} ({v})", plain(l)) }).collect::<Vec<_>>().join(", ")))?;
+                .find(|(_, (v, l))| {
+                    v == value
+                        || plain(l).to_lowercase() == wanted
+                        || v.as_str().is_some_and(|s| s.to_lowercase() == wanted)
+                        || v.to_string() == wanted
+                })
+                .ok_or_else(|| {
+                    format!(
+                        "The choice `{id}` has no option {value}. Its options: {}.",
+                        options
+                            .iter()
+                            .map(|(v, l)| if v.as_str() == Some(l.as_str()) { plain(l) } else { format!("{} ({v})", plain(l)) })
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                })?;
             send(json!({ "k": "choose", "control": id, "value": v, "option": n }), cx);
             format!("{id} = {}", plain(label))
         }
@@ -1382,7 +1605,10 @@ fn set_control(pane: &Entity<LearnPane>, place: usize, control: &Control, value:
             format!("{id} = {v}")
         }
         Control::Toggle { id, .. } => {
-            let v = value.as_bool().or_else(|| value.as_str().map(|s| matches!(s.trim(), "on" | "true" | "yes"))).ok_or_else(|| format!("The toggle `{id}` takes true or false, not {value}."))?;
+            let v = value
+                .as_bool()
+                .or_else(|| value.as_str().map(|s| matches!(s.trim(), "on" | "true" | "yes")))
+                .ok_or_else(|| format!("The toggle `{id}` takes true or false, not {value}."))?;
             send(json!({ "k": "input", "control": id, "value": v }), cx);
             format!("{id} {}", if v { "on" } else { "off" })
         }
@@ -1392,14 +1618,24 @@ fn set_control(pane: &Entity<LearnPane>, place: usize, control: &Control, value:
             format!("{id} = {v:?}")
         }
         Control::Play { id, scrub: Some(scrub), .. } => {
-            let v = number().ok_or_else(|| format!("The track of `{id}` takes a number of seconds, not {value}."))?.clamp(0., scrub.duration);
+            let v =
+                number().ok_or_else(|| format!("The track of `{id}` takes a number of seconds, not {value}."))?.clamp(0., scrub.duration);
             send(json!({ "k": "input", "control": id, "value": v }), cx);
             format!("{id} at {v} s of {} s", scrub.duration)
         }
         Control::Stepper { id, count, .. } => {
-            let step = number().filter(|n| *n >= 1. && *n <= *count).ok_or_else(|| format!("The stepper `{id}` takes a step from 1 to {}, not {value}.", *count as i64))? as i64;
+            let step = number()
+                .filter(|n| *n >= 1. && *n <= *count)
+                .ok_or_else(|| format!("The stepper `{id}` takes a step from 1 to {}, not {value}.", *count as i64))?
+                as i64;
             for _ in 0..(*count as i64 + 1) {
-                let at = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| f.controls.iter().find_map(|c| if let Control::Stepper { id: own, value, .. } = c { (own == id).then_some(*value as i64) } else { None })));
+                let at = look(pane, cx, |p| {
+                    p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| {
+                        f.controls.iter().find_map(|c| {
+                            if let Control::Stepper { id: own, value, .. } = c { (own == id).then_some(*value as i64) } else { None }
+                        })
+                    })
+                });
                 match at {
                     Some(at) if at + 1 < step => send(json!({ "k": "click", "control": format!("{id}:next") }), cx),
                     Some(at) if at + 1 > step => send(json!({ "k": "click", "control": format!("{id}:back") }), cx),
@@ -1409,7 +1645,12 @@ fn set_control(pane: &Entity<LearnPane>, place: usize, control: &Control, value:
             }
             format!("{id} at step {step} of {}", *count as i64)
         }
-        other => return Err(format!("`set` can't set {}: it sets a choice, a slider, a toggle, a text field, a play button's track or a stepper.", control_line(other).unwrap_or_else(|| "that control".into()))),
+        other => {
+            return Err(format!(
+                "`set` can't set {}: it sets a choice, a slider, a toggle, a text field, a play button's track or a stepper.",
+                control_line(other).unwrap_or_else(|| "that control".into())
+            ));
+        }
     })
 }
 
@@ -1424,7 +1665,11 @@ fn apply_set(pane: &Entity<LearnPane>, set: &[(String, Value)], cx: &mut AsyncAp
     for (name, value) in set {
         let mut any = false;
         for (place, _) in &figures {
-            let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(*place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+            let Some(frame) =
+                look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(*place)).cloned()).filter(|f| f.error.is_none())
+            else {
+                continue;
+            };
             let Ok(control) = find_control(&frame, name) else { continue };
             any = true;
             let line = set_control(pane, *place, control, value, cx)?;
@@ -1438,19 +1683,36 @@ fn apply_set(pane: &Entity<LearnPane>, set: &[(String, Value)], cx: &mut AsyncAp
             let known: Vec<String> = figures
                 .iter()
                 .filter_map(|(place, figure)| {
-                    let controls: Vec<String> = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(*place)).map(|f| f.controls.iter().filter_map(control_line).collect())).unwrap_or_default();
+                    let controls: Vec<String> = look(pane, cx, |p| {
+                        p.explainer.as_ref().and_then(|e| e.frame_for(*place)).map(|f| f.controls.iter().filter_map(control_line).collect())
+                    })
+                    .unwrap_or_default();
                     (!controls.is_empty()).then(|| format!("{figure}: {}", controls.join("; ")))
                 })
                 .collect();
-            return Err(format!("`set` names a control “{name}” that no figure has (its id, as `c0`, or its label). The controls: {}.", if known.is_empty() { "none".into() } else { known.join(" | ") }));
+            return Err(format!(
+                "`set` names a control “{name}” that no figure has (its id, as `c0`, or its label). The controls: {}.",
+                if known.is_empty() { "none".into() } else { known.join(" | ") }
+            ));
         }
     }
-    Ok(said.into_iter().map(|(place, lines)| format!("{} with {}", figures.iter().find(|(at, _)| *at == place).map_or("", |(_, name)| name.as_str()), lines.join(", "))).collect())
+    Ok(said
+        .into_iter()
+        .map(|(place, lines)| {
+            format!("{} with {}", figures.iter().find(|(at, _)| *at == place).map_or("", |(_, name)| name.as_str()), lines.join(", "))
+        })
+        .collect())
 }
 
 /// Each figure's other states pictured (`other_states`), a strip a figure, with what the layout advice
 /// says of each state (`extras`). The figures are left as they were.
-async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras: &mut Extras, notes: &mut Vec<String>, cx: &mut AsyncApp) -> Vec<(String, Vec<u8>)> {
+async fn state_strips(
+    window: AnyWindowHandle,
+    pane: &Entity<LearnPane>,
+    extras: &mut Extras,
+    notes: &mut Vec<String>,
+    cx: &mut AsyncApp,
+) -> Vec<(String, Vec<u8>)> {
     let figures: Vec<(usize, String, usize)> = look(pane, cx, |p| {
         let Some(loaded) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()) else { return Vec::new() };
         loaded.doc.figures.iter().enumerate().map(|(place, script)| (place, figure_name(&loaded.doc, place), script.figure)).collect()
@@ -1462,7 +1724,10 @@ async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras:
     let started = Instant::now();
     let (mut strips, mut pictured, mut left, mut stopped_in) = (Vec::new(), 0, Vec::new(), Vec::new());
     for (place, name, index) in figures {
-        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none())
+        else {
+            continue;
+        };
         let states = other_states(&frame);
         if states.is_empty() {
             continue;
@@ -1484,7 +1749,9 @@ async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras:
             look(pane, cx, |p| p.explainer.as_ref().map(|e| e.settle_readouts()));
             draw(window, pane, cx);
             extras.look(place, &format!("with {}", state.label), window, pane, cx);
-            if let Some(tile) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.live.cards.borrow().get(&index).copied())).and_then(|bounds| capture(window, Some(bounds), cx).ok()) {
+            if let Some(tile) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.live.cards.borrow().get(&index).copied()))
+                .and_then(|bounds| capture(window, Some(bounds), cx).ok())
+            {
                 tiles.push(tile);
                 shown.push(state.label.clone());
                 pictured += 1;
@@ -1492,7 +1759,11 @@ async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras:
             // A figure that stopped with an error has stopped for good: its other states can't be reached.
             if look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).is_some_and(|f| f.error.is_some())) {
                 if n + 1 < states.len() {
-                    stopped_in.push(format!("{name} stopped with an error with {}, so its states after it aren't pictured: {}", state.label, states[n + 1..].iter().map(|s| s.label.clone()).collect::<Vec<_>>().join(", ")));
+                    stopped_in.push(format!(
+                        "{name} stopped with an error with {}, so its states after it aren't pictured: {}",
+                        state.label,
+                        states[n + 1..].iter().map(|s| s.label.clone()).collect::<Vec<_>>().join(", ")
+                    ));
                 }
                 break;
             }
@@ -1503,7 +1774,14 @@ async fn state_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, extras:
         }
         draw(window, pane, cx);
         if let Some(png) = strip(&tiles, ground).and_then(|image| png_of(image).ok()) {
-            strips.push((format!("{name} with {} (left to right{})", shown.join("; with "), if tiles.len() > 3 { ", then the next row" } else { "" }), png));
+            strips.push((
+                format!(
+                    "{name} with {} (left to right{})",
+                    shown.join("; with "),
+                    if tiles.len() > 3 { ", then the next row" } else { "" }
+                ),
+                png,
+            ));
         }
     }
     notes.extend(stopped_in);
@@ -1527,7 +1805,14 @@ fn skip(pane: &Entity<LearnPane>, place: usize, ms: f64, cx: &mut AsyncApp) {
 /// with a play control at `fractions` of its length, a figure with a stepper
 /// at each step, and a 3D scene that turns from two more angles. A still
 /// can't show motion or depth. The figures are left where the strips ended.
-async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fractions: &[f32], room: usize, extras: &mut Extras, cx: &mut AsyncApp) -> Vec<(String, Vec<u8>)> {
+async fn film_strips(
+    window: AnyWindowHandle,
+    pane: &Entity<LearnPane>,
+    fractions: &[f32],
+    room: usize,
+    extras: &mut Extras,
+    cx: &mut AsyncApp,
+) -> Vec<(String, Vec<u8>)> {
     let figures: Vec<(usize, String, usize)> = look(pane, cx, |p| {
         let Some(loaded) = p.explainer.as_ref().and_then(|e| e.loaded.as_ref()) else { return Vec::new() };
         loaded.doc.figures.iter().enumerate().map(|(place, script)| (place, figure_name(&loaded.doc, place), script.figure)).collect()
@@ -1541,7 +1826,10 @@ async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fraction
         if strips.len() >= room {
             break;
         }
-        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none()) else { continue };
+        let Some(frame) = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).cloned()).filter(|f| f.error.is_none())
+        else {
+            continue;
+        };
         let card = |cx: &mut AsyncApp| look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.live.cards.borrow().get(&index).copied()));
         let shot = |cx: &mut AsyncApp| {
             draw(window, pane, cx);
@@ -1558,8 +1846,20 @@ async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fraction
             }
         };
         // ----- motion: a play control at each fraction of its length
-        let play = frame.controls.iter().find_map(|c| if let Control::Play { id, label, scrub, duration, .. } = c { Some((id.clone(), plain(label), *scrub, *duration)) } else { None });
-        let stepper = frame.controls.iter().find_map(|c| if let Control::Stepper { id, value, count, word } = c { Some((id.clone(), *value as usize, *count as usize, word.clone())) } else { None });
+        let play = frame.controls.iter().find_map(|c| {
+            if let Control::Play { id, label, scrub, duration, .. } = c {
+                Some((id.clone(), plain(label), *scrub, *duration))
+            } else {
+                None
+            }
+        });
+        let stepper = frame.controls.iter().find_map(|c| {
+            if let Control::Stepper { id, value, count, word } = c {
+                Some((id.clone(), *value as usize, *count as usize, word.clone()))
+            } else {
+                None
+            }
+        });
         if let Some((id, label, scrub, duration)) = play.filter(|(_, _, _, duration)| *duration > 0.) {
             let mut tiles = Vec::new();
             let (mut at, mut started) = (0f64, false);
@@ -1610,9 +1910,18 @@ async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fraction
         if let Some((handle, centre, height)) = scene {
             let mut tiles: Vec<image::RgbaImage> = shot(cx).into_iter().collect();
             // OrbitControls turns a full circle over the drawing's height: a fifth of it is 72°.
-            for (dx, dy, turned) in [(height * 0.2, 0., "turned 72° to the right"), (height * 0.2, height * 0.12, "turned 144° and seen from higher")] {
+            for (dx, dy, turned) in
+                [(height * 0.2, 0., "turned 72° to the right"), (height * 0.2, height * 0.12, "turned 144° and seen from higher")]
+            {
                 // The handle's id is its draw's own: the newest frame's.
-                let handle = look(pane, cx, |p| p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| super::scene::scenes_of(&f.shapes).into_iter().find_map(|(shape, _, _)| shape.get("drag").filter(|h| !h.is_null()).cloned()))).unwrap_or_else(|| handle.clone());
+                let handle = look(pane, cx, |p| {
+                    p.explainer.as_ref().and_then(|e| e.frame_for(place)).and_then(|f| {
+                        super::scene::scenes_of(&f.shapes)
+                            .into_iter()
+                            .find_map(|(shape, _, _)| shape.get("drag").filter(|h| !h.is_null()).cloned())
+                    })
+                })
+                .unwrap_or_else(|| handle.clone());
                 act(pane, cx, |p, cx| p.explainer_grab(place, handle, Some(centre), cx));
                 for i in 1..=4 {
                     let k = i as f32 / 4.;
@@ -1632,7 +1941,15 @@ async fn film_strips(window: AnyWindowHandle, pane: &Entity<LearnPane>, fraction
 /// Draws the page at `path` (absolute) as a chat visual and pictures it.
 /// `set` puts named controls at values before the first picture; without it, each figure's other states
 /// are pictured too (`state_strips`) when `states` is on. `frames` adds what moves and 3D from other angles.
-pub async fn preview_visual(path: &str, width: f32, text_size: f32, frames: &[f32], set: &[(String, Value)], states: bool, cx: &mut AsyncApp) -> Result<VisualPreview, String> {
+pub async fn preview_visual(
+    path: &str,
+    width: f32,
+    text_size: f32,
+    frames: &[f32],
+    set: &[(String, Value)],
+    states: bool,
+    cx: &mut AsyncApp,
+) -> Result<VisualPreview, String> {
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::new(point(px(-30000.), px(-30000.)), size(px(width), px(4000.))))),
         focus: false,
@@ -1660,7 +1977,8 @@ pub async fn preview_visual(path: &str, width: f32, text_size: f32, frames: &[f3
         let start = Instant::now();
         loop {
             draw(window, &pane, cx);
-            let (loaded, error) = look(&pane, cx, |p| p.explainer.as_ref().map_or((false, None), |e| (e.loaded.is_some(), e.error.clone())));
+            let (loaded, error) =
+                look(&pane, cx, |p| p.explainer.as_ref().map_or((false, None), |e| (e.loaded.is_some(), e.error.clone())));
             if let Some(error) = error {
                 return Err(error);
             }
@@ -1717,7 +2035,12 @@ mod tests {
             for k in 0..3 {
                 let hot = r == 1 && k == 0;
                 if !(hot && hot_last) {
-                    shapes.push(cell(430. + k as f32 * 58., 50. + r as f32 * 58., if hot { "red" } else { "edge" }, if hot { 3. } else { 1.5 }));
+                    shapes.push(cell(
+                        430. + k as f32 * 58.,
+                        50. + r as f32 * 58.,
+                        if hot { "red" } else { "edge" },
+                        if hot { 3. } else { 1.5 },
+                    ));
                 }
             }
         }
@@ -1743,7 +2066,9 @@ mod tests {
 
     #[test]
     fn groups_move_the_boxes_they_hold() {
-        let shapes = vec![json!({ "k": "group", "transform": { "translate": [100., 0.] }, "children": [cell(0., 0., "red", 3.), cell(58., 0., "edge", 1.5)] })];
+        let shapes = vec![
+            json!({ "k": "group", "transform": { "translate": [100., 0.] }, "children": [cell(0., 0., "red", 3.), cell(58., 0., "edge", 1.5)] }),
+        ];
         let lines = covered_outlines(&shapes);
         assert!(lines.len() == 1 && lines[0].contains("(100, 0)") && lines[0].contains("right edge"), "{lines:?}");
     }

@@ -125,7 +125,9 @@ fn bar_value(bar: &str) -> Option<&'static str> {
 fn beam_windows(measure: &Measure, pieces: &[Piece]) -> Vec<i64> {
     let (count, unit) = (measure.count, measure.unit);
     let bar = Frac::new(count as i64, unit as i64);
-    let short_in = |from: Frac, to: Frac| pieces.iter().any(|p| beamable(p) && p.written.0 >= 4 && p.time - measure.start >= from && p.time - measure.start < to);
+    let short_in = |from: Frac, to: Frac| {
+        pieces.iter().any(|p| beamable(p) && p.written.0 >= 4 && p.time - measure.start >= from && p.time - measure.start < to)
+    };
     let only_eighths = pieces.iter().all(|p| matches!(p.event.kind, Kind::Note { .. }) && p.written == (3, 0) && p.event.tuplet.is_none());
     pieces
         .iter()
@@ -230,7 +232,9 @@ fn beam_groups(measure: &Measure, pieces: &[Piece]) -> Vec<std::ops::Range<usize
         if ids.len() == 1 {
             return true;
         }
-        ids.iter().flatten().all(|id| pieces.iter().enumerate().filter(|(_, p)| p.event.tuplet.as_ref().map(|t| t.id) == Some(*id)).all(|(k, _)| g.contains(&k)))
+        ids.iter().flatten().all(|id| {
+            pieces.iter().enumerate().filter(|(_, p)| p.event.tuplet.as_ref().map(|t| t.id) == Some(*id)).all(|(k, _)| g.contains(&k))
+        })
     });
     groups.sort_by_key(|g| g.start);
     groups
@@ -262,7 +266,8 @@ pub fn write(score: &Score) -> String {
     let measure_of = |t: Frac| measures.partition_point(|m| m.end <= t).min(measures.len() - 1);
 
     // Pieces: [measure][staff][voice].
-    let mut layout: Vec<Vec<Vec<Vec<Piece>>>> = (0..measures.len()).map(|_| score.staves.iter().map(|s| vec![Vec::new(); s.voices.len()]).collect()).collect();
+    let mut layout: Vec<Vec<Vec<Vec<Piece>>>> =
+        (0..measures.len()).map(|_| score.staves.iter().map(|s| vec![Vec::new(); s.voices.len()]).collect()).collect();
     // First and last piece ids, by event id.
     let mut last_piece: HashMap<&str, String> = HashMap::new();
     let mut split_ties: Vec<(usize, String)> = Vec::new();
@@ -286,7 +291,10 @@ pub fn write(score: &Score) -> String {
                         let whole_bar = t == measures[m].start && seg_end == measures[m].end;
                         if event.kind == Kind::BarRest && whole_bar {
                             pieces.push((m, t, (0, 0), true));
-                        } else if seg_end - t == event.length && event.written != (0, 0) && Frac::of_value(event.written.0, event.written.1) == event.length {
+                        } else if seg_end - t == event.length
+                            && event.written != (0, 0)
+                            && Frac::of_value(event.written.0, event.written.1) == event.length
+                        {
                             pieces.push((m, t, event.written, false));
                         } else {
                             let mut at = t;
@@ -338,7 +346,10 @@ pub fn write(score: &Score) -> String {
                 if !pitches.iter().any(|(_, tie)| *tie) {
                     continue;
                 }
-                let Some((next_index, next)) = voice.iter().enumerate().skip(index + 1).find(|(_, e)| !matches!(e.kind, Kind::Clef(_))) else { continue };
+                let Some((next_index, next)) = voice.iter().enumerate().skip(index + 1).find(|(_, e)| !matches!(e.kind, Kind::Clef(_)))
+                else {
+                    continue;
+                };
                 let Kind::Note { pitches: next_pitches, chord: next_chord } = &next.kind else { continue };
                 for (i, (pitch, tie)) in pitches.iter().enumerate() {
                     if !tie {
@@ -348,7 +359,8 @@ pub fn write(score: &Score) -> String {
                         tied_in.insert((s, v, next_index, j));
                         let from = note_id(&last_piece[event.id.as_str()], *chord, i);
                         let to = note_id(&next.id, *next_chord, j);
-                        controls[measure_of(event.time + event.length - Frac::new(1, 1024))].push(format!("<tie startid=\"#{from}\" endid=\"#{to}\"/>"));
+                        controls[measure_of(event.time + event.length - Frac::new(1, 1024))]
+                            .push(format!("<tie startid=\"#{from}\" endid=\"#{to}\"/>"));
                     }
                 }
             }
@@ -363,7 +375,8 @@ pub fn write(score: &Score) -> String {
             for (k, event) in notes.iter().enumerate() {
                 let m = measure_of(event.time);
                 let id = &event.id;
-                let end_where = |stop: &dyn Fn(&Event) -> bool| notes[k + 1..].iter().find(|e| stop(e)).map(|e| last_piece[e.id.as_str()].clone());
+                let end_where =
+                    |stop: &dyn Fn(&Event) -> bool| notes[k + 1..].iter().find(|e| stop(e)).map(|e| last_piece[e.id.as_str()].clone());
                 // An acciaccatura or appoggiatura is slurred to its note.
                 if matches!(event.grace, Some("acciaccatura" | "appoggiatura"))
                     && (k == 0 || notes[k - 1].grace.is_none() || notes[k - 1].time != event.time)
@@ -377,9 +390,11 @@ pub fn write(score: &Score) -> String {
                         Post::Dynamic(text) => format!("<dynam staff=\"{n}\" startid=\"#{id}\" place=\"below\">{text}</dynam>"),
                         Post::Crescendo | Post::Diminuendo => {
                             let form = if *post == Post::Crescendo { "cres" } else { "dim" };
-                            let end = end_where(&|e: &Event| e.post.iter().any(|p| matches!(p, Post::HairpinEnd | Post::Dynamic(_) | Post::Crescendo | Post::Diminuendo)))
-                                .or_else(|| notes.last().map(|e| last_piece[e.id.as_str()].clone()))
-                                .unwrap_or_else(|| id.clone());
+                            let end = end_where(&|e: &Event| {
+                                e.post.iter().any(|p| matches!(p, Post::HairpinEnd | Post::Dynamic(_) | Post::Crescendo | Post::Diminuendo))
+                            })
+                            .or_else(|| notes.last().map(|e| last_piece[e.id.as_str()].clone()))
+                            .unwrap_or_else(|| id.clone());
                             format!("<hairpin staff=\"{n}\" form=\"{form}\" startid=\"#{id}\" endid=\"#{end}\" place=\"below\"/>")
                         }
                         Post::SlurStart => {
@@ -414,7 +429,11 @@ pub fn write(score: &Score) -> String {
                 Post::Dynamic(text) => format!("<dynam staff=\"{n}\" tstamp=\"{ts}\" place=\"below\">{text}</dynam>"),
                 Post::Crescendo | Post::Diminuendo => {
                     let form = if *post == Post::Crescendo { "cres" } else { "dim" };
-                    let stop = staff.marks[k + 1..].iter().find(|(t, p)| t > time && matches!(p, Post::HairpinEnd | Post::Dynamic(_) | Post::Crescendo | Post::Diminuendo)).map(|m| m.0).unwrap_or(end);
+                    let stop = staff.marks[k + 1..]
+                        .iter()
+                        .find(|(t, p)| t > time && matches!(p, Post::HairpinEnd | Post::Dynamic(_) | Post::Crescendo | Post::Diminuendo))
+                        .map(|m| m.0)
+                        .unwrap_or(end);
                     let (m2, ts2) = tstamp(stop);
                     format!("<hairpin staff=\"{n}\" form=\"{form}\" tstamp=\"{ts}\" tstamp2=\"{}m+{ts2}\" place=\"below\"/>", m2 - m)
                 }
@@ -432,18 +451,31 @@ pub fn write(score: &Score) -> String {
     // their ends, not ups to pair: Verovio loses its pairs at a change.
     // One vertical group a staff keeps them on one line.
     for (s, staff) in score.staves.iter().enumerate() {
-        let mut changes: Vec<(Frac, bool)> = staff.voices.iter().flatten().flat_map(|e| e.post.iter().map(move |p| (e.time, p))).chain(staff.marks.iter().map(|(t, p)| (*t, p))).filter_map(|(t, p)| match p {
-            Post::SustainOn => Some((t, true)),
-            Post::SustainOff => Some((t, false)),
-            _ => None,
-        }).collect();
+        let mut changes: Vec<(Frac, bool)> = staff
+            .voices
+            .iter()
+            .flatten()
+            .flat_map(|e| e.post.iter().map(move |p| (e.time, p)))
+            .chain(staff.marks.iter().map(|(t, p)| (*t, p)))
+            .filter_map(|(t, p)| match p {
+                Post::SustainOn => Some((t, true)),
+                Post::SustainOff => Some((t, false)),
+                _ => None,
+            })
+            .collect();
         changes.sort();
         changes.dedup();
         let mut down: Option<Frac> = None;
         let close = |from: Frac, to: Frac, controls: &mut Vec<Vec<String>>| {
             let (m, ts) = tstamp(from);
             let (m2, ts2) = tstamp(to);
-            controls[m].push(format!("<pedal staff=\"{}\" tstamp=\"{ts}\" tstamp2=\"{}m+{ts2}\" dir=\"down\"{} place=\"below\" vgrp=\"{}\"/>", s + 1, m2 - m, pedal_form(staff), 100 + s));
+            controls[m].push(format!(
+                "<pedal staff=\"{}\" tstamp=\"{ts}\" tstamp2=\"{}m+{ts2}\" dir=\"down\"{} place=\"below\" vgrp=\"{}\"/>",
+                s + 1,
+                m2 - m,
+                pedal_form(staff),
+                100 + s
+            ));
         };
         for (i, &(time, pressed)) in changes.iter().enumerate() {
             if let Some(from) = down.take()
@@ -532,7 +564,9 @@ pub fn write(score: &Score) -> String {
         }
         if score.repeat_starts.contains(&measure.start) {
             attrs.push_str(" left=\"rptstart\"");
-        } else if let Some(value) = score.bars.iter().rev().find(|b| b.0 == measure.start && m > 0).and_then(|b| bar_value(&b.1)).filter(|v| *v == "rptstart") {
+        } else if let Some(value) =
+            score.bars.iter().rev().find(|b| b.0 == measure.start && m > 0).and_then(|b| bar_value(&b.1)).filter(|v| *v == "rptstart")
+        {
             let _ = write!(attrs, " left=\"{value}\"");
         }
         let right = if score.repeat_ends.contains(&measure.end) {
@@ -557,7 +591,10 @@ pub fn write(score: &Score) -> String {
                 let _ = write!(body, "<layer n=\"{}\">", v + 1);
                 let groups = beam_groups(measure, pieces);
                 let beam_of: Vec<Option<usize>> = (0..pieces.len()).map(|i| groups.iter().position(|g| g.contains(&i))).collect();
-                let outer: Vec<bool> = groups.iter().map(|g| pieces[g.clone()].iter().map(|p| p.event.tuplet.as_ref().map(|t| t.id)).collect::<HashSet<_>>().len() > 1).collect();
+                let outer: Vec<bool> = groups
+                    .iter()
+                    .map(|g| pieces[g.clone()].iter().map(|p| p.event.tuplet.as_ref().map(|t| t.id)).collect::<HashSet<_>>().len() > 1)
+                    .collect();
                 let tuplet_of = |i: usize| pieces[i].event.tuplet.as_ref().map(|t| t.id);
                 let (mut open_beam, mut open_tuplet): (Option<usize>, Option<u32>) = (None, None);
                 for (i, piece) in pieces.iter().enumerate() {
@@ -596,7 +633,13 @@ pub fn write(score: &Score) -> String {
                     if let Some(t) = &piece.event.tuplet
                         && open_tuplet != Some(t.id)
                     {
-                        let _ = write!(body, "<tuplet num=\"{}\" numbase=\"{}\" bracket.visible=\"{}\">", t.num, t.den, if beam_of[i].is_some() { "false" } else { "true" });
+                        let _ = write!(
+                            body,
+                            "<tuplet num=\"{}\" numbase=\"{}\" bracket.visible=\"{}\">",
+                            t.num,
+                            t.den,
+                            if beam_of[i].is_some() { "false" } else { "true" }
+                        );
                         open_tuplet = Some(t.id);
                     }
                     if let Some(b) = beam_of[i]
@@ -645,7 +688,11 @@ pub fn write(score: &Score) -> String {
             let _ = write!(defs, "<staffGrp symbol=\"{symbol}\" bar.thru=\"{}\">", group.brace);
             open_groups += 1;
         }
-        let initial_clef = staff.voices.first().and_then(|v| v.iter().take_while(|e| e.length.is_zero()).find_map(|e| if let Kind::Clef(c) = e.kind { Some(c) } else { None })).unwrap_or_else(|| default_clef(staff));
+        let initial_clef = staff
+            .voices
+            .first()
+            .and_then(|v| v.iter().take_while(|e| e.length.is_zero()).find_map(|e| if let Kind::Clef(c) = e.kind { Some(c) } else { None }))
+            .unwrap_or_else(|| default_clef(staff));
         let (count, unit) = meter_at(Frac::ZERO);
         let _ = write!(
             defs,
@@ -699,7 +746,13 @@ fn pedal_form(staff: &crate::model::Staff) -> &'static str {
 }
 
 pub fn default_clef(staff: &crate::model::Staff) -> &'static str {
-    let pitches: Vec<i32> = staff.voices.iter().flatten().filter_map(|e| if let Kind::Note { pitches, .. } = &e.kind { Some(pitches.iter().map(|(p, _)| p.diatonic())) } else { None }).flatten().collect();
+    let pitches: Vec<i32> = staff
+        .voices
+        .iter()
+        .flatten()
+        .filter_map(|e| if let Kind::Note { pitches, .. } = &e.kind { Some(pitches.iter().map(|(p, _)| p.diatonic())) } else { None })
+        .flatten()
+        .collect();
     if pitches.is_empty() {
         return "treble";
     }
@@ -762,7 +815,11 @@ fn write_piece(
                 state.insert(key, pitch.alter);
                 let note_id = if *chord { format!("{id}-p{i}") } else { id.clone() };
                 let duration = if with_dur { format!("{}{}", dur(piece.written), grace_attrs(event.grace)) } else { String::new() };
-                let _ = write!(out, "<note xml:id=\"{note_id}\" pname=\"{}\" oct=\"{}\"{duration}{accid}>{inner}</note>", PNAMES[pitch.step as usize], pitch.octave);
+                let _ = write!(
+                    out,
+                    "<note xml:id=\"{note_id}\" pname=\"{}\" oct=\"{}\"{duration}{accid}>{inner}</note>",
+                    PNAMES[pitch.step as usize], pitch.octave
+                );
             };
             if *chord {
                 let _ = write!(out, "<chord xml:id=\"{id}\"{}{}>", dur(piece.written), grace_attrs(event.grace));

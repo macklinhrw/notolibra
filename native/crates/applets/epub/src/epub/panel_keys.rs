@@ -183,7 +183,13 @@ impl EpubPane {
             (i64::MIN, _) => 0,
             (i64::MAX, _) => count - 1,
             (step, Some(at)) => (at as i64 + step).clamp(0, last) as usize,
-            (step, None) => if step > 0 { 0 } else { count - 1 },
+            (step, None) => {
+                if step > 0 {
+                    0
+                } else {
+                    count - 1
+                }
+            }
         });
         self.panel.reveal.request();
         cx.notify();
@@ -317,17 +323,30 @@ impl EpubPane {
             Setting::Strength => {
                 use epub::bionic::Strength;
                 let by = if by == 0 { 1 } else { by };
-                self.change_preferences(|p| p.bionic_strength = stepped(&[Strength::Light, Strength::Medium, Strength::Strong], p.bionic_strength, by), cx);
+                self.change_preferences(
+                    |p| p.bionic_strength = stepped(&[Strength::Light, Strength::Medium, Strength::Strong], p.bionic_strength, by),
+                    cx,
+                );
             }
             Setting::More => {
                 self.more_open = if by == 0 { !self.more_open } else { by > 0 };
                 cx.notify();
             }
-            Setting::Spread => self.change_preferences(|p| p.spread = stepped(&[Spread::Auto, Spread::Single], p.spread, if by == 0 { 1 } else { by }), cx),
-            Setting::Width => self.change_preferences(|p| p.width = stepped(&[ColumnWidth::Narrow, ColumnWidth::Medium, ColumnWidth::Wide], p.width, by), cx),
-            Setting::Lines => self.change_preferences(|p| p.line_spacing = stepped(&[LineSpacing::Tight, LineSpacing::Normal, LineSpacing::Loose], p.line_spacing, by), cx),
-            Setting::Paragraphs => self.change_preferences(|p| p.paragraphs = stepped(&epub::preferences::PARAGRAPH_SPACINGS, p.paragraphs, by), cx),
-            Setting::Contrast => self.change_preferences(|p| p.contrast = stepped(&[Contrast::Soft, Contrast::Normal, Contrast::Crisp], p.contrast, by), cx),
+            Setting::Spread => {
+                self.change_preferences(|p| p.spread = stepped(&[Spread::Auto, Spread::Single], p.spread, if by == 0 { 1 } else { by }), cx)
+            }
+            Setting::Width => self
+                .change_preferences(|p| p.width = stepped(&[ColumnWidth::Narrow, ColumnWidth::Medium, ColumnWidth::Wide], p.width, by), cx),
+            Setting::Lines => self.change_preferences(
+                |p| p.line_spacing = stepped(&[LineSpacing::Tight, LineSpacing::Normal, LineSpacing::Loose], p.line_spacing, by),
+                cx,
+            ),
+            Setting::Paragraphs => {
+                self.change_preferences(|p| p.paragraphs = stepped(&epub::preferences::PARAGRAPH_SPACINGS, p.paragraphs, by), cx)
+            }
+            Setting::Contrast => {
+                self.change_preferences(|p| p.contrast = stepped(&[Contrast::Soft, Contrast::Normal, Contrast::Crisp], p.contrast, by), cx)
+            }
         }
     }
 

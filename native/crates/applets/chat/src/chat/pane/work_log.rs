@@ -8,8 +8,8 @@
 //! last four under "N earlier steps".
 
 use super::*;
-use chat_model::timeline::{self, ChangedFile, Entry};
 use ::ui::menu::ContextMenuExt as _;
+use chat_model::timeline::{self, ChangedFile, Entry};
 use std::collections::HashSet;
 // Long outputs are cut for drawing, and searched as drawn.
 use crate::chat::find::{Field, clipped};
@@ -76,7 +76,9 @@ pub(super) fn derive_rows(record: &ThreadRecord, work: &WorkLog, shown: &HashMap
                 let version = activity(&id).map(|a| activity_version(a)).unwrap_or(0);
                 rows.push(Row::Compaction(id, version));
             }
-            Entry::Changes { turn, files } => rows.push(Row::Changes(turn, hash(files.iter().map(|f| (&f.path, f.added, f.removed)).collect::<Vec<_>>()))),
+            Entry::Changes { turn, files } => {
+                rows.push(Row::Changes(turn, hash(files.iter().map(|f| (&f.path, f.added, f.removed)).collect::<Vec<_>>())))
+            }
             Entry::Visual { step, visual } => rows.push(Row::Visual { step, visual }),
             Entry::Proposal { step, proposal } => rows.push(Row::Proposal { step, proposal }),
             Entry::Divider(id) => {
@@ -179,7 +181,9 @@ fn site_icon(url: &str, cx: &mut Context<ChatPane>) -> Option<std::sync::Arc<Ima
     SITE_ICONS.with(|icons| icons.borrow_mut().insert(host.clone(), SiteIcon::Missing(std::time::Instant::now())));
     let store = browser_data::shared::store();
     let url = url.to_owned();
-    let found = cx.background_spawn(async move { store.place(&url).ok().flatten().and_then(|place| place.icon).and_then(|id| store.icon(id).ok().flatten()) });
+    let found = cx.background_spawn(async move {
+        store.place(&url).ok().flatten().and_then(|place| place.icon).and_then(|id| store.icon(id).ok().flatten())
+    });
     cx.spawn(async move |pane, cx| {
         let Some(png) = found.await else { return };
         let icon = std::sync::Arc::new(Image::from_bytes(ImageFormat::Png, png));
@@ -200,7 +204,6 @@ fn file_icon(path: &str) -> &'static str {
         "file-text"
     }
 }
-
 
 impl ChatPane {
     fn vault_key(&self) -> String {
@@ -231,7 +234,11 @@ impl ChatPane {
     /// The right-click menu of a file a step or a changed-files card names:
     /// a link's actions (`file_actions::link_rows`). `shown` is
     /// vault-relative, or absolute outside the vault.
-    fn file_menu(&self, shown: &str, cx: &mut Context<Self>) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
+    fn file_menu(
+        &self,
+        shown: &str,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(::ui::menu::PopupMenu, &mut Window, &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu + 'static {
         let (pane, path) = (cx.entity().downgrade(), shown.to_owned());
         move |menu, _, _| {
             let (pane, target) = (pane.clone(), path.clone());
@@ -288,16 +295,27 @@ impl ChatPane {
             return None;
         }
         let compacting = record.running_turn().is_some_and(ChatTurn::is_compaction);
-        let since = record.running_turn().map(|t| t.started_at).or_else(|| record.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.created_at))?;
-        Some(format!("{} for {}", if compacting { "Compacting" } else { "Working" }, timeline::format_duration(((now_ms() - since) / 1000 * 1000).max(1000))))
+        let since = record
+            .running_turn()
+            .map(|t| t.started_at)
+            .or_else(|| record.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.created_at))?;
+        Some(format!(
+            "{} for {}",
+            if compacting { "Compacting" } else { "Working" },
+            timeline::format_duration(((now_ms() - since) / 1000 * 1000).max(1000))
+        ))
     }
 
     /// Opens every turn's fold (for the checks' pictures).
     pub fn unfold_all_for_test(&mut self, cx: &mut Context<Self>) {
-        let turns: Vec<String> = self.rows.iter().filter_map(|r| match r {
-            Row::Fold { turn, expanded: false, .. } => Some(turn.clone()),
-            _ => None,
-        }).collect();
+        let turns: Vec<String> = self
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Fold { turn, expanded: false, .. } => Some(turn.clone()),
+                _ => None,
+            })
+            .collect();
         self.work.unfolded.extend(turns);
         self.rebuild(cx);
         cx.notify();
@@ -315,10 +333,13 @@ impl ChatPane {
 
     /// The first open turn fold's turn, and the steps of the turn (for the checks).
     pub fn turn_of_fold(&self, index: usize) -> Option<String> {
-        self.rows.iter().filter_map(|row| match row {
-            Row::Fold { turn, .. } => Some(turn.clone()),
-            _ => None,
-        }).nth(index)
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Fold { turn, .. } => Some(turn.clone()),
+                _ => None,
+            })
+            .nth(index)
     }
 
     /// `.chat-turn-header` with `.chat-fold`.
@@ -342,10 +363,25 @@ impl ChatPane {
                     .cursor_pointer()
                     .hover(move |s| s.text_color(pal.document_foreground))
                     .child(label.to_owned())
-                    .child(::ui::Icon::new(if expanded { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted))
+                    .child(
+                        ::ui::Icon::new(if expanded { "chevron-down" } else { "chevron-right" })
+                            .size(::ui::IconSize::Sm)
+                            .color(pal.document_muted),
+                    )
                     .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_fold(&id, cx))),
             )
-            .when_some(ended, |d, at| d.child(::ui::Reveal::reveal_on_hover(div().ml_auto().pr(px(4.)).text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(at, super::select::hours24(cx))), group.clone())))
+            .when_some(ended, |d, at| {
+                d.child(::ui::Reveal::reveal_on_hover(
+                    div()
+                        .ml_auto()
+                        .pr(px(4.))
+                        .text_style(::ui::Type::Small)
+                        .tabular_nums()
+                        .text_color(pal.document_muted)
+                        .child(super::select::clock(at, super::select::hours24(cx))),
+                    group.clone(),
+                ))
+            })
             .into_any_element()
     }
 
@@ -354,9 +390,16 @@ impl ChatPane {
         let record = self.record(cx);
         let agent = record.map(|r| r.provider().name()).unwrap_or("Codex");
         let starting = record.is_some_and(|r| r.meta.status == ThreadStatus::Starting);
-        let compacting = record.is_some_and(|r| r.running_turn().is_some_and(ChatTurn::is_compaction) || r.activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.status == ActivityStatus::Running));
+        let compacting = record.is_some_and(|r| {
+            r.running_turn().is_some_and(ChatTurn::is_compaction)
+                || r.activities.iter().any(|a| a.kind == ActivityKind::Compaction && a.status == ActivityStatus::Running)
+        });
         let since = record
-            .and_then(|r| r.running_turn().map(|t| t.started_at).or_else(|| r.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.created_at)))
+            .and_then(|r| {
+                r.running_turn()
+                    .map(|t| t.started_at)
+                    .or_else(|| r.messages.iter().rev().find(|m| m.role == Role::User).map(|m| m.created_at))
+            })
             .unwrap_or_else(now_ms);
         let header = turn_header(pal).pl(px(4.)).gap(px(6.));
         if starting {
@@ -366,7 +409,11 @@ impl ChatPane {
             let elapsed = ((now_ms() - since) / 1000 * 1000).max(1000);
             header
                 .child(::ui::Icon::new("minimize-2").size(::ui::IconSize::Xs).color(pal.document_muted))
-                .child(::ui::Shimmer::new("chat-compacting", format!("Compacting for {}", timeline::format_duration(elapsed))).color(pal.document_muted).highlight(pal.document_foreground))
+                .child(
+                    ::ui::Shimmer::new("chat-compacting", format!("Compacting for {}", timeline::format_duration(elapsed)))
+                        .color(pal.document_muted)
+                        .highlight(pal.document_foreground),
+                )
                 .into_any_element()
         } else {
             let elapsed = ((now_ms() - since) / 1000 * 1000).max(1000);
@@ -406,14 +453,19 @@ impl ChatPane {
     /// steps, or all once asked.
     pub(super) fn render_work(&self, row: usize, ids: &[String], pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(record) = self.record(cx) else { return div().into_any_element() };
-        let activities: Vec<ChatActivity> = ids.iter().filter_map(|id| record.activities.iter().find(|a| &a.id == id)).map(|a| (**a).clone()).collect();
+        let activities: Vec<ChatActivity> =
+            ids.iter().filter_map(|id| record.activities.iter().find(|a| &a.id == id)).map(|a| (**a).clone()).collect();
         let key = ids.first().cloned().unwrap_or_default();
         let all = self.work.groups.contains(&key);
         let mut list = div().flex().flex_col();
         if self.group_summarized(ids, cx) {
             let refs: Vec<&ChatActivity> = activities.iter().filter(|a| !alert(a)).collect();
             let (summary, class, failed) = timeline::summarize_steps(&refs);
-            let icon = ::ui::Icon::new(class_icon(class)).size(::ui::IconSize::Md).color(if failed { pal.danger.opacity(0.4) } else { pal.document_muted });
+            let icon = ::ui::Icon::new(class_icon(class)).size(::ui::IconSize::Md).color(if failed {
+                pal.danger.opacity(0.4)
+            } else {
+                pal.document_muted
+            });
             list = list.child(
                 work_line(SharedString::from(format!("chat-work-group-{key}")), pal)
                     .cursor_pointer()
@@ -460,7 +512,8 @@ impl ChatPane {
             return agents;
         }
         let vault = self.vault_key();
-        let paths: Vec<String> = if activity.kind == ActivityKind::FileChange { Vec::new() } else { activity.paths.clone().unwrap_or_default() };
+        let paths: Vec<String> =
+            if activity.kind == ActivityKind::FileChange { Vec::new() } else { activity.paths.clone().unwrap_or_default() };
         let inline = if !paths.is_empty() {
             None
         } else {
@@ -489,10 +542,11 @@ impl ChatPane {
         let alert = error || notice;
         // A thought shows its first line (T3); "Thinking" while it runs.
         // Find marks the title as indexed, so it shows the title meanwhile.
-        let title = match activity.detail.as_deref().filter(|_| reasoning && !running && !self.find_active()).and_then(timeline::thought_line) {
-            Some(line) => line,
-            None => crate::chat::find::step_title(activity),
-        };
+        let title =
+            match activity.detail.as_deref().filter(|_| reasoning && !running && !self.find_active()).and_then(timeline::thought_line) {
+                Some(line) => line,
+                None => crate::chat::find::step_title(activity),
+            };
         // T3's work row (`WorkLogRow`, 67eebaca2): 24 px, 14 px text, a
         // 24 px icon slot, 6 px gaps; a failed step's icon and a trailing
         // ✕ in faded red; a chevron's slot always kept.
@@ -500,33 +554,75 @@ impl ChatPane {
         let icon = match activity.site.as_deref().filter(|_| !running && !failed).and_then(|site| site_icon(site, cx)) {
             // A web tool's call: the site's own icon.
             Some(icon) => img(icon).size(::ui::IconSize::Md.px()).flex_none().into_any_element(),
-            None if running => ::ui::Spinner::new(SharedString::from(format!("chat-step-spin-{}", activity.id))).size(::ui::IconSize::Sm).color(pal.document_muted).into_any_element(),
-            None => ::ui::Icon::new(if reasoning { "brain" } else { kind_icon(activity) }).size(::ui::IconSize::Md).color(if error { pal.danger } else if notice { pal.warning } else if failed || declined { faded } else { pal.document_muted }).into_any_element(),
+            None if running => ::ui::Spinner::new(SharedString::from(format!("chat-step-spin-{}", activity.id)))
+                .size(::ui::IconSize::Sm)
+                .color(pal.document_muted)
+                .into_any_element(),
+            None => ::ui::Icon::new(if reasoning { "brain" } else { kind_icon(activity) })
+                .size(::ui::IconSize::Md)
+                .color(if error {
+                    pal.danger
+                } else if notice {
+                    pal.warning
+                } else if failed || declined {
+                    faded
+                } else {
+                    pal.document_muted
+                })
+                .into_any_element(),
         };
         let label = if running && !self.find_active() {
-            ::ui::Shimmer::new(SharedString::from(format!("chat-step-shine-{}", activity.id)), if reasoning { "Thinking".to_owned() } else { title }).color(pal.document_secondary).highlight(pal.document_foreground).into_any_element()
+            ::ui::Shimmer::new(
+                SharedString::from(format!("chat-step-shine-{}", activity.id)),
+                if reasoning { "Thinking".to_owned() } else { title },
+            )
+            .color(pal.document_secondary)
+            .highlight(pal.document_foreground)
+            .into_any_element()
         } else {
             self.find_text(&activity.id, Field::Title, title, pal)
         };
         let mut summary = work_line(SharedString::from(format!("chat-step-{}", activity.id)), pal)
-            .text_color(if error { pal.danger } else if notice { pal.warning } else { pal.document_secondary })
+            .text_color(if error {
+                pal.danger
+            } else if notice {
+                pal.warning
+            } else {
+                pal.document_secondary
+            })
             .when(alert, |d| d.items_start().font_weight(::ui::tokens::CONTROL_WEIGHT))
             .child(icon_slot(icon))
             // The title keeps its width while the files or the inline detail
             // (basis 0) give way; only a title longer than the row shrinks.
-            .child(if alert { div().min_w_0().flex_1().child(label) } else { div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label) });
+            .child(if alert {
+                div().min_w_0().flex_1().child(label)
+            } else {
+                div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label)
+            });
         if !paths.is_empty() {
             let mut files = div().flex_1().flex().items_center().gap(px(4.)).min_w_0().overflow_hidden();
             for path in paths.iter().take(3) {
                 files = files.child(self.file_chip(&activity.id, path, &vault, pal, cx));
             }
             if paths.len() > 3 {
-                files = files.child(div().flex_none().text_size(px(12.)).text_color(pal.document_muted).child(format!("+{} more", paths.len() - 3)));
+                files = files
+                    .child(div().flex_none().text_size(px(12.)).text_color(pal.document_muted).child(format!("+{} more", paths.len() - 3)));
             }
             summary = summary.child(files);
         }
         if let Some(inline) = inline {
-            summary = summary.child(div().flex_1().min_w_0().overflow_hidden().whitespace_nowrap().text_ellipsis().font_family(::ui::MONO).text_size(px(12.)).text_color(pal.document_muted).child(self.find_inline(inline, pal)));
+            summary = summary.child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .font_family(::ui::MONO)
+                    .text_size(px(12.))
+                    .text_color(pal.document_muted)
+                    .child(self.find_inline(inline, pal)),
+            );
         }
         let status = match activity.status {
             ActivityStatus::Failed if !error => Some("Failed"),
@@ -545,7 +641,14 @@ impl ChatPane {
         };
         // When the step ran, while the row is hovered (T3's row timestamp; `ui::Reveal`).
         let group = SharedString::from(format!("chat-step-row-{}", activity.id));
-        let time = ::ui::Reveal::reveal_on_hover(div().text_style(::ui::Type::Small).tabular_nums().text_color(pal.document_muted).child(super::select::clock(activity.created_at, super::select::hours24(cx))), group.clone());
+        let time = ::ui::Reveal::reveal_on_hover(
+            div()
+                .text_style(::ui::Type::Small)
+                .tabular_nums()
+                .text_color(pal.document_muted)
+                .child(super::select::clock(activity.created_at, super::select::hours24(cx))),
+            group.clone(),
+        );
         summary = summary.group(group).child(trailing.child(time).child(chevron(expandable, expanded, pal)));
         if expandable {
             let id = activity.id.clone();
@@ -558,22 +661,27 @@ impl ChatPane {
         // A picture the agent made, under its row (T3 shows generated images).
         if activity.status == ActivityStatus::Completed
             && kind_icon(activity) == "image"
-            && let Some(path) = activity.paths.as_ref().and_then(|p| p.first()).filter(|p| [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| p.to_ascii_lowercase().ends_with(e)) && std::path::Path::new(p).is_file())
+            && let Some(path) = activity.paths.as_ref().and_then(|p| p.first()).filter(|p| {
+                [".png", ".jpg", ".jpeg", ".webp", ".gif"].iter().any(|e| p.to_ascii_lowercase().ends_with(e))
+                    && std::path::Path::new(p).is_file()
+            })
         {
             let path = std::path::PathBuf::from(path);
             let open = path.clone();
-            item = item.child(
-                div().ml(px(32.)).mt(px(4.)).mb(px(6.)).child(
-                    ::ui::MediaGrid::new(SharedString::from(format!("chat-step-image-{}", activity.id)), [path])
-                        .max_width(px(320.))
-                        .on_open(move |_, window, cx| {
-                            let _ = ::ui::open_lightbox(vec![::ui::LightboxItem::new(open.clone(), "Generated image")], 0, window, cx);
-                        }),
+            item = item.child(div().ml(px(32.)).mt(px(4.)).mb(px(6.)).child(
+                ::ui::MediaGrid::new(SharedString::from(format!("chat-step-image-{}", activity.id)), [path]).max_width(px(320.)).on_open(
+                    move |_, window, cx| {
+                        let _ = ::ui::open_lightbox(vec![::ui::LightboxItem::new(open.clone(), "Generated image")], 0, window, cx);
+                    },
                 ),
-            );
+            ));
         }
         // A request this step made waits here (`approvals`).
-        if let Some(approval) = self.pending_approvals(cx).into_iter().find(|a| a.item.as_deref() == Some(activity.id.as_str()) && a.kind != ApprovalKind::Question) {
+        if let Some(approval) = self
+            .pending_approvals(cx)
+            .into_iter()
+            .find(|a| a.item.as_deref() == Some(activity.id.as_str()) && a.kind != ApprovalKind::Question)
+        {
             item = item.child(self.inline_approval(&approval, pal, cx));
         }
         if expanded {
@@ -603,7 +711,11 @@ impl ChatPane {
             .bg(pal.document_code.opacity(0.7))
             .text_size(px(12.))
             .text_color(if folder { pal.document_muted } else { pal.document_link })
-            .child(::ui::Icon::new(file_icon(&shown)).size(::ui::IconSize::Xs).color(if folder { pal.document_muted } else { pal.document_link }))
+            .child(::ui::Icon::new(file_icon(&shown)).size(::ui::IconSize::Xs).color(if folder {
+                pal.document_muted
+            } else {
+                pal.document_link
+            }))
             .child(div().overflow_hidden().whitespace_nowrap().text_ellipsis().child(name))
             .tooltip({
                 let tip = if folder { shown.clone() } else { format!("Open {shown}") };
@@ -682,7 +794,11 @@ impl ChatPane {
                 .cursor_pointer()
                 .child(shown.clone())
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_path(&open, cx)));
-            let name = if file.kind == FileChangeKind::Delete { name.into_any_element() } else { name.context_menu(self.file_menu(&shown, cx)).into_any_element() };
+            let name = if file.kind == FileChangeKind::Delete {
+                name.into_any_element()
+            } else {
+                name.context_menu(self.file_menu(&shown, cx)).into_any_element()
+            };
             details = details.child(
                 div()
                     .flex()
@@ -716,7 +832,10 @@ impl ChatPane {
                 let text = text.trim_end_matches(" *(in progress)*").to_owned();
                 let mark = match (state, running) {
                     (Some(true), _) => ::ui::Icon::new("circle-check").size(::ui::IconSize::Sm).color(pal.success).into_any_element(),
-                    (Some(false), true) => ::ui::Spinner::new(SharedString::from(format!("chat-plan-{}-{index}", activity.id))).size(::ui::IconSize::Sm).color(pal.document_secondary).into_any_element(),
+                    (Some(false), true) => ::ui::Spinner::new(SharedString::from(format!("chat-plan-{}-{index}", activity.id)))
+                        .size(::ui::IconSize::Sm)
+                        .color(pal.document_secondary)
+                        .into_any_element(),
                     (Some(false), false) => ::ui::Icon::new("circle").size(::ui::IconSize::Sm).color(pal.document_muted).into_any_element(),
                     (None, _) => div().into_any_element(),
                 };
@@ -743,22 +862,33 @@ impl ChatPane {
         if matches!(activity.kind, ActivityKind::Reasoning | ActivityKind::Plan)
             && let Some(detail) = &activity.detail
         {
-            details = details.child(div().text_color(pal.document_secondary).child(self.find_text(&activity.id, Field::Detail, clipped(detail), pal)));
+            details = details.child(div().text_color(pal.document_secondary).child(self.find_text(
+                &activity.id,
+                Field::Detail,
+                clipped(detail),
+                pal,
+            )));
         }
         details.into_any_element()
     }
 
     /// A compaction as a divider (`CompactionRow`).
     pub(super) fn render_compaction(&self, id: &str, pal: ::ui::Colors, cx: &App) -> AnyElement {
-        let Some(activity) = self.record(cx).and_then(|r| r.activities.iter().find(|a| a.id == id)).cloned() else { return div().into_any_element() };
+        let Some(activity) = self.record(cx).and_then(|r| r.activities.iter().find(|a| a.id == id)).cloned() else {
+            return div().into_any_element();
+        };
         // One the app ran by itself says why (T3's `IDLE_COMPACTION_TITLES`).
         let turn = self.record(cx).and_then(|r| r.turns.iter().find(|t| Some(&t.id) == activity.turn_id.as_ref()));
         let why = turn.and_then(|t| t.kind);
         // Stopped or skipped on purpose isn't an error.
         let stopped = turn.is_some_and(|t| t.state == TurnState::Interrupted);
         let title = match why {
-            Some(TurnKind::CacheCompaction) if activity.status == ActivityStatus::Completed => activity.title.replacen("Context compacted", "Compacted before the cache expired:", 1).trim_end_matches(':').to_owned(),
-            Some(TurnKind::ReturnCompaction) if activity.status == ActivityStatus::Completed => activity.title.replacen("Context compacted", "Compacted before sending:", 1).trim_end_matches(':').to_owned(),
+            Some(TurnKind::CacheCompaction) if activity.status == ActivityStatus::Completed => {
+                activity.title.replacen("Context compacted", "Compacted before the cache expired:", 1).trim_end_matches(':').to_owned()
+            }
+            Some(TurnKind::ReturnCompaction) if activity.status == ActivityStatus::Completed => {
+                activity.title.replacen("Context compacted", "Compacted before sending:", 1).trim_end_matches(':').to_owned()
+            }
             // T3's "Compacted 140k → 32k tokens".
             _ => activity.title.replacen("Context compacted", "Compacted", 1),
         };
@@ -766,15 +896,29 @@ impl ChatPane {
         let color = if failed { pal.danger } else { pal.document_muted };
         let running = activity.status == ActivityStatus::Running;
         let icon = match activity.status {
-            ActivityStatus::Running => ::ui::Spinner::new(SharedString::from(format!("chat-compaction-spin-{id}"))).size(::ui::IconSize::Xs).color(color).into_any_element(),
+            ActivityStatus::Running => ::ui::Spinner::new(SharedString::from(format!("chat-compaction-spin-{id}")))
+                .size(::ui::IconSize::Xs)
+                .color(color)
+                .into_any_element(),
             ActivityStatus::Failed if failed => ::ui::Icon::new("circle-alert").size(::ui::IconSize::Xs).color(color).into_any_element(),
             _ => ::ui::Icon::new("minimize-2").size(::ui::IconSize::Xs).color(color).into_any_element(),
         };
         // While it runs, T3's sweep over its title.
-        let title = if running { ::ui::Shimmer::new(SharedString::from(format!("chat-compaction-shine-{id}")), title).color(color).highlight(pal.document_foreground).into_any_element() } else { title.into_any_element() };
+        let title = if running {
+            ::ui::Shimmer::new(SharedString::from(format!("chat-compaction-shine-{id}")), title)
+                .color(color)
+                .highlight(pal.document_foreground)
+                .into_any_element()
+        } else {
+            title.into_any_element()
+        };
         let rule = if failed { pal.danger.opacity(0.3) } else { pal.border.opacity(0.7) };
         divider(icon, title, color, rule)
-            .when(failed && activity.detail.is_some(), |d| d.child(div().text_color(pal.document_muted.opacity(0.8)).child(format!("· {}", activity.detail.clone().unwrap_or_default()))))
+            .when(failed && activity.detail.is_some(), |d| {
+                d.child(
+                    div().text_color(pal.document_muted.opacity(0.8)).child(format!("· {}", activity.detail.clone().unwrap_or_default())),
+                )
+            })
             .into_any_element()
     }
 
@@ -788,14 +932,24 @@ impl ChatPane {
                 Row::Divider(id, _) => record.activities.iter().find(|a| &a.id == id).and_then(|a| chat_model::engine::Switch::of(a)),
                 _ => None,
             })
-            .map(|s| format!("{} → {}", switch_label(s.from_model.as_deref(), s.from_effort.as_deref(), models), switch_label(s.to_model.as_deref(), s.to_effort.as_deref(), models)))
+            .map(|s| {
+                format!(
+                    "{} → {}",
+                    switch_label(s.from_model.as_deref(), s.from_effort.as_deref(), models),
+                    switch_label(s.to_model.as_deref(), s.to_effort.as_deref(), models)
+                )
+            })
             .collect()
     }
 
     /// A model or effort change (T3 `c65f8d552`): "Opus · High → Sonnet ·
     /// Medium" between rules, as the compaction divider.
     pub(super) fn render_divider(&self, id: &str, pal: ::ui::Colors, cx: &App) -> AnyElement {
-        let Some(switch) = self.record(cx).and_then(|r| r.activities.iter().find(|a| a.id == id)).and_then(|a| chat_model::engine::Switch::of(a)) else { return div().into_any_element() };
+        let Some(switch) =
+            self.record(cx).and_then(|r| r.activities.iter().find(|a| a.id == id)).and_then(|a| chat_model::engine::Switch::of(a))
+        else {
+            return div().into_any_element();
+        };
         let provider = self.record(cx).map(|r| r.provider()).unwrap_or(ProviderId::Codex);
         let models = &self.hub.read(cx).service.status(provider).models;
         let label = |model: &Option<String>, effort: &Option<String>| switch_label(model.as_deref(), effort.as_deref(), models);
@@ -803,7 +957,12 @@ impl ChatPane {
         // The compaction divider's look (T3's centred separators).
         div()
             .id(SharedString::from(format!("chat-divider-{id}")))
-            .child(divider(::ui::Icon::new("cpu").size(::ui::IconSize::Xs).color(pal.document_muted).into_any_element(), text.into_any_element(), pal.document_muted, pal.border.opacity(0.7)))
+            .child(divider(
+                ::ui::Icon::new("cpu").size(::ui::IconSize::Xs).color(pal.document_muted).into_any_element(),
+                text.into_any_element(),
+                pal.document_muted,
+                pal.border.opacity(0.7),
+            ))
             .into_any_element()
     }
 
@@ -813,11 +972,19 @@ impl ChatPane {
     /// in mono, each opening on click.
     pub(super) fn render_changes(&self, turn: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let Some(record) = self.record(cx) else { return div().into_any_element() };
-        let files: Vec<ChangedFile> = timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
+        let files: Vec<ChangedFile> =
+            timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
         let vault = self.vault_key();
         let (added, removed) = files.iter().fold((0, 0), |(a, r), f| (a + f.added, r + f.removed));
         let stat = |added: usize, removed: usize, size: f32| {
-            div().flex_none().flex().gap(px(4.)).font_family(::ui::MONO).text_size(px(size)).child(div().text_color(pal.success).child(format!("+{added}"))).child(div().text_color(pal.danger).child(format!("−{removed}")))
+            div()
+                .flex_none()
+                .flex()
+                .gap(px(4.))
+                .font_family(::ui::MONO)
+                .text_size(px(size))
+                .child(div().text_color(pal.success).child(format!("+{added}")))
+                .child(div().text_color(pal.danger).child(format!("−{removed}")))
         };
         let count = files.len();
         let has_diffs = files.iter().any(|f| !f.diffs.is_empty());
@@ -844,7 +1011,14 @@ impl ChatPane {
                     .when(added > 0 || removed > 0, |d| d.child(stat(added, removed, 12.)))
                     .child(div().flex_1())
                     .when(has_diffs, |d| {
-                        d.child(::ui::Button::new(SharedString::from(format!("chat-open-diff-{turn}"))).label("Open diff").icon("file-diff").ghost().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_turn_diff(&open, window, cx))))
+                        d.child(
+                            ::ui::Button::new(SharedString::from(format!("chat-open-diff-{turn}")))
+                                .label("Open diff")
+                                .icon("file-diff")
+                                .ghost()
+                                .xsmall()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_turn_diff(&open, window, cx))),
+                        )
                     }),
             );
         let mut folders: Vec<(String, Vec<&ChangedFile>)> = Vec::new();
@@ -859,7 +1033,19 @@ impl ChatPane {
         let mut body = div().px(px(4.)).pb(px(4.)).flex().flex_col();
         for (folder, list) in folders {
             if !folder.is_empty() {
-                body = body.child(div().flex().items_center().gap(px(6.)).px(px(8.)).h(px(28.)).font_family(::ui::MONO).text_size(px(11.)).text_color(pal.document_muted.opacity(0.9)).child(::ui::Icon::new("folder").size(::ui::IconSize::Xs).color(pal.document_muted)).child(div().min_w_0().truncate().child(folder.clone())));
+                body = body.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .px(px(8.))
+                        .h(px(28.))
+                        .font_family(::ui::MONO)
+                        .text_size(px(11.))
+                        .text_color(pal.document_muted.opacity(0.9))
+                        .child(::ui::Icon::new("folder").size(::ui::IconSize::Xs).color(pal.document_muted))
+                        .child(div().min_w_0().truncate().child(folder.clone())),
+                );
             }
             for file in list {
                 let shown = timeline::relative_path(&vault, file.moved_to.as_deref().unwrap_or(&file.path));
@@ -885,11 +1071,18 @@ impl ChatPane {
                     .text_size(px(12.))
                     .text_color(if deleted { pal.document_muted } else { pal.document_link })
                     .when(deleted, |d| d.line_through())
-                    .child(::ui::Icon::new(file_icon(&shown)).size(::ui::IconSize::Sm).color(if deleted { pal.document_muted } else { pal.document_link }))
+                    .child(::ui::Icon::new(file_icon(&shown)).size(::ui::IconSize::Sm).color(if deleted {
+                        pal.document_muted
+                    } else {
+                        pal.document_link
+                    }))
                     // In its own box, so the name (not the row) is what shrinks and takes the ellipsis.
                     .child(div().min_w_0().overflow_hidden().text_ellipsis().child(name))
-                    .when(!deleted, |d| d.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_path(&open, cx))));
-                let name_el = if deleted { name_el.into_any_element() } else { name_el.context_menu(self.file_menu(&shown, cx)).into_any_element() };
+                    .when(!deleted, |d| {
+                        d.cursor_pointer().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_path(&open, cx)))
+                    });
+                let name_el =
+                    if deleted { name_el.into_any_element() } else { name_el.context_menu(self.file_menu(&shown, cx)).into_any_element() };
                 body = body.child(
                     div()
                         .flex()
@@ -902,7 +1095,9 @@ impl ChatPane {
                         .hover(move |s| s.bg(pal.hover.opacity(0.6)))
                         .when(!folder.is_empty(), |d| d.pl(px(22.)))
                         .child(name_el)
-                        .when_some(label, |d, label| d.child(div().flex_none().text_size(px(11.)).text_color(pal.document_muted).child(label)))
+                        .when_some(label, |d, label| {
+                            d.child(div().flex_none().text_size(px(11.)).text_color(pal.document_muted).child(label))
+                        })
                         .child(div().flex_1())
                         .when(file.added > 0 || file.removed > 0, |d| d.child(stat(file.added, file.removed, 10.))),
                 );
@@ -930,14 +1125,22 @@ impl ChatPane {
     /// and its diffs in `ui::DiffView`.
     pub(super) fn open_turn_diff(&self, turn: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(record) = self.record(cx) else { return };
-        let files: Vec<ChangedFile> = timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
+        let files: Vec<ChangedFile> =
+            timeline::changed_files(record.activities.iter().filter(|a| a.turn_id.as_deref() == Some(turn)).map(|a| &**a));
         let vault = self.vault_key();
-        let files: Vec<(String, ChangedFile)> = files.into_iter().map(|f| (timeline::relative_path(&vault, f.moved_to.as_deref().unwrap_or(&f.path)), f)).collect();
+        let files: Vec<(String, ChangedFile)> =
+            files.into_iter().map(|f| (timeline::relative_path(&vault, f.moved_to.as_deref().unwrap_or(&f.path)), f)).collect();
         let count = files.len();
         let id = turn.to_owned();
         ::ui::open_dialog(window, cx, move |_, cx| {
             let pal = *::ui::colors(cx);
-            let mut body = div().id(SharedString::from(format!("chat-turn-diff-{id}"))).max_h(px(560.)).overflow_y_scroll().flex().flex_col().gap(px(16.));
+            let mut body = div()
+                .id(SharedString::from(format!("chat-turn-diff-{id}")))
+                .max_h(px(560.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(16.));
             for (index, (path, file)) in files.iter().enumerate() {
                 let mut section = div().flex().flex_col().gap(px(6.)).child(
                     div()
@@ -951,14 +1154,20 @@ impl ChatPane {
                         .child(div().flex_none().text_color(pal.danger).child(format!("−{}", file.removed))),
                 );
                 if file.diffs.is_empty() {
-                    section = section.child(div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("No diff recorded for this change."));
+                    section = section.child(
+                        div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child("No diff recorded for this change."),
+                    );
                 }
                 for (n, diff) in file.diffs.iter().enumerate() {
                     section = section.child(::ui::DiffView::new(SharedString::from(format!("chat-turn-diff-{index}-{n}")), &clipped(diff)));
                 }
                 body = body.child(section);
             }
-            ::ui::Dialog::new("chat-turn-diff").title(format!("{count} changed {}", if count == 1 { "file" } else { "files" })).description("This turn's changes, as the agent made them.").width(px(720.)).child(body)
+            ::ui::Dialog::new("chat-turn-diff")
+                .title(format!("{count} changed {}", if count == 1 { "file" } else { "files" }))
+                .description("This turn's changes, as the agent made them.")
+                .width(px(720.))
+                .child(body)
         });
     }
 }
@@ -977,7 +1186,16 @@ fn divider(icon: AnyElement, label: AnyElement, color: Hsla, rule: Hsla) -> Div 
         .text_style(::ui::Type::Small)
         .text_color(color)
         .font_family(::ui::FONT)
-        .child(div().w_full().flex().items_center().gap(px(12.)).child(line()).child(div().flex().items_center().gap(px(6.)).child(icon).child(label)).child(line()))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(line())
+                .child(div().flex().items_center().gap(px(6.)).child(icon).child(label))
+                .child(line()),
+        )
 }
 
 /// `.chat-turn-header` (T3's "Working for" row: 14 px muted, a rule at
@@ -1018,7 +1236,13 @@ fn work_line(id: SharedString, pal: ::ui::Colors) -> Stateful<Div> {
 /// A row's chevron at 70 %, its 14 px slot kept when the row doesn't open,
 /// so labels never shift.
 fn chevron(shown: bool, open: bool, pal: ::ui::Colors) -> Div {
-    div().w(px(14.)).flex_none().flex().items_center().when(shown, |d| d.child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size(::ui::IconSize::Sm).color(pal.document_muted.opacity(0.7))))
+    div().w(px(14.)).flex_none().flex().items_center().when(shown, |d| {
+        d.child(
+            ::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" })
+                .size(::ui::IconSize::Sm)
+                .color(pal.document_muted.opacity(0.7)),
+        )
+    })
 }
 
 /// A step's diff: `ui::DiffView` (tinted lines, numbers, signs; T3's

@@ -59,9 +59,8 @@ pub fn mention_source_range(run: &MentionText, at: usize, length: usize) -> Ment
 /// mentions. `pieces` are the block's inline pieces (body offsets).
 pub(crate) fn mention_text(pieces: &[Piece], block: (usize, usize), body: &str, offset: usize, tags: &[InlineTag]) -> Vec<MentionText> {
     static WIKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"!?\[\[[^\]\n]+\]\]").expect("wiki"));
-    static ENCODED: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\\[!-/:-@\[-`{-~]|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);").expect("encoded")
-    });
+    static ENCODED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\\[!-/:-@\[-`{-~]|&(?:#(?:[xX][\da-fA-F]+|\d+)|[a-zA-Z][a-zA-Z\d]+);").expect("encoded"));
     let (start, end) = block;
     let mut excluded: Vec<(usize, usize)> = tags
         .iter()
@@ -136,11 +135,17 @@ fn breaks_after(pieces: &[Piece], to: usize) -> bool {
 }
 
 /// `mentionExcerpt(text, blockFrom, from, to, context, ranges)`.
-pub fn mention_excerpt(text: &str, block_from: usize, from: usize, to: usize, context: &[String], ranges: &[MentionRange]) -> MentionExcerpt {
+pub fn mention_excerpt(
+    text: &str,
+    block_from: usize,
+    from: usize,
+    to: usize,
+    context: &[String],
+    ranges: &[MentionRange],
+) -> MentionExcerpt {
     let start = utf16_back(text, from - block_from, 180);
     let end = text.len().min((to - block_from).max(utf16_forward(text, from - block_from, 320)));
-    let relative: Vec<MentionRange> =
-        ranges.iter().map(|r| MentionRange { from: r.from - block_from, to: r.to - block_from }).collect();
+    let relative: Vec<MentionRange> = ranges.iter().map(|r| MentionRange { from: r.from - block_from, to: r.to - block_from }).collect();
     let (preview, preview_start, lead, highlights) = mention_preview(text, start, end, &relative);
     MentionExcerpt {
         from,
@@ -215,7 +220,14 @@ pub fn prose_blocks(content: &str) -> Vec<ProseBlock> {
             index = node.end as usize;
             continue;
         }
-        if matches!(node.kind, NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::HTMLBlock | NodeKind::CommentBlock | NodeKind::ProcessingInstructionBlock) {
+        if matches!(
+            node.kind,
+            NodeKind::FencedCode
+                | NodeKind::CodeBlock
+                | NodeKind::HTMLBlock
+                | NodeKind::CommentBlock
+                | NodeKind::ProcessingInstructionBlock
+        ) {
             index = node.end as usize;
             continue;
         }
@@ -317,7 +329,12 @@ pub struct ProseNote<'a> {
 /// `SearchIndex.unlinked(target, names, exclude)`: blocks of other notes
 /// whose prose contains one of `names` as a whole word, grouped by source
 /// (by path), each with every match highlighted.
-pub fn unlinked_mentions<'a>(notes: impl IntoIterator<Item = ProseNote<'a>>, target: &str, names: &[String], exclude: &[String]) -> Vec<MentionGroup> {
+pub fn unlinked_mentions<'a>(
+    notes: impl IntoIterator<Item = ProseNote<'a>>,
+    target: &str,
+    names: &[String],
+    exclude: &[String],
+) -> Vec<MentionGroup> {
     let mut seen = HashSet::new();
     let patterns: Vec<Regex> = names
         .iter()

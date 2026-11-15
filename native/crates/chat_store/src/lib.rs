@@ -227,7 +227,10 @@ impl ThreadStore {
         // The old journal's header names the old generation, so a crash here loses nothing.
         let header = format!("{}\n", serde_json::to_string(&JournalHeader { generation })?);
         write_file(&self.journal_path(id), header.as_bytes())?;
-        self.files.lock().unwrap().insert(id.to_owned(), Files { generation, snapshot_len: bytes.len() as u64, journal_len: header.len() as u64 });
+        self.files
+            .lock()
+            .unwrap()
+            .insert(id.to_owned(), Files { generation, snapshot_len: bytes.len() as u64, journal_len: header.len() as u64 });
         Ok(())
     }
 
@@ -283,7 +286,11 @@ impl ThreadStore {
     /// The journal has grown enough that a snapshot is worth writing: past
     /// 1 MB, or a quarter of the snapshot.
     pub fn wants_snapshot(&self, id: &str) -> bool {
-        self.files.lock().unwrap().get(id).is_some_and(|f| f.journal_len > (1 << 20) || f.journal_len > f.snapshot_len / 4 && f.journal_len > 64 * 1024)
+        self.files
+            .lock()
+            .unwrap()
+            .get(id)
+            .is_some_and(|f| f.journal_len > (1 << 20) || f.journal_len > f.snapshot_len / 4 && f.journal_len > 64 * 1024)
     }
 
     /// The journal holds changes since the last snapshot.

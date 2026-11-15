@@ -5,8 +5,8 @@
 
 use super::clock;
 use super::ui::Schedule;
-use ::ui::{InputEvent, InputState};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
+use ::ui::{InputEvent, InputState};
 use gpui_kit::*;
 use note_model::calendar::parse_day;
 use note_model::calendar_month::Month;
@@ -40,7 +40,8 @@ impl DatePicker {
     pub fn new(value: Schedule, today: String, window: &mut Window, cx: &mut Context<Self>) -> DatePicker {
         let typed = cx.new(|cx| InputState::new(window, cx).placeholder("Type a date, e.g. fri 3pm, every monday"));
         let time = cx.new(|cx| InputState::new(window, cx).placeholder("--:--").default_value(value.time.clone().unwrap_or_default()));
-        let repeat = cx.new(|cx| InputState::new(window, cx).placeholder("every week").default_value(value.recurrence.clone().unwrap_or_default()));
+        let repeat =
+            cx.new(|cx| InputState::new(window, cx).placeholder("every week").default_value(value.recurrence.clone().unwrap_or_default()));
         let month = Month::of(value.date.as_deref().and_then(parse_day).or_else(|| parse_day(&today)).unwrap_or_default());
         let subscriptions = vec![
             cx.subscribe_in(&typed, window, |this: &mut Self, _, event: &InputEvent, _, cx| match event {
@@ -63,7 +64,8 @@ impl DatePicker {
                     let text = state.read(cx).value().trim().to_owned();
                     let time = if text.is_empty() { None } else { valid_time(&text) };
                     if (text.is_empty() || time.is_some()) && time != this.value.time {
-                        let value = Schedule { date: this.value.date.clone().or_else(|| Some(this.today.clone())), time, ..this.value.clone() };
+                        let value =
+                            Schedule { date: this.value.date.clone().or_else(|| Some(this.today.clone())), time, ..this.value.clone() };
                         this.set(value, false, cx);
                     }
                 }
@@ -90,7 +92,11 @@ impl DatePicker {
             return None;
         }
         let now = note_model::js_date::JsDate::new(clock::now_ms(), clock::zone());
-        let parsed = parse_quick_add(&text, &QuickAddContext { projects: &[], today: &self.today, inbox: None, now: Some(now), zone: clock::zone() }, true);
+        let parsed = parse_quick_add(
+            &text,
+            &QuickAddContext { projects: &[], today: &self.today, inbox: None, now: Some(now), zone: clock::zone() },
+            true,
+        );
         (parsed.date.is_some() || parsed.recurrence.is_some()).then_some(parsed)
     }
 
@@ -130,7 +136,10 @@ impl Render for DatePicker {
         let today = self.today.clone();
         let weekday = parse_day(&today).map_or(0, note_model::calendar::weekday);
         let saturday = add_days(&today, (6 - weekday + 7) % 7);
-        let next_week = add_days(&today, { let d = (8 - weekday) % 7; if d == 0 { 7 } else { d } });
+        let next_week = add_days(&today, {
+            let d = (8 - weekday) % 7;
+            if d == 0 { 7 } else { d }
+        });
         let quick: [(&str, Option<String>, &str); 5] = [
             ("Today", Some(today.clone()), "sun"),
             ("Tomorrow", Some(add_days(&today, 1)), "sunrise"),
@@ -182,10 +191,11 @@ impl Render for DatePicker {
                 let next = Schedule { date: Some(keys[*index].clone()), ..value.clone() };
                 this.set(next, true, cx);
             }));
-        let calendar = ::ui::Calendar::new("date-month", self.month.title()).grid(grid).on_month(cx.listener(|this, delta: &i32, _, cx| {
-            this.month = this.month.offset(i64::from(*delta));
-            cx.notify();
-        }));
+        let calendar =
+            ::ui::Calendar::new("date-month", self.month.title()).grid(grid).on_month(cx.listener(|this, delta: &i32, _, cx| {
+                this.month = this.month.offset(i64::from(*delta));
+                cx.notify();
+            }));
         let mut durations: Vec<Option<u32>> = std::iter::once(None).chain(DURATIONS.iter().copied().map(Some)).collect();
         if let Some(current) = self.value.duration
             && !durations.contains(&Some(current))
@@ -206,18 +216,21 @@ impl Render for DatePicker {
         let repeat_text = self.repeat.read(cx).value().to_string();
         let repeat_valid = repeat_text.trim().is_empty() || parse_recurrence(repeat_text.trim()).is_some();
         let weak = cx.entity().downgrade();
-        let suggestions = ::ui::Button::new("date-repeat-suggestions").icon("chevron-down").quiet().xsmall().tooltip("Common repeats").dropdown_menu(move |mut menu, _, _| {
-            for rule in REPEATS {
-                let weak = weak.clone();
-                menu = menu.item(PopupMenuItem::new(rule).on_click(move |_, window, cx| {
-                    let _ = weak.update(cx, |this, cx| {
-                        this.repeat.update(cx, |s, cx| s.set_value(rule, window, cx));
-                        this.apply_repeat(rule, cx);
-                    });
-                }));
-            }
-            menu
-        });
+        let suggestions =
+            ::ui::Button::new("date-repeat-suggestions").icon("chevron-down").quiet().xsmall().tooltip("Common repeats").dropdown_menu(
+                move |mut menu, _, _| {
+                    for rule in REPEATS {
+                        let weak = weak.clone();
+                        menu = menu.item(PopupMenuItem::new(rule).on_click(move |_, window, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.repeat.update(cx, |s, cx| s.set_value(rule, window, cx));
+                                this.apply_repeat(rule, cx);
+                            });
+                        }));
+                    }
+                    menu
+                },
+            );
         let section = || div().border_t_1().border_color(pal.border).pt(px(8.));
         div()
             .id("date-picker")

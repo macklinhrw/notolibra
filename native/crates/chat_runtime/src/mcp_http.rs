@@ -134,7 +134,9 @@ fn answer(message: &Value, tools: &Tools) -> Option<Value> {
     if let Some((id, name, args)) = crate::claude::mcp_call(message, tools) {
         let (tx, rx) = mpsc::channel();
         tools.call(&name, args, ToolReply::new(move |result| drop(tx.send(result.mcp()))));
-        let result = rx.recv_timeout(CALL_LIMIT).unwrap_or_else(|_| json!({ "content": [{ "type": "text", "text": "The app didn’t answer in time." }], "isError": true }));
+        let result = rx
+            .recv_timeout(CALL_LIMIT)
+            .unwrap_or_else(|_| json!({ "content": [{ "type": "text", "text": "The app didn’t answer in time." }], "isError": true }));
         return Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
     }
     crate::claude::mcp_reply(message, tools)
@@ -184,13 +186,21 @@ mod tests {
 
     #[test]
     fn a_chat_reaches_its_own_tools_and_no_one_elses() {
-        let spec = ToolSpec { name: "read_note".into(), description: "Reads a note".into(), input_schema: json!({ "type": "object" }), defer: false };
+        let spec = ToolSpec {
+            name: "read_note".into(),
+            description: "Reads a note".into(),
+            input_schema: json!({ "type": "object" }),
+            defer: false,
+        };
         let tools = Tools::new(Some(Arc::new(Echo(vec![spec]))), "chat-1");
         let registration = bridge().unwrap().register(tools);
         let (status, body) = post(&registration.url, &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }));
         assert_eq!(status, 200);
         assert!(body.contains("read_note"), "{body}");
-        let (_, body) = post(&registration.url, &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "read_note", "arguments": { "path": "a.md" } } }));
+        let (_, body) = post(
+            &registration.url,
+            &json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "read_note", "arguments": { "path": "a.md" } } }),
+        );
         assert!(body.contains(r#"chat-1 read_note {\"path\":\"a.md\"}"#), "{body}");
         assert_eq!(post(&registration.url, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).0, 202);
         let url = registration.url.clone();

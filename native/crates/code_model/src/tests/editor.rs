@@ -51,10 +51,7 @@ mod snippets {
 
     #[test]
     fn uses_variables_and_prefers_the_occurrence_with_text() {
-        let options = SnippetOptions {
-            variables: HashMap::from([("NAME".to_string(), "n".to_string())]),
-            ..SnippetOptions::default()
-        };
+        let options = SnippetOptions { variables: HashMap::from([("NAME".to_string(), "n".to_string())]), ..SnippetOptions::default() };
         assert_eq!(expand_snippet("${NAME}-$NAME-${MISSING:x}", &options).text, "n-n-x");
         let s = expand("$1 and ${1:text}");
         assert_eq!(s.text, " and text");
@@ -206,12 +203,10 @@ mod auto_closing_pairs {
 
     #[test]
     fn wraps_a_selection() {
-        let change =
-            typed_change(&TypingContext { language: "python", before: "x = ", selected: "abc", after: "" }, '(').unwrap();
+        let change = typed_change(&TypingContext { language: "python", before: "x = ", selected: "abc", after: "" }, '(').unwrap();
         assert_eq!((change.text.as_str(), change.select, change.cursor), ("(abc)", Some(1), 4));
         assert_eq!(typed_change(&TypingContext { language: "python", before: "", selected: "abc", after: "" }, 'x'), None);
-        let quoted =
-            typed_change(&TypingContext { language: "python", before: "", selected: "abc", after: "" }, '"').unwrap();
+        let quoted = typed_change(&TypingContext { language: "python", before: "", selected: "abc", after: "" }, '"').unwrap();
         assert_eq!(quoted.text, "\"abc\"");
     }
 
@@ -242,8 +237,7 @@ mod auto_closing_pairs {
         assert_eq!(py("é|", '"'), some("é\"|\""));
         assert_eq!(py("x = |é", '('), None);
         assert_eq!(py("f(é|)", ')'), some("f(é)|"));
-        let wrapped =
-            typed_change(&TypingContext { language: "python", before: "", selected: "日本", after: "" }, '[').unwrap();
+        let wrapped = typed_change(&TypingContext { language: "python", before: "", selected: "日本", after: "" }, '[').unwrap();
         assert_eq!((wrapped.text.as_str(), wrapped.cursor, wrapped.select), ("[日本]", 7, Some(1)));
         assert!(inside_empty_pair("python", "é(", ")"));
     }
@@ -449,13 +443,7 @@ mod line_operations {
         let text = "def f():\n    x = 1\n";
         let python = crate::language("python");
         let enter = |before: &str, after: &str| {
-            enter_text(&EnterContext {
-                language: "python",
-                before,
-                after,
-                indent: PY,
-                indent_after: python.indent_after_regex(),
-            })
+            enter_text(&EnterContext { language: "python", before, after, indent: PY, indent_after: python.indent_after_regex() })
         };
         assert_eq!(show(text, &insert_line_below(text, &[cursor(3)], enter)), "def f():\n    |\n    x = 1\n");
         assert_eq!(show(text, &insert_line_below(text, &[cursor(12)], enter)), "def f():\n    x = 1\n    |\n");

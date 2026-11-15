@@ -32,10 +32,7 @@ fn heading(kind: NodeKind) -> bool {
 
 /// Blocks that hold other blocks; every other block kind covers its lines.
 fn container(kind: NodeKind) -> bool {
-    matches!(
-        kind,
-        NodeKind::Document | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::ListItem | NodeKind::Blockquote
-    )
+    matches!(kind, NodeKind::Document | NodeKind::BulletList | NodeKind::OrderedList | NodeKind::ListItem | NodeKind::Blockquote)
 }
 
 fn block(kind: NodeKind) -> bool {
@@ -90,19 +87,22 @@ fn chat_edges(text: &str, node: Node<'_>) -> BoxEdges {
     }
     match kind {
         NodeKind::Paragraph | NodeKind::Task => {
-            let tight = node
-                .parent()
-                .filter(|p| p.is(NodeKind::ListItem))
-                .and_then(|item| item.parent())
-                .is_some_and(|list| !loose(text, list));
+            let tight =
+                node.parent().filter(|p| p.is(NodeKind::ListItem)).and_then(|item| item.parent()).is_some_and(|list| !loose(text, list));
             if tight { margins(0., 0.) } else { margins(CHAT_BLOCK, CHAT_BLOCK) }
         }
         NodeKind::BulletList | NodeKind::OrderedList => {
-            if parent == Some(NodeKind::ListItem) { margins(0., 0.) } else { margins(CHAT_BLOCK, CHAT_BLOCK) }
+            if parent == Some(NodeKind::ListItem) {
+                margins(0., 0.)
+            } else {
+                margins(CHAT_BLOCK, CHAT_BLOCK)
+            }
         }
         // `li + li { margin-top: 0.25rem }`, as 2 + 2.
         NodeKind::ListItem => BoxEdges { padding_top: 2., padding_bottom: 2., ..Default::default() },
-        NodeKind::Blockquote | NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::MathBlock | NodeKind::Table => margins(CHAT_BLOCK, CHAT_BLOCK),
+        NodeKind::Blockquote | NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::MathBlock | NodeKind::Table => {
+            margins(CHAT_BLOCK, CHAT_BLOCK)
+        }
         NodeKind::HorizontalRule => margins(16., 16.),
         _ => BoxEdges::default(),
     }
@@ -120,16 +120,17 @@ fn edges(text: &str, node: Node<'_>) -> BoxEdges {
     match kind {
         // `.markdown p { margin: 0 0 1em }`; a tight list item's text has no `<p>`.
         NodeKind::Paragraph | NodeKind::Task => {
-            let tight = node
-                .parent()
-                .filter(|p| p.is(NodeKind::ListItem))
-                .and_then(|item| item.parent())
-                .is_some_and(|list| !loose(text, list));
+            let tight =
+                node.parent().filter(|p| p.is(NodeKind::ListItem)).and_then(|item| item.parent()).is_some_and(|list| !loose(text, list));
             margins(0., if tight { 0. } else { 16. })
         }
         // `.markdown ul, .markdown ol { margin: 4px 0 }`; `li > ul { margin: 0 }`.
         NodeKind::BulletList | NodeKind::OrderedList => {
-            if parent == Some(NodeKind::ListItem) { margins(0., 0.) } else { margins(4., 4.) }
+            if parent == Some(NodeKind::ListItem) {
+                margins(0., 0.)
+            } else {
+                margins(4., 4.)
+            }
         }
         // `.markdown li { padding: 2px 0; margin: 0 }`
         NodeKind::ListItem => BoxEdges { padding_top: 2., padding_bottom: 2., ..Default::default() },

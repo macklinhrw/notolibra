@@ -194,7 +194,11 @@ impl Shelf {
             for segment in relative.split('/').filter(|s| !s.is_empty()) {
                 let child = if path.is_empty() { segment.to_owned() } else { format!("{path}/{segment}") };
                 nodes.get_mut(&path).unwrap().children.insert(segment.to_owned(), child.clone());
-                nodes.entry(child.clone()).or_insert_with(|| Node { disk: segment.to_owned(), children: BTreeMap::new(), books: Vec::new() });
+                nodes.entry(child.clone()).or_insert_with(|| Node {
+                    disk: segment.to_owned(),
+                    children: BTreeMap::new(),
+                    books: Vec::new(),
+                });
                 path = child;
             }
             nodes.get_mut(&path).unwrap().books.push(index);
@@ -212,7 +216,17 @@ impl Shelf {
                 node = Node { disk: node.disk, children: inner.children, books: inner.books };
             }
             let index = shelf.folders.len();
-            shelf.folders.push(Folder { path: path.to_owned(), name: shown_name(&node.disk), disk, parent, children: Vec::new(), books: node.books.clone(), total: 0, depth, series: false });
+            shelf.folders.push(Folder {
+                path: path.to_owned(),
+                name: shown_name(&node.disk),
+                disk,
+                parent,
+                children: Vec::new(),
+                books: node.books.clone(),
+                total: 0,
+                depth,
+                series: false,
+            });
             for &book in &node.books {
                 shelf.folder_of[book] = index;
             }
@@ -309,7 +323,10 @@ mod tests {
     }
 
     fn named(shelf: &Shelf, path: &str) -> Folder {
-        shelf.folders[shelf.find(path).unwrap_or_else(|| panic!("no folder {path}: {:?}", shelf.folders.iter().map(|f| &f.path).collect::<Vec<_>>()))].clone()
+        shelf.folders[shelf
+            .find(path)
+            .unwrap_or_else(|| panic!("no folder {path}: {:?}", shelf.folders.iter().map(|f| &f.path).collect::<Vec<_>>()))]
+        .clone()
     }
 
     #[test]
@@ -325,10 +342,14 @@ mod tests {
     fn sort_prefixes_order_folders_but_are_not_shown() {
         let shelf = Shelf::build(&library());
         let webnovels = named(&shelf, "books/Webnovels");
-        let names: Vec<(&str, &str)> = webnovels.children.iter().map(|&c| (shelf.folders[c].name.as_str(), shelf.folders[c].disk.as_str())).collect();
+        let names: Vec<(&str, &str)> =
+            webnovels.children.iter().map(|&c| (shelf.folders[c].name.as_str(), shelf.folders[c].disk.as_str())).collect();
         assert_eq!(names, [("Current", "0-Current"), ("Potential", "1-Potential"), ("Dropped", "9-Dropped")]);
         assert_eq!(shown_name("0A-Current"), "Current");
-        assert_eq!(shown_name("The Lord of the Rings + The Hobbit Books [COMPLETE COLLECTION]"), "The Lord of the Rings + The Hobbit Books");
+        assert_eq!(
+            shown_name("The Lord of the Rings + The Hobbit Books [COMPLETE COLLECTION]"),
+            "The Lord of the Rings + The Hobbit Books"
+        );
         assert_eq!(shown_name("1984"), "1984");
         assert_eq!(shown_name("MIT 21H.151 Intro Chinese History"), "MIT 21H.151 Intro Chinese History");
     }
@@ -356,7 +377,11 @@ mod tests {
     #[test]
     fn numbered_folders_are_series() {
         let shelf = Shelf::build(&library());
-        for path in ["books/Fiction/Original Dune series", "books/Fiction/Isaac Asimov - Foundation Series", "books/Fiction/0A-Current/Legend of the Galactic Heroes"] {
+        for path in [
+            "books/Fiction/Original Dune series",
+            "books/Fiction/Isaac Asimov - Foundation Series",
+            "books/Fiction/0A-Current/Legend of the Galactic Heroes",
+        ] {
             assert!(named(&shelf, path).series, "{path}");
         }
         // The Hobbit has no number; chapter ranges aren't volumes.

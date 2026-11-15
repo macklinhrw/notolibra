@@ -146,7 +146,13 @@ fn legible(mut c: ui::Colors) -> ui::Colors {
     // text: the lift above left Tokyo Night's hover text at its old colour,
     // so hovering dimmed a label (pass-2 button judge).
     let rest = contrast(c.foreground, c.surface);
-    for role in [&mut c.hover_foreground, &mut c.list_hover_foreground, &mut c.tool_hover_foreground, &mut c.tab_hover_foreground, &mut c.tab_active_foreground] {
+    for role in [
+        &mut c.hover_foreground,
+        &mut c.list_hover_foreground,
+        &mut c.tool_hover_foreground,
+        &mut c.tab_hover_foreground,
+        &mut c.tab_active_foreground,
+    ] {
         if contrast(*role, c.surface) < rest {
             *role = c.foreground;
         }
@@ -262,7 +268,6 @@ fn apply_colors(k: &Colors, name: &str, cx: &mut App) {
     c.info = k[Var::Accent];
     theme.tokens.popover = ui_colors.floating().into();
 }
-
 
 /// The monospace face of code, terminals and source (`code.css`'s `--mono`).
 pub const MONO: &str = "Menlo";

@@ -205,14 +205,22 @@ const MASTER_MUTED_KEY: &str = "audio-master-muted";
 
 fn load_master() -> Level {
     let store = crate::app_store::store();
-    let volume = store.setting(MASTER_VOLUME_KEY).ok().flatten().and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite()).map_or(100, |v| v.round() as i32);
+    let volume = store
+        .setting(MASTER_VOLUME_KEY)
+        .ok()
+        .flatten()
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .map_or(100, |v| v.round() as i32);
     let muted = store.setting(MASTER_MUTED_KEY).ok().flatten().is_some_and(|v| v == "on");
     Level::new(volume, muted)
 }
 
 fn save_master(level: Level) {
     let store = crate::app_store::store();
-    for (key, value) in [(MASTER_VOLUME_KEY, level.volume.to_string()), (MASTER_MUTED_KEY, if level.muted { "on" } else { "off" }.to_owned())] {
+    for (key, value) in
+        [(MASTER_VOLUME_KEY, level.volume.to_string()), (MASTER_MUTED_KEY, if level.muted { "on" } else { "off" }.to_owned())]
+    {
         if let Err(error) = store.set_setting(key, &value) {
             log::warn!("audio: {error}");
         }
@@ -852,4 +860,3 @@ pub fn said(target: &Target, key: Key, level: Level) -> String {
         },
     }
 }
-

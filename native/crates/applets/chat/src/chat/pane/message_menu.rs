@@ -11,10 +11,10 @@
 //! A chat the agent can't rewind or fork here (a Claude reply from before
 //! anchors were kept) says so in the notice line instead.
 
-use super::{ChatPane};
-use chat_model::*;
-use chat_model::Role;
+use super::ChatPane;
 use ::ui::StyledExt as _;
+use chat_model::Role;
+use chat_model::*;
 use gpui_kit::*;
 
 /// A message's action: a quiet 20 px icon button (T3's `ghost-muted` xs).
@@ -28,20 +28,34 @@ impl ChatPane {
     pub(super) fn message_actions(&self, message: &ChatMessage, pal: ::ui::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(record) = self.record(cx) else { return Vec::new() };
         let busy = record.meta.status.busy();
-        let turn_done = message.turn_id.as_ref().is_some_and(|t| record.turns.iter().any(|turn| &turn.id == t && turn.state != TurnState::Running));
+        let turn_done =
+            message.turn_id.as_ref().is_some_and(|t| record.turns.iter().any(|turn| &turn.id == t && turn.state != TurnState::Running));
         let mut actions = Vec::new();
         if message.role == Role::User && !busy && message.steer != Some(true) {
             let id = message.id.clone();
             actions.push(
-                meta_button(format!("chat-rewind-{}", message.id).into(), "pencil", "Edit from here: rewind the chat to before this message", pal)
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_rewind(&id, cx)))
-                    .into_any_element(),
+                meta_button(
+                    format!("chat-rewind-{}", message.id).into(),
+                    "pencil",
+                    "Edit from here: rewind the chat to before this message",
+                    pal,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ask_rewind(&id, cx)))
+                .into_any_element(),
             );
         }
         if turn_done && !message.is_streaming() {
             let id = message.id.clone();
-            let hint = if message.role == Role::User { "Fork from here: a new chat with the conversation through this message’s reply" } else { "Fork from here: a new chat with the conversation up to this reply" };
-            actions.push(meta_button(format!("chat-fork-{}", message.id).into(), "git-fork", hint, pal).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.fork_from(&id, window, cx))).into_any_element());
+            let hint = if message.role == Role::User {
+                "Fork from here: a new chat with the conversation through this message’s reply"
+            } else {
+                "Fork from here: a new chat with the conversation up to this reply"
+            };
+            actions.push(
+                meta_button(format!("chat-fork-{}", message.id).into(), "git-fork", hint, pal)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.fork_from(&id, window, cx)))
+                    .into_any_element(),
+            );
         }
         // Copy link (T3's "Copy prompt link"): a link that opens this chat at this message.
         if !message.is_streaming() {
@@ -73,7 +87,8 @@ impl ChatPane {
         // Its images are read before the rewind removes the message.
         let images = sent.images.clone().unwrap_or_default();
         let folder = self.hub.read(cx).service.store().images_dir(&thread);
-        let stored: Vec<(String, Vec<u8>)> = images.iter().filter_map(|i| Some((i.name.clone(), std::fs::read(folder.join(&i.file)).ok()?))).collect();
+        let stored: Vec<(String, Vec<u8>)> =
+            images.iter().filter_map(|i| Some((i.name.clone(), std::fs::read(folder.join(&i.file)).ok()?))).collect();
         let message = message.to_owned();
         let update = self.hub.update(cx, |hub, cx| hub.command(Command::Rewind { thread, message }, cx));
         self.error = update.errors.last().cloned();
@@ -107,7 +122,13 @@ impl ChatPane {
         let message = record.messages.iter().find(|m| m.id == id)?;
         let agent = record.provider().name();
         let plain = chat_model::context::plain_prompt(&message.text);
-        let preview = if plain.chars().count() > 140 { format!("{}…", plain.chars().take(137).collect::<String>()) } else if plain.is_empty() { "Your message".into() } else { plain };
+        let preview = if plain.chars().count() > 140 {
+            format!("{}…", plain.chars().take(137).collect::<String>())
+        } else if plain.is_empty() {
+            "Your message".into()
+        } else {
+            plain
+        };
         let content = div()
             .flex()
             .flex_col()
@@ -124,11 +145,19 @@ impl ChatPane {
                 .spacious()
                 .icon(::ui::Icon::new("rotate-ccw").size_px(px(16.)).color(pal.warning))
                 .content(content)
-                .action(::ui::Button::new("chat-rewind-cancel").label("Cancel").outline().xsmall().on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.rewinding = None;
-                    cx.notify();
-                })))
-                .action(::ui::Button::new("chat-rewind-confirm").label("Rewind").primary().xsmall().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.rewind_to(&id, cx)))),
+                .action(::ui::Button::new("chat-rewind-cancel").label("Cancel").outline().xsmall().on_click(cx.listener(
+                    |this, _: &ClickEvent, _, cx| {
+                        this.rewinding = None;
+                        cx.notify();
+                    },
+                )))
+                .action(
+                    ::ui::Button::new("chat-rewind-confirm")
+                        .label("Rewind")
+                        .primary()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.rewind_to(&id, cx))),
+                ),
         )
     }
 }

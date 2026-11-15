@@ -36,7 +36,8 @@ pub fn matches(text: &str, needle: &str) -> Vec<(usize, usize)> {
     let want: Vec<char> = needle.chars().map(fold).collect();
     // What the page shows: soft hyphens (hyphenation's), joiners and
     // object marks aren't read, as reading aloud leaves them out.
-    let chars: Vec<(usize, char)> = text.char_indices().filter(|(_, c)| !matches!(c, '\u{AD}' | '\u{2060}' | '\u{FFFC}')).map(|(i, c)| (i, fold(c))).collect();
+    let chars: Vec<(usize, char)> =
+        text.char_indices().filter(|(_, c)| !matches!(c, '\u{AD}' | '\u{2060}' | '\u{FFFC}')).map(|(i, c)| (i, fold(c))).collect();
     let mut out = Vec::new();
     let mut i = 0;
     while i + want.len() <= chars.len() {
@@ -65,13 +66,22 @@ impl Book {
         let mut ranges = Vec::new();
         {
             let Some(chapter) = self.chapter(section) else { return Vec::new() };
-            let mut roots: Vec<(usize, NodeId)> = chapter.roots.iter().filter(|r| !r.lines.is_empty()).map(|r| (chapter.order.get(&r.node).copied().unwrap_or(usize::MAX), r.node)).collect();
+            let mut roots: Vec<(usize, NodeId)> = chapter
+                .roots
+                .iter()
+                .filter(|r| !r.lines.is_empty())
+                .map(|r| (chapter.order.get(&r.node).copied().unwrap_or(usize::MAX), r.node))
+                .collect();
             roots.sort();
             for (_, root) in roots {
                 let (Some(text), Some(map)) = (layout_text(&chapter.doc, root), chapter.maps.get(&root)) else { continue };
                 for (a, b) in matches(text, needle) {
                     let (Some(start), Some(end)) = (map.to_dom(a), map.to_dom(b)) else { continue };
-                    let local = cfi::from_range(&ChapterDom(&chapter.doc), Boundary { node: start.0, offset: start.1 }, Boundary { node: end.0, offset: end.1 });
+                    let local = cfi::from_range(
+                        &ChapterDom(&chapter.doc),
+                        Boundary { node: start.0, offset: start.1 },
+                        Boundary { node: end.0, offset: end.1 },
+                    );
                     ranges.push(cfi::join_indir(&[&base, &local]));
                 }
             }
@@ -79,7 +89,8 @@ impl Book {
         ranges
             .into_iter()
             .map(|range| {
-                let place = self.resolve(&crate::Target::Cfi(cfi::collapse_str(&range, false))).unwrap_or(crate::Place { section, spread: 0 });
+                let place =
+                    self.resolve(&crate::Target::Cfi(cfi::collapse_str(&range, false))).unwrap_or(crate::Place { section, spread: 0 });
                 (range, place)
             })
             .collect()
@@ -104,7 +115,12 @@ impl Book {
             let (node, unit) = chapter.text_boundary(boundary, true)?;
             chapter.layout_offset(node, unit)
         });
-        let mut roots: Vec<(usize, NodeId)> = chapter.roots.iter().filter(|r| !r.lines.is_empty()).map(|r| (chapter.order.get(&r.node).copied().unwrap_or(usize::MAX), r.node)).collect();
+        let mut roots: Vec<(usize, NodeId)> = chapter
+            .roots
+            .iter()
+            .filter(|r| !r.lines.is_empty())
+            .map(|r| (chapter.order.get(&r.node).copied().unwrap_or(usize::MAX), r.node))
+            .collect();
         roots.sort();
         if let Some((root, _)) = begin {
             let first = chapter.order.get(&root).copied().unwrap_or(0);
@@ -136,7 +152,11 @@ impl Book {
                 if start == end {
                     continue;
                 }
-                let local = cfi::from_range(&ChapterDom(&chapter.doc), Boundary { node: start.0, offset: start.1 }, Boundary { node: end.0, offset: end.1 });
+                let local = cfi::from_range(
+                    &ChapterDom(&chapter.doc),
+                    Boundary { node: start.0, offset: start.1 },
+                    Boundary { node: end.0, offset: end.1 },
+                );
                 out.push(Spoken { cfi: cfi::join_indir(&[&base, &local]), text: tts::text::collapse(spoken.trim()) });
             }
         }
@@ -166,7 +186,16 @@ mod tests {
     use crate::chapter::Layout;
 
     fn layout() -> Layout {
-        Layout { column_width: 600., column_height: 800., scale: 1., before_css: String::new(), after_css: String::new(), bionic: None, dark: false, container: (600., 800.) }
+        Layout {
+            column_width: 600.,
+            column_height: 800.,
+            scale: 1.,
+            before_css: String::new(),
+            after_css: String::new(),
+            bionic: None,
+            dark: false,
+            container: (600., 800.),
+        }
     }
 
     #[test]
@@ -202,7 +231,8 @@ mod tests {
         crate::fixture::write(&path).unwrap();
         let (package, files, sizes) = crate::open(&path).unwrap();
         let mut book = Book::new(package, files, sizes, layout(), 1);
-        let hits: Vec<(usize, Vec<(String, crate::Place)>)> = (0..book.section_count()).map(|s| (s, book.find(s, "Chapter 3 begins"))).filter(|(_, h)| !h.is_empty()).collect();
+        let hits: Vec<(usize, Vec<(String, crate::Place)>)> =
+            (0..book.section_count()).map(|s| (s, book.find(s, "Chapter 3 begins"))).filter(|(_, h)| !h.is_empty()).collect();
         assert_eq!(hits.len(), 1, "{hits:?}");
         let (section, found) = &hits[0];
         assert_eq!(found.len(), 1);

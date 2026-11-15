@@ -34,9 +34,14 @@ fn idle_chats_compact_before_their_cache_expires_and_a_message_skips_it() {
     let mode = IdleCompaction::BeforeCacheExpires;
 
     // Claude: a reply over 200k tokens, its cache an hour long.
-    command(&mut service, Command::Create { id: CLAUDE.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create { id: CLAUDE.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), ..Default::default() } },
+    );
     send_to(&mut service, CLAUDE, "u1", "Plan the garden CONTEXT=250000");
-    wait(&mut service, "the reply and its context", |s| idle_with(s, CLAUDE, 1) && record(s, CLAUDE).meta.usage.as_ref().is_some_and(|u| u.used == 250_000));
+    wait(&mut service, "the reply and its context", |s| {
+        idle_with(s, CLAUDE, 1) && record(s, CLAUDE).meta.usage.as_ref().is_some_and(|u| u.used == 250_000)
+    });
     let (end, ttl) = service.engine().thread(CLAUDE).unwrap().prompt_cache.expect("the cache's lifetime is known");
     assert_eq!(ttl, 60 * 60_000);
     assert!(service.idle_sweep(mode, now()).0.is_empty(), "not before its time");
@@ -57,16 +62,22 @@ fn idle_chats_compact_before_their_cache_expires_and_a_message_skips_it() {
     assert!(log_of(&root.join("claude.jsonl")).iter().any(|e| e["type"] == "message" && e["text"] == "/compact"));
 
     // Codex: thread/compact/start, half an hour after its reply less two minutes.
-    command(&mut service, Command::Create { id: CODEX.into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create { id: CODEX.into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } },
+    );
     send_to(&mut service, CODEX, "u1", "Plan the garden CONTEXT=220000");
-    wait(&mut service, "the Codex reply", |s| idle_with(s, CODEX, 1) && record(s, CODEX).meta.usage.as_ref().is_some_and(|u| u.used == 220_000));
+    wait(&mut service, "the Codex reply", |s| {
+        idle_with(s, CODEX, 1) && record(s, CODEX).meta.usage.as_ref().is_some_and(|u| u.used == 220_000)
+    });
     let (end, ttl) = service.engine().thread(CODEX).unwrap().prompt_cache.unwrap();
     assert_eq!(ttl, CODEX_CACHE_MS);
     let (due, _) = service.idle_sweep(mode, end - IDLE_LEAD_MS);
     assert_eq!(due, [CODEX]);
     wait(&mut service, "the Codex compaction", |s| {
         let r = record(s, CODEX);
-        !r.meta.status.busy() && r.turns.last().is_some_and(|t| t.kind == Some(TurnKind::CacheCompaction) && t.state == TurnState::Completed)
+        !r.meta.status.busy()
+            && r.turns.last().is_some_and(|t| t.kind == Some(TurnKind::CacheCompaction) && t.state == TurnState::Completed)
     });
     assert!(log_of(&root.join("codex.jsonl")).iter().any(|e| e["method"] == "thread/compact/start"));
     // Once compacted, nothing more is due.

@@ -85,7 +85,14 @@ impl EpubPane {
     }
 
     /// The book's thread's sentences for a section.
-    pub(super) fn speech_arrived(&mut self, request: u64, section: usize, sentences: Vec<Spoken>, next: Option<usize>, cx: &mut Context<Self>) {
+    pub(super) fn speech_arrived(
+        &mut self,
+        request: u64,
+        section: usize,
+        sentences: Vec<Spoken>,
+        next: Option<usize>,
+        cx: &mut Context<Self>,
+    ) {
         let Some(reading) = self.reading.as_mut().filter(|r| r.request == request) else { return };
         if reading.fetching.is_some_and(|asked| asked != usize::MAX && asked != section) {
             return;
@@ -244,7 +251,9 @@ impl EpubPane {
     /// The player, in the footer in place of the page number while reading:
     /// pause or resume, the speed, stop. Always shown, as the page number is.
     pub(super) fn render_player(&self, paused: bool, loading: bool, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: &'static str, icon: &'static str, tip: &'static str| ::ui::Button::new(id).icon(icon).quiet().xsmall().rounded_full().tooltip(tip).occlude();
+        let button = |id: &'static str, icon: &'static str, tip: &'static str| {
+            ::ui::Button::new(id).icon(icon).quiet().xsmall().rounded_full().tooltip(tip).occlude()
+        };
         div()
             .id("epub-player")
             .flex_none()

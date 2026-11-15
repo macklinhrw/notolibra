@@ -4,8 +4,8 @@
 //! the settings choose (`noteStyle` in `src/settings/context.tsx`).
 
 use crate::appearance::Colors;
-use gpui_kit::gpui;
 use gpui::{App, Hsla, SharedString, rgba};
+use gpui_kit::gpui;
 use note_model::palette::{ThemeId, Var};
 use note_model::settings::{FontFamily, Settings};
 use std::borrow::Cow;
@@ -196,11 +196,12 @@ pub fn load_fonts(cx: &mut App) {
     // Mono inside Terminal.app; its licence doesn't allow bundling it, so it
     // is loaded from there when present (Menlo otherwise).
     let dir = std::path::Path::new("/System/Applications/Utilities/Terminal.app/Contents/Resources/Fonts");
-    let mono: Vec<Cow<'static, [u8]>> = ["SF-Mono-Regular.otf", "SF-Mono-RegularItalic.otf", "SF-Mono-Medium.otf", "SF-Mono-Bold.otf", "SF-Mono-BoldItalic.otf"]
-        .iter()
-        .filter_map(|name| std::fs::read(dir.join(name)).ok())
-        .map(Cow::Owned)
-        .collect();
+    let mono: Vec<Cow<'static, [u8]>> =
+        ["SF-Mono-Regular.otf", "SF-Mono-RegularItalic.otf", "SF-Mono-Medium.otf", "SF-Mono-Bold.otf", "SF-Mono-BoldItalic.otf"]
+            .iter()
+            .filter_map(|name| std::fs::read(dir.join(name)).ok())
+            .map(Cow::Owned)
+            .collect();
     if !mono.is_empty()
         && let Err(error) = cx.text_system().add_fonts(mono)
     {

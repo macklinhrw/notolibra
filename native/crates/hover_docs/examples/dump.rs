@@ -4,7 +4,7 @@
 //! Replies: docs/research/hover-samples/hovers.json (ty, Pyright, tsgo,
 //! gopls, clangd) and tests/fixtures/*.json (rust-analyzer, jdtls).
 
-use hover_docs::{from_hover, Block, Doc, Inline, LinkTarget, Source};
+use hover_docs::{Block, Doc, Inline, LinkTarget, Source, from_hover};
 
 const SAMPLES: &[(&str, &str)] = &[
     ("hovers.json", include_str!("../../../../docs/research/hover-samples/hovers.json")),
@@ -144,7 +144,12 @@ fn inline_text(inlines: &[Inline]) -> String {
 fn target_text(target: &LinkTarget) -> String {
     match target {
         LinkTarget::Web(url) => url.clone(),
-        LinkTarget::File { path, line, column } => format!("file {}{}{}", path.display(), line.map(|l| format!(":{l}")).unwrap_or_default(), column.map(|c| format!(":{c}")).unwrap_or_default()),
+        LinkTarget::File { path, line, column } => format!(
+            "file {}{}{}",
+            path.display(),
+            line.map(|l| format!(":{l}")).unwrap_or_default(),
+            column.map(|c| format!(":{c}")).unwrap_or_default()
+        ),
         LinkTarget::Server(uri) => format!("server {uri}"),
     }
 }

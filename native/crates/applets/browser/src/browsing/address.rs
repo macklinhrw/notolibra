@@ -260,7 +260,13 @@ impl BrowserPane {
                 let title = if item.title.is_empty() { item.url.clone() } else { item.title.clone() };
                 div()
                     .id(("address-suggestion", index))
-                    .child(::ui::MenuRow::new(("address-suggestion-row", index), title).prefix(icon).detail(browser_data::url::strip_prefix(&item.url).to_owned()).active(selected).h(px(ROW_HEIGHT)))
+                    .child(
+                        ::ui::MenuRow::new(("address-suggestion-row", index), title)
+                            .prefix(icon)
+                            .detail(browser_data::url::strip_prefix(&item.url).to_owned())
+                            .active(selected)
+                            .h(px(ROW_HEIGHT)),
+                    )
                     // Chosen on press, before the field could lose focus.
                     .on_mouse_down(
                         MouseButton::Left,
@@ -273,7 +279,11 @@ impl BrowserPane {
             })
             .collect();
         let list = div().id("address-suggestions").child(::ui::Panel::popover().w(bounds.size.width.max(px(320.))).children(rows));
-        Some(deferred(anchored().position(point(bounds.left(), bounds.bottom() + px(4.))).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1).into_any_element())
+        Some(
+            deferred(anchored().position(point(bounds.left(), bounds.bottom() + px(4.))).snap_to_window_with_margin(px(8.)).child(list))
+                .with_priority(1)
+                .into_any_element(),
+        )
     }
 
     /// The suggestions shown, for verification runs.

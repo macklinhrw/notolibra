@@ -150,7 +150,8 @@ fn world_box_at(item: &Item, board: &dyn Lookup, depth: usize) -> Rect {
     if !item.is_group() {
         return points_box(&corners(item));
     }
-    let members: Vec<Rect> = if depth > 32 { Vec::new() } else { board.children(&item.id).iter().map(|child| world_box_at(child, board, depth + 1)).collect() };
+    let members: Vec<Rect> =
+        if depth > 32 { Vec::new() } else { board.children(&item.id).iter().map(|child| world_box_at(child, board, depth + 1)).collect() };
     expand(&union(&members).unwrap_or_default(), GROUP_PADDING)
 }
 

@@ -105,7 +105,13 @@ pub trait LanguageBridge {
     /// document is up to date before the server is asked.
     fn hover(&self, text: &Rope, version: u64, offset: usize) -> Option<Answer<Option<code_lsp::HoverReply>>>;
     /// Items with edits in this document's offsets, valid at the version given.
-    fn completion(&self, text: &Rope, version: u64, offset: usize, trigger: code_lsp::Trigger) -> Option<Answer<Option<code_lsp::Versioned<code_lsp::CompletionList>>>>;
+    fn completion(
+        &self,
+        text: &Rope,
+        version: u64,
+        offset: usize,
+        trigger: code_lsp::Trigger,
+    ) -> Option<Answer<Option<code_lsp::Versioned<code_lsp::CompletionList>>>>;
     fn signature_help(&self, text: &Rope, version: u64, offset: usize) -> Option<Answer<Option<code_lsp::SignatureHelp>>>;
     /// A definition in a file; one inside the larger document the bridge
     /// shows itself (and answers `None`).
@@ -268,7 +274,12 @@ impl CodeDocument {
         if let Some(languages) = &languages {
             languages.open(&path, &absolute, language.id, rope.clone());
         }
-        let server = languages.as_ref().map(|l| l.state(&path)).unwrap_or(ServerState { language_id: language.id.into(), server: None, status: Status::None, message: None });
+        let server = languages.as_ref().map(|l| l.state(&path)).unwrap_or(ServerState {
+            language_id: language.id.into(),
+            server: None,
+            status: Status::None,
+            message: None,
+        });
         let syntax = Syntax::new(language.id).map(|syntax| Arc::new(Mutex::new(SyntaxJob { syntax })));
         // A visible vault file is in the vault index's catalog, whose change
         // events say when it changed on disk; anything else is looked at
@@ -782,7 +793,11 @@ impl CodeDocument {
         start = line_start + before.rfind(|c: char| !is_ident(c)).map_or(0, |i| i + before[i..].chars().next().map_or(1, char::len_utf8));
         let after = self.text.byte_slice(end..).chars().take(256).take_while(|c| is_ident(*c)).map(char::len_utf8).sum::<usize>();
         end += after;
-        let old = self.hold.span.take().map(|s| code_lsp::map_offset(s.start, patches, Bias::Left)..code_lsp::map_offset(s.end, patches, Bias::Right));
+        let old = self
+            .hold
+            .span
+            .take()
+            .map(|s| code_lsp::map_offset(s.start, patches, Bias::Left)..code_lsp::map_offset(s.end, patches, Bias::Right));
         let mut span = match old {
             Some(old) if old.start <= end && start <= old.end => old.start.min(start)..old.end.max(end),
             _ => start..end,
@@ -824,11 +839,9 @@ impl CodeDocument {
     fn settle_after(&mut self, delay: Duration, cx: &mut Context<Self>) {
         self.hold.timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            let _ = this.update(cx, |this, cx| {
-                match this.hold.last_edit.map(|t| t.elapsed()) {
-                    Some(elapsed) if elapsed < SETTLE => this.settle_after(SETTLE - elapsed, cx),
-                    _ => this.release(cx),
-                }
+            let _ = this.update(cx, |this, cx| match this.hold.last_edit.map(|t| t.elapsed()) {
+                Some(elapsed) if elapsed < SETTLE => this.settle_after(SETTLE - elapsed, cx),
+                _ => this.release(cx),
             });
         }));
     }
@@ -848,14 +861,24 @@ impl CodeDocument {
             .map(|d| {
                 let start = code_lsp::map_offset(d.start, &patches, Bias::Right).min(length);
                 let end = code_lsp::map_offset(d.end, &patches, Bias::Left).min(length).max(start);
-                Problem { start, end, severity: d.severity, message: d.message, source: d.source, unnecessary: d.unnecessary, deprecated: d.deprecated }
+                Problem {
+                    start,
+                    end,
+                    severity: d.severity,
+                    message: d.message,
+                    source: d.source,
+                    unnecessary: d.unnecessary,
+                    deprecated: d.deprecated,
+                }
             })
             .collect();
         let elapsed = self.hold.last_edit.map(|t| t.elapsed());
         let span = self.hold.span.clone().filter(|_| elapsed.is_some_and(|e| e < SETTLE));
         let (mut shown, mut held) = (Vec::new(), Vec::new());
         for problem in published {
-            let known = self.problems.iter().any(|p| p.severity == problem.severity && p.message == problem.message && p.start <= problem.end && problem.start <= p.end);
+            let known = self.problems.iter().any(|p| {
+                p.severity == problem.severity && p.message == problem.message && p.start <= problem.end && problem.start <= p.end
+            });
             let typing = span.as_ref().is_some_and(|s| problem.start <= s.end && s.start <= problem.end);
             if typing && !known { held.push(problem) } else { shown.push(problem) }
         }
@@ -926,7 +949,11 @@ impl CodeDocument {
         }
     }
 
-    pub fn lsp_completion(&self, offset: usize, trigger: code_lsp::Trigger) -> Option<Answer<Option<code_lsp::Versioned<code_lsp::CompletionList>>>> {
+    pub fn lsp_completion(
+        &self,
+        offset: usize,
+        trigger: code_lsp::Trigger,
+    ) -> Option<Answer<Option<code_lsp::Versioned<code_lsp::CompletionList>>>> {
         match (&self.languages, &self.bridge) {
             (Some(languages), _) => Some(Box::pin(languages.completion(&self.path, offset, trigger))),
             (None, Some(bridge)) => bridge.completion(&self.text, self.version, offset, trigger),
@@ -1011,7 +1038,8 @@ impl CodeDocument {
         let Some(patches) = self.since(self.colors.version) else { return false };
         let probe = offset.saturating_sub(1);
         self.colors.tokens.iter().any(|token| {
-            let (from, to) = (code_lsp::map_offset(token.start, &patches, Bias::Right), code_lsp::map_offset(token.end, &patches, Bias::Left));
+            let (from, to) =
+                (code_lsp::map_offset(token.start, &patches, Bias::Right), code_lsp::map_offset(token.end, &patches, Bias::Left));
             // The character before the word is in the comment (on this
             // line), or in a string that goes on past the word's start.
             match token.style.color {

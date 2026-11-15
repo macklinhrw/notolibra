@@ -38,10 +38,7 @@ impl Pool {
         let threads = (0..threads.max(1))
             .map(|i| {
                 let shared = shared.clone();
-                std::thread::Builder::new()
-                    .name(format!("{name}-{i}"))
-                    .spawn(move || work(&shared))
-                    .expect("decoder thread")
+                std::thread::Builder::new().name(format!("{name}-{i}")).spawn(move || work(&shared)).expect("decoder thread")
             })
             .collect();
         Self { shared, threads }

@@ -18,10 +18,10 @@
 
 use crate::buffer::{Change, Op, TextBuffer};
 use crate::clock::Id;
-use crate::records::{RecordFormat, Structured, merge_structured};
-use std::collections::BTreeMap;
 use crate::diff::{DiffOptions, Edit, diff_text};
 use crate::mirror::apply_patches;
+use crate::records::{RecordFormat, Structured, merge_structured};
+use std::collections::BTreeMap;
 
 /// The disk's replica id.
 pub const DISK_REPLICA: u64 = 0;
@@ -78,7 +78,15 @@ impl FileText {
     /// The file holds `text`, and the draft starts as it.
     pub fn new(site: u64, text: &str) -> FileText {
         let disk = disk_replica(text);
-        FileText { site, doc: disk.fork(site), disk, unsaved: Vec::new(), text: text.to_owned(), disk_text: text.to_owned(), steps: BTreeMap::new() }
+        FileText {
+            site,
+            doc: disk.fork(site),
+            disk,
+            unsaved: Vec::new(),
+            text: text.to_owned(),
+            disk_text: text.to_owned(),
+            steps: BTreeMap::new(),
+        }
     }
 
     pub fn site(&self) -> u64 {

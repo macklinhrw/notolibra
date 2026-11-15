@@ -174,7 +174,11 @@ fn newcommand(c: &mut MacroExpander, exists_ok: bool, nonexists_ok: bool, skip_i
         arg = c.consume_arg(None)?.tokens;
     }
     if !(exists && skip_if_exists) {
-        c.macros.set(&name, Some(MacroDef::Tokens(Rc::new(MacroExpansion { tokens: arg, num_args, delimiters: None, unexpandable: false }))), false);
+        c.macros.set(
+            &name,
+            Some(MacroDef::Tokens(Rc::new(MacroExpansion { tokens: arg, num_args, delimiters: None, unexpandable: false }))),
+            false,
+        );
     }
     Ok(text(""))
 }
@@ -193,11 +197,44 @@ fn show(c: &mut MacroExpander) -> Result<MacroResult> {
 fn dots_by_token(next: &str) -> Option<&'static str> {
     Some(match next {
         "," => "\\dotsc",
-        "\\not" | "+" | "=" | "<" | ">" | "-" | "*" | ":" | "\\DOTSB" | "\\coprod" | "\\bigvee" | "\\bigwedge"
-        | "\\biguplus" | "\\bigcap" | "\\bigcup" | "\\prod" | "\\sum" | "\\bigotimes" | "\\bigoplus" | "\\bigodot"
-        | "\\bigsqcup" | "\\And" | "\\longrightarrow" | "\\Longrightarrow" | "\\longleftarrow" | "\\Longleftarrow"
-        | "\\longleftrightarrow" | "\\Longleftrightarrow" | "\\mapsto" | "\\longmapsto" | "\\hookrightarrow"
-        | "\\doteq" | "\\mathbin" | "\\mathrel" | "\\relbar" | "\\Relbar" | "\\xrightarrow" | "\\xleftarrow" => "\\dotsb",
+        "\\not"
+        | "+"
+        | "="
+        | "<"
+        | ">"
+        | "-"
+        | "*"
+        | ":"
+        | "\\DOTSB"
+        | "\\coprod"
+        | "\\bigvee"
+        | "\\bigwedge"
+        | "\\biguplus"
+        | "\\bigcap"
+        | "\\bigcup"
+        | "\\prod"
+        | "\\sum"
+        | "\\bigotimes"
+        | "\\bigoplus"
+        | "\\bigodot"
+        | "\\bigsqcup"
+        | "\\And"
+        | "\\longrightarrow"
+        | "\\Longrightarrow"
+        | "\\longleftarrow"
+        | "\\Longleftarrow"
+        | "\\longleftrightarrow"
+        | "\\Longleftrightarrow"
+        | "\\mapsto"
+        | "\\longmapsto"
+        | "\\hookrightarrow"
+        | "\\doteq"
+        | "\\mathbin"
+        | "\\mathrel"
+        | "\\relbar"
+        | "\\Relbar"
+        | "\\xrightarrow"
+        | "\\xleftarrow" => "\\dotsb",
         "\\DOTSI" | "\\int" | "\\oint" | "\\iint" | "\\iiint" | "\\iiiint" | "\\idotsint" => "\\dotsi",
         "\\DOTSX" => "\\dotsx",
         _ => return None,
@@ -224,8 +261,24 @@ fn dots(c: &mut MacroExpander) -> Result<MacroResult> {
 fn space_after_dots(next: &str) -> bool {
     matches!(
         next,
-        ")" | "]" | "\\rbrack" | "\\}" | "\\rbrace" | "\\rangle" | "\\rceil" | "\\rfloor" | "\\rgroup" | "\\rmoustache"
-            | "\\right" | "\\bigr" | "\\biggr" | "\\Bigr" | "\\Biggr" | "$" | ";" | "." | ","
+        ")" | "]"
+            | "\\rbrack"
+            | "\\}"
+            | "\\rbrace"
+            | "\\rangle"
+            | "\\rceil"
+            | "\\rfloor"
+            | "\\rgroup"
+            | "\\rmoustache"
+            | "\\right"
+            | "\\bigr"
+            | "\\biggr"
+            | "\\Bigr"
+            | "\\Biggr"
+            | "$"
+            | ";"
+            | "."
+            | ","
     )
 }
 

@@ -53,7 +53,12 @@ pub fn scratch_vault() -> PathBuf {
     for (path, text) in [
         ("Welcome.md".to_owned(), "# Welcome\n\nRibbon test.\n".to_owned()),
         ("Practice.md".to_owned(), "# Practice\n\nAnother note.\n".to_owned()),
-        ("Tasks/Inbox.md".to_owned(), format!("- [ ] Water the ferns 📅 {today} ⏰ {due}\n- [ ] Send invoice 📅 {earlier_day} ⏰ {earlier}\n- [ ] Tobira ch. 4 reading 📅 {later_day} ⏰ {later}\n")),
+        (
+            "Tasks/Inbox.md".to_owned(),
+            format!(
+                "- [ ] Water the ferns 📅 {today} ⏰ {due}\n- [ ] Send invoice 📅 {earlier_day} ⏰ {earlier}\n- [ ] Tobira ch. 4 reading 📅 {later_day} ⏰ {later}\n"
+            ),
+        ),
         (".second-brain/settings.md".to_owned(), SETTINGS.to_owned()),
     ] {
         let file = vault.join(path);
@@ -89,11 +94,27 @@ impl Run {
     }
 
     fn move_to(&self, at: Point<Pixels>, held: bool, cx: &mut AsyncApp) {
-        self.input(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: held.then_some(MouseButton::Left), modifiers: Modifiers::default() }), cx);
+        self.input(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: at,
+                pressed_button: held.then_some(MouseButton::Left),
+                modifiers: Modifiers::default(),
+            }),
+            cx,
+        );
     }
 
     fn down(&self, at: Point<Pixels>, button: MouseButton, cx: &mut AsyncApp) {
-        self.input(PlatformInput::MouseDown(MouseDownEvent { button, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+        self.input(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
     }
 
     fn up(&self, at: Point<Pixels>, button: MouseButton, cx: &mut AsyncApp) {
@@ -156,7 +177,15 @@ impl Run {
     /// Wheels Settings' content (over the collection, which doesn't scroll
     /// itself): negative goes down.
     async fn wheel(&self, dy: f32, cx: &mut AsyncApp) {
-        self.input(PlatformInput::ScrollWheel(ScrollWheelEvent { position: point(px(1000.), px(420.)), delta: ScrollDelta::Pixels(point(px(0.), px(dy))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+        self.input(
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: point(px(1000.), px(420.)),
+                delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            }),
+            cx,
+        );
         self.d.frames(120, cx).await;
     }
 
@@ -205,7 +234,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     control(&mut r, cx).await;
     badges(&mut r, cx).await;
     let file = settings_file(&r.vault);
-    r.d.ok("the settings file stays a flow map the Electron app reads, with the ribbon in it", file.starts_with("---\n{\n") && file.contains("  ribbon:\n    [\n      { id: ") && file.contains("theme: second-brain"), &file);
+    r.d.ok(
+        "the settings file stays a flow map the Electron app reads, with the ribbon in it",
+        file.starts_with("---\n{\n") && file.contains("  ribbon:\n    [\n      { id: ") && file.contains("theme: second-brain"),
+        &file,
+    );
     log::info!("ribbon: final settings file:\n{file}");
     r.d.summary();
 }
@@ -219,13 +252,36 @@ async fn defaults(r: &mut Run, cx: &mut AsyncApp) {
     // (October 20, 2026).
     // Pomodoro, Audio, Minimized tabs and Tutor mode default hidden since
     // the control centre holds them (November 10, 2026).
-    let expected = ["new-note", "daily-note", "search", "launcher", "activity", "references", "layout", "chat", "schedule", "tasks", "space", "notifications", "workspaces", "settings"];
+    let expected = [
+        "new-note",
+        "daily-note",
+        "search",
+        "launcher",
+        "activity",
+        "references",
+        "layout",
+        "chat",
+        "schedule",
+        "tasks",
+        "space",
+        "notifications",
+        "workspaces",
+        "settings",
+    ];
     r.d.ok("a vault without a ribbon key shows Macklin's layout", shown == expected, format!("{shown:?}"));
     let layout = r.ribbon(cx, |_, cx| Ribbon::layout(cx));
-    r.d.ok("the default keeps every action, piano and code added hidden", layout == default_ribbon() && layout.len() == note_model::ribbon::RIBBON_IDS.len(), format!("{layout:?}"));
+    r.d.ok(
+        "the default keeps every action, piano and code added hidden",
+        layout == default_ribbon() && layout.len() == note_model::ribbon::RIBBON_IDS.len(),
+        format!("{layout:?}"),
+    );
     let foot = r.button("settings", cx).map(|b| f32::from(b.bottom())).unwrap_or_default();
     let top = r.button("new-note", cx).map(|b| f32::from(b.top())).unwrap_or_default();
-    r.d.ok("the first button sits 48px down and the last 8px above the foot", (top - 48.).abs() < 0.5 && (foot - 892.).abs() < 0.5, format!("{top} {foot}"));
+    r.d.ok(
+        "the first button sits 48px down and the last 8px above the foot",
+        (top - 48.).abs() < 0.5 && (foot - 892.).abs() < 0.5,
+        format!("{top} {foot}"),
+    );
     r.shot("default", strip(), cx).await;
 
     // App launcher (October 27, 2026): the applet launcher popup, no tab added.
@@ -234,7 +290,11 @@ async fn defaults(r: &mut Run, cx: &mut AsyncApp) {
     r.click(at, cx);
     r.d.frames(60, cx).await;
     let open = cx.update(|cx| super::super::launcher_popup::current(cx).is_some());
-    r.d.ok("App launcher opens the launcher popup without adding a tab", open && r.kinds(cx).len() == panes, format!("open {open}, panes {panes} → {}", r.kinds(cx).len()));
+    r.d.ok(
+        "App launcher opens the launcher popup without adding a tab",
+        open && r.kinds(cx).len() == panes,
+        format!("open {open}, panes {panes} → {}", r.kinds(cx).len()),
+    );
     r.shot("launcher", None, cx).await;
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(60, cx).await;
@@ -266,13 +326,21 @@ async fn tooltips(r: &mut Run, cx: &mut AsyncApp) {
     r.d.wait(360, cx).await;
     r.d.draw();
     let picked = r.ribbon(cx, |r, _| r.drag_for_test());
-    r.d.ok("pressing dismisses the tooltip, and holding 300 ms picks the button up", dismissed && picked.as_ref().is_some_and(|(id, _, _)| id == "search"), format!("{picked:?}"));
+    r.d.ok(
+        "pressing dismisses the tooltip, and holding 300 ms picks the button up",
+        dismissed && picked.as_ref().is_some_and(|(id, _, _)| id == "search"),
+        format!("{picked:?}"),
+    );
     r.d.key(53, "\u{1b}", 0);
     r.up(search, MouseButton::Left, cx);
     r.d.frames(150, cx).await;
     let palette = r.d.with_window(cx, |window, cx| crate::tools::palette::current(window, cx).is_some()).unwrap_or(false);
     let dropped = r.ribbon(cx, |r, _| r.drag_for_test()).is_none();
-    r.d.ok("Escape cancels the pickup and the release doesn't search", dropped && !palette, format!("drag gone {dropped}, palette {palette}"));
+    r.d.ok(
+        "Escape cancels the pickup and the release doesn't search",
+        dropped && !palette,
+        format!("drag gone {dropped}, palette {palette}"),
+    );
     r.move_to(point(px(600.), px(400.)), false, cx);
 }
 
@@ -291,7 +359,12 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     let preview = r.ribbon(cx, |r, _| r.drag_for_test());
     let drawn = r.ribbon(cx, |r, cx| super::shown_ids(&r.displayed(cx)));
     let moving = r.ribbon(cx, |r, _| r.animating());
-    r.d.ok("dragging shows the action ahead of New note before it is dropped", preview.as_ref().is_some_and(|(_, before, valid)| before.as_deref() == Some("new-note") && *valid) && drawn.first().map(String::as_str) == Some("activity"), format!("{preview:?} {drawn:?}"));
+    r.d.ok(
+        "dragging shows the action ahead of New note before it is dropped",
+        preview.as_ref().is_some_and(|(_, before, valid)| before.as_deref() == Some("new-note") && *valid)
+            && drawn.first().map(String::as_str) == Some("activity"),
+        format!("{preview:?} {drawn:?}"),
+    );
     r.d.ok("the neighbours glide aside (springs, not a jump)", moving || crate::motion::reduce_motion(), moving);
     r.shot("drag", Some(Bounds::new(point(px(0.), px(30.)), size(px(120.), px(260.)))), cx).await;
     // A still pointer in the slot keeps the arrangement.
@@ -299,11 +372,19 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     r.move_to(slot.center(), true, cx);
     r.move_to(slot.center() + point(px(1.), px(1.)), true, cx);
     let steady = r.ribbon(cx, |r, _| r.drag_for_test());
-    r.d.ok("a pointer resting in the slot doesn't shuffle it", steady.as_ref().map(|(_, b, _)| b.clone()) == preview.as_ref().map(|(_, b, _)| b.clone()), format!("{steady:?}"));
+    r.d.ok(
+        "a pointer resting in the slot doesn't shuffle it",
+        steady.as_ref().map(|(_, b, _)| b.clone()) == preview.as_ref().map(|(_, b, _)| b.clone()),
+        format!("{steady:?}"),
+    );
     r.up(slot.center(), MouseButton::Left, cx);
     r.d.frames(120, cx).await;
     let saved_order = shown_saved(&r.vault);
-    r.d.ok("the drop is saved to the vault's settings, in its flow map", saved_order.first().map(String::as_str) == Some("activity") && settings_file(&r.vault).starts_with("---\n{\n"), format!("{saved_order:?}"));
+    r.d.ok(
+        "the drop is saved to the vault's settings, in its flow map",
+        saved_order.first().map(String::as_str) == Some("activity") && settings_file(&r.vault).starts_with("---\n{\n"),
+        format!("{saved_order:?}"),
+    );
     r.d.ok("reordering never runs the action", r.kinds(cx) == kinds, format!("{:?}", r.kinds(cx)));
     r.settle(cx).await;
     let settled = r.button("activity", cx).map(|b| f32::from(b.top()));
@@ -322,7 +403,11 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     let outside = r.ribbon(cx, |r, _| r.drag_for_test()).is_some_and(|(_, _, valid)| !valid);
     r.up(point(px(200.), from.y + px(40.)), MouseButton::Left, cx);
     r.d.frames(100, cx).await;
-    r.d.ok("dropping outside the ribbon changes nothing", outside && r.shown(cx) == order && settings_file(&r.vault) == after_drop, format!("outside {outside}"));
+    r.d.ok(
+        "dropping outside the ribbon changes nothing",
+        outside && r.shown(cx) == order && settings_file(&r.vault) == after_drop,
+        format!("outside {outside}"),
+    );
 
     // Escape mid-drag.
     let from = r.center("tasks", cx);
@@ -335,7 +420,11 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     r.d.key(53, "\u{1b}", 0);
     r.up(to, MouseButton::Left, cx);
     r.d.frames(100, cx).await;
-    r.d.ok("Escape mid-drag restores the arrangement and saves nothing", r.shown(cx) == order && settings_file(&r.vault) == after_drop, format!("{:?}", r.shown(cx)));
+    r.d.ok(
+        "Escape mid-drag restores the arrangement and saves nothing",
+        r.shown(cx) == order && settings_file(&r.vault) == after_drop,
+        format!("{:?}", r.shown(cx)),
+    );
 
     // Moving before the hold completes is an ordinary press: References opens.
     let at = r.center("references", cx);
@@ -347,12 +436,20 @@ async fn reorder(r: &mut Run, cx: &mut AsyncApp) {
     r.d.draw();
     let no_pickup = r.ribbon(cx, |r, _| r.drag_for_test()).is_none();
     r.up(at + point(px(8.), px(0.)), MouseButton::Left, cx);
-    let opened = r.d.until(1500, cx, |cx| r.d.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.pane(id).is_some_and(|p| p.kind == "references")))).await.is_some();
+    let opened = r
+        .d
+        .until(1500, cx, |cx| r.d.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.pane(id).is_some_and(|p| p.kind == "references"))))
+        .await
+        .is_some();
     r.d.ok("an early move doesn't pick up, and the press still opens References", no_pickup && opened, format!("{no_pickup} {opened}"));
     // An ordinary click: Recent notes.
     let at = r.center("activity", cx);
     r.click(at, cx);
-    let opened = r.d.until(1500, cx, |cx| r.d.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.pane(id).is_some_and(|p| p.kind == "activity")))).await.is_some();
+    let opened = r
+        .d
+        .until(1500, cx, |cx| r.d.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.pane(id).is_some_and(|p| p.kind == "activity"))))
+        .await
+        .is_some();
     r.d.ok("a click on Recent notes opens it", opened, opened);
     let _ = initial;
 }
@@ -367,7 +464,11 @@ async fn keyboard(r: &mut Run, cx: &mut AsyncApp) {
     let up = r.shown(cx);
     let i = before.iter().position(|id| id == "references").unwrap_or(0);
     let moved = up.iter().position(|id| id == "references") == Some(i.saturating_sub(1));
-    r.d.ok("⌥↑ moves the focused button above its neighbour, and saves", moved && shown_saved(&r.vault) == up, format!("{before:?} → {up:?}"));
+    r.d.ok(
+        "⌥↑ moves the focused button above its neighbour, and saves",
+        moved && shown_saved(&r.vault) == up,
+        format!("{before:?} → {up:?}"),
+    );
     r.shot("keyboard", Some(Bounds::new(point(px(0.), px(30.)), size(px(320.), px(260.)))), cx).await;
     r.d.key(125, "\u{F701}", ALT);
     r.d.frames(80, cx).await;
@@ -383,17 +484,30 @@ async fn keyboard(r: &mut Run, cx: &mut AsyncApp) {
     r.d.frames(150, cx).await;
     mode(0o755);
     let error = r.ribbon(cx, |r, _| r.error_for_test());
-    r.d.ok("a save that fails keeps the order and shows “Couldn’t save ribbon order.”", r.shown(cx) == before && shown_saved(&r.vault) == before && error.as_deref() == Some("Couldn’t save ribbon order. Try again."), format!("{error:?}"));
+    r.d.ok(
+        "a save that fails keeps the order and shows “Couldn’t save ribbon order.”",
+        r.shown(cx) == before && shown_saved(&r.vault) == before && error.as_deref() == Some("Couldn’t save ribbon order. Try again."),
+        format!("{error:?}"),
+    );
     r.shot("save-error", Some(Bounds::new(point(px(0.), px(780.)), size(px(460.), px(120.)))), cx).await;
     let ribbon = r.ribbon.clone();
-    cx.update(|cx| ribbon.update(cx, |ribbon, cx| { ribbon.error = None; cx.notify(); }));
+    cx.update(|cx| {
+        ribbon.update(cx, |ribbon, cx| {
+            ribbon.error = None;
+            cx.notify();
+        })
+    });
     let ribbon = r.ribbon.clone();
     r.d.with_window(cx, |window, cx| ribbon.update(cx, |ribbon, cx| ribbon.focus_with_keyboard(Some("references"), window, cx)));
     r.d.frames(60, cx).await;
     r.d.key(125, "\u{F701}", 0);
     let focused = r.ribbon(cx, |r, _| r.focused_for_test());
     let next = before.get(i + 1).cloned();
-    r.d.ok("↓ moves keyboard focus to the next button, and its tooltip shows", focused == next && r.ribbon(cx, |r, _| r.tip_for_test()) == next, format!("{focused:?}"));
+    r.d.ok(
+        "↓ moves keyboard focus to the next button, and its tooltip shows",
+        focused == next && r.ribbon(cx, |r, _| r.tip_for_test()) == next,
+        format!("{focused:?}"),
+    );
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(60, cx).await;
 }
@@ -410,12 +524,13 @@ async fn menus(r: &mut Run, cx: &mut AsyncApp) {
     r.shot("menu", Some(Bounds::new(point(px(0.), space.y - px(20.)), size(px(320.), px(90.)))), cx).await;
     r.d.key(125, "\u{F701}", 0);
     r.d.key(36, "\r", 0);
-    let opened = r.d.until(1500, cx, |cx| {
-        let dialog = r.d.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx)).flatten();
-        dialog.is_some_and(|d| cx.update(|cx| d.read(cx).category()) == crate::settings_dialog::Category::Ribbon)
-    })
-    .await
-    .is_some();
+    let opened =
+        r.d.until(1500, cx, |cx| {
+            let dialog = r.d.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx)).flatten();
+            dialog.is_some_and(|d| cx.update(|cx| d.read(cx).category()) == crate::settings_dialog::Category::Ribbon)
+        })
+        .await
+        .is_some();
     r.d.ok("Configure ribbon… opens Settings → Ribbon", opened, opened);
     r.d.frames(200, cx).await;
 }
@@ -434,8 +549,16 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let (bar, collection) = order(cx);
     let layout = saved(&r.vault);
     let visible: Vec<String> = layout.iter().filter(|e| e.visible).map(|e| e.id.clone()).collect();
-    let hidden: Vec<String> = note_model::ribbon::RIBBON_IDS.iter().filter(|id| layout.iter().any(|e| &e.id == *id && !e.visible)).map(|id| id.to_string()).collect();
-    r.d.ok("the preview lists the ribbon's actions in order, the collection the rest in catalog order", bar == visible && collection == hidden, format!("{bar:?} {collection:?}"));
+    let hidden: Vec<String> = note_model::ribbon::RIBBON_IDS
+        .iter()
+        .filter(|id| layout.iter().any(|e| &e.id == *id && !e.visible))
+        .map(|id| id.to_string())
+        .collect();
+    r.d.ok(
+        "the preview lists the ribbon's actions in order, the collection the rest in catalog order",
+        bar == visible && collection == hidden,
+        format!("{bar:?} {collection:?}"),
+    );
     let marked = bar.iter().any(|id| id == "chat");
     r.d.ok("the preview lists Chat and Edit layout with the rest", marked && bar.iter().any(|id| id == "layout"), format!("{bar:?}"));
 
@@ -447,7 +570,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     r.d.ok("clicking an icon selects it", selected.as_deref() == Some("search"), format!("{selected:?}"));
     r.shot("settings-selected", dialog_box, cx).await;
     r.press_button(&builder, "visibility", cx).await;
-    r.d.ok("Remove from ribbon hides it on the ribbon and in the file", !r.shown(cx).contains(&"search".to_owned()) && !shown_saved(&r.vault).contains(&"search".to_owned()), format!("{:?}", r.shown(cx)));
+    r.d.ok(
+        "Remove from ribbon hides it on the ribbon and in the file",
+        !r.shown(cx).contains(&"search".to_owned()) && !shown_saved(&r.vault).contains(&"search".to_owned()),
+        format!("{:?}", r.shown(cx)),
+    );
     r.press_button(&builder, "visibility", cx).await;
     r.d.ok("Add to ribbon shows it again", r.shown(cx).contains(&"search".to_owned()), format!("{:?}", r.shown(cx)));
 
@@ -474,7 +601,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let (Some(references), Some(daily)) = (tile("references", cx), tile("daily-note", cx)) else { return };
     drag(r, references, point(daily.center().x, daily.top() + px(2.)), true, cx);
     r.d.frames(120, cx).await;
-    r.d.ok("Escape during a settings drag rolls back without saving", order(cx).0 == bar_before && settings_file(&r.vault) == file, format!("{:?}", order(cx).0));
+    r.d.ok(
+        "Escape during a settings drag rolls back without saving",
+        order(cx).0 == bar_before && settings_file(&r.vault) == file,
+        format!("{:?}", order(cx).0),
+    );
     // The ghost while dragging: a picture mid-drag.
     let start = references.center();
     r.move_to(start, false, cx);
@@ -491,30 +622,56 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let (bar_after, _) = order(cx);
     let daily_index = bar_after.iter().position(|id| id == "daily-note");
     let ref_index = bar_after.iter().position(|id| id == "references");
-    r.d.ok("dragging within the preview reorders the ribbon and saves", dragging.as_deref() == Some("references") && ref_index.is_some() && ref_index.map(|i| i + 1) == daily_index && shown_saved(&r.vault).iter().position(|id| id == "references").map(|i| i + 1) == shown_saved(&r.vault).iter().position(|id| id == "daily-note"), format!("{bar_after:?}"));
+    r.d.ok(
+        "dragging within the preview reorders the ribbon and saves",
+        dragging.as_deref() == Some("references")
+            && ref_index.is_some()
+            && ref_index.map(|i| i + 1) == daily_index
+            && shown_saved(&r.vault).iter().position(|id| id == "references").map(|i| i + 1)
+                == shown_saved(&r.vault).iter().position(|id| id == "daily-note"),
+        format!("{bar_after:?}"),
+    );
 
     // From the collection onto the preview, and back.
     let catalog = order(cx).1;
     let (Some(files), Some(first)) = (tile("files", cx), tile(&bar_after[0], cx)) else { return };
     drag(r, files, point(first.center().x, first.top() + px(2.)), false, cx);
     r.d.frames(150, cx).await;
-    r.d.ok("dragging Files onto the preview adds it to the ribbon, at the top", r.shown(cx).first().map(String::as_str) == Some("files"), format!("{:?}", r.shown(cx)));
-    let (Some(files), Some(collection_box)) = (tile("files", cx), Some(cx.update(|cx| builder.read(cx).regions_for_test().1))) else { return };
+    r.d.ok(
+        "dragging Files onto the preview adds it to the ribbon, at the top",
+        r.shown(cx).first().map(String::as_str) == Some("files"),
+        format!("{:?}", r.shown(cx)),
+    );
+    let (Some(files), Some(collection_box)) = (tile("files", cx), Some(cx.update(|cx| builder.read(cx).regions_for_test().1))) else {
+        return;
+    };
     drag(r, files, collection_box.center(), false, cx);
     r.d.frames(150, cx).await;
-    r.d.ok("dragging it back to the collection removes it, at its catalog place", !r.shown(cx).contains(&"files".to_owned()) && order(cx).1 == catalog, format!("{:?}", order(cx).1));
+    r.d.ok(
+        "dragging it back to the collection removes it, at its catalog place",
+        !r.shown(cx).contains(&"files".to_owned()) && order(cx).1 == catalog,
+        format!("{:?}", order(cx).1),
+    );
     // Within the collection: the catalog keeps its order, and nothing saves.
     let file = settings_file(&r.vault);
     let (Some(files), Some(calendar)) = (tile("files", cx), tile("calendar", cx)) else { return };
     drag(r, files, calendar.center(), false, cx);
     r.d.frames(120, cx).await;
-    r.d.ok("the collection can't be reordered by dragging", order(cx).1 == catalog && settings_file(&r.vault) == file, format!("{:?}", order(cx).1));
+    r.d.ok(
+        "the collection can't be reordered by dragging",
+        order(cx).1 == catalog && settings_file(&r.vault) == file,
+        format!("{:?}", order(cx).1),
+    );
     // A release outside both regions.
     let (Some(files), Some(bar_first)) = (tile("files", cx), tile(&order(cx).0[0], cx)) else { return };
     let _ = bar_first;
     drag(r, files, point(files.center().x, px(880.)), false, cx);
     r.d.frames(120, cx).await;
-    r.d.ok("a release outside both regions rolls back", order(cx).1 == catalog && settings_file(&r.vault) == file, format!("{:?}", order(cx)));
+    r.d.ok(
+        "a release outside both regions rolls back",
+        order(cx).1 == catalog && settings_file(&r.vault) == file,
+        format!("{:?}", order(cx)),
+    );
 
     // The left pane toggle, from the collection with Add to ribbon.
     if let Some(left) = tile("left-pane", cx) {
@@ -522,7 +679,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
         r.d.frames(80, cx).await;
         r.press_button(&builder, "visibility", cx).await;
     }
-    r.d.ok("Add to ribbon puts the left pane toggle on the ribbon", r.shown(cx).contains(&"left-pane".to_owned()), format!("{:?}", r.shown(cx)));
+    r.d.ok(
+        "Add to ribbon puts the left pane toggle on the ribbon",
+        r.shown(cx).contains(&"left-pane".to_owned()),
+        format!("{:?}", r.shown(cx)),
+    );
     // Delete toggles the focused icon (Calendar, after a click).
     if let Some(calendar) = tile("calendar", cx) {
         r.click(calendar.center(), cx);
@@ -544,7 +705,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     }
     let bar_moved = order(cx).0;
     let i = bar_now.iter().position(|id| id == "new-note");
-    r.d.ok("⌥↓ on a preview icon moves it past its neighbour", i.is_some() && bar_moved.iter().position(|id| id == "new-note") == i.map(|i| i + 1), format!("{bar_now:?} → {bar_moved:?}"));
+    r.d.ok(
+        "⌥↓ on a preview icon moves it past its neighbour",
+        i.is_some() && bar_moved.iter().position(|id| id == "new-note") == i.map(|i| i + 1),
+        format!("{bar_now:?} → {bar_moved:?}"),
+    );
 
     // Search.
     let dialog = r.dialog(cx).unwrap();
@@ -571,7 +736,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     r.up(toggle, MouseButton::Right, cx);
     r.d.frames(150, cx).await;
     let kind = r.ribbon(cx, |r, _| r.menu_open_for_test());
-    r.d.ok("right-clicking the left pane toggle opens its target menu with Configure ribbon…", closed && kind == Some("toggle"), format!("{closed} {kind:?}"));
+    r.d.ok(
+        "right-clicking the left pane toggle opens its target menu with Configure ribbon…",
+        closed && kind == Some("toggle"),
+        format!("{closed} {kind:?}"),
+    );
     r.shot("toggle-menu", Some(Bounds::new(point(px(0.), toggle.y - px(30.)), size(px(420.), px(240.)))), cx).await;
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(100, cx).await;
@@ -579,7 +748,9 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     let files_group = r.d.read(cx, |ws, _| ws.toggle_target(super::Slot::Left).map(|t| t.groups()));
     r.click(toggle, cx);
     r.d.frames(400, cx).await;
-    let hidden = r.d.read(cx, |ws, _| files_group.as_ref().is_some_and(|g| !ws.target_visible(&pane_layout::toggle::ToggleTarget::Group(g[0].clone()))));
+    let hidden = r.d.read(cx, |ws, _| {
+        files_group.as_ref().is_some_and(|g| !ws.target_visible(&pane_layout::toggle::ToggleTarget::Group(g[0].clone())))
+    });
     r.click(toggle, cx);
     r.d.frames(400, cx).await;
     r.d.ok("a click on the left pane toggle hides and shows its target", hidden, format!("{files_group:?}"));
@@ -594,7 +765,11 @@ async fn settings(r: &mut Run, cx: &mut AsyncApp) {
     if let Some(builder) = r.builder(cx) {
         r.press_button(&builder, "reset", cx).await;
     }
-    r.d.ok("Reset ribbon restores Macklin's layout, in the file too", saved(&r.vault) == default_ribbon() && r.ribbon(cx, |_, cx| Ribbon::layout(cx)) == default_ribbon(), format!("{:?}", shown_saved(&r.vault)));
+    r.d.ok(
+        "Reset ribbon restores Macklin's layout, in the file too",
+        saved(&r.vault) == default_ribbon() && r.ribbon(cx, |_, cx| Ribbon::layout(cx)) == default_ribbon(),
+        format!("{:?}", shown_saved(&r.vault)),
+    );
     let footer = r.dialog(cx).map(|d| cx.update(|cx| d.read(cx).footer_for_test()));
     r.d.ok("the footer says the change saved", footer.as_deref() == Some("Changes saved"), format!("{footer:?}"));
     r.d.key(53, "\u{1b}", 0);
@@ -609,7 +784,11 @@ async fn recovery(r: &mut Run, cx: &mut AsyncApp) {
     let hidden: Vec<RibbonEntry> = default_ribbon().into_iter().map(|e| RibbonEntry::new(&e.id, false)).collect();
     let saved_all = cx.update(|cx| crate::appearance::save_with(|old| note_model::settings::set_ribbon(old, &hidden), cx));
     r.d.frames(150, cx).await;
-    r.d.ok("with every action hidden the ribbon is empty", saved_all.is_ok() && r.shown(cx).is_empty(), format!("{saved_all:?} {:?}", r.shown(cx)));
+    r.d.ok(
+        "with every action hidden the ribbon is empty",
+        saved_all.is_ok() && r.shown(cx).is_empty(),
+        format!("{saved_all:?} {:?}", r.shown(cx)),
+    );
     r.shot("empty", strip(), cx).await;
     let at = point(px(22.), px(400.));
     r.move_to(at, false, cx);
@@ -620,7 +799,11 @@ async fn recovery(r: &mut Run, cx: &mut AsyncApp) {
     r.d.key(53, "\u{1b}", 0);
     r.d.frames(80, cx).await;
     r.d.key(43, ",", CMD);
-    let opened = r.d.until(1500, cx, |cx| r.d.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx).is_some()).unwrap_or(false)).await.is_some();
+    let opened = r
+        .d
+        .until(1500, cx, |cx| r.d.with_window(cx, |window, cx| crate::settings_dialog::dialog_in(window, cx).is_some()).unwrap_or(false))
+        .await
+        .is_some();
     r.d.ok("an empty ribbon still has its menu, and ⌘, opens Settings", kind == Some("ribbon") && opened, format!("{kind:?} {opened}"));
     r.d.key(53, "\u{1b}", 0);
     let _ = cx.update(|cx| crate::appearance::save_with(|old| note_model::settings::set_ribbon(old, &default_ribbon()), cx));
@@ -646,11 +829,17 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     let minutes = cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().read(cx).minutes_for_test());
     r.d.ok("a running session shows its minutes on the Pomodoro button", minutes == Some(25), format!("{minutes:?}"));
     r.shot("pomodoro", foot, cx).await;
-    let draws = |cx: &mut AsyncApp| cx.update(|cx| (r.ribbon.read(cx).pomodoro_badge().read(cx).draws + r.ribbon.read(cx).bell_ring().read(cx).draws, r.ribbon.read(cx).renders));
+    let draws = |cx: &mut AsyncApp| {
+        cx.update(|cx| {
+            (r.ribbon.read(cx).pomodoro_badge().read(cx).draws + r.ribbon.read(cx).bell_ring().read(cx).draws, r.ribbon.read(cx).renders)
+        })
+    };
     // Three seconds of a running session, frames drawn as a display would:
     // first without the floating timer (which redraws itself, and with it
     // the window's root, every second), then with it.
-    let measure = |widget: bool, cx: &mut AsyncApp| cx.update(|cx| crate::appearance::save("pomodoroWidget", note_model::settings::SettingValue::Bool(widget), cx));
+    let measure = |widget: bool, cx: &mut AsyncApp| {
+        cx.update(|cx| crate::appearance::save("pomodoroWidget", note_model::settings::SettingValue::Bool(widget), cx))
+    };
     let mut counts = Vec::new();
     for widget in [false, true] {
         let _ = measure(widget, cx);
@@ -662,17 +851,30 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
         let (badge1, ribbon1) = draws(cx);
         let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
         crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
-        log::info!("ribbon: 3 s of a running session, floating timer {}: badge {} draws, ribbon {}, workspace {}", if widget { "on" } else { "off" }, badge1 - badge0, ribbon1 - ribbon0, workspace_renders);
+        log::info!(
+            "ribbon: 3 s of a running session, floating timer {}: badge {} draws, ribbon {}, workspace {}",
+            if widget { "on" } else { "off" },
+            badge1 - badge0,
+            ribbon1 - ribbon0,
+            workspace_renders
+        );
         counts.push((badge1 - badge0, ribbon1 - ribbon0, workspace_renders));
     }
-    r.d.ok("the badge, the bell's ring, the ribbon and the panes don't redraw every second", counts[0].0 <= 2 && counts[0].1 <= 1 && counts[0].2 <= 1, format!("{counts:?}"));
+    r.d.ok(
+        "the badge, the bell's ring, the ribbon and the panes don't redraw every second",
+        counts[0].0 <= 2 && counts[0].1 <= 1 && counts[0].2 <= 1,
+        format!("{counts:?}"),
+    );
     clock::advance_for_test(61_000);
     cx.update(|cx| organize.read(cx).poke_for_test());
     // The badge's own minute timer runs on real time; the moved clock shows
     // at its next redraw (the floating timer's, within a second, here).
     r.d.until(2500, cx, |cx| cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().read(cx).minutes_for_test()) == Some(24)).await;
     let later = cx.update(|cx| r.ribbon.read(cx).pomodoro_badge().read(cx).minutes_for_test());
-    let state = cx.update(|cx| { let o = organize.read(cx); (o.pomodoro.status, o.pomodoro.ends_at.map(|e| e - clock::now_ms())) });
+    let state = cx.update(|cx| {
+        let o = organize.read(cx);
+        (o.pomodoro.status, o.pomodoro.ends_at.map(|e| e - clock::now_ms()))
+    });
     log::info!("ribbon: after a minute: badge {later:?}, pomodoro {state:?}");
     r.d.ok("a minute later it shows one less", later == Some(24), format!("{later:?}"));
     // Its own timer: without the floating timer, the clock 1.2 s before a
@@ -692,7 +894,11 @@ async fn badges(r: &mut Run, cx: &mut AsyncApp) {
     let (badge1, _) = draws(cx);
     let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
     crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
-    r.d.ok("at the minute the badge redraws by itself, once, and the panes don't", ticked.is_some_and(|t| t.as_millis() >= 900) && badge1 - badge0 <= 2 && workspace_renders <= 1, format!("{ticked:?} badge {} workspace {workspace_renders}", badge1 - badge0));
+    r.d.ok(
+        "at the minute the badge redraws by itself, once, and the panes don't",
+        ticked.is_some_and(|t| t.as_millis() >= 900) && badge1 - badge0 <= 2 && workspace_renders <= 1,
+        format!("{ticked:?} badge {} workspace {workspace_renders}", badge1 - badge0),
+    );
     let hint = cx.update(|cx| super::badges::pomodoro_hint(cx));
     r.d.ok("its tooltip says the phase and the minutes", hint == "Focus · 23 min left", &hint);
     cx.update(|cx| organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, _, _| pomo::reset(state))));
@@ -724,25 +930,38 @@ async fn control(r: &mut Run, cx: &mut AsyncApp) {
     let control = r.ribbon(cx, |r, _| r.control_for_test());
     let panel = r.ribbon(cx, |r, cx| r.bell_for_test(cx));
     let read = cx.update(|cx| r.ribbon.read(cx).bell_badge().read(cx).unread) == 0;
-    r.d.ok("the bell opens the control centre and marks its notifications read", control.is_some() && panel.is_some() && read, format!("{} {read}", control.is_some()));
+    r.d.ok(
+        "the bell opens the control centre and marks its notifications read",
+        control.is_some() && panel.is_some() && read,
+        format!("{} {read}", control.is_some()),
+    );
     let (Some(control), Some(panel)) = (control, panel) else { return };
     r.d.frames(800, cx).await;
     let drawn = cx.update(|cx| control.read(cx).drawn.get());
     let window = r.d.with_window(cx, |window, _| window.viewport_size()).unwrap_or(size(px(1400.), px(900.)));
     log::info!("ribbon: the control centre drawn at {drawn:?}");
     // Beside the bell as its panel was: 4 px from the button.
-    let inside = r.button("notifications", cx).is_some_and(|b| drawn.left() >= b.right()) && drawn.top() >= px(0.) && drawn.bottom() <= window.height && (f32::from(drawn.size.width) - super::control::WIDTH).abs() < 1.;
+    let inside = r.button("notifications", cx).is_some_and(|b| drawn.left() >= b.right())
+        && drawn.top() >= px(0.)
+        && drawn.bottom() <= window.height
+        && (f32::from(drawn.size.width) - super::control::WIDTH).abs() < 1.;
     r.d.ok("it sits beside the ribbon, 356 px wide, inside the window", inside, format!("{drawn:?}"));
     let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
     r.shot("control", Some(around), cx).await;
     let (next, _) = cx.update(|cx| control.read(cx).shown_for_test());
     let later_today = organize::time::local_day(clock::now_ms() + 90 * 60_000, clock::zone()) == clock::today();
-    r.d.ok("Next up names the reading later today", !later_today || next.first().is_some_and(|(_, title)| title == "Tobira ch. 4 reading"), format!("{next:?}"));
+    r.d.ok(
+        "Next up names the reading later today",
+        !later_today || next.first().is_some_and(|(_, title)| title == "Tobira ch. 4 reading"),
+        format!("{next:?}"),
+    );
     let stack = cx.update(|cx| panel.read(cx).stacks_drawn.get("tasks").map(|b| b.get()));
     r.d.ok("the two tasks fold into one stack", stack.is_some_and(|b| b.size.width > px(0.)), format!("{stack:?}"));
 
     // A toggle: Dark pages, by a real click.
-    let spot = |control: &Entity<super::control::ControlCentre>, which: super::control::Control, cx: &mut AsyncApp| cx.update(|cx| control.read(cx).spots.get(&which).map(|b| b.get().center()));
+    let spot = |control: &Entity<super::control::ControlCentre>, which: super::control::Control, cx: &mut AsyncApp| {
+        cx.update(|cx| control.read(cx).spots.get(&which).map(|b| b.get().center()))
+    };
     let dark = crate::dark_mode::settings().enabled;
     if let Some(at) = spot(&control, super::control::Control::Dark, cx) {
         r.click(at, cx);
@@ -821,7 +1040,12 @@ async fn control(r: &mut Run, cx: &mut AsyncApp) {
         r.d.ok("the bell opens it again", false, "closed");
         return;
     };
-    let draws = |cx: &mut AsyncApp| cx.update(|cx| { let c = control.read(cx); (c.draws, c.pomodoro_row().read(cx).draws, r.ribbon.read(cx).renders) });
+    let draws = |cx: &mut AsyncApp| {
+        cx.update(|cx| {
+            let c = control.read(cx);
+            (c.draws, c.pomodoro_row().read(cx).draws, r.ribbon.read(cx).renders)
+        })
+    };
     crate::host::perf::ENABLED.store(true, std::sync::atomic::Ordering::Relaxed);
     crate::host::perf::RENDERS.lock().unwrap().clear();
     let before = draws(cx);
@@ -830,16 +1054,23 @@ async fn control(r: &mut Run, cx: &mut AsyncApp) {
     let workspace_renders = crate::host::perf::RENDERS.lock().unwrap().len();
     crate::host::perf::ENABLED.store(false, std::sync::atomic::Ordering::Relaxed);
     let (panel_draws, row_draws, ribbon_draws) = (after.0 - before.0, after.1 - before.1, after.2 - before.2);
-    log::info!("ribbon: 3 s of the control centre with a session running: panel {panel_draws}, Pomodoro row {row_draws}, ribbon {ribbon_draws}, workspace {workspace_renders}");
+    log::info!(
+        "ribbon: 3 s of the control centre with a session running: panel {panel_draws}, Pomodoro row {row_draws}, ribbon {ribbon_draws}, workspace {workspace_renders}"
+    );
     // The row is drawn in the ribbon's popup, so the ribbon's view is drawn
     // again with it (its children reused); the panel and the panes aren't.
-    r.d.ok("with a session running its row redraws each second, the panel and the panes don't", (2..=5).contains(&row_draws) && panel_draws <= 1 && ribbon_draws <= row_draws + 1 && workspace_renders <= 1, format!("panel {panel_draws} row {row_draws} ribbon {ribbon_draws} workspace {workspace_renders}"));
+    r.d.ok(
+        "with a session running its row redraws each second, the panel and the panes don't",
+        (2..=5).contains(&row_draws) && panel_draws <= 1 && ribbon_draws <= row_draws + 1 && workspace_renders <= 1,
+        format!("panel {panel_draws} row {row_draws} ribbon {ribbon_draws} workspace {workspace_renders}"),
+    );
     let drawn = cx.update(|cx| control.read(cx).drawn.get());
     let around = Bounds::new(drawn.origin - point(px(52.), px(8.)), size(drawn.size.width + px(60.), drawn.size.height + px(16.)));
     r.shot("control-pomodoro", Some(around), cx).await;
 
     // Dismiss, as the bell did.
-    let arrived = cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.iter().map(|a| a.item.id.clone()).collect::<Vec<_>>()));
+    let arrived =
+        cx.update(|cx| organize.update(cx, |o, _| o.notification_view().arrived.iter().map(|a| a.item.id.clone()).collect::<Vec<_>>()));
     if let (Some(panel), Some(id)) = (r.ribbon(cx, |r, cx| r.bell_for_test(cx)), arrived.first().cloned()) {
         cx.update(|cx| panel.update(cx, |p, cx| p.dismiss(&id, cx)));
         r.d.frames(120, cx).await;

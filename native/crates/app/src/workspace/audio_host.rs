@@ -87,7 +87,9 @@ pub fn volume_row(pane: &str, menu: PopupMenu, window: &mut Window, cx: &mut Con
         return menu;
     }
     let icon = if level.muted || level.volume == 0 { "volume-x" } else { "volume-2" };
-    menu.submenu_with_icon(Some(::ui::menu::icon(icon)), format!("Volume · {}", level.label()), window, cx, move |menu, _, cx| volume_menu(key.clone(), menu, cx))
+    menu.submenu_with_icon(Some(::ui::menu::icon(icon)), format!("Volume · {}", level.label()), window, cx, move |menu, _, cx| {
+        volume_menu(key.clone(), menu, cx)
+    })
 }
 
 /// Volume ▸: mute, louder and quieter, and set volumes.
@@ -100,10 +102,27 @@ fn volume_menu(pane: PaneKey, menu: PopupMenu, cx: &mut Context<PopupMenu>) -> P
     };
     let mut menu = menu
         .min_w(px(180.))
-        .item(PopupMenuItem::new(if level.muted { "Unmute" } else { "Mute" }).icon(::ui::menu::icon(if level.muted { "volume-2" } else { "volume-x" })).action(Box::new(TogglePaneMute)).on_click(run(&target, Key::Mute)))
+        .item(
+            PopupMenuItem::new(if level.muted { "Unmute" } else { "Mute" })
+                .icon(::ui::menu::icon(if level.muted { "volume-2" } else { "volume-x" }))
+                .action(Box::new(TogglePaneMute))
+                .on_click(run(&target, Key::Mute)),
+        )
         .separator()
-        .item(PopupMenuItem::new("Louder").icon(::ui::menu::icon("volume-2")).action(Box::new(PaneVolumeUp)).disabled(level.volume >= 100 && !level.muted).on_click(run(&target, Key::Step(true))))
-        .item(PopupMenuItem::new("Quieter").icon(::ui::menu::icon("volume-1")).action(Box::new(PaneVolumeDown)).disabled(level.volume == 0).on_click(run(&target, Key::Step(false))))
+        .item(
+            PopupMenuItem::new("Louder")
+                .icon(::ui::menu::icon("volume-2"))
+                .action(Box::new(PaneVolumeUp))
+                .disabled(level.volume >= 100 && !level.muted)
+                .on_click(run(&target, Key::Step(true))),
+        )
+        .item(
+            PopupMenuItem::new("Quieter")
+                .icon(::ui::menu::icon("volume-1"))
+                .action(Box::new(PaneVolumeDown))
+                .disabled(level.volume == 0)
+                .on_click(run(&target, Key::Step(false))),
+        )
         .separator();
     for volume in [100, 75, 50, 25] {
         let target = target.clone();

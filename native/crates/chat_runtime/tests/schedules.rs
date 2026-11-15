@@ -51,7 +51,8 @@ fn schedules_run_catch_up_queue_and_defer() {
     let support = root.join("support");
     let mut service = ChatService::open(&vault, &support, Arc::new(|| {})).unwrap();
     let t0 = now();
-    let every = service.save_schedule(schedule("every", ScheduleKind::Interval { every_ms: 30 * MIN }, ScheduleTarget::NewChat), t0).unwrap();
+    let every =
+        service.save_schedule(schedule("every", ScheduleKind::Interval { every_ms: 30 * MIN }, ScheduleTarget::NewChat), t0).unwrap();
     assert_eq!(every.next_run_at, Some(t0 + 30 * MIN));
     assert_eq!(service.next_schedule_due(), Some(t0 + 30 * MIN));
     // Not due yet; then due: a new chat, marked, titled, the prompt sent once.
@@ -66,7 +67,10 @@ fn schedules_run_catch_up_queue_and_defer() {
     assert_eq!(first.meta.title, "Run every");
     assert_eq!(first.meta.settings.mode, RuntimeMode::AutoAcceptEdits);
     assert!(first.messages[0].text == "Scheduled prompt every" && first.messages[0].id.starts_with("schedule:every:"));
-    assert_eq!(service.summaries().iter().find(|s| s.id == chat).and_then(|s| s.origin.clone()).and_then(|o| o.schedule).as_deref(), Some("Run every"));
+    assert_eq!(
+        service.summaries().iter().find(|s| s.id == chat).and_then(|s| s.origin.clone()).and_then(|o| o.schedule).as_deref(),
+        Some("Run every")
+    );
 
     // T3's catch-up: an interval hours late runs once; a time of day 2 hours late is skipped.
     let (ran, _) = service.schedule_sweep(t0 + 300 * MIN);
@@ -83,7 +87,9 @@ fn schedules_run_catch_up_queue_and_defer() {
     service.delete_schedule("daily");
 
     // Into a chat: queued there (here at once, as it's idle), its model kept.
-    let bound = service.save_schedule(schedule("bound", ScheduleKind::Interval { every_ms: MIN }, ScheduleTarget::Chat { id: chat.clone() }), t0).unwrap();
+    let bound = service
+        .save_schedule(schedule("bound", ScheduleKind::Interval { every_ms: MIN }, ScheduleTarget::Chat { id: chat.clone() }), t0)
+        .unwrap();
     let (ran, _) = service.schedule_sweep(bound.next_run_at.unwrap());
     assert_eq!(ran, ["bound"]);
     wait(&mut service, "the second reply", |s| idle_with(s, &chat, 2));
@@ -119,15 +125,51 @@ fn a_started_chat_settles_into_its_parent_and_wakes_it() {
     use_fakes(&root);
     let support = root.join("support");
     let mut service = ChatService::open(&vault, &support, Arc::new(|| {})).unwrap();
-    command(&mut service, Command::Create { id: "parent".into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create { id: "parent".into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } },
+    );
     send_to(&mut service, "parent", "p1", "Hello parent");
     wait(&mut service, "the parent's reply", |s| idle_with(s, "parent", 1));
     // The parent leaves memory; the started chat's end loads it to wake it.
     service.flush();
-    command(&mut service, Command::Create { id: "child".into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } });
+    command(
+        &mut service,
+        Command::Create { id: "child".into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), ..Default::default() } },
+    );
     let task = delegation::task_id("child");
-    command(&mut service, Command::SetOrigin { thread: "child".into(), delegated: Some(Some(DelegatedFrom { thread: "parent".into(), task: task.clone(), depth: 1, wake: true, reported: None, delivered: None })), scheduled: None });
-    command(&mut service, Command::Delegated { thread: "parent".into(), agent: Box::new(Subagent { id: task, child: Some("child".into()), kind: TaskKind::Agent, title: "Child".into(), agent_type: Some(delegation::CHAT_AGENT.into()), status: SubagentStatus::Running, background: true, started_at: now(), ..Default::default() }) });
+    command(
+        &mut service,
+        Command::SetOrigin {
+            thread: "child".into(),
+            delegated: Some(Some(DelegatedFrom {
+                thread: "parent".into(),
+                task: task.clone(),
+                depth: 1,
+                wake: true,
+                reported: None,
+                delivered: None,
+            })),
+            scheduled: None,
+        },
+    );
+    command(
+        &mut service,
+        Command::Delegated {
+            thread: "parent".into(),
+            agent: Box::new(Subagent {
+                id: task,
+                child: Some("child".into()),
+                kind: TaskKind::Agent,
+                title: "Child".into(),
+                agent_type: Some(delegation::CHAT_AGENT.into()),
+                status: SubagentStatus::Running,
+                background: true,
+                started_at: now(),
+                ..Default::default()
+            }),
+        },
+    );
     wait(&mut service, "nothing under way", |s| s.engine().unloadable("parent") || s.engine().running_chats("parent") > 0);
     send_to(&mut service, "child", "c1", "Hello child");
     wait(&mut service, "the child's reply", |s| idle_with(s, "child", 1));

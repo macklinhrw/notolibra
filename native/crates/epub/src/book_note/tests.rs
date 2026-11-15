@@ -7,13 +7,28 @@ use crate::highlights::HighlightColor::{Important, Note, Red, Yellow};
 const BOOK: &str = "Books/Letters from a Stoic.epub";
 
 fn first() -> BookHighlight {
-    BookHighlight { cfi: "epubcfi(/6/14!/4/2,/1:0,/1:40)".into(), color: Yellow, text: "Judging from what you tell me".into(), chapter: "Letter II".into() }
+    BookHighlight {
+        cfi: "epubcfi(/6/14!/4/2,/1:0,/1:40)".into(),
+        color: Yellow,
+        text: "Judging from what you tell me".into(),
+        chapter: "Letter II".into(),
+    }
 }
 fn later() -> BookHighlight {
-    BookHighlight { cfi: "epubcfi(/6/14!/4/6,/1:0,/1:20)".into(), color: Red, text: "Be careful, however".into(), chapter: "Letter II".into() }
+    BookHighlight {
+        cfi: "epubcfi(/6/14!/4/6,/1:0,/1:20)".into(),
+        color: Red,
+        text: "Be careful, however".into(),
+        chapter: "Letter II".into(),
+    }
 }
 fn earlier() -> BookHighlight {
-    BookHighlight { cfi: "epubcfi(/6/12!/4/2,/1:0,/1:12)".into(), color: Note, text: "Continue to act thus".into(), chapter: "Letter I".into() }
+    BookHighlight {
+        cfi: "epubcfi(/6/12!/4/2,/1:0,/1:12)".into(),
+        color: Note,
+        text: "Continue to act thus".into(),
+        chapter: "Letter I".into(),
+    }
 }
 fn template() -> String {
     book_note_template(BOOK, "Seneca")
@@ -50,7 +65,10 @@ fn orders_within_a_chapter_and_never_duplicates_a_cfi() {
 fn edits_comments_as_nested_bullets_and_preserves_surrounding_writing() {
     let note = format!("{}\nMy own summary paragraph.\n", add(&template(), &first()));
     let commented = set_highlight_comment(&note, BOOK, &first().cfi, "Restlessness\nsign of a sick mind");
-    assert!(commented.contains(&format!("- Judging from what you tell me ({})\n  - Restlessness\n  - sign of a sick mind\n\nMy own summary paragraph.", link(&first(), "Letter II"))));
+    assert!(commented.contains(&format!(
+        "- Judging from what you tell me ({})\n  - Restlessness\n  - sign of a sick mind\n\nMy own summary paragraph.",
+        link(&first(), "Letter II")
+    )));
     assert_eq!(find_entry(&commented, BOOK, &first().cfi).unwrap().comment, "Restlessness\nsign of a sick mind");
     let edited = set_highlight_comment(&commented, BOOK, &first().cfi, "Only this");
     assert_eq!(find_entry(&edited, BOOK, &first().cfi).unwrap().comment, "Only this");
@@ -87,17 +105,28 @@ fn escapes_markdown_in_quotes_and_ignores_other_books_and_code() {
 fn moves_an_older_notes_own_line_source_links_to_the_end_of_their_quotes_on_the_next_edit() {
     let template = template();
     let (a, b) = (link(&first(), "Letter II"), link(&later(), "Letter II"));
-    let older = format!("{template}\n## Letter II\n\n- Judging from what you tell me\n  {a}\n  - A comment\n- Be careful,\n  however\n  {b}\n\nMy own writing.\n");
+    let older = format!(
+        "{template}\n## Letter II\n\n- Judging from what you tell me\n  {a}\n  - A comment\n- Be careful,\n  however\n  {b}\n\nMy own writing.\n"
+    );
     assert_eq!(note_entries(&older, BOOK).iter().map(|entry| entry.cfi.clone()).collect::<Vec<_>>(), [first().cfi, later().cfi]);
     let changed = set_highlight_color(&older, BOOK, &later().cfi, Note);
     let recoloured = link(&BookHighlight { color: Note, ..later() }, "Letter II");
-    assert_eq!(changed, format!("{template}\n## Letter II\n\n- Judging from what you tell me ({a})\n  - A comment\n- Be careful,\n  however ({recoloured})\n\nMy own writing.\n"));
+    assert_eq!(
+        changed,
+        format!(
+            "{template}\n## Letter II\n\n- Judging from what you tell me ({a})\n  - A comment\n- Be careful,\n  however ({recoloured})\n\nMy own writing.\n"
+        )
+    );
     assert_eq!(find_entry(&changed, BOOK, &first().cfi).unwrap().comment, "A comment");
 }
 
 #[test]
 fn keeps_bookmarks_in_their_own_note_in_book_order_under_chapter_headings() {
-    let page = BookBookmark { cfi: "epubcfi(/6/14!/4/2/1:0)".into(), text: "where they can find hospitality but no real friendships. The same must needs be the case".into(), chapter: "Letter II".into() };
+    let page = BookBookmark {
+        cfi: "epubcfi(/6/14!/4/2/1:0)".into(),
+        text: "where they can find hospitality but no real friendships. The same must needs be the case".into(),
+        chapter: "Letter II".into(),
+    };
     let earlier_page = BookBookmark { cfi: "epubcfi(/6/12!/4/2/1:0)".into(), text: String::new(), chapter: "Letter I".into() };
     let template = bookmark_note_template(BOOK, "Seneca");
     assert_eq!(template, "---\nbookmarks: \"[[Books/Letters from a Stoic.epub]]\"\nauthor: \"Seneca\"\n---\n");
@@ -112,7 +141,10 @@ fn keeps_bookmarks_in_their_own_note_in_book_order_under_chapter_headings() {
             bookmark_link(BOOK, &page.cfi, "Letter II")
         )
     );
-    assert_eq!(bookmark_entries(&note, BOOK).iter().map(|entry| entry.cfi.clone()).collect::<Vec<_>>(), [earlier_page.cfi.clone(), page.cfi.clone()]);
+    assert_eq!(
+        bookmark_entries(&note, BOOK).iter().map(|entry| entry.cfi.clone()).collect::<Vec<_>>(),
+        [earlier_page.cfi.clone(), page.cfi.clone()]
+    );
     // Bookmarks are not highlights, and highlights are not bookmarks.
     assert_eq!(note_entries(&note, BOOK), []);
     assert_eq!(bookmark_entries(&add(&book_note_template(BOOK, ""), &first()), BOOK), []);

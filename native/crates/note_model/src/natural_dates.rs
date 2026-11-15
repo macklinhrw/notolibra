@@ -60,7 +60,17 @@ struct Duration {
 
 impl Duration {
     fn reversed(mut self) -> Duration {
-        for value in [&mut self.year, &mut self.quarter, &mut self.month, &mut self.week, &mut self.day, &mut self.hour, &mut self.minute, &mut self.second, &mut self.millisecond] {
+        for value in [
+            &mut self.year,
+            &mut self.quarter,
+            &mut self.month,
+            &mut self.week,
+            &mut self.day,
+            &mut self.hour,
+            &mut self.minute,
+            &mut self.second,
+            &mut self.millisecond,
+        ] {
             if let Some(v) = value {
                 *v = -*v;
             }
@@ -208,7 +218,10 @@ impl Components {
         self
     }
     fn certain(&self) -> Vec<Component> {
-        [Day, Month, Year, Hour, Minute, Second, Millisecond, Weekday, Meridiem, TimezoneOffset].into_iter().filter(|key| self.is_certain(*key)).collect()
+        [Day, Month, Year, Hour, Minute, Second, Millisecond, Weekday, Meridiem, TimezoneOffset]
+            .into_iter()
+            .filter(|key| self.is_certain(*key))
+            .collect()
     }
 
     fn is_only_date(&self) -> bool {
@@ -226,7 +239,16 @@ impl Components {
 
     fn is_valid_date(&self) -> bool {
         let year = self.num(Year);
-        let mut date = JsDate::utc(self.reference.zone, year, self.num(Month) - 1, self.num(Day), self.num(Hour), self.num(Minute), self.num(Second), self.num(Millisecond));
+        let mut date = JsDate::utc(
+            self.reference.zone,
+            year,
+            self.num(Month) - 1,
+            self.num(Day),
+            self.num(Hour),
+            self.num(Minute),
+            self.num(Second),
+            self.num(Millisecond),
+        );
         date.set_utc_full_year(year);
         if date.utc_full_year() != year || date.utc_month() != self.num(Month) - 1 || date.utc_date() != self.num(Day) {
             return false;
@@ -242,7 +264,16 @@ impl Components {
 
     fn date_without_timezone(&self) -> JsDate {
         let year = self.num(Year);
-        let mut date = JsDate::local(self.reference.zone, year, self.num(Month) - 1, self.num(Day), self.num(Hour), self.num(Minute), self.num(Second), self.num(Millisecond));
+        let mut date = JsDate::local(
+            self.reference.zone,
+            year,
+            self.num(Month) - 1,
+            self.num(Day),
+            self.num(Hour),
+            self.num(Minute),
+            self.num(Second),
+            self.num(Millisecond),
+        );
         date.set_full_year(year);
         date
     }
@@ -253,7 +284,16 @@ impl Components {
             None => self.date_without_timezone(),
             Some(offset) => {
                 let year = self.num(Year);
-                let mut date = JsDate::utc(self.reference.zone, year, self.num(Month) - 1, self.num(Day), self.num(Hour), self.num(Minute), self.num(Second), self.num(Millisecond));
+                let mut date = JsDate::utc(
+                    self.reference.zone,
+                    year,
+                    self.num(Month) - 1,
+                    self.num(Day),
+                    self.num(Hour),
+                    self.num(Minute),
+                    self.num(Second),
+                    self.num(Millisecond),
+                );
                 date.set_utc_full_year(year);
                 JsDate::new(date.time - offset * 60_000, self.reference.zone)
             }
@@ -379,38 +419,161 @@ struct Context<'a> {
 // ---- Dictionaries (locales/en/constants.js) ----
 
 const WEEKDAYS: &[(&str, i64)] = &[
-    ("sunday", 0), ("sun", 0), ("sun.", 0), ("monday", 1), ("mon", 1), ("mon.", 1), ("tuesday", 2), ("tue", 2), ("tue.", 2),
-    ("wednesday", 3), ("wed", 3), ("wed.", 3), ("thursday", 4), ("thurs", 4), ("thurs.", 4), ("thur", 4), ("thur.", 4),
-    ("thu", 4), ("thu.", 4), ("friday", 5), ("fri", 5), ("fri.", 5), ("saturday", 6), ("sat", 6), ("sat.", 6),
+    ("sunday", 0),
+    ("sun", 0),
+    ("sun.", 0),
+    ("monday", 1),
+    ("mon", 1),
+    ("mon.", 1),
+    ("tuesday", 2),
+    ("tue", 2),
+    ("tue.", 2),
+    ("wednesday", 3),
+    ("wed", 3),
+    ("wed.", 3),
+    ("thursday", 4),
+    ("thurs", 4),
+    ("thurs.", 4),
+    ("thur", 4),
+    ("thur.", 4),
+    ("thu", 4),
+    ("thu.", 4),
+    ("friday", 5),
+    ("fri", 5),
+    ("fri.", 5),
+    ("saturday", 6),
+    ("sat", 6),
+    ("sat.", 6),
 ];
 const FULL_MONTHS: &[(&str, i64)] = &[
-    ("january", 1), ("february", 2), ("march", 3), ("april", 4), ("may", 5), ("june", 6), ("july", 7), ("august", 8),
-    ("september", 9), ("october", 10), ("november", 11), ("december", 12),
+    ("january", 1),
+    ("february", 2),
+    ("march", 3),
+    ("april", 4),
+    ("may", 5),
+    ("june", 6),
+    ("july", 7),
+    ("august", 8),
+    ("september", 9),
+    ("october", 10),
+    ("november", 11),
+    ("december", 12),
 ];
 const SHORT_MONTHS: &[(&str, i64)] = &[
-    ("jan", 1), ("jan.", 1), ("feb", 2), ("feb.", 2), ("mar", 3), ("mar.", 3), ("apr", 4), ("apr.", 4), ("jun", 6), ("jun.", 6),
-    ("jul", 7), ("jul.", 7), ("aug", 8), ("aug.", 8), ("sep", 9), ("sep.", 9), ("sept", 9), ("sept.", 9), ("oct", 10),
-    ("oct.", 10), ("nov", 11), ("nov.", 11), ("dec", 12), ("dec.", 12),
+    ("jan", 1),
+    ("jan.", 1),
+    ("feb", 2),
+    ("feb.", 2),
+    ("mar", 3),
+    ("mar.", 3),
+    ("apr", 4),
+    ("apr.", 4),
+    ("jun", 6),
+    ("jun.", 6),
+    ("jul", 7),
+    ("jul.", 7),
+    ("aug", 8),
+    ("aug.", 8),
+    ("sep", 9),
+    ("sep.", 9),
+    ("sept", 9),
+    ("sept.", 9),
+    ("oct", 10),
+    ("oct.", 10),
+    ("nov", 11),
+    ("nov.", 11),
+    ("dec", 12),
+    ("dec.", 12),
 ];
 const INTEGER_WORDS: &[(&str, i64)] = &[
-    ("one", 1), ("two", 2), ("three", 3), ("four", 4), ("five", 5), ("six", 6), ("seven", 7), ("eight", 8), ("nine", 9),
-    ("ten", 10), ("eleven", 11), ("twelve", 12),
+    ("one", 1),
+    ("two", 2),
+    ("three", 3),
+    ("four", 4),
+    ("five", 5),
+    ("six", 6),
+    ("seven", 7),
+    ("eight", 8),
+    ("nine", 9),
+    ("ten", 10),
+    ("eleven", 11),
+    ("twelve", 12),
 ];
 const ORDINAL_WORDS: &[(&str, i64)] = &[
-    ("first", 1), ("second", 2), ("third", 3), ("fourth", 4), ("fifth", 5), ("sixth", 6), ("seventh", 7), ("eighth", 8),
-    ("ninth", 9), ("tenth", 10), ("eleventh", 11), ("twelfth", 12), ("thirteenth", 13), ("fourteenth", 14), ("fifteenth", 15),
-    ("sixteenth", 16), ("seventeenth", 17), ("eighteenth", 18), ("nineteenth", 19), ("twentieth", 20), ("twenty first", 21),
-    ("twenty-first", 21), ("twenty second", 22), ("twenty-second", 22), ("twenty third", 23), ("twenty-third", 23),
-    ("twenty fourth", 24), ("twenty-fourth", 24), ("twenty fifth", 25), ("twenty-fifth", 25), ("twenty sixth", 26),
-    ("twenty-sixth", 26), ("twenty seventh", 27), ("twenty-seventh", 27), ("twenty eighth", 28), ("twenty-eighth", 28),
-    ("twenty ninth", 29), ("twenty-ninth", 29), ("thirtieth", 30), ("thirty first", 31), ("thirty-first", 31),
+    ("first", 1),
+    ("second", 2),
+    ("third", 3),
+    ("fourth", 4),
+    ("fifth", 5),
+    ("sixth", 6),
+    ("seventh", 7),
+    ("eighth", 8),
+    ("ninth", 9),
+    ("tenth", 10),
+    ("eleventh", 11),
+    ("twelfth", 12),
+    ("thirteenth", 13),
+    ("fourteenth", 14),
+    ("fifteenth", 15),
+    ("sixteenth", 16),
+    ("seventeenth", 17),
+    ("eighteenth", 18),
+    ("nineteenth", 19),
+    ("twentieth", 20),
+    ("twenty first", 21),
+    ("twenty-first", 21),
+    ("twenty second", 22),
+    ("twenty-second", 22),
+    ("twenty third", 23),
+    ("twenty-third", 23),
+    ("twenty fourth", 24),
+    ("twenty-fourth", 24),
+    ("twenty fifth", 25),
+    ("twenty-fifth", 25),
+    ("twenty sixth", 26),
+    ("twenty-sixth", 26),
+    ("twenty seventh", 27),
+    ("twenty-seventh", 27),
+    ("twenty eighth", 28),
+    ("twenty-eighth", 28),
+    ("twenty ninth", 29),
+    ("twenty-ninth", 29),
+    ("thirtieth", 30),
+    ("thirty first", 31),
+    ("thirty-first", 31),
 ];
 const TIME_UNITS: &[(&str, &str)] = &[
-    ("s", "second"), ("sec", "second"), ("second", "second"), ("seconds", "second"), ("m", "minute"), ("min", "minute"),
-    ("mins", "minute"), ("minute", "minute"), ("minutes", "minute"), ("h", "hour"), ("hr", "hour"), ("hrs", "hour"),
-    ("hour", "hour"), ("hours", "hour"), ("d", "day"), ("day", "day"), ("days", "day"), ("w", "week"), ("week", "week"),
-    ("weeks", "week"), ("mo", "month"), ("mon", "month"), ("mos", "month"), ("month", "month"), ("months", "month"),
-    ("qtr", "quarter"), ("quarter", "quarter"), ("quarters", "quarter"), ("y", "year"), ("yr", "year"), ("year", "year"),
+    ("s", "second"),
+    ("sec", "second"),
+    ("second", "second"),
+    ("seconds", "second"),
+    ("m", "minute"),
+    ("min", "minute"),
+    ("mins", "minute"),
+    ("minute", "minute"),
+    ("minutes", "minute"),
+    ("h", "hour"),
+    ("hr", "hour"),
+    ("hrs", "hour"),
+    ("hour", "hour"),
+    ("hours", "hour"),
+    ("d", "day"),
+    ("day", "day"),
+    ("days", "day"),
+    ("w", "week"),
+    ("week", "week"),
+    ("weeks", "week"),
+    ("mo", "month"),
+    ("mon", "month"),
+    ("mos", "month"),
+    ("month", "month"),
+    ("months", "month"),
+    ("qtr", "quarter"),
+    ("quarter", "quarter"),
+    ("quarters", "quarter"),
+    ("y", "year"),
+    ("yr", "year"),
+    ("year", "year"),
     ("years", "year"),
 ];
 
@@ -509,16 +672,20 @@ fn parse_number(text: &str) -> f64 {
 /// `parseFloat`: the longest leading decimal number.
 fn parse_float(text: &str) -> f64 {
     let text = text.trim_start();
-    let end = text.char_indices().scan(false, |dot, (i, c)| {
-        if c.is_ascii_digit() || (c == '.' && !*dot) {
-            if c == '.' {
-                *dot = true;
+    let end = text
+        .char_indices()
+        .scan(false, |dot, (i, c)| {
+            if c.is_ascii_digit() || (c == '.' && !*dot) {
+                if c == '.' {
+                    *dot = true;
+                }
+                Some(i + 1)
+            } else {
+                None
             }
-            Some(i + 1)
-        } else {
-            None
-        }
-    }).last().unwrap_or(0);
+        })
+        .last()
+        .unwrap_or(0);
     text[..end].parse().unwrap_or(f64::NAN)
 }
 
@@ -550,11 +717,7 @@ fn parse_ordinal(text: &str) -> i64 {
 
 /// `findMostLikelyADYear`.
 fn likely_ad_year(year: i64) -> i64 {
-    if year < 100 {
-        if year > 50 { year + 1900 } else { year + 2000 }
-    } else {
-        year
-    }
+    if year < 100 { if year > 50 { year + 1900 } else { year + 2000 } } else { year }
 }
 
 /// `parseYear`.
@@ -803,25 +966,37 @@ fn inner_pattern(parser: Parser) -> String {
     let p = patterns();
     let (months, weekdays, units, ordinal, year, time_units) = (&p.months, &p.weekdays, &p.units, &p.ordinal, &p.year, &p.time_units);
     match parser {
-        Parser::QuickAddWords => r"(?<![A-Za-z0-9_])(tod|tom|tmrw|tmr|next week|this weekend|next weekend|weekend)(?![A-Za-z0-9_])".to_string(),
+        Parser::QuickAddWords => {
+            r"(?<![A-Za-z0-9_])(tod|tom|tmrw|tmr|next week|this weekend|next weekend|weekend)(?![A-Za-z0-9_])".to_string()
+        }
         Parser::YearMonthDay => format!(r"([0-9]{{4}})[-./\s](?:({months})|([0-9]{{1,2}}))[-./\s]([0-9]{{1,2}}){END}"),
-        Parser::Iso => format!(r"([0-9]{{4}})-([0-9]{{1,2}})-([0-9]{{1,2}})(?:T([0-9]{{1,2}}):([0-9]{{1,2}})(?::([0-9]{{1,2}})(?:\.([0-9]{{1,4}}))?)?(Z|([+-][0-9]{{2}}):?([0-9]{{2}})?)?)?{END}"),
-        Parser::SlashDate => r"([^0-9]|^)([0-3]{0,1}[0-9]{1})[/.\-]([0-3]{0,1}[0-9]{1})(?:[/.\-]([0-9]{4}|[0-9]{2}))?([^A-Za-z0-9_]|$)".to_string(),
-        Parser::TimeUnitWithin => format!(r"(?:(?:within|in|for)\s*)?(?:(?:about|around|roughly|approximately|just)\s*(?:~\s*)?)?({time_units}){END}"),
+        Parser::Iso => format!(
+            r"([0-9]{{4}})-([0-9]{{1,2}})-([0-9]{{1,2}})(?:T([0-9]{{1,2}}):([0-9]{{1,2}})(?::([0-9]{{1,2}})(?:\.([0-9]{{1,4}}))?)?(Z|([+-][0-9]{{2}}):?([0-9]{{2}})?)?)?{END}"
+        ),
+        Parser::SlashDate => {
+            r"([^0-9]|^)([0-3]{0,1}[0-9]{1})[/.\-]([0-3]{0,1}[0-9]{1})(?:[/.\-]([0-9]{4}|[0-9]{2}))?([^A-Za-z0-9_]|$)".to_string()
+        }
+        Parser::TimeUnitWithin => {
+            format!(r"(?:(?:within|in|for)\s*)?(?:(?:about|around|roughly|approximately|just)\s*(?:~\s*)?)?({time_units}){END}")
+        }
         Parser::MonthNameLittleEndian => format!(
             r"(?:on\s{{0,3}})?({ordinal})(?:\s{{0,3}}(?:to|-|–|until|through|till)\s{{0,3}}({ordinal}))?(?:-|/|\s{{0,3}}(?:of)?\s{{0,3}})({months})(?:(?:-|/|,?\s{{0,3}})({year}(?![A-Za-z0-9_])))?{END}"
         ),
         Parser::MonthNameMiddleEndian => format!(
             r"({months})(?:-|/|\s*,?\s*)({ordinal})(?!\s*(?:am|pm))\s*(?:(?:to|-)\s*({ordinal})\s*)?(?:(?:-|/|\s*,\s*|\s+)({year}))?{END}(?!:[0-9])"
         ),
-        Parser::Weekday => format!(r"(?:(?:,|\(|（)\s*)?(?:on\s*?)?(?:(this|last|past|next)\s*)?({weekdays}|weekend|weekday)(?:\s*(?:,|\)|）))?(?:\s*(?:of\s*)?(this|last|past|next)\s*week)?{END}"),
+        Parser::Weekday => format!(
+            r"(?:(?:,|\(|（)\s*)?(?:on\s*?)?(?:(this|last|past|next)\s*)?({weekdays}|weekend|weekday)(?:\s*(?:,|\)|）))?(?:\s*(?:of\s*)?(this|last|past|next)\s*week)?{END}"
+        ),
         Parser::SlashMonth => r"([0-9]|0[1-9]|1[012])/([0-9]{4})".to_string(),
         Parser::TimeExpression => format!(
             r"(^|\s|T|{B})(?:(?:at|from)\s*)??([0-9]{{1,4}})(?:(?:\.|:|：)([0-9]{{1,2}})(?:(?::|：)([0-9]{{2}})(?:\.([0-9]{{1,6}}))?)?)?(?:\s*(a\.m\.|p\.m\.|am?|pm?))?(?:\s*(?:o[^A-Za-z0-9_]*clock|at\s*night|in\s*the\s*(?:morning|afternoon)))?(?!/){END}"
         ),
         Parser::TimeUnitAgo => format!(r"({time_units})\s{{0,5}}(?:ago|before|earlier){END}"),
         Parser::TimeUnitLater => format!(r"({time_units})\s{{0,5}}(?:later|after|from now|henceforth|forward|out){END}"),
-        Parser::YearMonthName => format!(r"((?:[1-9][0-9]{{0,3}}\s{{0,2}}(?:BE|AD|BC|BCE|CE)|[1-9][0-9]{{3}}))(?:\s*[-./,]?\s*|\s+of\s+)({months})(?=[^\sA-Za-z0-9_]|\s+[^0-9]|\s+$|$)"),
+        Parser::YearMonthName => format!(
+            r"((?:[1-9][0-9]{{0,3}}\s{{0,2}}(?:BE|AD|BC|BCE|CE)|[1-9][0-9]{{3}}))(?:\s*[-./,]?\s*|\s+of\s+)({months})(?=[^\sA-Za-z0-9_]|\s+[^0-9]|\s+$|$)"
+        ),
         Parser::CasualDate => format!(r"(now|today|tonight|tomorrow|overmorrow|tmr|tmrw|yesterday|last\s*night){END}"),
         Parser::CasualTime => format!(r"(?:this)?\s{{0,3}}(morning|afternoon|evening|night|midnight|midday|noon){END}"),
         Parser::MonthName => format!(r"((?:in)\s*)?({months})\s*(?:(?:,|-|of)?\s*({year})?)?(?=[^\sA-Za-z0-9_]|\s+[^0-9]|\s+$|$)"),
@@ -873,10 +1048,8 @@ fn execute(context: &Context, parser: Parser) -> Vec<ParsedDate> {
     while from <= text.len() {
         let Ok(Some(caps)) = re.captures(&text[from..]) else { break };
         let whole = caps.get(0).unwrap();
-        let mut m = Match {
-            index: from + whole.start(),
-            groups: (0..caps.len()).map(|i| caps.get(i).map(|g| g.as_str().to_string())).collect(),
-        };
+        let mut m =
+            Match { index: from + whole.start(), groups: (0..caps.len()).map(|i| caps.get(i).map(|g| g.as_str().to_string())).collect() };
         if word_bounded(parser) {
             // AbstractParserWithWordBoundaryChecking.extract drops the boundary group.
             let header = m.s(1).len();
@@ -1232,9 +1405,12 @@ pub(crate) fn local_day(zone: Zone, year: i64, month: i64, day: i64) -> JsDate {
 
 // ---- Time expressions (common/parsers/AbstractTimeExpressionParser.js, ENTimeExpressionParser) ----
 
-cached!(following_time, format!(
-    r"(?i)^(\s*(?:-|–|~|〜|to|until|through|till|\?)\s*)([0-9]{{1,4}})(?:(?:\.|:|：)([0-9]{{1,2}})(?:(?:\.|:|：)([0-9]{{1,2}})(?:\.([0-9]{{1,6}}))?)?)?(?:\s*(a\.m\.|p\.m\.|am?|pm?))?(?!/){END}"
-));
+cached!(
+    following_time,
+    format!(
+        r"(?i)^(\s*(?:-|–|~|〜|to|until|through|till|\?)\s*)([0-9]{{1,4}})(?:(?:\.|:|：)([0-9]{{1,2}})(?:(?:\.|:|：)([0-9]{{1,2}})(?:\.([0-9]{{1,6}}))?)?)?(?:\s*(a\.m\.|p\.m\.|am?|pm?))?(?!/){END}"
+    )
+);
 
 fn time_expression(context: &Context, m: &mut Match) -> Option<Extracted> {
     let Some(start) = primary_time(context, m) else {
@@ -1250,13 +1426,16 @@ fn time_expression(context: &Context, m: &mut Match) -> Option<Extracted> {
     let mut result = ParsedDate { index, text: text.clone(), start, end: None };
     m.index += m.s(0).len();
     let remaining = &context.text[m.index.min(context.text.len())..];
-    let following = following_time().captures(remaining).ok().flatten().map(|caps| Match {
-        index: 0,
-        groups: (0..caps.len()).map(|i| caps.get(i).map(|g| g.as_str().to_string())).collect(),
-    });
+    let following = following_time()
+        .captures(remaining)
+        .ok()
+        .flatten()
+        .map(|caps| Match { index: 0, groups: (0..caps.len()).map(|i| caps.get(i).map(|g| g.as_str().to_string())).collect() });
     if test(cached_regex(r"^[0-9]{3,4}"), &text) {
         if let Some(f) = &following {
-            if test(cached_regex(r"^\s*([+-])\s*[0-9]{2,4}$"), f.s(0)) || test(cached_regex(r"^\s*([+-])\s*[0-9]{2}[^A-Za-z0-9_][0-9]{2}"), f.s(0)) {
+            if test(cached_regex(r"^\s*([+-])\s*[0-9]{2,4}$"), f.s(0))
+                || test(cached_regex(r"^\s*([+-])\s*[0-9]{2}[^A-Za-z0-9_][0-9]{2}"), f.s(0))
+            {
                 return None;
             }
         }
@@ -1468,7 +1647,8 @@ fn following_time_components(context: &Context, m: &Match, result: &mut ParsedDa
 
 fn check_without_following(result: ParsedDate) -> Option<ParsedDate> {
     let text = &result.text;
-    if test(cached_regex(r"^[0-9]$"), text) || test(cached_regex(r"^[0-9][0-9][0-9]+$"), text) || test(cached_regex(r"[0-9][apAP]$"), text) {
+    if test(cached_regex(r"^[0-9]$"), text) || test(cached_regex(r"^[0-9][0-9][0-9]+$"), text) || test(cached_regex(r"[0-9][apAP]$"), text)
+    {
         return None;
     }
     if let Ok(Some(caps)) = cached_regex(r"[^0-9:.]([0-9][0-9.]+)$").captures(text) {
@@ -1625,7 +1805,10 @@ fn merge_weekday(context: &Context, results: Vec<ParsedDate>) -> Vec<ParsedDate>
         context,
         results,
         |between, current, next| {
-            current.start.is_only_weekday() && !current.start.is_certain(Hour) && next.start.is_certain(Day) && test(cached_regex(r"^,?\s*$"), between)
+            current.start.is_only_weekday()
+                && !current.start.is_certain(Hour)
+                && next.start.is_certain(Day)
+                && test(cached_regex(r"^,?\s*$"), between)
         },
         |between, current, next| {
             let mut result = next.clone();
@@ -1667,7 +1850,8 @@ fn merge_date_time_component(date: &Components, time: &Components) -> Components
     if time.is_certain(TimezoneOffset) {
         c.assign(TimezoneOffset, time.num(TimezoneOffset));
     }
-    let date_meridiem = date.get(Meridiem).is_some() && (date.is_certain(Meridiem) || date.tags.iter().any(|t| t.starts_with("casualReference/")));
+    let date_meridiem =
+        date.get(Meridiem).is_some() && (date.is_certain(Meridiem) || date.tags.iter().any(|t| t.starts_with("casualReference/")));
     if time.is_certain(Meridiem) {
         c.assign(Meridiem, time.num(Meridiem));
     } else if time.get(Meridiem).is_some() && !date_meridiem {
@@ -1716,11 +1900,13 @@ fn merge_date_time(context: &Context, results: Vec<ParsedDate>) -> Vec<ParsedDat
         context,
         results,
         |between, current, next| {
-            ((current.start.is_only_date() && next.start.is_only_time()) || (next.start.is_only_date() && current.start.is_only_time())) && test(date_time_between(), between)
+            ((current.start.is_only_date() && next.start.is_only_time()) || (next.start.is_only_date() && current.start.is_only_time()))
+                && test(date_time_between(), between)
         },
         |between, current, next| {
             let (index, text) = (current.index, format!("{}{}{}", current.text, between, next.text));
-            let mut result = if current.start.is_only_date() { merge_date_time_result(current, &next) } else { merge_date_time_result(next, &current) };
+            let mut result =
+                if current.start.is_only_date() { merge_date_time_result(current, &next) } else { merge_date_time_result(next, &current) };
             result.index = index;
             result.text = text;
             result
@@ -1732,35 +1918,202 @@ fn merge_date_time(context: &Context, results: Vec<ParsedDate>) -> Vec<ParsedDat
 enum TimezoneRule {
     Fixed(i64),
     /// Offsets during and outside daylight time; `us` picks the American rules.
-    Dst { during: i64, outside: i64, us: bool },
+    Dst {
+        during: i64,
+        outside: i64,
+        us: bool,
+    },
 }
 
 fn timezone_rule(abbr: &str) -> Option<TimezoneRule> {
     const FIXED: &[(&str, i64)] = &[
-        ("ACDT", 630), ("ACST", 570), ("ADT", -180), ("AEDT", 660), ("AEST", 600), ("AFT", 270), ("AKDT", -480), ("AKST", -540),
-        ("ALMT", 360), ("AMST", -180), ("AMT", -240), ("ANAST", 720), ("ANAT", 720), ("AQTT", 300), ("ART", -180), ("AST", -240),
-        ("AWDT", 540), ("AWST", 480), ("AZOST", 0), ("AZOT", -60), ("AZST", 300), ("AZT", 240), ("BNT", 480), ("BOT", -240),
-        ("BRST", -120), ("BRT", -180), ("BST", 60), ("BTT", 360), ("CAST", 480), ("CAT", 120), ("CCT", 390), ("CDT", -300),
-        ("CEST", 120), ("CHADT", 825), ("CHAST", 765), ("CKT", -600), ("CLST", -180), ("CLT", -240), ("COT", -300), ("CST", -360),
-        ("CVT", -60), ("CXT", 420), ("DAVT", 420), ("EASST", -300), ("EAST", -360), ("EAT", 180), ("ECT", -300), ("EDT", -240),
-        ("EEST", 180), ("EET", 120), ("EGST", 0), ("EGT", -60), ("EST", -300), ("FJST", 780), ("FJT", 720), ("FKST", -180),
-        ("FKT", -240), ("FNT", -120), ("GALT", -360), ("GAMT", -540), ("GET", 240), ("GFT", -180), ("GILT", 720), ("GMT", 0),
-        ("GST", 240), ("GYT", -240), ("HAA", -180), ("HAC", -300), ("HADT", -540), ("HAE", -240), ("HAP", -420), ("HAR", -360),
-        ("HAST", -600), ("HAT", -90), ("HAY", -480), ("HKT", 480), ("HLV", -210), ("HNA", -240), ("HNC", -360), ("HNE", -300),
-        ("HNP", -480), ("HNR", -420), ("HNT", -150), ("HNY", -540), ("HOVT", 420), ("ICT", 420), ("IDT", 180), ("IOT", 360),
-        ("IRDT", 270), ("IRKST", 540), ("IRKT", 540), ("IRST", 210), ("IST", 330), ("JST", 540), ("KGT", 360), ("KRAST", 480),
-        ("KRAT", 480), ("KST", 540), ("KUYT", 240), ("LHDT", 660), ("LHST", 630), ("LINT", 840), ("MAGST", 720), ("MAGT", 720),
-        ("MART", -510), ("MAWT", 300), ("MDT", -360), ("MESZ", 120), ("MEZ", 60), ("MHT", 720), ("MMT", 390), ("MSD", 240),
-        ("MSK", 180), ("MST", -420), ("MUT", 240), ("MVT", 300), ("MYT", 480), ("NCT", 660), ("NDT", -90), ("NFT", 690),
-        ("NOVST", 420), ("NOVT", 360), ("NPT", 345), ("NST", -150), ("NUT", -660), ("NZDT", 780), ("NZST", 720), ("OMSST", 420),
-        ("OMST", 420), ("PDT", -420), ("PET", -300), ("PETST", 720), ("PETT", 720), ("PGT", 600), ("PHOT", 780), ("PHT", 480),
-        ("PKT", 300), ("PMDT", -120), ("PMST", -180), ("PONT", 660), ("PST", -480), ("PWT", 540), ("PYST", -180), ("PYT", -240),
-        ("RET", 240), ("SAMT", 240), ("SAST", 120), ("SBT", 660), ("SCT", 240), ("SGT", 480), ("SRT", -180), ("SST", -660),
-        ("TAHT", -600), ("TFT", 300), ("TJT", 300), ("TKT", 780), ("TLT", 540), ("TMT", 300), ("TVT", 720), ("ULAT", 480),
-        ("UTC", 0), ("UYST", -120), ("UYT", -180), ("UZT", 300), ("VET", -210), ("VLAST", 660), ("VLAT", 660), ("VUT", 660),
-        ("WAST", 120), ("WAT", 60), ("WEST", 60), ("WESZ", 60), ("WET", 0), ("WEZ", 0), ("WFT", 720), ("WGST", -120),
-        ("WGT", -180), ("WIB", 420), ("WIT", 540), ("WITA", 480), ("WST", 780), ("WT", 0), ("YAKST", 600), ("YAKT", 600),
-        ("YAPT", 600), ("YEKST", 360), ("YEKT", 360),
+        ("ACDT", 630),
+        ("ACST", 570),
+        ("ADT", -180),
+        ("AEDT", 660),
+        ("AEST", 600),
+        ("AFT", 270),
+        ("AKDT", -480),
+        ("AKST", -540),
+        ("ALMT", 360),
+        ("AMST", -180),
+        ("AMT", -240),
+        ("ANAST", 720),
+        ("ANAT", 720),
+        ("AQTT", 300),
+        ("ART", -180),
+        ("AST", -240),
+        ("AWDT", 540),
+        ("AWST", 480),
+        ("AZOST", 0),
+        ("AZOT", -60),
+        ("AZST", 300),
+        ("AZT", 240),
+        ("BNT", 480),
+        ("BOT", -240),
+        ("BRST", -120),
+        ("BRT", -180),
+        ("BST", 60),
+        ("BTT", 360),
+        ("CAST", 480),
+        ("CAT", 120),
+        ("CCT", 390),
+        ("CDT", -300),
+        ("CEST", 120),
+        ("CHADT", 825),
+        ("CHAST", 765),
+        ("CKT", -600),
+        ("CLST", -180),
+        ("CLT", -240),
+        ("COT", -300),
+        ("CST", -360),
+        ("CVT", -60),
+        ("CXT", 420),
+        ("DAVT", 420),
+        ("EASST", -300),
+        ("EAST", -360),
+        ("EAT", 180),
+        ("ECT", -300),
+        ("EDT", -240),
+        ("EEST", 180),
+        ("EET", 120),
+        ("EGST", 0),
+        ("EGT", -60),
+        ("EST", -300),
+        ("FJST", 780),
+        ("FJT", 720),
+        ("FKST", -180),
+        ("FKT", -240),
+        ("FNT", -120),
+        ("GALT", -360),
+        ("GAMT", -540),
+        ("GET", 240),
+        ("GFT", -180),
+        ("GILT", 720),
+        ("GMT", 0),
+        ("GST", 240),
+        ("GYT", -240),
+        ("HAA", -180),
+        ("HAC", -300),
+        ("HADT", -540),
+        ("HAE", -240),
+        ("HAP", -420),
+        ("HAR", -360),
+        ("HAST", -600),
+        ("HAT", -90),
+        ("HAY", -480),
+        ("HKT", 480),
+        ("HLV", -210),
+        ("HNA", -240),
+        ("HNC", -360),
+        ("HNE", -300),
+        ("HNP", -480),
+        ("HNR", -420),
+        ("HNT", -150),
+        ("HNY", -540),
+        ("HOVT", 420),
+        ("ICT", 420),
+        ("IDT", 180),
+        ("IOT", 360),
+        ("IRDT", 270),
+        ("IRKST", 540),
+        ("IRKT", 540),
+        ("IRST", 210),
+        ("IST", 330),
+        ("JST", 540),
+        ("KGT", 360),
+        ("KRAST", 480),
+        ("KRAT", 480),
+        ("KST", 540),
+        ("KUYT", 240),
+        ("LHDT", 660),
+        ("LHST", 630),
+        ("LINT", 840),
+        ("MAGST", 720),
+        ("MAGT", 720),
+        ("MART", -510),
+        ("MAWT", 300),
+        ("MDT", -360),
+        ("MESZ", 120),
+        ("MEZ", 60),
+        ("MHT", 720),
+        ("MMT", 390),
+        ("MSD", 240),
+        ("MSK", 180),
+        ("MST", -420),
+        ("MUT", 240),
+        ("MVT", 300),
+        ("MYT", 480),
+        ("NCT", 660),
+        ("NDT", -90),
+        ("NFT", 690),
+        ("NOVST", 420),
+        ("NOVT", 360),
+        ("NPT", 345),
+        ("NST", -150),
+        ("NUT", -660),
+        ("NZDT", 780),
+        ("NZST", 720),
+        ("OMSST", 420),
+        ("OMST", 420),
+        ("PDT", -420),
+        ("PET", -300),
+        ("PETST", 720),
+        ("PETT", 720),
+        ("PGT", 600),
+        ("PHOT", 780),
+        ("PHT", 480),
+        ("PKT", 300),
+        ("PMDT", -120),
+        ("PMST", -180),
+        ("PONT", 660),
+        ("PST", -480),
+        ("PWT", 540),
+        ("PYST", -180),
+        ("PYT", -240),
+        ("RET", 240),
+        ("SAMT", 240),
+        ("SAST", 120),
+        ("SBT", 660),
+        ("SCT", 240),
+        ("SGT", 480),
+        ("SRT", -180),
+        ("SST", -660),
+        ("TAHT", -600),
+        ("TFT", 300),
+        ("TJT", 300),
+        ("TKT", 780),
+        ("TLT", 540),
+        ("TMT", 300),
+        ("TVT", 720),
+        ("ULAT", 480),
+        ("UTC", 0),
+        ("UYST", -120),
+        ("UYT", -180),
+        ("UZT", 300),
+        ("VET", -210),
+        ("VLAST", 660),
+        ("VLAT", 660),
+        ("VUT", 660),
+        ("WAST", 120),
+        ("WAT", 60),
+        ("WEST", 60),
+        ("WESZ", 60),
+        ("WET", 0),
+        ("WEZ", 0),
+        ("WFT", 720),
+        ("WGST", -120),
+        ("WGT", -180),
+        ("WIB", 420),
+        ("WIT", 540),
+        ("WITA", 480),
+        ("WST", 780),
+        ("WT", 0),
+        ("YAKST", 600),
+        ("YAKT", 600),
+        ("YAPT", 600),
+        ("YEKST", 360),
+        ("YEKT", 360),
     ];
     if let Some(offset) = lookup(FIXED, abbr) {
         return Some(TimezoneRule::Fixed(offset));
@@ -1965,13 +2318,19 @@ fn merge_date_range(context: &Context, results: Vec<ParsedDate>) -> Vec<ParsedDa
                 if to.start.is_only_weekday() && shifted(to_date, Duration { day: Some(7.), ..Default::default() }).time > from_date.time {
                     let d = shifted(to_date, Duration { day: Some(7.), ..Default::default() });
                     to.start.imply(Day, d.date()).imply(Month, d.month() + 1).imply(Year, d.full_year());
-                } else if from.start.is_only_weekday() && shifted(from_date, Duration { day: Some(-7.), ..Default::default() }).time < to_date.time {
+                } else if from.start.is_only_weekday()
+                    && shifted(from_date, Duration { day: Some(-7.), ..Default::default() }).time < to_date.time
+                {
                     let d = shifted(from_date, Duration { day: Some(-7.), ..Default::default() });
                     from.start.imply(Day, d.date()).imply(Month, d.month() + 1).imply(Year, d.full_year());
-                } else if to.start.is_date_with_unknown_year() && shifted(to_date, Duration { year: Some(1.), ..Default::default() }).time > from_date.time {
+                } else if to.start.is_date_with_unknown_year()
+                    && shifted(to_date, Duration { year: Some(1.), ..Default::default() }).time > from_date.time
+                {
                     let d = shifted(to_date, Duration { year: Some(1.), ..Default::default() });
                     to.start.imply(Year, d.full_year());
-                } else if from.start.is_date_with_unknown_year() && shifted(from_date, Duration { year: Some(-1.), ..Default::default() }).time < to_date.time {
+                } else if from.start.is_date_with_unknown_year()
+                    && shifted(from_date, Duration { year: Some(-1.), ..Default::default() }).time < to_date.time
+                {
                     let d = shifted(from_date, Duration { year: Some(-1.), ..Default::default() });
                     from.start.imply(Year, d.full_year());
                 } else {
@@ -1979,7 +2338,11 @@ fn merge_date_range(context: &Context, results: Vec<ParsedDate>) -> Vec<ParsedDa
                 }
             }
             let index = from.index.min(to.index);
-            let text = if from.index < to.index { format!("{}{}{}", from.text, between, to.text) } else { format!("{}{}{}", to.text, between, from.text) };
+            let text = if from.index < to.index {
+                format!("{}{}{}", from.text, between, to.text)
+            } else {
+                format!("{}{}{}", to.text, between, from.text)
+            };
             ParsedDate { index, text, start: from.start, end: Some(to.start) }
         },
     )

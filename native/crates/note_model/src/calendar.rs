@@ -45,7 +45,11 @@ pub fn date_key_of(date: JsDate) -> String {
 /// `parseDay`: a valid YYYY-MM-DD.
 pub fn parse_day(value: &str) -> Option<Day> {
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' || !bytes.iter().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit()) {
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes.iter().enumerate().all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
         return None;
     }
     let year: i64 = value[..4].parse().ok()?;
@@ -66,7 +70,8 @@ pub fn days_between(from: &str, to: &str) -> Option<i64> {
 }
 
 pub const WEEKDAY_NAMES: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
-pub const MONTH_NAMES: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+pub const MONTH_NAMES: [&str; 12] =
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /// `{ month: 'short', day: 'numeric' }`: "Sep 27".
 pub fn short_date(day: Day) -> String {

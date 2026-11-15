@@ -13,7 +13,17 @@ use std::sync::Arc;
 const EDIT: &str = "c1a0de00-0000-4000-8000-0000000000b1";
 
 fn claude_chat(service: &mut ChatService, id: &str) {
-    command(service, Command::Create { id: id.into(), settings: SettingsPatch { provider: Some(ProviderId::Claude), model: Some(Some("claude-opus-5-5".into())), ..Default::default() } });
+    command(
+        service,
+        Command::Create {
+            id: id.into(),
+            settings: SettingsPatch {
+                provider: Some(ProviderId::Claude),
+                model: Some(Some("claude-opus-5-5".into())),
+                ..Default::default()
+            },
+        },
+    );
 }
 
 fn launches(log: &std::path::Path) -> Vec<serde_json::Value> {
@@ -36,7 +46,10 @@ fn rewound(service: &mut ChatService, id: &str) -> (String, String) {
 /// An effort change restarts the idle session; returns its launch.
 fn restart(service: &mut ChatService, id: &str, log: &std::path::Path) -> serde_json::Value {
     let before = launches(log).len();
-    command(service, Command::Configure { thread: id.into(), patch: SettingsPatch { effort: Some(Some("high".into())), ..Default::default() } });
+    command(
+        service,
+        Command::Configure { thread: id.into(), patch: SettingsPatch { effort: Some(Some("high".into())), ..Default::default() } },
+    );
     wait(service, "the restart", |_| launches(log).len() == before + 1);
     launches(log).pop().unwrap()
 }
@@ -53,7 +66,9 @@ fn a_stopped_reply_after_edit_from_here_stays_in_claudes_memory() {
     // Stopped after Claude saved part of the reply.
     let (session, anchor) = rewound(&mut service, EDIT);
     send_to(&mut service, EDIT, "s1", "SLOW apricot");
-    wait(&mut service, "the resumed session", |_| launches(&log).last().is_some_and(|l| l["resumeSessionAt"].as_str() == Some(anchor.as_str())));
+    wait(&mut service, "the resumed session", |_| {
+        launches(&log).last().is_some_and(|l| l["resumeSessionAt"].as_str() == Some(anchor.as_str()))
+    });
     wait(&mut service, "streaming", |s| replies(s, EDIT).last().is_some_and(|r| r.contains(". . .")));
     command(&mut service, Command::Interrupt { thread: EDIT.into() });
     wait(&mut service, "the stop", |s| !record(s, EDIT).meta.status.busy());

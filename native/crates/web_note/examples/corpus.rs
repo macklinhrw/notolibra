@@ -21,5 +21,12 @@ fn main() {
     std::fs::write(output, serde_json::to_string(&out).unwrap()).unwrap();
     times.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let q = |p: f64| times[((p * times.len() as f64) as usize).min(times.len() - 1)];
-    println!("web_note: {} pages, p50 {:.2} / p95 {:.2} / max {:.2} ms, total {:.0} ms", times.len(), q(0.5), q(0.95), q(1.0), times.iter().sum::<f64>());
+    println!(
+        "web_note: {} pages, p50 {:.2} / p95 {:.2} / max {:.2} ms, total {:.0} ms",
+        times.len(),
+        q(0.5),
+        q(0.95),
+        q(1.0),
+        times.iter().sum::<f64>()
+    );
 }

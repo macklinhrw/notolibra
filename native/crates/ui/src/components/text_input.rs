@@ -16,7 +16,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::input::{Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp};
+use gpui_kit::component::input::{
+    Enter, Escape, Input, InputEvent, InputState, MoveDown, MoveLeft, MovePageDown, MovePageUp, MoveRight, MoveUp,
+};
 use gpui_kit::*;
 
 /// Keys an input's owner can take while it has focus.
@@ -30,7 +32,10 @@ pub enum InputKey {
     PageUp,
     PageDown,
     /// Enter, with ⌘ (`secondary`) and ⇧.
-    Enter { secondary: bool, shift: bool },
+    Enter {
+        secondary: bool,
+        shift: bool,
+    },
     Escape,
 }
 
@@ -46,7 +51,13 @@ pub struct TextInput {
 
 impl TextInput {
     /// An input whose text changes call `on_change`.
-    pub fn new(placeholder: &str, value: &str, window: &mut Window, cx: &mut Context<Self>, on_change: impl Fn(String, &mut Window, &mut App) + 'static) -> TextInput {
+    pub fn new(
+        placeholder: &str,
+        value: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_change: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> TextInput {
         let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder.to_owned()).default_value(value.to_owned()));
         let changes = cx.subscribe_in(&state, window, move |_, state, event: &InputEvent, window, cx| {
             if let InputEvent::Change = event {
@@ -58,7 +69,14 @@ impl TextInput {
     }
 
     /// An input whose text is `text_size` points.
-    pub fn sized(placeholder: &str, value: &str, text_size: f32, window: &mut Window, cx: &mut Context<Self>, on_change: impl Fn(String, &mut Window, &mut App) + 'static) -> TextInput {
+    pub fn sized(
+        placeholder: &str,
+        value: &str,
+        text_size: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        on_change: impl Fn(String, &mut Window, &mut App) + 'static,
+    ) -> TextInput {
         let mut input = TextInput::new(placeholder, value, window, cx, on_change);
         input.text_size = Some(px(text_size));
         input
@@ -99,7 +117,10 @@ pub fn focus_input(input: &Entity<TextInput>, window: &mut Window, cx: &mut App)
     state.update(cx, |state, cx| state.focus(window, cx));
 }
 
-fn key_listener<A: Action>(handler: Option<KeyHandler>, key: impl Fn(&A) -> InputKey + 'static) -> impl Fn(&A, &mut Window, &mut App) + 'static {
+fn key_listener<A: Action>(
+    handler: Option<KeyHandler>,
+    key: impl Fn(&A) -> InputKey + 'static,
+) -> impl Fn(&A, &mut Window, &mut App) + 'static {
     move |action, window, cx| {
         if let Some(handler) = &handler
             && handler(key(action), window, cx)

@@ -326,7 +326,10 @@ fn insert_beside(root: Node, path: &[usize], edge: Edge, group: Group, share: f6
         let length = (total * share).clamp(minimum, total - minimum);
         let start = edge.leading();
         let new_rect = rect.with_len(axis, length).with_start(axis, rect.start(axis) + if start { 0. } else { total - length });
-        geometry::resize(&mut target, rect.with_len(axis, total - length).with_start(axis, rect.start(axis) + if start { length } else { 0. }));
+        geometry::resize(
+            &mut target,
+            rect.with_len(axis, total - length).with_start(axis, rect.start(axis) + if start { length } else { 0. }),
+        );
         let leaf = Node { rect: new_rect, hidden_size: None, body: Body::Group(group) };
         let children = if start { vec![leaf, target] } else { vec![target, leaf] };
         Some((Node { rect, hidden_size: None, body: Body::Split { axis, children } }, new_rect))
@@ -425,9 +428,13 @@ pub fn plan_dock_back(layout: &Layout, id: &str) -> Option<Docked> {
         let Some(path) = target_path(&root, &side.panes) else { continue };
         // Splitting the neighbour restores the space it took; one grown too
         // small to split makes room with its row instead.
-        let placed = [insert_beside(root.clone(), &path, side.edge, group.clone(), side.share), insert_sibling(root.clone(), &path, side.edge, group.clone(), side.share)];
+        let placed = [
+            insert_beside(root.clone(), &path, side.edge, group.clone(), side.share),
+            insert_sibling(root.clone(), &path, side.edge, group.clone(), side.share),
+        ];
         for (next, bounds) in placed.into_iter().flatten() {
-            let too_small = next.leaves().iter().any(|node| node.shown() && (node.rect.width < MIN_WIDTH - 0.5 || node.rect.height < MIN_HEIGHT - 0.5));
+            let too_small =
+                next.leaves().iter().any(|node| node.shown() && (node.rect.width < MIN_WIDTH - 0.5 || node.rect.height < MIN_HEIGHT - 0.5));
             if too_small {
                 continue;
             }
@@ -444,7 +451,9 @@ pub fn dock_into(layout: &Layout, id: &str, target: Option<&str>) -> Option<Dock
     let (mut base, floating) = lift(layout, id)?;
     let group = floating.group;
     match target {
-        Some(target) if base.tiled_groups().iter().any(|g| g.id == target) => join(base, target, None, &group.views, group.active_view.clone()),
+        Some(target) if base.tiled_groups().iter().any(|g| g.id == target) => {
+            join(base, target, None, &group.views, group.active_view.clone())
+        }
         Some(_) => None,
         None => {
             if !base.tiled_groups().is_empty() {
@@ -492,7 +501,8 @@ pub fn close_floating(layout: &Layout, pane: &str, active_view: Option<&str>) ->
     if group.views.is_empty() {
         let id = next.floating.remove(index).group.id;
         if next.active_group.as_deref() == Some(id.as_str()) {
-            next.active_group = next.floating.last().map(|f| f.group.id.clone()).or_else(|| next.tiled_groups().first().map(|g| g.id.clone()));
+            next.active_group =
+                next.floating.last().map(|f| f.group.id.clone()).or_else(|| next.tiled_groups().first().map(|g| g.id.clone()));
         }
     }
     next

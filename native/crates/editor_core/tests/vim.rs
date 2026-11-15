@@ -17,7 +17,10 @@ use editor_core::input::{EditorCommand, insert_text, run_command};
 use editor_core::selection::EditorSelection;
 use editor_core::state::{Config, EditorState};
 use editor_core::view::CommandContext;
-use editor_core::vim::{CursorShape, HistoryKind, HostOption, HostRequest, Key, KeyCode, Message, Mode, OptionValue, PassTo, Register, RegisterKind, Scroll, ScreenPos, Vim, VimHost, parse_keys};
+use editor_core::vim::{
+    CursorShape, HistoryKind, HostOption, HostRequest, Key, KeyCode, Message, Mode, OptionValue, PassTo, Register, RegisterKind, ScreenPos,
+    Scroll, Vim, VimHost, parse_keys,
+};
 
 struct Host {
     visible: Option<(usize, usize)>,
@@ -131,7 +134,9 @@ impl Ed {
                     answers.push((None, *after_line, text));
                 }
                 HostRequest::ReadCommand { command, after_line } => answers.push((None, *after_line, fake_shell(command, ""))),
-                HostRequest::Filter { command, first_line, last_line, input } => answers.push((Some(*first_line), *last_line, fake_shell(command, input))),
+                HostRequest::Filter { command, first_line, last_line, input } => {
+                    answers.push((Some(*first_line), *last_line, fake_shell(command, input)))
+                }
                 _ => {}
             }
             self.requests.push(request);
@@ -836,7 +841,15 @@ fn ex_commands() {
     let ed = run("‸a", ":w<CR>:q<CR>:q!<CR>:wq<CR>:x<CR>");
     assert_eq!(
         ed.requests.iter().filter(|r| !matches!(r, HostRequest::CommandLine { .. })).collect::<Vec<_>>(),
-        [&HostRequest::Save, &HostRequest::Close { force: false }, &HostRequest::Close { force: true }, &HostRequest::Save, &HostRequest::Close { force: false }, &HostRequest::Save, &HostRequest::Close { force: false }]
+        [
+            &HostRequest::Save,
+            &HostRequest::Close { force: false },
+            &HostRequest::Close { force: true },
+            &HostRequest::Save,
+            &HostRequest::Close { force: false },
+            &HostRequest::Save,
+            &HostRequest::Close { force: false }
+        ]
     );
     let ed = run("‸a", ":set wrap nonu rnu! invwrap<CR>");
     assert!(ed.requests.contains(&HostRequest::SetOption(HostOption::Wrap, OptionValue::On)));
@@ -847,7 +860,10 @@ fn ex_commands() {
     assert!(ed.messages.iter().any(|m| m.text().contains("search hit BOTTOM")), "{:?}", ed.messages);
     let ed = run("‸a", ":frobnicate<CR>");
     let message = ed.messages.last().expect("an error");
-    assert!(matches!(message, Message::Error(t) if t.contains("Not an editor command") && t.contains("Supported:") && t.contains("docs/native-editor.md")), "{message:?}");
+    assert!(
+        matches!(message, Message::Error(t) if t.contains("Not an editor command") && t.contains("Supported:") && t.contains("docs/native-editor.md")),
+        "{message:?}"
+    );
     let ed = run("‸a", ":s/x/y/<CR>");
     assert!(matches!(ed.messages.last(), Some(Message::Error(t)) if t.contains("E486")));
     let ed = run("‸a", ":s/a/b/x<CR>");
@@ -898,7 +914,12 @@ fn keys_the_engine_passes_on() {
     };
     assert_eq!(
         ed.passed,
-        vec![(PassTo::Editor, "b".into()), (PassTo::Editor, "<C-a>".into()), (PassTo::Editor, "<D-v>".into()), (PassTo::Editor, "<Left>".into())]
+        vec![
+            (PassTo::Editor, "b".into()),
+            (PassTo::Editor, "<C-a>".into()),
+            (PassTo::Editor, "<D-v>".into()),
+            (PassTo::Editor, "<Left>".into())
+        ]
     );
     // Escape after Escape: the second goes to the app (the pane takes focus).
     let mut ed = Ed::new("‸a");
@@ -1037,20 +1058,204 @@ fn fuzz_keys() {
         }
     }
     const PIECES: &[&str] = &[
-        "word ", "foo.bar ", "\n", "\n\n", "  ", "\t", "- item ", "1. one ", "(a [b] {c}) ", "\"q\" ", "'s' ", "<b>t</b> ", "日本語", "テキスト ", "😀", "👍🏽", "é", "e\u{301}", "x", "End. Next? ",
+        "word ",
+        "foo.bar ",
+        "\n",
+        "\n\n",
+        "  ",
+        "\t",
+        "- item ",
+        "1. one ",
+        "(a [b] {c}) ",
+        "\"q\" ",
+        "'s' ",
+        "<b>t</b> ",
+        "日本語",
+        "テキスト ",
+        "😀",
+        "👍🏽",
+        "é",
+        "e\u{301}",
+        "x",
+        "End. Next? ",
     ];
     const KEYS: &[&str] = &[
-        "h", "j", "k", "l", "w", "W", "b", "B", "e", "E", "ge", "0", "^", "$", "g_", "gg", "G", "3G", "fx", "F.", "t ", "T(", ";", ",", "%", "(", ")", "{", "}", "*", "#", "n", "N",
-        "/o<CR>", "?e<CR>", "x", "X", "dw", "dd", "D", "cwab<Esc>", "cc<Esc>", "C<Esc>", "s<Esc>", "S<Esc>", "yy", "yw", "p", "P", "gp", "J", "gJ", "rz", "r<CR>", "~", "g~w", "gUiw", "guu", ">>", "<<",
-        "diw", "daw", "di(", "da\"", "dip", "dap", "dit", "ci{z<Esc>", "das", "ia<Esc>", "aé<Esc>", "I日<Esc>", "A😀<Esc>", "oz<Esc>", "O<Esc>", "3ix<Esc>", "Rab<BS><Esc>", "i<C-w><Esc>",
-        "i<C-u><Esc>", "i<C-o>$<Esc>", "i<C-r>\"<Esc>", "v", "V", "<C-v>", "<Esc>", "vjd", "Vjy", "<C-v>jlIq<Esc>", "<C-v>j$Aq<Esc>", "<C-v>jlcq<Esc>", "vp", "viwU", "o", "gv", "u", "<C-r>", ".",
-        "2.", "qaxq", "@a", "ma", "`a", "'a", "<C-a>", "<C-x>", ":s/o/0/g<CR>", ":%s/a/b/<CR>", ":2<CR>", ":d<CR>", ":noh<CR>", "<C-d>", "<C-u>", "zz", "<C-e>", "3", "\"ay", "\"ap", "\"_d", " ",
-        "<C-w>", "gt", "J", "vip>", "Vj<", "vi(y", "ya\"",
+        "h",
+        "j",
+        "k",
+        "l",
+        "w",
+        "W",
+        "b",
+        "B",
+        "e",
+        "E",
+        "ge",
+        "0",
+        "^",
+        "$",
+        "g_",
+        "gg",
+        "G",
+        "3G",
+        "fx",
+        "F.",
+        "t ",
+        "T(",
+        ";",
+        ",",
+        "%",
+        "(",
+        ")",
+        "{",
+        "}",
+        "*",
+        "#",
+        "n",
+        "N",
+        "/o<CR>",
+        "?e<CR>",
+        "x",
+        "X",
+        "dw",
+        "dd",
+        "D",
+        "cwab<Esc>",
+        "cc<Esc>",
+        "C<Esc>",
+        "s<Esc>",
+        "S<Esc>",
+        "yy",
+        "yw",
+        "p",
+        "P",
+        "gp",
+        "J",
+        "gJ",
+        "rz",
+        "r<CR>",
+        "~",
+        "g~w",
+        "gUiw",
+        "guu",
+        ">>",
+        "<<",
+        "diw",
+        "daw",
+        "di(",
+        "da\"",
+        "dip",
+        "dap",
+        "dit",
+        "ci{z<Esc>",
+        "das",
+        "ia<Esc>",
+        "aé<Esc>",
+        "I日<Esc>",
+        "A😀<Esc>",
+        "oz<Esc>",
+        "O<Esc>",
+        "3ix<Esc>",
+        "Rab<BS><Esc>",
+        "i<C-w><Esc>",
+        "i<C-u><Esc>",
+        "i<C-o>$<Esc>",
+        "i<C-r>\"<Esc>",
+        "v",
+        "V",
+        "<C-v>",
+        "<Esc>",
+        "vjd",
+        "Vjy",
+        "<C-v>jlIq<Esc>",
+        "<C-v>j$Aq<Esc>",
+        "<C-v>jlcq<Esc>",
+        "vp",
+        "viwU",
+        "o",
+        "gv",
+        "u",
+        "<C-r>",
+        ".",
+        "2.",
+        "qaxq",
+        "@a",
+        "ma",
+        "`a",
+        "'a",
+        "<C-a>",
+        "<C-x>",
+        ":s/o/0/g<CR>",
+        ":%s/a/b/<CR>",
+        ":2<CR>",
+        ":d<CR>",
+        ":noh<CR>",
+        "<C-d>",
+        "<C-u>",
+        "zz",
+        "<C-e>",
+        "3",
+        "\"ay",
+        "\"ap",
+        "\"_d",
+        " ",
+        "<C-w>",
+        "gt",
+        "J",
+        "vip>",
+        "Vj<",
+        "vi(y",
+        "ya\"",
         // The follow-ups (November 3, 2026).
-        "gqq", "gwip", "gqap", "dvj", "dVw", "d<C-v>j", "dve", "U", "g;", "g,", "<C-o>", "<C-i>", "ia<C-x><C-n><Esc>", "o<C-x><C-l><Esc>",
-        "i<C-x><C-p><C-p><C-e><Esc>", ":g/o/d<CR>", ":v/a/normal Ax<CR>", ":g/e/s/e/E/g<CR>", ":sort<CR>", ":sort! n<CR>", ":m0<CR>", ":m$<CR>", ":t.<CR>",
-        ":%norm A.<CR>", "dil", "dal", "dah", "dih", "cioz<Esc>", "yao", "dao", ":s/o/0/gc<CR>", "y", "n", "a", "/o/e<CR>", "/o/s-1<CR>", "/\\zso<CR>",
-        "!!sort<CR>", ":%!rev<CR>", ":r !echo x<CR>", "q:", "mA", "'A", "<C-v>jlrq", "<C-v>j$d", "ix<BS><BS>y<Esc>", "\"1p", ":/o/,/e/d<CR>",
+        "gqq",
+        "gwip",
+        "gqap",
+        "dvj",
+        "dVw",
+        "d<C-v>j",
+        "dve",
+        "U",
+        "g;",
+        "g,",
+        "<C-o>",
+        "<C-i>",
+        "ia<C-x><C-n><Esc>",
+        "o<C-x><C-l><Esc>",
+        "i<C-x><C-p><C-p><C-e><Esc>",
+        ":g/o/d<CR>",
+        ":v/a/normal Ax<CR>",
+        ":g/e/s/e/E/g<CR>",
+        ":sort<CR>",
+        ":sort! n<CR>",
+        ":m0<CR>",
+        ":m$<CR>",
+        ":t.<CR>",
+        ":%norm A.<CR>",
+        "dil",
+        "dal",
+        "dah",
+        "dih",
+        "cioz<Esc>",
+        "yao",
+        "dao",
+        ":s/o/0/gc<CR>",
+        "y",
+        "n",
+        "a",
+        "/o/e<CR>",
+        "/o/s-1<CR>",
+        "/\\zso<CR>",
+        "!!sort<CR>",
+        ":%!rev<CR>",
+        ":r !echo x<CR>",
+        "q:",
+        "mA",
+        "'A",
+        "<C-v>jlrq",
+        "<C-v>j$d",
+        "ix<BS><BS>y<Esc>",
+        "\"1p",
+        ":/o/,/e/d<CR>",
     ];
     for seed in 1..=400u64 {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -1065,7 +1270,10 @@ fn fuzz_keys() {
                 ed.keys(k);
                 let text = ed.state.text();
                 for r in ed.state.selection().ranges() {
-                    assert!(r.to <= text.len() && text.is_char_boundary(r.from) && text.is_char_boundary(r.to), "selection {r:?} in {text:?}");
+                    assert!(
+                        r.to <= text.len() && text.is_char_boundary(r.from) && text.is_char_boundary(r.to),
+                        "selection {r:?} in {text:?}"
+                    );
                 }
                 ed.show()
             }));
@@ -1317,7 +1525,11 @@ fn files_shell_and_filters() {
     let ed = run("‸a\nb", ":2!sort<CR>");
     assert!(ed.requests.contains(&HostRequest::Filter { command: "sort".into(), first_line: 2, last_line: 2, input: "b\n".into() }));
     let ed = run("‸a", ":!ls -l<CR>:!!<CR>");
-    assert_eq!(ed.requests.iter().filter(|r| **r == HostRequest::Shell { command: "ls -l".into() }).count(), 2, "`:!!` repeats the last command");
+    assert_eq!(
+        ed.requests.iter().filter(|r| **r == HostRequest::Shell { command: "ls -l".into() }).count(),
+        2,
+        "`:!!` repeats the last command"
+    );
     let ed = run("‸a", ":e notes/x.md<CR>:e!<CR>:r<CR>");
     assert!(ed.requests.contains(&HostRequest::Edit { path: Some("notes/x.md".into()), force: false }));
     assert!(ed.requests.contains(&HostRequest::Edit { path: None, force: true }));
@@ -1340,7 +1552,11 @@ fn confirm_flag() {
     ]);
     let mut ed = Ed::new("‸a a a");
     ed.keys(":s/a/b/gc<CR>");
-    assert!(matches!(ed.requests.last(), Some(HostRequest::ConfirmPrompt { message, from: 0, to: 1 }) if message.contains("replace with b")), "{:?}", ed.requests.last());
+    assert!(
+        matches!(ed.requests.last(), Some(HostRequest::ConfirmPrompt { message, from: 0, to: 1 }) if message.contains("replace with b")),
+        "{:?}",
+        ed.requests.last()
+    );
     ed.keys("n");
     assert!(matches!(ed.requests.last(), Some(HostRequest::ConfirmPrompt { from: 2, to: 3, .. })));
     ed.keys("yy");

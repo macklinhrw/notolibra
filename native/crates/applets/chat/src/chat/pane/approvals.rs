@@ -46,13 +46,23 @@ impl ChatPane {
     pub(super) fn inline_approval(&self, approval: &ChatApproval, pal: ::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
         let id = approval.request_id.clone();
         let command = approval.command.as_ref().map(|command| {
-            let shown = command.strip_prefix("/bin/zsh -lc ").or_else(|| command.strip_prefix("/bin/bash -lc ")).or_else(|| command.strip_prefix("/bin/sh -lc ")).unwrap_or(command);
+            let shown = command
+                .strip_prefix("/bin/zsh -lc ")
+                .or_else(|| command.strip_prefix("/bin/bash -lc "))
+                .or_else(|| command.strip_prefix("/bin/sh -lc "))
+                .unwrap_or(command);
             shown.trim_matches(|c| c == '\'' || c == '"').to_owned()
         });
-        let detail = command.or_else(|| approval.permissions.clone()).or_else(|| approval.files.as_ref().map(|files| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>().join("\n")));
+        let detail = command
+            .or_else(|| approval.permissions.clone())
+            .or_else(|| approval.files.as_ref().map(|files| files.iter().map(|f| f.path.clone()).collect::<Vec<_>>().join("\n")));
         let mut answers: Vec<ApprovalDecision> = approval.offered();
         // The yeses first, then the no (T3: Approve, then Decline).
-        answers.sort_by_key(|d| match d { ApprovalDecision::Accept => 0, ApprovalDecision::Decline | ApprovalDecision::Cancel => 2, _ => 1 });
+        answers.sort_by_key(|d| match d {
+            ApprovalDecision::Accept => 0,
+            ApprovalDecision::Decline | ApprovalDecision::Cancel => 2,
+            _ => 1,
+        });
         let mut actions = div().flex().flex_wrap().items_center().gap_x(px(10.)).gap_y(px(2.));
         actions = actions.child(
             div()
@@ -66,7 +76,11 @@ impl ChatPane {
         );
         for (index, decision) in answers.into_iter().enumerate() {
             let request = id.clone();
-            let tone = if matches!(decision, ApprovalDecision::Decline | ApprovalDecision::Cancel) { ::ui::InlineTone::Muted } else { ::ui::InlineTone::Default };
+            let tone = if matches!(decision, ApprovalDecision::Decline | ApprovalDecision::Cancel) {
+                ::ui::InlineTone::Muted
+            } else {
+                ::ui::InlineTone::Default
+            };
             actions = actions.child(
                 ::ui::InlineButton::new(SharedString::from(format!("approval-inline-{id}-{index}")))
                     .label(decision.label())
@@ -105,7 +119,15 @@ impl ChatPane {
 
     /// The composer's pointer to a request shown on its step: one line,
     /// and Show scrolls to it.
-    pub(super) fn approval_pointer(&self, approval: &ChatApproval, row: usize, waiting: usize, agent: &str, pal: ::ui::Colors, cx: &mut Context<Self>) -> ::ui::Banner {
+    pub(super) fn approval_pointer(
+        &self,
+        approval: &ChatApproval,
+        row: usize,
+        waiting: usize,
+        agent: &str,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> ::ui::Banner {
         let what = match approval.kind {
             ApprovalKind::Command => format!("{agent} wants to run a command"),
             ApprovalKind::FileChange => format!("{agent} wants to change files"),
@@ -114,18 +136,17 @@ impl ChatPane {
         ::ui::Banner::new(SharedString::from(format!("approval-pointer-{}", approval.request_id)))
             .tone(::ui::Tone::Warning)
             .icon(::ui::Icon::new("shield").size_px(px(12.)).color(pal.warning))
-            .content(div().py(px(3.)).min_w_0().truncate().text_color(pal.foreground).child(if waiting > 1 { format!("{what} · 1/{waiting}") } else { what }))
-            .action(
-                ::ui::Button::new("approval-pointer-show")
-                    .label("Show")
-                    .trailing_icon("arrow-up")
-                    .ghost()
-                    .xsmall()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.list.set_follow_mode(FollowMode::Normal);
-                        this.list.scroll_to_reveal_item(row);
-                        cx.notify();
-                    })),
-            )
+            .content(div().py(px(3.)).min_w_0().truncate().text_color(pal.foreground).child(if waiting > 1 {
+                format!("{what} · 1/{waiting}")
+            } else {
+                what
+            }))
+            .action(::ui::Button::new("approval-pointer-show").label("Show").trailing_icon("arrow-up").ghost().xsmall().on_click(
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.list.set_follow_mode(FollowMode::Normal);
+                    this.list.scroll_to_reveal_item(row);
+                    cx.notify();
+                }),
+            ))
     }
 }

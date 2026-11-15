@@ -33,17 +33,11 @@ pub struct CompletionRanking {
 /// `compareCompletionContext(a, b, ranking)`: open before closed, then newer
 /// before older. Missing, non-finite and non-positive times count as 0.
 /// Without a ranking everything ties.
-pub fn compare_completion_context(
-    a: Option<&str>,
-    b: Option<&str>,
-    ranking: Option<&CompletionRanking>,
-) -> Ordering {
+pub fn compare_completion_context(a: Option<&str>, b: Option<&str>, ranking: Option<&CompletionRanking>) -> Ordering {
     let Some(ranking) = ranking else {
         return Ordering::Equal;
     };
-    let open = |path: Option<&str>| {
-        path.is_some_and(|path| !path.is_empty() && ranking.open.contains(path))
-    };
+    let open = |path: Option<&str>| path.is_some_and(|path| !path.is_empty() && ranking.open.contains(path));
     let created = |path: Option<&str>| {
         path.filter(|path| !path.is_empty())
             .and_then(|path| ranking.created.get(path))
@@ -51,11 +45,7 @@ pub fn compare_completion_context(
             .filter(|value| value.is_finite() && *value > 0.0)
             .unwrap_or(0.0)
     };
-    open(b).cmp(&open(a)).then_with(|| {
-        created(b)
-            .partial_cmp(&created(a))
-            .unwrap_or(Ordering::Equal)
-    })
+    open(b).cmp(&open(a)).then_with(|| created(b).partial_cmp(&created(a)).unwrap_or(Ordering::Equal))
 }
 
 /// An open `[[` query at the caret (`WikiQuery`).
@@ -93,11 +83,7 @@ pub fn wiki_query(text: &str, cursor: usize) -> Option<WikiQuery> {
     if start > 0 && bytes[start - 1] == b'#' {
         return None;
     }
-    let slashes = bytes[..start]
-        .iter()
-        .rev()
-        .take_while(|&&b| b == b'\\')
-        .count();
+    let slashes = bytes[..start].iter().rev().take_while(|&&b| b == b'\\').count();
     if slashes % 2 == 1 {
         return None;
     }
@@ -111,13 +97,7 @@ pub fn wiki_query(text: &str, cursor: usize) -> Option<WikiQuery> {
         Some(close) if has_close => (text[to..close + 2].to_string(), close + 2),
         _ => ("]]".to_string(), to),
     };
-    Some(WikiQuery {
-        from: start + 2,
-        to,
-        query: before[last + 1..].to_string(),
-        suffix,
-        end,
-    })
+    Some(WikiQuery { from: start + 2, to, query: before[last + 1..].to_string(), suffix, end })
 }
 
 /// Whether the wiki picker may open at `cursor`: not in code
@@ -125,12 +105,9 @@ pub fn wiki_query(text: &str, cursor: usize) -> Option<WikiQuery> {
 /// The picker also requires a focused, editable editor and an empty selection.
 pub fn wiki_context(tree: &Tree, cursor: usize) -> bool {
     let node = tree.resolve_inner(cursor as u32, -1);
-    !std::iter::once(node).chain(node.ancestors()).any(|node| {
-        matches!(
-            node.kind(),
-            NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::InlineCode
-        )
-    })
+    !std::iter::once(node)
+        .chain(node.ancestors())
+        .any(|node| matches!(node.kind(), NodeKind::FencedCode | NodeKind::CodeBlock | NodeKind::InlineCode))
 }
 
 /// A catalog entry (`WikiFile`).
@@ -152,10 +129,7 @@ pub struct WikiFile {
 }
 
 fn strip_md(name: &str) -> &str {
-    if name.len() >= 3
-        && name.is_char_boundary(name.len() - 3)
-        && name[name.len() - 3..].eq_ignore_ascii_case(".md")
-    {
+    if name.len() >= 3 && name.is_char_boundary(name.len() - 3) && name[name.len() - 3..].eq_ignore_ascii_case(".md") {
         &name[..name.len() - 3]
     } else {
         name
@@ -187,9 +161,7 @@ fn looks_like_scheme(name: &str) -> bool {
 pub fn wiki_files(paths: &[impl AsRef<str>]) -> Vec<WikiFile> {
     let mut names: HashMap<String, usize> = HashMap::new();
     for path in paths {
-        *names
-            .entry(strip_md(file_name(path.as_ref())).to_lowercase())
-            .or_default() += 1;
+        *names.entry(strip_md(file_name(path.as_ref())).to_lowercase()).or_default() += 1;
     }
     let mut files: Vec<WikiFile> = paths
         .iter()
@@ -219,11 +191,7 @@ pub fn wiki_files(paths: &[impl AsRef<str>]) -> Vec<WikiFile> {
             }
         })
         .collect();
-    files.sort_by(|a, b| {
-        NAMES
-            .compare(&a.name, &b.name)
-            .then_with(|| NAMES.compare(&a.path, &b.path))
-    });
+    files.sort_by(|a, b| NAMES.compare(&a.name, &b.name).then_with(|| NAMES.compare(&a.path, &b.path)));
     files
 }
 
@@ -234,11 +202,7 @@ pub fn wiki_files(paths: &[impl AsRef<str>]) -> Vec<WikiFile> {
 /// palette's search finds pages (`search::page_score`): names with every
 /// term a word give or take a typo, then names holding every term's
 /// letters close together ([`rank_wiki_files`]).
-pub fn match_wiki_files<'a>(
-    files: &'a [WikiFile],
-    query: &str,
-    ranking: Option<&CompletionRanking>,
-) -> Vec<&'a WikiFile> {
+pub fn match_wiki_files<'a>(files: &'a [WikiFile], query: &str, ranking: Option<&CompletionRanking>) -> Vec<&'a WikiFile> {
     rank_wiki_files(files, query, ranking).into_iter().map(|(file, _)| file).collect()
 }
 
@@ -246,17 +210,10 @@ pub fn match_wiki_files<'a>(
 /// makes them, in name and path order): 0 the exact name, 1 a name
 /// prefix, 2 the path contains every term, 3 every term a word of the name
 /// give or take a typo, 4 every term's letters close together in the name.
-pub fn rank_wiki_files<'a>(
-    files: &'a [WikiFile],
-    query: &str,
-    ranking: Option<&CompletionRanking>,
-) -> Vec<(&'a WikiFile, u8)> {
+pub fn rank_wiki_files<'a>(files: &'a [WikiFile], query: &str, ranking: Option<&CompletionRanking>) -> Vec<(&'a WikiFile, u8)> {
     use crate::search::{LooseTerm, subsequence, typo_match};
     let needle = js_trim(query).to_lowercase();
-    let terms: Vec<&str> = needle
-        .split(crate::text::is_js_space)
-        .filter(|term| !term.is_empty())
-        .collect();
+    let terms: Vec<&str> = needle.split(crate::text::is_js_space).filter(|term| !term.is_empty()).collect();
     if terms.is_empty() && ranking.is_none() {
         return files.iter().map(|file| (file, 2)).collect();
     }
@@ -283,10 +240,7 @@ pub fn rank_wiki_files<'a>(
             None
         }
     };
-    let mut matching: Vec<(&WikiFile, u8)> = files
-        .iter()
-        .filter_map(|file| rank(file).map(|r| (file, r)))
-        .collect();
+    let mut matching: Vec<(&WikiFile, u8)> = files.iter().filter_map(|file| rank(file).map(|r| (file, r))).collect();
     // `files` is a catalog from [`wiki_files`], in name and path order: a
     // stable sort keeps that order within a tier and context without
     // comparing names again (the collator made one letter's 40,000 matches
@@ -308,12 +262,7 @@ pub struct WikiInsertion {
 /// The text a picked file inserts: its target plus the query's suffix.
 pub fn wiki_insertion(file: &WikiFile, query: &WikiQuery) -> WikiInsertion {
     let insert = format!("{}{}", file.target, query.suffix);
-    WikiInsertion {
-        from: query.from,
-        to: query.end,
-        caret: query.from + insert.len(),
-        insert,
-    }
+    WikiInsertion { from: query.from, to: query.end, caret: query.from + insert.len(), insert }
 }
 
 /// The picker's keys (`key` in wiki-completion.ts). Enter and Tab accept

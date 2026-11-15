@@ -27,10 +27,7 @@ pub fn is_js_whitespace(c: u32) -> bool {
 #[inline]
 pub fn is_punctuation(c: u32) -> bool {
     if c < 0x80 {
-        return (0x21..=0x2f).contains(&c)
-            || (0x3a..=0x40).contains(&c)
-            || (0x5b..=0x60).contains(&c)
-            || (0x7b..=0x7e).contains(&c);
+        return (0x21..=0x2f).contains(&c) || (0x3a..=0x40).contains(&c) || (0x5b..=0x60).contains(&c) || (0x7b..=0x7e).contains(&c);
     }
     if c >= 0x10000 {
         return false;
@@ -87,11 +84,7 @@ pub fn decode_before(s: &[u8], i: usize) -> (u32, usize) {
         start -= 1;
     }
     let (c, len) = decode_at(s, start);
-    if start + len == i {
-        (c, len)
-    } else {
-        (s[i - 1] as u32, 1)
-    }
+    if start + len == i { (c, len) } else { (s[i - 1] as u32, 1) }
 }
 
 /// The JS view of `text.slice(i, i + 1)` for a character starting at byte `i`:

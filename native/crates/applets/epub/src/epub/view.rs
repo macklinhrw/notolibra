@@ -16,9 +16,9 @@
 
 use super::colors::hsla;
 use super::{EpubPane, Press, Shown, SidebarTab, Status};
-use epub_engine::book::FixedPage;
 use epub::highlights::HighlightColor;
 use epub_engine::Pointer;
+use epub_engine::book::FixedPage;
 use epub_engine::worker::Command;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use std::time::{Duration, Instant};
@@ -64,7 +64,13 @@ impl EpubPane {
         let mut best: Option<(f32, usize)> = None;
         for column in 0..shown.images.len().max(shown.text.len()) {
             let frame = column_frame(shown, column);
-            let distance = if x < frame.x { frame.x - x } else if x > frame.x + frame.width { x - frame.x - frame.width } else { 0. };
+            let distance = if x < frame.x {
+                frame.x - x
+            } else if x > frame.x + frame.width {
+                x - frame.x - frame.width
+            } else {
+                0.
+            };
             if best.is_none_or(|(d, _)| distance < d) {
                 best = Some((distance, column));
             }
@@ -73,7 +79,8 @@ impl EpubPane {
         let frame = column_frame(shown, column);
         let inside = distance == 0. && y >= frame.y && y <= frame.y + frame.height;
         // Fixed-layout pages are scaled: back to the page's own pixels.
-        (inside || clamp).then(|| (column, (x - frame.x).clamp(0., frame.width) / frame.scale, (y - frame.y).clamp(0., frame.height) / frame.scale))
+        (inside || clamp)
+            .then(|| (column, (x - frame.x).clamp(0., frame.width) / frame.scale, (y - frame.y).clamp(0., frame.height) / frame.scale))
     }
 
     /// A highlight under a window position.
@@ -142,7 +149,13 @@ impl EpubPane {
             return;
         }
         let column = self.column_at(event.position, false);
-        self.press = Some(Press { position: event.position, at: Instant::now(), moved: false, selected: self.selection.is_some(), column: column.map(|c| c.0) });
+        self.press = Some(Press {
+            position: event.position,
+            at: Instant::now(),
+            moved: false,
+            selected: self.selection.is_some(),
+            column: column.map(|c| c.0),
+        });
         // Repeated clicks in the turning zones are more turns, not word
         // selection.
         if event.click_count >= 2 && self.turn_zone(event.position).is_some() {
@@ -179,7 +192,11 @@ impl EpubPane {
         }
         // Any click in the turning zones turns, however many came before.
         let zone = self.turn_zone(event.position);
-        if press.moved || (event.click_count > 1 && zone.is_none()) || press.at.elapsed() > Duration::from_millis(450) || event.modifiers.modified() {
+        if press.moved
+            || (event.click_count > 1 && zone.is_none())
+            || press.at.elapsed() > Duration::from_millis(450)
+            || event.modifiers.modified()
+        {
             return;
         }
         // A click on a drawn highlight opens its editor.
@@ -261,7 +278,11 @@ impl EpubPane {
             return;
         }
         // An open drawer or settings takes the arrows (`panel_keys`).
-        if keystroke.modifiers.modified() || self.editing.as_ref().is_some_and(|e| e.focus) || self.settings_open || self.sidebar().is_some() {
+        if keystroke.modifiers.modified()
+            || self.editing.as_ref().is_some_and(|e| e.focus)
+            || self.settings_open
+            || self.sidebar().is_some()
+        {
             return;
         }
         match keystroke.key.as_str() {
@@ -357,7 +378,8 @@ impl Render for EpubPane {
         let just_turned = place != self.last_rendered;
         self.last_rendered = place;
         let unwarmed = self.neighbors.iter().filter(|n| !n.warmed.get()).count();
-        let warm: Vec<Shown> = if just_turned { Vec::new() } else { self.neighbors.iter().filter(|n| !n.warmed.get()).take(1).cloned().collect() };
+        let warm: Vec<Shown> =
+            if just_turned { Vec::new() } else { self.neighbors.iter().filter(|n| !n.warmed.get()).take(1).cloned().collect() };
         if unwarmed > warm.len() {
             window.request_animation_frame();
         }
@@ -402,16 +424,26 @@ impl Render for EpubPane {
                                 let origin = point(snap(bounds.left() + px(frame.x)), snap(bounds.top() + px(frame.y)));
                                 if let Some(Some(image)) = neighbour.images.get(column) {
                                     let size = image.size(0);
-                                    let image_bounds = Bounds::new(origin, gpui_kit::size(px(size.width.0 as f32 / scale), px(size.height.0 as f32 / scale)));
+                                    let image_bounds = Bounds::new(
+                                        origin,
+                                        gpui_kit::size(px(size.width.0 as f32 / scale), px(size.height.0 as f32 / scale)),
+                                    );
                                     let _ = window.paint_image(image_bounds, image_bounds, Corners::default(), image.clone(), 0, false);
                                 }
                                 for run in neighbour.text.get(column).into_iter().flatten() {
                                     let Some(font_id) = face_font(&run.face, window) else { continue };
                                     let [r, g, b, a] = run.color;
-                                    let color: Hsla = Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: a as f32 / 255. }.into();
+                                    let color: Hsla =
+                                        Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: a as f32 / 255. }.into();
                                     let size = px(run.size / scale);
                                     for &(id, x, y) in &run.glyphs {
-                                        let _ = window.paint_glyph(point(origin.x + px(x / scale), origin.y + px(y / scale)), font_id, GlyphId(id), size, color);
+                                        let _ = window.paint_glyph(
+                                            point(origin.x + px(x / scale), origin.y + px(y / scale)),
+                                            font_id,
+                                            GlyphId(id),
+                                            size,
+                                            color,
+                                        );
                                     }
                                 }
                             }
@@ -423,10 +455,14 @@ impl Render for EpubPane {
                     for (column, image) in shown.images.iter().enumerate() {
                         let frame = column_frame(&shown, column);
                         let origin = point(snap(bounds.left() + px(frame.x)), snap(bounds.top() + px(frame.y)));
-                        let place = |r: &epub_engine::chapter::Rect| Bounds::new(point(origin.x + px(r.x), origin.y + px(r.y)), size(px(r.width), px(r.height)));
+                        let place = |r: &epub_engine::chapter::Rect| {
+                            Bounds::new(point(origin.x + px(r.x), origin.y + px(r.y)), size(px(r.width), px(r.height)))
+                        };
                         // The sentence being read aloud: a tint in the link
                         // colour, underlined, beneath highlights.
-                        if let Some((_, rects)) = spoken.as_ref().and_then(|spoken| shown.spread.highlights.iter().find(|(cfi, _)| cfi == spoken)) {
+                        if let Some((_, rects)) =
+                            spoken.as_ref().and_then(|spoken| shown.spread.highlights.iter().find(|(cfi, _)| cfi == spoken))
+                        {
                             let mut tint = hsla(c.link);
                             tint.a = if c.dark { 0.22 } else { 0.13 };
                             let mut line = hsla(c.link);
@@ -455,7 +491,8 @@ impl Render for EpubPane {
                         // The picture: everything but the text in system faces.
                         if let Some(image) = image {
                             let size = image.size(0);
-                            let image_bounds = Bounds::new(origin, gpui_kit::size(px(size.width.0 as f32 / scale), px(size.height.0 as f32 / scale)));
+                            let image_bounds =
+                                Bounds::new(origin, gpui_kit::size(px(size.width.0 as f32 / scale), px(size.height.0 as f32 / scale)));
                             let _ = window.paint_image(image_bounds, image_bounds, Corners::default(), image.clone(), 0, false);
                         }
                         // The text, through gpui's own glyph atlas.
@@ -465,10 +502,17 @@ impl Render for EpubPane {
                                 continue;
                             };
                             let [r, g, b, a] = run.color;
-                            let color: Hsla = Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: a as f32 / 255. }.into();
+                            let color: Hsla =
+                                Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: a as f32 / 255. }.into();
                             let size = px(run.size / scale);
                             for &(id, x, y) in &run.glyphs {
-                                let _ = window.paint_glyph(point(origin.x + px(x / scale), origin.y + px(y / scale)), font_id, GlyphId(id), size, color);
+                                let _ = window.paint_glyph(
+                                    point(origin.x + px(x / scale), origin.y + px(y / scale)),
+                                    font_id,
+                                    GlyphId(id),
+                                    size,
+                                    color,
+                                );
                             }
                         }
                     }
@@ -490,20 +534,26 @@ impl Render for EpubPane {
                 .when(enabled, |this| this.cursor_pointer())
                 .occlude()
                 .tooltip(move |window, cx| ::ui::Tip::new(if forward { "Next page" } else { "Previous page" }).build(window, cx))
-                .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.press = None;
-                    this.edge_press = Some(forward);
-                }))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.press = None;
+                        this.edge_press = Some(forward);
+                    }),
+                )
                 // Every click turns a page, however fast they come (as the
                 // turning zones do), so on each release rather than on a
                 // click, which needs its press here too.
-                .on_mouse_up(MouseButton::Left, cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    if enabled && this.edge_press.take() == Some(forward) {
-                        this.turn(forward, cx);
-                    }
-                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        if enabled && this.edge_press.take() == Some(forward) {
+                            this.turn(forward, cx);
+                        }
+                    }),
+                )
                 .child(
                     div()
                         .id(SharedString::from(format!("{id}-mark")))
@@ -531,29 +581,36 @@ impl Render for EpubPane {
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up_out))
-            .child(canvas({
-                let reading_bounds = self.reading_bounds.clone();
-                move |bounds, _, _| reading_bounds.set(bounds)
-            }, {
-                // The pointer, watched for the whole window: the toolbar's
-                // buttons (and their tooltips) take hover from the pane, so
-                // its own move and hover events stop while one is pointed at
-                // and the chrome would hide under the pointer.
-                move |bounds, _, window, _| {
-                    let moved = pane.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Bubble {
-                            let _ = moved.update(cx, |this, cx| this.pointer_moved(event.position, bounds, cx));
+            .child(
+                canvas(
+                    {
+                        let reading_bounds = self.reading_bounds.clone();
+                        move |bounds, _, _| reading_bounds.set(bounds)
+                    },
+                    {
+                        // The pointer, watched for the whole window: the toolbar's
+                        // buttons (and their tooltips) take hover from the pane, so
+                        // its own move and hover events stop while one is pointed at
+                        // and the chrome would hide under the pointer.
+                        move |bounds, _, window, _| {
+                            let moved = pane.clone();
+                            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble {
+                                    let _ = moved.update(cx, |this, cx| this.pointer_moved(event.position, bounds, cx));
+                                }
+                            });
+                            let exited = pane.clone();
+                            window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Bubble {
+                                    let _ = exited.update(cx, |this, cx| this.pointer_left(cx));
+                                }
+                            });
                         }
-                    });
-                    let exited = pane.clone();
-                    window.on_mouse_event(move |_: &MouseExitEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Bubble {
-                            let _ = exited.update(cx, |this, cx| this.pointer_left(cx));
-                        }
-                    });
-                }
-            }).absolute().size_full());
+                    },
+                )
+                .absolute()
+                .size_full(),
+            );
 
         // Toolbar.
         let title = self.title();
@@ -576,18 +633,18 @@ impl Render for EpubPane {
             .px(px(if narrow { 8. } else { 14. }))
             .py(px(12.))
             .opacity(opacity)
-            .child(
-                div().flex_1().flex().justify_start().when(sidebar.is_none(), |this| {
-                    this.child(capsule().child(icon_button("epub-contents", "list", "Contents and bookmarks").on_click(cx.listener(|this, _, _, cx| {
+            .child(div().flex_1().flex().justify_start().when(sidebar.is_none(), |this| {
+                this.child(capsule().child(icon_button("epub-contents", "list", "Contents and bookmarks").on_click(cx.listener(
+                    |this, _, _, cx| {
                         let tab = match this.state.get("epubSidebar").and_then(serde_json::Value::as_str) {
                             Some("bookmarks") => SidebarTab::Bookmarks,
                             Some("notes") => SidebarTab::Notes,
                             _ => SidebarTab::Contents,
                         };
                         this.set_sidebar(Some(tab), cx);
-                    }))))
-                }),
-            )
+                    },
+                ))))
+            }))
             .child(
                 div()
                     .min_w_0()
@@ -606,26 +663,38 @@ impl Render for EpubPane {
                         .when(!self.fixed(), |this| {
                             let reading = self.reading().is_some();
                             this.child(
-                                icon_button("epub-read-aloud", "audio-lines", if reading { "Stop reading aloud" } else { "Read aloud from this page" })
-                                    .selected(reading)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        if this.reading().is_some() {
-                                            this.stop_reading(cx);
-                                        } else if this.status == Status::Ready {
-                                            this.read_aloud(None, cx);
-                                        }
-                                    })),
+                                icon_button(
+                                    "epub-read-aloud",
+                                    "audio-lines",
+                                    if reading { "Stop reading aloud" } else { "Read aloud from this page" },
+                                )
+                                .selected(reading)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if this.reading().is_some() {
+                                        this.stop_reading(cx);
+                                    } else if this.status == Status::Ready {
+                                        this.read_aloud(None, cx);
+                                    }
+                                })),
                             )
                         })
                         .child({
                             let path = book_note.clone();
-                            icon_button("epub-book-note", "notebook-text", if book_note.is_some() { "Open this book’s highlights note" } else { "Highlight a passage to start this book’s note" })
-                                .disabled(book_note.is_none())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(path) = path.clone() {
-                                        this.show_in_note(path, None, cx);
-                                    }
-                                }))
+                            icon_button(
+                                "epub-book-note",
+                                "notebook-text",
+                                if book_note.is_some() {
+                                    "Open this book’s highlights note"
+                                } else {
+                                    "Highlight a passage to start this book’s note"
+                                },
+                            )
+                            .disabled(book_note.is_none())
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(path) = path.clone() {
+                                    this.show_in_note(path, None, cx);
+                                }
+                            }))
                         })
                         .child(
                             ::ui::Button::new("epub-bookmark")
@@ -687,28 +756,45 @@ impl Render for EpubPane {
                     .h(px(14.))
                     .opacity(opacity)
                     .when(ready && !fixed, |this| this.cursor_pointer())
-                    .child(canvas(move |bounds, _, _| scrub_bounds.set(bounds), move |bounds, _, window, _| crate::reading::paint_track(bounds, fraction as f32, hsla(c.line), hsla(c.muted), window)).size_full())
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        if this.status == Status::Ready && !this.fixed() {
-                            this.scrub_to(event.position, false, cx);
-                        }
-                    }))
+                    .child(
+                        canvas(
+                            move |bounds, _, _| scrub_bounds.set(bounds),
+                            move |bounds, _, window, _| {
+                                crate::reading::paint_track(bounds, fraction as f32, hsla(c.line), hsla(c.muted), window)
+                            },
+                        )
+                        .size_full(),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            if this.status == Status::Ready && !this.fixed() {
+                                this.scrub_to(event.position, false, cx);
+                            }
+                        }),
+                    )
                     .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                         if this.scrub.is_some() && event.pressed_button == Some(MouseButton::Left) {
                             this.scrub_to(event.position, false, cx);
                         }
                     }))
-                    .on_mouse_up(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                        if this.scrub.is_some() {
-                            this.scrub_to(event.position, true, cx);
-                        }
-                    }))
-                    .on_mouse_up_out(MouseButton::Left, cx.listener(|this, event: &MouseUpEvent, _, cx| {
-                        if this.scrub.is_some() {
-                            this.scrub_to(event.position, true, cx);
-                        }
-                    })),
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                            if this.scrub.is_some() {
+                                this.scrub_to(event.position, true, cx);
+                            }
+                        }),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseUpEvent, _, cx| {
+                            if this.scrub.is_some() {
+                                this.scrub_to(event.position, true, cx);
+                            }
+                        }),
+                    ),
             )
             .child(
                 div()
@@ -725,52 +811,59 @@ impl Render for EpubPane {
                             .whitespace_nowrap()
                             .opacity(opacity)
                             .when(narrow, |this| this.invisible())
-                            .child(if info.chapter.is_empty() { if ready { "Reading".to_owned() } else { String::new() } } else { info.chapter.clone() }),
+                            .child(if info.chapter.is_empty() {
+                                if ready { "Reading".to_owned() } else { String::new() }
+                            } else {
+                                info.chapter.clone()
+                            }),
                     )
                     .child(match self.reading() {
                         Some(reading) => self.render_player(reading.paused, reading.loading, cx).into_any_element(),
-                        None => div().flex_none().opacity(0.7 + 0.3 * opacity).child(if ready { page_label } else { String::new() }).into_any_element(),
+                        None => div()
+                            .flex_none()
+                            .opacity(0.7 + 0.3 * opacity)
+                            .child(if ready { page_label } else { String::new() })
+                            .into_any_element(),
                     })
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .justify_end()
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .opacity(opacity)
-                            .when(ready, |this| {
-                                this.child(format!("{percent}%")).when(!fixed, |this| this.child(format!(" · {} left in chapter", duration(info.chapter_minutes))))
-                            }),
-                    ),
+                    .child(div().flex_1().min_w_0().flex().justify_end().overflow_hidden().whitespace_nowrap().opacity(opacity).when(
+                        ready,
+                        |this| {
+                            this.child(format!("{percent}%"))
+                                .when(!fixed, |this| this.child(format!(" · {} left in chapter", duration(info.chapter_minutes))))
+                        },
+                    )),
             );
 
         // Loading and errors.
         let message = (!ready || self.error().is_some()).then(|| {
             let error = self.error().map(str::to_owned);
-            div()
-                .absolute()
-                .inset_0()
-                .bg(hsla(c.bg))
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(12.))
-                .p(px(24.))
-                .child(match error {
+            div().absolute().inset_0().bg(hsla(c.bg)).flex().flex_col().items_center().justify_center().gap(px(12.)).p(px(24.)).child(
+                match error {
                     Some(error) => ::ui::EmptyState::new("Unable to open this book")
                         .icon("book-open")
                         .description(error)
-                        .action(::ui::Button::new("epub-retry").label("Try again").icon("rotate-cw").secondary().on_click(cx.listener(|this, _, _, cx| this.retry(cx))))
+                        .action(
+                            ::ui::Button::new("epub-retry")
+                                .label("Try again")
+                                .icon("rotate-cw")
+                                .secondary()
+                                .on_click(cx.listener(|this, _, _, cx| this.retry(cx))),
+                        )
                         .into_any_element(),
                     None => ::ui::EmptyState::new("Opening book…").icon("book-open").into_any_element(),
-                })
+                },
+            )
         });
 
         let notice = self.notice.as_ref().map(|(text, _)| {
-            div().absolute().bottom(px(66.)).left_0().right_0().flex().justify_center().child(::ui::Toast::new(text.clone()).max_w(px(520.)))
+            div()
+                .absolute()
+                .bottom(px(66.))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(::ui::Toast::new(text.clone()).max_w(px(520.)))
         });
 
         let find = self.render_find(cx);
@@ -836,9 +929,16 @@ fn face_font(face: &epub_engine::text::Face, window: &Window) -> Option<FontId> 
     let run = TextRun { len: text.len(), font, color: gpui_kit::black(), background_color: None, underline: None, strikethrough: None };
     let line = window.text_system().shape_line(text.into(), px(16.), &[run], None);
     let shaped: Vec<(FontId, u32)> = line.runs.iter().flat_map(|r| r.glyphs.iter().map(move |g| (r.font_id, g.id.0))).collect();
-    let same = shaped.len() == face.probe.len() && shaped.iter().zip(&face.probe).all(|((font_id, glyph), (_, expected))| *font_id == id && glyph == expected);
+    let same = shaped.len() == face.probe.len()
+        && shaped.iter().zip(&face.probe).all(|((font_id, glyph), (_, expected))| *font_id == id && glyph == expected);
     if !same {
-        log::warn!("epub: {} {} {}: gpui's face differs ({shaped:?} vs {:?}); pages become pictures", face.family, face.weight, face.italic, face.probe);
+        log::warn!(
+            "epub: {} {} {}: gpui's face differs ({shaped:?} vs {:?}); pages become pictures",
+            face.family,
+            face.weight,
+            face.italic,
+            face.probe
+        );
     }
     let found = same.then_some(id);
     FACES.with(|faces| faces.borrow_mut().insert(key, found));

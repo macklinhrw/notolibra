@@ -30,7 +30,10 @@ pub mod snapping;
 pub mod store;
 
 pub use editor::ArtboardEditor;
-pub use format::{FormatError, ParsedArtboard, RecordCache, artboard_knowledge_text, artboard_summary, board_bounds, empty_artboard, is_artboard, parse_artboard, serialize_artboard};
+pub use format::{
+    FormatError, ParsedArtboard, RecordCache, artboard_knowledge_text, artboard_summary, board_bounds, empty_artboard, is_artboard,
+    parse_artboard, serialize_artboard,
+};
 pub use js::{round as js_round, slice_units, trim as js_trim};
 
 #[cfg(test)]
@@ -39,7 +42,8 @@ pub(crate) mod test_support {
 
     /// `image(id, z, x, y, w, h)` of the TS tests: `[[Refs/<id>.png]]`, added 1.
     pub fn image(id: &str, z: &str, x: f64, y: f64, w: f64, h: f64) -> Item {
-        let mut item = Item::new(id, z, Kind::Image(Image { src: format!("[[Refs/{id}.png]]"), w, h, crop: None, gray: false, pixel: false }));
+        let mut item =
+            Item::new(id, z, Kind::Image(Image { src: format!("[[Refs/{id}.png]]"), w, h, crop: None, gray: false, pixel: false }));
         item.x = x;
         item.y = y;
         item.added = 1.;

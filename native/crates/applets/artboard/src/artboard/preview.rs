@@ -9,12 +9,12 @@
 //! (ImageIO scales JPEGs as it decodes), so large photos stay cheap.
 
 use super::rasters::paint_into;
-use artboard::geometry::{expand, item_matrix, union, world_box, Rect};
-use artboard::model::{crop_of, image_path, image_name, Item, Kind};
+use artboard::geometry::{Rect, expand, item_matrix, union, world_box};
+use artboard::model::{Item, Kind, crop_of, image_name, image_path};
 use artboard::store::BoardStore;
 use canvas_core::raster::kurbo::{Affine, BezPath, Rect as KRect, Shape as _};
 use canvas_core::raster::{Pixmap, Raster, Rgba, StrokeStyle};
-use canvas_core::text::{shape, Face, Family};
+use canvas_core::text::{Face, Family, shape};
 use drawing::preview_cache::{MAX_PIXELS, PADDING};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -110,7 +110,15 @@ fn file_of(board: &Path, src: &str) -> Option<PathBuf> {
 }
 
 /// `paintGroup`: a rounded card under its members (parents first), named when wide enough.
-fn paint_group(raster: &mut Raster, group: &Arc<Item>, store: &BoardStore, camera: Affine, z: f64, painted: &mut std::collections::HashSet<String>, depth: usize) {
+fn paint_group(
+    raster: &mut Raster,
+    group: &Arc<Item>,
+    store: &BoardStore,
+    camera: Affine,
+    z: f64,
+    painted: &mut std::collections::HashSet<String>,
+    depth: usize,
+) {
     if painted.contains(&group.id) || depth > 32 {
         return;
     }
@@ -133,7 +141,12 @@ fn paint_group(raster: &mut Raster, group: &Arc<Item>, store: &BoardStore, camer
         let shaped = shape(Face::new(Family::Sans, 600, false), size, &name);
         let ascent = canvas_core::text::metrics(Face::new(Family::Sans, 600, false), size).ascent;
         raster.push_clip(&KRect::new(b.x, b.y, b.x + b.w - 8. / z, b.y + b.h).to_path(0.1));
-        raster.text(&shaped, b.x + 8. / z, b.y + 6. / z + ascent, Rgba::parse(TEXT).expect("text").with_alpha((group.opacity * 0.85) as f32));
+        raster.text(
+            &shaped,
+            b.x + 8. / z,
+            b.y + 6. / z + ascent,
+            Rgba::parse(TEXT).expect("text").with_alpha((group.opacity * 0.85) as f32),
+        );
         raster.pop();
     }
 }

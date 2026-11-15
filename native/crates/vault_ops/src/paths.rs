@@ -104,7 +104,8 @@ pub fn guarded_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     {
         return Err("Invalid recovery path.".into());
     }
-    walk_components(root, relative, true).map_err(|error| if error == LINK_ERROR { "File operations do not follow symbolic links.".into() } else { error })
+    walk_components(root, relative, true)
+        .map_err(|error| if error == LINK_ERROR { "File operations do not follow symbolic links.".into() } else { error })
 }
 
 fn walk_components(root: &Path, relative: &str, allow_missing: bool) -> Result<PathBuf, String> {

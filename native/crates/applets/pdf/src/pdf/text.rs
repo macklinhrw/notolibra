@@ -154,7 +154,13 @@ fn overlap(a0: f64, a1: f64, b0: f64, b1: f64) -> f64 {
 
 /// The distance from `v` to `[a, b]` (0 inside).
 fn outside(v: f64, a: f64, b: f64) -> f64 {
-    if v < a { a - v } else if v > b { v - b } else { 0. }
+    if v < a {
+        a - v
+    } else if v > b {
+        v - b
+    } else {
+        0.
+    }
 }
 
 impl PageGeometry {
@@ -254,10 +260,23 @@ pub fn geometry(text: &PageText, measure: &mut dyn Measure) -> PageGeometry {
             // `#getAscent`: the family's ascent over its ascent plus descent.
             let ratio = *ascents.entry(family).or_insert_with(|| {
                 let (a, d) = measure.metrics(family);
-                if a > 0. { a / (a + d) } else { style.map_or(0.8, |s| if s.ascent != 0. { s.ascent } else if s.descent != 0. { 1. + s.descent } else { 0.8 }) }
+                if a > 0. {
+                    a / (a + d)
+                } else {
+                    style.map_or(0.8, |s| {
+                        if s.ascent != 0. {
+                            s.ascent
+                        } else if s.descent != 0. {
+                            1. + s.descent
+                        } else {
+                            0.8
+                        }
+                    })
+                }
             });
             let ascent = font_height * ratio;
-            let (left, top) = if angle == 0. { (tx[4], tx[5] - ascent) } else { (tx[4] + ascent * angle.sin(), tx[5] - ascent * angle.cos()) };
+            let (left, top) =
+                if angle == 0. { (tx[4], tx[5] - ascent) } else { (tx[4] + ascent * angle.sin(), tx[5] - ascent * angle.cos()) };
             // Positions are percentages to two places; the font height to two.
             let left = fixed2(100. * left / page_width) / 100. * page_width;
             let top = fixed2(100. * top / page_height) / 100. * page_height;
@@ -729,12 +748,24 @@ mod tests {
     }
 
     fn item(text: &str, x: f64, y: f64, size: f64, width: f64, eol: bool) -> TextItem {
-        TextItem { units: text.encode_utf16().count() as u32, text: text.into(), dir: "ltr".into(), transform: [size, 0., 0., size, x, y], width, height: size, has_eol: eol, font: "f".into() }
+        TextItem {
+            units: text.encode_utf16().count() as u32,
+            text: text.into(),
+            dir: "ltr".into(),
+            transform: [size, 0., 0., size, x, y],
+            width,
+            height: size,
+            has_eol: eol,
+            font: "f".into(),
+        }
     }
 
     fn fixture() -> PageText {
         let mut styles = HashMap::new();
-        styles.insert("f".into(), super::super::model::TextStyle { family: "sans-serif".into(), ascent: 0.9, descent: -0.2, vertical: false });
+        styles.insert(
+            "f".into(),
+            super::super::model::TextStyle { family: "sans-serif".into(), ascent: 0.9, descent: -0.2, vertical: false },
+        );
         PageText {
             view: [0., 0., 612., 792.],
             rotate: 0,
@@ -778,7 +809,10 @@ mod tests {
         // Across pages: one passage per page.
         let p = passages(TextPos { page: 0, item: 4, offset: 5 }, TextPos { page: 1, item: 0, offset: 7 }, &get);
         assert_eq!(p.iter().map(|p| (p.page, p.selection)).collect::<Vec<_>>(), [(1, [4, 5, 4, 38]), (2, [0, 0, 0, 7])]);
-        assert_eq!(passage_text(&page.items, [0, 0, 4, 4]), "Reading and remembering - 2\nA useful passage on page 2.\nKnowledge grows through connections.\nCopy");
+        assert_eq!(
+            passage_text(&page.items, [0, 0, 4, 4]),
+            "Reading and remembering - 2\nA useful passage on page 2.\nKnowledge grows through connections.\nCopy"
+        );
     }
 
     /// Two columns whose lines sit half a line apart, so every gap between
@@ -863,7 +897,11 @@ mod tests {
                 for block in &g.blocks {
                     eprintln!("block {:?} lines {:?}", block.rect.map(|v| v.round()), block.lines);
                     for line in &g.lines[block.lines.clone()] {
-                        eprintln!("    {:?} {:?}", line.rect.map(|v| v.round()), line.items.iter().map(|&i| text.items[i].text.as_str()).collect::<Vec<_>>());
+                        eprintln!(
+                            "    {:?} {:?}",
+                            line.rect.map(|v| v.round()),
+                            line.items.iter().map(|&i| text.items[i].text.as_str()).collect::<Vec<_>>()
+                        );
                     }
                 }
             }
@@ -878,7 +916,13 @@ mod tests {
                         let line = g.line_of(item).unwrap();
                         if !block.lines.contains(&line) {
                             strays += 1;
-                            eprintln!("page {}: ({x:.0}, {y:.0}) between {:?} and {:?} went to {:?}", page + 1, text.items[g.lines[pair].items[0]].text, text.items[g.lines[pair + 1].items[0]].text, text.items[item].text);
+                            eprintln!(
+                                "page {}: ({x:.0}, {y:.0}) between {:?} and {:?} went to {:?}",
+                                page + 1,
+                                text.items[g.lines[pair].items[0]].text,
+                                text.items[g.lines[pair + 1].items[0]].text,
+                                text.items[item].text
+                            );
                         }
                     }
                 }

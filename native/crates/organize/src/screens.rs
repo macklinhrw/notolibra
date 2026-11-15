@@ -42,7 +42,14 @@ pub fn day_plan(occurrences: &[Occurrence], index: &TaskIndex, day: &str, today:
     let on: Vec<Occurrence> = occurrences.iter().filter(|o| o.date == day).cloned().collect();
     let labels = blocks::label_times(&on, index, today, now);
     let mut one_offs: Vec<Occurrence> = on.iter().filter(|o| !o.recurring).cloned().collect();
-    one_offs.sort_by(|a, b| a.time.is_none().cmp(&b.time.is_none()).then_with(|| a.time.cmp(&b.time)).then_with(|| a.task.priority.cmp(&b.task.priority)).then_with(|| a.key.cmp(&b.key)));
+    one_offs.sort_by(|a, b| {
+        a.time
+            .is_none()
+            .cmp(&b.time.is_none())
+            .then_with(|| a.time.cmp(&b.time))
+            .then_with(|| a.task.priority.cmp(&b.task.priority))
+            .then_with(|| a.key.cmp(&b.key))
+    });
     DayPlan {
         day: day.to_owned(),
         planned: labels.iter().map(|l| l.planned).sum(),
@@ -55,7 +62,15 @@ pub fn day_plan(occurrences: &[Occurrence], index: &TaskIndex, day: &str, today:
 }
 
 /// Each day's plan from `from` for `days` days.
-pub fn day_plans(tasks: &[Arc<TaskEntry>], index: &TaskIndex, ledger: &dyn Ledger, from: &str, days: usize, today: &str, now: i64) -> Vec<DayPlan> {
+pub fn day_plans(
+    tasks: &[Arc<TaskEntry>],
+    index: &TaskIndex,
+    ledger: &dyn Ledger,
+    from: &str,
+    days: usize,
+    today: &str,
+    now: i64,
+) -> Vec<DayPlan> {
     let to = add_days(from, days.saturating_sub(1) as i64);
     let all = occurrences_in(tasks, ledger, from, &to);
     (0..days).map(|i| day_plan(&all, index, &add_days(from, i as i64), today, now)).collect()
@@ -138,7 +153,8 @@ pub fn streaks(tasks: &[Arc<TaskEntry>], ledger: &dyn Ledger, today: &str, days:
     groups
         .into_iter()
         .filter_map(|(key, name, label)| {
-            let mine: Vec<&Occurrence> = all.iter().filter(|o| o.recurring && blocks::normal(blocks::stem(&display_title(&o.task.title))) == key).collect();
+            let mine: Vec<&Occurrence> =
+                all.iter().filter(|o| o.recurring && blocks::normal(blocks::stem(&display_title(&o.task.title))) == key).collect();
             let marks: Vec<Mark> = (0..days)
                 .map(|i| {
                     let day = add_days(&from, i as i64);
@@ -160,7 +176,18 @@ pub fn streaks(tasks: &[Arc<TaskEntry>], ledger: &dyn Ledger, today: &str, days:
 /// Routines' occurrences on `day` that ended unchecked (before `now` on
 /// `today`; a whole earlier day): "2 missed".
 pub fn missed(occurrences: &[Occurrence], day: &str, today: &str, now: i64) -> Vec<Occurrence> {
-    occurrences.iter().filter(|o| o.date == day && o.recurring && !o.done && !o.skipped && blocks::phase(o, today, now) == Phase::Past && (o.time.is_some() || day < today)).cloned().collect()
+    occurrences
+        .iter()
+        .filter(|o| {
+            o.date == day
+                && o.recurring
+                && !o.done
+                && !o.skipped
+                && blocks::phase(o, today, now) == Phase::Past
+                && (o.time.is_some() || day < today)
+        })
+        .cloned()
+        .collect()
 }
 
 /// A block with room for a new task (Quick add's "Place it in a block").
@@ -209,9 +236,16 @@ pub fn suggest_blocks(index: &TaskIndex, ledger: &dyn Ledger, work: &NewWork, to
         .filter(|o| blocks::is_block(o) && !o.skipped && !o.done && blocks::phase(o, today, now) != Phase::Past)
         .filter(|o| {
             let routine = &o.task;
-            let by_label = routine.labels.iter().any(|l| labels.contains(&l.to_lowercase()) || project_name.as_deref() == Some(blocks::normal(l).as_str()));
+            let by_label = routine
+                .labels
+                .iter()
+                .any(|l| labels.contains(&l.to_lowercase()) || project_name.as_deref() == Some(blocks::normal(l).as_str()));
             let at_home = work.project == Some(routine.path.as_str()) && !index.project(&routine.path).is_some_and(|p| p.inbox);
-            let by_project = work.project.is_some_and(|project| blocks::fill_source(routine, index).is_some_and(|s| s.path.as_deref() == Some(project) || s.label.as_ref().is_some_and(|l| labels.contains(&l.to_lowercase()))));
+            let by_project = work.project.is_some_and(|project| {
+                blocks::fill_source(routine, index).is_some_and(|s| {
+                    s.path.as_deref() == Some(project) || s.label.as_ref().is_some_and(|l| labels.contains(&l.to_lowercase()))
+                })
+            });
             by_label || by_project || at_home
         })
         .filter_map(|o| {
@@ -222,7 +256,9 @@ pub fn suggest_blocks(index: &TaskIndex, ledger: &dyn Ledger, work: &NewWork, to
             Some(Suggestion { empty: placed.is_empty(), fits: free >= length, free, slot, occurrence: o })
         })
         .collect();
-    found.sort_by(|a, b| a.occurrence.date.cmp(&b.occurrence.date).then(b.fits.cmp(&a.fits)).then_with(|| a.occurrence.time.cmp(&b.occurrence.time)));
+    found.sort_by(|a, b| {
+        a.occurrence.date.cmp(&b.occurrence.date).then(b.fits.cmp(&a.fits)).then_with(|| a.occurrence.time.cmp(&b.occurrence.time))
+    });
     found.truncate(limit);
     found
 }
@@ -293,7 +329,12 @@ pub fn project_week(index: &TaskIndex, path: &str, from: &str) -> Vec<ProjectDay
 /// The routines that fill from the project note `path` ("Blocks that fill
 /// from it"), in note order.
 pub fn filling_from(index: &TaskIndex, path: &str) -> Vec<Arc<TaskEntry>> {
-    index.tasks.iter().filter(|t| t.is_routine() && blocks::fill_source(t, index).is_some_and(|s| s.path.as_deref() == Some(path))).cloned().collect()
+    index
+        .tasks
+        .iter()
+        .filter(|t| t.is_routine() && blocks::fill_source(t, index).is_some_and(|s| s.path.as_deref() == Some(path)))
+        .cloned()
+        .collect()
 }
 
 /// Routine names joined as a reader would: "Work block 1–5" for a run of
@@ -340,7 +381,14 @@ mod tests {
     const HOME: &str = "- [ ] Dentist 📅 2026-11-05 ⏰ 15:00 ⏱ 1h 🆔 den\n- [ ] Pay rent 📅 2026-11-05 🆔 rent\n";
 
     fn index() -> TaskIndex {
-        TaskIndex::from_contents("Tasks", &[("Tasks/Weekdays.md".into(), ROUTINES.into()), ("Tasks/Interview prep.md".into(), PREP.into()), ("Tasks/Home.md".into(), HOME.into())])
+        TaskIndex::from_contents(
+            "Tasks",
+            &[
+                ("Tasks/Weekdays.md".into(), ROUTINES.into()),
+                ("Tasks/Interview prep.md".into(), PREP.into()),
+                ("Tasks/Home.md".into(), HOME.into()),
+            ],
+        )
     }
 
     #[test]
@@ -411,7 +459,10 @@ mod tests {
         // Without a date: the coming days' blocks (today's have ended by 16:30).
         let work = NewWork { date: None, length: Some(30), labels: &labels, project: None };
         let found = suggest_blocks(&index, &ledger, &work, DAY, 16 * 60 + 30, 3);
-        assert_eq!(found.iter().map(|s| (s.slot.routine.as_str(), s.slot.day.as_str())).collect::<Vec<_>>(), [("iv1", "2026-11-06"), ("iv2", "2026-11-06"), ("iv1", "2026-11-07")]);
+        assert_eq!(
+            found.iter().map(|s| (s.slot.routine.as_str(), s.slot.day.as_str())).collect::<Vec<_>>(),
+            [("iv1", "2026-11-06"), ("iv2", "2026-11-06"), ("iv1", "2026-11-07")]
+        );
         // A project the routines fill from finds them without a label.
         let work = NewWork { date: Some("2026-11-06"), length: None, labels: &[], project: Some("Tasks/Interview prep.md") };
         assert_eq!(suggest_blocks(&index, &ledger, &work, DAY, 0, 4).len(), 2);
@@ -419,8 +470,21 @@ mod tests {
         let work = NewWork { date: Some("2026-11-06"), length: None, labels: &[], project: Some("Tasks/Weekdays.md") };
         assert_eq!(suggest_blocks(&index, &ledger, &work, DAY, 0, 9).len(), 5, "routines in the project's own note");
         // Nothing matches: no suggestions; a past day: none.
-        assert!(suggest_blocks(&index, &ledger, &NewWork { date: Some(DAY), length: None, labels: &[], project: Some("Tasks/Home.md") }, DAY, 0, 4).is_empty());
-        assert!(suggest_blocks(&index, &ledger, &NewWork { date: Some("2026-11-01"), length: None, labels: &labels, project: None }, DAY, 0, 4).is_empty());
+        assert!(
+            suggest_blocks(
+                &index,
+                &ledger,
+                &NewWork { date: Some(DAY), length: None, labels: &[], project: Some("Tasks/Home.md") },
+                DAY,
+                0,
+                4
+            )
+            .is_empty()
+        );
+        assert!(
+            suggest_blocks(&index, &ledger, &NewWork { date: Some("2026-11-01"), length: None, labels: &labels, project: None }, DAY, 0, 4)
+                .is_empty()
+        );
     }
 
     #[test]
@@ -434,7 +498,10 @@ mod tests {
         let ledger = LedgerIndex::new(&TaskData::default());
         let all = occurrences_in(&index.tasks, &ledger, "2026-11-04", "2026-11-06");
         let placed = placed_by_label(&all, &index.tasks, &index);
-        assert_eq!(placed.iter().find(|p| p.label == "interview"), Some(&LabelBlocks { label: "interview".into(), blocks: 6, with_tasks: 2 }));
+        assert_eq!(
+            placed.iter().find(|p| p.label == "interview"),
+            Some(&LabelBlocks { label: "interview".into(), blocks: 6, with_tasks: 2 })
+        );
         assert!(!placed.iter().any(|p| p.label == blocks::NO_LABEL));
         let fills = filling_from(&index, "Tasks/Interview prep.md");
         assert_eq!(fills.iter().map(|t| t.id.as_deref().unwrap()).collect::<Vec<_>>(), ["iv1", "iv2"]);

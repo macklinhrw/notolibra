@@ -74,7 +74,17 @@ impl Control {
         }
     }
 
-    pub const ALL: [Control; 9] = [Control::Tutor, Control::Zen, Control::Vim, Control::Dark, Control::Layout, Control::Minimized, Control::Pomodoro, Control::Next, Control::Audio];
+    pub const ALL: [Control; 9] = [
+        Control::Tutor,
+        Control::Zen,
+        Control::Vim,
+        Control::Dark,
+        Control::Layout,
+        Control::Minimized,
+        Control::Pomodoro,
+        Control::Next,
+        Control::Audio,
+    ];
 
     pub fn from_letter(key: &str) -> Option<Control> {
         Control::ALL.into_iter().find(|c| c.letter() == key)
@@ -141,7 +151,15 @@ fn now_playing(cx: &mut App) -> Option<(Playing, Option<Arc<Vec<u8>>>)> {
     let more_playing = others.clone().filter(|(_, s)| s.playing).count();
     let more_paused = others.count() - more_playing;
     Some((
-        Playing { key: source.key.clone(), title: source.title.clone(), detail: source.detail.clone(), icon: source.kind.icon(), playing: source.playing, more_playing, more_paused },
+        Playing {
+            key: source.key.clone(),
+            title: source.title.clone(),
+            detail: source.detail.clone(),
+            icon: source.kind.icon(),
+            playing: source.playing,
+            more_playing,
+            more_paused,
+        },
         source.favicon.clone(),
     ))
 }
@@ -215,7 +233,10 @@ impl ControlCentre {
         if let Some(organize) = Organize::current(cx) {
             subscriptions.push(cx.observe(&organize, |this: &mut ControlCentre, organize, cx| {
                 let revisions = organize.read(cx).revisions;
-                let changed = this.revisions.is_none_or(|old| (old.tasks, old.ledger, old.reminders, old.today, old.settings) != (revisions.tasks, revisions.ledger, revisions.reminders, revisions.today, revisions.settings));
+                let changed = this.revisions.is_none_or(|old| {
+                    (old.tasks, old.ledger, old.reminders, old.today, old.settings)
+                        != (revisions.tasks, revisions.ledger, revisions.reminders, revisions.today, revisions.settings)
+                });
                 if changed {
                     this.revisions = Some(revisions);
                     this.next = next_up(&organize, cx);
@@ -257,7 +278,22 @@ impl ControlCentre {
         let next = Organize::current(cx).map(|organize| next_up(&organize, cx)).unwrap_or_default();
         let revisions = Organize::current(cx).map(|organize| organize.read(cx).revisions);
         let shown = workspace.upgrade().map(|ws| Self::workspace_shown(&ws, cx));
-        ControlCentre { workspace, ribbon, focus: cx.focus_handle(), bell, pomodoro, playing: now_playing(cx), shown, revisions, next, drawn: Default::default(), spots: Control::ALL.into_iter().map(|c| (c, Rc::default())).collect(), draws: 0, _subscriptions: subscriptions, _poll: poll }
+        ControlCentre {
+            workspace,
+            ribbon,
+            focus: cx.focus_handle(),
+            bell,
+            pomodoro,
+            playing: now_playing(cx),
+            shown,
+            revisions,
+            next,
+            drawn: Default::default(),
+            spots: Control::ALL.into_iter().map(|c| (c, Rc::default())).collect(),
+            draws: 0,
+            _subscriptions: subscriptions,
+            _poll: poll,
+        }
     }
 
     fn workspace_shown(ws: &Entity<PaneWorkspace>, cx: &App) -> WorkspaceShown {
@@ -320,10 +356,23 @@ impl ControlCentre {
     }
 
     /// One pill: its letter, icon, name and second line.
-    fn toggle(&self, control: Control, icon: &'static str, name: &'static str, line: String, on: bool, enabled: bool, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn toggle(
+        &self,
+        control: Control,
+        icon: &'static str,
+        name: &'static str,
+        line: String,
+        on: bool,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let c = *ui::colors(cx);
         let (fill, hover) = if on { (c.primary, c.primary_hover) } else { (tile(&c), c.floating_hover()) };
-        let (ink, sub, circle) = if on { (c.primary_foreground, c.primary_foreground.opacity(0.8), c.primary_foreground.opacity(0.2)) } else { (c.foreground, c.muted_foreground, c.foreground.opacity(ui::tint::alpha(&c, 0.07, 0.08))) };
+        let (ink, sub, circle) = if on {
+            (c.primary_foreground, c.primary_foreground.opacity(0.8), c.primary_foreground.opacity(0.2))
+        } else {
+            (c.foreground, c.muted_foreground, c.foreground.opacity(ui::tint::alpha(&c, 0.07, 0.08)))
+        };
         div()
             .id(SharedString::from(format!("control-{}", control.letter())))
             .relative()
@@ -338,7 +387,17 @@ impl ControlCentre {
             .bg(fill)
             .when(enabled, |t| t.cursor_pointer().hover(move |s| s.bg(hover)))
             .when(!enabled, |t| t.opacity(ui::tokens::DISABLED_OPACITY))
-            .child(div().flex_none().size(px(28.)).rounded_full().bg(circle).flex().items_center().justify_center().child(Icon::new(icon).size(IconSize::Sm).color(if on { c.primary_foreground } else { c.muted_foreground })))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(28.))
+                    .rounded_full()
+                    .bg(circle)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(icon).size(IconSize::Sm).color(if on { c.primary_foreground } else { c.muted_foreground })),
+            )
             .child(
                 div()
                     .flex_1()
@@ -365,13 +424,18 @@ impl ControlCentre {
         let shown = self.shown.clone().unwrap_or(WorkspaceShown { zen: false, editing: false, minimized: 0 });
         let tutor = crate::host::tutor_mode(cx);
         let lesson = if tutor {
-            self.workspace.upgrade().and_then(|ws| ws.read(cx).tutor_mode_lesson(cx)).map(|lesson| lesson.rsplit('/').next().unwrap_or(&lesson).trim_end_matches(".md").to_owned()).unwrap_or_else(|| "No lesson yet".to_owned())
+            self.workspace
+                .upgrade()
+                .and_then(|ws| ws.read(cx).tutor_mode_lesson(cx))
+                .map(|lesson| lesson.rsplit('/').next().unwrap_or(&lesson).trim_end_matches(".md").to_owned())
+                .unwrap_or_else(|| "No lesson yet".to_owned())
         } else {
             "Off".to_owned()
         };
         let vim = hinting(cx);
         let dark = crate::dark_mode::settings().enabled;
-        let minimized = self.workspace.upgrade().map_or(0, |ws| ws.read(cx).minimized_entries(cx).iter().map(|e| e.tabs.max(1)).sum::<usize>());
+        let minimized =
+            self.workspace.upgrade().map_or(0, |ws| ws.read(cx).minimized_entries(cx).iter().map(|e| e.tabs.max(1)).sum::<usize>());
         let tabs = match minimized {
             0 => "None".to_owned(),
             1 => "1 tab".to_owned(),
@@ -391,7 +455,15 @@ impl ControlCentre {
                 self.toggle(Control::Dark, "moon", "Dark pages", if dark { "On".to_owned() } else { "Off".to_owned() }, dark, true, cx),
             ))
             .child(row(
-                self.toggle(Control::Layout, "layout-dashboard", "Edit layout", Self::key_or("pane::EditLayout", shown.editing, cx), shown.editing, !crate::launcher::busy(cx), cx),
+                self.toggle(
+                    Control::Layout,
+                    "layout-dashboard",
+                    "Edit layout",
+                    Self::key_or("pane::EditLayout", shown.editing, cx),
+                    shown.editing,
+                    !crate::launcher::busy(cx),
+                    cx,
+                ),
                 self.toggle(Control::Minimized, "eye", "Minimized", tabs, false, minimized > 0, cx),
             ))
     }
@@ -400,17 +472,38 @@ impl ControlCentre {
     fn volume(&self, cx: &mut Context<Self>) -> Div {
         let level = crate::audio::master(cx);
         let tip = if level.muted { "Unmute all" } else { "Mute all" };
-        let mute = Button::new("control-master-mute").icon(super::audio::speaker(level)).quiet().small().tooltip(tip).accessibility_label(tip).on_click(cx.listener(move |this, _, _, cx| {
-            crate::audio::set_muted(&crate::audio::Target::Master, !level.muted, cx);
-            let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.audio_changed(cx));
-            cx.notify();
-        }));
+        let mute = Button::new("control-master-mute")
+            .icon(super::audio::speaker(level))
+            .quiet()
+            .small()
+            .tooltip(tip)
+            .accessibility_label(tip)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                crate::audio::set_muted(&crate::audio::Target::Master, !level.muted, cx);
+                let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.audio_changed(cx));
+                cx.notify();
+            }));
         let c = *ui::colors(cx);
-        div().flex().items_center().gap(px(6.)).h(px(36.)).pl(px(4.)).pr(px(10.)).rounded(radius::XL).bg(tile(&c)).child(mute).child(div().flex_1().min_w_0().child(super::audio::volume_slider("control-master-volume".into(), crate::audio::Target::Master, level, cx)))
+        div().flex().items_center().gap(px(6.)).h(px(36.)).pl(px(4.)).pr(px(10.)).rounded(radius::XL).bg(tile(&c)).child(mute).child(
+            div().flex_1().min_w_0().child(super::audio::volume_slider(
+                "control-master-volume".into(),
+                crate::audio::Target::Master,
+                level,
+                cx,
+            )),
+        )
     }
 
     /// A live row's frame: a tile with its letter, clickable.
-    fn live(&self, control: Control, leading: AnyElement, title: String, line: String, trailing: Vec<AnyElement>, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn live(
+        &self,
+        control: Control,
+        leading: AnyElement,
+        title: String,
+        line: String,
+        trailing: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let c = *ui::colors(cx);
         let hover = c.floating_hover();
         div()
@@ -444,11 +537,22 @@ impl ControlCentre {
 
     fn next_row(&self, cx: &mut Context<Self>) -> Stateful<Div> {
         let c = *ui::colors(cx);
-        let leading = div().flex_none().size(px(34.)).flex().items_center().justify_center().child(Icon::new("calendar-clock").color(c.muted_foreground)).into_any_element();
+        let leading = div()
+            .flex_none()
+            .size(px(34.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(Icon::new("calendar-clock").color(c.muted_foreground))
+            .into_any_element();
         let (title, line) = match self.next.split_first() {
             None => ("Nothing else scheduled today".to_owned(), "Open Schedule".to_owned()),
             Some(((time, title), rest)) => {
-                let line = if rest.is_empty() { "Nothing else scheduled today".to_owned() } else { format!("Then {}", rest.iter().take(3).map(|(t, title)| format!("{t} {title}")).collect::<Vec<_>>().join(" · ")) };
+                let line = if rest.is_empty() {
+                    "Nothing else scheduled today".to_owned()
+                } else {
+                    format!("Then {}", rest.iter().take(3).map(|(t, title)| format!("{t} {title}")).collect::<Vec<_>>().join(" · "))
+                };
                 (format!("{time} · {title}"), line)
             }
         };
@@ -461,8 +565,22 @@ impl ControlCentre {
         let c = *ui::colors(cx);
         let key = playing.key.clone();
         let leading = match &favicon {
-            Some(png) => div().flex_none().size(px(34.)).flex().items_center().justify_center().child(img(crate::browsing::page_icon(&format!("audio:{key}"), png)).size(px(16.))).into_any_element(),
-            None => div().flex_none().size(px(34.)).flex().items_center().justify_center().child(Icon::new(playing.icon).color(c.muted_foreground)).into_any_element(),
+            Some(png) => div()
+                .flex_none()
+                .size(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(crate::browsing::page_icon(&format!("audio:{key}"), png)).size(px(16.)))
+                .into_any_element(),
+            None => div()
+                .flex_none()
+                .size(px(34.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(Icon::new(playing.icon).color(c.muted_foreground))
+                .into_any_element(),
         };
         let more = match (playing.more_playing, playing.more_paused) {
             (0, 0) => None,
@@ -471,14 +589,20 @@ impl ControlCentre {
             (a, b) => Some(format!("{} more", a + b)),
         };
         let state = if playing.playing { None } else { Some("Paused".to_owned()) };
-        let line = [(!playing.detail.is_empty()).then(|| playing.detail.clone()), state, more].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        let (icon, tip, control) = if playing.playing { ("pause", "Pause", crate::audio::Control::Pause) } else { ("play", "Play", crate::audio::Control::Play) };
-        let button = Button::new("control-audio-play").icon(icon).secondary().small().tooltip(tip).on_click(cx.listener(move |this, _, _, cx| {
-            crate::audio::control(&key, control, cx);
-            let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.audio_changed(cx));
-            this.playing = now_playing(cx);
-            cx.notify();
-        }));
+        let line = [(!playing.detail.is_empty()).then(|| playing.detail.clone()), state, more]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        let (icon, tip, control) =
+            if playing.playing { ("pause", "Pause", crate::audio::Control::Pause) } else { ("play", "Play", crate::audio::Control::Play) };
+        let button =
+            Button::new("control-audio-play").icon(icon).secondary().small().tooltip(tip).on_click(cx.listener(move |this, _, _, cx| {
+                crate::audio::control(&key, control, cx);
+                let _ = this.ribbon.update(cx, |ribbon, cx| ribbon.audio_changed(cx));
+                this.playing = now_playing(cx);
+                cx.notify();
+            }));
         Some(self.live(Control::Audio, leading, playing.title.clone(), line, vec![button.into_any_element()], cx))
     }
 
@@ -501,7 +625,9 @@ impl ControlCentre {
                 .border_color(c.floating_edge())
                 .text_style(Type::Caption)
                 .text_color(c.muted_foreground)
-                .when_some(keys, |f, keys| f.child(div().flex().items_center().gap(px(5.)).child(Kbd::new(keys)).child("opens or closes it")))
+                .when_some(keys, |f, keys| {
+                    f.child(div().flex().items_center().gap(px(5.)).child(Kbd::new(keys)).child("opens or closes it"))
+                })
                 .child("A letter acts")
                 .child(div().flex().items_center().gap(px(5.)).child(Kbd::new("Esc")).child("closes")),
         )
@@ -534,8 +660,16 @@ impl Render for ControlCentre {
             .items_baseline()
             .gap(px(8.))
             .px(px(2.))
-            .child(div().text_style(Type::Large).font_weight(FontWeight::SEMIBOLD).text_color(c.foreground).child(date_line(&clock::today())))
-            .child(div().text_style(Type::Body).font_features(ui::tabular()).text_color(c.muted_foreground).child(organize::time::local_hm(now, clock::zone())));
+            .child(
+                div().text_style(Type::Large).font_weight(FontWeight::SEMIBOLD).text_color(c.foreground).child(date_line(&clock::today())),
+            )
+            .child(
+                div()
+                    .text_style(Type::Body)
+                    .font_features(ui::tabular())
+                    .text_color(c.muted_foreground)
+                    .child(organize::time::local_hm(now, clock::zone())),
+            );
         let body = div()
             .id("control-scroll")
             .flex()
@@ -560,7 +694,10 @@ impl Render for ControlCentre {
             // A press elsewhere closes it; the bell's own press toggles it (`activate`).
             // press-outside: the bell is excluded by its bounds and toggles it itself.
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let on_bell = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("notifications", cx).is_some_and(|b| b.contains(&event.position)));
+                let on_bell = this
+                    .ribbon
+                    .upgrade()
+                    .is_some_and(|r| r.read(cx).button_bounds("notifications", cx).is_some_and(|b| b.contains(&event.position)));
                 if !on_bell {
                     this.close(window, cx);
                 }
@@ -598,7 +735,11 @@ impl PomodoroRow {
     /// Pause, resume or start (`p`, the row's button).
     fn toggle(&mut self, cx: &mut Context<Self>) {
         if let Some(organize) = Organize::current(cx) {
-            organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, settings, now| if state.status == Status::Running { pomo::pause(state, now) } else { pomo::start(state, settings, now) }));
+            organize.update(cx, |o, cx| {
+                o.pomodoro_change(cx, |state, settings, now| {
+                    if state.status == Status::Running { pomo::pause(state, now) } else { pomo::start(state, settings, now) }
+                })
+            });
         }
         cx.notify();
     }
@@ -653,7 +794,10 @@ impl Render for PomodoroRow {
         };
         let track = c.foreground.opacity(ui::tint::alpha(&c, 0.12, 0.12));
         let (title, line) = match state.status {
-            Status::Idle if state.waiting => (format!("Up next: {}", state.phase.name()), format!("{} min · Start when you’re ready", pomo::minutes_of(state.phase, &settings))),
+            Status::Idle if state.waiting => (
+                format!("Up next: {}", state.phase.name()),
+                format!("{} min · Start when you’re ready", pomo::minutes_of(state.phase, &settings)),
+            ),
             Status::Idle => ("Pomodoro".to_owned(), format!("{} · {} min", state.phase.name(), pomo::minutes_of(state.phase, &settings))),
             Status::Running => (format!("{} · {left} left", state.phase.name()), String::new()),
             Status::Paused => (format!("{} · paused, {left} left", state.phase.name()), String::new()),
@@ -676,8 +820,21 @@ impl Render for PomodoroRow {
             Status::Paused => ("play", "Resume"),
             Status::Idle => ("play", "Start"),
         };
-        let toggle = Button::new("control-pomodoro-toggle").icon(icon).secondary().small().tooltip(tip).accessibility_label(tip).on_click(cx.listener(|this, _, _, cx| this.toggle(cx)));
-        let skip = (state.status != Status::Idle).then(|| Button::new("control-pomodoro-skip").icon("skip-forward").secondary().small().tooltip("Skip").on_click(cx.listener(|this, _, _, cx| this.skip(cx))));
+        let toggle = Button::new("control-pomodoro-toggle")
+            .icon(icon)
+            .secondary()
+            .small()
+            .tooltip(tip)
+            .accessibility_label(tip)
+            .on_click(cx.listener(|this, _, _, cx| this.toggle(cx)));
+        let skip = (state.status != Status::Idle).then(|| {
+            Button::new("control-pomodoro-skip")
+                .icon("skip-forward")
+                .secondary()
+                .small()
+                .tooltip("Skip")
+                .on_click(cx.listener(|this, _, _, cx| this.skip(cx)))
+        });
         let hover = c.floating_hover();
         let ribbon = self.ribbon.clone();
         div()
@@ -694,14 +851,28 @@ impl Render for PomodoroRow {
             .cursor_pointer()
             .hover(move |s| s.bg(hover))
             .tooltip(::ui::tip("Open Pomodoro"))
-            .child(ProgressRing::new(progress, 34.).stroke(3.5).inset(2.).track(track).color(color).when(state.status == Status::Idle, |ring| ring.child(Icon::new("timer").size(IconSize::Sm).color(c.muted_foreground))))
+            .child(
+                ProgressRing::new(progress, 34.)
+                    .stroke(3.5)
+                    .inset(2.)
+                    .track(track)
+                    .color(color)
+                    .when(state.status == Status::Idle, |ring| ring.child(Icon::new("timer").size(IconSize::Sm).color(c.muted_foreground))),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .child(div().text_style(Type::BodyStrong).font_features(ui::tabular()).text_color(if running || state.status == Status::Idle { c.foreground } else { c.muted_foreground }).truncate().child(title))
+                    .child(
+                        div()
+                            .text_style(Type::BodyStrong)
+                            .font_features(ui::tabular())
+                            .text_color(if running || state.status == Status::Idle { c.foreground } else { c.muted_foreground })
+                            .truncate()
+                            .child(title),
+                    )
                     .child(div().text_style(Type::Caption).text_color(c.muted_foreground).truncate().child(line)),
             )
             .child(toggle)
@@ -746,7 +917,10 @@ impl Ribbon {
     pub(super) fn anchor(&self, cx: &App) -> Bounds<Pixels> {
         self.button_bounds("notifications", cx).unwrap_or_else(|| {
             let ribbon = self.bounds.get();
-            Bounds::new(point(ribbon.left() + px(super::LEFT), ribbon.bottom() - px(8. + super::ITEM_H)), size(px(super::ITEM_W), px(super::ITEM_H)))
+            Bounds::new(
+                point(ribbon.left() + px(super::LEFT), ribbon.bottom() - px(8. + super::ITEM_H)),
+                size(px(super::ITEM_W), px(super::ITEM_H)),
+            )
         })
     }
 

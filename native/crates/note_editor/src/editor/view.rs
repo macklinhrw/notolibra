@@ -7,34 +7,29 @@
 //! signature of those), so typing re-lays out one line. Every line's height
 //! is known, which keeps scrolling stable: nothing pops into place.
 
-use gpui_kit::gpui;
-use super::layout::{
-    self, Backdrop, FragmentKind, LineDecorations, LineLayout, Metrics, SourceMap,
-};
+use super::layout::{self, Backdrop, FragmentKind, LineDecorations, LineLayout, Metrics, SourceMap};
 use super::model::{Model, Sel};
+use gpui_kit::gpui;
 
-mod view_state;
-mod navigation;
 mod incremental;
+mod navigation;
+mod view_state;
 mod vim;
 
-pub use incremental::refresh_counts;
+use super::theme::Theme;
 use editor_core::{
     input::EditorCommand,
     selection::{EditorSelection, SelectionRange as CoreRange},
     state::EditorState,
     view::ViewHooks,
 };
-use super::theme::Theme;
 use gpui::{
-    AvailableSpace,
-    App, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, Element, ElementId,
-    ElementInputHandler, Entity, EntityInputHandler, EventEmitter, FocusHandle, Focusable,
-    GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, KeyContext,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels,
-    Point, Render, ScrollWheelEvent, Style, Task, UTF16Selection, Window, actions, div, fill,
-    point, prelude::*, px, quad, relative, size,
+    App, AvailableSpace, Bounds, ClipboardItem, Context, CursorStyle, DispatchPhase, Element, ElementId, ElementInputHandler, Entity,
+    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement,
+    KeyContext, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PathBuilder, Pixels, Point, Render, ScrollWheelEvent,
+    Style, Task, UTF16Selection, Window, actions, div, fill, point, prelude::*, px, quad, relative, size,
 };
+pub use incremental::refresh_counts;
 use live_preview::{PreviewInput, SelectionRange, Widget};
 use std::{collections::HashMap, ops::Range, rc::Rc, time::Duration};
 
@@ -496,7 +491,9 @@ impl NoteEditor {
         };
         Self::register_vim(&editor.focus_handle, cx.weak_entity());
         editor.apply_settings(cx);
-        editor.math_cache.set_error_style(super::math::ErrorStyle { body_family: editor.theme.body_family.clone(), warning: ::ui::colors(cx).warning });
+        editor
+            .math_cache
+            .set_error_style(super::math::ErrorStyle { body_family: editor.theme.body_family.clone(), warning: ::ui::colors(cx).warning });
         editor
     }
 
@@ -568,10 +565,16 @@ impl NoteEditor {
     fn appearance_changed(&mut self, cx: &mut Context<Self>) {
         let theme = Theme::current(cx);
         let (metrics, measure) = (self.metrics, self.measure);
-        self.math_cache.set_error_style(super::math::ErrorStyle { body_family: theme.body_family.clone(), warning: ::ui::colors(cx).warning });
+        self.math_cache
+            .set_error_style(super::math::ErrorStyle { body_family: theme.body_family.clone(), warning: ::ui::colors(cx).warning });
         self.theme = theme;
         self.apply_settings(cx);
-        log::debug!("editor: appearance changed (font {:?} -> {:?}, measure {measure:?} -> {:?})", metrics.font_size, self.metrics.font_size, self.measure);
+        log::debug!(
+            "editor: appearance changed (font {:?} -> {:?}, measure {measure:?} -> {:?})",
+            metrics.font_size,
+            self.metrics.font_size,
+            self.measure
+        );
         self.forget_layout(cx);
     }
 
@@ -704,7 +707,12 @@ impl NoteEditor {
         let selected = self.slash.as_ref().filter(|m| m.query == query).map_or(0, |m| m.selected);
         // Templates go into notes, not the chat composer.
         let templates = self.chips.is_none();
-        let commands = matching_commands(&query, |c| matches!(c.kind, CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard | CommandKind::Score) || (templates && c.kind == CommandKind::Template));
+        let commands = matching_commands(&query, |c| {
+            matches!(
+                c.kind,
+                CommandKind::Insert { .. } | CommandKind::Block(_) | CommandKind::Drawing | CommandKind::Artboard | CommandKind::Score
+            ) || (templates && c.kind == CommandKind::Template)
+        });
         let selected = selected.min(commands.len().saturating_sub(1));
         self.slash = Some(super::slash_menu::SlashMenu { from, to, query, commands, selected });
     }
@@ -787,7 +795,12 @@ impl NoteEditor {
         if typed {
             self.math_completion_closed = false;
         }
-        if !self.was_focused || self.mode == ViewMode::Reading || self.completion.is_some() || self.slash.is_some() || !self.math_switches.completion {
+        if !self.was_focused
+            || self.mode == ViewMode::Reading
+            || self.completion.is_some()
+            || self.slash.is_some()
+            || !self.math_switches.completion
+        {
             self.math_completion = None;
             return;
         }
@@ -963,7 +976,8 @@ impl NoteEditor {
         let line_to = text[from..].find('\n').map_or(text.len(), |i| from + i);
         let now = super::reminder_menu::now();
         let all_day = note_model::reminders::DEFAULT_ALL_DAY_TIME;
-        let Some((start, end, insert)) = note_model::reminders::commit_edit(&text[line_from..line_to], line_from, from, now, all_day) else {
+        let Some((start, end, insert)) = note_model::reminders::commit_edit(&text[line_from..line_to], line_from, from, now, all_day)
+        else {
             return false;
         };
         if !self.model.replace(start as u32..end as u32, &insert) {
@@ -1241,8 +1255,12 @@ impl NoteEditor {
         let slice = |a: u32, b: u32| text.get(a as usize..b as usize);
         let inner = slice(from, to).unwrap_or_default().to_owned();
         // `**word**` selected with its markers, or `word` between them.
-        let selected_wrapped = to - from >= 2 * m && inner.starts_with(marker) && inner.ends_with(marker) && !(marker == "*" && inner.starts_with("**"));
-        let around = from >= m && slice(from - m, from) == Some(marker) && slice(to, to + m) == Some(marker) && !(marker == "*" && (slice(from.saturating_sub(2), from) == Some("**") || slice(to, to + 2) == Some("**")));
+        let selected_wrapped =
+            to - from >= 2 * m && inner.starts_with(marker) && inner.ends_with(marker) && !(marker == "*" && inner.starts_with("**"));
+        let around = from >= m
+            && slice(from - m, from) == Some(marker)
+            && slice(to, to + m) == Some(marker)
+            && !(marker == "*" && (slice(from.saturating_sub(2), from) == Some("**") || slice(to, to + 2) == Some("**")));
         if selected_wrapped {
             let bare = &inner[marker.len()..inner.len() - marker.len()];
             self.model.replace(from..to, bare);
@@ -1316,9 +1334,7 @@ impl NoteEditor {
     /// Focuses the item or section whose breadcrumb label is `label`, for
     /// verification runs.
     pub fn focus_for_test(&mut self, label: &str, cx: &mut Context<Self>) -> bool {
-        let target = note_model::focus::focus_targets(self.model.text(), self.model.tree())
-            .into_iter()
-            .find(|t| t.label == label);
+        let target = note_model::focus::focus_targets(self.model.text(), self.model.tree()).into_iter().find(|t| t.label == label);
         let found = target.is_some();
         if let Some(target) = target {
             self.focus_at(Some(target.anchor), cx);
@@ -1337,19 +1353,12 @@ impl NoteEditor {
 
     /// The open picker's row titles, for verification runs.
     pub fn completion_rows_for_test(&self) -> Option<Vec<String>> {
-        self.completion
-            .as_ref()
-            .map(|c| c.rows.iter().take(5).map(|r| r.title.to_string()).collect())
+        self.completion.as_ref().map(|c| c.rows.iter().take(5).map(|r| r.title.to_string()).collect())
     }
 
     /// Collapses the fold whose label is `label`, for verification runs.
     pub fn fold_for_test(&mut self, label: &str, cx: &mut Context<Self>) -> bool {
-        let anchor = self
-            .folds
-            .regions()
-            .iter()
-            .find(|region| region.label == label)
-            .map(|region| region.anchor as u32);
+        let anchor = self.folds.regions().iter().find(|region| region.label == label).map(|region| region.anchor as u32);
         if let Some(anchor) = anchor {
             self.toggle_fold(anchor, cx);
         }
@@ -1365,10 +1374,7 @@ impl NoteEditor {
         let collapsed = self.folds.is_collapsed(region.anchor);
         let mut points = self.line_decorations.iter().enumerate().filter_map(|(index, line)| {
             let guide = line.style.guides.iter().find(|g| g.anchor == anchor)?;
-            Some(point(
-                self.text_origin.x + px(guide.x),
-                self.text_origin.y + self.tops[index] + self.layouts[index].height / 2.,
-            ))
+            Some(point(self.text_origin.x + px(guide.x), self.text_origin.y + self.tops[index] + self.layouts[index].height / 2.))
         });
         let first = points.next();
         let at = points.next().or(first).unwrap_or_default();
@@ -1420,7 +1426,9 @@ impl NoteEditor {
         self.layouts.iter().enumerate().find_map(|(index, layout)| {
             let block = layout.block.as_ref()?;
             let cell = block.cells.iter().find(|c| c.row == row && c.column == column)?;
-            let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
+            let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else {
+                return None;
+            };
             let text = table.rows.get(row)?.get(column)?.0.clone();
             let origin = point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + cell.text_origin;
             let at = |offset: u32| {
@@ -1450,7 +1458,14 @@ impl NoteEditor {
 
     /// Insert template: see `Model::insert_template`. Takes focus, as
     /// `editor.focus()` does after the dialog.
-    pub fn insert_template(&mut self, text: &str, caret: usize, header: Option<(usize, &str)>, window: &mut Window, cx: &mut Context<Self>) -> Option<bool> {
+    pub fn insert_template(
+        &mut self,
+        text: &str,
+        caret: usize,
+        header: Option<(usize, &str)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<bool> {
         self.marked = None;
         let changed = self.model.insert_template(text, caret, header)?;
         if changed {
@@ -1519,7 +1534,14 @@ impl NoteEditor {
     /// The type size, line height, measure and note font, the text width
     /// last laid out and the surface colour, for verification runs.
     pub fn typography_for_test(&self) -> (Pixels, Pixels, Option<f32>, gpui::SharedString, Pixels, gpui::Hsla) {
-        (self.metrics.font_size, self.metrics.line_height, self.measure, self.theme.body_family.clone(), self.layout_width, self.theme.surface)
+        (
+            self.metrics.font_size,
+            self.metrics.line_height,
+            self.measure,
+            self.theme.body_family.clone(),
+            self.layout_width,
+            self.theme.surface,
+        )
     }
 
     pub fn footer_origin_for_test(&self) -> Point<Pixels> {
@@ -1563,25 +1585,10 @@ impl NoteEditor {
             }
             let text = self.model.text();
             let tree = self.model.tree();
-            let doc = (!changes.is_empty()).then(|| DocChange {
-                changes: &changes,
-                text,
-                tree,
-            });
-            changed |= self.folds.update(&FoldTransaction {
-                doc,
-                effects: &[],
-                selection: heads.as_deref(),
-            });
-            changed |= self.focus.update(
-                text,
-                tree,
-                &note_model::focus::FocusTransaction {
-                    doc,
-                    set_focus: None,
-                    selection: heads.as_deref(),
-                },
-            );
+            let doc = (!changes.is_empty()).then(|| DocChange { changes: &changes, text, tree });
+            changed |= self.folds.update(&FoldTransaction { doc, effects: &[], selection: heads.as_deref() });
+            changed |=
+                self.focus.update(text, tree, &note_model::focus::FocusTransaction { doc, set_focus: None, selection: heads.as_deref() });
         }
         let scope = self.focus.scope().map(|s| (s.from, s.to));
         self.model.set_focus_scope(scope);
@@ -1621,9 +1628,7 @@ impl NoteEditor {
         let block = layout.block.as_ref()?;
         let spec = self.line_decorations.get(index)?.block.as_ref()?;
         let local = point(position.x - self.text_origin.x, y - self.tops[index]);
-        let target = block
-            .target_at(local)
-            .unwrap_or(super::blocks::Target::Source(spec.from));
+        let target = block.target_at(local).unwrap_or(super::blocks::Target::Source(spec.from));
         Some((target, spec.from, spec.to))
     }
 
@@ -1634,7 +1639,8 @@ impl NoteEditor {
         let block = self.layouts.get(index)?.block.as_ref()?;
         let scroll = block.scroll.as_ref()?;
         let local = point(position.x - self.text_origin.x, y - self.tops[index]);
-        (local.x >= px(0.) && local.x <= scroll.viewport && local.y >= scroll.top && local.y <= scroll.bottom + px(12.)).then(|| scroll.clone())
+        (local.x >= px(0.) && local.x <= scroll.viewport && local.y >= scroll.top && local.y <= scroll.bottom + px(12.))
+            .then(|| scroll.clone())
     }
 
     /// Whether a window point is in a drawn table cell that holds only
@@ -1642,10 +1648,9 @@ impl NoteEditor {
     fn player_cell_at(&self, position: Point<Pixels>) -> bool {
         let y = position.y - self.text_origin.y;
         let Some(index) = self.tops.partition_point(|top| *top <= y).checked_sub(1) else { return false };
-        let (Some(block), Some(spec)) = (
-            self.layouts.get(index).and_then(|l| l.block.as_ref()),
-            self.line_decorations.get(index).and_then(|d| d.block.as_ref()),
-        ) else {
+        let (Some(block), Some(spec)) =
+            (self.layouts.get(index).and_then(|l| l.block.as_ref()), self.line_decorations.get(index).and_then(|d| d.block.as_ref()))
+        else {
             return false;
         };
         let super::blocks::BlockKind::Table(table) = &spec.kind else { return false };
@@ -1688,7 +1693,9 @@ impl NoteEditor {
         let block = self.layouts.get(index)?.block.as_ref()?;
         let local = point(position.x - self.text_origin.x, y - self.tops[index]);
         let cell = block.cells.iter().find(|c| c.row == row && c.column == column)?;
-        let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else { return None };
+        let Some(super::blocks::BlockKind::Table(table)) = self.line_decorations.get(index)?.block.as_ref().map(|b| &b.kind) else {
+            return None;
+        };
         let shown = &table.rows.get(row)?.get(column)?.0;
         let raw = self.cell.as_ref().map(|c| c.value.as_str())?;
         Some(super::blocks::cell_source_offset(shown, raw, cell.offset_at(block.to_grid(local)) as usize))
@@ -1696,9 +1703,7 @@ impl NoteEditor {
 
     /// The table that starts at `from`.
     fn table_model(&self, from: u32) -> Option<note_model::table::TableModel> {
-        note_model::table::table_models(self.model.text(), self.model.tree())
-            .into_iter()
-            .find(|m| m.from as u32 == from)
+        note_model::table::table_models(self.model.text(), self.model.tree()).into_iter().find(|m| m.from as u32 == from)
     }
 
     /// Starts editing a cell in place (`setActive`).
@@ -1766,8 +1771,12 @@ impl NoteEditor {
             CharRight { extend } => cell.motion(M::Right, extend),
             GroupLeft { extend } => cell.motion(M::WordLeft, extend),
             GroupRight { extend } => cell.motion(M::WordRight, extend),
-            Home { extend } | LineStart { extend } | LineUp { extend } | DocStart { extend } | PageUp { extend } => cell.motion(M::Start, extend),
-            End { extend } | LineEnd { extend } | LineDown { extend } | DocEnd { extend } | PageDown { extend } => cell.motion(M::End, extend),
+            Home { extend } | LineStart { extend } | LineUp { extend } | DocStart { extend } | PageUp { extend } => {
+                cell.motion(M::Start, extend)
+            }
+            End { extend } | LineEnd { extend } | LineDown { extend } | DocEnd { extend } | PageDown { extend } => {
+                cell.motion(M::End, extend)
+            }
             SelectAll | SelectLine => cell.select_all(),
             Backspace | DeleteCharBackward => edited = cell.delete(M::Left),
             Delete => edited = cell.delete(M::Right),
@@ -1869,7 +1878,10 @@ impl NoteEditor {
         let index = self.lines.partition_point(|line| line.end < cell.table);
         let block = self.layouts.get(index)?.block.as_ref()?;
         let editing = block.editing.as_ref()?;
-        Some((point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + editing.text_origin, editing.layout.clone()))
+        Some((
+            point(self.text_origin.x + block.grid_shift(), self.text_origin.y + self.tops[index]) + editing.text_origin,
+            editing.layout.clone(),
+        ))
     }
 
     /// The active cell's caret and selection, window coordinates.
@@ -1890,10 +1902,7 @@ impl NoteEditor {
         let caret = selection.is_empty().then(|| {
             let (row, x) = line.caret(cell.head as u32);
             let row = &line.rows[row];
-            Bounds::new(
-                point(origin.x + x - px(0.6), origin.y + row.y + px(2.)),
-                size(px(1.2), row.height - px(4.)),
-            )
+            Bounds::new(point(origin.x + x - px(0.6), origin.y + row.y + px(2.)), size(px(1.2), row.height - px(4.)))
         });
         Some((caret, rects))
     }
@@ -1905,12 +1914,7 @@ impl NoteEditor {
         self.settle_applied();
         use note_model::folding::{FoldEffect, FoldTransaction};
         let head = self.model.main_selection().head as usize;
-        let hidden = self
-            .folds
-            .regions()
-            .iter()
-            .find(|r| anchors.contains(&r.anchor) && head > r.from && head <= r.to)
-            .map(|r| r.from);
+        let hidden = self.folds.regions().iter().find(|r| anchors.contains(&r.anchor) && head > r.from && head <= r.to).map(|r| r.from);
         self.folds.update(&FoldTransaction { doc: None, effects: &[FoldEffect::SetFolds(anchors)], selection: None });
         if let Some(from) = hidden {
             self.model.set_selection(Sel::caret(from as u32));
@@ -1946,7 +1950,11 @@ impl NoteEditor {
             _ => self.block_link_at(position).or_else(|| {
                 let embed = self.embed_under(position)?;
                 let spec = &embed.view.spec;
-                Some(if spec.wiki { format!("brain-note:{}", note_model::rename::encode_uri_component(&spec.target)) } else { spec.target.clone() })
+                Some(if spec.wiki {
+                    format!("brain-note:{}", note_model::rename::encode_uri_component(&spec.target))
+                } else {
+                    spec.target.clone()
+                })
             }),
         };
         link.filter(|target| !target.is_empty())
@@ -1962,7 +1970,13 @@ impl NoteEditor {
     }
 
     /// What `copy_blocks` puts on the clipboard (marking blocks as needed).
-    pub fn block_copy_text(&mut self, position: usize, to: Option<usize>, kind: note_model::blocks::ReferenceKind, cx: &mut Context<Self>) -> Option<String> {
+    pub fn block_copy_text(
+        &mut self,
+        position: usize,
+        to: Option<usize>,
+        kind: note_model::blocks::ReferenceKind,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         use note_model::blocks::{block_markup, blocks_in, blocks_to_copy, identify_edit};
         let path = self.note_path().to_owned();
         if path.is_empty() {
@@ -2052,8 +2066,14 @@ impl NoteEditor {
         // current chat. The workspace answers the action from the editor.
         let mut menu = menu.action_context(this.focus_handle.clone());
         if !this.note_path().is_empty() {
-            let label = format!("{} to {}", if this.model.main_selection().is_empty() { "Add note" } else { "Add selection" }, crate::host::chat_target(cx));
-            menu = menu.menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat)).separator();
+            let label = format!(
+                "{} to {}",
+                if this.model.main_selection().is_empty() { "Add note" } else { "Add selection" },
+                crate::host::chat_target(cx)
+            );
+            menu = menu
+                .menu_with_icon(label, Icon::empty().path("icons/message-square-plus.svg"), Box::new(crate::host::AddToChat))
+                .separator();
         }
         // A link's or embed's actions: open, reveal, the system's app, copy (as chat's links offer).
         if let Some(link) = this.menu_link.clone().filter(|_| !this.note_path().is_empty()) {
@@ -2089,7 +2109,12 @@ impl NoteEditor {
         }
         if let Some(target) = target.clone() {
             let label = if target.kind == FocusKind::Heading { "Focus section" } else { "Focus bullet" };
-            menu = menu.item(item(label, false, Some("icons/focus.svg"), Box::new(move |editor, _, cx| editor.focus_at(Some(target.anchor), cx))));
+            menu = menu.item(item(
+                label,
+                false,
+                Some("icons/focus.svg"),
+                Box::new(move |editor, _, cx| editor.focus_at(Some(target.anchor), cx)),
+            ));
         }
         if focused.is_some() {
             menu = menu.item(item("Show full note", false, None, Box::new(|editor, _, cx| editor.focus_at(None, cx))));
@@ -2110,10 +2135,15 @@ impl NoteEditor {
                 let (r2, c2, t2) = (regions.clone(), collapsed.clone(), target.clone());
                 let (c3, t3) = (collapsed.clone(), target.clone());
                 menu = menu
-                    .item(item("Collapse till this level", false, DOWN_UP, Box::new(move |editor, _, cx| {
-                        editor.visible_levels = levels;
-                        editor.set_folds(f::collapse_till(&r1, levels, &c1, scope), cx);
-                    })))
+                    .item(item(
+                        "Collapse till this level",
+                        false,
+                        DOWN_UP,
+                        Box::new(move |editor, _, cx| {
+                            editor.visible_levels = levels;
+                            editor.set_folds(f::collapse_till(&r1, levels, &c1, scope), cx);
+                        }),
+                    ))
                     .item(item(
                         "Collapse children",
                         !f::can_collapse_children(&regions, target.anchor),
@@ -2141,11 +2171,7 @@ impl NoteEditor {
         self.model.set_focus_scope(self.focus.scope().map(|s| (s.from, s.to)));
         if let Some(anchor) = caret {
             use note_model::folding::{FoldEffect, FoldTransaction};
-            self.folds.update(&FoldTransaction {
-                doc: None,
-                effects: &[FoldEffect::SetFocus(Some(anchor))],
-                selection: None,
-            });
+            self.folds.update(&FoldTransaction { doc: None, effects: &[FoldEffect::SetFocus(Some(anchor))], selection: None });
             self.model.set_selection(Sel::caret(anchor as u32));
             self.settle_applied();
         } else if let Some(anchor) = previous {
@@ -2169,7 +2195,8 @@ impl NoteEditor {
         let current = chain.last()?;
         let shape = |text: &str, color: gpui::Hsla, max: Option<Pixels>, window: &mut Window| {
             let font = gpui::font(self.theme.body_family.clone());
-            let run = |len: usize| gpui::TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+            let run =
+                |len: usize| gpui::TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
             let full = window.text_system().shape_line(text.to_owned().into(), px(13.), &[run(text.len())], None);
             let Some(max) = max.filter(|max| full.width() > *max) else { return full };
             // Ellipsis: the longest prefix that fits with "…".
@@ -2189,7 +2216,13 @@ impl NoteEditor {
         let mut y = px(14.);
         let back = shape("Back to note", muted, None, window);
         let back_width = px(6.) + px(18.) + back.width() + px(6.);
-        crumbs.push(Crumb { bounds: Bounds::new(point(px(0.), y), size(back_width, px(28.))), text: back, color: muted, icon: Some("icons/arrow-left.svg"), target: Some(None) });
+        crumbs.push(Crumb {
+            bounds: Bounds::new(point(px(0.), y), size(back_width, px(28.))),
+            text: back,
+            color: muted,
+            icon: Some("icons/arrow-left.svg"),
+            target: Some(None),
+        });
         y += px(28.);
         let title = self.title.clone().map(|t| t.to_string()).unwrap_or_else(|| "Note".into());
         let mut pieces: Vec<(String, Option<usize>)> = vec![(title, None)];
@@ -2204,13 +2237,25 @@ impl NoteEditor {
                 x = px(0.);
                 y += px(28.) + px(2.);
             }
-            crumbs.push(Crumb { bounds: Bounds::new(point(x, y), size(piece, px(28.))), text: shaped, color: muted, icon: (index > 0).then_some("icons/chevron-right.svg"), target: Some(anchor) });
+            crumbs.push(Crumb {
+                bounds: Bounds::new(point(x, y), size(piece, px(28.))),
+                text: shaped,
+                color: muted,
+                icon: (index > 0).then_some("icons/chevron-right.svg"),
+                target: Some(anchor),
+            });
             x += piece + px(4.);
         }
         y += px(28.) + px(6.);
         let shaped = shape(&current.label, self.theme.link, Some(width - px(28.)), window);
         let current_width = px(6.) + px(18.) + shaped.width() + px(6.);
-        crumbs.push(Crumb { bounds: Bounds::new(point(px(0.), y), size(current_width, px(28.))), text: shaped, color: self.theme.link, icon: Some("icons/focus.svg"), target: Some(Some(current.anchor)) });
+        crumbs.push(Crumb {
+            bounds: Bounds::new(point(px(0.), y), size(current_width, px(28.))),
+            text: shaped,
+            color: self.theme.link,
+            icon: Some("icons/focus.svg"),
+            target: Some(Some(current.anchor)),
+        });
         y += px(28.) + px(24.);
         Some((y, crumbs))
     }
@@ -2219,10 +2264,7 @@ impl NoteEditor {
     fn crumbs(&self) -> Vec<Crumb> {
         let Some((_, crumbs)) = &self.crumb_layout else { return Vec::new() };
         let origin = point(self.text_origin.x - px(6.), self.text_origin.y - self.header_height());
-        crumbs
-            .iter()
-            .map(|crumb| Crumb { bounds: Bounds::new(origin + crumb.bounds.origin, crumb.bounds.size), ..crumb.clone() })
-            .collect()
+        crumbs.iter().map(|crumb| Crumb { bounds: Bounds::new(origin + crumb.bounds.origin, crumb.bounds.size), ..crumb.clone() }).collect()
     }
 
     /// The list guide at a window point (`foldGuideAt`): within 5px of a
@@ -2230,9 +2272,7 @@ impl NoteEditor {
     fn guide_at(&self, position: Point<Pixels>) -> Option<u32> {
         // A bullet's atomic range spans its indentation, but the bullet itself
         // is drawn right of every guide on its line.
-        if self.mode != ViewMode::Live
-            || self.widget_at(position).is_some_and(|(widget, _)| !matches!(widget, Widget::Bullet { .. }))
-        {
+        if self.mode != ViewMode::Live || self.widget_at(position).is_some_and(|(widget, _)| !matches!(widget, Widget::Bullet { .. })) {
             return None;
         }
         let y = position.y - self.text_origin.y;
@@ -2276,12 +2316,7 @@ impl NoteEditor {
 
     fn toggle_fold(&mut self, anchor: u32, cx: &mut Context<Self>) {
         self.settle_applied();
-        let selection: Vec<(usize, usize)> = self
-            .model
-            .selections()
-            .iter()
-            .map(|s| (s.from() as usize, s.to() as usize))
-            .collect();
+        let selection: Vec<(usize, usize)> = self.model.selections().iter().map(|s| (s.from() as usize, s.to() as usize)).collect();
         if let Some(caret) = self.folds.toggle(anchor as usize, &selection) {
             self.model.set_selection(Sel::caret(caret as u32));
             self.settle_applied();
@@ -2302,8 +2337,7 @@ impl NoteEditor {
         let same = |editor: &Self, old: usize, new: usize| -> bool {
             let (o, n) = (&editor.laid_out_lines[old], &editor.lines[new]);
             editor.laid_out_decorations[old].same_layout(&editor.line_decorations[new])
-                && editor.laid_out_text[o.start as usize..o.end as usize]
-                    == text[n.start as usize..n.end as usize]
+                && editor.laid_out_text[o.start as usize..o.end as usize] == text[n.start as usize..n.end as usize]
         };
         let mut prefix = 0;
         let mut suffix = 0;
@@ -2313,16 +2347,11 @@ impl NoteEditor {
             while prefix < old_count.min(new_count) && same(self, prefix, prefix) {
                 prefix += 1;
             }
-            while suffix < (old_count - prefix).min(new_count - prefix)
-                && same(self, old_count - 1 - suffix, new_count - 1 - suffix)
-            {
+            while suffix < (old_count - prefix).min(new_count - prefix) && same(self, old_count - 1 - suffix, new_count - 1 - suffix) {
                 suffix += 1;
             }
         }
-        log::debug!(
-            "relayout: {} lines, reused {prefix} above and {suffix} below",
-            new_count
-        );
+        log::debug!("relayout: {} lines, reused {prefix} above and {suffix} below", new_count);
         let mut layouts = Vec::with_capacity(new_count);
         layouts.extend(self.layouts[..prefix].iter().cloned());
         for index in prefix..new_count - suffix {
@@ -2333,14 +2362,7 @@ impl NoteEditor {
             let layout = match self.cache.get(&signature) {
                 Some(layout) => layout.clone(),
                 None => {
-                    let mut layout = layout::layout_line(
-                        line_text,
-                        decorations,
-                        self.layout_width,
-                        &self.theme,
-                        self.metrics,
-                        window,
-                    );
+                    let mut layout = layout::layout_line(line_text, decorations, self.layout_width, &self.theme, self.metrics, window);
                     layout.signature = signature;
                     let layout = Rc::new(layout);
                     self.cache.insert(signature, layout.clone());
@@ -2414,7 +2436,14 @@ impl NoteEditor {
 
     /// A recording's roll, made the first time it shows; its notes follow
     /// the block's text. `</>` puts the caret in the text, which shows it.
-    pub(super) fn roll(&mut self, key: u64, source: &str, caret: u32, window: &mut Window, cx: &mut Context<Self>) -> Entity<score_editor::roll::Roll> {
+    pub(super) fn roll(
+        &mut self,
+        key: u64,
+        source: &str,
+        caret: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<score_editor::roll::Roll> {
         if let Some((view, _)) = self.rolls.get(&key) {
             let view = view.clone();
             view.update(cx, |roll, cx| roll.set_source(source, cx));
@@ -2502,9 +2531,7 @@ impl NoteEditor {
     }
 
     fn line_index(&self, pos: u32) -> usize {
-        self.lines
-            .partition_point(|line| line.end < pos)
-            .min(self.lines.len().saturating_sub(1))
+        self.lines.partition_point(|line| line.end < pos).min(self.lines.len().saturating_sub(1))
     }
 
     /// The popups anchored at the text: completion, the math preview and
@@ -2517,60 +2544,87 @@ impl NoteEditor {
         // above (`popup_place`).
         let line_at = |pos: u32, gap: f32| {
             let (caret, height) = self.caret_rect(pos)?;
-            Some(crate::popup_place::Anchor {
-                x: self.text_origin.x + caret.x,
-                top: self.text_origin.y + caret.y,
-                height,
-                gap: px(gap),
-            })
+            Some(crate::popup_place::Anchor { x: self.text_origin.x + caret.x, top: self.text_origin.y + caret.y, height, gap: px(gap) })
         };
-        popups.extend(self.completion.as_ref().and_then(|completion| {
-            let position = line_at(completion.anchor as u32, 6.)?;
-            let editor = cx.entity();
-            Some(super::completion::render(completion, crate::appearance::colors(cx), position, move |index, _window, cx| {
-                editor.update(cx, |editor, cx| editor.accept_completion(index, cx));
-            }))
-        }).map(IntoElement::into_any_element));
-        popups.extend(self.math_preview.clone().and_then(|layout| {
-            let head = self.model.main_selection().head;
-            let (caret, _) = self.caret_rect(head)?;
-            let at = point(self.text_origin.x + caret.x, self.text_origin.y + caret.y);
-            Some(super::math_preview::render(layout, crate::appearance::colors(cx), at))
-        }).map(IntoElement::into_any_element));
-        popups.extend(self.math_completion.as_ref().and_then(|(completion, selected)| {
-            let position = line_at(completion.from as u32, 2.)?;
-            let editor = cx.entity();
-            Some(super::math_completion::render(completion, crate::appearance::colors(cx), *selected, self.theme.mono_family.clone(), position, move |index, _window, cx| {
-                editor.update(cx, |editor, cx| editor.accept_math_completion(index, cx));
-            }))
-        }).map(IntoElement::into_any_element));
-        popups.extend(self.slash.as_ref().and_then(|menu| {
-            // Below the query's end, 5px down (`position`), or above.
-            let position = line_at(menu.to as u32, 5.)?;
-            let editor = cx.entity();
-            Some(super::slash_menu::render(menu, crate::appearance::colors(cx), position, move |index, _window, cx| {
-                editor.update(cx, |editor, cx| editor.accept_slash(index, cx));
-            }))
-        }).map(IntoElement::into_any_element));
-        popups.extend(self.mention.as_ref().and_then(|menu| {
-            // Below the caret, 5px down (`position`), or above.
-            let position = line_at(self.model.main_selection().head, 5.)?;
-            let editor = cx.entity();
-            let mention = menu.mention.clone();
-            Some(super::reminder_menu::render(menu, crate::appearance::colors(cx), position, move |window, cx| {
-                editor.update(cx, |editor, cx| {
-                    match mention.clone() {
-                        note_model::reminders::Mention::Menu { .. } => {
-                            editor.mention_key(EditorCommand::Enter, cx);
-                        }
-                        note_model::reminders::Mention::Compose { from, .. } => {
-                            editor.commit_reminder(from, true, cx);
-                        }
-                    }
-                    window.focus(&editor.focus_handle, cx);
-                });
-            }))
-        }).map(IntoElement::into_any_element));
+        popups.extend(
+            self.completion
+                .as_ref()
+                .and_then(|completion| {
+                    let position = line_at(completion.anchor as u32, 6.)?;
+                    let editor = cx.entity();
+                    Some(super::completion::render(completion, crate::appearance::colors(cx), position, move |index, _window, cx| {
+                        editor.update(cx, |editor, cx| editor.accept_completion(index, cx));
+                    }))
+                })
+                .map(IntoElement::into_any_element),
+        );
+        popups.extend(
+            self.math_preview
+                .clone()
+                .and_then(|layout| {
+                    let head = self.model.main_selection().head;
+                    let (caret, _) = self.caret_rect(head)?;
+                    let at = point(self.text_origin.x + caret.x, self.text_origin.y + caret.y);
+                    Some(super::math_preview::render(layout, crate::appearance::colors(cx), at))
+                })
+                .map(IntoElement::into_any_element),
+        );
+        popups.extend(
+            self.math_completion
+                .as_ref()
+                .and_then(|(completion, selected)| {
+                    let position = line_at(completion.from as u32, 2.)?;
+                    let editor = cx.entity();
+                    Some(super::math_completion::render(
+                        completion,
+                        crate::appearance::colors(cx),
+                        *selected,
+                        self.theme.mono_family.clone(),
+                        position,
+                        move |index, _window, cx| {
+                            editor.update(cx, |editor, cx| editor.accept_math_completion(index, cx));
+                        },
+                    ))
+                })
+                .map(IntoElement::into_any_element),
+        );
+        popups.extend(
+            self.slash
+                .as_ref()
+                .and_then(|menu| {
+                    // Below the query's end, 5px down (`position`), or above.
+                    let position = line_at(menu.to as u32, 5.)?;
+                    let editor = cx.entity();
+                    Some(super::slash_menu::render(menu, crate::appearance::colors(cx), position, move |index, _window, cx| {
+                        editor.update(cx, |editor, cx| editor.accept_slash(index, cx));
+                    }))
+                })
+                .map(IntoElement::into_any_element),
+        );
+        popups.extend(
+            self.mention
+                .as_ref()
+                .and_then(|menu| {
+                    // Below the caret, 5px down (`position`), or above.
+                    let position = line_at(self.model.main_selection().head, 5.)?;
+                    let editor = cx.entity();
+                    let mention = menu.mention.clone();
+                    Some(super::reminder_menu::render(menu, crate::appearance::colors(cx), position, move |window, cx| {
+                        editor.update(cx, |editor, cx| {
+                            match mention.clone() {
+                                note_model::reminders::Mention::Menu { .. } => {
+                                    editor.mention_key(EditorCommand::Enter, cx);
+                                }
+                                note_model::reminders::Mention::Compose { from, .. } => {
+                                    editor.commit_reminder(from, true, cx);
+                                }
+                            }
+                            window.focus(&editor.focus_handle, cx);
+                        });
+                    }))
+                })
+                .map(IntoElement::into_any_element),
+        );
         // Vim's insert-mode completion (⌃X⌃L, ⌃X⌃N, ⌃X⌃P).
         popups.extend(self.vim_completion_popup(cx));
         popups
@@ -2617,15 +2671,18 @@ impl NoteEditor {
     /// editor isn't built again every time the pointer moves anywhere.
     fn cursor_at(&self, pointer: Point<Pixels>) -> Option<CursorStyle> {
         self.embed_cursor(pointer)
-            .or_else(|| self.widget_at(pointer).map(|(widget, _)| match widget {
-                Widget::Link { .. }
-                | Widget::Checkbox { .. }
-                | Widget::Bullet { .. }
-                | Widget::FoldPlaceholder { .. } => CursorStyle::PointingHand,
-                // `.live-editor .media-embed img { cursor: text }`.
-                // `.live-editor .note-math { cursor: text }`.
-                Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => CursorStyle::IBeam,
-            }))
+            .or_else(|| {
+                self.widget_at(pointer).map(|(widget, _)| match widget {
+                    Widget::Link { .. } | Widget::Checkbox { .. } | Widget::Bullet { .. } | Widget::FoldPlaceholder { .. } => {
+                        CursorStyle::PointingHand
+                    }
+                    // `.live-editor .media-embed img { cursor: text }`.
+                    // `.live-editor .note-math { cursor: text }`.
+                    Widget::Rule | Widget::Embed { .. } | Widget::Reminder { .. } | Widget::Math { .. } | Widget::Chip(_) => {
+                        CursorStyle::IBeam
+                    }
+                })
+            })
             .or_else(|| self.chevron_at(pointer).map(|_| CursorStyle::PointingHand))
             .or_else(|| self.hovered_guide.map(|_| CursorStyle::PointingHand))
             .or_else(|| self.tag_at(pointer).map(|_| CursorStyle::PointingHand))
@@ -2645,12 +2702,7 @@ impl NoteEditor {
             return None;
         };
         let decorations = &self.line_decorations[index];
-        decorations
-            .replacements
-            .iter()
-            .find(|r| r.from == from)
-            .and_then(|r| r.widget.clone())
-            .map(|w| (w, line_start))
+        decorations.replacements.iter().find(|r| r.from == from).and_then(|r| r.widget.clone()).map(|w| (w, line_start))
     }
 
     /// The tag under a window point, if any: the point must be on the
@@ -2663,9 +2715,7 @@ impl NoteEditor {
         let index = self.line_index(pos);
         let start = self.lines.get(index)?.start;
         let (from, to, name) = self.line_decorations.get(index)?.marks.iter().find_map(|mark| match &mark.style {
-            live_preview::MarkStyle::Tag { name }
-                if start + mark.from <= pos && pos <= start + mark.to =>
-            {
+            live_preview::MarkStyle::Tag { name } if start + mark.from <= pos && pos <= start + mark.to => {
                 Some((mark.from, mark.to, name.clone()))
             }
             _ => None,
@@ -2678,10 +2728,8 @@ impl NoteEditor {
         let (last_row, last_x) = layout.caret(to);
         // The pill's 2px clearance on either side counts.
         let slack = px(2.);
-        let inside = row >= first_row
-            && row <= last_row
-            && (row != first_row || x >= first_x - slack)
-            && (row != last_row || x <= last_x + slack);
+        let inside =
+            row >= first_row && row <= last_row && (row != first_row || x >= first_x - slack) && (row != last_row || x <= last_x + slack);
         inside.then_some(name)
     }
 
@@ -2703,9 +2751,8 @@ impl NoteEditor {
                     return;
                 }
                 let sel = this.model.main_selection();
-                let region = this
-                    .math_region_at(sel.from())
-                    .filter(|m| sel.from() > m.from && sel.to() < m.to && !m.source.trim().is_empty());
+                let region =
+                    this.math_region_at(sel.from()).filter(|m| sel.from() > m.from && sel.to() < m.to && !m.source.trim().is_empty());
                 if let Some(region) = region {
                     // Laid out on the next frame, which has a window.
                     this.math_preview_pending = Some((region.source, region.display));
@@ -2769,11 +2816,7 @@ impl NoteEditor {
         {
             return;
         }
-        let hooks = Hooks {
-            lines: &self.lines,
-            layouts: &self.layouts,
-            atomic: &self.atomic,
-        };
+        let hooks = Hooks { lines: &self.lines, layouts: &self.layouts, atomic: &self.atomic };
         let (collapsed, focus) = self.command_context();
         let (handled, changed) = self.model.command(command, &hooks, &collapsed, focus);
         if changed {
@@ -2832,10 +2875,7 @@ impl NoteEditor {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(thumb) = self.thumb_bounds() {
-            let gutter = Bounds::new(
-                point(thumb.left() - px(2.), self.bounds.top()),
-                size(px(12.), self.bounds.size.height),
-            );
+            let gutter = Bounds::new(point(thumb.left() - px(2.), self.bounds.top()), size(px(12.), self.bounds.size.height));
             if gutter.contains(&event.position) {
                 if !thumb.contains(&event.position) {
                     // Page toward the click, like a native track click.
@@ -2848,11 +2888,8 @@ impl NoteEditor {
             }
         }
         if self.focus.target().is_some()
-            && let Some(target) = self
-                .crumbs()
-                .into_iter()
-                .find(|crumb| crumb.bounds.contains(&event.position))
-                .and_then(|crumb| crumb.target)
+            && let Some(target) =
+                self.crumbs().into_iter().find(|crumb| crumb.bounds.contains(&event.position)).and_then(|crumb| crumb.target)
         {
             self.focus_at(target, cx);
             return;
@@ -3046,17 +3083,16 @@ impl NoteEditor {
                             self.model.set_selection(Sel::caret(line_start + from + 1));
                             self.selection_changed(cx);
                         } else {
-                            cx.emit(EditorEvent::OpenLink {
-                                target,
-                                new_tab: event.modifiers.platform,
-                            });
+                            cx.emit(EditorEvent::OpenLink { target, new_tab: event.modifiers.platform });
                         }
                         return;
                     }
                     _ => {}
                 }
             }
-            if !event.modifiers.alt && let Some(tag) = self.tag_at(event.position) {
+            if !event.modifiers.alt
+                && let Some(tag) = self.tag_at(event.position)
+            {
                 cx.emit(EditorEvent::OpenLink {
                     // `pageLink(tag.name)`, as Electron's tag click follows it.
                     target: note_model::rename::page_link(&tag),
@@ -3120,7 +3156,8 @@ impl NoteEditor {
                 && let Some(cell) = self.cell.as_mut()
             {
                 let extent = if pressed.is_empty() { offset..offset } else { cell.word_at(offset) };
-                let (anchor, head) = if extent.start < pressed.start { (pressed.end, extent.start) } else { (pressed.start, extent.end.max(pressed.end)) };
+                let (anchor, head) =
+                    if extent.start < pressed.start { (pressed.end, extent.start) } else { (pressed.start, extent.end.max(pressed.end)) };
                 if (cell.anchor, cell.head) != (anchor, head) {
                     cell.anchor = anchor;
                     cell.head = head;
@@ -3144,16 +3181,8 @@ impl NoteEditor {
         let (anchor, head) = match drag.unit {
             DragUnit::Char => (drag.anchor.start, pos),
             DragUnit::Word | DragUnit::Line => {
-                let unit = if drag.unit == DragUnit::Word {
-                    self.model.word_at(pos)
-                } else {
-                    self.model.line_at(pos)
-                };
-                if pos < drag.anchor.start {
-                    (drag.anchor.end, unit.start)
-                } else {
-                    (drag.anchor.start, unit.end.max(drag.anchor.end))
-                }
+                let unit = if drag.unit == DragUnit::Word { self.model.word_at(pos) } else { self.model.line_at(pos) };
+                if pos < drag.anchor.start { (drag.anchor.end, unit.start) } else { (drag.anchor.start, unit.end.max(drag.anchor.end)) }
             }
         };
         if drag.add {
@@ -3196,10 +3225,7 @@ impl NoteEditor {
         let length = (track * (viewport / content)).max(px(32.)).min(track);
         let max_scroll = content - viewport;
         let top = self.bounds.top() + inset_top + (track - length) * (self.scroll_y / max_scroll);
-        Some(Bounds::new(
-            point(self.bounds.right() - px(10.), top),
-            size(px(8.), length),
-        ))
+        Some(Bounds::new(point(self.bounds.right() - px(10.), top), size(px(8.), length)))
     }
 
     fn drag_thumb(&mut self, y: Pixels, cx: &mut Context<Self>) {
@@ -3246,11 +3272,7 @@ impl NoteEditor {
 }
 
 /// Splits document-offset tokens into each line's line-relative tokens.
-fn distribute_tokens(
-    tokens: &[(u32, u32, code_highlight::TokenClass)],
-    lines: &[Range<u32>],
-    split: &mut [LineDecorations],
-) {
+fn distribute_tokens(tokens: &[(u32, u32, code_highlight::TokenClass)], lines: &[Range<u32>], split: &mut [LineDecorations]) {
     for &(from, to, class) in tokens {
         let mut index = lines.partition_point(|line| line.end < from);
         while index < lines.len() && lines[index].start < to {
@@ -3300,9 +3322,7 @@ struct Hooks<'a> {
 
 impl Hooks<'_> {
     fn line_index(&self, pos: u32) -> usize {
-        self.lines
-            .partition_point(|line| line.end < pos)
-            .min(self.lines.len().saturating_sub(1))
+        self.lines.partition_point(|line| line.end < pos).min(self.lines.len().saturating_sub(1))
     }
 
     /// The source offset nearest `x` on the row before or after `pos`'s.
@@ -3347,13 +3367,7 @@ impl ViewHooks for Hooks<'_> {
         pos
     }
 
-    fn line_boundary(
-        &self,
-        _state: &EditorState,
-        pos: usize,
-        forward: bool,
-        include_wrap: bool,
-    ) -> Option<usize> {
+    fn line_boundary(&self, _state: &EditorState, pos: usize, forward: bool, include_wrap: bool) -> Option<usize> {
         if !include_wrap {
             return None;
         }
@@ -3365,13 +3379,7 @@ impl ViewHooks for Hooks<'_> {
         Some((start + if forward { row.source.end } else { row.source.start }) as usize)
     }
 
-    fn move_vertically(
-        &self,
-        _state: &EditorState,
-        range: CoreRange,
-        forward: bool,
-        by_page: bool,
-    ) -> Option<CoreRange> {
+    fn move_vertically(&self, _state: &EditorState, range: CoreRange, forward: bool, by_page: bool) -> Option<CoreRange> {
         let head = range.head() as u32;
         let index = self.line_index(head);
         let layout = self.layouts.get(index)?;
@@ -3452,22 +3460,15 @@ impl EntityInputHandler for NoteEditor {
         }
         let sel = self.model.main_selection();
         let text = self.model.text();
-        Some(UTF16Selection {
-            range: byte_to_utf16(text, sel.from())..byte_to_utf16(text, sel.to()),
-            reversed: sel.head < sel.anchor,
-        })
+        Some(UTF16Selection { range: byte_to_utf16(text, sel.from())..byte_to_utf16(text, sel.to()), reversed: sel.head < sel.anchor })
     }
 
     fn marked_text_range(&self, _window: &mut Window, _cx: &mut Context<Self>) -> Option<Range<usize>> {
         if let Some(cell) = &self.cell {
-            return cell.marked.as_ref().map(|r| {
-                byte_to_utf16(&cell.value, r.start as u32)..byte_to_utf16(&cell.value, r.end as u32)
-            });
+            return cell.marked.as_ref().map(|r| byte_to_utf16(&cell.value, r.start as u32)..byte_to_utf16(&cell.value, r.end as u32));
         }
         let text = self.model.text();
-        self.marked
-            .as_ref()
-            .map(|r| byte_to_utf16(text, r.start)..byte_to_utf16(text, r.end))
+        self.marked.as_ref().map(|r| byte_to_utf16(text, r.start)..byte_to_utf16(text, r.end))
     }
 
     fn unmark_text(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
@@ -3478,13 +3479,7 @@ impl EntityInputHandler for NoteEditor {
         cx.notify();
     }
 
-    fn replace_text_in_range(
-        &mut self,
-        range: Option<Range<usize>>,
-        new_text: &str,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn replace_text_in_range(&mut self, range: Option<Range<usize>>, new_text: &str, _window: &mut Window, cx: &mut Context<Self>) {
         // Resize mode's frame has the keyboard: typing goes nowhere.
         if self.media.ui.resizing() {
             return;
@@ -3560,12 +3555,7 @@ impl EntityInputHandler for NoteEditor {
             .or(self.marked.clone())
             .unwrap_or_else(|| self.model.main_selection().range());
         let start = range.start;
-        let selected = new_selected.map(|r| {
-            (
-                utf16_to_byte(new_text, r.start) as usize,
-                utf16_to_byte(new_text, r.end) as usize,
-            )
-        });
+        let selected = new_selected.map(|r| (utf16_to_byte(new_text, r.start) as usize, utf16_to_byte(new_text, r.end) as usize));
         let changed = self.model.compose(range, new_text, selected, starting);
         self.marked = (!new_text.is_empty()).then(|| start..start + new_text.len() as u32);
         if changed {
@@ -3585,29 +3575,20 @@ impl EntityInputHandler for NoteEditor {
         if self.cell.is_some()
             && let Some((caret, _)) = self.cell_geometry()
         {
-            return caret.or_else(|| {
-                self.cell_geometry().and_then(|(_, rects)| rects.first().copied())
-            });
+            return caret.or_else(|| self.cell_geometry().and_then(|(_, rects)| rects.first().copied()));
         }
         let pos = utf16_to_byte(self.model.text(), range_utf16.start);
         let (caret, height) = self.caret_rect(pos)?;
-        Some(Bounds::new(
-            point(self.text_origin.x + caret.x, self.text_origin.y + caret.y),
-            size(px(2.), height),
-        ))
+        Some(Bounds::new(point(self.text_origin.x + caret.x, self.text_origin.y + caret.y), size(px(2.), height)))
     }
 
     fn accepts_text_input(&self, _window: &mut Window, cx: &mut Context<Self>) -> bool {
         // In Vim's normal mode keys are commands, so input methods stay out.
-        self.mode != ViewMode::Reading && (self.cell.is_some() || crate::vim_mode::takes_text(self.model.vim().filter(|_| crate::vim_mode::enabled(cx))))
+        self.mode != ViewMode::Reading
+            && (self.cell.is_some() || crate::vim_mode::takes_text(self.model.vim().filter(|_| crate::vim_mode::enabled(cx))))
     }
 
-    fn character_index_for_point(
-        &mut self,
-        point: Point<Pixels>,
-        _window: &mut Window,
-        _cx: &mut Context<Self>,
-    ) -> Option<usize> {
+    fn character_index_for_point(&mut self, point: Point<Pixels>, _window: &mut Window, _cx: &mut Context<Self>) -> Option<usize> {
         let pos = self.source_at(point);
         Some(byte_to_utf16(self.model.text(), pos))
     }
@@ -3655,13 +3636,16 @@ impl Render for NoteEditor {
         } else if self.sync_vim(cx)
             && let Some(vim) = self.model.vim()
         {
-            context.set("vim_mode", match vim.mode() {
-                editor_core::vim::Mode::Insert => "insert",
-                editor_core::vim::Mode::Replace => "replace",
-                editor_core::vim::Mode::Visual | editor_core::vim::Mode::VisualLine | editor_core::vim::Mode::VisualBlock => "visual",
-                editor_core::vim::Mode::OperatorPending => "operator",
-                editor_core::vim::Mode::Normal => "normal",
-            });
+            context.set(
+                "vim_mode",
+                match vim.mode() {
+                    editor_core::vim::Mode::Insert => "insert",
+                    editor_core::vim::Mode::Replace => "replace",
+                    editor_core::vim::Mode::Visual | editor_core::vim::Mode::VisualLine | editor_core::vim::Mode::VisualBlock => "visual",
+                    editor_core::vim::Mode::OperatorPending => "operator",
+                    editor_core::vim::Mode::Normal => "normal",
+                },
+            );
         } else if crate::vim_mode::enabled(cx) {
             // Reading view in Vim mode: no engine, no text; the app's Vim
             // layer takes its keys (`vim_layer::table::classify`).
@@ -3676,7 +3660,9 @@ impl Render for NoteEditor {
             .track_focus(&self.focus_handle)
             .size_full()
             .cursor(CursorStyle::IBeam)
-            .on_drop(cx.listener(|this, drag: &crate::library_drag::LibraryDrag, window, cx| this.drop_text(&drag.embeds(), window.mouse_position(), window, cx)))
+            .on_drop(cx.listener(|this, drag: &crate::library_drag::LibraryDrag, window, cx| {
+                this.drop_text(&drag.embeds(), window.mouse_position(), window, cx)
+            }))
             .on_action(cx.listener(|this, _: &CharLeft, _, cx| this.exec(EditorCommand::CharLeft { extend: false }, cx)))
             .on_action(cx.listener(|this, _: &CharRight, _, cx| this.exec(EditorCommand::CharRight { extend: false }, cx)))
             .on_action(cx.listener(|this, _: &LineUp, _, cx| this.exec(EditorCommand::LineUp { extend: false }, cx)))
@@ -3842,8 +3828,7 @@ impl Render for NoteEditor {
             root.into_any_element()
         } else {
             use ::ui::menu::ContextMenuExt as _;
-            root.context_menu(move |menu, window, cx| NoteEditor::context_menu(entity.clone(), menu, window, cx))
-                .into_any_element()
+            root.context_menu(move |menu, window, cx| NoteEditor::context_menu(entity.clone(), menu, window, cx)).into_any_element()
         };
         // The block chooser draws beside the editor's element, so the
         // editor's key bindings don't reach its search field.
@@ -3966,13 +3951,7 @@ impl Element for EditorElement {
                 .map(|view| view.into_any_element())
         };
         let header_size = header.as_mut().map(|element| {
-            element
-                .layout_as_root(
-                    size(AvailableSpace::Definite(text_width), AvailableSpace::MinContent),
-                    window,
-                    cx,
-                )
-                .height
+            element.layout_as_root(size(AvailableSpace::Definite(text_width), AvailableSpace::MinContent), window, cx).height
         });
         editor.update(cx, |editor, cx| {
             if let Some(height) = header_size {
@@ -3998,10 +3977,7 @@ impl Element for EditorElement {
             let max = (editor.content_height() - editor.viewport_height()).max(px(0.));
             editor.scroll_y = editor.scroll_y.clamp(px(0.), max);
             let pad_top = px(editor.column().2);
-            editor.text_origin = point(
-                text_left,
-                bounds.top() + pad_top + editor.header_height() - editor.scroll_y,
-            );
+            editor.text_origin = point(text_left, bounds.top() + pad_top + editor.header_height() - editor.scroll_y);
         });
         let editor = self.editor.read(cx);
         let origin = editor.text_origin;
@@ -4013,11 +3989,7 @@ impl Element for EditorElement {
         let mut lines = Vec::new();
         let mut index = first;
         while index < editor.layouts.len() && editor.tops[index] < view_bottom {
-            lines.push((
-                index,
-                point(origin.x, origin.y + editor.tops[index]),
-                editor.layouts[index].clone(),
-            ));
+            lines.push((index, point(origin.x, origin.y + editor.tops[index]), editor.layouts[index].clone()));
             index += 1;
         }
 
@@ -4037,13 +4009,13 @@ impl Element for EditorElement {
         let vim_owns_cursor = editor.model.vim().is_some_and(|vim| vim.cursor_shape() != editor_core::vim::CursorShape::Bar);
         for sel in selections {
             if sel.is_empty() || multiple {
-                if focused && editor.cursor_visible && editor.mode != ViewMode::Reading && !vim_owns_cursor
+                if focused
+                    && editor.cursor_visible
+                    && editor.mode != ViewMode::Reading
+                    && !vim_owns_cursor
                     && let Some((at, height)) = editor.caret_rect(sel.head)
                 {
-                    carets.push(Bounds::new(
-                        point(origin.x + at.x - px(0.6), origin.y + at.y),
-                        size(px(1.2), height),
-                    ));
+                    carets.push(Bounds::new(point(origin.x + at.x - px(0.6), origin.y + at.y), size(px(1.2), height)));
                 }
                 if sel.is_empty() {
                     continue;
@@ -4057,10 +4029,7 @@ impl Element for EditorElement {
                 let from = sel.from().saturating_sub(line.start);
                 let to = sel.to() - line.start.min(sel.to());
                 for (x, y, w, h) in layout.selection_rects(from, to, text_width) {
-                    selection.push(Bounds::new(
-                        point(line_origin.x + x, line_origin.y + y),
-                        size(w, h),
-                    ));
+                    selection.push(Bounds::new(point(line_origin.x + x, line_origin.y + y), size(w, h)));
                 }
             }
         }
@@ -4199,25 +4168,28 @@ impl Element for EditorElement {
         }
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         let crumbs = if editor.focus.target().is_some() { editor.crumbs() } else { Vec::new() };
-        let title = editor.title.clone().filter(|_| editor.focus.target().is_none() && header.is_none() && editor.mode != ViewMode::Source).map(|title| {
-            let mut font = gpui::font(editor.theme.body_family.clone());
-            font.weight = gpui::FontWeight::MEDIUM;
-            let shaped = window.text_system().shape_line(
-                title.clone(),
-                px(36.),
-                &[gpui::TextRun {
-                    len: title.len(),
-                    font,
-                    color: editor.theme.text,
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                }],
-                None,
+        let title =
+            editor.title.clone().filter(|_| editor.focus.target().is_none() && header.is_none() && editor.mode != ViewMode::Source).map(
+                |title| {
+                    let mut font = gpui::font(editor.theme.body_family.clone());
+                    font.weight = gpui::FontWeight::MEDIUM;
+                    let shaped = window.text_system().shape_line(
+                        title.clone(),
+                        px(36.),
+                        &[gpui::TextRun {
+                            len: title.len(),
+                            font,
+                            color: editor.theme.text,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        }],
+                        None,
+                    );
+                    let top = origin.y - editor.header_height();
+                    (point(text_left, top), shaped)
+                },
             );
-            let top = origin.y - editor.header_height();
-            (point(text_left, top), shaped)
-        });
         let mut chevrons = Vec::new();
         for (index, line_origin, layout) in &lines {
             if let Some(controls) = editor.fold_controls.get(index) {
@@ -4244,9 +4216,7 @@ impl Element for EditorElement {
         }
         let mut footer = footer_view.filter(|_| footer_visible || footer_stale).map(|view| view.into_any_element());
         if let Some(element) = footer.as_mut() {
-            let height = element
-                .layout_as_root(size(AvailableSpace::Definite(text_width), AvailableSpace::MinContent), window, cx)
-                .height;
+            let height = element.layout_as_root(size(AvailableSpace::Definite(text_width), AvailableSpace::MinContent), window, cx).height;
             self.editor.update(cx, |editor, _| {
                 editor.footer_size = height;
                 editor.footer_stale = false;
@@ -4276,7 +4246,8 @@ impl Element for EditorElement {
         for (path, embed) in live_boxes {
             let view = self.editor.update(cx, |editor, cx| editor.live_score(&path, window, cx));
             let mut element = view.into_any_element();
-            let measured = element.layout_as_root(size(AvailableSpace::Definite(embed.size.width), AvailableSpace::MinContent), window, cx).height;
+            let measured =
+                element.layout_as_root(size(AvailableSpace::Definite(embed.size.width), AvailableSpace::MinContent), window, cx).height;
             window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
                 element.prepaint_at(point(embed.left(), embed.top() + px(super::media::MARGIN)), window, cx);
             });
@@ -4333,13 +4304,11 @@ impl Element for EditorElement {
         cx: &mut App,
     ) {
         let focus_handle = self.editor.read(cx).focus_handle.clone();
-        window.handle_input(
-            &focus_handle,
-            ElementInputHandler::new(bounds, self.editor.clone()),
-            cx,
-        );
+        window.handle_input(&focus_handle, ElementInputHandler::new(bounds, self.editor.clone()), cx);
         let cursor_editor = self.editor.downgrade();
-        window.set_cursor_style_with(&prepainted.hitbox, move |pointer, cx| cursor_editor.upgrade().and_then(|editor| editor.read(cx).cursor_at(pointer)));
+        window.set_cursor_style_with(&prepainted.hitbox, move |pointer, cx| {
+            cursor_editor.upgrade().and_then(|editor| editor.read(cx).cursor_at(pointer))
+        });
         let theme = self.editor.read(cx).theme.clone();
         // A compact editor sits on its host's background.
         if self.editor.read(cx).compact.is_none() {
@@ -4437,14 +4406,7 @@ impl Element for EditorElement {
                 window.paint_quad(fill(rect, caret_color.opacity(alpha)));
             }
             if let Some(thumb) = prepainted.thumb {
-                window.paint_quad(quad(
-                    thumb,
-                    px(4.),
-                    theme.scrollbar,
-                    px(0.),
-                    gpui::transparent_black(),
-                    Default::default(),
-                ));
+                window.paint_quad(quad(thumb, px(4.), theme.scrollbar, px(0.), gpui::transparent_black(), Default::default()));
             }
         });
         let _ = prepainted.text_left;
@@ -4466,10 +4428,7 @@ impl Element for EditorElement {
                 if phase == DispatchPhase::Capture && event.button == MouseButton::Right && hitbox.is_hovered(window) {
                     editor.update(cx, |editor, _| editor.context_at(event.position));
                 }
-                if phase == DispatchPhase::Bubble
-                    && event.button == MouseButton::Left
-                    && hitbox.is_hovered(window)
-                {
+                if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && hitbox.is_hovered(window) {
                     editor.update(cx, |editor, cx| editor.mouse_down(event, window, cx));
                     cx.stop_propagation();
                 }
@@ -4555,17 +4514,13 @@ impl Element for EditorElement {
 fn chevron_bounds(line_origin: Point<Pixels>, layout: &LineLayout, kind: note_model::folding::FoldKind) -> Bounds<Pixels> {
     let row = &layout.rows[0];
     match kind {
-        note_model::folding::FoldKind::Heading => Bounds::new(
-            point(line_origin.x - px(22.), line_origin.y + row.y + row.height / 2. - px(11.)),
-            size(px(18.), px(22.)),
-        ),
+        note_model::folding::FoldKind::Heading => {
+            Bounds::new(point(line_origin.x - px(22.), line_origin.y + row.y + row.height / 2. - px(11.)), size(px(18.), px(22.)))
+        }
         note_model::folding::FoldKind::List => {
             let indent = layout.style.list.map(|l| px(l.indent)).unwrap_or(px(0.));
             let middle = line_origin.y + row.baseline - px(4.4);
-            Bounds::new(
-                point(line_origin.x + indent - px(18.), middle - px(11.)),
-                size(px(18.), px(22.)),
-            )
+            Bounds::new(point(line_origin.x + indent - px(18.), middle - px(11.)), size(px(18.), px(22.)))
         }
     }
 }
@@ -4573,10 +4528,7 @@ fn chevron_bounds(line_origin: Point<Pixels>, layout: &LineLayout, kind: note_mo
 /// Lucide's chevron-down (expanded) or chevron-right (collapsed), 14px, in
 /// the muted colour or the link colour when collapsed.
 fn paint_chevron(bounds: Bounds<Pixels>, collapsed: bool, theme: &Theme, window: &mut Window) {
-    let icon = Bounds::new(
-        point(bounds.left() + px(2.), bounds.top() + px(4.)),
-        size(px(14.), px(14.)),
-    );
+    let icon = Bounds::new(point(bounds.left() + px(2.), bounds.top() + px(4.)), size(px(14.), px(14.)));
     let at = |x: f32, y: f32| point(icon.left() + icon.size.width * (x / 24.), icon.top() + icon.size.height * (y / 24.));
     // Lucide's chevron at the app's 1.7 stroke (`crate::icons`).
     let mut path = PathBuilder::stroke(px(14. * 1.7 / 24.));
@@ -4611,43 +4563,28 @@ pub fn paint_line_chrome(
     // Reading view's margins sit above the line's box.
     let (top, height) = (origin.y + layout.chrome_top, layout.height - layout.chrome_top);
     if style.code.is_some() {
-        window.paint_quad(fill(
-            Bounds::new(point(origin.x, top), size(text_width, height)),
-            theme.code_background,
-        ));
+        window.paint_quad(fill(Bounds::new(point(origin.x, top), size(text_width, height)), theme.code_background));
     }
     paint_line_marks(origin, layout, hovered_guide, theme, window);
 }
 
 /// Quote bars and indent guides: a line's chrome other than its code
 /// background (a chat reply paints its code blocks' own).
-pub fn paint_line_marks(
-    origin: Point<Pixels>,
-    layout: &LineLayout,
-    hovered_guide: Option<u32>,
-    theme: &Theme,
-    window: &mut Window,
-) {
+pub fn paint_line_marks(origin: Point<Pixels>, layout: &LineLayout, hovered_guide: Option<u32>, theme: &Theme, window: &mut Window) {
     if layout.block.is_some() {
         return;
     }
     let style = &layout.style;
     let (top, height) = (origin.y + layout.chrome_top, layout.height - layout.chrome_top);
     if style.quote {
-        window.paint_quad(fill(
-            Bounds::new(point(origin.x, top), size(px(2.), height)),
-            theme.border,
-        ));
+        window.paint_quad(fill(Bounds::new(point(origin.x, top), size(px(2.), height)), theme.border));
     }
     for guide in &style.guides {
         let top = if guide.first { px(2.) } else { px(0.) };
         let bottom = if guide.last { layout.height - px(2.) } else { layout.height };
         if bottom > top {
             window.paint_quad(fill(
-                Bounds::new(
-                    point(origin.x + px(guide.x), origin.y + top),
-                    size(px(1.), bottom - top),
-                ),
+                Bounds::new(point(origin.x + px(guide.x), origin.y + top), size(px(1.), bottom - top)),
                 if hovered_guide == Some(guide.anchor) { theme.link } else { theme.list_guide },
             ));
         }
@@ -4723,7 +4660,14 @@ fn paint_context_chip(at: Point<Pixels>, chip: &super::layout::ContextChip, them
 /// The text under the selection again, in the selection's text colour:
 /// each text fragment the selection crosses is shaped again recoloured (the
 /// same glyph positions) and painted clipped to the selection.
-fn paint_selected_text(origin: Point<Pixels>, layout: &LineLayout, selection: &[Bounds<Pixels>], color: gpui::Hsla, window: &mut Window, cx: &mut App) {
+fn paint_selected_text(
+    origin: Point<Pixels>,
+    layout: &LineLayout,
+    selection: &[Bounds<Pixels>],
+    color: gpui::Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) {
     if layout.block.is_some() {
         return;
     }
@@ -4750,9 +4694,12 @@ fn paint_selected_text(origin: Point<Pixels>, layout: &LineLayout, selection: &[
                 let line = recolored.get_or_insert_with(|| shaping.recolored(*start, line.len() as u32, color, window));
                 // A link's underline is `currentColor`, so Chromium paints it
                 // in the selection's colour too.
-                let underline = fragment.underline.map(|_| Bounds::new(point(text_origin.x, baseline + px(2.5)), size(line.width(), px(1.))));
+                let underline =
+                    fragment.underline.map(|_| Bounds::new(point(text_origin.x, baseline + px(2.5)), size(line.width(), px(1.))));
                 let clip = match underline {
-                    Some(underline) => Bounds::new(clip.origin, size(clip.size.width, (underline.bottom() - clip.top()).max(clip.size.height))),
+                    Some(underline) => {
+                        Bounds::new(clip.origin, size(clip.size.width, (underline.bottom() - clip.top()).max(clip.size.height)))
+                    }
                     None => clip,
                 };
                 window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), |window| {
@@ -4767,13 +4714,7 @@ fn paint_selected_text(origin: Point<Pixels>, layout: &LineLayout, selection: &[
 }
 
 /// Text, backdrops and widgets.
-pub fn paint_line_content(
-    origin: Point<Pixels>,
-    layout: &LineLayout,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut App,
-) {
+pub fn paint_line_content(origin: Point<Pixels>, layout: &LineLayout, theme: &Theme, window: &mut Window, cx: &mut App) {
     if let Some(block) = &layout.block {
         super::blocks::paint_block(origin, block, theme, window, cx);
         return;
@@ -4794,11 +4735,8 @@ pub fn paint_line_content(
                 };
                 let top = baseline - fragment.ascent - pad_y;
                 let bottom = baseline + fragment.descent + pad_y;
-                let (box_x, box_width) = if backdrop == Backdrop::Placeholder {
-                    (x + px(5.), fragment.width - px(5.))
-                } else {
-                    (x, fragment.width)
-                };
+                let (box_x, box_width) =
+                    if backdrop == Backdrop::Placeholder { (x + px(5.), fragment.width - px(5.)) } else { (x, fragment.width) };
                 window.paint_quad(quad(
                     Bounds::new(point(box_x, top), size(box_width, bottom - top)),
                     radius,
@@ -4811,20 +4749,10 @@ pub fn paint_line_content(
             match &fragment.kind {
                 FragmentKind::Text(line) => {
                     let text_origin = point(x + fragment.pad_left, baseline - fragment.ascent);
-                    let _ = line.paint(
-                        text_origin,
-                        fragment.ascent + fragment.descent,
-                        gpui::TextAlign::Left,
-                        None,
-                        window,
-                        cx,
-                    );
+                    let _ = line.paint(text_origin, fragment.ascent + fragment.descent, gpui::TextAlign::Left, None, window, cx);
                     if let Some(color) = fragment.underline {
                         window.paint_quad(fill(
-                            Bounds::new(
-                                point(x + fragment.pad_left, baseline + px(2.5)),
-                                size(line.width(), px(1.)),
-                            ),
+                            Bounds::new(point(x + fragment.pad_left, baseline + px(2.5)), size(line.width(), px(1.))),
                             color,
                         ));
                     }
@@ -4853,11 +4781,8 @@ pub fn paint_line_content(
                 FragmentKind::Checkbox { checked } => {
                     let side = px(16.);
                     let bounds = Bounds::new(point(x, middle - side / 2.), size(side, side));
-                    let (background, border) = if *checked {
-                        (theme.link, theme.link)
-                    } else {
-                        (gpui::transparent_black(), theme.checkbox_border)
-                    };
+                    let (background, border) =
+                        if *checked { (theme.link, theme.link) } else { (gpui::transparent_black(), theme.checkbox_border) };
                     window.paint_quad(quad(bounds, px(4.), background, px(1.), border, Default::default()));
                     if *checked {
                         let mut path = PathBuilder::stroke(px(2.));
@@ -4870,16 +4795,15 @@ pub fn paint_line_content(
                     }
                 }
                 FragmentKind::Rule => {
-                    window.paint_quad(fill(
-                        Bounds::new(point(x, middle), size(fragment.width, px(1.))),
-                        theme.border,
-                    ));
+                    window.paint_quad(fill(Bounds::new(point(x, middle), size(fragment.width, px(1.))), theme.border));
                 }
                 FragmentKind::Embed(embed) => {
                     super::media::paint_embed(point(x, origin.y + row.y), embed, theme, window, cx);
                 }
                 FragmentKind::Reminder(chip) => paint_reminder_chip(point(x, baseline), chip, theme, window, cx),
-                FragmentKind::Chip(chip) => paint_context_chip(point(x + px(super::layout::ContextChip::MARGIN), baseline), chip, theme, window, cx),
+                FragmentKind::Chip(chip) => {
+                    paint_context_chip(point(x + px(super::layout::ContextChip::MARGIN), baseline), chip, theme, window, cx)
+                }
                 FragmentKind::Math(math) if math.display => {
                     // Centred in the line (start-aligned when wider, or an
                     // error), between its padding and margins.

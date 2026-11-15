@@ -9,9 +9,7 @@ use fancy_regex::Regex;
 use crate::brackets::{closer_of, lex_brackets};
 use crate::js;
 use crate::movement::display_column;
-use crate::plans::{
-    Bias, Edit, IndentConfig, Plan, Selection, indent_unit, leading_whitespace, map_offset, selected_rows, tidy_edits,
-};
+use crate::plans::{Bias, Edit, IndentConfig, Plan, Selection, indent_unit, leading_whitespace, map_offset, selected_rows, tidy_edits};
 use crate::text::Text;
 
 /// What Enter needs to know about the line it splits.
@@ -42,9 +40,7 @@ const BLOCK_ENDERS: [&str; 5] = ["return", "pass", "break", "continue", "raise"]
 /// `/^\s*(return|pass|break|continue|raise)\b/`.
 fn ends_python_block(before: &str) -> bool {
     let rest = js::trim_start(before);
-    BLOCK_ENDERS.iter().any(|word| {
-        rest.strip_prefix(word).is_some_and(|tail| !js::first_char(tail).is_some_and(js::is_word))
-    })
+    BLOCK_ENDERS.iter().any(|word| rest.strip_prefix(word).is_some_and(|tail| !js::first_char(tail).is_some_and(js::is_word)))
 }
 
 /// What Enter inserts.
@@ -131,11 +127,7 @@ pub fn outdent_lines<T: Text + ?Sized>(text: &T, selections: &[Selection], inden
         .into_iter()
         .filter_map(|row| {
             let line = text.line(row);
-            let width = if line.starts_with('\t') {
-                1
-            } else {
-                indent.size.min(line.bytes().take_while(|&b| b == b' ').count())
-            };
+            let width = if line.starts_with('\t') { 1 } else { indent.size.min(line.bytes().take_while(|&b| b == b' ').count()) };
             let start = text.line_start(row);
             (width > 0).then(|| Edit::new(start, start + width, ""))
         })
@@ -369,7 +361,14 @@ pub fn python_dedent<T: Text + ?Sized>(text: &T, row: usize, indent: IndentConfi
 /// line above's (a dedent stays). Blank lines lose their spaces. Other
 /// languages (Markdown, HTML, shell, plain text) are left as they are,
 /// apart from blank lines: their structure isn't in brackets.
-pub fn reindent_rows(text: &str, first: usize, last: usize, language: &str, indent_after: Option<&Regex>, indent: IndentConfig) -> Vec<Edit> {
+pub fn reindent_rows(
+    text: &str,
+    first: usize,
+    last: usize,
+    language: &str,
+    indent_after: Option<&Regex>,
+    indent: IndentConfig,
+) -> Vec<Edit> {
     let braces = matches!(language, "javascript" | "typescript" | "tsx" | "go" | "java" | "c" | "cpp" | "rust" | "json" | "css");
     let python = language == "python";
     let unit = indent_unit(indent);
@@ -398,7 +397,9 @@ pub fn reindent_rows(text: &str, first: usize, last: usize, language: &str, inde
     let mut open: Vec<usize> = Vec::new();
     let mut next = 0;
     let mut new_indent: std::collections::HashMap<usize, String> = std::collections::HashMap::new();
-    let indent_of = |row: usize, new_indent: &std::collections::HashMap<usize, String>| new_indent.get(&row).cloned().unwrap_or_else(|| leading_whitespace(line(row)).to_owned());
+    let indent_of = |row: usize, new_indent: &std::collections::HashMap<usize, String>| {
+        new_indent.get(&row).cloned().unwrap_or_else(|| leading_whitespace(line(row)).to_owned())
+    };
     let mut edits = Vec::new();
     for row in 0..=last {
         let start = starts[row];

@@ -56,7 +56,17 @@ pub struct MonthGrid {
 
 impl MonthGrid {
     pub fn new(id: impl Into<ElementId>) -> MonthGrid {
-        MonthGrid { id: id.into(), weekdays: Vec::new(), days: Vec::new(), round: false, cell_height: px(34.), today_color: None, selected_color: None, on_choose: None, style: StyleRefinement::default() }
+        MonthGrid {
+            id: id.into(),
+            weekdays: Vec::new(),
+            days: Vec::new(),
+            round: false,
+            cell_height: px(34.),
+            today_color: None,
+            selected_color: None,
+            on_choose: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn weekdays<S: Into<SharedString>>(mut self, names: impl IntoIterator<Item = S>) -> MonthGrid {
@@ -117,7 +127,9 @@ impl RenderOnce for MonthGrid {
         // something on it has a 4 px accent dot near its foot (above today's bar).
         let corner = if self.round { radius::FULL } else { radius::LG };
         let height = self.cell_height;
-        let header = div().flex().pb(px(4.)).children(self.weekdays.iter().map(|name| div().flex_1().flex().justify_center().text_style(Type::Caption).text_color(c.muted_foreground).child(name.clone())));
+        let header = div().flex().pb(px(4.)).children(self.weekdays.iter().map(|name| {
+            div().flex_1().flex().justify_center().text_style(Type::Caption).text_color(c.muted_foreground).child(name.clone())
+        }));
         // Days around the month sit at 3.2:1 on the surface and dim days at
         // 4.5:1, measured, rather than the theme's muted colour (which in
         // some themes is nearly the text colour).
@@ -128,7 +140,11 @@ impl RenderOnce for MonthGrid {
             let mut row = div().flex().gap(px(2.));
             for (offset, day) in cells.iter().enumerate() {
                 let index = week * 7 + offset;
-                let selected_fill = self.selected_color.unwrap_or(if day.today && self.today_color.is_some() { self.today_color.unwrap_or(c.accent) } else { c.accent });
+                let selected_fill = self.selected_color.unwrap_or(if day.today && self.today_color.is_some() {
+                    self.today_color.unwrap_or(c.accent)
+                } else {
+                    c.accent
+                });
                 let fg = if day.selected {
                     crate::components::checkbox::ink_on(selected_fill, &c)
                 } else if day.today {
@@ -158,23 +174,51 @@ impl RenderOnce for MonthGrid {
                     .text_style(Type::Small)
                     .text_color(fg)
                     .when(day.today || day.selected, |d| d.font_weight(FontWeight::SEMIBOLD))
-
                     .when(day.selected, |d| d.bg(selected_fill))
                     .when(day.hovered && !day.selected && !day.disabled, |d| d.bg(hover))
                     .when(day.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY).line_through())
                     .when(!day.disabled && !day.selected, |d| d.cursor_pointer().hover(move |s| s.bg(hover)))
                     .when(!day.disabled && day.selected, |d| d.cursor_pointer())
-                    .when(day.focused, |d| d.child(div().absolute().top(px(-1.)).left(px(-1.)).right(px(-1.)).bottom(px(-1.)).rounded(corner).border_2().border_color(c.ring)))
+                    .when(day.focused, |d| {
+                        d.child(
+                            div()
+                                .absolute()
+                                .top(px(-1.))
+                                .left(px(-1.))
+                                .right(px(-1.))
+                                .bottom(px(-1.))
+                                .rounded(corner)
+                                .border_2()
+                                .border_color(c.ring),
+                        )
+                    })
                     .when_some(day.tooltip.clone(), |d, tip| d.tooltip(crate::components::tooltip::tip(tip)))
                     .child(day.label.clone())
                     // Today's bar; a marked today puts its dot beside a shorter
                     // bar on the same line, so the two never stack.
-                    .when(day.marker && !day.today, |d| d.child(div().absolute().bottom(px(3.)).size(px(4.)).rounded_full().bg(marker_color)))
+                    .when(day.marker && !day.today, |d| {
+                        d.child(div().absolute().bottom(px(3.)).size(px(4.)).rounded_full().bg(marker_color))
+                    })
                     .when(day.today, |d| {
                         let bar = div().w(px(if day.marker { 8. } else { 12. })).h(px(2.)).rounded_full().bg(today_dot);
-                        d.child(div().absolute().bottom(px(2.)).left_0().right_0().h(px(4.)).flex().items_center().justify_center().gap(px(3.)).child(bar).when(day.marker, |d| d.child(div().size(px(4.)).rounded_full().bg(marker_color))))
+                        d.child(
+                            div()
+                                .absolute()
+                                .bottom(px(2.))
+                                .left_0()
+                                .right_0()
+                                .h(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .gap(px(3.))
+                                .child(bar)
+                                .when(day.marker, |d| d.child(div().size(px(4.)).rounded_full().bg(marker_color))),
+                        )
                     })
-                    .when_some(handler.filter(|_| !day.disabled), |d, handler| d.on_click(move |_, window, cx| handler(&index, window, cx)));
+                    .when_some(handler.filter(|_| !day.disabled), |d, handler| {
+                        d.on_click(move |_, window, cx| handler(&index, window, cx))
+                    });
                 row = row.child(cell);
             }
             rows = rows.child(row);

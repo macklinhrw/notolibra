@@ -12,11 +12,11 @@
 // integration in view.rs and layout.rs.
 #![allow(dead_code)]
 
-use gpui_kit::gpui;
 use gpui::{
-    App, Bounds, ContentMask, FillOptions, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, PathBuilder, PathStyle,
-    Pixels, Point, Rgba, SharedString, TextRun, Window, fill, point, px, size,
+    App, Bounds, ContentMask, FillOptions, Font, FontFallbacks, FontFeatures, FontId, FontStyle, FontWeight, GlyphId, Hsla, PathBuilder,
+    PathStyle, Pixels, Point, Rgba, SharedString, TextRun, Window, fill, point, px, size,
 };
+use gpui_kit::gpui;
 use math::fonts::Face;
 use math::layout::{LayoutOptions, PathCmd};
 use std::borrow::Cow;
@@ -207,7 +207,15 @@ impl MathCache {
 
     /// [`Self::layout`] for display math in a block `width` wide, which places
     /// equation tags (`\tag`, numbered environments) at its right edge.
-    pub fn layout_in(&mut self, source: &str, display: bool, font_size: Pixels, color: Hsla, width: Option<Pixels>, window: &mut Window) -> Arc<MathLayout> {
+    pub fn layout_in(
+        &mut self,
+        source: &str,
+        display: bool,
+        font_size: Pixels,
+        color: Hsla,
+        width: Option<Pixels>,
+        window: &mut Window,
+    ) -> Arc<MathLayout> {
         let key = Key {
             source: source.to_owned(),
             display,
@@ -339,7 +347,14 @@ fn error_layout(source: &str, mono: bool, font_size: Pixels, display: bool, erro
     let mut glyphs = Vec::new();
     for shaped_run in shaped.runs.iter() {
         for glyph in &shaped_run.glyphs {
-            glyphs.push(PaintGlyph { origin: glyph.position, font_id: shaped_run.font_id, glyph_id: glyph.id, size: font_size, color, emoji: glyph.is_emoji });
+            glyphs.push(PaintGlyph {
+                origin: glyph.position,
+                font_id: shaped_run.font_id,
+                glyph_id: glyph.id,
+                size: font_size,
+                color,
+                emoji: glyph.is_emoji,
+            });
         }
     }
     MathLayout {
@@ -356,7 +371,15 @@ fn error_layout(source: &str, mono: bool, font_size: Pixels, display: bool, erro
     }
 }
 
-fn build(source: &str, display: bool, font_size: Pixels, color: Hsla, width: Option<Pixels>, errors: &ErrorStyle, window: &mut Window) -> MathLayout {
+fn build(
+    source: &str,
+    display: bool,
+    font_size: Pixels,
+    color: Hsla,
+    width: Option<Pixels>,
+    errors: &ErrorStyle,
+    window: &mut Window,
+) -> MathLayout {
     register(window.text_system());
     let em = f32::from(font_size) * KATEX_EM;
     let mut options = LayoutOptions::new(em as f64);
@@ -368,7 +391,14 @@ fn build(source: &str, display: bool, font_size: Pixels, color: Hsla, width: Opt
     // them, with the face's family and the system's fallback fonts.
     let text_system = window.text_system().clone();
     let measure = move |text: &str, face: Face, size: f64| -> f64 {
-        let run = TextRun { len: text.len(), font: font(face), color: Hsla::default(), background_color: None, underline: None, strikethrough: None };
+        let run = TextRun {
+            len: text.len(),
+            font: font(face),
+            color: Hsla::default(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
         f32::from(text_system.shape_line(SharedString::from(text.to_owned()), px(size as f32), &[run], None).width) as f64
     };
     let typeset = math::typeset(source, display, &options, Some(&measure));

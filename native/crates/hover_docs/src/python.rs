@@ -37,7 +37,41 @@ fn field(line: &[Inline]) -> Option<Field> {
 fn known(tag: &str) -> bool {
     matches!(
         tag,
-        "param" | "parameter" | "arg" | "argument" | "key" | "keyword" | "kwarg" | "kwparam" | "type" | "returns" | "return" | "rtype" | "returntype" | "raises" | "raise" | "except" | "exception" | "throws" | "yields" | "yield" | "ytype" | "var" | "ivar" | "cvar" | "vartype" | "note" | "warning" | "warn" | "deprecated" | "see" | "seealso" | "since" | "version" | "author" | "todo"
+        "param"
+            | "parameter"
+            | "arg"
+            | "argument"
+            | "key"
+            | "keyword"
+            | "kwarg"
+            | "kwparam"
+            | "type"
+            | "returns"
+            | "return"
+            | "rtype"
+            | "returntype"
+            | "raises"
+            | "raise"
+            | "except"
+            | "exception"
+            | "throws"
+            | "yields"
+            | "yield"
+            | "ytype"
+            | "var"
+            | "ivar"
+            | "cvar"
+            | "vartype"
+            | "note"
+            | "warning"
+            | "warn"
+            | "deprecated"
+            | "see"
+            | "seealso"
+            | "since"
+            | "version"
+            | "author"
+            | "todo"
     )
 }
 
@@ -111,7 +145,11 @@ fn apply(doc: &mut Doc, sections: &mut Vec<Section>, f: Field, body: &mut Vec<Bl
     };
     match tag.as_str() {
         "param" | "parameter" | "arg" | "argument" | "key" | "keyword" | "kwarg" | "kwparam" | "var" | "ivar" | "cvar" => {
-            let kind = if matches!(tag.as_str(), "var" | "ivar" | "cvar") { SectionKind::Other("Attributes".into()) } else { SectionKind::Parameters };
+            let kind = if matches!(tag.as_str(), "var" | "ivar" | "cvar") {
+                SectionKind::Other("Attributes".into())
+            } else {
+                SectionKind::Parameters
+            };
             let arg = arg?;
             // `:param str value:` names the type first.
             let (ty, name) = match arg.rsplit_once(' ') {

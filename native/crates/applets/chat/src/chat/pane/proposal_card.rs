@@ -30,7 +30,8 @@ impl ChatPane {
                 return;
             }
             *seen = revision;
-            let rows: Vec<usize> = this.rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Proposal { .. })).map(|(i, _)| i).collect();
+            let rows: Vec<usize> =
+                this.rows.iter().enumerate().filter(|(_, r)| matches!(r, Row::Proposal { .. })).map(|(i, _)| i).collect();
             for ix in rows {
                 this.list.remeasure_items(ix..ix + 1);
             }
@@ -84,7 +85,8 @@ impl ChatPane {
                 Some(outcome) => outcome.label(),
                 None => format!("{on} of {} on", proposal.changes.len()),
             }));
-        let rows: Vec<AnyElement> = proposal.changes.iter().map(|change| self.proposal_row(&proposal, change, settled, &organize, pal)).collect();
+        let rows: Vec<AnyElement> =
+            proposal.changes.iter().map(|change| self.proposal_row(&proposal, change, settled, &organize, pal)).collect();
         let rule = proposal.rule.clone().map(|rule| {
             let path = rules.clone();
             div()
@@ -121,12 +123,20 @@ impl ChatPane {
                 .px(px(12.))
                 .pt(px(8.))
                 .pb(px(10.))
-                .child(::ui::Button::new("proposal-apply").label(format!("Apply {on}")).primary().small().disabled(on == 0).on_click(move |_, _, cx| {
-                    apply.update(cx, |o, cx| {
-                        o.apply_proposal(cx);
-                    });
-                }))
-                .child(::ui::Button::new("proposal-discard").label("Discard").outline().small().on_click(move |_, _, cx| discard.update(cx, |o, cx| o.discard_proposal(cx))))
+                .child(::ui::Button::new("proposal-apply").label(format!("Apply {on}")).primary().small().disabled(on == 0).on_click(
+                    move |_, _, cx| {
+                        apply.update(cx, |o, cx| {
+                            o.apply_proposal(cx);
+                        });
+                    },
+                ))
+                .child(
+                    ::ui::Button::new("proposal-discard")
+                        .label("Discard")
+                        .outline()
+                        .small()
+                        .on_click(move |_, _, cx| discard.update(cx, |o, cx| o.discard_proposal(cx))),
+                )
                 .child(div().flex_1())
                 .child(::ui::Button::new("proposal-show").label("Show in Today").ghost().small().on_click(move |_, _, cx| {
                     show.update(cx, |_, cx| {
@@ -139,7 +149,14 @@ impl ChatPane {
         card.child(header).children(rows).children(rule).children(footer).when(settled, |d| d.pb(px(6.))).into_any_element()
     }
 
-    fn proposal_row(&self, proposal: &Proposal, change: &Change, settled: bool, organize: &Entity<Organize>, pal: ::ui::Colors) -> AnyElement {
+    fn proposal_row(
+        &self,
+        proposal: &Proposal,
+        change: &Change,
+        settled: bool,
+        organize: &Entity<Organize>,
+        pal: ::ui::Colors,
+    ) -> AnyElement {
         let number = change.number;
         let organize = organize.clone();
         let when = match (&change.was, &change.now) {
@@ -188,7 +205,15 @@ impl ChatPane {
                     .text_color(if left_out { pal.muted_foreground } else { pal.background })
                     .child(number.to_string()),
             )
-            .child(div().flex_1().min_w_0().flex().flex_col().child(div().font_weight(FontWeight::MEDIUM).when(left_out, |d| d.line_through()).child(change.title.clone())).child(line))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(div().font_weight(FontWeight::MEDIUM).when(left_out, |d| d.line_through()).child(change.title.clone()))
+                    .child(line),
+            )
             .child(
                 ::ui::Checkbox::new(SharedString::from(format!("proposal-check-{}-{number}", proposal.id)))
                     .checked(change.included)
@@ -221,7 +246,11 @@ impl ChatPane {
                 Row::Proposal { proposal, .. } => Some(proposal.clone()),
                 _ => None,
             })
-            .filter_map(|id| o.proposal(&id).map(|(p, outcome)| (id, outcome.map(Outcome::label), p.changes.iter().map(|c| (c.number, c.title.clone(), c.included)).collect())))
+            .filter_map(|id| {
+                o.proposal(&id).map(|(p, outcome)| {
+                    (id, outcome.map(Outcome::label), p.changes.iter().map(|c| (c.number, c.title.clone(), c.included)).collect())
+                })
+            })
             .collect()
     }
 }

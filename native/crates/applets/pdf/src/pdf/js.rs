@@ -167,7 +167,15 @@ mod jsc {
         fn JSObjectSetProperty(ctx: Ctx, object: Obj, name: Str, value: Val, attributes: u32, exception: *mut Val);
         fn JSObjectGetProperty(ctx: Ctx, object: Obj, name: Str, exception: *mut Val) -> Val;
         fn JSObjectMakeFunctionWithCallback(ctx: Ctx, name: Str, callback: Callback) -> Obj;
-        fn JSObjectMakeTypedArrayWithBytesNoCopy(ctx: Ctx, kind: u32, bytes: *mut c_void, length: usize, deallocator: Option<Deallocator>, context: *mut c_void, exception: *mut Val) -> Obj;
+        fn JSObjectMakeTypedArrayWithBytesNoCopy(
+            ctx: Ctx,
+            kind: u32,
+            bytes: *mut c_void,
+            length: usize,
+            deallocator: Option<Deallocator>,
+            context: *mut c_void,
+            exception: *mut Val,
+        ) -> Obj;
         fn JSValueToStringCopy(ctx: Ctx, value: Val, exception: *mut Val) -> Str;
         fn JSValueIsUndefined(ctx: Ctx, value: Val) -> bool;
         fn JSValueMakeNull(ctx: Ctx) -> Val;
@@ -225,7 +233,15 @@ mod jsc {
             let (kind, name) = (to_string(ctx, *args), to_string(ctx, *args.add(1)));
             let Some(found) = binary(&kind, &name) else { return JSValueMakeNull(ctx) };
             let copy = Box::into_raw(Box::new(found.to_vec()));
-            let array = JSObjectMakeTypedArrayWithBytesNoCopy(ctx, UINT8, (*copy).as_mut_ptr().cast(), (*copy).len(), Some(free_box), copy.cast(), std::ptr::null_mut());
+            let array = JSObjectMakeTypedArrayWithBytesNoCopy(
+                ctx,
+                UINT8,
+                (*copy).as_mut_ptr().cast(),
+                (*copy).len(),
+                Some(free_box),
+                copy.cast(),
+                std::ptr::null_mut(),
+            );
             if array.is_null() {
                 drop(Box::from_raw(copy));
                 return JSValueMakeNull(ctx);
@@ -313,7 +329,8 @@ mod jsc {
             let (ptr, len) = (bytes.as_ptr() as *mut c_void, bytes.len());
             let keep = Box::into_raw(Box::new(bytes));
             // SAFETY: `len` bytes at `ptr`, alive until `free_arc` drops `keep`.
-            let array = unsafe { JSObjectMakeTypedArrayWithBytesNoCopy(ctx, UINT8, ptr, len, Some(free_arc), keep.cast(), std::ptr::null_mut()) };
+            let array =
+                unsafe { JSObjectMakeTypedArrayWithBytesNoCopy(ctx, UINT8, ptr, len, Some(free_arc), keep.cast(), std::ptr::null_mut()) };
             if array.is_null() {
                 // SAFETY: not handed to JSC.
                 drop(unsafe { Box::from_raw(keep) });

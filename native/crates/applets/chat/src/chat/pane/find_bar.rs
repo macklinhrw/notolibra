@@ -97,10 +97,38 @@ impl Render for ChatFindBar {
             .p(px(5.))
             .child(::ui::measure(self.bounds.clone()))
             .child(::ui::TextField::new(&self.input).xsmall().flex_1().min_w_0())
-            .child(div().flex_none().min_w(px(44.)).px(px(4.)).text_style(::ui::Type::Caption).tabular_nums().text_color(if self.none { c.danger } else { c.muted_foreground }).text_center().whitespace_nowrap().child(self.count.clone()))
-            .child(button("chat-find-previous").icon("arrow-up").disabled(!self.can_step).tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵")).on_click(emit(|| BarEvent::Step(false))))
-            .child(button("chat-find-next").icon("arrow-down").disabled(!self.can_step).tooltip_with(::ui::Tip::new("Next match").shortcut("↵")).on_click(emit(|| BarEvent::Step(true))))
-            .child(button("chat-find-close").icon("x").tooltip_with(::ui::Tip::new("Close").shortcut("Esc")).on_click(emit(|| BarEvent::Close)))
+            .child(
+                div()
+                    .flex_none()
+                    .min_w(px(44.))
+                    .px(px(4.))
+                    .text_style(::ui::Type::Caption)
+                    .tabular_nums()
+                    .text_color(if self.none { c.danger } else { c.muted_foreground })
+                    .text_center()
+                    .whitespace_nowrap()
+                    .child(self.count.clone()),
+            )
+            .child(
+                button("chat-find-previous")
+                    .icon("arrow-up")
+                    .disabled(!self.can_step)
+                    .tooltip_with(::ui::Tip::new("Previous match").shortcut("⇧↵"))
+                    .on_click(emit(|| BarEvent::Step(false))),
+            )
+            .child(
+                button("chat-find-next")
+                    .icon("arrow-down")
+                    .disabled(!self.can_step)
+                    .tooltip_with(::ui::Tip::new("Next match").shortcut("↵"))
+                    .on_click(emit(|| BarEvent::Step(true))),
+            )
+            .child(
+                button("chat-find-close")
+                    .icon("x")
+                    .tooltip_with(::ui::Tip::new("Close").shortcut("Esc"))
+                    .on_click(emit(|| BarEvent::Close)),
+            )
     }
 }
 
@@ -273,7 +301,8 @@ impl ChatPane {
             if self.hide_reports {
                 record.messages.retain(|m| super::agent_report(&m.id, &m.text).is_none());
             }
-            let writing: Vec<ChatMessage> = record.messages.iter().filter(|m| m.role == Role::Assistant && m.is_streaming()).map(|m| (**m).clone()).collect();
+            let writing: Vec<ChatMessage> =
+                record.messages.iter().filter(|m| m.role == Role::Assistant && m.is_streaming()).map(|m| (**m).clone()).collect();
             let shown: HashMap<String, String> = writing.iter().map(|m| (m.id.clone(), self.shown(m, cx).text)).collect();
             Some((record, shown))
         } else {
@@ -290,7 +319,9 @@ impl ChatPane {
             let work = cx.background_spawn(async move {
                 let started = Instant::now();
                 let index = match (snapshot, index) {
-                    (Some((record, shown)), _) => Arc::new(core::build_index(&record, &shown, &mut cache.lock().unwrap_or_else(|e| e.into_inner()))),
+                    (Some((record, shown)), _) => {
+                        Arc::new(core::build_index(&record, &shown, &mut cache.lock().unwrap_or_else(|e| e.into_inner())))
+                    }
                     (None, Some(index)) => index,
                     (None, None) => return None,
                 };
@@ -336,7 +367,12 @@ impl ChatPane {
                 Some((key, field, nth)) => match index.by_key.get(&key) {
                     Some(&item) => {
                         let range = items_range(&matches, item as u32);
-                        let same = matches[range.clone()].iter().enumerate().filter(|(_, m)| m.field == field).nth(nth).map(|(i, _)| range.start + i);
+                        let same = matches[range.clone()]
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, m)| m.field == field)
+                            .nth(nth)
+                            .map(|(i, _)| range.start + i);
                         same.or_else(|| (range.start < matches.len()).then_some(range.start))
                     }
                     None => previous.map(|p| p.min(matches.len().saturating_sub(1))).filter(|_| !matches.is_empty()),
@@ -404,7 +440,11 @@ impl ChatPane {
     fn update_find_bar(&self, cx: &mut Context<Self>) {
         let Some(bar) = &self.find.bar else { return };
         let find = &self.find;
-        let count = if find.searching && find.matches.is_empty() && find.total == 0 { "…".to_owned() } else { core::count_label(find.current, find.total, find.matches.len(), &find.query) };
+        let count = if find.searching && find.matches.is_empty() && find.total == 0 {
+            "…".to_owned()
+        } else {
+            core::count_label(find.current, find.total, find.matches.len(), &find.query)
+        };
         let none = !find.searching && find.total == 0 && !find.query.trim().is_empty();
         let can_step = !find.matches.is_empty();
         bar.update(cx, |bar, cx| {
@@ -488,7 +528,11 @@ impl ChatPane {
             (Some(index), true) => match index.by_key.get(&core::message_key(id)) {
                 Some(&item) => {
                     let range = items_range(&self.find.matches, item as u32);
-                    self.find.matches[range.clone()].iter().enumerate().map(|(i, m)| (m.range.clone(), Some(range.start + i) == self.find.current)).collect()
+                    self.find.matches[range.clone()]
+                        .iter()
+                        .enumerate()
+                        .map(|(i, m)| (m.range.clone(), Some(range.start + i) == self.find.current))
+                        .collect()
                 }
                 None => Vec::new(),
             },
@@ -497,7 +541,12 @@ impl ChatPane {
         if ranges.is_empty() && doc.find.ranges.is_empty() {
             return;
         }
-        doc.find = super::super::markdown::FindMarks { ranges, fill: match_fill(pal), current_fill: current_fill(pal), current_at: self.find.current_at.clone() };
+        doc.find = super::super::markdown::FindMarks {
+            ranges,
+            fill: match_fill(pal),
+            current_fill: current_fill(pal),
+            current_at: self.find.current_at.clone(),
+        };
     }
 
     /// A step's matches in `field` (byte ranges of its drawn text), the current one `true`.
@@ -505,7 +554,12 @@ impl ChatPane {
         let (Some(index), true) = (&self.find.index, self.find_active()) else { return Vec::new() };
         let Some(&item) = index.by_key.get(&core::step_key(step)) else { return Vec::new() };
         let range = items_range(&self.find.matches, item as u32);
-        self.find.matches[range.clone()].iter().enumerate().filter(|(_, m)| m.field == field).map(|(i, m)| (m.range.start as usize..m.range.end as usize, Some(range.start + i) == self.find.current)).collect()
+        self.find.matches[range.clone()]
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| m.field == field)
+            .map(|(i, m)| (m.range.start as usize..m.range.end as usize, Some(range.start + i) == self.find.current))
+            .collect()
     }
 
     /// Whether the current match is in this step's `field`.
@@ -523,7 +577,12 @@ impl ChatPane {
         if marks.is_empty() {
             return text.into_any_element();
         }
-        mark_text(text, marks, pal, Some((self.find.current_at.clone(), self.find.pre_holds_current.clone(), matches!(field, Field::Command | Field::Output))))
+        mark_text(
+            text,
+            marks,
+            pal,
+            Some((self.find.current_at.clone(), self.find.pre_holds_current.clone(), matches!(field, Field::Command | Field::Output))),
+        )
     }
 
     /// Text drawn beside a step's title (its one-line command): every match marked.
@@ -550,7 +609,13 @@ impl ChatPane {
     /// way down when it was drawn out of view (and scrolls a step's command
     /// or output box to it).
     pub(super) fn find_reveal_canvas(&self) -> impl IntoElement {
-        let (reveal, at, list, pre, in_pre) = (self.find.reveal.clone(), self.find.current_at.clone(), self.list.clone(), self.find.pre_scroll.clone(), self.find.pre_holds_current.clone());
+        let (reveal, at, list, pre, in_pre) = (
+            self.find.reveal.clone(),
+            self.find.current_at.clone(),
+            self.list.clone(),
+            self.find.pre_scroll.clone(),
+            self.find.pre_holds_current.clone(),
+        );
         canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -640,12 +705,21 @@ fn current_fill(pal: &::ui::Colors) -> Hsla {
 /// `text` with `marks` as flat fills (the current one stronger). With
 /// `track`, where the current match is drawn is recorded once it is laid
 /// out, and whether it sits in a scrolling box.
-fn mark_text(text: String, marks: Vec<(Range<usize>, bool)>, pal: ::ui::Colors, track: Option<(Rc<Cell<Option<Bounds<Pixels>>>>, Rc<Cell<bool>>, bool)>) -> AnyElement {
+fn mark_text(
+    text: String,
+    marks: Vec<(Range<usize>, bool)>,
+    pal: ::ui::Colors,
+    track: Option<(Rc<Cell<Option<Bounds<Pixels>>>>, Rc<Cell<bool>>, bool)>,
+) -> AnyElement {
     let (fill, current_fill) = (match_fill(&pal), current_fill(&pal));
     let len = text.len();
     let valid = |r: &Range<usize>| r.start < r.end && r.end <= len && text.is_char_boundary(r.start) && text.is_char_boundary(r.end);
     let current = marks.iter().find(|(r, c)| *c && valid(r)).map(|(r, _)| r.start);
-    let highlights: Vec<(Range<usize>, HighlightStyle)> = marks.iter().filter(|(r, _)| valid(r)).map(|(r, c)| (r.clone(), HighlightStyle { background_color: Some(if *c { current_fill } else { fill }), ..Default::default() })).collect();
+    let highlights: Vec<(Range<usize>, HighlightStyle)> = marks
+        .iter()
+        .filter(|(r, _)| valid(r))
+        .map(|(r, c)| (r.clone(), HighlightStyle { background_color: Some(if *c { current_fill } else { fill }), ..Default::default() }))
+        .collect();
     let styled = StyledText::new(text).with_highlights(highlights);
     let (Some(start), Some((at, in_pre, pre))) = (current, track) else { return styled.into_any_element() };
     let layout = styled.layout().clone();

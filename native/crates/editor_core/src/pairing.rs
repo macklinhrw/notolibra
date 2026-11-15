@@ -64,11 +64,7 @@ pub fn literal_context(state: &EditorState, position: usize) -> bool {
     for node in std::iter::once(inner).chain(inner.ancestors()) {
         let name = node.name();
         if pos > node.from()
-            && if name == "InlineCode" {
-                pos < node.to()
-            } else {
-                matches!(name, "FencedCode" | "CodeBlock" | "HTMLBlock")
-            }
+            && if name == "InlineCode" { pos < node.to() } else { matches!(name, "FencedCode" | "CodeBlock" | "HTMLBlock") }
         {
             return true;
         }
@@ -78,40 +74,16 @@ pub fn literal_context(state: &EditorState, position: usize) -> bool {
 
 /// Port of `applyMarkdownPair`: the pairing transaction for input `text`
 /// replacing `from..to`, or `None` to fall through to default handling.
-pub fn apply_markdown_pair(
-    state: &EditorState,
-    from: usize,
-    to: usize,
-    text: &str,
-) -> Option<Transaction> {
-    if !state.config().auto_pair
-        || state.read_only()
-        || state.selection().ranges().len() != 1
-        || !PAIRED_INPUTS.contains(&text)
-    {
+pub fn apply_markdown_pair(state: &EditorState, from: usize, to: usize, text: &str) -> Option<Transaction> {
+    if !state.config().auto_pair || state.read_only() || state.selection().ranges().len() != 1 || !PAIRED_INPUTS.contains(&text) {
         return None;
     }
-    let edit = pair_edit(
-        state.text(),
-        from,
-        to,
-        text,
-        state.generated_pairs(),
-        literal_context(state, from),
-        true,
-    )?;
+    let edit = pair_edit(state.text(), from, to, text, state.generated_pairs(), literal_context(state, from), true)?;
     let tr = state
         .update([ChangeSpec::replace(edit.from, edit.to, edit.insert)])
-        .with_selection(EditorSelection::single(
-            edit.anchor,
-            edit.head.unwrap_or(edit.anchor),
-        ))
+        .with_selection(EditorSelection::single(edit.anchor, edit.head.unwrap_or(edit.anchor)))
         .with_effects(edit.pair.map(Effect::AddPair))
-        .user_event(if text == "Backspace" {
-            "delete.backward"
-        } else {
-            "input.type"
-        })
+        .user_event(if text == "Backspace" { "delete.backward" } else { "input.type" })
         .isolate(Isolate::Before)
         .scroll();
     Some(tr)
@@ -132,11 +104,7 @@ mod tests {
     fn front_matter_matches_the_regex() {
         assert_eq!(front_matter_len("---\ntitle: value\n---\n"), Some(21));
         assert_eq!(front_matter_len("---\n\n---"), Some(8));
-        assert_eq!(
-            front_matter_len("---\n---\n"),
-            None,
-            "the body needs its own line break"
-        );
+        assert_eq!(front_matter_len("---\n---\n"), None, "the body needs its own line break");
         assert_eq!(front_matter_len("---\na\n...x\n---"), Some(14));
         assert_eq!(front_matter_len("---\r\na\r\n---\r\n"), Some(13));
         assert_eq!(front_matter_len("--\n"), None);

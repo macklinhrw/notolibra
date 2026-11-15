@@ -19,16 +19,16 @@
 //!   pressure from AppKit's tablet events), wheel, pinch, keys, and the
 //!   clipboard (in-process during verification runs).
 
-use super::field::{field_key, FieldKey, TextField};
-use super::tiles::{paint_cache, Scene, TileLayer};
+use super::field::{FieldKey, TextField, field_key};
+use super::tiles::{Scene, TileLayer, paint_cache};
 use crate::note_applet::NoteLocation;
-use canvas_core::geom::{expand, overlaps, union, Point, Rect};
-use canvas_core::raster::{kurbo, Rgba};
+use canvas_core::geom::{Point, Rect, expand, overlaps, union};
+use canvas_core::raster::{Rgba, kurbo};
 use drawing::editor::{Cursor, Editor, Handle, KeyInput, PointerInput, PointerKind, Request};
 use drawing::field::field_geometry;
 use drawing::geometry::{arrow_curve, local_bounds, visual_bounds};
-use drawing::model::{GeoKind, Shape, ShapeKind, DARK_PALETTE};
-use drawing::render::{render_paint, SceneOptions};
+use drawing::model::{DARK_PALETTE, GeoKind, Shape, ShapeKind};
+use drawing::render::{SceneOptions, render_paint};
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -260,7 +260,18 @@ impl DrawingCanvas {
     fn input(&self, position: gpui_kit::Point<Pixels>, modifiers: &Modifiers, button: u8) -> PointerInput {
         let (x, y) = self.local(position);
         let (kind, pressure) = tablet_pressure().map_or((PointerKind::Mouse, 0.5), |p| (PointerKind::Pen, p));
-        PointerInput { x, y, id: 1, kind, button, pressure, shift: modifiers.shift, alt: modifiers.alt, modifier: modifiers.platform || modifiers.control, time: now(self.started) }
+        PointerInput {
+            x,
+            y,
+            id: 1,
+            kind,
+            button,
+            pressure,
+            shift: modifiers.shift,
+            alt: modifiers.alt,
+            modifier: modifiers.platform || modifiers.control,
+            time: now(self.started),
+        }
     }
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -488,7 +499,10 @@ impl DrawingCanvas {
         let local = drawing::geometry::to_local(&shape, page);
         let geometry = field_geometry(&shape, field.text(), field.range())?;
         let slack = 6.0 / self.editor.camera().z;
-        let bounds = geometry.rows.iter().fold(geometry.bounds, |b, row| union([b, Rect { x: row.left, y: row.top, w: 1.0, h: row.height }]).unwrap_or(b));
+        let bounds = geometry
+            .rows
+            .iter()
+            .fold(geometry.bounds, |b, row| union([b, Rect { x: row.left, y: row.top, w: 1.0, h: row.height }]).unwrap_or(b));
         expand(bounds, slack).contains_point(local).then(|| geometry.offset_at(local))
     }
 
@@ -612,13 +626,21 @@ impl DrawingCanvas {
         self.scene_key = key;
         let shapes: Vec<Arc<Shape>> = page.iter().filter(|s| !live.contains(&s.id)).cloned().collect();
         // Free text being edited draws entirely in the field.
-        let editing_text = editing.as_ref().is_some_and(|id| self.editor.store().get(id).is_some_and(|s| matches!(s.kind, ShapeKind::Text { .. })));
+        let editing_text =
+            editing.as_ref().is_some_and(|id| self.editor.store().get(id).is_some_and(|s| matches!(s.kind, ShapeKind::Text { .. })));
         let shapes = if editing_text { shapes.into_iter().filter(|s| Some(&s.id) != editing.as_ref()).collect() } else { shapes };
         self.tiles.set_scene(Scene::new(self.editor.version(), shapes, editing, self.editor.erasing().clone()));
     }
 
     /// Renders `shapes` (page units) covering `rect` at `scale` into an image.
-    fn picture(shapes: &[Arc<Shape>], rect: Rect, scale: f64, images: &ImageStore, editing: Option<&str>, only_text: bool) -> Option<Arc<RenderImage>> {
+    fn picture(
+        shapes: &[Arc<Shape>],
+        rect: Rect,
+        scale: f64,
+        images: &ImageStore,
+        editing: Option<&str>,
+        only_text: bool,
+    ) -> Option<Arc<RenderImage>> {
         let (w, h) = ((rect.w * scale).ceil(), (rect.h * scale).ceil());
         if !(w >= 1.0 && h >= 1.0) || w > 8192.0 || h > 8192.0 {
             return None;
@@ -706,7 +728,10 @@ impl DrawingCanvas {
             Cursor::ResizeNwse => CursorStyle::ResizeUpLeftDownRight,
             Cursor::ResizeNesw => CursorStyle::ResizeUpRightDownLeft,
         };
-        window.set_cursor_style(if self.field.is_some() && self.editor.cursor() == Cursor::Default { CursorStyle::IBeam } else { cursor }, hitbox);
+        window.set_cursor_style(
+            if self.field.is_some() && self.editor.cursor() == Cursor::Default { CursorStyle::IBeam } else { cursor },
+            hitbox,
+        );
         self.paint_times.push(started.elapsed().as_secs_f32() * 1000.0);
         if self.paint_times.len() > 4096 {
             self.paint_times.drain(..2048);
@@ -734,9 +759,15 @@ impl DrawingCanvas {
         };
         // A translate's picture covers half a view more on each side, so moving it still fills the view.
         let translating = self.editor.translation().is_some();
-        let reach = if translating { Rect { x: view.x - view.w / 2.0, y: view.y - view.h / 2.0, w: view.w * 2.0, h: view.h * 2.0 } } else { view };
+        let reach =
+            if translating { Rect { x: view.x - view.w / 2.0, y: view.y - view.h / 2.0, w: view.w * 2.0, h: view.h * 2.0 } } else { view };
         let Some(rect) = union(shapes.iter().map(|s| visual_bounds(s))).and_then(|r| intersect(expand(r, 2.0), reach)) else { return };
-        let key = (shapes.iter().map(|s| Arc::as_ptr(s) as usize).collect::<Vec<_>>(), camera.z.to_bits(), (rect.x * 64.0) as u64, (rect.y * 64.0) as u64);
+        let key = (
+            shapes.iter().map(|s| Arc::as_ptr(s) as usize).collect::<Vec<_>>(),
+            camera.z.to_bits(),
+            (rect.x * 64.0) as u64,
+            (rect.y * 64.0) as u64,
+        );
         if self.overlay.as_ref().is_none_or(|o| o.key != key) {
             let erased = self.editor.erasing();
             let shapes: Vec<Arc<Shape>> = shapes.into_iter().filter(|s| !erased.contains(&s.id)).collect();
@@ -767,16 +798,28 @@ impl DrawingCanvas {
         let page = |p: Point| drawing::geometry::to_page(&shape, p.x, p.y);
         // The field's text, as a picture of the shape's text ops with the caret's lines revealed.
         let bounds = local_bounds(&shape);
-        let corners = [Point { x: geometry.bounds.x - 4.0, y: geometry.bounds.y - 4.0 }, Point { x: geometry.bounds.x + geometry.bounds.w.max(bounds.w) + 40.0, y: geometry.bounds.y + geometry.bounds.h.max(bounds.h) + 400.0 }];
-        let area = union(corners.iter().map(|c| { let p = page(*c); Rect { x: p.x, y: p.y, w: 0.0, h: 0.0 } })).and_then(|r| intersect(expand(r, shape.rotation.abs().max(0.0) * 400.0 + 8.0), view));
-        let key = (vec![Arc::as_ptr(&shape) as usize, field.text().len(), range.0, range.1], camera.z.to_bits(), field.text().as_ptr() as u64, 0);
+        let corners = [
+            Point { x: geometry.bounds.x - 4.0, y: geometry.bounds.y - 4.0 },
+            Point {
+                x: geometry.bounds.x + geometry.bounds.w.max(bounds.w) + 40.0,
+                y: geometry.bounds.y + geometry.bounds.h.max(bounds.h) + 400.0,
+            },
+        ];
+        let area = union(corners.iter().map(|c| {
+            let p = page(*c);
+            Rect { x: p.x, y: p.y, w: 0.0, h: 0.0 }
+        }))
+        .and_then(|r| intersect(expand(r, shape.rotation.abs().max(0.0) * 400.0 + 8.0), view));
+        let key =
+            (vec![Arc::as_ptr(&shape) as usize, field.text().len(), range.0, range.1], camera.z.to_bits(), field.text().as_ptr() as u64, 0);
         if let Some(area) = area
             && self.field_overlay.as_ref().is_none_or(|o| o.key != key)
         {
             let mut text = (*shape).clone();
             set_text(&mut text, field.text());
             let scale = camera.z * device;
-            let image = drawing::markdown::with_reveal(Some(range), || Self::picture(&[Arc::new(text)], area, scale, &self.images, None, true));
+            let image =
+                drawing::markdown::with_reveal(Some(range), || Self::picture(&[Arc::new(text)], area, scale, &self.images, None, true));
             if let Some(image) = image {
                 let rect = Rect { x: area.x, y: area.y, w: (area.w * scale).ceil() / scale, h: (area.h * scale).ceil() / scale };
                 if let Some(old) = self.field_overlay.replace(Overlay { key, image, rect }) {
@@ -788,7 +831,13 @@ impl DrawingCanvas {
         let mut tint = selection;
         tint.a = 0.3;
         for rect in geometry.selection_rects(range.0, range.1) {
-            let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(|p| self.page_to_window(page(p)));
+            let quad = [
+                Point { x: rect.x, y: rect.y },
+                Point { x: rect.x + rect.w, y: rect.y },
+                Point { x: rect.x + rect.w, y: rect.y + rect.h },
+                Point { x: rect.x, y: rect.y + rect.h },
+            ]
+            .map(|p| self.page_to_window(page(p)));
             fill_polygon(window, &quad, tint);
         }
         if let Some(overlay) = &self.field_overlay {
@@ -808,7 +857,13 @@ impl DrawingCanvas {
                 stroke_polyline(window, &[a, b], 3.0, block);
             }
             for rect in rects {
-                let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(|p| self.page_to_window(page(p)));
+                let quad = [
+                    Point { x: rect.x, y: rect.y },
+                    Point { x: rect.x + rect.w, y: rect.y },
+                    Point { x: rect.x + rect.w, y: rect.y + rect.h },
+                    Point { x: rect.x, y: rect.y + rect.h },
+                ]
+                .map(|p| self.page_to_window(page(p)));
                 fill_polygon(window, &quad, block);
             }
         } else if range.0 == range.1 && (field.moved.elapsed().as_millis() / 530) % 2 == 0 {
@@ -835,7 +890,10 @@ impl DrawingCanvas {
                 let mut gy = (view.y / step).floor() * step;
                 while gy < view.y + view.h {
                     let p = self.page_to_window(Point { x: gx, y: gy });
-                    window.paint_quad(fill(Bounds::new(point_px(p.x - px(size / 2.), p.y - px(size / 2.)), gpui_kit::size(px(size), px(size))), color));
+                    window.paint_quad(fill(
+                        Bounds::new(point_px(p.x - px(size / 2.), p.y - px(size / 2.)), gpui_kit::size(px(size), px(size))),
+                        color,
+                    ));
                     gy += step;
                 }
                 gx += step;
@@ -866,13 +924,29 @@ impl DrawingCanvas {
         for rect in self.editor.group_boxes() {
             let pad = 6.0 / camera.z;
             let r = expand(rect, pad);
-            let corners = [Point { x: r.x, y: r.y }, Point { x: r.x + r.w, y: r.y }, Point { x: r.x + r.w, y: r.y + r.h }, Point { x: r.x, y: r.y + r.h }, Point { x: r.x, y: r.y }].map(|p| self.page_to_window(p));
+            let corners = [
+                Point { x: r.x, y: r.y },
+                Point { x: r.x + r.w, y: r.y },
+                Point { x: r.x + r.w, y: r.y + r.h },
+                Point { x: r.x, y: r.y + r.h },
+                Point { x: r.x, y: r.y },
+            ]
+            .map(|p| self.page_to_window(p));
             dashed_polyline(window, &corners, 1.5, color, 4.0, 3.0);
         }
         if let Some(frame) = self.editor.selection_frame() {
             let r = frame.rect;
-            let local = [Point { x: r.x, y: r.y }, Point { x: r.x + r.w, y: r.y }, Point { x: r.x + r.w, y: r.y + r.h }, Point { x: r.x, y: r.y + r.h }, Point { x: r.x, y: r.y }];
-            let points: Vec<_> = local.iter().map(|p| self.page_to_window(frame.origin.as_ref().map_or(*p, |o| drawing::geometry::to_page(o, p.x, p.y)))).collect();
+            let local = [
+                Point { x: r.x, y: r.y },
+                Point { x: r.x + r.w, y: r.y },
+                Point { x: r.x + r.w, y: r.y + r.h },
+                Point { x: r.x, y: r.y + r.h },
+                Point { x: r.x, y: r.y },
+            ];
+            let points: Vec<_> = local
+                .iter()
+                .map(|p| self.page_to_window(frame.origin.as_ref().map_or(*p, |o| drawing::geometry::to_page(o, p.x, p.y))))
+                .collect();
             stroke_polyline(window, &points, 1.5, color);
         }
         if let Some(brush) = self.editor.brush() {
@@ -919,7 +993,9 @@ impl DrawingCanvas {
         for (_, at) in self.editor.link_badges() {
             let center = point_px(self.bounds.origin.x + px(at.x as f32), self.bounds.origin.y + px(at.y as f32));
             let badge = Bounds::new(point_px(center.x - px(10.), center.y - px(10.)), size(px(20.), px(20.)));
-            window.paint_quad(fill(badge, hsla(232. / 360., 0.15, 0.19, 0.92)).corner_radii(px(5.)).border_widths(px(1.)).border_color(color));
+            window.paint_quad(
+                fill(badge, hsla(232. / 360., 0.15, 0.19, 0.92)).corner_radii(px(5.)).border_widths(px(1.)).border_color(color),
+            );
             let link = |x: f32, y: f32| Bounds::new(point_px(center.x + px(x), center.y + px(y)), size(px(6.), px(5.)));
             for b in [link(-6., -1.), link(0., -4.)] {
                 window.paint_quad(outline(b, gpui_kit::white(), BorderStyle::Solid).corner_radii(px(2.5)).border_widths(px(1.6)));
@@ -978,7 +1054,15 @@ fn intersect(a: Rect, b: Rect) -> Option<Rect> {
 fn indicator(shape: &Shape, zoom: f64) -> (Vec<Point>, bool) {
     let to_page = |x: f64, y: f64| drawing::geometry::to_page(shape, x, y);
     match &shape.kind {
-        ShapeKind::Geo { geo: GeoKind::Ellipse, w, h, .. } => ((0..64).map(|i| { let a = i as f64 / 64.0 * std::f64::consts::TAU; to_page(w / 2.0 + a.cos() * w / 2.0, h / 2.0 + a.sin() * h / 2.0) }).collect(), true),
+        ShapeKind::Geo { geo: GeoKind::Ellipse, w, h, .. } => (
+            (0..64)
+                .map(|i| {
+                    let a = i as f64 / 64.0 * std::f64::consts::TAU;
+                    to_page(w / 2.0 + a.cos() * w / 2.0, h / 2.0 + a.sin() * h / 2.0)
+                })
+                .collect(),
+            true,
+        ),
         ShapeKind::Arrow { dx, dy, bend, .. } => {
             let (points, _) = arrow_curve(*dx, *dy, *bend);
             (points.chunks(2).map(|p| to_page(p[0], p[1])).collect(), false)
@@ -1038,7 +1122,12 @@ fn fill_polygon(window: &mut Window, points: &[gpui_kit::Point<Pixels>], color: 
 }
 
 fn circle_points(center: gpui_kit::Point<Pixels>, r: f32) -> Vec<gpui_kit::Point<Pixels>> {
-    (0..=24).map(|i| { let a = i as f32 / 24. * std::f32::consts::TAU; point_px(center.x + px(a.cos() * r), center.y + px(a.sin() * r)) }).collect()
+    (0..=24)
+        .map(|i| {
+            let a = i as f32 / 24. * std::f32::consts::TAU;
+            point_px(center.x + px(a.cos() * r), center.y + px(a.sin() * r))
+        })
+        .collect()
 }
 
 fn fill_circle(window: &mut Window, center: gpui_kit::Point<Pixels>, r: f32, color: Hsla) {
@@ -1136,7 +1225,10 @@ impl Render for DrawingCanvas {
                 let files: Vec<(String, Vec<u8>)> = paths
                     .paths()
                     .iter()
-                    .filter(|p| p.extension().is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp")))
+                    .filter(|p| {
+                        p.extension()
+                            .is_some_and(|e| matches!(e.to_string_lossy().to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp"))
+                    })
                     .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?)))
                     .collect();
                 if !files.is_empty() {
@@ -1170,18 +1262,41 @@ impl Element for CanvasElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), state: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        state: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = state.take() else { return };
         let Some(canvas) = self.canvas.upgrade() else { return };
         canvas.update(cx, |canvas, cx| canvas.paint_frame(bounds, &hitbox, window, cx));
@@ -1203,7 +1318,8 @@ impl Element for CanvasElement {
             move |event: &MouseMoveEvent, phase, window, cx| {
                 // A pressed pointer keeps the canvas until release (pointer capture).
                 let pressed = canvas.read(cx).pressed.is_some();
-                if (pressed && phase == DispatchPhase::Capture) || (!pressed && phase == DispatchPhase::Bubble && hitbox.is_hovered(window)) {
+                if (pressed && phase == DispatchPhase::Capture) || (!pressed && phase == DispatchPhase::Bubble && hitbox.is_hovered(window))
+                {
                     canvas.update(cx, |canvas, cx| canvas.mouse_move(event, window, cx));
                 }
             }
@@ -1238,7 +1354,13 @@ impl Element for CanvasElement {
 }
 
 impl EntityInputHandler for DrawingCanvas {
-    fn text_for_range(&mut self, range: std::ops::Range<usize>, adjusted: &mut Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        adjusted: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         let field = self.field.as_ref()?;
         let (from, to) = (field.from_utf16(range.start), field.from_utf16(range.end));
         *adjusted = Some(field.to_utf16(from)..field.to_utf16(to));
@@ -1280,7 +1402,14 @@ impl EntityInputHandler for DrawingCanvas {
         }
     }
 
-    fn replace_and_mark_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, selected: Option<std::ops::Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<std::ops::Range<usize>>,
+        text: &str,
+        selected: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(field) = self.field.as_mut().filter(|f| f.takes_text()) else { return };
         let range = match (field.marked.clone(), range) {
             (Some(marked), _) => marked,
@@ -1290,7 +1419,17 @@ impl EntityInputHandler for DrawingCanvas {
         let phase = if field.marked.is_some() { editor_core::CompositionPhase::Update } else { editor_core::CompositionPhase::Start };
         let selected = selected.map(|s| {
             let units: Vec<usize> = text.char_indices().map(|(i, _)| i).chain([text.len()]).collect();
-            let byte = |unit: usize| { let mut count = 0; for (i, c) in text.char_indices() { if count >= unit { return i; } count += c.len_utf16(); } let _ = &units; text.len() };
+            let byte = |unit: usize| {
+                let mut count = 0;
+                for (i, c) in text.char_indices() {
+                    if count >= unit {
+                        return i;
+                    }
+                    count += c.len_utf16();
+                }
+                let _ = &units;
+                text.len()
+            };
             (byte(s.start), byte(s.end))
         });
         if field.compose(range, text, selected, phase) {
@@ -1298,7 +1437,13 @@ impl EntityInputHandler for DrawingCanvas {
         }
     }
 
-    fn bounds_for_range(&mut self, range: std::ops::Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let field = self.field.as_ref()?;
         let shape = self.editing_shape()?;
         let geometry = field_geometry(&shape, field.text(), field.range())?;

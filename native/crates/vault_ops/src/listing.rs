@@ -345,8 +345,20 @@ mod timing {
     #[ignore]
     fn sort_ten_thousand() {
         let entries: Vec<super::Entry> = (0..10_000)
-            .map(|i| super::Entry { path: format!("Folder {}/Note {i}.md", i % 40), name: format!("Note {i}"), folder: false, modified: i as f64, created: 0. })
-            .chain((0..40).map(|i| super::Entry { path: format!("Folder {i}"), name: format!("Folder {i}"), folder: true, modified: 0., created: 0. }))
+            .map(|i| super::Entry {
+                path: format!("Folder {}/Note {i}.md", i % 40),
+                name: format!("Note {i}"),
+                folder: false,
+                modified: i as f64,
+                created: 0.,
+            })
+            .chain((0..40).map(|i| super::Entry {
+                path: format!("Folder {i}"),
+                name: format!("Folder {i}"),
+                folder: true,
+                modified: 0.,
+                created: 0.,
+            }))
             .collect();
         let started = std::time::Instant::now();
         let tree = super::Tree::new(entries, super::SortOrder::NameAsc);

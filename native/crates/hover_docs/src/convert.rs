@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use markdown::{Node, NodeKind as K};
 
 use crate::text::{decode_entity, merge_push, plain};
-use crate::{links, Block, CodeBlock, Inline, Link, LinkTarget};
+use crate::{Block, CodeBlock, Inline, Link, LinkTarget, links};
 
 /// A soft line break while lifting (see the module doc).
 pub(crate) const SOFT: &str = "\n";
@@ -28,7 +28,8 @@ pub(crate) fn parse(text: &str, language: &str) -> Vec<Block> {
     let first = markdown::parse_micromark(text, &|_| false, true);
     let mut refs = HashMap::new();
     for node in first.iter().filter(|n| n.is(K::LinkReference)) {
-        let label = node.child(K::LinkLabel).map(|l| &text[l.from() as usize + 1..(l.to() as usize).saturating_sub(1).max(l.from() as usize + 1)]);
+        let label =
+            node.child(K::LinkLabel).map(|l| &text[l.from() as usize + 1..(l.to() as usize).saturating_sub(1).max(l.from() as usize + 1)]);
         let url = node.child(K::URL).map(|u| unescape_url(&text[u.from() as usize..u.to() as usize]));
         if let (Some(label), Some(url)) = (label, url) {
             refs.entry(normalize_label(label)).or_insert(url);
@@ -86,7 +87,8 @@ pub(crate) fn code_language(info: &str, text: &str, fallback: &str) -> String {
         "text" | "txt" | "plain" | "plaintext" | "output" => "",
         // rustdoc attributes on an unlabelled doctest: still the buffer's
         // language (rust-analyzer rewrites them to `rust`, but not always).
-        "" | "ignore" | "no_run" | "should_panic" | "compile_fail" | "edition2015" | "edition2018" | "edition2021" | "edition2024" | "test_harness" => {
+        "" | "ignore" | "no_run" | "should_panic" | "compile_fail" | "edition2015" | "edition2018" | "edition2021" | "edition2024"
+        | "test_harness" => {
             return unlabelled_language(text, fallback);
         }
         other if other.len() == 5 && other.starts_with('e') && other[1..].bytes().all(|b| b.is_ascii_digit()) => {
@@ -99,11 +101,7 @@ pub(crate) fn code_language(info: &str, text: &str, fallback: &str) -> String {
 
 fn unlabelled_language(text: &str, fallback: &str) -> String {
     let first = text.lines().map(str::trim_start).find(|l| !l.is_empty()).unwrap_or("");
-    if first.starts_with(">>>") {
-        "python".to_string()
-    } else {
-        fallback.to_string()
-    }
+    if first.starts_with(">>>") { "python".to_string() } else { fallback.to_string() }
 }
 
 /// Removes the indentation every non-blank line shares (fence indentation,
@@ -113,12 +111,8 @@ pub(crate) fn dedent(text: &str) -> String {
     let start = lines.iter().position(|l| !l.trim().is_empty()).unwrap_or(lines.len());
     let end = lines.iter().rposition(|l| !l.trim().is_empty()).map_or(start, |e| e + 1);
     let lines = &lines[start..end];
-    let indent = lines
-        .iter()
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| l.len() - l.trim_start_matches([' ', '\t']).len())
-        .min()
-        .unwrap_or(0);
+    let indent =
+        lines.iter().filter(|l| !l.trim().is_empty()).map(|l| l.len() - l.trim_start_matches([' ', '\t']).len()).min().unwrap_or(0);
     lines
         .iter()
         .map(|l| if l.len() >= indent && l.is_char_boundary(indent) { l[indent..].trim_end() } else { l.trim() })
@@ -484,7 +478,8 @@ impl Builder {
                 Some(target) if !closing => Wrap::Link(target),
                 _ => Wrap::Drop("a".into()),
             },
-            "span" | "font" | "u" | "small" | "big" | "sub" | "sup" | "ins" | "mark" | "abbr" | "nobr" | "wbr" | "div" | "section" | "summary" | "details" => Wrap::Drop(name.clone()),
+            "span" | "font" | "u" | "small" | "big" | "sub" | "sup" | "ins" | "mark" | "abbr" | "nobr" | "wbr" | "div" | "section"
+            | "summary" | "details" => Wrap::Drop(name.clone()),
             // Anything else (`<T>` in `List<T>` parses as a tag): text.
             _ => return self.raw(tag),
         };
@@ -500,12 +495,14 @@ impl Builder {
                 let start = start.min(self.out.len());
                 let mut content: Vec<Inline> = self.out.drain(start..).collect();
                 if let Some(Inline::Text(before)) = start.checked_sub(1).and_then(|i| self.out.get_mut(i))
-                    && before != SOFT && before.len() > text_len {
-                        content.insert(0, Inline::Text(before.split_off(text_len)));
-                        if before.is_empty() {
-                            self.out.pop();
-                        }
+                    && before != SOFT
+                    && before.len() > text_len
+                {
+                    content.insert(0, Inline::Text(before.split_off(text_len)));
+                    if before.is_empty() {
+                        self.out.pop();
                     }
+                }
                 let wrapped = match wrap {
                     Wrap::Code => Some(Inline::Code(plain(&content).replace('\n', " "))),
                     Wrap::Strong => Some(Inline::Strong(content)),
@@ -542,13 +539,14 @@ impl Builder {
 
 fn trim_end_spaces(out: &mut Vec<Inline>) {
     if let Some(Inline::Text(t)) = out.last_mut()
-        && t != SOFT {
-            let trimmed = t.trim_end_matches([' ', '\t']).len();
-            t.truncate(trimmed);
-            if t.is_empty() {
-                out.pop();
-            }
+        && t != SOFT
+    {
+        let trimmed = t.trim_end_matches([' ', '\t']).len();
+        t.truncate(trimmed);
+        if t.is_empty() {
+            out.pop();
         }
+    }
 }
 
 fn attribute(tag: &str, name: &str) -> Option<String> {
@@ -574,23 +572,26 @@ mod tests {
     fn inline_forms() {
         let blocks = parse("a *b* **c** `d` \\_e\\_ &lt;f&gt; ~~g~~ <b>h</b> <code>i</code> x<br/>y <T> &bogus;", "python");
         let Block::Paragraph(p) = &blocks[0] else { panic!("{blocks:?}") };
-        assert_eq!(p, &vec![
-            t("a "),
-            Inline::Emphasis(vec![t("b")]),
-            t(" "),
-            Inline::Strong(vec![t("c")]),
-            t(" "),
-            Inline::Code("d".into()),
-            t(" _e_ <f> "),
-            Inline::Strike(vec![t("g")]),
-            t(" "),
-            Inline::Strong(vec![t("h")]),
-            t(" "),
-            Inline::Code("i".into()),
-            t(" x"),
-            Inline::LineBreak,
-            t("y <T> &bogus;"),
-        ]);
+        assert_eq!(
+            p,
+            &vec![
+                t("a "),
+                Inline::Emphasis(vec![t("b")]),
+                t(" "),
+                Inline::Strong(vec![t("c")]),
+                t(" "),
+                Inline::Code("d".into()),
+                t(" _e_ <f> "),
+                Inline::Strike(vec![t("g")]),
+                t(" "),
+                Inline::Strong(vec![t("h")]),
+                t(" "),
+                Inline::Code("i".into()),
+                t(" x"),
+                Inline::LineBreak,
+                t("y <T> &bogus;"),
+            ]
+        );
     }
 
     #[test]
@@ -607,10 +608,14 @@ mod tests {
 
     #[test]
     fn reference_links() {
-        let blocks = parse("See [Vec] and [docs][d].\n\n[Vec]: https://doc.rust-lang.org/std/vec/struct.Vec.html\n[d]: https://docs.rs", "rust");
+        let blocks =
+            parse("See [Vec] and [docs][d].\n\n[Vec]: https://doc.rust-lang.org/std/vec/struct.Vec.html\n[d]: https://docs.rs", "rust");
         let Block::Paragraph(p) = &blocks[0] else { panic!() };
         let links: Vec<_> = p.iter().filter_map(|i| if let Inline::Link(l) = i { Some(l.target.clone()) } else { None }).collect();
-        assert_eq!(links, vec![LinkTarget::Web("https://doc.rust-lang.org/std/vec/struct.Vec.html".into()), LinkTarget::Web("https://docs.rs".into())]);
+        assert_eq!(
+            links,
+            vec![LinkTarget::Web("https://doc.rust-lang.org/std/vec/struct.Vec.html".into()), LinkTarget::Web("https://docs.rs".into())]
+        );
         assert_eq!(blocks.len(), 1);
     }
 }

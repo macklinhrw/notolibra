@@ -9,13 +9,18 @@ use text_crdt::RecordFormat;
 
 fn item(id: &str, rating: u8, tags: &[&str]) -> String {
     let tags = tags.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(",");
-    format!(r#"{{"id":"{id}","src":"[[Lib/{id}.png]]","name":"{id}","ext":"png","size":1,"added":1,"modified":1,"tags":[{tags}],"rating":{rating}}}"#)
+    format!(
+        r#"{{"id":"{id}","src":"[[Lib/{id}.png]]","name":"{id}","ext":"png","size":1,"added":1,"modified":1,"tags":[{tags}],"rating":{rating}}}"#
+    )
 }
 
 /// A library as the view saves it.
 fn library(items: &[String], starred: &[&str]) -> String {
     let starred = starred.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(",");
-    let raw = format!("---\nlibrary: v1\n---\nMy notes.\n%%\n```library\n{{\"version\":1,\"files\":\"Lib\",\"starredTags\":[{starred}],\"items\":[\n{}\n]}}\n```\n%%\n", items.join(",\n"));
+    let raw = format!(
+        "---\nlibrary: v1\n---\nMy notes.\n%%\n```library\n{{\"version\":1,\"files\":\"Lib\",\"starredTags\":[{starred}],\"items\":[\n{}\n]}}\n```\n%%\n",
+        items.join(",\n")
+    );
     let parsed = parse_library(&raw).expect("parses");
     serialize_library(&parsed, &parsed.data)
 }

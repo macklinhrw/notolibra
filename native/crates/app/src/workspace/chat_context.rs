@@ -24,7 +24,6 @@ use serde_json::{Map, Value};
 
 pub use crate::chat::workspace_api::{CurrentTab, MentionSources, WebPageSource};
 
-
 /// The name a PDF area's picture takes in chat (the area's record names it).
 const AREA_PICTURE: &str = "Marked area.png";
 
@@ -85,7 +84,12 @@ impl PaneWorkspace {
                     None => continue,
                 },
                 "terminal" => {
-                    let (Some(terminal), title) = (pane.state.get("terminalId").and_then(Value::as_str), pane.state.get("label").and_then(Value::as_str).unwrap_or("Terminal")) else { continue };
+                    let (Some(terminal), title) = (
+                        pane.state.get("terminalId").and_then(Value::as_str),
+                        pane.state.get("label").and_then(Value::as_str).unwrap_or("Terminal"),
+                    ) else {
+                        continue;
+                    };
                     sources.terminals.push((terminal.to_owned(), title.to_owned()));
                     CurrentTab::Terminal(terminal.to_owned())
                 }
@@ -141,7 +145,9 @@ impl PaneWorkspace {
 
     /// Reads a web page chip's page: the tab `tab`, else a tab showing `url`.
     pub fn read_web_page(&self, tab: &str, url: &str, cx: &App) -> Task<Result<crate::save_page::PageText, String>> {
-        let id = Some(tab.to_owned()).filter(|id| self.web_page_of(id, cx).is_some()).or_else(|| self.ordered_panes().into_iter().find(|id| self.web_page_of(id, cx).is_some_and(|(shown, _)| shown == url)));
+        let id = Some(tab.to_owned())
+            .filter(|id| self.web_page_of(id, cx).is_some())
+            .or_else(|| self.ordered_panes().into_iter().find(|id| self.web_page_of(id, cx).is_some_and(|(shown, _)| shown == url)));
         match id.as_deref().and_then(|id| self.contents.get(id)) {
             Some(PaneContent::Browser(browser)) => crate::save_page::read_page(browser.read(cx), cx),
             _ => Task::ready(Err("its tab was closed".into())),
@@ -158,13 +164,18 @@ impl PaneWorkspace {
 
     /// The open pane showing `path`, if any.
     fn pane_showing(&self, kind: &str, path: &str) -> Option<&PaneContent> {
-        self.ordered_panes().into_iter().find(|id| self.pane(id).is_some_and(|p| p.kind == kind && p.resource.as_deref() == Some(path))).and_then(|id| self.contents.get(&id))
+        self.ordered_panes()
+            .into_iter()
+            .find(|id| self.pane(id).is_some_and(|p| p.kind == kind && p.resource.as_deref() == Some(path)))
+            .and_then(|id| self.contents.get(&id))
     }
 
     fn terminal_pane(&self, terminal: &str) -> Option<&PaneContent> {
         self.ordered_panes()
             .into_iter()
-            .find(|id| self.pane(id).is_some_and(|p| p.kind == "terminal" && p.state.get("terminalId").and_then(Value::as_str) == Some(terminal)))
+            .find(|id| {
+                self.pane(id).is_some_and(|p| p.kind == "terminal" && p.state.get("terminalId").and_then(Value::as_str) == Some(terminal))
+            })
             .and_then(|id| self.contents.get(&id))
     }
 
@@ -195,7 +206,10 @@ impl PaneWorkspace {
                 records::capture_code(&mut record, open.or_else(disk));
             }
             "document" => {
-                let location = match (record.text("format"), self.pane_showing(if record.text("format") == Some("pdf") { "pdf" } else { "epub" }, &path)) {
+                let location = match (
+                    record.text("format"),
+                    self.pane_showing(if record.text("format") == Some("pdf") { "pdf" } else { "epub" }, &path),
+                ) {
                     (Some("pdf"), Some(PaneContent::Pdf(pdf))) => format!("page {}", pdf.read(cx).page()),
                     (_, Some(PaneContent::Epub(epub))) => match epub.read(cx).current() {
                         Some(spread) => {
@@ -248,7 +262,8 @@ impl PaneWorkspace {
                 }
             }
             Some(PaneContent::Note(note)) if !path.is_empty() => {
-                let selected = note.read(cx).chat_selection(cx).and_then(|(content, from, to)| records::note_selection(&path, &content, from, to));
+                let selected =
+                    note.read(cx).chat_selection(cx).and_then(|(content, from, to)| records::note_selection(&path, &content, from, to));
                 vec![selected.unwrap_or_else(|| records::file_mention(&path))]
             }
             Some(PaneContent::Pdf(pdf)) if !path.is_empty() => {
@@ -256,7 +271,15 @@ impl PaneWorkspace {
                 // A marked area first (its picture follows, `on_add_to_chat`).
                 if let Some((page, rect)) = pdf.marked_area() {
                     let link = crate::pdf::links::source_link(&path, page, None, None, Some(rect), None);
-                    return vec![records::pdf_area(&path, page, pdf.label(page).as_deref(), &pdf.marked_area_text(), rect, link, AREA_PICTURE)];
+                    return vec![records::pdf_area(
+                        &path,
+                        page,
+                        pdf.label(page).as_deref(),
+                        &pdf.marked_area_text(),
+                        rect,
+                        link,
+                        AREA_PICTURE,
+                    )];
                 }
                 let selected: Vec<ContextRecord> = pdf
                     .passages()
@@ -271,7 +294,10 @@ impl PaneWorkspace {
             }
             Some(PaneContent::Epub(epub)) if !path.is_empty() => {
                 let epub = epub.read(cx);
-                let selected = epub.selection().filter(|s| !s.dragging).and_then(|s| records::epub_selection(&path, &epub.title(), &s.cfi, &s.chapter, &s.text));
+                let selected = epub
+                    .selection()
+                    .filter(|s| !s.dragging)
+                    .and_then(|s| records::epub_selection(&path, &epub.title(), &s.cfi, &s.chapter, &s.text));
                 vec![selected.unwrap_or_else(|| records::file_mention(&path))]
             }
             Some(PaneContent::Browser(_)) => match self.web_page_of(id, cx) {
@@ -328,7 +354,13 @@ impl PaneWorkspace {
 
     /// An area marked on a web page (`browser_pane::annotate`): the page as
     /// a chip that knows the box, and the box's picture as an image.
-    pub(super) fn add_marked_area_to_chat(&mut self, id: &str, area: crate::browser_pane::MarkedArea, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn add_marked_area_to_chat(
+        &mut self,
+        id: &str,
+        area: crate::browser_pane::MarkedArea,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some((url, title)) = self.web_page_of(id, cx) else { return };
         let mut record = records::web_page_mention(&url, &title, id);
         match &area.pdf {
@@ -365,7 +397,13 @@ impl PaneWorkspace {
 
     /// [`Self::add_to_chat`], giving the chat the chips went to: in tutor
     /// mode, a lesson's tutor ([`Self::add_to_tutor`]).
-    pub fn add_to_chat_view(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<ChatTarget> {
+    pub fn add_to_chat_view(
+        &mut self,
+        records: Vec<ContextRecord>,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<ChatTarget> {
         if crate::host::tutor_mode(cx) {
             return self.add_to_tutor(records, from, window, cx).map(ChatTarget::Tutor);
         }
@@ -377,7 +415,13 @@ impl PaneWorkspace {
     /// shows, else a new chat with the tutor). The lesson is the one a Tutor
     /// pane on screen shows, else the one a Tutor pane used last shows, else
     /// the one Learn used last.
-    fn add_to_tutor(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::learn::TutorPane>> {
+    fn add_to_tutor(
+        &mut self,
+        records: Vec<ContextRecord>,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<crate::learn::TutorPane>> {
         let Some(lesson) = self.tutor_mode_lesson(cx) else {
             self.show_status("Tutor mode has no lesson yet: open one in Learn, or turn tutor mode off (⌥⌘L).", cx);
             return None;
@@ -414,10 +458,20 @@ impl PaneWorkspace {
     }
 
     /// The Chat applet's side of [`Self::add_to_chat_view`].
-    fn add_to_chat_pane(&mut self, records: Vec<ContextRecord>, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Option<Entity<crate::chat::ChatPane>> {
+    fn add_to_chat_pane(
+        &mut self,
+        records: Vec<ContextRecord>,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<crate::chat::ChatPane>> {
         let shown: Vec<String> = self.shown_panes().into_iter().filter(|id| self.chat_view(id).is_some()).collect();
         let last = crate::chat::current_chat(cx).map(|chat| chat.entity_id());
-        let on_screen = shown.iter().find(|id| self.chat_view(id).is_some_and(|v| Some(v.entity_id()) == last)).or_else(|| shown.iter().max_by_key(|id| self.recency.rank(id))).cloned();
+        let on_screen = shown
+            .iter()
+            .find(|id| self.chat_view(id).is_some_and(|v| Some(v.entity_id()) == last))
+            .or_else(|| shown.iter().max_by_key(|id| self.recency.rank(id)))
+            .cloned();
         let view = match on_screen {
             Some(id) => {
                 self.activate(&id, true, window, cx);
@@ -475,11 +529,15 @@ impl PaneWorkspace {
             }
             let Some(path) = pane.resource.clone().filter(|p| !p.is_empty()) else { continue };
             let detail = match (pane.kind.as_str(), self.contents.get(&id)) {
-                ("note", Some(PaneContent::Note(note))) => (if note.read(cx).chat_text(cx).is_some_and(|(_, dirty)| dirty) { "has edits being saved" } else { "" }).to_owned(),
+                ("note", Some(PaneContent::Note(note))) => {
+                    (if note.read(cx).chat_text(cx).is_some_and(|(_, dirty)| dirty) { "has edits being saved" } else { "" }).to_owned()
+                }
                 ("note", _) => String::new(),
                 ("code", _) => "in the Code applet".into(),
                 ("pdf", Some(PaneContent::Pdf(pdf))) => format!("page {}", pdf.read(cx).page()),
-                ("pdf", _) => pane.state.get("page").and_then(Value::as_u64).map(|p| format!("page {p}")).unwrap_or_else(|| "not open".into()),
+                ("pdf", _) => {
+                    pane.state.get("page").and_then(Value::as_u64).map(|p| format!("page {p}")).unwrap_or_else(|| "not open".into())
+                }
                 (_, Some(PaneContent::Epub(epub))) => match epub.read(cx).current() {
                     Some(spread) => {
                         let info = &spread.info;

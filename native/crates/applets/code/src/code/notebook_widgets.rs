@@ -43,7 +43,15 @@ pub struct WidgetModel {
 
 impl WidgetModel {
     fn new(state: Map<String, Value>) -> WidgetModel {
-        WidgetModel { state, buffers: HashMap::new(), outputs: Vec::new(), clear_next: false, field: None, shown: String::new(), image: None }
+        WidgetModel {
+            state,
+            buffers: HashMap::new(),
+            outputs: Vec::new(),
+            clear_next: false,
+            field: None,
+            shown: String::new(),
+            image: None,
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -66,7 +74,16 @@ impl WidgetModel {
     fn is_text(&self) -> bool {
         matches!(
             self.name(),
-            "TextModel" | "PasswordModel" | "TextareaModel" | "ComboboxModel" | "IntTextModel" | "FloatTextModel" | "BoundedIntTextModel" | "BoundedFloatTextModel" | "ColorPickerModel" | "DatePickerModel"
+            "TextModel"
+                | "PasswordModel"
+                | "TextareaModel"
+                | "ComboboxModel"
+                | "IntTextModel"
+                | "FloatTextModel"
+                | "BoundedIntTextModel"
+                | "BoundedFloatTextModel"
+                | "ColorPickerModel"
+                | "DatePickerModel"
         )
     }
 
@@ -139,7 +156,10 @@ impl NotebookView {
 
     /// The Output widget capturing outputs of request `parent`, if any.
     pub(super) fn capturing(&self, parent: &str) -> Option<String> {
-        self.widgets.iter().find(|(_, m)| m.name() == "OutputModel" && m.state.get("msg_id").and_then(Value::as_str) == Some(parent)).map(|(id, _)| id.clone())
+        self.widgets
+            .iter()
+            .find(|(_, m)| m.name() == "OutputModel" && m.state.get("msg_id").and_then(Value::as_str) == Some(parent))
+            .map(|(id, _)| id.clone())
     }
 
     /// The user changed a widget: its state here, then the kernel's.
@@ -203,7 +223,10 @@ impl NotebookView {
                     let mut input = ::ui::TextInput::new(&placeholder, &value, window, cx, move |text, _, cx| {
                         // Text widgets with continuous_update send as typed.
                         let _ = changed.update(cx, |this, cx| {
-                            let live = this.widgets.get(&changed_id).is_some_and(|m| m.flag("continuous_update") && matches!(m.name(), "TextModel" | "TextareaModel" | "PasswordModel" | "ComboboxModel"));
+                            let live = this.widgets.get(&changed_id).is_some_and(|m| {
+                                m.flag("continuous_update")
+                                    && matches!(m.name(), "TextModel" | "TextareaModel" | "PasswordModel" | "ComboboxModel")
+                            });
                             if let Some(model) = this.widgets.get_mut(&changed_id) {
                                 model.shown = text.clone();
                             }
@@ -265,7 +288,13 @@ impl NotebookView {
 
     /// The widget a view output names, or `None` when its model isn't here
     /// (the kernel restarted, or the notebook was reopened).
-    pub(super) fn widget_view(&self, data: &Map<String, Value>, width: Pixels, c: &::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn widget_view(
+        &self,
+        data: &Map<String, Value>,
+        width: Pixels,
+        c: &::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let id = data.get(WIDGET_VIEW)?.get("model_id")?.as_str()?;
         self.widgets.contains_key(id).then(|| self.widget(id, width, 0, c, cx))
     }
@@ -291,21 +320,49 @@ impl NotebookView {
                 .flex()
                 .items_center()
                 .gap(px(10.))
-                .child(div().w(px(110.)).flex_none().text_size(px(12.5)).text_color(c.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(description.clone()))
+                .child(
+                    div()
+                        .w(px(110.))
+                        .flex_none()
+                        .text_size(px(12.5))
+                        .text_color(c.foreground)
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(description.clone()),
+                )
                 .child(div().flex_1().min_w_0().child(control))
                 .into_any_element()
         };
         let children = |this: &Self, cx: &mut Context<Self>| -> Vec<AnyElement> {
-            model.state.get("children").and_then(Value::as_array).map(|list| list.iter().filter_map(model_ref).map(|child| this.widget(child, width, depth + 1, c, cx)).collect()).unwrap_or_default()
+            model
+                .state
+                .get("children")
+                .and_then(Value::as_array)
+                .map(|list| list.iter().filter_map(model_ref).map(|child| this.widget(child, width, depth + 1, c, cx)).collect())
+                .unwrap_or_default()
         };
         let integer = model.name().starts_with("Int") || model.name().starts_with("BoundedInt");
         let name = model.name().to_owned();
         match name.as_str() {
-            "HBoxModel" | "GridBoxModel" => div().flex().flex_wrap().items_start().gap(px(10.)).children(children(self, cx)).into_any_element(),
+            "HBoxModel" | "GridBoxModel" => {
+                div().flex().flex_wrap().items_start().gap(px(10.)).children(children(self, cx)).into_any_element()
+            }
             "VBoxModel" | "BoxModel" => div().flex().flex_col().items_start().gap(px(8.)).children(children(self, cx)).into_any_element(),
             "TabModel" | "StackModel" | "AccordionModel" => {
                 let kids = model.state.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
-                let titles: Vec<String> = (0..kids.len()).map(|i| model.state.get("titles").and_then(|t| t.get(i)).and_then(Value::as_str).filter(|t| !t.is_empty()).map(str::to_owned).unwrap_or_else(|| format!("{}", i + 1))).collect();
+                let titles: Vec<String> = (0..kids.len())
+                    .map(|i| {
+                        model
+                            .state
+                            .get("titles")
+                            .and_then(|t| t.get(i))
+                            .and_then(Value::as_str)
+                            .filter(|t| !t.is_empty())
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| format!("{}", i + 1))
+                    })
+                    .collect();
                 let selected = model.state.get("selected_index").and_then(Value::as_u64).map(|i| i as usize);
                 let body = selected.and_then(|i| kids.get(i)).and_then(model_ref).map(|child| self.widget(child, width, depth + 1, c, cx));
                 let chosen = id.to_owned();
@@ -328,14 +385,29 @@ impl NotebookView {
             "IntSliderModel" | "FloatSliderModel" | "FloatLogSliderModel" | "SelectionSliderModel" => {
                 let log = name == "FloatLogSliderModel";
                 let selection = name == "SelectionSliderModel";
-                let labels: Vec<String> = model.state.get("_options_labels").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+                let labels: Vec<String> = model
+                    .state
+                    .get("_options_labels")
+                    .and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default();
                 let (min, max, step, value) = if selection {
                     (0., labels.len().saturating_sub(1) as f64, 1., model.number("index"))
                 } else if log {
                     let base = model.state.get("base").and_then(Value::as_f64).unwrap_or(10.);
-                    (model.number("min"), model.number("max"), model.number("step").max(1e-9), model.number("value").max(f64::MIN_POSITIVE).log(base))
+                    (
+                        model.number("min"),
+                        model.number("max"),
+                        model.number("step").max(1e-9),
+                        model.number("value").max(f64::MIN_POSITIVE).log(base),
+                    )
                 } else {
-                    (model.number("min"), model.number("max"), model.number("step").max(if integer { 1. } else { 1e-9 }), model.number("value"))
+                    (
+                        model.number("min"),
+                        model.number("max"),
+                        model.number("step").max(if integer { 1. } else { 1e-9 }),
+                        model.number("value"),
+                    )
                 };
                 let shown = if selection {
                     labels.get(value as usize).cloned().unwrap_or_default()
@@ -361,7 +433,8 @@ impl NotebookView {
                     this.widget_set(&target, patch, cx);
                 };
                 let set_commit = set.clone();
-                let mut slider = Slider::new(key("slider"), value as f32).range(min as f32, max as f32).step(step as f32).disabled(disabled);
+                let mut slider =
+                    Slider::new(key("slider"), value as f32).range(min as f32, max as f32).step(step as f32).disabled(disabled);
                 slider = if continuous {
                     slider.on_change(cx.listener(move |this, v: &f32, _, cx| set(this, *v, cx)))
                 } else {
@@ -374,14 +447,19 @@ impl NotebookView {
                         .gap(px(10.))
                         .w(px(360.))
                         .child(div().flex_1().child(slider))
-                        .when(model.state.get("readout").and_then(Value::as_bool).unwrap_or(true), |d| d.child(div().min_w(px(44.)).text_size(px(12.5)).font_family(SharedString::from(crate::code::MONO)).child(shown)))
+                        .when(model.state.get("readout").and_then(Value::as_bool).unwrap_or(true), |d| {
+                            d.child(
+                                div().min_w(px(44.)).text_size(px(12.5)).font_family(SharedString::from(crate::code::MONO)).child(shown),
+                            )
+                        })
                         .into_any_element(),
                 )
             }
             "IntRangeSliderModel" | "FloatRangeSliderModel" => {
                 let range = model.state.get("value").and_then(Value::as_array).cloned().unwrap_or_default();
                 let (lo, hi) = (range.first().and_then(Value::as_f64).unwrap_or(0.), range.get(1).and_then(Value::as_f64).unwrap_or(0.));
-                let (min, max, step) = (model.number("min"), model.number("max"), model.number("step").max(if integer { 1. } else { 1e-9 }));
+                let (min, max, step) =
+                    (model.number("min"), model.number("max"), model.number("step").max(if integer { 1. } else { 1e-9 }));
                 let end = |which: usize, v: f64, this: &Self, cx: &mut Context<Self>| -> AnyElement {
                     let target = id.to_owned();
                     let _ = this;
@@ -410,7 +488,11 @@ impl NotebookView {
                         .max_w(px(520.))
                         .child(div().flex_1().child(end(0, lo, self, cx)))
                         .child(div().flex_1().child(end(1, hi, self, cx)))
-                        .child(div().text_size(px(12.5)).font_family(SharedString::from(crate::code::MONO)).child(format!("{} – {}", readout(lo, integer), readout(hi, integer))))
+                        .child(div().text_size(px(12.5)).font_family(SharedString::from(crate::code::MONO)).child(format!(
+                            "{} – {}",
+                            readout(lo, integer),
+                            readout(hi, integer)
+                        )))
                         .into_any_element(),
                 )
             }
@@ -452,7 +534,12 @@ impl NotebookView {
                 labelled(Icon::new(if ok { "check" } else { "x" }).color(if ok { c.success } else { c.danger }).into_any_element())
             }
             "DropdownModel" | "SelectModel" | "RadioButtonsModel" | "ToggleButtonsModel" => {
-                let labels: Vec<String> = model.state.get("_options_labels").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+                let labels: Vec<String> = model
+                    .state
+                    .get("_options_labels")
+                    .and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default();
                 let index = model.state.get("index").and_then(Value::as_u64).map(|i| i as usize);
                 let target = id.to_owned();
                 let choose = cx.listener(move |this, index: &usize, _, cx| {
@@ -461,15 +548,42 @@ impl NotebookView {
                     this.widget_set(&target, patch, cx);
                 });
                 let control = match name.as_str() {
-                    "RadioButtonsModel" => RadioGroup::new(key("radio")).options(labels.clone()).selected(index).disabled(disabled).on_change(choose).into_any_element(),
-                    "ToggleButtonsModel" => Segmented::new(key("toggles")).segments(labels.clone()).selected(index.unwrap_or(usize::MAX)).small().on_change(choose).into_any_element(),
-                    _ => Select::new(key("select")).options(labels.clone()).selected(index).small().w(px(220.)).disabled(disabled).on_change(choose).into_any_element(),
+                    "RadioButtonsModel" => RadioGroup::new(key("radio"))
+                        .options(labels.clone())
+                        .selected(index)
+                        .disabled(disabled)
+                        .on_change(choose)
+                        .into_any_element(),
+                    "ToggleButtonsModel" => Segmented::new(key("toggles"))
+                        .segments(labels.clone())
+                        .selected(index.unwrap_or(usize::MAX))
+                        .small()
+                        .on_change(choose)
+                        .into_any_element(),
+                    _ => Select::new(key("select"))
+                        .options(labels.clone())
+                        .selected(index)
+                        .small()
+                        .w(px(220.))
+                        .disabled(disabled)
+                        .on_change(choose)
+                        .into_any_element(),
                 };
                 labelled(control)
             }
             "SelectMultipleModel" => {
-                let labels: Vec<String> = model.state.get("_options_labels").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
-                let chosen: Vec<u64> = model.state.get("index").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+                let labels: Vec<String> = model
+                    .state
+                    .get("_options_labels")
+                    .and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                    .unwrap_or_default();
+                let chosen: Vec<u64> = model
+                    .state
+                    .get("index")
+                    .and_then(Value::as_array)
+                    .map(|l| l.iter().filter_map(Value::as_u64).collect())
+                    .unwrap_or_default();
                 let boxes: Vec<AnyElement> = labels
                     .iter()
                     .enumerate()
@@ -536,7 +650,12 @@ impl NotebookView {
                 }
             }
             "OutputModel" => {
-                let outputs: Vec<AnyElement> = model.outputs.iter().enumerate().map(|(i, output)| self.output_element(&format!("w:{id}"), i, output, width, c, cx)).collect();
+                let outputs: Vec<AnyElement> = model
+                    .outputs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, output)| self.output_element(&format!("w:{id}"), i, output, width, c, cx))
+                    .collect();
                 div().flex().flex_col().gap(px(6.)).children(outputs).into_any_element()
             }
             _ => {

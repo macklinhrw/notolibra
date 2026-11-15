@@ -17,9 +17,9 @@ use super::{PaneWorkspace, Ribbon};
 use crate::clock;
 use crate::organize::service::Organize;
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use ui::prelude::*;
 use organize::notify::{Arrived, NotificationItem, Source, when_label};
 use std::collections::HashSet;
+use ui::prelude::*;
 
 /// A stack's name, icon and key (`Source` has no hash).
 fn source_of(source: Source) -> (&'static str, &'static str, &'static str) {
@@ -48,7 +48,17 @@ pub struct BellPanel {
 impl BellPanel {
     pub fn new(workspace: WeakEntity<PaneWorkspace>, ribbon: WeakEntity<Ribbon>, _: &mut Window, cx: &mut Context<Self>) -> Self {
         let observe = Organize::current(cx).map(|organize| cx.observe(&organize, |_, _, cx| cx.notify()));
-        BellPanel { workspace, ribbon, focus: cx.focus_handle(), fresh: HashSet::new(), snoozing: None, expanded: HashSet::new(), stacks_drawn: Default::default(), drawn: Default::default(), _observe: observe }
+        BellPanel {
+            workspace,
+            ribbon,
+            focus: cx.focus_handle(),
+            fresh: HashSet::new(),
+            snoozing: None,
+            expanded: HashSet::new(),
+            stacks_drawn: Default::default(),
+            drawn: Default::default(),
+            _observe: observe,
+        }
     }
 
     /// `onOpenChange(true)`: remembers what was new, then marks all read.
@@ -71,7 +81,11 @@ impl BellPanel {
         let _ = self.ribbon.update(cx, |ribbon, cx| ribbon.bell_closed(cx));
     }
 
-    fn change(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut organize::notify::NotificationState, &organize::notify::NotificationView)) {
+    fn change(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut organize::notify::NotificationState, &organize::notify::NotificationView),
+    ) {
         if let Some(organize) = Organize::current(cx) {
             organize.update(cx, |o, cx| o.notifications_change(cx, change));
         }
@@ -152,7 +166,9 @@ impl BellPanel {
         let (path, offset) = (item.path.clone(), item.offset);
         let _ = self.workspace.update(cx, |ws, cx| {
             let path = ws.vault.join(&path);
-            if let Some(id) = ws.open_note(&path, None, super::super::LinkOptions { keep: true, ..Default::default() }, Some(offset), false, window, cx) {
+            if let Some(id) =
+                ws.open_note(&path, None, super::super::LinkOptions { keep: true, ..Default::default() }, Some(offset), false, window, cx)
+            {
                 ws.focus_pane(&id, window, cx);
             }
         });
@@ -176,7 +192,15 @@ impl BellPanel {
     /// title (brighter when new), then its actions. `more` names what lies
     /// under a folded stack (`+1 more: Send invoice`) in place of Dismiss;
     /// `meta` is the source's label (`Tasks · 2` on a folded stack).
-    fn card(&self, arrived: &Arrived, meta: String, more: Option<String>, stacked: bool, all_day: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn card(
+        &self,
+        arrived: &Arrived,
+        meta: String,
+        more: Option<String>,
+        stacked: bool,
+        all_day: &str,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let c = *ui::colors(cx);
         let item = arrived.item.clone();
         let now = clock::now_ms();
@@ -208,7 +232,9 @@ impl BellPanel {
             .text_color(if fresh { c.foreground } else { c.muted_foreground })
             .when(fresh, |t| t.font_weight(FontWeight::MEDIUM))
             .child(div().min_w_0().truncate().child(organize::task::display_title(&item.title)))
-            .when_some(detail, |t, detail| t.child(div().flex_none().max_w(px(140.)).truncate().text_style(Type::Caption).text_color(c.muted_foreground).child(detail)))
+            .when_some(detail, |t, detail| {
+                t.child(div().flex_none().max_w(px(140.)).truncate().text_style(Type::Caption).text_color(c.muted_foreground).child(detail))
+            })
             .when(!stacked, |t| {
                 t.cursor_pointer().hover(move |s| s.text_color(c.accent)).on_click(cx.listener({
                     let item = item.clone();
@@ -216,27 +242,49 @@ impl BellPanel {
                 }))
             });
         let mut actions = div().flex().items_center().flex_wrap().gap(px(6.)).child(
-            Button::new(SharedString::from(format!("bell-complete-{id}"))).label(if task { "Complete" } else { "Done" }).secondary().xsmall().on_click(cx.listener({
-                let item = item.clone();
-                move |this, _, _, cx| this.complete(&item, cx)
-            })),
+            Button::new(SharedString::from(format!("bell-complete-{id}")))
+                .label(if task { "Complete" } else { "Done" })
+                .secondary()
+                .xsmall()
+                .on_click(cx.listener({
+                    let item = item.clone();
+                    move |this, _, _, cx| this.complete(&item, cx)
+                })),
         );
         if snoozing {
-            let tomorrow = organize::time::local_time(&organize::format::add_days(&clock::today(), 1), all_day, zone).unwrap_or(now + 86_400_000);
+            let tomorrow =
+                organize::time::local_time(&organize::format::add_days(&clock::today(), 1), all_day, zone).unwrap_or(now + 86_400_000);
             for (label, until) in [("10 min", now + 10 * 60_000), ("1 hour", now + 60 * 60_000), ("Tomorrow", tomorrow)] {
                 let id = id.clone();
-                actions = actions.child(Button::new(SharedString::from(format!("bell-snooze-{label}-{id}"))).label(label).secondary().xsmall().on_click(cx.listener(move |this, _, _, cx| this.snooze(&id, until, cx))));
+                actions = actions.child(
+                    Button::new(SharedString::from(format!("bell-snooze-{label}-{id}")))
+                        .label(label)
+                        .secondary()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, _, cx| this.snooze(&id, until, cx))),
+                );
             }
         } else {
             let id = id.clone();
-            actions = actions.child(Button::new(SharedString::from(format!("bell-snooze-{id}"))).label("Snooze").secondary().xsmall().on_click(cx.listener(move |this, _, _, cx| {
-                this.snoozing = Some(id.clone());
-                cx.notify();
-            })));
+            actions =
+                actions.child(Button::new(SharedString::from(format!("bell-snooze-{id}"))).label("Snooze").secondary().xsmall().on_click(
+                    cx.listener(move |this, _, _, cx| {
+                        this.snoozing = Some(id.clone());
+                        cx.notify();
+                    }),
+                ));
         }
         actions = match more {
-            Some(more) => actions.child(div().flex_1().min_w_0().text_right().truncate().text_style(Type::Caption).text_color(c.muted_foreground).child(more)),
-            None => actions.child(div().flex_1()).child(Button::new(SharedString::from(format!("bell-dismiss-{id}"))).label("Dismiss").ghost().xsmall().on_click(cx.listener(move |this, _, _, cx| this.dismiss(&id, cx)))),
+            Some(more) => actions.child(
+                div().flex_1().min_w_0().text_right().truncate().text_style(Type::Caption).text_color(c.muted_foreground).child(more),
+            ),
+            None => actions.child(div().flex_1()).child(
+                Button::new(SharedString::from(format!("bell-dismiss-{id}")))
+                    .label("Dismiss")
+                    .ghost()
+                    .xsmall()
+                    .on_click(cx.listener(move |this, _, _, cx| this.dismiss(&id, cx))),
+            ),
         };
         div()
             .id(SharedString::from(format!("bell-card-{}", item.id)))
@@ -258,7 +306,8 @@ impl Render for BellPanel {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
         let Some(organize) = Organize::current(cx) else { return div().into_any_element() };
-        let (view, all_day, system_error) = organize.update(cx, |o, _| (o.notification_view(), o.settings.all_day_reminder_time.clone(), o.system_error.clone()));
+        let (view, all_day, system_error) =
+            organize.update(cx, |o, _| (o.notification_view(), o.settings.all_day_reminder_time.clone(), o.system_error.clone()));
         let now = clock::now_ms();
         let zone = clock::zone();
         let fresh = view.arrived.iter().filter(|a| self.fresh.contains(&a.item.id)).count();
@@ -271,17 +320,40 @@ impl Render for BellPanel {
             .child(div().text_style(Type::Small).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child("Notifications"))
             .when(fresh > 0, |h| h.child(Badge::count(fresh.to_string()).tone(Tone::Danger)))
             .child(div().flex_1())
-            .when(!view.arrived.is_empty(), |h| h.child(Button::new("bell-clear-all").label("Clear all").ghost().xsmall().on_click(cx.listener(|this, _, _, cx| this.dismiss_all(cx)))));
+            .when(!view.arrived.is_empty(), |h| {
+                h.child(
+                    Button::new("bell-clear-all")
+                        .label("Clear all")
+                        .ghost()
+                        .xsmall()
+                        .on_click(cx.listener(|this, _, _, cx| this.dismiss_all(cx))),
+                )
+            });
         let mut list = div().flex().flex_col().gap(px(6.)).child(header);
         if let Some(error) = system_error {
             list = list.child(
-                Callout::new(format!("Your Mac didn’t show the last notification. {error}"))
-                    .tone(Tone::Warning)
-                    .action(Button::new("bell-system-settings").label("Open System Settings").outline().xsmall().on_click(|_, _, cx| cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension"))),
+                Callout::new(format!("Your Mac didn’t show the last notification. {error}")).tone(Tone::Warning).action(
+                    Button::new("bell-system-settings")
+                        .label("Open System Settings")
+                        .outline()
+                        .xsmall()
+                        .on_click(|_, _, cx| cx.open_url("x-apple.systempreferences:com.apple.Notifications-Settings.extension")),
+                ),
             );
         }
         if view.arrived.is_empty() {
-            list = list.child(div().flex().items_center().gap(px(8.)).px(px(10.)).py(px(10.)).rounded(radius::XL).bg(tile(&c)).child(Icon::new("bell").size(IconSize::Sm).color(c.muted_foreground)).child(div().flex_1().text_style(Type::Small).text_color(c.muted_foreground).child("You’re all caught up")));
+            list = list.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .px(px(10.))
+                    .py(px(10.))
+                    .rounded(radius::XL)
+                    .bg(tile(&c))
+                    .child(Icon::new("bell").size(IconSize::Sm).color(c.muted_foreground))
+                    .child(div().flex_1().text_style(Type::Small).text_color(c.muted_foreground).child("You’re all caught up")),
+            );
         }
         // Stacks by source, the one with the newest arrival first.
         let mut stacks: Vec<(Source, Vec<&Arrived>)> = Vec::new();
@@ -307,8 +379,20 @@ impl Render for BellPanel {
                         .child(Icon::new(icon).size(IconSize::Xs).color(c.muted_foreground))
                         .child(div().text_style(Type::Small).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(name))
                         .child(div().flex_1())
-                        .child(Button::new(SharedString::from(format!("bell-less-{key}"))).label("Show less").ghost().xsmall().on_click(cx.listener(move |this, _, _, cx| this.set_expanded(source, false, cx))))
-                        .child(Button::new(SharedString::from(format!("bell-clear-{key}"))).label("Clear").ghost().xsmall().on_click(cx.listener(move |this, _, _, cx| this.dismiss_source(source, cx)))),
+                        .child(
+                            Button::new(SharedString::from(format!("bell-less-{key}")))
+                                .label("Show less")
+                                .ghost()
+                                .xsmall()
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_expanded(source, false, cx))),
+                        )
+                        .child(
+                            Button::new(SharedString::from(format!("bell-clear-{key}")))
+                                .label("Clear")
+                                .ghost()
+                                .xsmall()
+                                .on_click(cx.listener(move |this, _, _, cx| this.dismiss_source(source, cx))),
+                        ),
                 );
                 for arrived in &items {
                     fanned = fanned.child(self.card(arrived, singular.to_owned(), None, false, &all_day, cx));
@@ -325,8 +409,13 @@ impl Render for BellPanel {
             let next = organize::task::display_title(&items[1].item.title);
             let more = format!("+{} more: {next}", items.len() - 1);
             let spot = self.stacks_drawn.entry(key).or_default().clone();
-            let card = self.card(newest, format!("{name} · {}", items.len()), Some(more), true, &all_day, cx).child(ui::measure(spot)).on_click(cx.listener(move |this, _, _, cx| this.set_expanded(source, true, cx)));
-            let edge = |inset: f32, height: f32, alpha: f32| div().mx(px(inset)).h(px(height)).rounded_bl(radius::LG).rounded_br(radius::LG).bg(c.foreground.opacity(alpha));
+            let card = self
+                .card(newest, format!("{name} · {}", items.len()), Some(more), true, &all_day, cx)
+                .child(ui::measure(spot))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_expanded(source, true, cx)));
+            let edge = |inset: f32, height: f32, alpha: f32| {
+                div().mx(px(inset)).h(px(height)).rounded_bl(radius::LG).rounded_br(radius::LG).bg(c.foreground.opacity(alpha))
+            };
             list = list.child(
                 div()
                     .flex()
@@ -336,9 +425,18 @@ impl Render for BellPanel {
                     .when(items.len() > 2, |s| s.child(edge(20., 4., ui::tint::alpha(&c, 0.025, 0.03)))),
             );
         }
-        let upcoming: Vec<(NotificationItem, i64)> = view.upcoming.iter().filter(|(_, at)| *at < now + 7 * 86_400_000).take(5).cloned().collect();
+        let upcoming: Vec<(NotificationItem, i64)> =
+            view.upcoming.iter().filter(|(_, at)| *at < now + 7 * 86_400_000).take(5).cloned().collect();
         if !upcoming.is_empty() {
-            let mut section = div().flex().flex_col().gap(px(1.)).pt(px(6.)).child(div().px(px(2.)).pb(px(2.)).text_style(Type::Small).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child("Upcoming"));
+            let mut section = div().flex().flex_col().gap(px(1.)).pt(px(6.)).child(
+                div()
+                    .px(px(2.))
+                    .pb(px(2.))
+                    .text_style(Type::Small)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(c.muted_foreground)
+                    .child("Upcoming"),
+            );
             for (item, at) in upcoming {
                 let task = item.source == Source::Task;
                 section = section.child(

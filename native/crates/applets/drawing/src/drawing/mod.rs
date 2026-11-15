@@ -18,11 +18,9 @@ pub mod field;
 pub mod previews;
 mod tiles;
 
-
-
 use crate::note_applet::{NoteApplet, NoteAppletEvent, NoteLocation};
 use canvas::{CanvasEvent, DrawingCanvas};
-use drawing::format::{parse_drawing, serialize_drawing_cached, Kept, RecordCache};
+use drawing::format::{Kept, RecordCache, parse_drawing, serialize_drawing_cached};
 use drawing::model::PageRecord;
 use gpui_kit::*;
 use std::time::{Duration, Instant};
@@ -158,7 +156,13 @@ impl DrawingView {
         let shapes = store.shapes();
         let pages: Vec<PageRecord> = store.pages().to_vec();
         let extras = drawing::preview::save_extras(shapes, &pages);
-        let text = serialize_drawing_cached(Kept { frontmatter: &kept.frontmatter, notes: &kept.notes, unknown: &kept.unknown }, shapes, &pages, &extras, &mut self.records);
+        let text = serialize_drawing_cached(
+            Kept { frontmatter: &kept.frontmatter, notes: &kept.notes, unknown: &kept.unknown },
+            shapes,
+            &pages,
+            &extras,
+            &mut self.records,
+        );
         self.written = Some(text.clone());
         Some(text)
     }
@@ -190,12 +194,20 @@ impl DrawingView {
         let task = cx.background_executor().spawn(async move {
             let lookup = |src: &str| images.get(src);
             match kind {
-                Export::CopyPng | Export::SavePng => drawing::preview::export_png(&shapes, 2.0, true, tiles::paint_cache(), &lookup).map(ExportData::Png),
+                Export::CopyPng | Export::SavePng => {
+                    drawing::preview::export_png(&shapes, 2.0, true, tiles::paint_cache(), &lookup).map(ExportData::Png)
+                }
                 Export::CopySvg | Export::SaveSvg => {
                     let data_url = |src: &str| {
                         use base64::Engine as _;
                         let bytes = std::fs::read(vault.join(src)).ok()?;
-                        let mime = match src.rsplit('.').next()?.to_lowercase().as_str() { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", _ => return None };
+                        let mime = match src.rsplit('.').next()?.to_lowercase().as_str() {
+                            "png" => "image/png",
+                            "jpg" | "jpeg" => "image/jpeg",
+                            "gif" => "image/gif",
+                            "webp" => "image/webp",
+                            _ => return None,
+                        };
                         Some(format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)))
                     };
                     drawing::preview::export_svg(&shapes, true, tiles::paint_cache(), &data_url).map(ExportData::Svg)
@@ -231,7 +243,10 @@ impl DrawingView {
         let file = format!("{name}.{extension}");
         if let Some(dir) = std::env::var_os("NOTOLIBRA_DRAWING_EXPORT_DIR") {
             let path = std::path::PathBuf::from(dir).join(&file);
-            let message = match std::fs::write(&path, &bytes) { Ok(()) => format!("Exported {}", extension.to_uppercase()), Err(error) => format!("Export failed: {error}") };
+            let message = match std::fs::write(&path, &bytes) {
+                Ok(()) => format!("Exported {}", extension.to_uppercase()),
+                Err(error) => format!("Export failed: {error}"),
+            };
             self.show_status(message, cx);
             return;
         }
@@ -239,7 +254,10 @@ impl DrawingView {
         let receiver = cx.prompt_for_new_path(&directory, Some(&file));
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = receiver.await else { return };
-            let message = match std::fs::write(&path, &bytes) { Ok(()) => format!("Exported {}", extension.to_uppercase()), Err(error) => format!("Export failed: {error}") };
+            let message = match std::fs::write(&path, &bytes) {
+                Ok(()) => format!("Exported {}", extension.to_uppercase()),
+                Err(error) => format!("Export failed: {error}"),
+            };
             let _ = this.update(cx, |this, cx| this.show_status(message, cx));
         })
         .detach();
@@ -249,14 +267,18 @@ impl DrawingView {
     pub fn insert_image(&mut self, cx: &mut Context<Self>) {
         let canvas = self.canvas.clone();
         if let Some(paths) = std::env::var_os("NOTOLIBRA_TEST_FILE_CHOOSER") {
-            let files: Vec<(String, Vec<u8>)> = std::env::split_paths(&paths).filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(&p).ok()?))).collect();
+            let files: Vec<(String, Vec<u8>)> = std::env::split_paths(&paths)
+                .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(&p).ok()?)))
+                .collect();
             canvas.update(cx, |canvas, cx| canvas.insert_image_bytes(files, None, cx));
             return;
         }
-        let receiver = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
+        let receiver =
+            cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: true, prompt: Some("Insert".into()) });
         cx.spawn(async move |_, cx| {
             let Ok(Ok(Some(paths))) = receiver.await else { return };
-            let files: Vec<(String, Vec<u8>)> = paths.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?))).collect();
+            let files: Vec<(String, Vec<u8>)> =
+                paths.iter().filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), std::fs::read(p).ok()?))).collect();
             let _ = canvas.update(cx, |canvas, cx| canvas.insert_image_bytes(files, None, cx));
         })
         .detach();
@@ -264,7 +286,9 @@ impl DrawingView {
 
     /// Shows the link field (`Note`, `[[Note]]` or a URL), filled with the current link.
     pub fn edit_link(&mut self, value: String, window: &mut Window, cx: &mut Context<Self>) {
-        let input = cx.new(|cx| gpui_kit::component::input::InputState::new(window, cx).placeholder("Note name, [[Note]] or https://…").default_value(value));
+        let input = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder("Note name, [[Note]] or https://…").default_value(value)
+        });
         input.update(cx, |state, cx| state.focus(window, cx));
         self.linking = Some(input);
         cx.notify();
@@ -344,7 +368,11 @@ impl NoteApplet for DrawingView {
             Ok(parsed) => {
                 let initial = self.kept.is_none() && self.written.is_none();
                 let empty = parsed.shapes.is_empty();
-                self.kept = Some(KeptOwned { frontmatter: parsed.frontmatter.clone(), notes: parsed.notes.clone(), unknown: parsed.unknown.clone() });
+                self.kept = Some(KeptOwned {
+                    frontmatter: parsed.frontmatter.clone(),
+                    notes: parsed.notes.clone(),
+                    unknown: parsed.unknown.clone(),
+                });
                 self.written = Some(text.to_owned());
                 self.dirty = false;
                 self.error = None;

@@ -81,7 +81,11 @@ pub fn is_kind(absolute: &Path, kind: &str) -> bool {
 /// The first note of `kind` under `folder`, in the order of `notes` (vault paths).
 pub fn first_of_kind<'a>(root: &Path, notes: impl IntoIterator<Item = &'a str>, folder: &str, kind: &str) -> Option<String> {
     let prefix = format!("{}/", folder.trim_matches('/'));
-    notes.into_iter().filter(|path| path.starts_with(&prefix) || folder.trim_matches('/').is_empty()).find(|path| is_kind(&root.join(path), kind)).map(str::to_owned)
+    notes
+        .into_iter()
+        .filter(|path| path.starts_with(&prefix) || folder.trim_matches('/').is_empty())
+        .find(|path| is_kind(&root.join(path), kind))
+        .map(str::to_owned)
 }
 
 #[cfg(test)]

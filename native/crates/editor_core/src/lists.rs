@@ -14,8 +14,8 @@ use crate::markup::continue_markup;
 use crate::selection::EditorSelection;
 use crate::state::{EditorState, Isolate, Transaction};
 use crate::text::{
-    blanks_end, checkbox_at, count_column, increment_first_number, increment_list_number, is_blank,
-    js_space, leading_marker, trim, trim_end, uncheck_first_task,
+    blanks_end, checkbox_at, count_column, increment_first_number, increment_list_number, is_blank, js_space, leading_marker, trim,
+    trim_end, uncheck_first_task,
 };
 use crate::view::CommandContext;
 
@@ -46,10 +46,7 @@ pub fn list_item(state: &EditorState, position: usize) -> Option<ListItem<'_>> {
         if node.is(NodeKind::CodeBlock) && !trim(state.slice(from(node), to(node))).is_empty() {
             return None;
         }
-        if matches!(
-            node.kind(),
-            NodeKind::FencedCode | NodeKind::Table | NodeKind::HTMLBlock | NodeKind::InlineCode
-        ) {
+        if matches!(node.kind(), NodeKind::FencedCode | NodeKind::Table | NodeKind::HTMLBlock | NodeKind::InlineCode) {
             return None;
         }
         node = node.parent()?;
@@ -59,11 +56,7 @@ pub fn list_item(state: &EditorState, position: usize) -> Option<ListItem<'_>> {
     if !is_blank(state.slice(marker_line.from, from(marker))) {
         return None;
     }
-    Some(ListItem {
-        node,
-        marker,
-        line: marker_line,
-    })
+    Some(ListItem { node, marker, line: marker_line })
 }
 
 /// Port of `listTextPrefix`: the hidden list syntax,
@@ -72,11 +65,7 @@ pub fn list_item(state: &EditorState, position: usize) -> Option<ListItem<'_>> {
 pub fn list_text_prefix(line: &str) -> Option<usize> {
     let marker = leading_marker(line)?;
     let blanks = blanks_end(line, marker);
-    let mut end = if blanks > marker && checkbox_at(line, blanks) {
-        blanks + 3
-    } else {
-        marker
-    };
+    let mut end = if blanks > marker && checkbox_at(line, blanks) { blanks + 3 } else { marker };
     if matches!(line.as_bytes().get(end), Some(b' ' | b'\t')) {
         end += 1;
     }
@@ -91,11 +80,7 @@ fn item_prefix(line: &str) -> Option<usize> {
     if blanks == marker {
         return (marker == line.len()).then_some(marker);
     }
-    Some(if checkbox_at(line, blanks) {
-        blanks_end(line, blanks + 3)
-    } else {
-        blanks
-    })
+    Some(if checkbox_at(line, blanks) { blanks_end(line, blanks + 3) } else { blanks })
 }
 
 /// `/^[ \t]*(?:[-+*]|\d+[.)])(?:[ \t]+(?:\[[ xX]\][ \t]*)?)?$/`: a line with
@@ -108,9 +93,7 @@ fn only_list_syntax(line: &str) -> bool {
         return true;
     }
     let blanks = blanks_end(line, marker);
-    blanks > marker
-        && (blanks == line.len()
-            || checkbox_at(line, blanks) && blanks_end(line, blanks + 3) == line.len())
+    blanks > marker && (blanks == line.len() || checkbox_at(line, blanks) && blanks_end(line, blanks + 3) == line.len())
 }
 
 /// `/^[ \t]*(?:[-+*]|\d+[.)])$/`: a bare marker.
@@ -135,10 +118,7 @@ fn marker_before_spaces(line: &str) -> Option<usize> {
 /// The next item's prefix: checked tasks become unchecked, numbers count
 /// up, and one separator space follows.
 fn next_prefix(prefix: &str) -> String {
-    format!(
-        "{} ",
-        trim_end(&increment_list_number(&uncheck_first_task(prefix)))
-    )
+    format!("{} ", trim_end(&increment_list_number(&uncheck_first_task(prefix))))
 }
 
 /// Port of `markdownEnter`: `insertNewlineContinueMarkup` without loose
@@ -154,11 +134,7 @@ pub fn markdown_enter(state: &EditorState) -> Option<Transaction> {
         && text.len() > marker + 1
     {
         let from = line.from + marker;
-        let fix = Transaction::new(ChangeSet::of(
-            [ChangeSpec::replace(from, line.to, " ")],
-            new_doc.len(),
-        ))
-        .with_cursor(from + 1);
+        let fix = Transaction::new(ChangeSet::of([ChangeSpec::replace(from, line.to, " ")], new_doc.len())).with_cursor(from + 1);
         return Some(tr.merge(fix, true));
     }
     Some(tr)
@@ -314,7 +290,9 @@ pub fn continue_list(state: &EditorState, ctx: &CommandContext) -> Option<Transa
             let marker = increment_first_number(state.slice(from(parent_marker), to(parent_marker)));
             let next = format!("{}{marker} ", state.slice(parent_line.from, from(parent_marker)));
             let line = item.line;
-            return done(state.update([ChangeSpec::replace(line.from, line_end.max(line.to), next.as_str())]).with_cursor(line.from + next.len()));
+            return done(
+                state.update([ChangeSpec::replace(line.from, line_end.max(line.to), next.as_str())]).with_cursor(line.from + next.len()),
+            );
         }
         // A top-level empty item ends the list.
         let line = item.line;
@@ -391,13 +369,7 @@ pub fn list_line_break(state: &EditorState) -> Option<Transaction> {
     let prefix = state.slice(item.line.from, from(item.marker));
     let width = to(item.marker) - from(item.marker) + 1;
     let insert = format!("\n{prefix}{}", " ".repeat(width));
-    Some(
-        state
-            .update([ChangeSpec::insert(head, insert.as_str())])
-            .with_cursor(head + insert.len())
-            .scroll()
-            .user_event("input"),
-    )
+    Some(state.update([ChangeSpec::insert(head, insert.as_str())]).with_cursor(head + insert.len()).scroll().user_event("input"))
 }
 
 /// Port of `listContentIndent`: Markdown nests under the preceding item's
@@ -413,8 +385,7 @@ fn list_content_indent(state: &EditorState, marker_from: usize, marker_to: usize
     };
     let column = |s: &str| count_column(s, 4, usize::MAX) as isize;
     let padding = column(&format!("{marker}{whitespace}")) - column(marker);
-    column(marker) - column(state.slice(line.from, marker_from))
-        + if padding <= 4 { padding } else { 1 }
+    column(marker) - column(state.slice(line.from, marker_from)) + if padding <= 4 { padding } else { 1 }
 }
 
 /// Tab, and Shift-Tab with `outdent`: moves whole items with their
@@ -446,9 +417,7 @@ pub fn indent_list(state: &EditorState, outdent: bool, ctx: &CommandContext) -> 
     let mut lines: std::collections::BTreeMap<usize, ChangeSpec> = Default::default();
     for (range, item) in selected {
         let parent_item = item.node.parent().and_then(|list| list.parent());
-        let parent_marker = parent_item
-            .filter(|p| p.is(NodeKind::ListItem))
-            .and_then(|p| p.child(NodeKind::ListMark));
+        let parent_marker = parent_item.filter(|p| p.is(NodeKind::ListItem)).and_then(|p| p.child(NodeKind::ListMark));
         let focus = ctx.focus.map(|focus| focus.anchor);
         if focus == Some(from(item.marker)) || outdent && parent_marker.is_some_and(|pm| focus == Some(from(pm))) {
             return Some(state.noop());
@@ -473,11 +442,8 @@ pub fn indent_list(state: &EditorState, outdent: bool, ctx: &CommandContext) -> 
             continue;
         }
         let amount = amount as usize;
-        let end = if range.is_empty() {
-            to(item.node)
-        } else {
-            to(item.node).max(list_item(state, range.to).map_or(range.to, |i| to(i.node)))
-        };
+        let end =
+            if range.is_empty() { to(item.node) } else { to(item.node).max(list_item(state, range.to).map_or(range.to, |i| to(i.node))) };
         let mut position = item.line.from;
         while position <= end {
             let line = state.line_at(position);
@@ -487,16 +453,8 @@ pub fn indent_list(state: &EditorState, outdent: bool, ctx: &CommandContext) -> 
             lines.entry(line.from).or_insert_with(|| {
                 let text = state.line_text(line);
                 let whitespace = &text[..blanks_end(text, 0)];
-                let remove = if whitespace.starts_with('\t') {
-                    1
-                } else {
-                    amount.min(whitespace.len())
-                };
-                if outdent {
-                    ChangeSpec::delete(line.from, line.from + remove)
-                } else {
-                    ChangeSpec::insert(line.from, " ".repeat(amount))
-                }
+                let remove = if whitespace.starts_with('\t') { 1 } else { amount.min(whitespace.len()) };
+                if outdent { ChangeSpec::delete(line.from, line.from + remove) } else { ChangeSpec::insert(line.from, " ".repeat(amount)) }
             });
             position = line.to + 1;
         }
@@ -599,11 +557,7 @@ pub fn bare_marker_paste(state: &EditorState, tr: Transaction) -> Transaction {
 
 /// Port of `removeEmptyListItem`: deleting an empty leaf removes its line
 /// without promoting a new parent above the following siblings.
-fn remove_empty_list_item(
-    state: &EditorState,
-    ctx: &CommandContext,
-    forward: bool,
-) -> Option<Transaction> {
+fn remove_empty_list_item(state: &EditorState, ctx: &CommandContext, forward: bool) -> Option<Transaction> {
     let selection = state.selection();
     if state.read_only() || selection.ranges().len() != 1 || !selection.main().is_empty() {
         return None;
@@ -620,28 +574,13 @@ fn remove_empty_list_item(
     }
     let line = item.line;
     let has_next = line.to < state.doc().len();
-    let from_pos = if has_next || line.from == 0 {
-        line.from
-    } else {
-        line.from - 1
-    };
+    let from_pos = if has_next || line.from == 0 { line.from } else { line.from - 1 };
     let to_pos = if has_next { line.to + 1 } else { line.to };
-    let next_prefix = if has_next {
-        item_prefix(state.line_text(state.line(line.number + 1))).unwrap_or(0)
-    } else {
-        0
-    };
-    let mut anchor = if has_next && (forward || line.from == 0) {
-        from_pos + next_prefix
-    } else {
-        line.from.saturating_sub(1)
-    };
+    let next_prefix = if has_next { item_prefix(state.line_text(state.line(line.number + 1))).unwrap_or(0) } else { 0 };
+    let mut anchor = if has_next && (forward || line.from == 0) { from_pos + next_prefix } else { line.from.saturating_sub(1) };
     if !forward
         && line.from > 0
-        && let Some(region) = ctx
-            .collapsed_folds
-            .iter()
-            .find(|region| anchor > region.from && anchor <= region.to)
+        && let Some(region) = ctx.collapsed_folds.iter().find(|region| anchor > region.from && anchor <= region.to)
     {
         anchor = region.from;
     }
@@ -650,11 +589,7 @@ fn remove_empty_list_item(
             .update([ChangeSpec::delete(from_pos, to_pos)])
             .with_cursor(anchor)
             .scroll()
-            .user_event(if forward {
-                "delete.forward"
-            } else {
-                "delete.backward"
-            })
+            .user_event(if forward { "delete.forward" } else { "delete.backward" })
             .isolate(Isolate::Full),
     )
 }
@@ -678,18 +613,8 @@ pub fn list_backspace(state: &EditorState, ctx: &CommandContext) -> Option<Trans
     let item = list_item(state, position)?;
     let prefix = list_text_prefix(state.line_text(item.line))?;
     let text_start = item.line.from + prefix;
-    if position > text_start
-        && state
-            .slice(text_start, position)
-            .bytes()
-            .all(|b| b == b' ' || b == b'\t')
-    {
-        return Some(
-            state
-                .update([ChangeSpec::delete(position - 1, position)])
-                .with_cursor(position - 1)
-                .user_event("delete.backward"),
-        );
+    if position > text_start && state.slice(text_start, position).bytes().all(|b| b == b' ' || b == b'\t') {
+        return Some(state.update([ChangeSpec::delete(position - 1, position)]).with_cursor(position - 1).user_event("delete.backward"));
     }
     if position != text_start {
         return None;
@@ -700,10 +625,7 @@ pub fn list_backspace(state: &EditorState, ctx: &CommandContext) -> Option<Trans
     Some(
         state
             .update([ChangeSpec::delete(item.line.from, position)])
-            .with_selection(EditorSelection::create(
-                vec![EditorSelection::cursor(item.line.from, 0)],
-                0,
-            ))
+            .with_selection(EditorSelection::create(vec![EditorSelection::cursor(item.line.from, 0)], 0))
             .user_event("delete.backward"),
     )
 }
@@ -721,12 +643,7 @@ pub fn list_home(state: &EditorState) -> Option<Transaction> {
         return None;
     }
     let prefix = list_text_prefix(state.line_text(item.line))?;
-    Some(
-        state
-            .select(EditorSelection::single_cursor(item.line.from + prefix))
-            .scroll()
-            .user_event("select"),
-    )
+    Some(state.select(EditorSelection::single_cursor(item.line.from + prefix)).scroll().user_event("select"))
 }
 
 #[cfg(test)]

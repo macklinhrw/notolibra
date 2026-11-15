@@ -57,14 +57,12 @@ impl RenderOnce for EffortBars {
         let on = self.color.unwrap_or(crate::colors(cx).foreground);
         let height = if self.small { HEIGHT_SMALL } else { HEIGHT };
         let max_bar = height - BASELINE_INSET;
-        div()
-            .flex()
-            .flex_none()
-            .items_end()
-            .gap(px(2.))
-            .h(px(height))
-            .pb(px(BASELINE_INSET))
-            .children(EffortBars::heights(self.count, max_bar).into_iter().enumerate().map(|(i, h)| div().w(px(2.)).h(px(h)).bg(if i < self.filled { on } else { on.opacity(0.4) })))
+        div().flex().flex_none().items_end().gap(px(2.)).h(px(height)).pb(px(BASELINE_INSET)).children(
+            EffortBars::heights(self.count, max_bar)
+                .into_iter()
+                .enumerate()
+                .map(|(i, h)| div().w(px(2.)).h(px(h)).bg(if i < self.filled { on } else { on.opacity(0.4) })),
+        )
     }
 }
 

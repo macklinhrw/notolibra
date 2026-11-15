@@ -29,7 +29,17 @@ pub struct Toast {
 
 impl Toast {
     pub fn new(message: impl Into<SharedString>) -> Toast {
-        Toast { message: message.into(), description: None, on_dismiss: None, id: None, tone: Tone::Neutral, icon: None, actions: Vec::new(), dismiss_state: None, style: StyleRefinement::default() }
+        Toast {
+            message: message.into(),
+            description: None,
+            on_dismiss: None,
+            id: None,
+            tone: Tone::Neutral,
+            icon: None,
+            actions: Vec::new(),
+            dismiss_state: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     /// A second, muted line under the message, which then reads as a
@@ -94,7 +104,13 @@ impl RenderOnce for Toast {
         };
         let titled = self.description.is_some();
         let dismiss = self.on_dismiss.zip(self.id).map(|(handler, id)| {
-            crate::components::button::Button::new(id).icon("x").quiet().small().tooltip("Dismiss").force_state(self.dismiss_state).on_click(move |event, window, cx| handler(event, window, cx))
+            crate::components::button::Button::new(id)
+                .icon("x")
+                .quiet()
+                .small()
+                .tooltip("Dismiss")
+                .force_state(self.dismiss_state)
+                .on_click(move |event, window, cx| handler(event, window, cx))
         });
         // One frame for every kind: a 16 px icon column, the message (a
         // medium title over a muted line when it has a description), then
@@ -119,7 +135,9 @@ impl RenderOnce for Toast {
             .text_style(Type::Body)
             .text_color(c.foreground)
             .occlude()
-            .when_some(icon, |d, icon| d.child(div().h(px(22.)).flex().items_center().flex_none().child(Icon::new(icon).size(IconSize::Md).color(icon_color))))
+            .when_some(icon, |d, icon| {
+                d.child(div().h(px(22.)).flex().items_center().flex_none().child(Icon::new(icon).size(IconSize::Md).color(icon_color)))
+            })
             .child(
                 div()
                     .flex_1()
@@ -129,9 +147,13 @@ impl RenderOnce for Toast {
                     .flex_col()
                     .gap(px(2.))
                     .child(div().when(titled, |d| d.font_weight(FontWeight::SEMIBOLD)).child(self.message))
-                    .when_some(self.description, |d, text| d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(text))),
+                    .when_some(self.description, |d, text| {
+                        d.child(div().text_style(Type::Small).text_color(c.muted_foreground).child(text))
+                    }),
             )
-            .when(!self.actions.is_empty(), |d| d.child(div().flex().flex_none().items_center().h(px(22.)).gap(px(4.)).children(self.actions)))
+            .when(!self.actions.is_empty(), |d| {
+                d.child(div().flex().flex_none().items_center().h(px(22.)).gap(px(4.)).children(self.actions))
+            })
             .when_some(dismiss, |d, button| d.child(div().flex().flex_none().items_center().h(px(22.)).mr(px(-4.)).child(button)));
         crate::components::surface::floating(gpui_kit::base::StyledExt::refine_style(toast, &self.style), radius::LG)
     }

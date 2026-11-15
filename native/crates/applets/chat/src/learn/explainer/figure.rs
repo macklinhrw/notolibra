@@ -57,15 +57,19 @@ impl Draw<'_> {
                 inlines.push(Inline::Bold(vec![Inline::Text(format!("Figure {n}. "))]));
             }
             inlines.extend(caption.iter().cloned());
-            let element = div().w_full().border_t_1().border_color(pal.line).pt(px(10.)).child(self.paragraph(&inlines, &text, Align::Left));
+            let element =
+                div().w_full().border_t_1().border_color(pal.line).pt(px(10.)).child(self.paragraph(&inlines, &text, Align::Left));
             items.push(Item::new(element, 12., 0.));
         }
         // Where the card was drawn (window coordinates), for agents' pictures (`agent_view`).
         let cards = self.page.live.cards.clone();
         let index = figure.index;
-        let record = canvas(move |b, _, _| {
-            cards.borrow_mut().insert(index, b);
-        }, |_, _, _, _| {})
+        let record = canvas(
+            move |b, _, _| {
+                cards.borrow_mut().insert(index, b);
+            },
+            |_, _, _, _| {},
+        )
         .absolute()
         .top_0()
         .left_0()
@@ -124,11 +128,23 @@ impl Draw<'_> {
                 height: frame.height,
                 palette: self.pal,
                 fonts: self.fonts.clone(),
-                sprites: super::paint::SpriteHost { cache: self.page.live.sprites.clone(), entity: self.entity.clone(), folder, scenes: self.page.live.scenes.clone(), place },
+                sprites: super::paint::SpriteHost {
+                    cache: self.page.live.sprites.clone(),
+                    entity: self.entity.clone(),
+                    folder,
+                    scenes: self.page.live.scenes.clone(),
+                    place,
+                },
                 kinds,
                 shown: self.page.live.shown.clone(),
                 painted: self.page.live.painted.clone(),
-                drag: kinds.any().then(|| DragTarget { place, entity: self.entity.clone(), dragging: self.page.live.drag.clone(), drawn: self.page.live.drawings.clone(), pointer: self.page.live.pointer.clone() }),
+                drag: kinds.any().then(|| DragTarget {
+                    place,
+                    entity: self.entity.clone(),
+                    dragging: self.page.live.drag.clone(),
+                    drawn: self.page.live.drawings.clone(),
+                    pointer: self.page.live.pointer.clone(),
+                }),
             };
             items.push(Item::new(drawing, 0., 0.));
         }
@@ -140,10 +156,21 @@ impl Draw<'_> {
         {
             let blocks = self.page.fragment(readout);
             // Its text selects (and Find finds it) as the page's does.
-            let content = self.selectable(|| self.as_kind("readout", || stack(self.blocks(&blocks, Place::Readout, inner - 28., window), false)));
+            let content =
+                self.selectable(|| self.as_kind("readout", || stack(self.blocks(&blocks, Place::Readout, inner - 28., window), false)));
             // A changed readout fades up into place (`fadeUp .3s ease`).
             let (opacity, below) = self.page.readout_fade(place, self.reduce_motion);
-            let element = div().w_full().min_h(px(48.)).bg(self.pal.raised).rounded(px(10.)).px(px(14.)).py(px(10.)).relative().top(px(below)).opacity(opacity).child(content);
+            let element = div()
+                .w_full()
+                .min_h(px(48.))
+                .bg(self.pal.raised)
+                .rounded(px(10.))
+                .px(px(14.))
+                .py(px(10.))
+                .relative()
+                .top(px(below))
+                .opacity(opacity)
+                .child(content);
             items.push(Item::new(element, 8., 0.));
         }
         for part in &frame.after {
@@ -176,40 +203,72 @@ impl Draw<'_> {
                 _ => String::new(),
             };
             let bounds = self.page.live.bounds.clone();
-            let record = canvas(move |b, _, _| {
-                bounds.borrow_mut().insert(name.clone(), b);
-            }, |_, _, _, _| {})
+            let record = canvas(
+                move |b, _, _| {
+                    bounds.borrow_mut().insert(name.clone(), b);
+                },
+                |_, _, _, _| {},
+            )
             .absolute()
             .top_0()
             .left_0()
             .size_full();
             let b = self.button_box(self.label(&inlines, &text), on, disabled).relative().child(record).id(key);
-            if disabled { b } else { b.cursor_pointer().hover(move |s| s.border_color(if on { pal.class("blue").unwrap_or(pal.ink) } else { pal.ink })).on_click(send(event)) }
+            if disabled {
+                b
+            } else {
+                b.cursor_pointer()
+                    .hover(move |s| s.border_color(if on { pal.class("blue").unwrap_or(pal.ink) } else { pal.ink }))
+                    .on_click(send(event))
+            }
         };
         let mut row = div().w_full().flex().flex_wrap().items_center().gap(px(10.));
         for control in controls {
             match control {
-                Control::Button { id: cid, label, disabled, on } => row = row.child(button(label, *on, *disabled, id(cid, "b"), json!({ "k": "click", "control": cid }))),
+                Control::Button { id: cid, label, disabled, on } => {
+                    row = row.child(button(label, *on, *disabled, id(cid, "b"), json!({ "k": "click", "control": cid })))
+                }
                 Control::Play { id: cid, label, playing, scrub, .. } => {
                     row = row.child(button(&escape(label), *playing, false, id(cid, "p"), json!({ "k": "click", "control": cid })));
                     // `scrub`: a track to drag through the animation, with the second it shows.
                     if let Some(scrub) = scrub.filter(|s| s.duration > 0.) {
                         let (entity, control_id, duration) = (self.entity.clone(), cid.clone(), scrub.duration);
                         // A thousandth of its length a step: fine enough to read as continuous.
-                        let track = ui::Slider::new(id(cid, "scrub"), scrub.time as f32).range(0., duration as f32).step((duration / 1000.) as f32).w(px(220.)).on_change(move |v, _, cx| {
-                            let event = json!({ "k": "input", "control": control_id, "value": (*v as f64).clamp(0., duration) });
-                            let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
-                        });
+                        let track = ui::Slider::new(id(cid, "scrub"), scrub.time as f32)
+                            .range(0., duration as f32)
+                            .step((duration / 1000.) as f32)
+                            .w(px(220.))
+                            .on_change(move |v, _, cx| {
+                                let event = json!({ "k": "input", "control": control_id, "value": (*v as f64).clamp(0., duration) });
+                                let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
+                            });
                         let (bounds, name) = (self.page.live.bounds.clone(), format!("explainer-f{place}-{cid}-scrub"));
-                        let record = canvas(move |b, _, _| {
-                            bounds.borrow_mut().insert(name.clone(), b);
-                        }, |_, _, _, _| {})
+                        let record = canvas(
+                            move |b, _, _| {
+                                bounds.borrow_mut().insert(name.clone(), b);
+                            },
+                            |_, _, _, _| {},
+                        )
                         .absolute()
                         .top_0()
                         .left_0()
                         .size_full();
-                        let clock = div().flex_none().whitespace_nowrap().text_size(self.sz(13.)).font_family(self.mono.clone()).text_color(pal.muted).child(format!("{:.1} / {:.1} s", scrub.time, duration));
-                        row = row.child(div().flex_none().flex().items_center().gap(px(8.)).child(div().relative().child(track).child(record)).child(clock));
+                        let clock = div()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_size(self.sz(13.))
+                            .font_family(self.mono.clone())
+                            .text_color(pal.muted)
+                            .child(format!("{:.1} / {:.1} s", scrub.time, duration));
+                        row = row.child(
+                            div()
+                                .flex_none()
+                                .flex()
+                                .items_center()
+                                .gap(px(8.))
+                                .child(div().relative().child(track).child(record))
+                                .child(clock),
+                        );
                     }
                 }
                 Control::Choice { id: cid, label, options, value } => {
@@ -217,14 +276,39 @@ impl Draw<'_> {
                         row = row.child(muted(label.clone()));
                     }
                     for (n, (v, l)) in options.iter().enumerate() {
-                        row = row.child(button(l, v == value, false, id(cid, &format!("o{n}")), json!({ "k": "choose", "control": cid, "value": v })));
+                        row = row.child(button(
+                            l,
+                            v == value,
+                            false,
+                            id(cid, &format!("o{n}")),
+                            json!({ "k": "choose", "control": cid, "value": v }),
+                        ));
                     }
                 }
                 Control::Stepper { id: cid, value, count, word } => {
                     let (k, n) = (*value as i64, (*count as i64).max(1));
-                    row = row.child(button("◀ Back", false, k == 0, id(cid, "back"), json!({ "k": "click", "control": format!("{cid}:back") })));
-                    row = row.child(button("Next ▶", false, k >= n - 1, id(cid, "next"), json!({ "k": "click", "control": format!("{cid}:next") })));
-                    row = row.child(div().flex_none().text_size(self.sz(13.)).font_family(self.mono.clone()).text_color(pal.muted).child(format!("{word} {} of {n}", k + 1)));
+                    row = row.child(button(
+                        "◀ Back",
+                        false,
+                        k == 0,
+                        id(cid, "back"),
+                        json!({ "k": "click", "control": format!("{cid}:back") }),
+                    ));
+                    row = row.child(button(
+                        "Next ▶",
+                        false,
+                        k >= n - 1,
+                        id(cid, "next"),
+                        json!({ "k": "click", "control": format!("{cid}:next") }),
+                    ));
+                    row = row.child(
+                        div()
+                            .flex_none()
+                            .text_size(self.sz(13.))
+                            .font_family(self.mono.clone())
+                            .text_color(pal.muted)
+                            .child(format!("{word} {} of {n}", k + 1)),
+                    );
                 }
                 Control::Slider { id: cid, label, min, max, step, value } => {
                     let (lo, hi) = (number(min).unwrap_or(0.), number(max).unwrap_or(1.));
@@ -232,35 +316,56 @@ impl Draw<'_> {
                     let step = number(step).filter(|s| *s > 0.).unwrap_or((hi - lo).abs() / 1000.);
                     let entity = self.entity.clone();
                     let control_id = cid.clone();
-                    let slider = ui::Slider::new(id(cid, "s"), *value as f32).range(lo as f32, hi as f32).step(step as f32).w(px(220.)).on_change(move |v, _, cx| {
-                        // Back on the step grid in full precision, as a range input's value reads.
-                        let snapped = lo + (((*v as f64) - lo) / step).round() * step;
-                        let decimals = step_decimals(step);
-                        let value = (snapped * 10f64.powi(decimals)).round() / 10f64.powi(decimals);
-                        let event = json!({ "k": "input", "control": control_id, "value": value });
-                        let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
-                    });
+                    let slider =
+                        ui::Slider::new(id(cid, "s"), *value as f32).range(lo as f32, hi as f32).step(step as f32).w(px(220.)).on_change(
+                            move |v, _, cx| {
+                                // Back on the step grid in full precision, as a range input's value reads.
+                                let snapped = lo + (((*v as f64) - lo) / step).round() * step;
+                                let decimals = step_decimals(step);
+                                let value = (snapped * 10f64.powi(decimals)).round() / 10f64.powi(decimals);
+                                let event = json!({ "k": "input", "control": control_id, "value": value });
+                                let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
+                            },
+                        );
                     row = row.child(div().flex_none().flex().items_center().gap(px(8.)).child(muted(label.clone())).child(slider));
                 }
                 Control::Toggle { id: cid, label, value } => {
                     let entity = self.entity.clone();
                     let control_id = cid.clone();
-                    let check = ui::Checkbox::new(id(cid, "t")).checked(*value).color(pal.class("blue").unwrap_or(pal.ink)).label(label.clone()).on_change(move |checked, _, cx| {
-                        let event = json!({ "k": "input", "control": control_id, "value": *checked });
-                        let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
-                    });
+                    let check = ui::Checkbox::new(id(cid, "t"))
+                        .checked(*value)
+                        .color(pal.class("blue").unwrap_or(pal.ink))
+                        .label(label.clone())
+                        .on_change(move |checked, _, cx| {
+                            let event = json!({ "k": "input", "control": control_id, "value": *checked });
+                            let _ = entity.update(cx, |pane, cx| pane.explainer_event(place, event, cx));
+                        });
                     row = row.child(div().flex_none().text_size(self.sz(14.)).text_color(pal.muted).child(check));
                 }
                 Control::Input { id: cid, label, value, placeholder } => {
                     let input = self.page.live.inputs.borrow().get(&(place, cid.clone())).cloned();
                     let field = match input {
                         Some(input) => ui::TextField::input(&input).w(px(200.)).into_any_element(),
-                        None => div().w(px(200.)).px(px(10.)).py(px(6.)).rounded(px(8.)).border_1().border_color(pal.edge).bg(pal.bg).text_size(self.sz(14.)).text_color(if value.is_empty() { pal.muted } else { pal.ink }).child(if value.is_empty() { placeholder.clone() } else { value.clone() }).into_any_element(),
+                        None => div()
+                            .w(px(200.))
+                            .px(px(10.))
+                            .py(px(6.))
+                            .rounded(px(8.))
+                            .border_1()
+                            .border_color(pal.edge)
+                            .bg(pal.bg)
+                            .text_size(self.sz(14.))
+                            .text_color(if value.is_empty() { pal.muted } else { pal.ink })
+                            .child(if value.is_empty() { placeholder.clone() } else { value.clone() })
+                            .into_any_element(),
                     };
                     let (bounds, name) = (self.page.live.bounds.clone(), format!("explainer-f{place}-{cid}-i"));
-                    let record = canvas(move |b, _, _| {
-                        bounds.borrow_mut().insert(name.clone(), b);
-                    }, |_, _, _, _| {})
+                    let record = canvas(
+                        move |b, _, _| {
+                            bounds.borrow_mut().insert(name.clone(), b);
+                        },
+                        |_, _, _, _| {},
+                    )
                     .absolute()
                     .top_0()
                     .left_0()
@@ -345,7 +450,8 @@ impl Draw<'_> {
                 }
                 let Some(html) = html else { return };
                 let blocks = self.page.fragment(html);
-                let content = self.selectable(|| self.as_kind("panel", || stack(self.blocks(&blocks, Place::Readout, inner, window), false)));
+                let content =
+                    self.selectable(|| self.as_kind("panel", || stack(self.blocks(&blocks, Place::Readout, inner, window), false)));
                 items.push(Item::new(div().w_full().child(content), 8., 0.));
             }
             Part::Legend { items: keys, .. } => {
@@ -354,7 +460,15 @@ impl Draw<'_> {
                 for (colour, html) in keys {
                     let swatch = super::paint::color_of(&pal, colour).unwrap_or(pal.muted);
                     let inlines = self.page.inline_fragment(html);
-                    row = row.child(div().flex_none().flex().items_center().gap(px(6.)).child(div().w(px(14.)).h(px(4.)).rounded(px(2.)).bg(swatch)).child(self.label(&inlines, &text)));
+                    row = row.child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(div().w(px(14.)).h(px(4.)).rounded(px(2.)).bg(swatch))
+                            .child(self.label(&inlines, &text)),
+                    );
                 }
                 items.push(Item::new(row, 4., 10.));
             }
@@ -431,8 +545,23 @@ pub const PINCH_WHEEL: f32 = 1949.57;
 /// painted from, but the figure may have drawn again since (a hover before
 /// the press, the wheel's last turn, an animation), and a draw's handler
 /// ids are its own: the id from the painted frame would name nothing.
-fn newest_targets(entity: &WeakEntity<crate::learn::pane::LearnPane>, place: usize, painted: &Rc<Vec<Value>>, x: f32, y: f32, slack: f32, cx: &App) -> super::paint::Targets {
-    let newest = entity.upgrade().and_then(|pane| pane.read(cx).explainer.as_ref().and_then(|page| page.frame_for(place)).filter(|frame| frame.error.is_none()).map(|frame| frame.shapes.clone()));
+fn newest_targets(
+    entity: &WeakEntity<crate::learn::pane::LearnPane>,
+    place: usize,
+    painted: &Rc<Vec<Value>>,
+    x: f32,
+    y: f32,
+    slack: f32,
+    cx: &App,
+) -> super::paint::Targets {
+    let newest = entity.upgrade().and_then(|pane| {
+        pane.read(cx)
+            .explainer
+            .as_ref()
+            .and_then(|page| page.frame_for(place))
+            .filter(|frame| frame.error.is_none())
+            .map(|frame| frame.shapes.clone())
+    });
     super::paint::targets_at(newest.as_ref().unwrap_or(painted), x, y, slack)
 }
 
@@ -455,7 +584,13 @@ impl Element for Drawing {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _: &mut App,
+    ) -> (LayoutId, ()) {
         // As wide as its container (the figure's inside); drawn centred in it, at most `width` wide.
         let (w, h) = (self.width, self.height);
         let mut style = Style::default();
@@ -471,13 +606,33 @@ impl Element for Drawing {
         (id, ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) -> Option<Hitbox> {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) -> Option<Hitbox> {
         self.drag.is_some().then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), hitbox: &mut Option<Hitbox>, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        hitbox: &mut Option<Hitbox>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let width = bounds.size.width.min(px(self.width));
-        let bounds = Bounds::new(point(bounds.origin.x + (bounds.size.width - width) / 2., bounds.origin.y), size(width, width * (self.height / self.width)));
+        let bounds = Bounds::new(
+            point(bounds.origin.x + (bounds.size.width - width) / 2., bounds.origin.y),
+            size(width, width * (self.height / self.width)),
+        );
         let scale = f32::from(width) / self.width;
         self.shown.borrow_mut().insert(self.sprites.place, scale);
         self.painted.borrow_mut().insert(self.sprites.place, Rc::as_ptr(&self.shapes) as usize);
@@ -485,8 +640,27 @@ impl Element for Drawing {
         if window.content_mask().bounds.intersects(&bounds) {
             // With 3D scenes: the frame whose scenes' pictures are ready (this one, unless they are still
             // being made off the UI thread), so a scene and the 2D shapes over it are always of one frame.
-            let shapes = if self.kinds.scene { super::scene::resolve(&self.sprites.scenes, self.sprites.place, &self.shapes, scale * window.scale_factor(), &self.sprites.entity, cx) } else { self.shapes.clone() };
-            let canvas = super::paint::Canvas { origin: bounds.origin, scale, size: (self.width, self.height), palette: &self.palette, fonts: &self.fonts, sprites: Some(&self.sprites), frame: Some(&shapes) };
+            let shapes = if self.kinds.scene {
+                super::scene::resolve(
+                    &self.sprites.scenes,
+                    self.sprites.place,
+                    &self.shapes,
+                    scale * window.scale_factor(),
+                    &self.sprites.entity,
+                    cx,
+                )
+            } else {
+                self.shapes.clone()
+            };
+            let canvas = super::paint::Canvas {
+                origin: bounds.origin,
+                scale,
+                size: (self.width, self.height),
+                palette: &self.palette,
+                fonts: &self.fonts,
+                sprites: Some(&self.sprites),
+                frame: Some(&shapes),
+            };
             window.with_content_mask(Some(ContentMask { bounds }), |window| super::paint::paint(&shapes, &canvas, window, cx));
         }
         let (Some(target), Some(hitbox)) = (&self.drag, hitbox.clone()) else { return };
@@ -517,7 +691,8 @@ impl Element for Drawing {
         }
         if kinds.drag || kinds.click {
             // A press: a handle is grabbed; a shape with `click` waits for its release.
-            let (shapes, entity, pointer, down_hitbox) = (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone());
+            let (shapes, entity, pointer, down_hitbox) =
+                (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone());
             window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || event.button != MouseButton::Left || !down_hitbox.is_hovered(window) {
                     return;
@@ -556,7 +731,8 @@ impl Element for Drawing {
         if kinds.hover || kinds.title {
             // The shape under the pointer: its `hover` told where the pointer is (and when it
             // leaves), its `title` shown. Only moves over this drawing, or off it, do anything.
-            let (shapes, entity, pointer, move_hitbox, dragging) = (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone(), target.dragging.clone());
+            let (shapes, entity, pointer, move_hitbox, dragging) =
+                (self.shapes.clone(), target.entity.clone(), target.pointer.clone(), hitbox.clone(), target.dragging.clone());
             window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble || dragging.borrow().is_some() {
                     return;

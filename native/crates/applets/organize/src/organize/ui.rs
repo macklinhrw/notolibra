@@ -9,8 +9,6 @@ use organize::format::{DayTone, day_label, day_tone, duration_label, time_label}
 use organize::text::{Span, spans};
 use std::rc::Rc;
 
-
-
 /// The task colours, from the theme's roles.
 pub trait TaskColors {
     /// `--task-p1` … `--task-p4`: Todoist's red, orange and blue, then muted.
@@ -59,13 +57,27 @@ pub fn title_text(title: &str, pal: ::ui::Colors) -> TitleText {
         let (shown, style, link) = match &span {
             Span::Text(t) => (t.clone(), None, None),
             Span::Code(t) => (t.clone(), Some(HighlightStyle { background_color: Some(pal.hover), ..Default::default() }), None),
-            Span::Wiki { target, label } => (label.clone(), Some(HighlightStyle { color: Some(pal.document_link), ..Default::default() }), Some(format!("wiki:{target}"))),
-            Span::Link { href, label } => (label.clone(), Some(HighlightStyle { color: Some(pal.document_link), ..Default::default() }), Some(href.clone())),
-            Span::Tag(tag) => (format!("#{tag}"), Some(HighlightStyle { color: Some(pal.accent), ..Default::default() }), Some(format!("tag:{tag}"))),
+            Span::Wiki { target, label } => (
+                label.clone(),
+                Some(HighlightStyle { color: Some(pal.document_link), ..Default::default() }),
+                Some(format!("wiki:{target}")),
+            ),
+            Span::Link { href, label } => {
+                (label.clone(), Some(HighlightStyle { color: Some(pal.document_link), ..Default::default() }), Some(href.clone()))
+            }
+            Span::Tag(tag) => {
+                (format!("#{tag}"), Some(HighlightStyle { color: Some(pal.accent), ..Default::default() }), Some(format!("tag:{tag}")))
+            }
             Span::Strong(t) => (t.clone(), Some(HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() }), None),
             Span::Em(t) => (t.clone(), Some(HighlightStyle { font_style: Some(FontStyle::Italic), ..Default::default() }), None),
-            Span::Strike(t) => (t.clone(), Some(HighlightStyle { strikethrough: Some(StrikethroughStyle { thickness: px(1.), color: None }), ..Default::default() }), None),
-            Span::Mark(t) => (t.clone(), Some(HighlightStyle { background_color: Some(pal.warning.opacity(0.3)), ..Default::default() }), None),
+            Span::Strike(t) => (
+                t.clone(),
+                Some(HighlightStyle { strikethrough: Some(StrikethroughStyle { thickness: px(1.), color: None }), ..Default::default() }),
+                None,
+            ),
+            Span::Mark(t) => {
+                (t.clone(), Some(HighlightStyle { background_color: Some(pal.warning.opacity(0.3)), ..Default::default() }), None)
+            }
         };
         text.push_str(&shown);
         let range = start..text.len();
@@ -115,7 +127,8 @@ pub struct Schedule {
 pub fn date_chip(value: &Schedule, today: &str, compact: bool, pal: ::ui::Colors) -> Option<Div> {
     let date = value.date.as_ref()?;
     // A timed task whose day has passed is a missed block, not overdue.
-    let tone = if value.time.is_some() && value.recurrence.is_none() && date.as_str() < today { DayTone::Past } else { day_tone(date, today) };
+    let tone =
+        if value.time.is_some() && value.recurrence.is_none() && date.as_str() < today { DayTone::Past } else { day_tone(date, today) };
     let color = match tone {
         DayTone::Overdue => pal.danger,
         DayTone::Today => pal.today(),

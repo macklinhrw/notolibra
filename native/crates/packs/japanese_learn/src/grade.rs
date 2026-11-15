@@ -87,7 +87,11 @@ pub fn pitch(marked: u8, accents: &[u8], morae: usize, took: Duration) -> Graded
     if accents.contains(&marked) {
         let rating = if took <= QUICK { Rating::Easy } else { Rating::Good };
         let also = accents.iter().filter(|a| **a != marked).map(|a| a.to_string()).collect::<Vec<_>>();
-        let summary = if also.is_empty() { format!("Right: {}.", pattern_name(marked, morae)) } else { format!("Right: {}. Also said: {}.", pattern_name(marked, morae), also.join(", ")) };
+        let summary = if also.is_empty() {
+            format!("Right: {}.", pattern_name(marked, morae))
+        } else {
+            format!("Right: {}. Also said: {}.", pattern_name(marked, morae), also.join(", "))
+        };
         return Graded { verdict: Verdict::Right, rating, summary };
     }
     let right = accents.first().copied().unwrap_or(0);

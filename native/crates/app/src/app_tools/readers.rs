@@ -96,16 +96,25 @@ fn document_path(vault: &Path, args: &Args, kind: Option<Kind>) -> Result<String
     let name = target.rsplit('/').next().unwrap_or(&target).to_lowercase();
     let mut matches: Vec<String> = crate::index::of(vault)
         .catalog_now()
-        .map(|catalog| catalog.files().filter(|file| fits(&file.path) && file.path.rsplit('/').next().is_some_and(|n| n.to_lowercase() == name)).map(|file| file.path.clone()).collect())
+        .map(|catalog| {
+            catalog
+                .files()
+                .filter(|file| fits(&file.path) && file.path.rsplit('/').next().is_some_and(|n| n.to_lowercase() == name))
+                .map(|file| file.path.clone())
+                .collect()
+        })
         .unwrap_or_default();
     matches.sort();
     match matches.len() {
         1 => Ok(matches.remove(0)),
-        0 => Err(format!("No {} at \"{raw}\" in this vault.", match kind {
-            Some(Kind::Pdf) => "PDF",
-            Some(Kind::Epub) => "EPUB book",
-            None => "PDF or EPUB",
-        })),
+        0 => Err(format!(
+            "No {} at \"{raw}\" in this vault.",
+            match kind {
+                Some(Kind::Pdf) => "PDF",
+                Some(Kind::Epub) => "EPUB book",
+                None => "PDF or EPUB",
+            }
+        )),
         _ => Err(format!("Several files are named {name}: {}. Use the full path.", matches.join(", "))),
     }
 }
@@ -177,7 +186,12 @@ fn snippet(text: &[char], index: usize, length: usize) -> String {
     let start = index.saturating_sub(RADIUS);
     let end = (index + length + RADIUS).min(text.len());
     let middle: String = text[start..end].iter().collect();
-    format!("{}{}{}", if start > 0 { "…" } else { "" }, middle.split_whitespace().collect::<Vec<_>>().join(" "), if end < text.len() { "…" } else { "" })
+    format!(
+        "{}{}{}",
+        if start > 0 { "…" } else { "" },
+        middle.split_whitespace().collect::<Vec<_>>().join(" "),
+        if end < text.len() { "…" } else { "" }
+    )
 }
 
 /// `pageRange`: the pages `value` names ("12" or "12-14"; at most ten),
@@ -198,13 +212,26 @@ fn page_range(value: Option<&str>, current: usize, total: usize) -> Result<Vec<u
 }
 
 /// `readPdf`'s answer: `pages` with their text, within the budget.
-fn pdf_pages(path: &str, total: usize, pages: &[usize], labels: Option<&[String]>, opened: Option<usize>, mut text_of: impl FnMut(usize) -> Option<String>) -> String {
-    let mut out = vec![format!("PDF {path}, {total} pages{}.", opened.map(|page| format!(" — the page open in the reader ({page})")).unwrap_or_default())];
+fn pdf_pages(
+    path: &str,
+    total: usize,
+    pages: &[usize],
+    labels: Option<&[String]>,
+    opened: Option<usize>,
+    mut text_of: impl FnMut(usize) -> Option<String>,
+) -> String {
+    let mut out = vec![format!(
+        "PDF {path}, {total} pages{}.",
+        opened.map(|page| format!(" — the page open in the reader ({page})")).unwrap_or_default()
+    )];
     let mut budget = (PAGE_CHUNK * 2) as i64;
     let last = pages.last().copied().unwrap_or(0);
     for &page in pages {
         let label = labels.and_then(|labels| labels.get(page - 1)).filter(|label| **label != page.to_string());
-        out.push(format!("--- page {page}{} — cite as [[{path}#page={page}]] ---", label.map(|label| format!(" (printed {label})")).unwrap_or_default()));
+        out.push(format!(
+            "--- page {page}{} — cite as [[{path}#page={page}]] ---",
+            label.map(|label| format!(" (printed {label})")).unwrap_or_default()
+        ));
         let text = text_of(page);
         out.push(match &text {
             Some(text) if !text.is_empty() => clip(text, budget.max(0) as usize),
@@ -290,8 +317,17 @@ fn pdf_live(call: &Call, path: &str, cx: &App) -> PdfDoc {
     let ws = workspace.read(cx);
     let Some(tab) = tab_showing(ws, "pdf", path, cx) else { return PdfDoc::default() };
     match ws.pdf(&tab.id).map(|pdf| pdf.read(cx)).filter(|pdf| pdf.page_count() > 0) {
-        Some(pdf) => PdfDoc { pages: pdf.page_count(), page: Some(pdf.page()), labels: pdf.labels().map(<[String]>::to_vec), outline: pdf.outline(), index: pdf.text_index() },
-        None => PdfDoc { page: ws.pane(&tab.id).and_then(|pane| pane.state.get("page")).and_then(Value::as_f64).map(|page| page.max(1.) as usize), ..PdfDoc::default() },
+        Some(pdf) => PdfDoc {
+            pages: pdf.page_count(),
+            page: Some(pdf.page()),
+            labels: pdf.labels().map(<[String]>::to_vec),
+            outline: pdf.outline(),
+            index: pdf.text_index(),
+        },
+        None => PdfDoc {
+            page: ws.pane(&tab.id).and_then(|pane| pane.state.get("page")).and_then(Value::as_f64).map(|page| page.max(1.) as usize),
+            ..PdfDoc::default()
+        },
     }
 }
 
@@ -303,7 +339,9 @@ fn pdf_model(bytes: Arc<PdfBytes>, outline: bool) -> Result<(usize, Option<Vec<S
     let model = DocumentModel::open(bytes, events);
     let info = match futures::executor::block_on(received.next()) {
         Some(ModelEvent::Opened(Ok(info))) => info,
-        Some(ModelEvent::Opened(Err(error))) if error.contains("assword") => return Err("This PDF is password protected. Open an unlocked copy to read it here.".into()),
+        Some(ModelEvent::Opened(Err(error))) if error.contains("assword") => {
+            return Err("This PDF is password protected. Open an unlocked copy to read it here.".into());
+        }
         Some(ModelEvent::Opened(Err(error))) => return Err(format!("This PDF can't be read: {error}")),
         _ => return Err("This PDF can't be read.".into()),
     };
@@ -366,7 +404,8 @@ fn read_pdf(call: Call, cx: &mut App) -> Task<ToolResult> {
     off_thread(cx, move || {
         answer((|| {
             // The first page asked for, to start extraction there.
-            let first = requested.as_deref().and_then(|pages| pages.trim().split(['-', '–']).next()?.trim().parse().ok()).or(doc.page).unwrap_or(1);
+            let first =
+                requested.as_deref().and_then(|pages| pages.trim().split(['-', '–']).next()?.trim().parse().ok()).or(doc.page).unwrap_or(1);
             doc.complete(&call.vault, &path, false, true, first)?;
             let current = doc.page.unwrap_or(1).clamp(1, doc.pages.max(1));
             let pages = page_range(requested.as_deref(), current, doc.pages)?;
@@ -374,7 +413,9 @@ fn read_pdf(call: Call, cx: &mut App) -> Task<ToolResult> {
                 index.prioritize_pages(&pages.iter().map(|page| page - 1).collect::<Vec<_>>());
             }
             let deadline = Instant::now() + READ_WAIT;
-            Ok(pdf_pages(&path, doc.pages, &pages, doc.labels.as_deref(), requested.is_none().then_some(current), |page| doc.text(page, deadline)))
+            Ok(pdf_pages(&path, doc.pages, &pages, doc.labels.as_deref(), requested.is_none().then_some(current), |page| {
+                doc.text(page, deadline)
+            }))
         })())
     })
 }
@@ -394,7 +435,14 @@ fn outline_lines(items: &[OutlineItem], depth: usize, count: &mut usize, out: &m
 
 fn pdf_outline(vault: &Path, path: &str, mut doc: PdfDoc, live: bool) -> Result<String, String> {
     doc.complete(vault, path, true, false, 1)?;
-    let mut lines = vec![format!("PDF {path}"), format!("{} pages{}", doc.pages, doc.page.filter(|_| live).map(|page| format!("; the reader is on page {page}")).unwrap_or_default())];
+    let mut lines = vec![
+        format!("PDF {path}"),
+        format!(
+            "{} pages{}",
+            doc.pages,
+            doc.page.filter(|_| live).map(|page| format!("; the reader is on page {page}")).unwrap_or_default()
+        ),
+    ];
     match doc.outline.as_deref().filter(|items| !items.is_empty()) {
         Some(items) => {
             lines.extend(["".into(), "Outline (page numbers):".into()]);
@@ -426,11 +474,18 @@ fn search_pdf(vault: &Path, path: &str, query: &str, mut doc: PdfDoc) -> Result<
             results.push(format!("- p. {page}: {}", snippet(&chars, at, query.chars().count())));
         }
     }
-    let partial = unread.map(|page| format!("\n[searched up to page {}; the rest of the text is still being extracted, so search again shortly]", page - 1)).unwrap_or_default();
+    let partial = unread
+        .map(|page| format!("\n[searched up to page {}; the rest of the text is still being extracted, so search again shortly]", page - 1))
+        .unwrap_or_default();
     Ok(if results.is_empty() {
         format!("No matches for “{query}” in {path}. Scanned pages may have no text.{partial}")
     } else {
-        format!("{}{} matches for “{query}” in {path} (cite pages as [[{path}#page=N]]):\n{}{partial}", results.len(), if results.len() == MAX_MATCHES { "+" } else { "" }, results.join("\n"))
+        format!(
+            "{}{} matches for “{query}” in {path} (cite pages as [[{path}#page=N]]):\n{}{partial}",
+            results.len(),
+            if results.len() == MAX_MATCHES { "+" } else { "" },
+            results.join("\n")
+        )
     })
 }
 
@@ -483,8 +538,15 @@ fn view_pdf_page(call: Call, cx: &mut App) -> Task<ToolResult> {
                 // The page's label, from the model, for a PDF that isn't open.
                 doc.complete(&call.vault, &path, false, false, page).ok();
             }
-            let label = doc.labels.as_deref().and_then(|labels| labels.get(page - 1)).filter(|label| **label != page.to_string()).map(|label| format!(" (printed {label})")).unwrap_or_default();
-            let mut caption = format!("PDF {path}, page {page} of {pages}{label}, drawn {width} × {height} px — cite as [[{path}#page={page}]]");
+            let label = doc
+                .labels
+                .as_deref()
+                .and_then(|labels| labels.get(page - 1))
+                .filter(|label| **label != page.to_string())
+                .map(|label| format!(" (printed {label})"))
+                .unwrap_or_default();
+            let mut caption =
+                format!("PDF {path}, page {page} of {pages}{label}, drawn {width} × {height} px — cite as [[{path}#page={page}]]");
             if let Some(folder) = &folder {
                 let name = path.rsplit('/').next().unwrap_or(&path).trim_end_matches(".pdf");
                 caption = format!("{caption}\n{}", super::browser::picture::save(folder, &png, &format!("{name} page {page}"))?);
@@ -517,12 +579,22 @@ fn section_of(package: &Package, spine: usize) -> Option<usize> {
 fn chapters_of(package: &Package) -> Vec<Chapter> {
     fn visit(package: &Package, items: &[TocItem], depth: usize, chapters: &mut Vec<Chapter>) {
         for item in items {
-            let target = item.href.as_deref().and_then(|href| package.resolve_href(href)).and_then(|(spine, hash)| Some((section_of(package, spine)?, hash)));
+            let target = item
+                .href
+                .as_deref()
+                .and_then(|href| package.resolve_href(href))
+                .and_then(|(spine, hash)| Some((section_of(package, spine)?, hash)));
             if let Some((index, hash)) = target
                 && !chapters.iter().any(|chapter| chapter.index == index && chapter.hash == hash)
             {
                 let label = item.label.trim();
-                chapters.push(Chapter { number: 0, label: if label.is_empty() { "Untitled".into() } else { label.to_owned() }, depth, index, hash });
+                chapters.push(Chapter {
+                    number: 0,
+                    label: if label.is_empty() { "Untitled".into() } else { label.to_owned() },
+                    depth,
+                    index,
+                    hash,
+                });
             }
             visit(package, &item.subitems, depth + 1, chapters);
         }
@@ -530,7 +602,13 @@ fn chapters_of(package: &Package) -> Vec<Chapter> {
     let mut chapters = Vec::new();
     visit(package, &package.toc, 0, &mut chapters);
     if chapters.is_empty() {
-        chapters = package.sections.iter().enumerate().filter(|(_, section)| section.linear.as_deref() != Some("no")).map(|(index, _)| Chapter { number: 0, label: format!("Section {}", index + 1), depth: 0, index, hash: None }).collect();
+        chapters = package
+            .sections
+            .iter()
+            .enumerate()
+            .filter(|(_, section)| section.linear.as_deref() != Some("no"))
+            .map(|(index, _)| Chapter { number: 0, label: format!("Section {}", index + 1), depth: 0, index, hash: None })
+            .collect();
     }
     chapters.sort_by_key(|chapter| chapter.index);
     for (number, chapter) in chapters.iter_mut().enumerate() {
@@ -685,9 +763,21 @@ fn book_position(call: &Call, path: &str, cx: &App) -> Option<BookPosition> {
         let ws = workspace.read(cx);
         let tab = tab_showing(ws, "epub", path, cx)?;
         let info = ws.epub(&tab.id)?.read(cx).current()?.info.clone();
-        Some(BookPosition { cfi: info.cfi, fraction: info.fraction, chapter: info.chapter, shown: Some((info.start, info.end, info.page, info.pages)) })
+        Some(BookPosition {
+            cfi: info.cfi,
+            fraction: info.fraction,
+            chapter: info.chapter,
+            shown: Some((info.start, info.end, info.page, info.pages)),
+        })
     });
-    live.or_else(|| crate::epub::saved_position(&call.vault, path).map(|saved| BookPosition { cfi: saved.cfi, fraction: saved.fraction, chapter: saved.chapter, shown: None }))
+    live.or_else(|| {
+        crate::epub::saved_position(&call.vault, path).map(|saved| BookPosition {
+            cfi: saved.cfi,
+            fraction: saved.fraction,
+            chapter: saved.chapter,
+            shown: None,
+        })
+    })
 }
 
 fn percent(fraction: f64) -> i64 {
@@ -698,7 +788,11 @@ fn book_outline(book: &mut Book, path: &str, position: Option<BookPosition>) -> 
     let at = position.as_ref().and_then(|position| book.position(&position.cfi));
     let mut lines = vec![book.heading(path)];
     lines.push(match &position {
-        Some(position) => format!("The reader is {}, {}% through the book.", at.map(|(chapter, _)| format!("in chapter {chapter}")).unwrap_or_else(|| "at an unknown chapter".into()), percent(position.fraction)),
+        Some(position) => format!(
+            "The reader is {}, {}% through the book.",
+            at.map(|(chapter, _)| format!("in chapter {chapter}")).unwrap_or_else(|| "at an unknown chapter".into()),
+            percent(position.fraction)
+        ),
         None => "Not started yet.".into(),
     });
     lines.extend(["".into(), "Chapters (use these numbers with read_book):".into()]);
@@ -744,7 +838,10 @@ fn read_book(call: Call, cx: &mut App) -> Task<ToolResult> {
                 (Some(position), Some(_)) => format!(" (where the reader is, {}% through)", percent(position.fraction)),
                 _ => String::new(),
             };
-            let header = format!("BOOK {path} — “{}”, chapter {chapter} of {count}: {label}{whereabouts}. Characters {start}–{end} of {length}.", book.title(&path));
+            let header = format!(
+                "BOOK {path} — “{}”, chapter {chapter} of {count}: {label}{whereabouts}. Characters {start}–{end} of {length}.",
+                book.title(&path)
+            );
             let citation = match (&position, marker) {
                 (Some(position), Some(_)) => format!("\nCite the reader's passage as {}.", book_citation(&path, &position.cfi, &label)),
                 _ => String::new(),
@@ -772,7 +869,12 @@ fn search_book(vault: &Path, path: &str, query: &str) -> Result<String, String> 
             continue;
         }
         let chars: Vec<char> = book.section(index).text.chars().collect();
-        let chapter = book.chapters.iter().filter(|chapter| chapter.index <= index).last().map(|chapter| (chapter.number.to_string(), format!(" ({})", chapter.label)));
+        let chapter = book
+            .chapters
+            .iter()
+            .filter(|chapter| chapter.index <= index)
+            .last()
+            .map(|chapter| (chapter.number.to_string(), format!(" ({})", chapter.label)));
         let (number, label) = chapter.unwrap_or_else(|| ("?".into(), String::new()));
         for at in find_all(&chars, query, MAX_MATCHES - results.len()) {
             results.push(format!("- chapter {number}{label}: {}", snippet(&chars, at, query.chars().count())));
@@ -781,7 +883,12 @@ fn search_book(vault: &Path, path: &str, query: &str) -> Result<String, String> 
     Ok(if results.is_empty() {
         format!("No matches for “{query}” in {path}.")
     } else {
-        format!("{}{} matches for “{query}” in {path}; read around them with read_book:\n{}", results.len(), if results.len() == MAX_MATCHES { "+" } else { "" }, results.join("\n"))
+        format!(
+            "{}{} matches for “{query}” in {path}; read around them with read_book:\n{}",
+            results.len(),
+            if results.len() == MAX_MATCHES { "+" } else { "" },
+            results.join("\n")
+        )
     })
 }
 
@@ -817,9 +924,28 @@ fn search_document(call: Call, cx: &mut App) -> Task<ToolResult> {
 /// An open note, PDF or book as `reader_state` describes it, read on the
 /// UI thread; `detail` adds the visible text.
 enum Entry {
-    Note { path: String, visible: bool, unsaved: bool, selected: Option<(String, usize, usize)> },
-    Pdf { path: String, visible: bool, detail: bool, doc: PdfDoc, view: Option<(f64, String, u16)>, selected: String },
-    Book { path: String, visible: bool, detail: bool, title: Option<(String, Option<String>)>, position: Option<BookPosition>, selected: String },
+    Note {
+        path: String,
+        visible: bool,
+        unsaved: bool,
+        selected: Option<(String, usize, usize)>,
+    },
+    Pdf {
+        path: String,
+        visible: bool,
+        detail: bool,
+        doc: PdfDoc,
+        view: Option<(f64, String, u16)>,
+        selected: String,
+    },
+    Book {
+        path: String,
+        visible: bool,
+        detail: bool,
+        title: Option<(String, Option<String>)>,
+        position: Option<BookPosition>,
+        selected: String,
+    },
 }
 
 fn line_of(text: &str, offset: usize) -> usize {
@@ -829,7 +955,14 @@ fn line_of(text: &str, offset: usize) -> usize {
 fn entries(call: &Call, only: Option<&str>, cx: &App) -> Option<Vec<Entry>> {
     let workspace = workspace(call, cx)?;
     let ws = workspace.read(cx);
-    let mut tabs: Vec<TabInfo> = ws.tab_infos(cx).into_iter().filter(|tab| matches!(tab.kind.as_str(), "note" | "pdf" | "epub") && tab.shows.as_deref().is_some_and(|path| only.is_none_or(|only| only == path))).collect();
+    let mut tabs: Vec<TabInfo> = ws
+        .tab_infos(cx)
+        .into_iter()
+        .filter(|tab| {
+            matches!(tab.kind.as_str(), "note" | "pdf" | "epub")
+                && tab.shows.as_deref().is_some_and(|path| only.is_none_or(|only| only == path))
+        })
+        .collect();
     tabs.sort_by_key(|tab| (!tab.visible, !tab.focused));
     tabs.truncate(if only.is_some() { 4 } else { 12 });
     let entries = tabs
@@ -840,7 +973,9 @@ fn entries(call: &Call, only: Option<&str>, cx: &App) -> Option<Vec<Entry>> {
             match tab.kind.as_str() {
                 "note" => {
                     let note = ws.note(&tab.id).map(|note| note.read(cx));
-                    let selected = note.and_then(|note| note.chat_selection(cx)).map(|(text, from, to)| (text.get(from..to).unwrap_or("").to_owned(), line_of(&text, from), line_of(&text, to.saturating_sub(1).max(from))));
+                    let selected = note.and_then(|note| note.chat_selection(cx)).map(|(text, from, to)| {
+                        (text.get(from..to).unwrap_or("").to_owned(), line_of(&text, from), line_of(&text, to.saturating_sub(1).max(from)))
+                    });
                     Entry::Note { path, visible, unsaved: tab.unsaved, selected }
                 }
                 "pdf" => {
@@ -852,8 +987,13 @@ fn entries(call: &Call, only: Option<&str>, cx: &App) -> Option<Vec<Entry>> {
                 }
                 _ => {
                     let epub = ws.epub(&tab.id).map(|epub| epub.read(cx));
-                    let title = epub.filter(|epub| epub.is_ready()).map(|epub| (epub.title().to_string(), epub.author().map(str::to_owned)));
-                    let selected = epub.and_then(|epub| epub.selection()).filter(|selection| !selection.dragging).map(|selection| selection.text.clone()).unwrap_or_default();
+                    let title =
+                        epub.filter(|epub| epub.is_ready()).map(|epub| (epub.title().to_string(), epub.author().map(str::to_owned)));
+                    let selected = epub
+                        .and_then(|epub| epub.selection())
+                        .filter(|selection| !selection.dragging)
+                        .map(|selection| selection.text.clone())
+                        .unwrap_or_default();
                     let position = book_position(call, &path, cx);
                     Entry::Book { path, visible, detail, title, position, selected }
                 }
@@ -880,15 +1020,26 @@ fn describe(vault: &Path, entries: Vec<Entry>) -> String {
             Entry::Pdf { path, visible, detail, doc, view, selected } => {
                 let page = doc.page.unwrap_or(1);
                 let label = doc.labels.as_deref().and_then(|labels| labels.get(page - 1)).cloned();
-                let printed = label.as_ref().filter(|label| **label != page.to_string()).map(|label| format!(" (printed page {label})")).unwrap_or_default();
+                let printed = label
+                    .as_ref()
+                    .filter(|label| **label != page.to_string())
+                    .map(|label| format!(" (printed page {label})"))
+                    .unwrap_or_default();
                 let of = if doc.pages > 0 { format!(" of {}", doc.pages) } else { String::new() };
                 let state = match &view {
-                    Some((scale, zoom, rotation)) => format!(", zoom {}{}", if *scale > 0. { format!("{}%", (scale * 100.).round()) } else { zoom.clone() }, if *rotation > 0 { format!(", rotated {rotation}°") } else { String::new() }),
+                    Some((scale, zoom, rotation)) => format!(
+                        ", zoom {}{}",
+                        if *scale > 0. { format!("{}%", (scale * 100.).round()) } else { zoom.clone() },
+                        if *rotation > 0 { format!(", rotated {rotation}°") } else { String::new() }
+                    ),
                     None => ", not loaded yet".into(),
                 };
                 lines.push(format!("PDF {path}{}", on_screen(visible)));
                 lines.push(format!("  page {page}{of}{printed}{state}"));
-                lines.push(format!("  cite as {}", pdf_citation(&path, page as i64, &format!("{}, page {}", file_stem(&path), label.unwrap_or_else(|| page.to_string())))));
+                lines.push(format!(
+                    "  cite as {}",
+                    pdf_citation(&path, page as i64, &format!("{}, page {}", file_stem(&path), label.unwrap_or_else(|| page.to_string())))
+                ));
                 if !selected.trim().is_empty() {
                     lines.push(format!("  selected: “{}”", quote(&selected, 1200)));
                 }
@@ -898,16 +1049,31 @@ fn describe(vault: &Path, entries: Vec<Entry>) -> String {
             }
             Entry::Book { path, visible, detail, title, position, selected } => {
                 let by = match &title {
-                    Some((title, author)) => format!(" — “{title}”{}", author.as_ref().map(|author| format!(" by {author}")).unwrap_or_default()),
+                    Some((title, author)) => {
+                        format!(" — “{title}”{}", author.as_ref().map(|author| format!(" by {author}")).unwrap_or_default())
+                    }
                     None => String::new(),
                 };
                 lines.push(format!("BOOK {path}{by}{}", on_screen(visible)));
                 match &position {
                     Some(position) => {
-                        let at = if position.chapter.is_empty() { "an untitled section".to_owned() } else { format!("chapter “{}”", position.chapter) };
-                        let page = position.shown.as_ref().filter(|shown| shown.3 > 0).map(|shown| format!(", page {} of {} in this chapter", shown.2, shown.3)).unwrap_or_default();
+                        let at = if position.chapter.is_empty() {
+                            "an untitled section".to_owned()
+                        } else {
+                            format!("chapter “{}”", position.chapter)
+                        };
+                        let page = position
+                            .shown
+                            .as_ref()
+                            .filter(|shown| shown.3 > 0)
+                            .map(|shown| format!(", page {} of {} in this chapter", shown.2, shown.3))
+                            .unwrap_or_default();
                         lines.push(format!("  at {at}{page}, {}% through the book", percent(position.fraction)));
-                        let label = if !position.chapter.is_empty() { position.chapter.clone() } else { title.as_ref().map(|t| t.0.clone()).unwrap_or_else(|| "passage".into()) };
+                        let label = if !position.chapter.is_empty() {
+                            position.chapter.clone()
+                        } else {
+                            title.as_ref().map(|t| t.0.clone()).unwrap_or_else(|| "passage".into())
+                        };
                         lines.push(format!("  cite as {}", book_citation(&path, &position.cfi, &label)));
                     }
                     None => lines.push("  not started".into()),
@@ -917,7 +1083,8 @@ fn describe(vault: &Path, entries: Vec<Entry>) -> String {
                 }
                 let shown = position.as_ref().and_then(|position| position.shown.clone()).filter(|_| detail);
                 if let Some((start, end, _, _)) = shown
-                    && let Some(text) = Book::open(vault, &path).ok().and_then(|mut book| book.between(&start, &end)).filter(|text| !text.trim().is_empty())
+                    && let Some(text) =
+                        Book::open(vault, &path).ok().and_then(|mut book| book.between(&start, &end)).filter(|text| !text.trim().is_empty())
                 {
                     lines.push(format!("  visible text: “{}”", quote(&text, if visible { 1800 } else { 800 })));
                 }
@@ -988,7 +1155,8 @@ pub fn tools() -> Vec<Tool> {
             description: "Read the text of PDF pages. Without `pages`, reads the page open in the reader (or where the user last was). At most 10 pages per call.",
             schema: || (json!({ "path": path(), "pages": string("Page number or range, e.g. \"12\" or \"12-14\".") }), &["path"]),
             title: |args, running| {
-                let pages = args.text("pages").map(|p| format!(", {} {p}", if p.contains('-') { "pages" } else { "page" })).unwrap_or_default();
+                let pages =
+                    args.text("pages").map(|p| format!(", {} {p}", if p.contains('-') { "pages" } else { "page" })).unwrap_or_default();
                 format!("{} {}{pages}", verb(running, "Read", "Reading"), file(args))
             },
             run: read_pdf,
@@ -998,7 +1166,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Readers,
             effect: Effect::Reads,
             description: "Read text from an EPUB book. Without `chapter`, returns the passage around the reader's current position, marking where the reader is. With `chapter` (a number from document_outline), returns that chapter. Long text is returned in parts; pass the reported `offset` to continue.",
-            schema: || (json!({ "path": path(), "chapter": integer("Chapter number from document_outline.", 1), "offset": integer("Character offset within the chapter to continue from.", 0) }), &["path"]),
+            schema: || {
+                (
+                    json!({ "path": path(), "chapter": integer("Chapter number from document_outline.", 1), "offset": integer("Character offset within the chapter to continue from.", 0) }),
+                    &["path"],
+                )
+            },
             title: |args, running| {
                 let chapter = args.get("chapter").and_then(Value::as_i64).map(|c| format!(", chapter {c}")).unwrap_or_default();
                 format!("{} {}{chapter}", verb(running, "Read", "Reading"), file(args))
@@ -1022,7 +1195,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Readers,
             effect: Effect::Reads,
             description: "See a PDF page as an image (about 1,200 pixels on its long side), for what its text misses: figures, charts, tables, equations, scans and layout. Answers with the picture and a caption naming the page. `save` keeps the picture with the chat and gives the Markdown that shows it in your reply.",
-            schema: || (json!({ "path": path(), "page": integer("Page number, from 1.", 1), "save": boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown).") }), &["path", "page"]),
+            schema: || {
+                (
+                    json!({ "path": path(), "page": integer("Page number, from 1.", 1), "save": boolean("Also keep the picture with this chat, to show the user in your reply (the answer gives the Markdown).") }),
+                    &["path", "page"],
+                )
+            },
             title: |args, running| {
                 let page = args.get("page").and_then(Value::as_i64).map(|p| format!("page {p} of ")).unwrap_or_default();
                 format!("{} {page}{}", verb(running, "Looked at", "Looking at"), file(args))
@@ -1035,7 +1213,10 @@ pub fn tools() -> Vec<Tool> {
 #[cfg(test)]
 mod tests {
     // Named, not `super::*`: gpui's `test` attribute would shadow the built-in one.
-    use super::{Args, Book, BookPosition, MARKER, book_outline, book_part, clip, decode_uri, file_stem, find_all, page_range, page_text, pdf_pages, quote, search_book, snippet};
+    use super::{
+        Args, Book, BookPosition, MARKER, book_outline, book_part, clip, decode_uri, file_stem, find_all, page_range, page_text, pdf_pages,
+        quote, search_book, snippet,
+    };
     use serde_json::{Value, json};
 
     #[test]
@@ -1100,7 +1281,10 @@ mod tests {
 
     #[test]
     fn text_helpers_match_electrons() {
-        assert_eq!(page_text([("Title", false), ("", true), ("One  ", true), ("", true), ("", true), ("", true), ("Two", false)]), "Title\nOne\n\nTwo");
+        assert_eq!(
+            page_text([("Title", false), ("", true), ("One  ", true), ("", true), ("", true), ("", true), ("Two", false)]),
+            "Title\nOne\n\nTwo"
+        );
         let chars: Vec<char> = "Ab ab AB".chars().collect();
         assert_eq!(find_all(&chars, "ab", 30), [0, 3, 6]);
         assert_eq!(find_all(&chars, "ab", 2), [0, 3]);
@@ -1134,10 +1318,19 @@ mod tests {
         let (chapter, offset) = book.position(&cfi).unwrap();
         assert_eq!(chapter, 2);
         assert_eq!(&two[offset..offset + 5], "2 beg");
-        let outline = book_outline(&mut book, "Attention.epub", Some(BookPosition { cfi, fraction: 0.4, chapter: String::new(), shown: None }));
-        assert!(outline.contains("The reader is in chapter 2, 40% through the book.") && outline.contains("2. The shape of a question  ← reader is here"), "{outline}");
+        let outline =
+            book_outline(&mut book, "Attention.epub", Some(BookPosition { cfi, fraction: 0.4, chapter: String::new(), shown: None }));
+        assert!(
+            outline.contains("The reader is in chapter 2, 40% through the book.")
+                && outline.contains("2. The shape of a question  ← reader is here"),
+            "{outline}"
+        );
         let found = search_book(&dir, "Attention.epub", "BEGINS HERE").unwrap();
-        assert!(found.starts_with("3 matches for “BEGINS HERE” in Attention.epub") && found.contains("- chapter 3 (Keeping a reading practice): Keeping a reading practice Chapter 3 begins here."), "{found}");
+        assert!(
+            found.starts_with("3 matches for “BEGINS HERE” in Attention.epub")
+                && found.contains("- chapter 3 (Keeping a reading practice): Keeping a reading practice Chapter 3 begins here."),
+            "{found}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -113,7 +113,15 @@ pub trait WorkspaceHost {
     fn focus_active_pane(&self, window: &mut Window, cx: &mut App);
     /// `openNote`: opens a file (note, PDF, book, code…) from the pane
     /// `from`, at a byte `offset`; returns the pane shown.
-    fn open_note(&self, path: &Path, from: Option<&str>, options: LinkOptions, offset: Option<usize>, window: &mut Window, cx: &mut App) -> Option<String>;
+    fn open_note(
+        &self,
+        path: &Path,
+        from: Option<&str>,
+        options: LinkOptions,
+        offset: Option<usize>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Option<String>;
     /// Shows a code pane at a line and UTF-16 character.
     fn reveal_code(&self, pane: &str, line: usize, character: usize, window: &mut Window, cx: &mut App);
     /// Whether a visible pane shows the chat thread `chat`.

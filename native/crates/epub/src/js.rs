@@ -6,7 +6,19 @@
 pub(crate) fn is_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
+        '\t' | '\n'
+            | '\u{0B}'
+            | '\u{0C}'
+            | '\r'
+            | ' '
+            | '\u{A0}'
+            | '\u{1680}'
+            | '\u{2028}'
+            | '\u{2029}'
+            | '\u{202F}'
+            | '\u{205F}'
+            | '\u{3000}'
+            | '\u{FEFF}'
     ) || ('\u{2000}'..='\u{200A}').contains(&c)
 }
 
@@ -145,7 +157,13 @@ pub(crate) fn parse_digits(value: &str) -> f64 {
 /// A JavaScript number stored in a `u32` field (CFI indices and offsets):
 /// NaN reads as 0 and larger values saturate.
 pub(crate) fn to_u32(value: f64) -> u32 {
-    if value.is_nan() || value <= 0.0 { 0 } else if value >= u32::MAX as f64 { u32::MAX } else { value as u32 }
+    if value.is_nan() || value <= 0.0 {
+        0
+    } else if value >= u32::MAX as f64 {
+        u32::MAX
+    } else {
+        value as u32
+    }
 }
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
@@ -209,7 +227,11 @@ fn decode(s: &str, reserved: &str) -> Option<String> {
         let first = hex_byte(bytes, at)?;
         if first < 0x80 {
             let c = first as char;
-            if reserved.contains(c) { out.push_str(&s[at..at + 3]) } else { out.push(c) }
+            if reserved.contains(c) {
+                out.push_str(&s[at..at + 3])
+            } else {
+                out.push(c)
+            }
             at += 3;
             continue;
         }
@@ -299,7 +321,17 @@ mod tests {
 
     #[test]
     fn numbers_print_as_javascript_does() {
-        for (value, text) in [(0.5, "0.5"), (1.0, "1"), (1.5, "1.5"), (1e21, "1e+21"), (1e-7, "1e-7"), (123456.0, "123456"), (0.000001, "0.000001"), (-2.25, "-2.25"), (1.2345e-9, "1.2345e-9")] {
+        for (value, text) in [
+            (0.5, "0.5"),
+            (1.0, "1"),
+            (1.5, "1.5"),
+            (1e21, "1e+21"),
+            (1e-7, "1e-7"),
+            (123456.0, "123456"),
+            (0.000001, "0.000001"),
+            (-2.25, "-2.25"),
+            (1.2345e-9, "1.2345e-9"),
+        ] {
             assert_eq!(number(value), text);
         }
     }

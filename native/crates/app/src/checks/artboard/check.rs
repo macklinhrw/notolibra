@@ -107,7 +107,11 @@ fn gallery(vault: &Path) {
     for i in 0..GALLERY {
         let keys = artboard::fractional::keys_between(None, None, 6).unwrap_or_default();
         let image = |id: &str, z: usize, src: &str, w: f64, h: f64, x: f64, y: f64| {
-            let mut item = Item::new(id, keys[z].clone(), Kind::Image(Image { src: format!("[[{src}]]"), w, h, crop: None, gray: false, pixel: false }));
+            let mut item = Item::new(
+                id,
+                keys[z].clone(),
+                Kind::Image(Image { src: format!("[[{src}]]"), w, h, crop: None, gray: false, pixel: false }),
+            );
             (item.x, item.y, item.added) = (x, y, z as f64 + 1.);
             item
         };
@@ -124,11 +128,31 @@ fn gallery(vault: &Path) {
         let mut clay = image("clay", 2, missing, 200., 400., 720., 80.);
         clay.scale = 0.6;
         clay.parent = Some("group".into());
-        let mut group = Item::new("group", keys[3].clone(), Kind::Group(Group { name: Some(format!("Set {i}")), color: Some(DrawColor::Violet), open: false }));
+        let mut group = Item::new(
+            "group",
+            keys[3].clone(),
+            Kind::Group(Group { name: Some(format!("Set {i}")), color: Some(DrawColor::Violet), open: false }),
+        );
         group.added = 4.;
-        let mut card = Item::new("note", keys[4].clone(), Kind::Note(Note { text: format!("**Board {i}** — values"), w: 260., h: 56., fixed: false, compact: false, color: (i % 2 == 0).then_some(DrawColor::Yellow) }));
+        let mut card = Item::new(
+            "note",
+            keys[4].clone(),
+            Kind::Note(Note {
+                text: format!("**Board {i}** — values"),
+                w: 260.,
+                h: 56.,
+                fixed: false,
+                compact: false,
+                color: (i % 2 == 0).then_some(DrawColor::Yellow),
+            }),
+        );
         (card.x, card.y, card.rotation, card.added) = (60., 260., -0.15, 5.);
-        let points: Vec<f64> = (0..24).flat_map(|k| { let t = k as f64 / 23.; [t * 300. - 150., (t * 9.).sin() * 30., 0.5] }).collect();
+        let points: Vec<f64> = (0..24)
+            .flat_map(|k| {
+                let t = k as f64 / 23.;
+                [t * 300. - 150., (t * 9.).sin() * 30., 0.5]
+            })
+            .collect();
         let mut ink = Item::new("ink", keys[5].clone(), Kind::Stroke(Stroke::new(points, DrawColor::Red, DrawSize::L, DrawDash::Draw)));
         (ink.x, ink.y, ink.added) = (400., 300., 6.);
         let items = vec![sky, grass, clay, group, card, ink];
@@ -215,7 +239,12 @@ impl Run {
         // Never press outside the board: at the window's edge AppKit starts a
         // resize or window drag and waits for real mouse events.
         let b = self.bounds(cx);
-        let inside = |(x, y): (f64, f64)| x > f64::from(b.origin.x) + 6. && y > f64::from(b.origin.y) + 6. && x < f64::from(b.origin.x + b.size.width) - 6. && y < f64::from(b.origin.y + b.size.height) - 6.;
+        let inside = |(x, y): (f64, f64)| {
+            x > f64::from(b.origin.x) + 6.
+                && y > f64::from(b.origin.y) + 6.
+                && x < f64::from(b.origin.x + b.size.width) - 6.
+                && y < f64::from(b.origin.y + b.size.height) - 6.
+        };
         if !inside(from) || !inside(to) {
             return vec![format!("not dragged: {from:?} → {to:?} leaves the board {b:?}")];
         }
@@ -340,8 +369,16 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     log::info!("artboard: board open in {:.0} ms", created.elapsed().as_secs_f64() * 1000.);
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     let relative = path.strip_prefix(&run.vault).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    check.ok("create: in Artboards, named for its time", relative.starts_with("Artboards/Artboard ") && relative.ends_with(".md"), &relative);
-    check.ok("create: artboard: v1 and the new-note properties", artboard::is_artboard(&text) && text.contains("```artboard") && text.lines().count() > 6, &text);
+    check.ok(
+        "create: in Artboards, named for its time",
+        relative.starts_with("Artboards/Artboard ") && relative.ends_with(".md"),
+        &relative,
+    );
+    check.ok(
+        "create: artboard: v1 and the new-note properties",
+        artboard::is_artboard(&text) && text.contains("```artboard") && text.lines().count() > 6,
+        &text,
+    );
     // The board is laid out (and has bounds to drop on) after a frame or two.
     run.settle(300, cx).await;
     run.shot("empty");
@@ -354,11 +391,17 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // them (drop targets are hit-tested on the last frame), then they drop.
     let drop = |paths: Vec<PathBuf>, at: Point<Pixels>, run: &Run, cx: &mut AsyncApp| {
         let paths = ExternalPaths(paths.into_iter().collect());
-        let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
+        let _ = run
+            .window
+            .update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Entered { position: at, paths }), cx));
         run.draw();
-        let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position: at }), cx));
+        let _ = run
+            .window
+            .update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Pending { position: at }), cx));
         run.draw();
-        let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
+        let _ = run
+            .window
+            .update(cx, |_, window, cx| window.dispatch_event(PlatformInput::FileDrop(FileDropEvent::Submit { position: at }), cx));
         run.draw();
     };
     let watch = screen_guard::watch();
@@ -368,7 +411,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("drop: nothing shows on screen", shown.is_ok(), format!("{shown:?}"));
     let items = run.items(cx);
     let attachments = ["Red.png", "Blue.jpg"].iter().all(|name| run.vault.join(name).is_file());
-    check.ok("drop: images from outside become attachments", attachments, format!("{:?}", std::fs::read_dir(&run.vault).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()).unwrap_or_default()));
+    check.ok(
+        "drop: images from outside become attachments",
+        attachments,
+        format!("{:?}", std::fs::read_dir(&run.vault).map(|d| d.flatten().map(|e| e.file_name()).collect::<Vec<_>>()).unwrap_or_default()),
+    );
     let (red, blue) = (find(&items, "Red.png").cloned(), find(&items, "Blue.jpg").cloned());
     check.ok("drop: both placed", red.is_some() && blue.is_some(), items.len());
     if let (Some(red), Some(blue)) = (&red, &blue) {
@@ -378,12 +425,21 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let (a, b) = run.read(cx, |view, cx| (view.editor(cx).r#box(red), view.editor(cx).r#box(blue))).unwrap_or_default();
         let apart = a.x + a.w <= b.x + 0.5 || b.x + b.w <= a.x + 0.5 || a.y + a.h <= b.y + 0.5 || b.y + b.h <= a.y + 0.5;
         check.ok("drop: two or more are packed", apart, format!("{a:?} {b:?}"));
-        check.ok("drop: natural sizes from the files", (red.image().unwrap().w, red.image().unwrap().h) == (400., 300.) && (blue.image().unwrap().w, blue.image().unwrap().h) == (1200., 800.), "");
+        check.ok(
+            "drop: natural sizes from the files",
+            (red.image().unwrap().w, red.image().unwrap().h) == (400., 300.)
+                && (blue.image().unwrap().w, blue.image().unwrap().h) == (1200., 800.),
+            "",
+        );
     }
     drop(vec![run.vault.join("Refs/Sky.png")], point(center_point.x + px(150.), center_point.y), run, cx);
     run.settle(400, cx).await;
     let items = run.items(cx);
-    check.ok("drop: a vault image is linked where it is", find(&items, "[[Refs/Sky.png]]").is_some() && !run.vault.join("Sky.png").exists(), items.len());
+    check.ok(
+        "drop: a vault image is linked where it is",
+        find(&items, "[[Refs/Sky.png]]").is_some() && !run.vault.join("Sky.png").exists(),
+        items.len(),
+    );
     run.shot("dropped");
 
     // ── paste ────────────────────────────────────────────────────────────
@@ -393,7 +449,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(9, "v", mac::CMD);
     run.settle(500, cx).await;
     let items = run.items(cx);
-    check.ok("paste: an image is saved as an attachment and placed", run.vault.join("Pasted image.png").is_file() && find(&items, "Pasted image.png").is_some(), items.len());
+    check.ok(
+        "paste: an image is saved as an attachment and placed",
+        run.vault.join("Pasted image.png").is_file() && find(&items, "Pasted image.png").is_some(),
+        items.len(),
+    );
 
     // ── select and move ─────────────────────────────────────────────────
     run.focus_board(cx);
@@ -404,7 +464,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("move: no window shows during the drag", shown.is_empty(), format!("{shown:?}"));
     let zoom = run.read(cx, |view, cx| view.editor(cx).camera.z).unwrap_or(1.);
     let moved = find(&run.items(cx), "Red.png").cloned().unwrap();
-    check.ok("move: dragging moves the image", ((moved.x - red.x) * zoom - 120.).abs() < 2. && ((moved.y - red.y) * zoom - 40.).abs() < 2., format!("{:?} → {:?} at zoom {zoom}", (red.x, red.y), (moved.x, moved.y)));
+    check.ok(
+        "move: dragging moves the image",
+        ((moved.x - red.x) * zoom - 120.).abs() < 2. && ((moved.y - red.y) * zoom - 40.).abs() < 2.,
+        format!("{:?} → {:?} at zoom {zoom}", (red.x, red.y), (moved.x, moved.y)),
+    );
     let selection = run.read(cx, |view, cx| view.editor(cx).selection().to_vec()).unwrap_or_default();
     check.ok("move: the dragged image is selected", selection == [red.id.clone()], format!("{selection:?}"));
     run.shot("moved");
@@ -421,7 +485,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let c = run.screen(BoardPoint { x: again.x, y: again.y }, cx);
     let shown = run.drag((c.0 + 60., c.1), (c.0, c.1 + 60.), mac::CMD, cx).await;
     let rotated = find(&run.items(cx), "Red.png").cloned().unwrap();
-    check.ok("rotate: ⌘ drag turns it a quarter", (rotated.rotation - std::f64::consts::FRAC_PI_2).abs() < 0.05 && shown.is_empty(), rotated.rotation);
+    check.ok(
+        "rotate: ⌘ drag turns it a quarter",
+        (rotated.rotation - std::f64::consts::FRAC_PI_2).abs() < 0.05 && shown.is_empty(),
+        rotated.rotation,
+    );
     run.shot("rotated");
     run.key(6, "z", mac::CMD);
 
@@ -432,7 +500,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let se = run.screen(corner[2], cx);
         let shown = run.drag(se, (se.0 + 40., se.1 + 30.), 0, cx).await;
         let scaled = find(&run.items(cx), "Red.png").cloned().unwrap();
-        check.ok("scale: a corner handle scales about the opposite one", scaled.scale > start.scale * 1.05 && shown.is_empty(), format!("{} → {} {shown:?}", start.scale, scaled.scale));
+        check.ok(
+            "scale: a corner handle scales about the opposite one",
+            scaled.scale > start.scale * 1.05 && shown.is_empty(),
+            format!("{} → {} {shown:?}", start.scale, scaled.scale),
+        );
         run.key(6, "z", mac::CMD);
     } else {
         check.ok("scale: the transform box shows", false, "no frame");
@@ -455,7 +527,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key_up(8, "c");
     let cropped = find(&run.items(cx), "Red.png").cloned().unwrap();
     let crop = cropped.image().and_then(|i| i.crop);
-    check.ok("crop: C drag crops to the region", crop.is_some_and(|c| c[2] < 400. && c[3] < 300.) && shown.is_empty(), format!("{crop:?} {shown:?}"));
+    check.ok(
+        "crop: C drag crops to the region",
+        crop.is_some_and(|c| c[2] < 400. && c[3] < 300.) && shown.is_empty(),
+        format!("{crop:?} {shown:?}"),
+    );
     run.shot("cropped");
     run.key(8, "c", mac::CMD | mac::SHIFT);
     let reset = find(&run.items(cx), "Red.png").cloned().unwrap();
@@ -465,7 +541,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let c = run.screen(BoardPoint { x: reset.x, y: reset.y }, cx);
     let shown = run.drag(c, (c.0 - 60., c.1), mac::CMD | mac::SHIFT | ALT, cx).await;
     let faded = find(&run.items(cx), "Red.png").cloned().unwrap();
-    check.ok("opacity: ⇧⌘⌥ drag left fades it", (faded.opacity - 0.7).abs() < 0.03 && shown.is_empty(), format!("{} {shown:?}", faded.opacity));
+    check.ok(
+        "opacity: ⇧⌘⌥ drag left fades it",
+        (faded.opacity - 0.7).abs() < 0.03 && shown.is_empty(),
+        format!("{} {shown:?}", faded.opacity),
+    );
 
     // ── arrange, align, normalize, group ─────────────────────────────
     run.key(0, "a", mac::CMD);
@@ -475,7 +555,19 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let entries = run.read(cx, |view, cx| {
         let editor = view.editor(cx);
         let (w, h, _) = editor.viewport();
-        let entries: Vec<artboard::layout::Entry> = editor.store.children("").iter().map(|i| artboard::layout::Entry { id: i.id.clone(), r#box: editor.r#box(i), scale: i.scale, name: String::new(), z: i.z.clone(), added: i.added }).collect();
+        let entries: Vec<artboard::layout::Entry> = editor
+            .store
+            .children("")
+            .iter()
+            .map(|i| artboard::layout::Entry {
+                id: i.id.clone(),
+                r#box: editor.r#box(i),
+                scale: i.scale,
+                name: String::new(),
+                z: i.z.clone(),
+                added: i.added,
+            })
+            .collect();
         (entries, (w + 1.) / (h + 1.), editor.preferences().padding)
     });
     // ⌃⌘P: ⌘P is the app's Commands palette (docs/keymaps.md).
@@ -490,16 +582,28 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         });
         check.ok("arrange: ⌃⌘P packs as the guillotine packer places them", matches && !moves.is_empty(), moves.len());
     }
-    let boxes = run.read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i)).collect::<Vec<_>>()).unwrap_or_default();
-    let overlapping = boxes.iter().enumerate().any(|(i, a)| boxes.iter().skip(i + 1).any(|b| a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5));
+    let boxes = run
+        .read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i)).collect::<Vec<_>>())
+        .unwrap_or_default();
+    let overlapping = boxes.iter().enumerate().any(|(i, a)| {
+        boxes.iter().skip(i + 1).any(|b| a.x < b.x + b.w - 0.5 && b.x < a.x + a.w - 0.5 && a.y < b.y + b.h - 0.5 && b.y < a.y + a.h - 0.5)
+    });
     check.ok("arrange: nothing overlaps after packing", !overlapping, "");
     run.shot("arranged");
     run.key(123, "\u{f702}", mac::CMD);
-    let lefts: Vec<f64> = run.read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i).x).collect()).unwrap_or_default();
+    let lefts: Vec<f64> = run
+        .read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i).x).collect())
+        .unwrap_or_default();
     let min = lefts.iter().cloned().fold(f64::INFINITY, f64::min);
-    check.ok("align: ⌘← pushes left, some against the edge", lefts.iter().filter(|x| (*x - min).abs() < 1e-6).count() >= 1, format!("{lefts:?}"));
+    check.ok(
+        "align: ⌘← pushes left, some against the edge",
+        lefts.iter().filter(|x| (*x - min).abs() < 1e-6).count() >= 1,
+        format!("{lefts:?}"),
+    );
     run.key(123, "\u{f702}", mac::CMD | ALT);
-    let heights: Vec<f64> = run.read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i).h).collect()).unwrap_or_default();
+    let heights: Vec<f64> = run
+        .read(cx, |view, cx| view.editor(cx).store.children("").iter().map(|i| view.editor(cx).r#box(i).h).collect())
+        .unwrap_or_default();
     let mean = heights.iter().sum::<f64>() / heights.len().max(1) as f64;
     check.ok("normalize: ⌘⌥← gives every item the same height", heights.iter().all(|h| (h - mean).abs() < 0.5), format!("{heights:?}"));
     run.key(5, "g", mac::CMD);
@@ -525,7 +629,11 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
             })
         });
         let note = run.items(cx).into_iter().find(|i| i.id == id);
-        check.ok("note: its text and laid-out size", note.as_ref().and_then(|n| n.note().map(|n| n.text == "**Value** study" && n.w >= 48.)).unwrap_or(false), "");
+        check.ok(
+            "note: its text and laid-out size",
+            note.as_ref().and_then(|n| n.note().map(|n| n.text == "**Value** study" && n.w >= 48.)).unwrap_or(false),
+            "",
+        );
         run.settle(300, cx).await;
         run.shot("note");
     }
@@ -536,13 +644,33 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let camera = run.read(cx, |view, cx| view.editor(cx).camera).unwrap_or_default();
     let _ = run.window.update(cx, |_, window, cx| {
         let position = point(center_point.x, center_point.y);
-        window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position, delta: ScrollDelta::Pixels(point(px(-40.), px(-30.))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+        window.dispatch_event(
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position,
+                delta: ScrollDelta::Pixels(point(px(-40.), px(-30.))),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            }),
+            cx,
+        );
     });
     run.draw();
     let panned = run.read(cx, |view, cx| view.editor(cx).camera).unwrap_or_default();
-    check.ok("pan: two-finger scrolling pans", ((panned.x - camera.x) * camera.z - 40.).abs() < 1. && ((panned.y - camera.y) * camera.z - 30.).abs() < 1., format!("{camera:?} → {panned:?}"));
+    check.ok(
+        "pan: two-finger scrolling pans",
+        ((panned.x - camera.x) * camera.z - 40.).abs() < 1. && ((panned.y - camera.y) * camera.z - 30.).abs() < 1.,
+        format!("{camera:?} → {panned:?}"),
+    );
     let _ = run.window.update(cx, |_, window, cx| {
-        window.dispatch_event(PlatformInput::Pinch(PinchEvent { position: center_point, delta: 0.25, modifiers: Modifiers::default(), phase: TouchPhase::Moved }), cx);
+        window.dispatch_event(
+            PlatformInput::Pinch(PinchEvent {
+                position: center_point,
+                delta: 0.25,
+                modifiers: Modifiers::default(),
+                phase: TouchPhase::Moved,
+            }),
+            cx,
+        );
     });
     run.draw();
     let zoomed = run.read(cx, |view, cx| view.editor(cx).camera).unwrap_or_default();
@@ -555,7 +683,10 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let view_box = editor.view();
         editor.store.children("").iter().all(|item| {
             let b = editor.r#box(item);
-            b.x >= view_box.x - 0.5 && b.y >= view_box.y - 0.5 && b.x + b.w <= view_box.x + view_box.w + 0.5 && b.y + b.h <= view_box.y + view_box.h + 0.5
+            b.x >= view_box.x - 0.5
+                && b.y >= view_box.y - 0.5
+                && b.x + b.w <= view_box.x + view_box.w + 0.5
+                && b.y + b.h <= view_box.y + view_box.h + 0.5
         })
     });
     check.ok("fit: ⇧1 fits everything in view", fitted == Some(true), format!("{fitted:?}"));
@@ -564,14 +695,16 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // ── save, close, reopen ──────────────────────────────────────────
     run.settle(1500, cx).await;
     let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-    let expected = run.read(cx, |view, cx| {
-        let parsed = artboard::parse_artboard(&on_disk).ok();
-        let editor = view.editor(cx);
-        parsed.map(|parsed| {
-            let mut cache = artboard::RecordCache::default();
-            artboard::serialize_artboard(&parsed, &editor.store.all(), artboard::board_bounds(&editor.store), &mut cache)
+    let expected = run
+        .read(cx, |view, cx| {
+            let parsed = artboard::parse_artboard(&on_disk).ok();
+            let editor = view.editor(cx);
+            parsed.map(|parsed| {
+                let mut cache = artboard::RecordCache::default();
+                artboard::serialize_artboard(&parsed, &editor.store.all(), artboard::board_bounds(&editor.store), &mut cache)
+            })
         })
-    }).flatten();
+        .flatten();
     check.ok("save: the note on disk is the board as it is", expected.as_deref() == Some(on_disk.as_str()), "differs");
     let parsed = artboard::parse_artboard(&on_disk).map(|p| p.items.len()).unwrap_or(0);
     check.ok("save: every item is in the file", parsed == run.items(cx).len(), format!("{parsed} in the file"));
@@ -588,16 +721,21 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.settle(1200, cx).await;
     let reopened = run.items(cx).len();
     check.ok("reopen: the same board shows", reopened == parsed && reopened > 0, reopened);
-    let unchanged = std::fs::read_to_string(&path).unwrap_or_default() == on_disk && std::fs::metadata(&path).and_then(|m| m.modified()).ok() == modified;
+    let unchanged = std::fs::read_to_string(&path).unwrap_or_default() == on_disk
+        && std::fs::metadata(&path).and_then(|m| m.modified()).ok() == modified;
     check.ok("reopen: opening rewrites nothing", unchanged, "");
     run.shot("reopened");
     // Copy as PNG goes to the (test) clipboard.
-    run.act(cx, |view, _, cx| view.board.update(cx, |board, cx| {
-        board.editor.run_by_id("copy-png");
-        board.changed(cx);
-    }));
+    run.act(cx, |view, _, cx| {
+        view.board.update(cx, |board, cx| {
+            board.editor.run_by_id("copy-png");
+            board.changed(cx);
+        })
+    });
     run.settle(1500, cx).await;
-    let copied = crate::app_clipboard::test_copied().iter().any(|item| item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(image) if image.bytes.starts_with(&[0x89, b'P']))));
+    let copied = crate::app_clipboard::test_copied()
+        .iter()
+        .any(|item| item.entries().iter().any(|e| matches!(e, ClipboardEntry::Image(image) if image.bytes.starts_with(&[0x89, b'P']))));
     check.ok("copy as PNG: a PNG of the board on the clipboard", copied, "");
     // Closing the board's tab releases its images from the GPU at once.
     let before = cx.update(|cx| crate::images::GpuTextures::global(cx).resident_bytes());
@@ -614,15 +752,28 @@ async fn flow(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 async fn compare(run: &Run, cx: &mut AsyncApp) {
     let open = |file: &str, run: &Run, cx: &mut AsyncApp| {
         let path = run.vault.join(file);
-        let _ = run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&path, None, crate::host::LinkOptions::default(), None, false, window, cx)));
+        let _ = run.window.update(cx, |_, window, cx| {
+            run.workspace.update(cx, |ws, cx| ws.open_note(&path, None, crate::host::LinkOptions::default(), None, false, window, cx))
+        });
     };
     let click = |x: f64, y: f64, right: bool, run: &Run, cx: &mut AsyncApp| {
         if right {
             // gpui's own events: the menu opens on a right press.
             let position = point(px(x as f32), px(y as f32));
             for event in [
-                PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
-                PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Modifiers::default(), click_count: 1 }),
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Right,
+                    position,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Right,
+                    position,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
             ] {
                 let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
                 run.draw();
@@ -669,7 +820,10 @@ async fn compare(run: &Run, cx: &mut AsyncApp) {
             let index = grid.items().iter().position(|i| i.name == "Sky")?;
             let tile = grid.layout().tiles.iter().find(|t| t.index == index)?;
             let inset = library::grid::INSET;
-            Some((f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2., f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll))
+            Some((
+                f64::from(grid.bounds.origin.x) + inset + tile.x + tile.w / 2.,
+                f64::from(grid.bounds.origin.y) + inset + tile.y + tile.h / 2. - grid.scroll,
+            ))
         });
         if let Some((x, y)) = at {
             click(x, y, false, run, cx);
@@ -694,9 +848,33 @@ async fn compare(run: &Run, cx: &mut AsyncApp) {
 fn type_text(run: &Run, text: &str) {
     for ch in text.chars() {
         let code: u16 = match ch.to_ascii_lowercase() {
-            'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-            'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-            'k' => 40, 'n' => 45, 'm' => 46, ' ' => 49,
+            'a' => 0,
+            's' => 1,
+            'd' => 2,
+            'f' => 3,
+            'h' => 4,
+            'g' => 5,
+            'z' => 6,
+            'x' => 7,
+            'c' => 8,
+            'v' => 9,
+            'b' => 11,
+            'q' => 12,
+            'w' => 13,
+            'e' => 14,
+            'r' => 15,
+            'y' => 16,
+            't' => 17,
+            'o' => 31,
+            'u' => 32,
+            'i' => 34,
+            'p' => 35,
+            'l' => 37,
+            'j' => 38,
+            'k' => 40,
+            'n' => 45,
+            'm' => 46,
+            ' ' => 49,
             _ => continue,
         };
         let flags = if ch.is_ascii_uppercase() { mac::SHIFT } else { 0 };
@@ -718,7 +896,9 @@ async fn turned_note(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     type_text(run, "Turned");
     run.settle(60, cx).await;
-    let text = |run: &Run, cx: &mut AsyncApp| run.items(cx).into_iter().find(|i| i.id == id).and_then(|i| i.note().map(|n| n.text.clone())).unwrap_or_default();
+    let text = |run: &Run, cx: &mut AsyncApp| {
+        run.items(cx).into_iter().find(|i| i.id == id).and_then(|i| i.note().map(|n| n.text.clone())).unwrap_or_default()
+    };
     let typed = text(run, cx);
     check.ok("note field: typed keys reach the note through the input handler", typed == "Turned", &typed);
     run.key(53, "\u{1b}", 0);
@@ -750,10 +930,12 @@ async fn turned_note(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         run.settle(100, cx).await;
         let len = text(run, cx).len();
-        let carets = run.read(cx, |view, cx| {
-            let board = view.board.read(cx);
-            Some((board.editor.editing()? == id.as_str(), board.caret_line(0)?, board.caret_line(len)?))
-        }).flatten();
+        let carets = run
+            .read(cx, |view, cx| {
+                let board = view.board.read(cx);
+                Some((board.editor.editing()? == id.as_str(), board.caret_line(0)?, board.caret_line(len)?))
+            })
+            .flatten();
         let name = if flip { "mirrored" } else { "turned" };
         let Some((editing, (start, _), (end, bottom))) = carets else {
             check.ok(&format!("{name} note: a double-click edits it"), false, "no field");
@@ -764,8 +946,13 @@ async fn turned_note(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let off = (angle - want + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
         // The caret itself stands across the line, turned with it.
         let across = f64::from(bottom.y - end.y).atan2(f64::from(bottom.x - end.x));
-        let across_off = (across - rotation - std::f64::consts::FRAC_PI_2 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU) - std::f64::consts::PI;
-        check.ok(&format!("{name} note: a double-click edits it and the field follows its turn"), editing && off.abs() < 0.05 && across_off.abs() < 0.05, format!("text runs at {angle:.3} (want {want:.3}), caret at {across:.3}"));
+        let across_off = (across - rotation - std::f64::consts::FRAC_PI_2 + std::f64::consts::PI).rem_euclid(std::f64::consts::TAU)
+            - std::f64::consts::PI;
+        check.ok(
+            &format!("{name} note: a double-click edits it and the field follows its turn"),
+            editing && off.abs() < 0.05 && across_off.abs() < 0.05,
+            format!("text runs at {angle:.3} (want {want:.3}), caret at {across:.3}"),
+        );
         if !flip {
             type_text(run, " study");
             run.settle(60, cx).await;
@@ -795,7 +982,14 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     let open = |run: &Run, cx: &mut AsyncApp| -> Option<String> {
         let full = run.vault.join("Board gallery.md");
-        run.window.update(cx, |_, window, cx| run.workspace.update(cx, |ws, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx))).ok().flatten()
+        run.window
+            .update(cx, |_, window, cx| {
+                run.workspace.update(cx, |ws, cx| {
+                    ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+                })
+            })
+            .ok()
+            .flatten()
     };
     let until = async |run: &Run, cx: &mut AsyncApp, pane: &str, ms: u64| -> bool {
         let started = Instant::now();
@@ -818,17 +1012,26 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let cold = opened.elapsed();
     let (count, shown, targets) = state(run, cx, &pane);
     check.ok("embeds: boards near the view show previews rendered on a cache miss", ready, format!("{shown} of {count} in {cold:?}"));
-    log::info!("artboard measure: gallery open to visible board previews, cold cache: {:.0} ms ({count} embeds drawn)", cold.as_secs_f64() * 1000.);
+    log::info!(
+        "artboard measure: gallery open to visible board previews, cold cache: {:.0} ms ({count} embeds drawn)",
+        cold.as_secs_f64() * 1000.
+    );
     run.settle(200, cx).await;
     run.shot("embeds");
     // What a preview shows: the sky picture's blue, and the note's yellow card.
-    let first = std::fs::read_dir(&cache).ok().and_then(|dirs| dirs.flatten().flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten()).map(|f| f.path()).next());
+    let first = std::fs::read_dir(&cache)
+        .ok()
+        .and_then(|dirs| dirs.flatten().flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten()).map(|f| f.path()).next());
     let colours = first.and_then(|file| image::open(file).ok()).map(|picture| {
         let picture = picture.to_rgba8();
         let near = |c: [u8; 3]| picture.pixels().filter(|p| p[3] > 200 && (0..3).all(|k| (p[k] as i32 - c[k] as i32).abs() < 24)).count();
         (picture.width(), near([70, 130, 200]), near([200, 220, 240]))
     });
-    check.ok("embeds: a preview shows the board's pictures", colours.is_some_and(|(w, a, b)| w > 100 && a > 200 && b > 200), format!("{colours:?}"));
+    check.ok(
+        "embeds: a preview shows the board's pictures",
+        colours.is_some_and(|(w, a, b)| w > 100 && a > 200 && b > 200),
+        format!("{colours:?}"),
+    );
     // Scroll the whole note at 120 Hz, measuring frame work; misses keep rendering meanwhile.
     let position = targets.first().map(|t| t.center()).unwrap_or(point(px(900.), px(500.)));
     let mut work = Vec::new();
@@ -841,7 +1044,12 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let at = Instant::now();
         next = at + Duration::from_micros(8333);
         let delta = if tick < 600 { -60. } else { 400. };
-        let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(delta))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+        let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
         run.draw();
         work.push(at.elapsed().as_secs_f64() * 1000.);
@@ -853,7 +1061,9 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let started = Instant::now();
     let mut rendered = 0;
     while started.elapsed() < Duration::from_secs(30) {
-        rendered = std::fs::read_dir(&cache).map(|d| d.flatten().map(|f| std::fs::read_dir(f.path()).map_or(0, |e| e.count())).sum::<usize>()).unwrap_or(0);
+        rendered = std::fs::read_dir(&cache)
+            .map(|d| d.flatten().map(|f| std::fs::read_dir(f.path()).map_or(0, |e| e.count())).sum::<usize>())
+            .unwrap_or(0);
         if rendered >= GALLERY {
             break;
         }
@@ -875,8 +1085,19 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let at = target.center();
         for event in [
             PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
-            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
-            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
         ] {
             let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
             run.draw();
@@ -884,7 +1105,11 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         run.settle(800, cx).await;
     }
     let opened = run.view(cx).map(|view| cx.update(|cx| view.read(cx).location.note.clone()));
-    check.ok("embeds: clicking a board preview opens the board", opened.as_deref().is_some_and(|n| n.starts_with("Boards/Board ")), format!("{opened:?}"));
+    check.ok(
+        "embeds: clicking a board preview opens the board",
+        opened.as_deref().is_some_and(|n| n.starts_with("Boards/Board ")),
+        format!("{opened:?}"),
+    );
     run.shot("opened-from-embed");
 }
 
@@ -899,7 +1124,8 @@ fn perf_board(vault: &Path) {
             let vault = vault.to_path_buf();
             std::thread::spawn(move || {
                 for i in (t..500).step_by(8) {
-                    let (w, h) = if i % 50 == 7 { (6000, 4000) } else { [(800, 600), (1200, 900), (640, 960), (1600, 1000), (2400, 1600)][i % 5] };
+                    let (w, h) =
+                        if i % 50 == 7 { (6000, 4000) } else { [(800, 600), (1200, 900), (640, 960), (1600, 1000), (2400, 1600)][i % 5] };
                     let hue = (i * 37 % 255) as u8;
                     write_jpeg(&vault.join(format!("Perf/{i:03}.jpg")), &picture(w, h, [hue, 255 - hue, 120], [40, hue / 2, 200]));
                 }
@@ -911,8 +1137,13 @@ fn perf_board(vault: &Path) {
     }
     let keys = artboard::fractional::keys_between(None, None, 500).unwrap_or_default();
     for i in 0..500usize {
-        let (w, h) = if i % 50 == 7 { (6000., 4000.) } else { [(800., 600.), (1200., 900.), (640., 960.), (1600., 1000.), (2400., 1600.)][i % 5] };
-        let mut item = Item::new(format!("perf{i:03}"), keys[i].clone(), Kind::Image(artboard::model::Image { src: format!("[[Perf/{i:03}.jpg]]"), w, h, crop: None, gray: false, pixel: false }));
+        let (w, h) =
+            if i % 50 == 7 { (6000., 4000.) } else { [(800., 600.), (1200., 900.), (640., 960.), (1600., 1000.), (2400., 1600.)][i % 5] };
+        let mut item = Item::new(
+            format!("perf{i:03}"),
+            keys[i].clone(),
+            Kind::Image(artboard::model::Image { src: format!("[[Perf/{i:03}.jpg]]"), w, h, crop: None, gray: false, pixel: false }),
+        );
         let scale = 300. / w.max(h);
         item.x = (i % 25) as f64 * 320.;
         item.y = (i / 25) as f64 * 320.;
@@ -920,7 +1151,13 @@ fn perf_board(vault: &Path) {
         item.added = i as f64 + 1.;
         items.push(item);
     }
-    let parsed = artboard::ParsedArtboard { frontmatter: "---\nartboard: v1\n---\n".into(), notes: String::new(), items: Vec::new(), unknown: Vec::new(), bounds: None };
+    let parsed = artboard::ParsedArtboard {
+        frontmatter: "---\nartboard: v1\n---\n".into(),
+        notes: String::new(),
+        items: Vec::new(),
+        unknown: Vec::new(),
+        bounds: None,
+    };
     let all: Vec<std::sync::Arc<Item>> = items.into_iter().map(std::sync::Arc::new).collect();
     let store = artboard::store::BoardStore::with(all.iter().map(|i| (**i).clone()).collect());
     let text = artboard::serialize_artboard(&parsed, &all, artboard::board_bounds(&store), &mut artboard::RecordCache::default());
@@ -938,10 +1175,21 @@ fn stats(label: &str, frames: &[(Instant, Duration)], paused: Option<(Instant, I
     }
     let mut work: Vec<f64> = frames.iter().map(|(_, d)| d.as_secs_f64() * 1000.).collect();
     work.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let intervals: Vec<f64> = frames.windows(2).filter(|w| paused.is_none_or(|(from, to)| w[1].0 < from || w[0].0 > to)).map(|w| (w[1].0 - w[0].0).as_secs_f64() * 1000.).collect();
+    let intervals: Vec<f64> = frames
+        .windows(2)
+        .filter(|w| paused.is_none_or(|(from, to)| w[1].0 < from || w[0].0 > to))
+        .map(|w| (w[1].0 - w[0].0).as_secs_f64() * 1000.)
+        .collect();
     let slow = intervals.iter().filter(|i| **i > 17.).count();
     let p = |q: f64| work[((work.len() - 1) as f64 * q).round() as usize];
-    log::info!("artboard: perf {label}: {} frames, paint work p50 {:.2} / p95 {:.2} / max {:.2} ms, intervals over 17 ms: {slow}, longest {:.1} ms", frames.len(), p(0.5), p(0.95), work[work.len() - 1], intervals.iter().cloned().fold(0., f64::max));
+    log::info!(
+        "artboard: perf {label}: {} frames, paint work p50 {:.2} / p95 {:.2} / max {:.2} ms, intervals over 17 ms: {slow}, longest {:.1} ms",
+        frames.len(),
+        p(0.5),
+        p(0.95),
+        work[work.len() - 1],
+        intervals.iter().cloned().fold(0., f64::max)
+    );
 }
 
 async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -962,9 +1210,17 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         let ready = run.read(cx, |view, cx| {
             let editor = view.editor(cx);
-            editor.store.all().iter().filter(|i| {
-                i.image().is_some_and(|image| crate::images::mips().status(&view.location.vault.join(artboard::model::image_path(&image.src))) == image_cache::Status::Ready)
-            }).count()
+            editor
+                .store
+                .all()
+                .iter()
+                .filter(|i| {
+                    i.image().is_some_and(|image| {
+                        crate::images::mips().status(&view.location.vault.join(artboard::model::image_path(&image.src)))
+                            == image_cache::Status::Ready
+                    })
+                })
+                .count()
         });
         if ready == Some(500) {
             all_shown = Some(started.elapsed());
@@ -972,7 +1228,11 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         }
         run.wait(10, cx).await;
     }
-    log::info!("artboard: perf open: view in {:.0} ms, every image's first picture in {:.0} ms", first_frame.unwrap_or_default().as_secs_f64() * 1000., all_shown.unwrap_or_default().as_secs_f64() * 1000.);
+    log::info!(
+        "artboard: perf open: view in {:.0} ms, every image's first picture in {:.0} ms",
+        first_frame.unwrap_or_default().as_secs_f64() * 1000.,
+        all_shown.unwrap_or_default().as_secs_f64() * 1000.
+    );
     check.ok("perf: 500 images open", all_shown.is_some(), "not all images loaded");
     run.settle(500, cx).await;
     run.shot("perf-open");
@@ -998,7 +1258,10 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
                         "pan across the board" => editor.pan_by(if tick < 120 { 24. } else { -24. }, if tick < 120 { 12. } else { -12. }),
                         "zoom in and out on a photo" => {
                             let (w, h, _) = editor.viewport();
-                            editor.zoom_at(editor.camera.z * if tick < 120 { 1.03 } else { 1. / 1.03 }, Some(BoardPoint { x: w / 2., y: h / 2. }));
+                            editor.zoom_at(
+                                editor.camera.z * if tick < 120 { 1.03 } else { 1. / 1.03 },
+                                Some(BoardPoint { x: w / 2., y: h / 2. }),
+                            );
                         }
                         _ => editor.pan_by(if tick < 120 { 30. } else { -30. }, 0.),
                     }
@@ -1023,7 +1286,13 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         stats(label, &frames, paused);
         whole.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p = |q: f64| whole[((whole.len() - 1) as f64 * q).round() as usize];
-        log::info!("artboard: perf {label}: whole window frames p50 {:.2} / p95 {:.2} / max {:.2} ms, over 8.3 ms: {}; ticks whose draw didn't paint the board: {skipped}", p(0.5), p(0.95), whole[whole.len() - 1], whole.iter().filter(|w| **w > 8.33).count());
+        log::info!(
+            "artboard: perf {label}: whole window frames p50 {:.2} / p95 {:.2} / max {:.2} ms, over 8.3 ms: {}; ticks whose draw didn't paint the board: {skipped}",
+            p(0.5),
+            p(0.95),
+            whole[whole.len() - 1],
+            whole.iter().filter(|w| **w > 8.33).count()
+        );
         if label == "zoom in and out on a photo" {
             // Zoomed onto one photo before the next pan: focus a 6000 × 4000 image.
             let _ = run.window.update(cx, |_, _, cx| {

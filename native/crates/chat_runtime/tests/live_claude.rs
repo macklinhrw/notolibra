@@ -57,9 +57,20 @@ fn installed_claude_initializes_without_a_prompt() {
     let session = ClaudeSession::start(&launch, &spec, sink, chat_runtime::tools::Tools::none()).expect("claude initializes");
     let ready = started.elapsed();
     let version = session.version.clone().unwrap_or_default();
-    println!("initialize in {:.0} ms (including the missing-session relaunch): Claude Code {version} (tested: {TESTED})", ready.as_secs_f64() * 1000.);
+    println!(
+        "initialize in {:.0} ms (including the missing-session relaunch): Claude Code {version} (tested: {TESTED})",
+        ready.as_secs_f64() * 1000.
+    );
     assert!(!session.info.resumed, "a missing session starts afresh");
-    let warnings: Vec<String> = events.lock().unwrap().iter().filter_map(|e| match e { RuntimeEvent::Warning { message } => Some(message.clone()), _ => None }).collect();
+    let warnings: Vec<String> = events
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|e| match e {
+            RuntimeEvent::Warning { message } => Some(message.clone()),
+            _ => None,
+        })
+        .collect();
     assert!(warnings.is_empty(), "every launch flag accepted: {warnings:?}");
     let initialized = &session.initialized;
     for key in ["commands", "models", "account"] {
@@ -67,20 +78,29 @@ fn installed_claude_initializes_without_a_prompt() {
     }
     let status = chat_runtime::claude::status_of(initialized);
     println!("models: {:?}", status.models.iter().map(|m| (&m.id, &m.efforts, m.fast_mode, &m.context_windows)).collect::<Vec<_>>());
-    println!("account state: {:?}; version notice: {:?}; commands: {}", status.state, chat_runtime::claude::version_notice(&version), initialized["commands"].as_array().map(Vec::len).unwrap_or(0));
+    println!(
+        "account state: {:?}; version notice: {:?}; commands: {}",
+        status.state,
+        chat_runtime::claude::version_notice(&version),
+        initialized["commands"].as_array().map(Vec::len).unwrap_or(0)
+    );
     println!("manifests: {}", initialized["sdk_mcp_manifests_parked"]);
     // Our MCP server, reached over the control channel.
     let deadline = Instant::now() + Duration::from_secs(10);
     let servers = loop {
         let status = session.control(json!({ "subtype": "mcp_status" })).expect("mcp_status");
-        let connected = status["mcpServers"].as_array().is_some_and(|s| s.iter().any(|s| s["name"] == "second-brain" && s["status"] == "connected"));
+        let connected =
+            status["mcpServers"].as_array().is_some_and(|s| s.iter().any(|s| s["name"] == "second-brain" && s["status"] == "connected"));
         if connected || Instant::now() > deadline {
             break status;
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     println!("mcp_status after {:.0} ms: {servers}", started.elapsed().as_secs_f64() * 1000.);
-    assert!(servers["mcpServers"].as_array().is_some_and(|s| s.iter().any(|s| s["name"] == "second-brain" && s["status"] == "connected")), "{servers}");
+    assert!(
+        servers["mcpServers"].as_array().is_some_and(|s| s.iter().any(|s| s["name"] == "second-brain" && s["status"] == "connected")),
+        "{servers}"
+    );
     let usage = session.control(json!({ "subtype": "get_context_usage", "detail": "summary" })).expect("get_context_usage");
     println!("context: {} of {} tokens", usage["totalTokens"], usage["maxTokens"]);
     assert!(usage["maxTokens"].as_i64().is_some_and(|m| m > 0));
@@ -88,7 +108,11 @@ fn installed_claude_initializes_without_a_prompt() {
     assert_eq!(mode["mode"], "acceptEdits");
     // /usage: read-only, answered without a model call. (Skills are read from disk, `claude_skills`.)
     let usage = session.control(json!({ "subtype": "get_usage" })).expect("get_usage");
-    println!("get_usage: rate limits {}, {:?}", usage["rate_limits_available"], chat_runtime::claude::limits_of(&usage, 0).map(|l| l.windows.len()));
+    println!(
+        "get_usage: rate limits {}, {:?}",
+        usage["rate_limits_available"],
+        chat_runtime::claude::limits_of(&usage, 0).map(|l| l.windows.len())
+    );
     assert!(usage.get("rate_limits_available").is_some());
     let closing = Instant::now();
     session.shutdown(Duration::from_secs(2));

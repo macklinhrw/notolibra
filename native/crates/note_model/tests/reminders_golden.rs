@@ -5,10 +5,10 @@
 //! cases in `America/Los_Angeles` and `UTC`; here those are
 //! `Zone::UsRules(-480)` and `Zone::Fixed(0)`.
 
+use note_model::calendar::date_key_of;
 use note_model::js_date::{JsDate, Zone};
 use note_model::quick_add::{QuickAddContext, SpanKind, parse_quick_add};
 use note_model::reminders::{draft_reminder, extract_reminders, parse_reminder, reminder_label};
-use note_model::calendar::date_key_of;
 use serde_json::{Value, json};
 
 fn zone(name: &str) -> Zone {
@@ -66,10 +66,12 @@ fn reminders_match_the_electron_app() {
             value
         });
         if reminder != case["reminder"] {
-            reminder_failures.push(format!("{} {:?} {input:?}: expected {} got {reminder}", case["zone"], case["moment"], case["reminder"]));
+            reminder_failures
+                .push(format!("{} {:?} {input:?}: expected {} got {reminder}", case["zone"], case["moment"], case["reminder"]));
         }
         let today = date_key_of(now);
-        let quick = parse_quick_add(input, &QuickAddContext { projects: &[], today: &today, inbox: None, now: Some(now), zone: now.zone }, true);
+        let quick =
+            parse_quick_add(input, &QuickAddContext { projects: &[], today: &today, inbox: None, now: Some(now), zone: now.zone }, true);
         let quick = json!({
             "title": quick.title, "date": quick.date, "time": quick.time, "seconds": quick.seconds, "duration": quick.duration,
             "recurrence": quick.recurrence, "priority": quick.priority, "labels": quick.labels,
@@ -89,7 +91,8 @@ fn reminders_match_the_electron_app() {
         let actual = json!({ "text": label.text, "due": label.due, "full": label.full });
         let expected = json!({ "text": case["text"], "due": case["due"], "full": case["full"] });
         if actual != expected {
-            label_failures.push(format!("{} {:?} {} {}: expected {expected} got {actual}", case["zone"], case["moment"], case["date"], case["time"]));
+            label_failures
+                .push(format!("{} {:?} {} {}: expected {expected} got {actual}", case["zone"], case["moment"], case["date"], case["time"]));
         }
     }
     failed += report("reminderLabel", &label_failures, labels.len());

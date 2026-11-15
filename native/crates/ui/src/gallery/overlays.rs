@@ -3,7 +3,6 @@
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::*;
 
-
 use super::story::{code, page, page_header, probe, row, section, specimen};
 use super::{Gallery, readout};
 use crate::components::*;
@@ -47,10 +46,12 @@ pub fn dialog(gallery: &mut Gallery, _: &mut Window, cx: &mut Context<Gallery>) 
             this.demo.dialog_open = false;
             this.act("Confirmed", cx);
         }));
-    let trigger = Button::new("dialog-open").label("Open dialog").outline().icon("app-window").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-        this.demo.dialog_open = true;
-        cx.notify();
-    }));
+    let trigger = Button::new("dialog-open").label("Open dialog").outline().icon("app-window").on_click(cx.listener(
+        |this, _: &ClickEvent, _, cx| {
+            this.demo.dialog_open = true;
+            cx.notify();
+        },
+    ));
     page(cx)
         .child(page_header("Dialog", "A decision or a short task that needs the whole window: focus moves in and stays, Escape or a press outside cancels, Enter confirms. Title the question; name the buttons by what they do.", "ui::Dialog", cx))
         .child(section("Live", Some("Opens over the window. Try Tab, Escape, Enter and a click on the backdrop."), specimen(cx).child(row("Modal", [probe("dialog-open", trigger).into_any_element()], cx)).child(readout(gallery, cx)).child(modal), cx))
@@ -97,8 +98,19 @@ pub fn menu(gallery: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery
             .separator()
             .item(PopupMenuItem::new("Delete").icon(menu_icon("trash")).on_click(e.clone()))
     });
-    let more = Button::new("menu-more").icon("ellipsis").quiet().tooltip("More").dropdown_menu(|menu, _, _| menu.item(PopupMenuItem::new("Pin tab")).item(PopupMenuItem::new("Duplicate")).separator().item(PopupMenuItem::new("Close others")).item(PopupMenuItem::new("Close tab").disabled(true)));
-    let sort = Button::new("menu-sort").label("Sort").icon("arrow-up-down").ghost().with_size(Size::Sm).dropdown_menu(|menu, _, _| menu.label("Sort by").item(PopupMenuItem::new("Name").checked(true)).item(PopupMenuItem::new("Modified")).item(PopupMenuItem::new("Created")));
+    let more = Button::new("menu-more").icon("ellipsis").quiet().tooltip("More").dropdown_menu(|menu, _, _| {
+        menu.item(PopupMenuItem::new("Pin tab"))
+            .item(PopupMenuItem::new("Duplicate"))
+            .separator()
+            .item(PopupMenuItem::new("Close others"))
+            .item(PopupMenuItem::new("Close tab").disabled(true))
+    });
+    let sort = Button::new("menu-sort").label("Sort").icon("arrow-up-down").ghost().with_size(Size::Sm).dropdown_menu(|menu, _, _| {
+        menu.label("Sort by")
+            .item(PopupMenuItem::new("Name").checked(true))
+            .item(PopupMenuItem::new("Modified"))
+            .item(PopupMenuItem::new("Created"))
+    });
 
     // Open menus, drawn in place: the same PopupMenu the triggers open,
     // with a highlighted row, shortcuts, a check, a disabled row and an
@@ -128,7 +140,12 @@ pub fn menu(gallery: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery
                     .item(PopupMenuItem::new("Modified"))
                     .item(PopupMenuItem::new("Created"))
                     .separator()
-                    .submenu("Group by", window, cx, |menu, _, _| menu.item(PopupMenuItem::new("None")).item(PopupMenuItem::new("Folder").checked(true)).item(PopupMenuItem::new("Tag")).min_w(px(160.)))
+                    .submenu("Group by", window, cx, |menu, _, _| {
+                        menu.item(PopupMenuItem::new("None"))
+                            .item(PopupMenuItem::new("Folder").checked(true))
+                            .item(PopupMenuItem::new("Tag"))
+                            .min_w(px(160.))
+                    })
                     .highlighted(5)
                     .min_w(px(200.))
             })
@@ -144,7 +161,8 @@ pub fn menu(gallery: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery
         .child(MenuRow::new("ctx-turn", "Turn into task").icon("square-check"))
         .child(menu_separator(cx))
         .child(MenuRow::new("ctx-delete", "Delete block").icon("trash").danger());
-    let labelled = |what: &'static str, el: AnyElement| div().flex().flex_col().gap(px(10.)).child(super::story::caption(what, cx)).child(el);
+    let labelled =
+        |what: &'static str, el: AnyElement| div().flex().flex_col().gap(px(10.)).child(super::story::caption(what, cx)).child(el);
     let open = div()
         .key_context(SPECIMEN_CONTEXT)
         .flex()
@@ -154,9 +172,15 @@ pub fn menu(gallery: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery
         .pb(px(16.))
         .rounded(crate::tokens::radius::LG)
         .bg(c.background)
-        .child(labelled("Dropdown: highlighted row, shortcuts, a check, a disabled row", div().flex_none().w(px(240.)).child(dropdown).into_any_element()))
+        .child(labelled(
+            "Dropdown: highlighted row, shortcuts, a check, a disabled row",
+            div().flex_none().w(px(240.)).child(dropdown).into_any_element(),
+        ))
         .child(labelled("Context menu (Panel + MenuRow): hints, danger", context.into_any_element()))
-        .child(labelled("Submenu open beside its row", div().flex_none().w(px(370.)).h(px(220.)).child(div().w(px(200.)).child(submenu)).into_any_element()));
+        .child(labelled(
+            "Submenu open beside its row",
+            div().flex_none().w(px(370.)).h(px(220.)).child(div().w(px(200.)).child(submenu)).into_any_element(),
+        ));
     page(cx)
         .child(page_header("Menu", "Commands for a thing, from a button or a right-click. ↑ ↓ and Enter; Escape closes. Group with separators; check marks show the current choice.", "gpui_kit::component::menu · ui::Panel + ui::MenuRow", cx))
         .child(section("Open", Some("Menus as they open, over the window's colour: rows 28 px, a 16 px icon column, shortcuts at the right, separators inset to the labels."), open, cx))

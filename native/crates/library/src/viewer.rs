@@ -54,7 +54,15 @@ pub struct ViewerPreferences {
 
 impl Default for ViewerPreferences {
     fn default() -> Self {
-        ViewerPreferences { scroll: ScrollAction::Zoom, video_scroll: VideoScroll::Progress, remember_zoom: true, auto_play: true, loop_short: true, remember_position: true, navigator: true }
+        ViewerPreferences {
+            scroll: ScrollAction::Zoom,
+            video_scroll: VideoScroll::Progress,
+            remember_zoom: true,
+            auto_play: true,
+            loop_short: true,
+            remember_position: true,
+            navigator: true,
+        }
     }
 }
 
@@ -114,13 +122,18 @@ pub fn smart_view(name: &str, w: f64, h: f64, stage_w: f64, stage_h: f64, mode: 
 /// `clampView`: the picture covers the stage on axes where it is larger, and
 /// is centred where it is smaller.
 pub fn clamp_view(view: View, w: f64, h: f64, stage_w: f64, stage_h: f64) -> View {
-    let axis = |offset: f64, size: f64, stage: f64| if size <= stage { 0. } else { offset.min((size - stage) / 2.).max(-(size - stage) / 2.) };
+    let axis =
+        |offset: f64, size: f64, stage: f64| if size <= stage { 0. } else { offset.min((size - stage) / 2.).max(-(size - stage) / 2.) };
     View { zoom: view.zoom, x: axis(view.x, w * view.zoom, stage_w), y: axis(view.y, h * view.zoom, stage_h) }
 }
 
 /// One frame of easing toward `goal`; the second value says it arrived.
 pub fn ease(current: View, goal: View) -> (View, bool) {
-    let next = View { zoom: current.zoom + (goal.zoom - current.zoom) * EASE, x: current.x + (goal.x - current.x) * EASE, y: current.y + (goal.y - current.y) * EASE };
+    let next = View {
+        zoom: current.zoom + (goal.zoom - current.zoom) * EASE,
+        x: current.x + (goal.x - current.x) * EASE,
+        y: current.y + (goal.y - current.y) * EASE,
+    };
     let done = (next.zoom - goal.zoom).abs() < goal.zoom * 0.002 && (next.x - goal.x).abs() < 0.5 && (next.y - goal.y).abs() < 0.5;
     if done { (goal, true) } else { (next, false) }
 }
@@ -283,15 +296,21 @@ pub enum ViewerCommand {
     Mute,
     /// Frames (1/30 s) to step, paused.
     Frame(f64),
-    Speed { up: bool },
+    Speed {
+        up: bool,
+    },
     Volume(f64),
     /// Seconds; [`seek_step`] of a full notch, at least 1 s.
-    Seek { forward: bool },
+    Seek {
+        forward: bool,
+    },
     Step(i64),
     First,
     Last,
     Pan(f64),
-    Ladder { up: bool },
+    Ladder {
+        up: bool,
+    },
     ActualSize,
     Fit,
     ToggleFitWindow,
@@ -320,7 +339,9 @@ pub fn viewer_key(key: &Key, kind: crate::model::FileKind, readonly: bool) -> Op
             // `k` as well (YouTube's): in the app's Vim mode Space is the leader.
             " " | "k" => return Some(ViewerCommand::PlayPause),
             "m" | "M" if !key.r#mod => return Some(ViewerCommand::Mute),
-            "[" | "]" | "{" | "}" => return Some(ViewerCommand::Frame(if name == "]" || name == "}" { 1. } else { -1. } * if key.shift { 10. } else { 1. })),
+            "[" | "]" | "{" | "}" => {
+                return Some(ViewerCommand::Frame(if name == "]" || name == "}" { 1. } else { -1. } * if key.shift { 10. } else { 1. }));
+            }
             ">" | "<" if key.shift => return Some(ViewerCommand::Speed { up: name == ">" }),
             "ArrowUp" | "ArrowDown" if key.r#mod => return Some(ViewerCommand::Volume(if name == "ArrowUp" { 0.05 } else { -0.05 })),
             "ArrowLeft" | "ArrowRight" if key.r#mod => return Some(ViewerCommand::Seek { forward: name == "ArrowRight" }),

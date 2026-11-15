@@ -25,7 +25,10 @@ pub fn now_ms() -> Millis {
 /// The old banner's "Don't ask again".
 fn declined_before() -> bool {
     let file = super::store_root().join("chat-resume.json");
-    std::fs::read(file).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|v| v["never"] == serde_json::Value::Bool(true))
+    std::fs::read(file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        .is_some_and(|v| v["never"] == serde_json::Value::Bool(true))
 }
 
 /// The setting's value, or the default when it isn't set.

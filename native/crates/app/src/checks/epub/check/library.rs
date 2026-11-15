@@ -148,27 +148,49 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     .map(|(p, n, t, s)| (p.to_string(), n.to_string(), *t, *s))
     .collect();
     let folders = read(run, cx, |books| books.folders()).unwrap_or_default();
-    check.ok("the folders: sort prefix hidden, wrapper folders and a one-folder chain folded, a numbered series", listed && folders == expected, format!("{folders:?}"));
+    check.ok(
+        "the folders: sort prefix hidden, wrapper folders and a one-folder chain folded, a numbered series",
+        listed && folders == expected,
+        format!("{folders:?}"),
+    );
 
     let home = read(run, cx, |books| (books.stacks(), books.sections(), books.tree_rows())).unwrap_or_default();
     check.ok(
         "Home shows the top folders as stacks, the book outside them and Recently added",
-        home.0 == ["Books/Fiction", "Books/Philosophy"] && home.1.first().is_some_and(|(title, books)| title == "Not in a folder" && books == &[BOOK.to_owned()]) && home.1.get(1).is_some_and(|(title, books)| title == "Recently added" && books.len() == 8) && home.2 == ["Books/Fiction", "Books/Philosophy"],
+        home.0 == ["Books/Fiction", "Books/Philosophy"]
+            && home.1.first().is_some_and(|(title, books)| title == "Not in a folder" && books == &[BOOK.to_owned()])
+            && home.1.get(1).is_some_and(|(title, books)| title == "Recently added" && books.len() == 8)
+            && home.2 == ["Books/Fiction", "Books/Philosophy"],
         format!("{home:?}"),
     );
 
     // A click on a folder opens it and unfolds it; a second folds it.
     let clicked = click_row(run, cx, "Books/Fiction").await;
-    let opened = read(run, cx, |books| (books.view().clone(), books.stacks(), books.tree_rows())).unwrap_or((View::Home, Vec::new(), Vec::new()));
+    let opened =
+        read(run, cx, |books| (books.view().clone(), books.stacks(), books.tree_rows())).unwrap_or((View::Home, Vec::new(), Vec::new()));
     check.ok(
         "clicking a folder in the sidebar opens it, with its folders as stacks, and unfolds it",
-        clicked && opened.0 == View::Folder("Books/Fiction".into()) && opened.1 == ["Books/Fiction/0A-Current", "Books/Fiction/Original Dune series", "Books/Fiction/Unorganized"] && opened.2 == ["Books/Fiction", "Books/Fiction/0A-Current", "Books/Fiction/Original Dune series", "Books/Fiction/Unorganized", "Books/Philosophy"],
+        clicked
+            && opened.0 == View::Folder("Books/Fiction".into())
+            && opened.1 == ["Books/Fiction/0A-Current", "Books/Fiction/Original Dune series", "Books/Fiction/Unorganized"]
+            && opened.2
+                == [
+                    "Books/Fiction",
+                    "Books/Fiction/0A-Current",
+                    "Books/Fiction/Original Dune series",
+                    "Books/Fiction/Unorganized",
+                    "Books/Philosophy",
+                ],
         format!("{clicked} {opened:?}"),
     );
     run.shot("library-folder");
     click_row(run, cx, "Books/Fiction").await;
     let folded = read(run, cx, |books| (books.view().clone(), books.tree_rows())).unwrap_or((View::Home, Vec::new()));
-    check.ok("clicking the open folder again folds it", folded.0 == View::Folder("Books/Fiction".into()) && folded.1 == ["Books/Fiction", "Books/Philosophy"], format!("{folded:?}"));
+    check.ok(
+        "clicking the open folder again folds it",
+        folded.0 == View::Folder("Books/Fiction".into()) && folded.1 == ["Books/Fiction", "Books/Philosophy"],
+        format!("{folded:?}"),
+    );
     click_row(run, cx, "Books/Fiction").await;
 
     // A series lists in volume order, whatever the order chosen.
@@ -176,7 +198,12 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     let series = read(run, cx, |books| (books.view().clone(), paths(books.cards()))).unwrap_or((View::Home, Vec::new()));
     check.ok(
         "a numbered series lists its books in volume order",
-        series.0 == View::Folder("Books/Fiction/Original Dune series".into()) && series.1 == ["Books/Fiction/Original Dune series/1 - Dune - Frank Herbert.epub", "Books/Fiction/Original Dune series/2 - Dune Messiah - Frank Herbert.epub"],
+        series.0 == View::Folder("Books/Fiction/Original Dune series".into())
+            && series.1
+                == [
+                    "Books/Fiction/Original Dune series/1 - Dune - Frank Herbert.epub",
+                    "Books/Fiction/Original Dune series/2 - Dune Messiah - Frank Herbert.epub",
+                ],
         format!("{series:?}"),
     );
     run.frames(800, cx).await;
@@ -186,10 +213,17 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     act(run, cx, |books, window, cx| books.go(View::Folder("Books/Fiction".into()), window, cx));
     act(run, cx, |books, _, cx| books.set_nested(true, cx));
     run.frames(800, cx).await;
-    let nested = read(run, cx, |books| books.sections().into_iter().map(|(title, books)| (title, books.len())).collect::<Vec<_>>()).unwrap_or_default();
+    let nested = read(run, cx, |books| books.sections().into_iter().map(|(title, books)| (title, books.len())).collect::<Vec<_>>())
+        .unwrap_or_default();
     check.ok(
         "Show books in subfolders lists every book inside, folder by folder",
-        nested == [("Current".to_owned(), 1), ("Current › Hyperion Cantos".to_owned(), 2), ("Original Dune series".to_owned(), 2), ("Unorganized".to_owned(), 1)],
+        nested
+            == [
+                ("Current".to_owned(), 1),
+                ("Current › Hyperion Cantos".to_owned(), 2),
+                ("Original Dune series".to_owned(), 2),
+                ("Unorganized".to_owned(), 1),
+            ],
         format!("{nested:?}"),
     );
     run.shot("library-nested");
@@ -204,7 +238,10 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     let everywhere = read(run, cx, |books| paths(books.cards())).unwrap_or_default();
     check.ok(
         "search looks in the folder shown, and Search all books everywhere",
-        dune.len() == 2 && dune.iter().all(|p| p.contains("Dune")) && outside.is_empty() && everywhere == ["Books/Philosophy/Meditations -- Marcus Aurelius.epub"],
+        dune.len() == 2
+            && dune.iter().all(|p| p.contains("Dune"))
+            && outside.is_empty()
+            && everywhere == ["Books/Philosophy/Meditations -- Marcus Aurelius.epub"],
         format!("{dune:?} {outside:?} {everywhere:?}"),
     );
     act(run, cx, |books, window, cx| books.type_search("", false, window, cx));
@@ -216,19 +253,26 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     run.frames(500, cx).await;
     run.shot("library-goto");
     let mut hyper = Vec::new();
-    act(run, cx, |books, window, cx| hyper = books.type_goto("hyper", &[ui::InputKey::Enter { secondary: false, shift: false }], window, cx));
+    act(run, cx, |books, window, cx| {
+        hyper = books.type_goto("hyper", &[ui::InputKey::Enter { secondary: false, shift: false }], window, cx)
+    });
     run.frames(300, cx).await;
     let went = read(run, cx, |books| (books.view().clone(), books.tree_rows())).unwrap_or((View::Home, Vec::new()));
     check.ok(
         "Go to folder finds folders by name, and Enter opens one with its trail unfolded",
-        found.first().map(String::as_str) == Some("Books/Fiction/0A-Current") && hyper == [HYPERION] && went.0 == View::Folder(HYPERION.into()) && went.1.contains(&HYPERION.to_owned()),
+        found.first().map(String::as_str) == Some("Books/Fiction/0A-Current")
+            && hyper == [HYPERION]
+            && went.0 == View::Folder(HYPERION.into())
+            && went.1.contains(&HYPERION.to_owned()),
         format!("{found:?} {hyper:?} {went:?}"),
     );
 
     // The view is pane state.
     let saved = cx.update(|cx| {
         let ws = run.workspace.read(cx);
-        ws.ordered_panes().into_iter().find_map(|id| ws.pane(&id).filter(|p| p.kind == "ebooks").and_then(|p| p.state.get("booksView").and_then(|v| v.as_str()).map(str::to_owned)))
+        ws.ordered_panes().into_iter().find_map(|id| {
+            ws.pane(&id).filter(|p| p.kind == "ebooks").and_then(|p| p.state.get("booksView").and_then(|v| v.as_str()).map(str::to_owned))
+        })
     });
     check.ok("the folder shown is saved with the pane", saved.as_deref() == Some(&format!("/{HYPERION}")[..]), format!("{saved:?}"));
 
@@ -239,7 +283,11 @@ pub(super) async fn run(run: &Run, check: &mut Check, vault: &Path, cx: &mut Asy
     run.frames(500, cx).await;
     run.shot("library-narrow");
     let shown = read(run, cx, |books| books.rail_over()).unwrap_or(false);
-    check.ok("a narrow pane hides the sidebar, and its button shows it over the shelf", hidden && shown, format!("hidden {hidden}, shown {shown}"));
+    check.ok(
+        "a narrow pane hides the sidebar, and its button shows it over the shelf",
+        hidden && shown,
+        format!("hidden {hidden}, shown {shown}"),
+    );
     crate::capture::mac::set_content_size(run.ns(), 1600., 1000.);
     run.frames(300, cx).await;
 }

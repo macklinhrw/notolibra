@@ -402,7 +402,19 @@ mod tests {
         let lines = arrange(&found(2, 1, 1, 1, 1), Kind::All);
         assert_eq!(
             shape(&lines),
-            ["# Pages 2", "p0.md", "p1.md", "# Drawings & boards 1", "d0.md", "# Blocks 1", "b0.md", "# Web 1", "W0", "# Applets 1", "tasks"]
+            [
+                "# Pages 2",
+                "p0.md",
+                "p1.md",
+                "# Drawings & boards 1",
+                "d0.md",
+                "# Blocks 1",
+                "b0.md",
+                "# Web 1",
+                "W0",
+                "# Applets 1",
+                "tasks"
+            ]
         );
     }
 
@@ -410,7 +422,10 @@ mod tests {
     fn meaning_follows_pages_without_the_pages_listed() {
         let mut f = found(2, 0, 1, 0, 0);
         f.meaning = ["p1.md", "m0.md", "m1.md"].iter().map(|p| hit(HitKind::Block, p)).collect();
-        assert_eq!(shape(&arrange(&f, Kind::All)), ["# Pages 2", "p0.md", "p1.md", "# By meaning 2", "m0.md", "m1.md", "# Blocks 1", "b0.md"]);
+        assert_eq!(
+            shape(&arrange(&f, Kind::All)),
+            ["# Pages 2", "p0.md", "p1.md", "# By meaning 2", "m0.md", "m1.md", "# Blocks 1", "b0.md"]
+        );
         assert_eq!(shape(&arrange(&f, Kind::Meaning)), ["# By meaning 3", "p1.md", "m0.md", "m1.md"]);
     }
 

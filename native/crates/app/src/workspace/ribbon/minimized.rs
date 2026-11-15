@@ -47,8 +47,20 @@ impl MinimizedPanel {
         let c = *ui::colors(cx);
         let id = entry.id.clone();
         let leading = match &entry.favicon {
-            Some(icon) => div().flex_none().size(px(24.)).flex().items_center().justify_center().child(img(icon.clone()).size(px(16.))).into_any_element(),
-            None => IconTile::new(crate::workspace::render::icon_name(&entry.kind)).tone(Tone::Accent).round().box_size(px(24.)).icon_size(IconSize::Sm).into_any_element(),
+            Some(icon) => div()
+                .flex_none()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(icon.clone()).size(px(16.)))
+                .into_any_element(),
+            None => IconTile::new(crate::workspace::render::icon_name(&entry.kind))
+                .tone(Tone::Accent)
+                .round()
+                .box_size(px(24.))
+                .icon_size(IconSize::Sm)
+                .into_any_element(),
         };
         let more = (entry.tabs > 1).then(|| format!("{} tabs", entry.tabs));
         let description = match (&entry.agent, &entry.site) {
@@ -118,10 +130,24 @@ impl Render for MinimizedPanel {
             .border_color(c.border)
             .gap(px(4.))
             .child(div().flex_1().text_style(Type::Title).child("Minimized tabs"))
-            .when(entries.len() > 1, |h| h.child(Button::new("minimized-restore-all").label("Restore all").icon("eye").ghost().small().on_click(cx.listener(|this, _, window, cx| this.restore_all(window, cx)))));
+            .when(entries.len() > 1, |h| {
+                h.child(
+                    Button::new("minimized-restore-all")
+                        .label("Restore all")
+                        .icon("eye")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, window, cx| this.restore_all(window, cx))),
+                )
+            });
         let mut list = div().id("minimized-scroll").flex().flex_col().gap(px(2.)).p(px(6.)).min_h_0().overflow_y_scroll();
         if entries.is_empty() {
-            list = list.child(EmptyState::new("Nothing is minimized").icon("eye").description("Minimized tabs and panes, and pages agents open as they browse, show here.").py(px(28.)));
+            list = list.child(
+                EmptyState::new("Nothing is minimized")
+                    .icon("eye")
+                    .description("Minimized tabs and panes, and pages agents open as they browse, show here.")
+                    .py(px(28.)),
+            );
         }
         for entry in entries {
             list = list.child(self.row(entry, cx));
@@ -132,7 +158,10 @@ impl Render for MinimizedPanel {
             .track_focus(&self.focus)
             // press-outside: the ribbon button is excluded by its bounds and toggles it itself (`activate`).
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("minimized", cx).is_some_and(|b| b.contains(&event.position)));
+                let on_button = this
+                    .ribbon
+                    .upgrade()
+                    .is_some_and(|r| r.read(cx).button_bounds("minimized", cx).is_some_and(|b| b.contains(&event.position)));
                 if !on_button {
                     this.close(cx);
                 }

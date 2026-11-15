@@ -19,9 +19,12 @@
 
 use crate::editor::layout::{self, LineDecorations, LineLayout, Metrics};
 use crate::editor::theme::Theme;
-use gpui_kit::gpui;
-use gpui::{App, Bounds, CursorStyle, Element, ElementId, GlobalElementId, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels, Style, Window, point, px, size};
 use crate::markdown_blocks::{Formula, Snippets};
+use gpui::{
+    App, Bounds, CursorStyle, Element, ElementId, GlobalElementId, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels,
+    Style, Window, point, px, size,
+};
+use gpui_kit::gpui;
 #[path = "markdown_actions.rs"]
 mod actions;
 pub use actions::{ActionBlock, ActionKind, BlockActions, ToolbarState};
@@ -82,14 +85,30 @@ pub fn chunks(text: &str) -> usize {
 
 /// A live-preview note at the palette's size: 14 px text, code at 12.5 px.
 pub fn live_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.), code_font_size: px(12.5), code_line_height: px(20.), reading: false, source: false, chat: false }
+    Metrics {
+        font_size: px(14.),
+        line_height: px(22.),
+        code_font_size: px(12.5),
+        code_line_height: px(20.),
+        reading: false,
+        source: false,
+        chat: false,
+    }
 }
 
 /// Chat typography (T3 Code's `.chat-markdown`, upstream 67eebaca2): 14 px
 /// prose at 1.6, code at 13 px `leading-snug` (18 px), chat headings and
 /// code blocks (`Metrics::chat`). Lay out a [`MessageDoc::chat`] with it.
 pub fn chat_metrics() -> Metrics {
-    Metrics { font_size: px(14.), line_height: px(22.4), code_font_size: px(13.), code_line_height: px(18.), reading: true, source: false, chat: true }
+    Metrics {
+        font_size: px(14.),
+        line_height: px(22.4),
+        code_font_size: px(13.),
+        code_line_height: px(18.),
+        reading: true,
+        source: false,
+        chat: true,
+    }
 }
 
 #[derive(Default)]
@@ -158,7 +177,24 @@ impl MessageDoc {
     }
 
     fn empty(streaming: bool) -> MessageDoc {
-        MessageDoc { text: String::new(), lines: Vec::new(), tail_start: 0, width: px(0.), streaming, tokens: HashMap::new(), snippets: Snippets::default(), selection: None, chips: None, shaped: 0, live: false, find: FindMarks::default(), actions: Default::default(), chat: false, shown_at: RefCell::new(HashMap::new()), extras: Default::default() }
+        MessageDoc {
+            text: String::new(),
+            lines: Vec::new(),
+            tail_start: 0,
+            width: px(0.),
+            streaming,
+            tokens: HashMap::new(),
+            snippets: Snippets::default(),
+            selection: None,
+            chips: None,
+            shaped: 0,
+            live: false,
+            find: FindMarks::default(),
+            actions: Default::default(),
+            chat: false,
+            shown_at: RefCell::new(HashMap::new()),
+            extras: Default::default(),
+        }
     }
 
     /// A chat message (lay it out with [`chat_metrics`]): chat's denser
@@ -226,7 +262,8 @@ impl MessageDoc {
         let text = std::mem::take(&mut self.text);
         let chunk = &text[start as usize..];
         let tree = markdown::parse(chunk);
-        let decorations = live_preview::preview_decorations(chunk, &tree, &live_preview::PreviewInput { reading: !self.live, ..Default::default() });
+        let decorations =
+            live_preview::preview_decorations(chunk, &tree, &live_preview::PreviewInput { reading: !self.live, ..Default::default() });
         let ranges = crate::editor::view::split_lines(chunk);
         let mut split = layout::split_decorations(&decorations, &ranges);
         let rhythm = if self.live { Vec::new() } else { crate::editor::reading::rhythm(chunk, &tree, &ranges, self.chat) };
@@ -280,7 +317,12 @@ impl MessageDoc {
             let layout = old
                 .get(index)
                 .filter(|_| appended)
-                .filter(|o| o.range == range && self.text[o.range.start as usize..o.range.end as usize] == self.text[range.start as usize..range.end as usize] && o.decorations == decorations && o.formulas == formulas)
+                .filter(|o| {
+                    o.range == range
+                        && self.text[o.range.start as usize..o.range.end as usize] == self.text[range.start as usize..range.end as usize]
+                        && o.decorations == decorations
+                        && o.formulas == formulas
+                })
                 .and_then(|o| o.layout.clone());
             self.lines.push(Line { range, decorations, formulas, layout, origin: Cell::new(None) });
         }
@@ -352,7 +394,10 @@ impl MessageDoc {
                 .entry(key)
                 .or_insert_with(|| {
                     Rc::new(match (syntax, language) {
-                        (Some(id), _) => code_syntax::highlight_snippet(id, code).into_iter().filter_map(|t| syntax_class(t.style.color).map(|class| (t.start..t.end, class))).collect(),
+                        (Some(id), _) => code_syntax::highlight_snippet(id, code)
+                            .into_iter()
+                            .filter_map(|t| syntax_class(t.style.color).map(|class| (t.start..t.end, class)))
+                            .collect(),
                         (None, Some(language)) => code_highlight::highlight(&language, code),
                         (None, None) => Vec::new(),
                     })
@@ -398,7 +443,8 @@ impl MessageDoc {
                 let layout = if line.formulas.is_empty() {
                     layout::layout_line(text, &line.decorations, width, theme, metrics, window)
                 } else {
-                    let decorations = crate::markdown_blocks::with_formulas(&line.decorations, &line.formulas, width, theme, metrics, window);
+                    let decorations =
+                        crate::markdown_blocks::with_formulas(&line.decorations, &line.formulas, width, theme, metrics, window);
                     layout::layout_line(text, &decorations, width, theme, metrics, window)
                 };
                 line.layout = Some(Rc::new(layout));
@@ -412,7 +458,15 @@ impl MessageDoc {
     }
 
     /// Paints `lines` (all when `None`) from `origin`, those inside `visible`.
-    pub fn paint(&self, origin: gpui::Point<Pixels>, lines: Option<Range<usize>>, visible: Bounds<Pixels>, theme: &Theme, window: &mut Window, cx: &mut App) {
+    pub fn paint(
+        &self,
+        origin: gpui::Point<Pixels>,
+        lines: Option<Range<usize>>,
+        visible: Bounds<Pixels>,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let mut y = origin.y;
         let range = lines.unwrap_or(0..self.lines.len());
         let range = range.start.min(self.lines.len())..range.end.min(self.lines.len());
@@ -469,7 +523,14 @@ impl MessageDoc {
             bottom_left: if round_bottom { radius } else { px(0.) },
             bottom_right: if round_bottom { radius } else { px(0.) },
         };
-        window.paint_quad(gpui::quad(Bounds::new(point(origin.x, top), size(self.width, height)), corners, code_fill(theme), px(0.), gpui::transparent_black(), Default::default()));
+        window.paint_quad(gpui::quad(
+            Bounds::new(point(origin.x, top), size(self.width, height)),
+            corners,
+            code_fill(theme),
+            px(0.),
+            gpui::transparent_black(),
+            Default::default(),
+        ));
     }
 
     /// While a chat reply streams, a line fades in over 600 ms from when it
@@ -558,16 +619,19 @@ impl MessageDoc {
     pub fn point_for(&self, offset: u32) -> Option<gpui::Point<Pixels>> {
         let line = self.lines.iter().find(|l| {
             let Some(layout) = l.layout.as_ref().filter(|l| l.height > px(0.)) else { return false };
-            (l.range.start <= offset && offset <= l.range.end) || self.table_cells(l, layout).iter().any(|(_, _, r)| r.start <= offset && offset <= r.end)
+            (l.range.start <= offset && offset <= l.range.end)
+                || self.table_cells(l, layout).iter().any(|(_, _, r)| r.start <= offset && offset <= r.end)
         })?;
         let (origin, layout) = (line.origin.get()?, line.layout.as_ref()?);
         if layout.block.is_some() {
             // In a table cell: on that character.
             if offset > line.range.start
-                && let Some((cell, shown, range)) = self.table_cells(line, layout).into_iter().find(|(_, _, r)| r.start <= offset && offset <= r.end)
+                && let Some((cell, shown, range)) =
+                    self.table_cells(line, layout).into_iter().find(|(_, _, r)| r.start <= offset && offset <= r.end)
             {
                 let raw = self.text.get(range.start as usize..).unwrap_or("");
-                let (row, x) = cell.layout.caret(crate::editor::blocks::cell_shown_offset(shown, raw, (offset - range.start) as usize) as u32);
+                let (row, x) =
+                    cell.layout.caret(crate::editor::blocks::cell_shown_offset(shown, raw, (offset - range.start) as usize) as u32);
                 let row = &cell.layout.rows[row];
                 return Some(origin + cell.text_origin + point(x, row.y + row.height / 2.));
             }
@@ -669,8 +733,16 @@ impl MessageDoc {
 
     /// A table's cells: each drawn cell, its shown text, and its source
     /// range in the message.
-    fn table_cells<'a>(&'a self, line: &'a Line, layout: &'a LineLayout) -> Vec<(&'a crate::editor::blocks::CellText, &'a str, Range<u32>)> {
-        let (Some(block), Some(crate::editor::blocks::BlockKind::Table(table))) = (&layout.block, line.decorations.block.as_ref().map(|b| &b.kind)) else { return Vec::new() };
+    fn table_cells<'a>(
+        &'a self,
+        line: &'a Line,
+        layout: &'a LineLayout,
+    ) -> Vec<(&'a crate::editor::blocks::CellText, &'a str, Range<u32>)> {
+        let (Some(block), Some(crate::editor::blocks::BlockKind::Table(table))) =
+            (&layout.block, line.decorations.block.as_ref().map(|b| &b.kind))
+        else {
+            return Vec::new();
+        };
         block
             .cells
             .iter()
@@ -694,7 +766,8 @@ impl MessageDoc {
             return None;
         }
         let near = block.cell_near(local)?;
-        let (cell, shown, range) = self.table_cells(line, layout).into_iter().find(|(c, _, _)| c.row == near.row && c.column == near.column)?;
+        let (cell, shown, range) =
+            self.table_cells(line, layout).into_iter().find(|(c, _, _)| c.row == near.row && c.column == near.column)?;
         let raw = self.text.get(range.start as usize..)?;
         Some(range.start + crate::editor::blocks::cell_source_offset(shown, raw, cell.offset_at(local) as usize) as u32)
     }
@@ -862,7 +935,15 @@ impl MessageDoc {
         }
     }
 
-    fn paint_selection(&self, line: &Line, layout: &LineLayout, origin: gpui::Point<Pixels>, selected: &Range<u32>, theme: &Theme, window: &mut Window) {
+    fn paint_selection(
+        &self,
+        line: &Line,
+        layout: &LineLayout,
+        origin: gpui::Point<Pixels>,
+        selected: &Range<u32>,
+        theme: &Theme,
+        window: &mut Window,
+    ) {
         let (start, end) = (line.range.start, line.range.end);
         if layout.block.is_some() {
             let cells = self.table_cells(line, layout);
@@ -874,8 +955,11 @@ impl MessageDoc {
                         continue;
                     }
                     let raw = self.text.get(range.start as usize..).unwrap_or("");
-                    let from = crate::editor::blocks::cell_shown_offset(shown, raw, (selected.start.max(range.start) - range.start) as usize) as u32;
-                    let to = crate::editor::blocks::cell_shown_offset(shown, raw, (selected.end.min(range.end) - range.start) as usize) as u32;
+                    let from =
+                        crate::editor::blocks::cell_shown_offset(shown, raw, (selected.start.max(range.start) - range.start) as usize)
+                            as u32;
+                    let to =
+                        crate::editor::blocks::cell_shown_offset(shown, raw, (selected.end.min(range.end) - range.start) as usize) as u32;
                     let at = origin + cell.text_origin;
                     for (x, y, w, h) in cell.layout.selection_rects(from, to, cell.cell.size.width - px(24.)) {
                         window.paint_quad(gpui::fill(Bounds::new(point(at.x + x, at.y + y), size(w, h)), theme.selection));
@@ -955,14 +1039,21 @@ impl Element for MarkdownElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        _cx: &mut App,
+    ) -> (LayoutId, ()) {
         // Laid out at the width it is given, never at the widths flex
         // layout probes with, so measuring never reshapes lines.
         let mut style = Style::default();
         if self.hug.is_none() {
             style.size.width = self.width.into();
         }
-        let (doc, theme, metrics, hug, width, lines) = (self.doc.clone(), self.theme.clone(), self.metrics, self.hug, self.width, self.lines.clone());
+        let (doc, theme, metrics, hug, width, lines) =
+            (self.doc.clone(), self.theme.clone(), self.metrics, self.hug, self.width, self.lines.clone());
         let id = window.request_measured_layout(style, move |_, _, window, _| {
             crate::message_perf::time(|| {
                 crate::message_perf::timed("layout", || {
@@ -978,13 +1069,34 @@ impl Element for MarkdownElement {
         (id, ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, cx: &mut App) -> actions::ActionsPrepaint {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) -> actions::ActionsPrepaint {
         self.prepaint_actions(bounds, window, cx)
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut actions::ActionsPrepaint, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        prepaint: &mut actions::ActionsPrepaint,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let visible = window.content_mask().bounds.intersect(&bounds);
-        crate::message_perf::time(|| crate::message_perf::timed("paint", || self.doc.borrow().paint(bounds.origin, self.lines.clone(), visible, &self.theme, window, cx)));
+        crate::message_perf::time(|| {
+            crate::message_perf::timed("paint", || {
+                self.doc.borrow().paint(bounds.origin, self.lines.clone(), visible, &self.theme, window, cx)
+            })
+        });
         // Links show the pointing hand, as everywhere else in the app.
         for rect in self.doc.borrow().link_rects(self.lines.clone()) {
             if rect.intersects(&visible) {
@@ -1010,7 +1122,8 @@ mod tests {
     #[test]
     fn tables_callouts_and_formulas() {
         use crate::editor::blocks::BlockKind;
-        let text = "| a | $b^2$ |\n| - | - |\n| 1 | 2 |\n\n> [!note] Title $t$\n> body $\\beta$\n\nInline $x^2$ here.\n\n$$\ny = 1\n$$\n\nEnd.";
+        let text =
+            "| a | $b^2$ |\n| - | - |\n| 1 | 2 |\n\n> [!note] Title $t$\n> body $\\beta$\n\nInline $x^2$ here.\n\n$$\ny = 1\n$$\n\nEnd.";
         let doc = MessageDoc::new(text, false);
         let kind = |i: usize| match doc.lines[i].decorations.block.as_ref().map(|b| &b.kind) {
             Some(BlockKind::Table(t)) => format!("table {} read-only {}", t.rows.len(), t.read_only),
@@ -1021,7 +1134,9 @@ mod tests {
         assert!(doc.lines[1].decorations.hidden && doc.lines[2].decorations.hidden);
         assert_eq!(kind(4), "callout Title $t$");
         // Formulas in cells and callouts typeset with the block, as in notes.
-        let formula = |d: &LineDecorations| d.replacements.iter().any(|r| matches!(&r.widget, Some(live_preview::Widget::Math { source, .. }) if !source.is_empty()));
+        let formula = |d: &LineDecorations| {
+            d.replacements.iter().any(|r| matches!(&r.widget, Some(live_preview::Widget::Math { source, .. }) if !source.is_empty()))
+        };
         match doc.lines[0].decorations.block.as_ref().map(|b| &b.kind) {
             Some(BlockKind::Table(t)) => assert!(formula(&t.rows[0][1].1) && !formula(&t.rows[0][0].1)),
             _ => unreachable!(),
@@ -1071,7 +1186,12 @@ mod tests {
         }
         let full = MessageDoc::new(text, false);
         // While streaming, decorations match except the code block's colours (added at the end).
-        let plain = |doc: &MessageDoc| doc.lines.iter().map(|l| (l.range.clone(), l.decorations.style.clone(), l.decorations.marks.clone(), l.decorations.hidden)).collect::<Vec<_>>();
+        let plain = |doc: &MessageDoc| {
+            doc.lines
+                .iter()
+                .map(|l| (l.range.clone(), l.decorations.style.clone(), l.decorations.marks.clone(), l.decorations.hidden))
+                .collect::<Vec<_>>()
+        };
         assert_eq!(plain(&streamed), plain(&full));
         assert_eq!(starts(&streamed), starts(&full));
         streamed.update(text, false);

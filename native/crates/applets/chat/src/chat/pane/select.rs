@@ -43,7 +43,8 @@ const QUOTE_LIMIT: usize = 4000;
 
 /// `> ` before every line, then a blank line for the reply.
 pub fn quoted(text: &str) -> String {
-    let lines: Vec<String> = text.trim_end().lines().map(|line| if line.trim().is_empty() { ">".to_owned() } else { format!("> {line}") }).collect();
+    let lines: Vec<String> =
+        text.trim_end().lines().map(|line| if line.trim().is_empty() { ">".to_owned() } else { format!("> {line}") }).collect();
     format!("{}\n\n", lines.join("\n"))
 }
 
@@ -61,13 +62,21 @@ pub(crate) fn hours24(cx: &App) -> bool {
 /// `time.format`: 3:04 PM, or 15:04.
 pub(crate) fn clock(at: Millis, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string()).unwrap_or_default()
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map(|d| d.format(if hours24 { "%H:%M" } else { "%-I:%M %p" }).to_string())
+        .unwrap_or_default()
 }
 
 /// `fullTime`: Mon, Oct 19, 2026, 3:04 PM (or 15:04).
 fn full_clock(at: Millis, hours24: bool) -> String {
     use chrono::TimeZone as _;
-    chrono::Local.timestamp_millis_opt(at).single().map(|d| d.format(if hours24 { "%a, %b %-d, %Y, %H:%M" } else { "%a, %b %-d, %Y, %-I:%M %p" }).to_string()).unwrap_or_default()
+    chrono::Local
+        .timestamp_millis_opt(at)
+        .single()
+        .map(|d| d.format(if hours24 { "%a, %b %-d, %Y, %H:%M" } else { "%a, %b %-d, %Y, %-I:%M %p" }).to_string())
+        .unwrap_or_default()
 }
 
 impl ChatPane {
@@ -247,18 +256,21 @@ impl ChatPane {
                 .top(top)
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
-                    ::ui::floating_surface(&pal).rounded_full().p(px(1.)).child(
-                        ::ui::Button::new("chat-quote-selection")
-                            .icon("quote")
-                            .label(if too_long { "Shorten selection" } else { "Cite" })
-                            .ghost()
-                            .xsmall()
-                            .rounded_full()
-                            .disabled(too_long)
-                            .tooltip("Cite it in your message: a chip that links back to this passage")
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.quote_selection(window, cx))),
-                    )
-                    .child(super::probe::probe("chat-cite")),
+                    ::ui::floating_surface(&pal)
+                        .rounded_full()
+                        .p(px(1.))
+                        .child(
+                            ::ui::Button::new("chat-quote-selection")
+                                .icon("quote")
+                                .label(if too_long { "Shorten selection" } else { "Cite" })
+                                .ghost()
+                                .xsmall()
+                                .rounded_full()
+                                .disabled(too_long)
+                                .tooltip("Cite it in your message: a chip that links back to this passage")
+                                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.quote_selection(window, cx))),
+                        )
+                        .child(super::probe::probe("chat-cite")),
                 )
                 .into_any_element(),
         )
@@ -311,7 +323,10 @@ impl ChatPane {
             .id(SharedString::from(format!("chat-text-{message}")))
             .cursor(CursorStyle::IBeam)
             .child(body)
-            .on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select_down(&id, event, window, cx)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| this.select_down(&id, event, window, cx)),
+            )
             // Before the menu builds (in the bubble phase, a frame later).
             .capture_any_mouse_down(cx.listener(move |this, event: &MouseDownEvent, _, _| {
                 if event.button == MouseButton::Right {
@@ -335,9 +350,11 @@ impl ChatPane {
                     .separator();
                 }
                 let pane = this.downgrade();
-                menu.item(::ui::menu::PopupMenuItem::new("Copy").icon(::ui::menu::icon("copy")).disabled(!selected).on_click(move |_, window, cx| {
-                    let _ = pane.update(cx, |this, cx| this.copy_selection(&CopySelection, window, cx));
-                }))
+                menu.item(::ui::menu::PopupMenuItem::new("Copy").icon(::ui::menu::icon("copy")).disabled(!selected).on_click(
+                    move |_, window, cx| {
+                        let _ = pane.update(cx, |this, cx| this.copy_selection(&CopySelection, window, cx));
+                    },
+                ))
             })
             .into_any_element()
     }
@@ -366,11 +383,18 @@ impl ChatPane {
             .text_color(pal.document_muted)
             .font_family(::ui::FONT);
         let row = if copied { row } else { ::ui::Reveal::reveal_on_hover(row, group) };
-        row.child(div().id(SharedString::from(format!("chat-time-{}", message.id))).px(px(4.)).tabular_nums().child(clock(message.created_at, hours24(cx))).tooltip({
-                let full = full_clock(message.created_at, hours24(cx));
-                move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)
-            }))
-            .child(copy)
-            .children(self.message_actions(message, pal, cx))
+        row.child(
+            div()
+                .id(SharedString::from(format!("chat-time-{}", message.id)))
+                .px(px(4.))
+                .tabular_nums()
+                .child(clock(message.created_at, hours24(cx)))
+                .tooltip({
+                    let full = full_clock(message.created_at, hours24(cx));
+                    move |window, cx| ::ui::Tip::new(full.clone()).build(window, cx)
+                }),
+        )
+        .child(copy)
+        .children(self.message_actions(message, pal, cx))
     }
 }

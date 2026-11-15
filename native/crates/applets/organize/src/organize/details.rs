@@ -99,10 +99,23 @@ pub struct TaskDetails {
 }
 
 impl TaskDetails {
-    pub fn new(organize: Entity<Organize>, reference: TaskRef, day: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> TaskDetails {
+    pub fn new(
+        organize: Entity<Organize>,
+        reference: TaskRef,
+        day: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> TaskDetails {
         let task = organize.read(cx).index.find(&reference);
-        let title = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6).default_value(task.as_ref().map(|t| display_title(&t.title)).unwrap_or_default()));
-        let description = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 16).placeholder("Notes").default_value(task.as_ref().map(|t| t.description.clone()).unwrap_or_default()));
+        let title = cx.new(|cx| {
+            TextareaState::new(window, cx).auto_grow(1, 6).default_value(task.as_ref().map(|t| display_title(&t.title)).unwrap_or_default())
+        });
+        let description = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(2, 16)
+                .placeholder("Notes")
+                .default_value(task.as_ref().map(|t| t.description.clone()).unwrap_or_default())
+        });
         let label = cx.new(|cx| InputState::new(window, cx).placeholder("Add label"));
         let subscriptions = vec![
             cx.observe_in(&organize, window, |this: &mut Self, _, window, cx| this.follow(window, cx)),
@@ -177,7 +190,9 @@ impl TaskDetails {
         let ledger = self.organize.update(cx, |o, _| o.ledger());
         let today = clock::today();
         match &self.day {
-            Some(day) => occurrences_in(std::slice::from_ref(task), ledger.as_ref(), &add_days(day, -14), &add_days(day, 14)).into_iter().find(|o| o.day == *day),
+            Some(day) => occurrences_in(std::slice::from_ref(task), ledger.as_ref(), &add_days(day, -14), &add_days(day, 14))
+                .into_iter()
+                .find(|o| o.day == *day),
             None => Some(current_occurrence(task, ledger.as_ref(), &today)).filter(|o| o.recurring),
         }
     }
@@ -193,11 +208,15 @@ impl TaskDetails {
         let key = task.key();
         let changed = key != self.shown;
         self.shown = key;
-        if (changed || !self.title.read(cx).focus_handle(cx).is_focused(window)) && self.title.read(cx).value().as_ref() != display_title(&task.title).as_str() {
+        if (changed || !self.title.read(cx).focus_handle(cx).is_focused(window))
+            && self.title.read(cx).value().as_ref() != display_title(&task.title).as_str()
+        {
             let title = display_title(&task.title);
             self.title.update(cx, |s, cx| s.set_value(title, window, cx));
         }
-        if (changed || !self.description.read(cx).focus_handle(cx).is_focused(window)) && self.description.read(cx).value().as_ref() != task.description.as_str() {
+        if (changed || !self.description.read(cx).focus_handle(cx).is_focused(window))
+            && self.description.read(cx).value().as_ref() != task.description.as_str()
+        {
             let description = task.description.clone();
             self.description.update(cx, |s, cx| s.set_value(description, window, cx));
         }
@@ -221,7 +240,11 @@ impl TaskDetails {
         let edited = self.title.read(cx).value().split_whitespace().collect::<Vec<_>>().join(" ");
         let tags = task.title.strip_prefix(display_title(&task.title).as_str()).unwrap_or("").trim().to_owned();
         // Typing tags of your own takes them as written.
-        let next = if tags.is_empty() || edited.split_whitespace().any(|w| w.starts_with('#')) { edited.clone() } else { format!("{edited} {tags}") };
+        let next = if tags.is_empty() || edited.split_whitespace().any(|w| w.starts_with('#')) {
+            edited.clone()
+        } else {
+            format!("{edited} {tags}")
+        };
         if !edited.is_empty() && next != task.title {
             let reference = task.reference();
             self.run(|a| a.update(&reference, &TaskPatch { title: Some(next), ..TaskPatch::default() }, None), cx);
@@ -265,11 +288,19 @@ impl TaskDetails {
                 let patch = TaskPatch { time: Some(value.time.clone()), duration: Some(value.duration), ..TaskPatch::default() };
                 match self.scope {
                     Scope::Day => {
-                        let moved = (value.date.clone().filter(|d| *d != o.day), value.time.clone().or_else(|| o.time.clone()), value.duration.or(o.duration));
+                        let moved = (
+                            value.date.clone().filter(|d| *d != o.day),
+                            value.time.clone().or_else(|| o.time.clone()),
+                            value.duration.or(o.duration),
+                        );
                         self.run(|a| a.reschedule(&reference, &o.day, Some(moved)), cx);
                     }
                     Scope::Following => {
-                        let placed = task.id.as_deref().map(|id| blocks::placed_from(&self.organize.read(cx).index.tasks, id, &o.day)).unwrap_or_default();
+                        let placed = task
+                            .id
+                            .as_deref()
+                            .map(|id| blocks::placed_from(&self.organize.read(cx).index.tasks, id, &o.day))
+                            .unwrap_or_default();
                         self.run(|a| a.split(&reference, &o.day, &patch, &placed), cx);
                     }
                     Scope::All => {
@@ -286,8 +317,12 @@ impl TaskDetails {
 
     fn schedule_of(&self, task: &Arc<TaskEntry>, occurrence: Option<&Occurrence>) -> Schedule {
         match occurrence {
-            Some(o) => Schedule { date: Some(o.date.clone()), time: o.time.clone(), duration: o.duration, recurrence: task.recurrence.clone() },
-            None => Schedule { date: task.date.clone(), time: task.time.clone(), duration: task.duration, recurrence: task.recurrence.clone() },
+            Some(o) => {
+                Schedule { date: Some(o.date.clone()), time: o.time.clone(), duration: o.duration, recurrence: task.recurrence.clone() }
+            }
+            None => {
+                Schedule { date: task.date.clone(), time: task.time.clone(), duration: task.duration, recurrence: task.recurrence.clone() }
+            }
         }
     }
 
@@ -327,7 +362,12 @@ impl TaskDetails {
 
     fn open_subtask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(task) = self.task(cx) else { return };
-        let defaults = QuickAddDefaults { project: task.path.clone(), section: task.section.clone(), parent: Some(task.reference()), ..QuickAddDefaults::default() };
+        let defaults = QuickAddDefaults {
+            project: task.path.clone(),
+            section: task.section.clone(),
+            parent: Some(task.reference()),
+            ..QuickAddDefaults::default()
+        };
         let organize = self.organize.clone();
         let adding = cx.new(|cx| QuickAdd::new(organize, defaults, true, false, "Sub-task name", window, cx));
         let subscription = cx.subscribe_in(&adding, window, |this: &mut Self, _, event: &QuickAddEvent, _, cx| match event {
@@ -364,7 +404,10 @@ impl TaskDetails {
         let Some(o) = self.occurrence(&task, cx) else { return };
         let reference = task.reference();
         if self.run(|a| a.skip(&reference, &o.day, true), cx).is_some() {
-            cx.emit(DetailsEvent::Notice(Notice { text: format!("Skipped {} · {}", display_title(&task.title), day_label(&o.day, &clock::today())), undo: Some(Undo::Skip { task: reference, day: o.day.clone() }) }));
+            cx.emit(DetailsEvent::Notice(Notice {
+                text: format!("Skipped {} · {}", display_title(&task.title), day_label(&o.day, &clock::today())),
+                undo: Some(Undo::Skip { task: reference, day: o.day.clone() }),
+            }));
         }
     }
 
@@ -482,7 +525,11 @@ impl TaskDetails {
         let index = self.organize.read(cx).index.clone();
         let occurrence = self.occurrence(&task, cx);
         let today = clock::today();
-        let mut out = vec![format!("kind: {}", kind_of(&task)), format!("title: {}", display_title(&task.title)), format!("when: {}", when_text(&self.schedule_of(&task, occurrence.as_ref()), &today))];
+        let mut out = vec![
+            format!("kind: {}", kind_of(&task)),
+            format!("title: {}", display_title(&task.title)),
+            format!("when: {}", when_text(&self.schedule_of(&task, occurrence.as_ref()), &today)),
+        ];
         if let Some(rule) = &task.recurrence {
             out.push(format!("repeats: {rule} · {}", self.scope.label()));
         }
@@ -497,7 +544,9 @@ impl TaskDetails {
                     out.push(format!("fills from: {}", source.name));
                 }
             }
-            None if task.rule.is_none() => out.push(format!("block: {}", pieces::block_name(&task, &index, &today).unwrap_or_else(|| "not placed".into()))),
+            None if task.rule.is_none() => {
+                out.push(format!("block: {}", pieces::block_name(&task, &index, &today).unwrap_or_else(|| "not placed".into())))
+            }
             None => {}
         }
         out.push(format!("sub-tasks: {}", index.children_of(&task).iter().map(|t| display_title(&t.title)).collect::<Vec<_>>().join(", ")));
@@ -513,7 +562,9 @@ impl TaskDetails {
 pub fn fill_block(organize: &Entity<Organize>, occurrence: &Occurrence, cx: &mut App) -> Result<String, String> {
     let (index, ledger) = organize.update(cx, |o, _| (o.index.clone(), o.ledger()));
     let today = clock::today();
-    let (Some(slot), Some(source)) = (blocks::slot_of(occurrence), blocks::fill_source(&occurrence.task, &index)) else { return Err("This block has no project or label to fill from.".into()) };
+    let (Some(slot), Some(source)) = (blocks::slot_of(occurrence), blocks::fill_source(&occurrence.task, &index)) else {
+        return Err("This block has no project or label to fill from.".into());
+    };
     let placed = blocks::placed_in(&index.tasks, &slot);
     let length = occurrence.duration.unwrap_or(blocks::FALLBACK_LENGTH);
     let room = length.saturating_sub(blocks::planned(&placed).0);
@@ -560,7 +611,8 @@ fn when_text(value: &Schedule, today: &str) -> String {
                     let end = (start + i64::from(length)).min(24 * 60 - 1);
                     let first = time_label(time);
                     // "6:15 – 7:15 PM": the first time drops a half of the day both share.
-                    let first = if (start < 720) == (end < 720) { first.trim_end_matches(" AM").trim_end_matches(" PM").to_owned() } else { first };
+                    let first =
+                        if (start < 720) == (end < 720) { first.trim_end_matches(" AM").trim_end_matches(" PM").to_owned() } else { first };
                     format!("{day} · {first} – {}", time_label(&time_of(end)))
                 }
                 _ => format!("{day} · {}", time_label(time)),
@@ -625,16 +677,31 @@ impl Render for TaskDetails {
             .child(kind)
             .when_some(parent.clone(), |d, parent| {
                 let reference = parent.reference();
-                d.child(::ui::Button::new("details-parent").label(format!("in {}", display_title(&parent.title))).quiet().xsmall().on_click(cx.listener(move |this, _, window, cx| this.show(reference.clone(), None, window, cx))))
+                d.child(
+                    ::ui::Button::new("details-parent")
+                        .label(format!("in {}", display_title(&parent.title)))
+                        .quiet()
+                        .xsmall()
+                        .on_click(cx.listener(move |this, _, window, cx| this.show(reference.clone(), None, window, cx))),
+                )
             })
             .child(div().flex_1())
-            .child(::ui::Button::new("details-more").icon("ellipsis").quiet().small().open(more_open).tooltip("More actions").on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                if ::ui::press::reopens_click("details-more", event) {
-                    return;
-                }
-                this.toggle_menu(Menu::More, event, cx);
-            })))
-            .child(::ui::Button::new("details-close").icon("x").quiet().small().tooltip("Close (Esc)").on_click(cx.listener(|this, _, _, cx| this.close(cx))));
+            .child(::ui::Button::new("details-more").icon("ellipsis").quiet().small().open(more_open).tooltip("More actions").on_click(
+                cx.listener(|this, event: &ClickEvent, _, cx| {
+                    if ::ui::press::reopens_click("details-more", event) {
+                        return;
+                    }
+                    this.toggle_menu(Menu::More, event, cx);
+                }),
+            ))
+            .child(
+                ::ui::Button::new("details-close")
+                    .icon("x")
+                    .quiet()
+                    .small()
+                    .tooltip("Close (Esc)")
+                    .on_click(cx.listener(|this, _, _, cx| this.close(cx))),
+            );
 
         // Done and the title.
         let (toggle_task, toggle_day) = (task.reference(), occurrence.as_ref().map(|o| o.day.clone()));
@@ -644,14 +711,33 @@ impl Render for TaskDetails {
             .items_start()
             .gap(px(8.))
             .mt(px(12.))
-            .child(ui::checkbox("details-check", done, task.priority, 18., pal).mt(px(4.)).tooltip(if done { "Reopen" } else { "Complete" }).on_change(cx.listener(move |this, _: &bool, _, cx| {
-                let (reference, day) = (toggle_task.clone(), toggle_day.clone());
-                this.run(|a| a.toggle(&reference, day.as_deref()).map(|_| ()), cx);
-            })))
-            .child(div().flex_1().min_w_0().ml(px(-6.)).child(::ui::TextArea::new(&self.title).bare().w_full().input_text_size(px(17.)).font_weight(FontWeight::SEMIBOLD)));
+            .child(
+                ui::checkbox("details-check", done, task.priority, 18., pal)
+                    .mt(px(4.))
+                    .tooltip(if done { "Reopen" } else { "Complete" })
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                        let (reference, day) = (toggle_task.clone(), toggle_day.clone());
+                        this.run(|a| a.toggle(&reference, day.as_deref()).map(|_| ()), cx);
+                    })),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .ml(px(-6.))
+                    .child(::ui::TextArea::new(&self.title).bare().w_full().input_text_size(px(17.)).font_weight(FontWeight::SEMIBOLD)),
+            );
 
         // The fields.
-        let field = |name: &'static str, value: AnyElement| div().flex().items_center().gap(px(8.)).min_h(px(30.)).child(div().w(px(78.)).flex_none().text_size(px(12.5)).text_color(muted).child(name)).child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).text_size(px(13.)).child(value));
+        let field = |name: &'static str, value: AnyElement| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .min_h(px(30.))
+                .child(div().w(px(78.)).flex_none().text_size(px(12.5)).text_color(muted).child(name))
+                .child(div().flex_1().min_w_0().flex().items_center().gap(px(6.)).text_size(px(13.)).child(value))
+        };
         let picker_open = self.picker.is_some();
         let when = ::ui::Button::new("details-date")
             .label(when_text(&schedule, &today))
@@ -687,12 +773,21 @@ impl Render for TaskDetails {
                     .min_w_0()
                     .child(div().min_w_0().truncate().child(rule_text))
                     .when(occurrence.is_some(), |d| {
-                        d.child(::ui::Button::new("details-scope").label(self.scope.label()).icon("chevron-down").quiet().xsmall().open(scope_open).tooltip("How far a change to When or Length reaches").on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                            if ::ui::press::reopens_click("details-scope", event) {
-                                return;
-                            }
-                            this.toggle_menu(Menu::Scope, event, cx);
-                        })))
+                        d.child(
+                            ::ui::Button::new("details-scope")
+                                .label(self.scope.label())
+                                .icon("chevron-down")
+                                .quiet()
+                                .xsmall()
+                                .open(scope_open)
+                                .tooltip("How far a change to When or Length reaches")
+                                .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                    if ::ui::press::reopens_click("details-scope", event) {
+                                        return;
+                                    }
+                                    this.toggle_menu(Menu::Scope, event, cx);
+                                })),
+                        )
                     })
                     .into_any_element(),
             ));
@@ -737,42 +832,81 @@ impl Render for TaskDetails {
                     .border_color(pal.input)
                     .text_size(px(12.))
                     .child(label_dot(label_color(label, &pal)))
-                    .child(div().cursor_pointer().child(label.clone()).on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.emit(DetailsEvent::Tag(tag.clone())))))
-                    .child(::ui::Button::new(SharedString::from(format!("details-label-remove-{label}"))).icon("x").quiet().xsmall().tooltip("Remove label").on_click(cx.listener(move |this, _, _, cx| {
-                        let next = with_label(&title, &name, false);
-                        let reference = reference.clone();
-                        this.run(|a| a.update(&reference, &TaskPatch { title: Some(next), ..TaskPatch::default() }, None), cx);
-                    })))
+                    .child(
+                        div()
+                            .cursor_pointer()
+                            .child(label.clone())
+                            .on_mouse_down(MouseButton::Left, cx.listener(move |_, _, _, cx| cx.emit(DetailsEvent::Tag(tag.clone())))),
+                    )
+                    .child(
+                        ::ui::Button::new(SharedString::from(format!("details-label-remove-{label}")))
+                            .icon("x")
+                            .quiet()
+                            .xsmall()
+                            .tooltip("Remove label")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                let next = with_label(&title, &name, false);
+                                let reference = reference.clone();
+                                this.run(|a| a.update(&reference, &TaskPatch { title: Some(next), ..TaskPatch::default() }, None), cx);
+                            })),
+                    )
                     .into_any_element()
             })
             .collect();
         let label_field = ::ui::TextField::new(&self.label).xsmall().w(px(110.)).when(!in_use.is_empty(), |d| {
             let weak = weak.clone();
-            d.trailing(::ui::Button::new("details-label-suggestions").icon("chevron-down").quiet().xsmall().tooltip("Labels in use").dropdown_menu(move |mut menu, _, _| {
-                for label in in_use.clone() {
-                    let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, _, cx| {
-                        let _ = weak.update(cx, |this, cx| this.add_label(&label, cx));
-                    }));
-                }
-                menu
-            }))
+            d.trailing(
+                ::ui::Button::new("details-label-suggestions")
+                    .icon("chevron-down")
+                    .quiet()
+                    .xsmall()
+                    .tooltip("Labels in use")
+                    .dropdown_menu(move |mut menu, _, _| {
+                        for label in in_use.clone() {
+                            let weak = weak.clone();
+                            menu = menu.item(PopupMenuItem::new(label.clone()).on_click(move |_, _, cx| {
+                                let _ = weak.update(cx, |this, cx| this.add_label(&label, cx));
+                            }));
+                        }
+                        menu
+                    }),
+            )
         });
-        fields = fields.child(div().flex().items_start().gap(px(8.)).min_h(px(30.)).py(px(3.)).child(div().w(px(78.)).flex_none().pt(px(3.)).text_size(px(12.5)).text_color(muted).child(if task.labels.len() > 1 { "Labels" } else { "Label" })).child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(4.)).children(chips).child(label_field)));
+        fields = fields.child(
+            div()
+                .flex()
+                .items_start()
+                .gap(px(8.))
+                .min_h(px(30.))
+                .py(px(3.))
+                .child(div().w(px(78.)).flex_none().pt(px(3.)).text_size(px(12.5)).text_color(muted).child(if task.labels.len() > 1 {
+                    "Labels"
+                } else {
+                    "Label"
+                }))
+                .child(div().flex_1().min_w_0().flex().flex_wrap().items_center().gap(px(4.)).children(chips).child(label_field)),
+        );
         // Project: moving keeps its sub-tasks (the whole sub-tree moves).
-        let projects: Vec<(String, String)> = index.projects.iter().map(|p| (p.path.clone(), if p.inbox { "Inbox".into() } else { p.name.clone() })).collect();
+        let projects: Vec<(String, String)> =
+            index.projects.iter().map(|p| (p.path.clone(), if p.inbox { "Inbox".into() } else { p.name.clone() })).collect();
         let current = project.as_ref().and_then(|p| projects.iter().position(|(path, _)| *path == p.path));
         let move_task = task.reference();
         let move_weak = weak.clone();
-        let project_select = ::ui::Select::new("details-project").options(projects.iter().map(|(_, name)| name.clone())).selected(current).small().w_full().disabled(parent.is_some()).on_change(move |index: &usize, _, cx| {
-            let Some((path, _)) = projects.get(*index).cloned() else { return };
-            let reference = move_task.clone();
-            let _ = move_weak.update(cx, |this, cx| {
-                if reference.path != path {
-                    this.run(|a| a.move_to(&reference, &path, &Placement::default()), cx);
-                }
+        let project_select = ::ui::Select::new("details-project")
+            .options(projects.iter().map(|(_, name)| name.clone()))
+            .selected(current)
+            .small()
+            .w_full()
+            .disabled(parent.is_some())
+            .on_change(move |index: &usize, _, cx| {
+                let Some((path, _)) = projects.get(*index).cloned() else { return };
+                let reference = move_task.clone();
+                let _ = move_weak.update(cx, |this, cx| {
+                    if reference.path != path {
+                        this.run(|a| a.move_to(&reference, &path, &Placement::default()), cx);
+                    }
+                });
             });
-        });
         fields = fields.child(field("Project", project_select.into_any_element()));
         let priority_open = self.menu.is_some_and(|(m, _)| m == Menu::Priority);
         fields = fields.child(field(
@@ -807,20 +941,50 @@ impl Render for TaskDetails {
                     Some(name) => pieces::block_chip(name.clone(), &pal).into_any_element(),
                     None => pieces::not_placed(&pal).into_any_element(),
                 })
-                .child(::ui::Button::new("details-place").label(if current.is_some() { "Move" } else { "Place" }).icon("chevron-down").quiet().xsmall().open(place_open).tooltip("Put it in a block").on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                    if ::ui::press::reopens_click("details-place", event) {
-                        return;
-                    }
-                    this.toggle_menu(Menu::Place, event, cx);
-                })))
-                .when(current.is_some(), |d| d.child(::ui::Button::new("details-unplace").icon("x").quiet().xsmall().tooltip("Take out of its block").on_click(cx.listener(|this, _, _, cx| this.place(None, cx)))));
+                .child(
+                    ::ui::Button::new("details-place")
+                        .label(if current.is_some() { "Move" } else { "Place" })
+                        .icon("chevron-down")
+                        .quiet()
+                        .xsmall()
+                        .open(place_open)
+                        .tooltip("Put it in a block")
+                        .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                            if ::ui::press::reopens_click("details-place", event) {
+                                return;
+                            }
+                            this.toggle_menu(Menu::Place, event, cx);
+                        })),
+                )
+                .when(current.is_some(), |d| {
+                    d.child(
+                        ::ui::Button::new("details-unplace")
+                            .icon("x")
+                            .quiet()
+                            .xsmall()
+                            .tooltip("Take out of its block")
+                            .on_click(cx.listener(|this, _, _, cx| this.place(None, cx))),
+                    )
+                });
             fields = fields.child(field("Block", value.into_any_element()));
         }
         if let Some(source) = &source {
             fields = fields.child(field("Fills from", div().child(source.name.clone()).into_any_element()));
         }
 
-        let section = |title: String, right: String| div().mt(px(14.)).pt(px(12.)).border_t_1().border_color(pal.border).flex().items_center().mb(px(4.)).child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(title)).child(div().flex_1()).child(div().text_size(px(12.)).text_color(muted).child(right));
+        let section = |title: String, right: String| {
+            div()
+                .mt(px(14.))
+                .pt(px(12.))
+                .border_t_1()
+                .border_color(pal.border)
+                .flex()
+                .items_center()
+                .mb(px(4.))
+                .child(div().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(title))
+                .child(div().flex_1())
+                .child(div().text_size(px(12.)).text_color(muted).child(right))
+        };
         let mut body = div().flex().flex_col().child(head).child(title).child(fields);
 
         // A routine's day: the tasks placed in it, Place a task, Fill.
@@ -843,16 +1007,45 @@ impl Render for TaskDetails {
                         .rounded(px(5.))
                         .cursor_pointer()
                         .hover(move |s| s.bg(pal.hover))
-                        .child(ui::checkbox(SharedString::from(format!("details-placed-check-{}", other.key())), other.completed, other.priority, 16., pal).on_change(cx.listener(move |this, _: &bool, _, cx| {
-                            let reference = toggle.reference();
-                            this.run(|a| a.toggle(&reference, None).map(|_| ()), cx);
-                        })))
-                        .child(div().flex_1().min_w_0().truncate().when(other.completed, |d| d.line_through().text_color(muted)).child(display_title(&other.title)))
-                        .children(other.duration.map(|d| div().flex_none().text_size(px(12.)).text_color(muted).child(pieces::minutes_label(d as i64))))
-                        .child(div().invisible().group_hover("details-placed", |s| s.visible()).child(::ui::Button::new(SharedString::from(format!("details-placed-out-{}", other.key()))).icon("x").quiet().xsmall().tooltip("Take out of this block").on_click(cx.listener(move |this, _, _, cx| {
-                            let reference = unplace.reference();
-                            this.run(|a| a.place(&reference, None, false), cx);
-                        }))))
+                        .child(
+                            ui::checkbox(
+                                SharedString::from(format!("details-placed-check-{}", other.key())),
+                                other.completed,
+                                other.priority,
+                                16.,
+                                pal,
+                            )
+                            .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                                let reference = toggle.reference();
+                                this.run(|a| a.toggle(&reference, None).map(|_| ()), cx);
+                            })),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .when(other.completed, |d| d.line_through().text_color(muted))
+                                .child(display_title(&other.title)),
+                        )
+                        .children(
+                            other
+                                .duration
+                                .map(|d| div().flex_none().text_size(px(12.)).text_color(muted).child(pieces::minutes_label(d as i64))),
+                        )
+                        .child(
+                            div().invisible().group_hover("details-placed", |s| s.visible()).child(
+                                ::ui::Button::new(SharedString::from(format!("details-placed-out-{}", other.key())))
+                                    .icon("x")
+                                    .quiet()
+                                    .xsmall()
+                                    .tooltip("Take out of this block")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        let reference = unplace.reference();
+                                        this.run(|a| a.place(&reference, None, false), cx);
+                                    })),
+                            ),
+                        )
                         .on_click(cx.listener(move |this, _, window, cx| this.show(open.clone(), None, window, cx))),
                 );
             }
@@ -863,21 +1056,46 @@ impl Render for TaskDetails {
                     .flex()
                     .items_center()
                     .gap(px(6.))
-                    .child(::ui::Button::new("details-place-task").label("Place a task").icon("plus").quiet().small().open(place_task_open).on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
-                        if ::ui::press::reopens_click("details-place-task", event) {
-                            return;
-                        }
-                        this.toggle_menu(Menu::PlaceTask, event, cx);
-                    })))
+                    .child(
+                        ::ui::Button::new("details-place-task")
+                            .label("Place a task")
+                            .icon("plus")
+                            .quiet()
+                            .small()
+                            .open(place_task_open)
+                            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                                if ::ui::press::reopens_click("details-place-task", event) {
+                                    return;
+                                }
+                                this.toggle_menu(Menu::PlaceTask, event, cx);
+                            })),
+                    )
                     .child(div().flex_1())
-                    .children(source.as_ref().map(|source| ::ui::Button::new("details-fill").label(format!("Fill from {}", source.name)).outline().xsmall().tooltip("Place open tasks from it, by priority then date, until their estimates fill the block").on_click(cx.listener(|this, _, _, cx| this.fill(cx))))),
+                    .children(source.as_ref().map(|source| {
+                        ::ui::Button::new("details-fill")
+                            .label(format!("Fill from {}", source.name))
+                            .outline()
+                            .xsmall()
+                            .tooltip("Place open tasks from it, by priority then date, until their estimates fill the block")
+                            .on_click(cx.listener(|this, _, _, cx| this.fill(cx)))
+                    })),
             );
-            body = body.child(section("Placed here".into(), format!("{} of {}", if minutes == 0 { "0 m".to_owned() } else { pieces::minutes_label(minutes as i64) }, pieces::minutes_label(length as i64)))).child(list);
+            body = body
+                .child(section(
+                    "Placed here".into(),
+                    format!(
+                        "{} of {}",
+                        if minutes == 0 { "0 m".to_owned() } else { pieces::minutes_label(minutes as i64) },
+                        pieces::minutes_label(length as i64)
+                    ),
+                ))
+                .child(list);
         }
 
         // Sub-tasks.
         let sub_done = subtasks.iter().filter(|s| s.completed).count();
-        body = body.child(section("Sub-tasks".into(), if subtasks.is_empty() { String::new() } else { format!("{sub_done}/{}", subtasks.len()) }));
+        body = body
+            .child(section("Sub-tasks".into(), if subtasks.is_empty() { String::new() } else { format!("{sub_done}/{}", subtasks.len()) }));
         for sub in &subtasks {
             let (toggle, open) = (sub.reference(), sub.reference());
             body = body.child(
@@ -891,29 +1109,54 @@ impl Render for TaskDetails {
                     .rounded(px(5.))
                     .cursor_pointer()
                     .hover(move |s| s.bg(pal.hover))
-                    .child(ui::checkbox(SharedString::from(format!("details-sub-check-{}", sub.key())), sub.completed, sub.priority, 16., pal).on_change(cx.listener(move |this, _: &bool, _, cx| {
-                        let reference = toggle.clone();
-                        this.run(|a| a.toggle(&reference, None).map(|_| ()), cx);
-                    })))
-                    .child(div().flex_1().min_w_0().truncate().when(sub.completed, |d| d.line_through().text_color(muted)).child(ui::task_text(SharedString::from(format!("details-sub-title-{}", sub.key())), &sub.title, pal, None)))
+                    .child(
+                        ui::checkbox(SharedString::from(format!("details-sub-check-{}", sub.key())), sub.completed, sub.priority, 16., pal)
+                            .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                                let reference = toggle.clone();
+                                this.run(|a| a.toggle(&reference, None).map(|_| ()), cx);
+                            })),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .when(sub.completed, |d| d.line_through().text_color(muted))
+                            .child(ui::task_text(SharedString::from(format!("details-sub-title-{}", sub.key())), &sub.title, pal, None)),
+                    )
                     .on_click(cx.listener(move |this, _, window, cx| this.show(open.clone(), None, window, cx))),
             );
         }
         body = body.child(match &self.adding {
             Some(adding) => adding.clone().into_any_element(),
-            None => ::ui::Button::new("details-add-subtask").label("Add sub-task").icon("plus").quiet().small().self_start().on_click(cx.listener(|this, _, window, cx| this.open_subtask(window, cx))).into_any_element(),
+            None => ::ui::Button::new("details-add-subtask")
+                .label("Add sub-task")
+                .icon("plus")
+                .quiet()
+                .small()
+                .self_start()
+                .on_click(cx.listener(|this, _, window, cx| this.open_subtask(window, cx)))
+                .into_any_element(),
         });
 
         // Notes and their links.
         let links = links_of(&task);
-        body = body.child(section("Notes".into(), String::new())).child(div().ml(px(-4.)).child(::ui::TextArea::new(&self.description).bare().w_full().input_text_size(px(13.))));
+        body = body
+            .child(section("Notes".into(), String::new()))
+            .child(div().ml(px(-4.)).child(::ui::TextArea::new(&self.description).bare().w_full().input_text_size(px(13.))));
         if !links.is_empty() {
             let from = task.path.clone();
             body = body.child(div().mt(px(6.)).flex().flex_wrap().gap(px(5.)).children(links.into_iter().map(|target| {
                 let (from, to) = (from.clone(), target.clone());
                 ::ui::Chip::new(SharedString::from(format!("details-link-{target}")), format!("[[{target}]]"))
                     .colors(pal.link_soft, pal.link)
-                    .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| cx.emit(DetailsEvent::Link { from: from.clone(), target: format!("[[{to}]]"), options: LinkOptions::from_modifiers(event.modifiers()) })))
+                    .on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
+                        cx.emit(DetailsEvent::Link {
+                            from: from.clone(),
+                            target: format!("[[{to}]]"),
+                            options: LinkOptions::from_modifiers(event.modifiers()),
+                        })
+                    }))
             })));
         }
 
@@ -928,13 +1171,33 @@ impl Render for TaskDetails {
             .py(px(10.))
             .border_t_1()
             .border_color(pal.border)
-            .child(::ui::Button::new("details-reveal").label("Show in note").outline().small().on_click(cx.listener(move |_, event: &ClickEvent, _, cx| {
-                cx.emit(DetailsEvent::Reveal { path: reveal.path.clone(), offset: reveal.offset, options: LinkOptions::from_modifiers(event.modifiers()) });
-            })))
+            .child(::ui::Button::new("details-reveal").label("Show in note").outline().small().on_click(cx.listener(
+                move |_, event: &ClickEvent, _, cx| {
+                    cx.emit(DetailsEvent::Reveal {
+                        path: reveal.path.clone(),
+                        offset: reveal.offset,
+                        options: LinkOptions::from_modifiers(event.modifiers()),
+                    });
+                },
+            )))
             .when(routine_day, |d| {
-                d.child(::ui::Button::new("details-skip").label("Skip today").quiet().small().tooltip("Skip this day's occurrence (Undo in the notice)").on_click(cx.listener(|this, _, _, cx| this.skip_today(cx))))
-                    .child(div().flex_1())
-                    .child(::ui::Button::new("details-extend").label("+15 m").quiet().small().tooltip("This day's block runs 15 minutes longer (⌘Z undoes it)").on_click(cx.listener(|this, _, _, cx| this.extend(cx))))
+                d.child(
+                    ::ui::Button::new("details-skip")
+                        .label("Skip today")
+                        .quiet()
+                        .small()
+                        .tooltip("Skip this day's occurrence (Undo in the notice)")
+                        .on_click(cx.listener(|this, _, _, cx| this.skip_today(cx))),
+                )
+                .child(div().flex_1())
+                .child(
+                    ::ui::Button::new("details-extend")
+                        .label("+15 m")
+                        .quiet()
+                        .small()
+                        .tooltip("This day's block runs 15 minutes longer (⌘Z undoes it)")
+                        .on_click(cx.listener(|this, _, _, cx| this.extend(cx))),
+                )
             })
             .when(!routine_day, |d| {
                 d.child(div().flex_1()).child(
@@ -975,40 +1238,66 @@ impl Render for TaskDetails {
                 Menu::Priority => {
                     let rows = (1..=4u8).map(|p| {
                         let reference = task.reference();
-                        ::ui::MenuRow::new(("details-priority-row", p as usize), ui::priority_name(p)).prefix(ui::flag(p, 15., pal)).checked(p == task.priority).on_click(cx.listener(move |this, _, _, cx| {
-                            this.menu = None;
-                            let reference = reference.clone();
-                            this.run(|a| a.update(&reference, &TaskPatch { priority: Some(p), ..TaskPatch::default() }, None), cx);
-                        }))
+                        ::ui::MenuRow::new(("details-priority-row", p as usize), ui::priority_name(p))
+                            .prefix(ui::flag(p, 15., pal))
+                            .checked(p == task.priority)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.menu = None;
+                                let reference = reference.clone();
+                                this.run(|a| a.update(&reference, &TaskPatch { priority: Some(p), ..TaskPatch::default() }, None), cx);
+                            }))
                     });
                     ::ui::popover_at("details-priority", at, panel.children(rows), close).into_any_element()
                 }
                 Menu::Length => {
                     let current = schedule.duration;
-                    let rows = LENGTHS.iter().map(|&m| ::ui::MenuRow::new(("details-length-row", m as usize), duration_label(m)).checked(current == Some(m)).on_click(cx.listener(move |this, _, _, cx| this.set_length(Some(m), cx))));
-                    let none = ::ui::MenuRow::new("details-length-none", "None").checked(current.is_none()).on_click(cx.listener(|this, _, _, cx| this.set_length(None, cx)));
+                    let rows = LENGTHS.iter().map(|&m| {
+                        ::ui::MenuRow::new(("details-length-row", m as usize), duration_label(m))
+                            .checked(current == Some(m))
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_length(Some(m), cx)))
+                    });
+                    let none = ::ui::MenuRow::new("details-length-none", "None")
+                        .checked(current.is_none())
+                        .on_click(cx.listener(|this, _, _, cx| this.set_length(None, cx)));
                     ::ui::popover_at("details-length", at, panel.children(rows).child(none), close).into_any_element()
                 }
                 Menu::Scope => {
                     let rows = Scope::ALL.iter().enumerate().map(|(i, &scope)| {
-                        ::ui::MenuRow::new(("details-scope-row", i), scope.label()).checked(scope == self.scope).on_click(cx.listener(move |this, _, _, cx| {
-                            this.scope = scope;
-                            this.menu = None;
-                            cx.notify();
-                        }))
+                        ::ui::MenuRow::new(("details-scope-row", i), scope.label()).checked(scope == self.scope).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.scope = scope;
+                                this.menu = None;
+                                cx.notify();
+                            },
+                        ))
                     });
                     ::ui::popover_at("details-scope", at, panel.children(rows), close).into_any_element()
                 }
                 Menu::Place => {
                     let now = clock::minutes_now();
-                    let work = NewWork { date: task.date.as_deref().filter(|d| *d >= today.as_str()), length: task.duration, labels: &task.labels, project: Some(task.path.as_str()) };
+                    let work = NewWork {
+                        date: task.date.as_deref().filter(|d| *d >= today.as_str()),
+                        length: task.duration,
+                        labels: &task.labels,
+                        project: Some(task.path.as_str()),
+                    };
                     let mut found = suggest_blocks(&index, ledger.as_ref(), &work, &today, now, 6);
                     if found.is_empty() {
                         // Nothing matches its label or project: today's and tomorrow's coming blocks.
                         found = occurrences_in(&index.tasks, ledger.as_ref(), &today, &add_days(&today, 1))
                             .into_iter()
-                            .filter(|o| blocks::is_block(o) && !o.skipped && !o.done && blocks::phase(o, &today, now) != blocks::Phase::Past)
-                            .filter_map(|o| Some(organize::screens::Suggestion { slot: blocks::slot_of(&o)?, free: 0, empty: false, fits: false, occurrence: o }))
+                            .filter(|o| {
+                                blocks::is_block(o) && !o.skipped && !o.done && blocks::phase(o, &today, now) != blocks::Phase::Past
+                            })
+                            .filter_map(|o| {
+                                Some(organize::screens::Suggestion {
+                                    slot: blocks::slot_of(&o)?,
+                                    free: 0,
+                                    empty: false,
+                                    fits: false,
+                                    occurrence: o,
+                                })
+                            })
                             .take(8)
                             .collect();
                     }
@@ -1018,7 +1307,11 @@ impl Render for TaskDetails {
                         .map(|(i, s)| {
                             let (start, end) = blocks::span(&s.occurrence).unwrap_or((0, 0));
                             let name = display_title(&s.occurrence.task.title);
-                            let when = format!("{} {}", if s.occurrence.date == today { "Today".to_owned() } else { short_weekday(&s.occurrence.date).to_owned() }, pieces::range(start, end));
+                            let when = format!(
+                                "{} {}",
+                                if s.occurrence.date == today { "Today".to_owned() } else { short_weekday(&s.occurrence.date).to_owned() },
+                                pieces::range(start, end)
+                            );
                             let slot = s.slot.clone();
                             ::ui::MenuRow::new(("details-place-row", i), format!("{name} · {when}"))
                                 .prefix(label_dot(label_color(&blocks::label_of(&s.occurrence.task, &index), &pal)))
@@ -1027,7 +1320,9 @@ impl Render for TaskDetails {
                                 .into_any_element()
                         })
                         .collect();
-                    let empty = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(muted).child("No blocks to come today or tomorrow."));
+                    let empty = rows.is_empty().then(|| {
+                        div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(muted).child("No blocks to come today or tomorrow.")
+                    });
                     ::ui::popover_at("details-place", at, panel.children(rows).children(empty), close).into_any_element()
                 }
                 Menu::PlaceTask => {
@@ -1035,7 +1330,11 @@ impl Render for TaskDetails {
                         (Some(source), Some(o)) => blocks::fill_candidates(&index, ledger.as_ref(), source, &o.day, &today),
                         _ => Vec::new(),
                     };
-                    let candidates = if candidates.is_empty() { occurrence.as_ref().map(|o| blocks::unplaced(&index, ledger.as_ref(), &o.day)).unwrap_or_default() } else { candidates };
+                    let candidates = if candidates.is_empty() {
+                        occurrence.as_ref().map(|o| blocks::unplaced(&index, ledger.as_ref(), &o.day)).unwrap_or_default()
+                    } else {
+                        candidates
+                    };
                     let rows: Vec<AnyElement> = candidates
                         .into_iter()
                         .take(12)
@@ -1049,7 +1348,9 @@ impl Render for TaskDetails {
                                 .into_any_element()
                         })
                         .collect();
-                    let empty = rows.is_empty().then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(muted).child("No open tasks to place."));
+                    let empty = rows
+                        .is_empty()
+                        .then(|| div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(muted).child("No open tasks to place."));
                     ::ui::popover_at("details-place-task", at, panel.children(rows).children(empty), close).into_any_element()
                 }
                 Menu::More => {
@@ -1058,19 +1359,36 @@ impl Render for TaskDetails {
                     let confirming = self.confirming;
                     let panel = panel
                         .when(!task.completed, |d| {
-                            d.child(::ui::MenuRow::new("details-focus", "Start focus").icon("timer").on_click(cx.listener(move |this, _, _, cx| {
-                                this.menu = None;
-                                let linked = organize::pomodoro::LinkedTask::of(&focus);
-                                let title = linked.title.clone();
-                                this.organize.update(cx, |o, cx| o.pomodoro_change(cx, |state, settings, now| organize::pomodoro::focus_on(state, linked, settings, now)));
-                                cx.emit(DetailsEvent::Notice(Notice::text(format!("Focusing on {title}"))));
-                            })))
+                            d.child(::ui::MenuRow::new("details-focus", "Start focus").icon("timer").on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.menu = None;
+                                    let linked = organize::pomodoro::LinkedTask::of(&focus);
+                                    let title = linked.title.clone();
+                                    this.organize.update(cx, |o, cx| {
+                                        o.pomodoro_change(cx, |state, settings, now| {
+                                            organize::pomodoro::focus_on(state, linked, settings, now)
+                                        })
+                                    });
+                                    cx.emit(DetailsEvent::Notice(Notice::text(format!("Focusing on {title}"))));
+                                },
+                            )))
                         })
-                        .child(::ui::MenuRow::new("details-menu-reveal", "Show in note").icon("file-text").on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                            this.menu = None;
-                            cx.emit(DetailsEvent::Reveal { path: reveal.path.clone(), offset: reveal.offset, options: LinkOptions::from_modifiers(event.modifiers()) });
-                        })))
-                        .child(::ui::MenuRow::new("details-menu-delete", if confirming { "Delete task and sub-tasks" } else { "Delete task" }).icon("trash").text_color(pal.danger).on_click(cx.listener(|this, _, _, cx| this.delete(cx))));
+                        .child(::ui::MenuRow::new("details-menu-reveal", "Show in note").icon("file-text").on_click(cx.listener(
+                            move |this, event: &ClickEvent, _, cx| {
+                                this.menu = None;
+                                cx.emit(DetailsEvent::Reveal {
+                                    path: reveal.path.clone(),
+                                    offset: reveal.offset,
+                                    options: LinkOptions::from_modifiers(event.modifiers()),
+                                });
+                            },
+                        )))
+                        .child(
+                            ::ui::MenuRow::new("details-menu-delete", if confirming { "Delete task and sub-tasks" } else { "Delete task" })
+                                .icon("trash")
+                                .text_color(pal.danger)
+                                .on_click(cx.listener(|this, _, _, cx| this.delete(cx))),
+                        );
                     ::ui::popover_at("details-more", at, panel, close).into_any_element()
                 }
             })

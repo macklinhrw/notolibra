@@ -130,10 +130,12 @@ impl AudioPanel {
         let c = *ui::colors(cx);
         let level = audio::master(cx);
         let (tip, label) = if level.muted { ("Unmute all", "All audio muted") } else { ("Mute all", "All audio") };
-        let mute = Button::new("audio-master-mute").icon(speaker(level)).quiet().small().tooltip(tip).accessibility_label(tip).on_click(cx.listener(move |this, _, _, cx| {
-            audio::set_muted(&Target::Master, !level.muted, cx);
-            this.changed(cx);
-        }));
+        let mute = Button::new("audio-master-mute").icon(speaker(level)).quiet().small().tooltip(tip).accessibility_label(tip).on_click(
+            cx.listener(move |this, _, _, cx| {
+                audio::set_muted(&Target::Master, !level.muted, cx);
+                this.changed(cx);
+            }),
+        );
         div()
             .flex()
             .flex_col()
@@ -154,8 +156,17 @@ impl AudioPanel {
         let c = *ui::colors(cx);
         let key = source.key.clone();
         let leading = match &source.favicon {
-            Some(png) => div().flex_none().size(px(24.)).flex().items_center().justify_center().child(img(crate::browsing::page_icon(&format!("audio:{key}"), png)).size(px(16.))).into_any_element(),
-            None => IconTile::new(source.kind.icon()).tone(Tone::Accent).round().box_size(px(24.)).icon_size(IconSize::Sm).into_any_element(),
+            Some(png) => div()
+                .flex_none()
+                .size(px(24.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(img(crate::browsing::page_icon(&format!("audio:{key}"), png)).size(px(16.)))
+                .into_any_element(),
+            None => {
+                IconTile::new(source.kind.icon()).tone(Tone::Accent).round().box_size(px(24.)).icon_size(IconSize::Sm).into_any_element()
+            }
         };
         let pane_muted = pane.is_some_and(|(_, level)| level.muted);
         // Muted here: by its own player, on its own, or (alone in it) by its pane.
@@ -174,11 +185,20 @@ impl AudioPanel {
             .text_style(Type::BodyStrong)
             .truncate()
             .child(source.title.clone())
-            .when(showable, |t| t.cursor_pointer().hover(move |s| s.text_color(c.accent)).on_click(cx.listener(move |this, _, window, cx| this.show(owner, window, cx))));
+            .when(showable, |t| {
+                t.cursor_pointer()
+                    .hover(move |s| s.text_color(c.accent))
+                    .on_click(cx.listener(move |this, _, window, cx| this.show(owner, window, cx)))
+            });
         let play = {
             let key = key.clone();
             let (icon, tip, control) = if source.playing { ("pause", "Pause", Control::Pause) } else { ("play", "Play", Control::Play) };
-            Button::new(SharedString::from(format!("audio-play-{key}"))).icon(icon).quiet().small().tooltip(tip).on_click(cx.listener(move |this, _, _, cx| this.control(&key, control, cx)))
+            Button::new(SharedString::from(format!("audio-play-{key}")))
+                .icon(icon)
+                .quiet()
+                .small()
+                .tooltip(tip)
+                .on_click(cx.listener(move |this, _, _, cx| this.control(&key, control, cx)))
         };
         let mute = source.can_mute.then(|| {
             let (icon, tip) = if here { ("volume-x", "Unmute") } else { (if all { "volume-x" } else { "volume-2" }, "Mute") };
@@ -202,11 +222,32 @@ impl AudioPanel {
             .items_center()
             .gap(px(10.))
             .child(leading)
-            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(title).child(div().text_style(Type::Small).text_color(c.muted_foreground).truncate().child(detail)))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.))
+                    .child(title)
+                    .child(div().text_style(Type::Small).text_color(c.muted_foreground).truncate().child(detail)),
+            )
             .child(play)
             .children(mute);
-        let slider = pane.map(|(pane, level)| div().pl(px(34.)).pr(px(4.)).child(self.volume(format!("audio-volume-{key}").into(), Target::Pane(pane.clone()), level, cx)));
-        div().flex().flex_col().gap(px(4.)).py(px(8.)).pl(px(14.)).pr(px(8.)).border_b_1().border_color(c.border).child(line).children(slider)
+        let slider = pane.map(|(pane, level)| {
+            div().pl(px(34.)).pr(px(4.)).child(self.volume(format!("audio-volume-{key}").into(), Target::Pane(pane.clone()), level, cx))
+        });
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .py(px(8.))
+            .pl(px(14.))
+            .pr(px(8.))
+            .border_b_1()
+            .border_color(c.border)
+            .child(line)
+            .children(slider)
     }
 
     /// A pane with several sources: its title (Show), its mute and its volume.
@@ -225,13 +266,20 @@ impl AudioPanel {
             .text_color(c.muted_foreground)
             .truncate()
             .child(title)
-            .when(showable, |t| t.cursor_pointer().hover(move |s| s.text_color(c.accent)).on_click(cx.listener(move |this, _, window, cx| this.show(owner, window, cx))));
+            .when(showable, |t| {
+                t.cursor_pointer()
+                    .hover(move |s| s.text_color(c.accent))
+                    .on_click(cx.listener(move |this, _, window, cx| this.show(owner, window, cx)))
+            });
         let (level, pane) = (group.level, group.pane.clone());
         let tip = if level.muted { "Unmute this pane" } else { "Mute this pane" };
-        let mute = Button::new(SharedString::from(format!("audio-pane-mute-{id}"))).icon(speaker(level)).quiet().small().tooltip(tip).on_click(cx.listener(move |this, _, _, cx| {
-            audio::set_muted(&Target::Pane(pane.clone()), !level.muted, cx);
-            this.changed(cx);
-        }));
+        let mute =
+            Button::new(SharedString::from(format!("audio-pane-mute-{id}"))).icon(speaker(level)).quiet().small().tooltip(tip).on_click(
+                cx.listener(move |this, _, _, cx| {
+                    audio::set_muted(&Target::Pane(pane.clone()), !level.muted, cx);
+                    this.changed(cx);
+                }),
+            );
         div()
             .flex()
             .flex_col()
@@ -275,12 +323,16 @@ pub(super) fn volume_slider<V: 'static>(id: SharedString, target: Target, level:
             audio::set_volume(&released, value.round() as i32, true, cx);
             let _ = again.update(cx, |_, cx| cx.notify());
         });
-    div()
-        .flex()
-        .items_center()
-        .gap(px(8.))
-        .child(div().flex_1().min_w_0().child(slider))
-        .child(div().flex_none().w(px(34.)).text_right().text_style(Type::Caption).font_features(ui::tabular()).text_color(if level.muted { c.muted_foreground } else { c.foreground }).child(format!("{}%", level.volume)))
+    div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().child(slider)).child(
+        div()
+            .flex_none()
+            .w(px(34.))
+            .text_right()
+            .text_style(Type::Caption)
+            .font_features(ui::tabular())
+            .text_color(if level.muted { c.muted_foreground } else { c.foreground })
+            .child(format!("{}%", level.volume)),
+    )
 }
 
 impl Focusable for AudioPanel {
@@ -305,15 +357,30 @@ impl Render for AudioPanel {
             .border_color(c.border)
             .gap(px(4.))
             .child(div().flex_1().text_style(Type::Title).child("Audio"))
-            .when(any_playing, |h| h.child(Button::new("audio-pause-all").label("Pause all").icon("pause").ghost().small().on_click(cx.listener(|this, _, _, cx| this.pause_all(cx)))));
+            .when(any_playing, |h| {
+                h.child(
+                    Button::new("audio-pause-all")
+                        .label("Pause all")
+                        .icon("pause")
+                        .ghost()
+                        .small()
+                        .on_click(cx.listener(|this, _, _, cx| this.pause_all(cx))),
+                )
+            });
         let master = self.master_row(cx);
         let mut list = div().id("audio-scroll").flex().flex_col().min_h_0().overflow_y_scroll();
         if groups.is_empty() {
-            list = list.child(EmptyState::new("Nothing is playing").icon("volume-x").description("Pages, videos, podcasts and books read aloud show here while they play.").py(px(28.)));
+            list = list.child(
+                EmptyState::new("Nothing is playing")
+                    .icon("volume-x")
+                    .description("Pages, videos, podcasts and books read aloud show here while they play.")
+                    .py(px(28.)),
+            );
         }
         for group in groups {
             let owner = group.sources.first().and_then(|s| s.owner);
-            let showable = matches!(group.pane, PaneKey::Pane(_)) && owner.is_some_and(|owner| self.workspace.upgrade().is_some_and(|ws| ws.read(cx).pane_of_entity(owner, cx).is_some()));
+            let showable = matches!(group.pane, PaneKey::Pane(_))
+                && owner.is_some_and(|owner| self.workspace.upgrade().is_some_and(|ws| ws.read(cx).pane_of_entity(owner, cx).is_some()));
             if group.sources.len() == 1 {
                 let source = group.sources.into_iter().next().expect("one source");
                 list = list.child(self.row(source, showable, Some((&group.pane, group.level)), cx));
@@ -331,7 +398,10 @@ impl Render for AudioPanel {
             // A press elsewhere closes it; the button's own press toggles it (`activate`).
             // press-outside: the ribbon button is excluded by its bounds and toggles it itself.
             .on_mouse_down_out(cx.listener(|this, event: &MouseDownEvent, _, cx| {
-                let on_button = this.ribbon.upgrade().is_some_and(|r| r.read(cx).button_bounds("audio", cx).is_some_and(|b| b.contains(&event.position)));
+                let on_button = this
+                    .ribbon
+                    .upgrade()
+                    .is_some_and(|r| r.read(cx).button_bounds("audio", cx).is_some_and(|b| b.contains(&event.position)));
                 if !on_button {
                     this.close(cx);
                 }

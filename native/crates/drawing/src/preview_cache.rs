@@ -40,7 +40,9 @@ pub fn valid_key(key: &str) -> bool {
     }
     match (parts.next(), parts.next()) {
         (None, _) => true,
-        (Some(frame), None) => frame.strip_prefix('f').is_some_and(|f| (1..=16).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())),
+        (Some(frame), None) => frame
+            .strip_prefix('f')
+            .is_some_and(|f| (1..=16).contains(&f.len()) && f.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())),
         _ => false,
     }
 }
@@ -172,7 +174,14 @@ mod tests {
         assert!(valid_key(&key(REV, 9, 960, None)));
         assert!(valid_key(&key(REV, RENDERER, 1920, Some("Frame 1"))));
         assert_eq!(key(REV, 9, 480, Some("Frame 1")), format!("{REV}-d9-480-f{}", frame_hash("Frame 1")));
-        for bad in [String::from("../x"), format!("{REV}-d9"), format!("{REV}-d1000-480"), format!("{REV}-d9-480-fA"), format!("{REV}-d9-480-f1-x"), REV.to_uppercase() + "-d9-480"] {
+        for bad in [
+            String::from("../x"),
+            format!("{REV}-d9"),
+            format!("{REV}-d1000-480"),
+            format!("{REV}-d9-480-fA"),
+            format!("{REV}-d9-480-f1-x"),
+            REV.to_uppercase() + "-d9-480",
+        ] {
             assert!(!valid_key(&bad), "{bad}");
         }
         assert_eq!(tier(300.0, 2.0), 960);

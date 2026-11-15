@@ -31,9 +31,7 @@ pub fn support_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("NOTOLIBRA_SUPPORT_DIR") {
         return PathBuf::from(dir);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"));
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"));
     home.join("Library/Application Support/Notolibra")
 }
 
@@ -70,10 +68,8 @@ impl Pack {
         let table = format::sections(&map)?;
         let s = |name: &str| format::find(&table, name);
         let meta_section = s("meta")?;
-        let meta: Meta = serde_json::from_slice(
-            &map[meta_section.offset..meta_section.offset + meta_section.len],
-        )
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
+        let meta: Meta = serde_json::from_slice(&map[meta_section.offset..meta_section.offset + meta_section.len])
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?;
         Ok(Pack {
             meta,
             ids: s("wids")?,
@@ -81,19 +77,10 @@ impl Pack {
             key_offsets: s("wkoff")?,
             posting_offsets: s("wpoff")?,
             postings: s("wpost")?,
-            entries: Chunks {
-                offsets: s("wchunks")?,
-                data: s("wdata")?,
-            },
+            entries: Chunks { offsets: s("wchunks")?, data: s("wdata")? },
             cps: s("ccps")?,
-            characters: Chunks {
-                offsets: s("cchunks")?,
-                data: s("cdata")?,
-            },
-            examples: Chunks {
-                offsets: s("xchunks")?,
-                data: s("xdata")?,
-            },
+            characters: Chunks { offsets: s("cchunks")?, data: s("cdata")? },
+            examples: Chunks { offsets: s("xchunks")?, data: s("xdata")? },
             map,
             entry_cache: Mutex::new(HashMap::new()),
             character_cache: Mutex::new(HashMap::new()),
@@ -150,12 +137,7 @@ impl Pack {
         Vec::new()
     }
 
-    fn chunk<T: DeserializeOwned>(
-        &self,
-        chunks: &Chunks,
-        n: usize,
-        cache: &Mutex<HashMap<usize, Arc<Vec<T>>>>,
-    ) -> io::Result<Arc<Vec<T>>> {
+    fn chunk<T: DeserializeOwned>(&self, chunks: &Chunks, n: usize, cache: &Mutex<HashMap<usize, Arc<Vec<T>>>>) -> io::Result<Arc<Vec<T>>> {
         if let Some(hit) = cache.lock().expect("cache").get(&n) {
             return Ok(hit.clone());
         }
@@ -172,16 +154,13 @@ impl Pack {
         let a = u64_at(&self.map, chunks.offsets.offset + n * 8) as usize;
         let b = u64_at(&self.map, chunks.offsets.offset + (n + 1) * 8) as usize;
         let raw = format::decompress(&self.map[chunks.data.offset + a..chunks.data.offset + b])?;
-        serde_json::from_slice(&raw)
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
+        serde_json::from_slice(&raw).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))
     }
 
     /// The entry at an ordinal, with its examples.
     pub(crate) fn entry_at(&self, ordinal: u32) -> Option<Entry> {
         let i = ordinal as usize;
-        let chunk = self
-            .chunk(&self.entries, i / ENTRIES_PER_CHUNK, &self.entry_cache)
-            .ok()?;
+        let chunk = self.chunk(&self.entries, i / ENTRIES_PER_CHUNK, &self.entry_cache).ok()?;
         chunk.get(i % ENTRIES_PER_CHUNK).cloned()
     }
 
@@ -229,30 +208,23 @@ impl Pack {
                 for s in &mut e.sense {
                     s.examples.clear();
                 }
-                let rank =
-                    if e.kanji.iter().any(|k| k.text == q) || e.kana.iter().any(|k| k.text == q) {
-                        0
-                    } else if e.kanji.iter().any(|k| fold(&k.text) == folded) {
-                        1
-                    } else {
-                        2
-                    };
+                let rank = if e.kanji.iter().any(|k| k.text == q) || e.kana.iter().any(|k| k.text == q) {
+                    0
+                } else if e.kanji.iter().any(|k| fold(&k.text) == folded) {
+                    1
+                } else {
+                    2
+                };
                 (rank, e)
             })
             .collect();
         entries.sort_by(|(ra, a), (rb, b)| {
-            (
-                ra,
-                !a.is_common(),
-                a.frequency_rank.unwrap_or(u32::MAX),
-                a.id.parse::<u64>().unwrap_or(0),
-            )
-                .cmp(&(
-                    rb,
-                    !b.is_common(),
-                    b.frequency_rank.unwrap_or(u32::MAX),
-                    b.id.parse::<u64>().unwrap_or(0),
-                ))
+            (ra, !a.is_common(), a.frequency_rank.unwrap_or(u32::MAX), a.id.parse::<u64>().unwrap_or(0)).cmp(&(
+                rb,
+                !b.is_common(),
+                b.frequency_rank.unwrap_or(u32::MAX),
+                b.id.parse::<u64>().unwrap_or(0),
+            ))
         });
         entries.truncate(MAX_RESULTS);
         entries.into_iter().map(|(_, e)| e).collect()
@@ -267,27 +239,17 @@ impl Pack {
         let (mut lo, mut hi) = (0usize, self.key_count());
         while lo < hi {
             let mid = (lo + hi) / 2;
-            if self.key(mid) < p.as_bytes() {
-                lo = mid + 1
-            } else {
-                hi = mid
-            }
+            if self.key(mid) < p.as_bytes() { lo = mid + 1 } else { hi = mid }
         }
         let mut ordinals = Vec::new();
         let mut i = lo;
-        while i < self.key_count()
-            && self.key(i).starts_with(p.as_bytes())
-            && ordinals.len() < limit * 4
-        {
+        while i < self.key_count() && self.key(i).starts_with(p.as_bytes()) && ordinals.len() < limit * 4 {
             ordinals.extend(self.postings_of(i));
             i += 1;
         }
         ordinals.sort_unstable();
         ordinals.dedup();
-        let mut entries: Vec<Entry> = ordinals
-            .into_iter()
-            .filter_map(|o| self.entry_at(o))
-            .collect();
+        let mut entries: Vec<Entry> = ordinals.into_iter().filter_map(|o| self.entry_at(o)).collect();
         entries.sort_by_key(|e| (!e.is_common(), e.frequency_rank.unwrap_or(u32::MAX)));
         entries.truncate(limit);
         for e in &mut entries {
@@ -310,13 +272,7 @@ impl Pack {
                 std::cmp::Ordering::Less => lo = mid + 1,
                 std::cmp::Ordering::Greater => hi = mid,
                 std::cmp::Ordering::Equal => {
-                    let chunk = self
-                        .chunk(
-                            &self.characters,
-                            mid / CHARACTERS_PER_CHUNK,
-                            &self.character_cache,
-                        )
-                        .ok()?;
+                    let chunk = self.chunk(&self.characters, mid / CHARACTERS_PER_CHUNK, &self.character_cache).ok()?;
                     return chunk.get(mid % CHARACTERS_PER_CHUNK).cloned();
                 }
             }
@@ -327,12 +283,7 @@ impl Pack {
     fn pool(&self) -> &[PoolExample] {
         self.pool.get_or_init(|| {
             let n = self.examples.offsets.len / 8 - 1;
-            (0..n)
-                .flat_map(|i| {
-                    self.read_chunk::<PoolExample>(&self.examples, i)
-                        .unwrap_or_default()
-                })
-                .collect()
+            (0..n).flat_map(|i| self.read_chunk::<PoolExample>(&self.examples, i).unwrap_or_default()).collect()
         })
     }
 
@@ -352,12 +303,7 @@ impl Pack {
             .iter()
             .filter_map(|e| {
                 let ja = e.sentences.iter().find(|x| x.lang == "jpn")?.text.clone();
-                let en = e
-                    .sentences
-                    .iter()
-                    .find(|x| x.lang == "eng")
-                    .map(|x| x.text.clone())
-                    .unwrap_or_default();
+                let en = e.sentences.iter().find(|x| x.lang == "eng").map(|x| x.text.clone()).unwrap_or_default();
                 Some(Example {
                     japanese: ja,
                     english: en,
@@ -372,31 +318,17 @@ impl Pack {
         }
         // Forms that apply to this sense, kanji first; kana only when long
         // enough not to match inside other words.
-        let applies = |list: &[String], text: &str| {
-            list.is_empty() || list.iter().any(|a| a == "*" || a == text)
-        };
-        let mut forms: Vec<&str> = entry
-            .kanji
-            .iter()
-            .filter(|k| applies(&s.applies_to_kanji, &k.text))
-            .map(|k| k.text.as_str())
-            .collect();
+        let applies = |list: &[String], text: &str| list.is_empty() || list.iter().any(|a| a == "*" || a == text);
+        let mut forms: Vec<&str> = entry.kanji.iter().filter(|k| applies(&s.applies_to_kanji, &k.text)).map(|k| k.text.as_str()).collect();
         let uk = s.misc.iter().any(|m| m == "uk");
         if forms.is_empty() || uk {
             forms.extend(
-                entry
-                    .kana
-                    .iter()
-                    .filter(|k| applies(&s.applies_to_kana, &k.text) && k.text.chars().count() >= 3)
-                    .map(|k| k.text.as_str()),
+                entry.kana.iter().filter(|k| applies(&s.applies_to_kana, &k.text) && k.text.chars().count() >= 3).map(|k| k.text.as_str()),
             );
         }
         // Verbs and い-adjectives inflect: their stem, while it keeps a kanji
         // (食べる → 食べ), finds 食べました too.
-        let inflects = s
-            .part_of_speech
-            .iter()
-            .any(|p| (p.starts_with('v') && p != "vs") || p == "adj-i");
+        let inflects = s.part_of_speech.iter().any(|p| (p.starts_with('v') && p != "vs") || p == "adj-i");
         let stems: Vec<String> = if inflects {
             forms
                 .iter()

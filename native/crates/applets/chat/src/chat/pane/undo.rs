@@ -40,7 +40,8 @@ impl ChatPane {
     /// the same chat within a moment (a drop's two) undo together.
     pub(super) fn note_undo(&mut self, id: &str, action: OrganizeAction, cx: &mut Context<Self>) {
         let (undo, verb) = inverse(action);
-        let title = self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "the chat".into());
+        let title =
+            self.hub.read(cx).service.summaries().into_iter().find(|s| s.id == id).map(|s| s.title).unwrap_or_else(|| "the chat".into());
         let now = Instant::now();
         match self.undo.as_mut().filter(|n| n.chat == id && now.duration_since(n.at) < Duration::from_millis(100)) {
             Some(notice) => {
@@ -78,16 +79,33 @@ impl ChatPane {
     /// The notice, on the composer.
     pub(super) fn render_undo(&self, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<::ui::Banner> {
         let notice = self.undo.as_ref()?;
-        let content = div().py(px(3.)).min_w_0().text_color(pal.foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(notice.label.clone());
+        let content = div()
+            .py(px(3.))
+            .min_w_0()
+            .text_color(pal.foreground)
+            .overflow_hidden()
+            .text_ellipsis()
+            .whitespace_nowrap()
+            .child(notice.label.clone());
         Some(
             ::ui::Banner::new("chat-undo")
                 .icon(::ui::Icon::new("undo-2").size_px(px(12.)).color(pal.muted_foreground))
                 .content(content)
-                .action(::ui::Button::new("chat-undo-button").label("Undo").xsmall().ghost().tooltip_with(crate::keymap::tip(::ui::Tip::new("Undo"), "chat::Undo", cx)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_last(cx))))
-                .on_dismiss("Dismiss", cx.listener(|this, _: &ClickEvent, _, cx| {
-                    this.undo = None;
-                    cx.notify();
-                })),
+                .action(
+                    ::ui::Button::new("chat-undo-button")
+                        .label("Undo")
+                        .xsmall()
+                        .ghost()
+                        .tooltip_with(crate::keymap::tip(::ui::Tip::new("Undo"), "chat::Undo", cx))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.undo_last(cx))),
+                )
+                .on_dismiss(
+                    "Dismiss",
+                    cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.undo = None;
+                        cx.notify();
+                    }),
+                ),
         )
     }
 }

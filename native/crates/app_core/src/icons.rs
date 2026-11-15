@@ -128,7 +128,9 @@ impl AssetSource for Assets {
         }
         if let Some(name) = path.strip_prefix(FILLED) {
             let Some(bytes) = gpui_kit::assets::AllAssets.load(&format!("icons/{name}"))? else { return Ok(None) };
-            let svg = String::from_utf8_lossy(&bytes).replace("stroke-width=\"2\"", "stroke-width=\"1.7\"").replace("fill=\"none\"", "fill=\"currentColor\"");
+            let svg = String::from_utf8_lossy(&bytes)
+                .replace("stroke-width=\"2\"", "stroke-width=\"1.7\"")
+                .replace("fill=\"none\"", "fill=\"currentColor\"");
             return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
         let Some(bytes) = gpui_kit::assets::AllAssets.load(path)? else {
@@ -179,7 +181,8 @@ mod tests {
         let mut files = Vec::new();
         // Every crate's source (the app's are split into several, and the design system's).
         sources(&root.join(".."), &mut files);
-        let calls = ["Icon::new(\"", "Icon::filled(\"", ".icon(\"", "icon_only(\"", "leading_icon(\"", "trailing_icon(\"", "IconTile::new(\""];
+        let calls =
+            ["Icon::new(\"", "Icon::filled(\"", ".icon(\"", "icon_only(\"", "leading_icon(\"", "trailing_icon(\"", "IconTile::new(\""];
         let mut missing = Vec::new();
         for file in files {
             let text = std::fs::read_to_string(&file).unwrap_or_default();

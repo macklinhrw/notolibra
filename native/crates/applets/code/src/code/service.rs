@@ -61,13 +61,20 @@ pub static TEST_LOG: Mutex<Option<Vec<String>>> = Mutex::new(None);
 /// run from inside the checkout, the checkout's `native/language-servers`, plus
 /// `NOTOLIBRA_CODE_SERVERS`.
 pub fn bundles() -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::env::var("NOTOLIBRA_CODE_SERVERS").ok().map(|list| list.split(':').filter(|d| !d.is_empty()).map(PathBuf::from).collect()).unwrap_or_default();
+    let mut found: Vec<PathBuf> = std::env::var("NOTOLIBRA_CODE_SERVERS")
+        .ok()
+        .map(|list| list.split(':').filter(|d| !d.is_empty()).map(PathBuf::from).collect())
+        .unwrap_or_default();
     if let Ok(exe) = std::env::current_exe() {
         // `…/notolibra-native.app/Contents/MacOS/notolibra-native`.
         if let Some(contents) = exe.parent().and_then(Path::parent) {
             found.push(contents.join("Resources/language-servers"));
         }
-        if let Some(checkout) = exe.ancestors().map(|dir| dir.join("language-servers")).find(|dir| dir.join("package.json").is_file() && dir.join("node_modules").is_dir()) {
+        if let Some(checkout) = exe
+            .ancestors()
+            .map(|dir| dir.join("language-servers"))
+            .find(|dir| dir.join("package.json").is_file() && dir.join("node_modules").is_dir())
+        {
             found.push(checkout);
         }
     }
@@ -78,7 +85,15 @@ pub fn bundles() -> Vec<PathBuf> {
 fn service(cx: &mut App) -> &mut CodeService {
     if !cx.has_global::<CodeService>() {
         let enabled = enabled(cx);
-        cx.set_global(CodeService { vault: PathBuf::new(), languages: None, documents: HashMap::new(), servers: None, finding: false, enabled, virtuals: HashMap::new() });
+        cx.set_global(CodeService {
+            vault: PathBuf::new(),
+            languages: None,
+            documents: HashMap::new(),
+            servers: None,
+            finding: false,
+            enabled,
+            virtuals: HashMap::new(),
+        });
     }
     cx.global_mut::<CodeService>()
 }
@@ -119,7 +134,14 @@ pub fn toggle_suggestions(cx: &mut App) {
 /// installed`) whose menu turns language servers (⌥L) and suggestions as
 /// you type on or off, and opens Settings → Code.
 /// `compact`: the status bar's size; else a toolbar's.
-pub fn language_menu(id: &'static str, label: String, trouble: bool, compact: bool, open_settings: std::rc::Rc<dyn Fn(&mut Window, &mut App)>, cx: &App) -> AnyElement {
+pub fn language_menu(
+    id: &'static str,
+    label: String,
+    trouble: bool,
+    compact: bool,
+    open_settings: std::rc::Rc<dyn Fn(&mut Window, &mut App)>,
+    cx: &App,
+) -> AnyElement {
     use ::ui::menu::{DropdownMenu as _, MenuItem};
     let c = *::ui::colors(cx);
     let (servers, suggestions) = (enabled(cx), suggestions_enabled(cx));
@@ -205,10 +227,16 @@ pub fn languages(vault: &Path, cx: &mut App) -> Option<LanguageServers> {
     current.servers = None;
     let (sender, mut receiver) = futures::channel::mpsc::unbounded::<Event>();
     let toolchain = Arc::new(Toolchain::new(ToolchainOptions { login_shell: true, bundles: bundles() }));
-    let data = crate::vaults::support_dir().map_or_else(|| std::env::temp_dir().join("notolibra-code-servers"), |dir| dir.join("code-servers"));
-    let options = Options::new(vault.to_owned(), data, toolchain, Arc::new(move |event| {
-        let _ = sender.unbounded_send(event);
-    }));
+    let data =
+        crate::vaults::support_dir().map_or_else(|| std::env::temp_dir().join("notolibra-code-servers"), |dir| dir.join("code-servers"));
+    let options = Options::new(
+        vault.to_owned(),
+        data,
+        toolchain,
+        Arc::new(move |event| {
+            let _ = sender.unbounded_send(event);
+        }),
+    );
     let languages = LanguageServers::new(options);
     languages.set_choices(code_lsp::ServerChoices::parse(&crate::appearance::settings(cx).code_servers));
     service(cx).languages = Some(languages.clone());
@@ -416,4 +444,3 @@ pub fn open_with_system(path: &Path, reveal: bool) {
     }
     let _ = command.arg(path).spawn();
 }
-

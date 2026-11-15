@@ -31,15 +31,9 @@ pub(crate) struct Collator {
 }
 
 /// `new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })`.
-pub(crate) const NAMES: Collator = Collator {
-    numeric: true,
-    sensitivity: Sensitivity::Base,
-};
+pub(crate) const NAMES: Collator = Collator { numeric: true, sensitivity: Sensitivity::Base };
 /// `a.localeCompare(b)`.
-pub(crate) const LOCALE: Collator = Collator {
-    numeric: false,
-    sensitivity: Sensitivity::Variant,
-};
+pub(crate) const LOCALE: Collator = Collator { numeric: false, sensitivity: Sensitivity::Variant };
 
 /// CLDR root order of ASCII punctuation and symbols.
 const ASCII_PUNCTUATION: &str = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
@@ -66,9 +60,7 @@ impl Primary {
 impl Ord for Primary {
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
-            (Primary::Number(a), Primary::Number(b)) => {
-                a.len().cmp(&b.len()).then_with(|| a.cmp(b))
-            }
+            (Primary::Number(a), Primary::Number(b)) => a.len().cmp(&b.len()).then_with(|| a.cmp(b)),
             (Primary::Char(ga, a), Primary::Char(gb, b)) => ga.cmp(gb).then(a.cmp(b)),
             // A digit run sorts against a lone digit (impossible in one
             // mode) or another group by group.
@@ -110,11 +102,7 @@ fn elements(text: &str, numeric: bool) -> Vec<Element> {
             }
             let digits: String = chars[start..i].iter().collect();
             let value = digits.trim_start_matches('0');
-            result.push(Element {
-                primary: Primary::Number(value.to_string()),
-                accents: Vec::new(),
-                upper: false,
-            });
+            result.push(Element { primary: Primary::Number(value.to_string()), accents: Vec::new(), upper: false });
             continue;
         }
         let primary = if let Some(rank) = ASCII_SPACE.find(c) {
@@ -130,11 +118,7 @@ fn elements(text: &str, numeric: bool) -> Vec<Element> {
         } else {
             Primary::Char(1, 100 + c as u32)
         };
-        result.push(Element {
-            primary,
-            accents: Vec::new(),
-            upper: c.is_uppercase(),
-        });
+        result.push(Element { primary, accents: Vec::new(), upper: c.is_uppercase() });
         i += 1;
     }
     result
@@ -166,17 +150,11 @@ impl Collator {
         }
         let ea = elements(a, self.numeric);
         let eb = elements(b, self.numeric);
-        let primary = ea
-            .iter()
-            .map(|e| &e.primary)
-            .cmp(eb.iter().map(|e| &e.primary));
+        let primary = ea.iter().map(|e| &e.primary).cmp(eb.iter().map(|e| &e.primary));
         if primary != Ordering::Equal || self.sensitivity == Sensitivity::Base {
             return primary;
         }
-        let secondary = ea
-            .iter()
-            .map(|e| &e.accents)
-            .cmp(eb.iter().map(|e| &e.accents));
+        let secondary = ea.iter().map(|e| &e.accents).cmp(eb.iter().map(|e| &e.accents));
         if secondary != Ordering::Equal {
             return secondary;
         }
@@ -199,7 +177,8 @@ mod tests {
 
     #[test]
     fn keys_order_as_compare_does() {
-        let words = ["a", "A", "é", "e", "f", "item10", "item2", "_x", "B2", "b10", "Ä", "zeta", "Zeta", "a b", "ab", "1", "", "ünï", "uni"];
+        let words =
+            ["a", "A", "é", "e", "f", "item10", "item2", "_x", "B2", "b10", "Ä", "zeta", "Zeta", "a b", "ab", "1", "", "ünï", "uni"];
         for a in words {
             for b in words {
                 assert_eq!(LOCALE.key(a).cmp(&LOCALE.key(b)), LOCALE.compare(a, b), "{a} {b}");

@@ -813,7 +813,11 @@ impl OwnedDom {
             children: Vec::new(),
             kind: Some(kind),
             name: node.is_element().then(|| node.tag_name().name().to_owned()),
-            attributes: node.attributes().filter(|a| a.namespace().is_none()).map(|a| (a.name().to_owned(), a.value().to_owned())).collect(),
+            attributes: node
+                .attributes()
+                .filter(|a| a.namespace().is_none())
+                .map(|a| (a.name().to_owned(), a.value().to_owned()))
+                .collect(),
             text_len: node.text().filter(|_| node.is_text()).map(js::utf16_len).unwrap_or(0),
         });
         for child in node.children() {

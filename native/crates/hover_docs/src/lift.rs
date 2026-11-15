@@ -3,9 +3,11 @@
 
 use serde_json::Value;
 
-use crate::convert::{self, dedent, SOFT};
+use crate::convert::{self, SOFT, dedent};
 use crate::text::{indented, lines, plain};
-use crate::{cap, clangd, python, sections, servers, signature, tidy, typescript, Block, CodeBlock, Doc, Inline, Section, SectionKind, Source};
+use crate::{
+    Block, CodeBlock, Doc, Inline, Section, SectionKind, Source, cap, clangd, python, sections, servers, signature, tidy, typescript,
+};
 
 /// One piece of a reply.
 #[derive(Clone, Debug, PartialEq)]
@@ -13,7 +15,10 @@ pub(crate) enum Part {
     Markdown(String),
     Plain(String),
     /// A `MarkedString` `{language, value}`: a code block.
-    Code { language: String, text: String },
+    Code {
+        language: String,
+        text: String,
+    },
 }
 
 impl Part {
@@ -41,7 +46,11 @@ pub(crate) fn hover_parts(contents: &Value, out: &mut Vec<Part>) {
             if let Some(kind) = map.get("kind").and_then(Value::as_str) {
                 out.push(if kind == "plaintext" { Part::Plain(value) } else { Part::Markdown(value) });
             } else if let Some(language) = map.get("language").and_then(Value::as_str) {
-                out.push(if language == "markdown" { Part::Markdown(value) } else { Part::Code { language: language.to_string(), text: value } });
+                out.push(if language == "markdown" {
+                    Part::Markdown(value)
+                } else {
+                    Part::Code { language: language.to_string(), text: value }
+                });
             } else if map.contains_key("value") {
                 out.push(Part::Markdown(value));
             }
@@ -113,10 +122,11 @@ pub(crate) fn lift(parts: Vec<Part>, source: Source, language: &str) -> Doc {
     }
     // A summary that tidied away leaves the next paragraph to be one.
     if doc.summary.is_empty()
-        && let Some(Block::Paragraph(_)) = doc.body.first() {
-            let Block::Paragraph(summary) = doc.body.remove(0) else { unreachable!() };
-            doc.summary = summary;
-        }
+        && let Some(Block::Paragraph(_)) = doc.body.first()
+    {
+        let Block::Paragraph(summary) = doc.body.remove(0) else { unreachable!() };
+        doc.summary = summary;
+    }
     doc
 }
 
@@ -136,7 +146,9 @@ fn plain_blocks(text: &str, source: Source, language: &str, out: &mut Vec<Block>
     let is_rule = |l: &str| l.trim().len() >= 3 && l.trim().chars().all(|c| c == '-' || c == '─');
     let split = all.iter().position(|l| is_rule(l)).filter(|&i| i > 0 && i <= 40).or_else(|| {
         let first = all.first()?.trim_start();
-        let kinded = matches!(source, Source::Pyright | Source::TypeScript) && first.starts_with('(') && signature::strip_kind_prefixes(first) != first;
+        let kinded = matches!(source, Source::Pyright | Source::TypeScript)
+            && first.starts_with('(')
+            && signature::strip_kind_prefixes(first) != first;
         kinded.then(|| all.iter().position(|l| l.trim().is_empty()).unwrap_or(all.len()))
     });
     let rest = match split {
@@ -175,8 +187,13 @@ fn reflow_hard_breaks(block: Block) -> Block {
             let prev = plain(&all[i - 1]);
             let next = plain(line);
             let next_trim = next.trim_start();
-            let list_like = next_trim.starts_with(['-', '*', '•', '>']) || next_trim.chars().next().is_some_and(|c| c.is_ascii_digit()) && next_trim.contains(". ");
-            let joins = prev.trim_end().chars().count() >= 40 && !prev.trim_end().ends_with(':') && !indented(line) && !list_like && !next_trim.is_empty();
+            let list_like = next_trim.starts_with(['-', '*', '•', '>'])
+                || next_trim.chars().next().is_some_and(|c| c.is_ascii_digit()) && next_trim.contains(". ");
+            let joins = prev.trim_end().chars().count() >= 40
+                && !prev.trim_end().ends_with(':')
+                && !indented(line)
+                && !list_like
+                && !next_trim.is_empty();
             out.push(if joins { Inline::Text(SOFT.to_string()) } else { Inline::LineBreak });
         }
         out.extend(line.iter().cloned());

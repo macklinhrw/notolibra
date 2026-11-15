@@ -29,10 +29,13 @@ pub struct Picker {
 pub fn matches(paths: &[String], query: &str) -> Vec<String> {
     let query = query.to_lowercase();
     let terms: Vec<&str> = query.split_whitespace().collect();
-    let mut found: Vec<&String> = paths.iter().filter(|path| {
-        let path = path.to_lowercase();
-        terms.iter().all(|term| path.contains(term))
-    }).collect();
+    let mut found: Vec<&String> = paths
+        .iter()
+        .filter(|path| {
+            let path = path.to_lowercase();
+            terms.iter().all(|term| path.contains(term))
+        })
+        .collect();
     let prefix = |path: &str| if path.rsplit('/').next().unwrap_or(path).to_lowercase().starts_with(&query) { 0 } else { 1 };
     found.sort_by(|a, b| prefix(a).cmp(&prefix(b)).then_with(|| note_model::compare_names(a, b)));
     found.into_iter().take(80).cloned().collect()
@@ -96,7 +99,8 @@ mod tests {
 
     #[test]
     fn matches_every_word_with_name_prefixes_first() {
-        let paths: Vec<String> = ["Meta/Inbox", "Personal/Journal", "Journal", "Inbox/Zettels", "Archive/Old journal"].iter().map(|s| s.to_string()).collect();
+        let paths: Vec<String> =
+            ["Meta/Inbox", "Personal/Journal", "Journal", "Inbox/Zettels", "Archive/Old journal"].iter().map(|s| s.to_string()).collect();
         assert_eq!(matches(&paths, "journal"), ["Journal", "Personal/Journal", "Archive/Old journal"]);
         assert_eq!(matches(&paths, "per jou"), ["Personal/Journal"]);
         assert_eq!(matches(&paths, "").len(), 5);

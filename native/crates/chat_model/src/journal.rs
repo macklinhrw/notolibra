@@ -10,15 +10,30 @@ use std::sync::Arc;
 #[serde(tag = "op", rename_all = "camelCase")]
 pub enum JournalEntry {
     /// The thread's meta, replaced whole.
-    Meta { meta: ThreadMeta },
+    Meta {
+        meta: ThreadMeta,
+    },
     /// A message, inserted or replaced.
-    Message { message: ChatMessage },
+    Message {
+        message: ChatMessage,
+    },
     /// Text appended to a message (a streamed reply).
-    Append { id: String, text: String },
-    Activity { activity: ChatActivity },
-    Turn { turn: ChatTurn },
+    Append {
+        id: String,
+        text: String,
+    },
+    Activity {
+        activity: ChatActivity,
+    },
+    Turn {
+        turn: ChatTurn,
+    },
     /// The history cut back (a rewind): these lists replace the thread's.
-    History { messages: Vec<ChatMessage>, activities: Vec<ChatActivity>, turns: Vec<ChatTurn> },
+    History {
+        messages: Vec<ChatMessage>,
+        activities: Vec<ChatActivity>,
+        turns: Vec<ChatTurn>,
+    },
 }
 
 /// Applies one change.
@@ -110,7 +125,19 @@ mod tests {
     }
 
     fn message(id: &str, text: &str) -> ChatMessage {
-        ChatMessage { id: id.into(), role: Role::Assistant, text: text.into(), created_at: 2, turn_id: Some("turn".into()), streaming: Some(true), steer: None, context: None, workspace: None, images: None, files: None }
+        ChatMessage {
+            id: id.into(),
+            role: Role::Assistant,
+            text: text.into(),
+            created_at: 2,
+            turn_id: Some("turn".into()),
+            streaming: Some(true),
+            steer: None,
+            context: None,
+            workspace: None,
+            images: None,
+            files: None,
+        }
     }
 
     #[test]

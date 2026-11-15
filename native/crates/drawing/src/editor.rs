@@ -19,23 +19,24 @@
 
 use crate::arrows::{bindable, binding_at, resolve_arrow};
 use crate::geometry::{
-    arrow_curve, brush_hits, eraser_hits, fit_shape, geometry_bounds, hit_shape, inside_shape, label_box, local_bounds, move_shape, normalize_angle, resize_shape, rotate_shape,
-    scale_local, to_local, to_page, visual_bounds,
+    arrow_curve, brush_hits, eraser_hits, fit_shape, geometry_bounds, hit_shape, inside_shape, label_box, local_bounds, move_shape,
+    normalize_angle, resize_shape, rotate_shape, scale_local, to_local, to_page, visual_bounds,
 };
 use crate::layout::{family, font_pixels, measure_text_shape};
 use crate::markdown::toggle_task;
 use crate::model::{
-    by_index, js_round, js_trim, link_from_input, link_target, new_shape_id, parse_shape, round, round_angle, shape_json, shape_text, text_field, utf16_slice, Arrowhead, Binding,
-    DrawColor, DrawDash, DrawFill, DrawFont, DrawSize, GeoKind, PageRecord, Shape, ShapeKind, ShapeStyle, Spline, TextAlign, DARK_PALETTE, DEFAULT_PAGE, DEFAULT_STYLE, NOTE_SIZE,
+    Arrowhead, Binding, DARK_PALETTE, DEFAULT_PAGE, DEFAULT_STYLE, DrawColor, DrawDash, DrawFill, DrawFont, DrawSize, GeoKind, NOTE_SIZE,
+    PageRecord, Shape, ShapeKind, ShapeStyle, Spline, TextAlign, by_index, js_round, js_trim, link_from_input, link_target, new_shape_id,
+    parse_shape, round, round_angle, shape_json, shape_text, text_field, utf16_slice,
 };
 use crate::paint::{PaintOp, TextSpot};
 use crate::render::PaintCache;
-use crate::snapping::{snap_box, snap_point, to_grid, Guide};
+use crate::snapping::{Guide, snap_box, snap_point, to_grid};
 use crate::store::{Change, DrawingStore};
 pub use canvas_core::camera::Camera;
 use canvas_core::camera::touch_span;
 use canvas_core::fractional::{generate_key_between, generate_n_keys_between};
-use canvas_core::geom::{box_from_points, center, contains, expand, js_hypot, js_max, js_min, overlaps, union, Point, Rect};
+use canvas_core::geom::{Point, Rect, box_from_points, center, contains, expand, js_hypot, js_max, js_min, overlaps, union};
 use canvas_core::json::{self, Value};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -313,9 +314,16 @@ fn set_style(shape: &mut Shape, key: StyleKey, style: &ShapeStyle) {
         StyleKey::Dash => shape.dash = style.dash,
         StyleKey::Opacity => shape.opacity = style.opacity,
         _ => match (&mut shape.kind, key) {
-            (ShapeKind::Geo { font, .. } | ShapeKind::Arrow { font, .. } | ShapeKind::Text { font, .. } | ShapeKind::Note { font, .. }, StyleKey::Font) => *font = style.font,
-            (ShapeKind::Geo { align, .. } | ShapeKind::Text { align, .. } | ShapeKind::Note { align, .. }, StyleKey::Align) => *align = style.align,
-            (ShapeKind::Geo { vertical_align, .. } | ShapeKind::Note { vertical_align, .. }, StyleKey::VerticalAlign) => *vertical_align = style.vertical_align,
+            (
+                ShapeKind::Geo { font, .. } | ShapeKind::Arrow { font, .. } | ShapeKind::Text { font, .. } | ShapeKind::Note { font, .. },
+                StyleKey::Font,
+            ) => *font = style.font,
+            (ShapeKind::Geo { align, .. } | ShapeKind::Text { align, .. } | ShapeKind::Note { align, .. }, StyleKey::Align) => {
+                *align = style.align
+            }
+            (ShapeKind::Geo { vertical_align, .. } | ShapeKind::Note { vertical_align, .. }, StyleKey::VerticalAlign) => {
+                *vertical_align = style.vertical_align
+            }
             (ShapeKind::Geo { geo, .. }, StyleKey::Geo) => *geo = style.geo,
             (ShapeKind::Arrow { start_head, .. }, StyleKey::StartHead) => *start_head = style.start_head,
             (ShapeKind::Arrow { end_head, .. }, StyleKey::EndHead) => *end_head = style.end_head,
@@ -378,7 +386,12 @@ pub enum Cursor {
 pub enum Request {
     /// Open a link (`onFollow`): a `brain-note:` address or URL. `keep` opens it in another tab,
     /// `background` without switching to it, `side` in a split.
-    Follow { target: String, keep: bool, background: bool, side: bool },
+    Follow {
+        target: String,
+        keep: bool,
+        background: bool,
+        side: bool,
+    },
     /// Show the text field for this shape ([`Editor::editing_layout`]).
     EditingStarted(String),
     /// Hide the text field and give the canvas focus back.
@@ -447,22 +460,90 @@ enum CreateTool {
 
 #[derive(Clone, Debug)]
 enum Interaction {
-    Pan { pointer: u64, start: Point, camera: Camera },
-    Pinch { distance: f64, middle: Point, camera: Camera },
-    Draw { pointer: u64, id: String, points: Vec<f64>, pen: bool },
-    Erase { pointer: u64, last: Point },
-    Laser { pointer: u64 },
-    Create { pointer: u64, id: String, tool: CreateTool, origin: Point, moved: bool },
-    Arrow { pointer: u64, id: String, origin: Point, moved: bool, start: Option<Binding> },
-    Line { pointer: u64, id: String, origin: Point, moved: bool },
+    Pan {
+        pointer: u64,
+        start: Point,
+        camera: Camera,
+    },
+    Pinch {
+        distance: f64,
+        middle: Point,
+        camera: Camera,
+    },
+    Draw {
+        pointer: u64,
+        id: String,
+        points: Vec<f64>,
+        pen: bool,
+    },
+    Erase {
+        pointer: u64,
+        last: Point,
+    },
+    Laser {
+        pointer: u64,
+    },
+    Create {
+        pointer: u64,
+        id: String,
+        tool: CreateTool,
+        origin: Point,
+        moved: bool,
+    },
+    Arrow {
+        pointer: u64,
+        id: String,
+        origin: Point,
+        moved: bool,
+        start: Option<Binding>,
+    },
+    Line {
+        pointer: u64,
+        id: String,
+        origin: Point,
+        moved: bool,
+    },
     /// `spot` is a link or task checkbox in the pressed shape's text, acted on if the press
     /// ends without a drag.
-    Press { pointer: u64, origin: Point, screen: Point, target: Option<String>, toggle: Option<Vec<String>>, duplicate: bool, spot: Option<(String, TextSpot)> },
-    Translate { pointer: u64, origin: Point, initial: Vec<Arc<Shape>>, bounds: Rect, targets: Vec<Rect> },
-    Resize { pointer: u64, handle: Corner, initial: Vec<Arc<Shape>>, from: Rect, single: Option<Arc<Shape>> },
-    Rotate { pointer: u64, pivot: Point, start: f64, initial: Vec<Arc<Shape>> },
-    Handle { pointer: u64, handle: Handle, initial: Arc<Shape> },
-    Brush { pointer: u64, origin: Point, base: Vec<String> },
+    Press {
+        pointer: u64,
+        origin: Point,
+        screen: Point,
+        target: Option<String>,
+        toggle: Option<Vec<String>>,
+        duplicate: bool,
+        spot: Option<(String, TextSpot)>,
+    },
+    Translate {
+        pointer: u64,
+        origin: Point,
+        initial: Vec<Arc<Shape>>,
+        bounds: Rect,
+        targets: Vec<Rect>,
+    },
+    Resize {
+        pointer: u64,
+        handle: Corner,
+        initial: Vec<Arc<Shape>>,
+        from: Rect,
+        single: Option<Arc<Shape>>,
+    },
+    Rotate {
+        pointer: u64,
+        pivot: Point,
+        start: f64,
+        initial: Vec<Arc<Shape>>,
+    },
+    Handle {
+        pointer: u64,
+        handle: Handle,
+        initial: Arc<Shape>,
+    },
+    Brush {
+        pointer: u64,
+        origin: Point,
+        base: Vec<String>,
+    },
 }
 
 impl Interaction {
@@ -490,8 +571,20 @@ impl Interaction {
 
 fn corner_point(b: Rect, corner: Corner) -> Point {
     Point::new(
-        b.x + if corner.west() { 0.0 } else if corner.east() { b.w } else { b.w / 2.0 },
-        b.y + if corner.north() { 0.0 } else if corner.south() { b.h } else { b.h / 2.0 },
+        b.x + if corner.west() {
+            0.0
+        } else if corner.east() {
+            b.w
+        } else {
+            b.w / 2.0
+        },
+        b.y + if corner.north() {
+            0.0
+        } else if corner.south() {
+            b.h
+        } else {
+            b.h / 2.0
+        },
     )
 }
 
@@ -504,9 +597,13 @@ fn uniform_only(shape: &Shape) -> bool {
 fn round_shape(mut shape: Shape) -> Shape {
     (shape.x, shape.y) = (round(shape.x), round(shape.y));
     match &mut shape.kind {
-        ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. } | ShapeKind::Line { points, .. } => points.iter_mut().for_each(|p| *p = round(*p)),
+        ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. } | ShapeKind::Line { points, .. } => {
+            points.iter_mut().for_each(|p| *p = round(*p))
+        }
         ShapeKind::Geo { w, h, .. } | ShapeKind::Frame { w, h, .. } | ShapeKind::Image { w, h, .. } => (*w, *h) = (round(*w), round(*h)),
-        ShapeKind::Text { w, h, scale, .. } | ShapeKind::Note { w, h, scale, .. } => (*w, *h, *scale) = (round(*w), round(*h), round(*scale)),
+        ShapeKind::Text { w, h, scale, .. } | ShapeKind::Note { w, h, scale, .. } => {
+            (*w, *h, *scale) = (round(*w), round(*h), round(*scale))
+        }
         ShapeKind::Arrow { dx, dy, bend, .. } => (*dx, *dy, *bend) = (round(*dx), round(*dy), round(*bend)),
     }
     shape
@@ -664,9 +761,26 @@ impl Editor {
             width: 0.0,
             height: 0.0,
             ui: EditorUi {
-                tool: Tool::Select, style: DEFAULT_STYLE, selection: Vec::new(), zoom: 1.0, can_undo: false, can_redo: false, editing: None, readonly: false, empty: true,
-                page: DEFAULT_PAGE.0.into(), pages: Vec::new(), tool_lock: false, grid: false, snap: false, focused_group: None, menu: None, styles: BTreeSet::new(),
-                selection_types: BTreeSet::new(), locked: false, grouped: false,
+                tool: Tool::Select,
+                style: DEFAULT_STYLE,
+                selection: Vec::new(),
+                zoom: 1.0,
+                can_undo: false,
+                can_redo: false,
+                editing: None,
+                readonly: false,
+                empty: true,
+                page: DEFAULT_PAGE.0.into(),
+                pages: Vec::new(),
+                tool_lock: false,
+                grid: false,
+                snap: false,
+                focused_group: None,
+                menu: None,
+                styles: BTreeSet::new(),
+                selection_types: BTreeSet::new(),
+                locked: false,
+                grouped: false,
             },
             ui_version: 0,
             fitted: false,
@@ -809,13 +923,20 @@ impl Editor {
     /// `selectionStyle`: the current style with the first selected shape's values.
     fn selection_style(&self, selected: &[Arc<Shape>]) -> ShapeStyle {
         let Some(first) = selected.first() else { return self.style };
-        let mut style = ShapeStyle { color: first.color, size: first.size, fill: first.fill, dash: first.dash, opacity: first.opacity, ..self.style };
+        let mut style =
+            ShapeStyle { color: first.color, size: first.size, fill: first.fill, dash: first.dash, opacity: first.opacity, ..self.style };
         match &first.kind {
-            ShapeKind::Geo { geo, font, align, vertical_align, .. } => (style.geo, style.font, style.align, style.vertical_align) = (*geo, *font, *align, *vertical_align),
-            ShapeKind::Arrow { font, start_head, end_head, .. } => (style.font, style.start_head, style.end_head) = (*font, *start_head, *end_head),
+            ShapeKind::Geo { geo, font, align, vertical_align, .. } => {
+                (style.geo, style.font, style.align, style.vertical_align) = (*geo, *font, *align, *vertical_align)
+            }
+            ShapeKind::Arrow { font, start_head, end_head, .. } => {
+                (style.font, style.start_head, style.end_head) = (*font, *start_head, *end_head)
+            }
             ShapeKind::Line { spline, .. } => style.spline = *spline,
             ShapeKind::Text { font, align, .. } => (style.font, style.align) = (*font, *align),
-            ShapeKind::Note { font, align, vertical_align, .. } => (style.font, style.align, style.vertical_align) = (*font, *align, *vertical_align),
+            ShapeKind::Note { font, align, vertical_align, .. } => {
+                (style.font, style.align, style.vertical_align) = (*font, *align, *vertical_align)
+            }
             _ => {}
         }
         style
@@ -850,7 +971,8 @@ impl Editor {
         }
         let first = self.first_page();
         let all: Vec<Arc<Shape>> = self.store.shapes().iter().filter(|shape| self.on_page(shape, &self.page, &first)).cloned().collect();
-        let frames: HashSet<&str> = all.iter().filter(|shape| matches!(shape.kind, ShapeKind::Frame { .. })).map(|shape| shape.id.as_str()).collect();
+        let frames: HashSet<&str> =
+            all.iter().filter(|shape| matches!(shape.kind, ShapeKind::Frame { .. })).map(|shape| shape.id.as_str()).collect();
         let shapes = if frames.is_empty() {
             all
         } else {
@@ -874,13 +996,20 @@ impl Editor {
         };
         let bounds = Arc::new(shapes.iter().map(|shape| visual_bounds(shape)).collect::<Vec<_>>());
         let shapes = Arc::new(shapes);
-        *self.page_cache.borrow_mut() = Some(PageCache { version, page: self.page.clone(), shapes: shapes.clone(), bounds: bounds.clone() });
+        *self.page_cache.borrow_mut() =
+            Some(PageCache { version, page: self.page.clone(), shapes: shapes.clone(), bounds: bounds.clone() });
         (shapes, bounds)
     }
     /// Page shapes whose visual bounds, grown by `pad`, contain `point`, topmost first.
     fn near(&self, point: Point, pad: f64) -> Vec<Arc<Shape>> {
         let (shapes, bounds) = self.page_cache();
-        shapes.iter().zip(bounds.iter()).rev().filter(|(_, b)| expand(**b, pad).contains_point(point)).map(|(shape, _)| shape.clone()).collect()
+        shapes
+            .iter()
+            .zip(bounds.iter())
+            .rev()
+            .filter(|(_, b)| expand(**b, pad).contains_point(point))
+            .map(|(shape, _)| shape.clone())
+            .collect()
     }
     /// The selected shapes in z-order.
     fn selected_shapes(&self) -> Vec<Arc<Shape>> {
@@ -1068,8 +1197,22 @@ impl Editor {
     fn base(&self, page: Point, kind: ShapeKind) -> Shape {
         let ShapeStyle { color, size, fill, dash, opacity, .. } = self.style;
         Shape {
-            id: new_shape_id("s"), index: self.top_index(), x: round(page.x), y: round(page.y), rotation: 0.0, opacity, color, size, fill, dash, locked: false, groups: Vec::new(),
-            frame: None, page: (self.page != self.first_page()).then(|| self.page.clone()), link: None, kind,
+            id: new_shape_id("s"),
+            index: self.top_index(),
+            x: round(page.x),
+            y: round(page.y),
+            rotation: 0.0,
+            opacity,
+            color,
+            size,
+            fill,
+            dash,
+            locked: false,
+            groups: Vec::new(),
+            frame: None,
+            page: (self.page != self.first_page()).then(|| self.page.clone()),
+            link: None,
+            kind,
         }
     }
 
@@ -1149,7 +1292,12 @@ impl Editor {
     /// Selects existing shapes (unknown ids are dropped).
     pub fn select<S: AsRef<str>>(&mut self, ids: impl IntoIterator<Item = S>) {
         let mut seen = HashSet::new();
-        let next: Vec<String> = ids.into_iter().filter(|id| self.store.get(id.as_ref()).is_some()).map(|id| id.as_ref().to_owned()).filter(|id| seen.insert(id.clone())).collect();
+        let next: Vec<String> = ids
+            .into_iter()
+            .filter(|id| self.store.get(id.as_ref()).is_some())
+            .map(|id| id.as_ref().to_owned())
+            .filter(|id| seen.insert(id.clone()))
+            .collect();
         if next.len() == self.selected.len() && next.iter().all(|id| self.selected.contains(id)) {
             return;
         }
@@ -1202,7 +1350,9 @@ impl Editor {
         if self.readonly || shapes.is_empty() {
             return Vec::new();
         }
-        let Ok(keys) = generate_n_keys_between(self.store.shapes().last().map(|shape| shape.index.as_str()), None, shapes.len()) else { return Vec::new() };
+        let Ok(keys) = generate_n_keys_between(self.store.shapes().last().map(|shape| shape.index.as_str()), None, shapes.len()) else {
+            return Vec::new();
+        };
         let ids: HashMap<&str, String> = shapes.iter().map(|shape| (shape.id.as_str(), new_shape_id("s"))).collect();
         let mut groups: HashMap<String, String> = HashMap::new();
         let page = (self.page != self.first_page()).then(|| self.page.clone());
@@ -1210,8 +1360,10 @@ impl Editor {
             .iter()
             .zip(keys)
             .map(|(shape, index)| {
-                let mut copy = Shape { id: ids[shape.id.as_str()].clone(), index, page: page.clone(), ..move_shape(shape, offset.x, offset.y) };
-                copy.groups = copy.groups.iter().map(|group| groups.entry(group.clone()).or_insert_with(|| new_shape_id("g")).clone()).collect();
+                let mut copy =
+                    Shape { id: ids[shape.id.as_str()].clone(), index, page: page.clone(), ..move_shape(shape, offset.x, offset.y) };
+                copy.groups =
+                    copy.groups.iter().map(|group| groups.entry(group.clone()).or_insert_with(|| new_shape_id("g")).clone()).collect();
                 copy.frame = copy.frame.as_deref().and_then(|frame| ids.get(frame).cloned());
                 if let ShapeKind::Arrow { start, end, .. } = &mut copy.kind {
                     for binding in [start, end] {
@@ -1236,7 +1388,12 @@ impl Editor {
     /// `withContents`: the shapes plus the contents of frames among them, in z-order.
     fn with_contents(&self, shapes: &[Arc<Shape>]) -> Vec<Arc<Shape>> {
         let ids: HashSet<&str> = shapes.iter().map(|shape| shape.id.as_str()).collect();
-        self.store.shapes().iter().filter(|shape| ids.contains(shape.id.as_str()) || shape.frame.as_deref().is_some_and(|frame| ids.contains(frame))).cloned().collect()
+        self.store
+            .shapes()
+            .iter()
+            .filter(|shape| ids.contains(shape.id.as_str()) || shape.frame.as_deref().is_some_and(|frame| ids.contains(frame)))
+            .cloned()
+            .collect()
     }
     pub fn duplicate_selection(&mut self) {
         let shapes: Vec<Shape> = self.with_contents(&self.selected_shapes()).iter().map(|shape| (**shape).clone()).collect();
@@ -1256,7 +1413,8 @@ impl Editor {
             Reorder::Forward | Reorder::Backward => {
                 let b = union(selected.iter().map(|shape| visual_bounds(shape))).expect("a selection");
                 let first = self.first_page();
-                let overlapping: Vec<&Arc<Shape>> = others.iter().filter(|shape| self.on_page(shape, &self.page, &first) && overlaps(visual_bounds(shape), b)).collect();
+                let overlapping: Vec<&Arc<Shape>> =
+                    others.iter().filter(|shape| self.on_page(shape, &self.page, &first) && overlaps(visual_bounds(shape), b)).collect();
                 if direction == Reorder::Forward {
                     let top = &selected[selected.len() - 1].index;
                     let Some(next) = overlapping.iter().find(|shape| shape.index > *top) else { return };
@@ -1280,7 +1438,12 @@ impl Editor {
         if self.readonly || self.selection.is_empty() {
             return;
         }
-        let moved = self.with_contents(&self.selected_shapes()).iter().filter(|shape| !shape.locked).map(|shape| move_shape(shape, dx, dy)).collect();
+        let moved = self
+            .with_contents(&self.selected_shapes())
+            .iter()
+            .filter(|shape| !shape.locked)
+            .map(|shape| move_shape(shape, dx, dy))
+            .collect();
         self.store.begin();
         self.commit(moved);
         self.store.end();
@@ -1367,7 +1530,12 @@ impl Editor {
     }
     fn follow_target(&mut self, target: String, input: &PointerInput) {
         let separate = input.modifier || input.button == 1;
-        self.requests.push(Request::Follow { target, keep: separate, background: separate && !input.shift, side: input.shift && !separate });
+        self.requests.push(Request::Follow {
+            target,
+            keep: separate,
+            background: separate && !input.shift,
+            side: input.shift && !separate,
+        });
     }
     /// The link, tag or task checkbox under a page point in a shape's rendered text.
     fn spot_in(&self, shape: &Arc<Shape>, page: Point) -> Option<TextSpot> {
@@ -1377,7 +1545,9 @@ impl Editor {
         let local = to_local(shape, page);
         let paint = self.paints.get(shape, &DARK_PALETTE);
         paint.ops.iter().find_map(|op| match op {
-            PaintOp::Text { spots, .. } => spots.iter().find(|s| local.x >= s.x && local.x <= s.x + s.w && local.y >= s.y && local.y <= s.y + s.h).cloned(),
+            PaintOp::Text { spots, .. } => {
+                spots.iter().find(|s| local.x >= s.x && local.x <= s.x + s.w && local.y >= s.y && local.y <= s.y + s.h).cloned()
+            }
             _ => None,
         })
     }
@@ -1388,7 +1558,12 @@ impl Editor {
     /// Every link, tag and checkbox spot in a shape's text, in its local frame.
     pub fn text_spots(&self, id: &str) -> Vec<TextSpot> {
         let Some(shape) = self.store.get_arc(id) else { return Vec::new() };
-        self.paints.get(shape, &DARK_PALETTE).ops.iter().flat_map(|op| if let PaintOp::Text { spots, .. } = op { spots.clone() } else { Vec::new() }).collect()
+        self.paints
+            .get(shape, &DARK_PALETTE)
+            .ops
+            .iter()
+            .flat_map(|op| if let PaintOp::Text { spots, .. } = op { spots.clone() } else { Vec::new() })
+            .collect()
     }
     /// Ticks or clears the task checkbox whose `[` is at byte `at` of a shape's text, as one undo step.
     pub fn toggle_task(&mut self, id: &str, at: usize) {
@@ -1408,7 +1583,8 @@ impl Editor {
         self.publish();
     }
     pub fn unlock_all(&mut self) {
-        let locked: Vec<Shape> = self.page_shapes().iter().filter(|shape| shape.locked).map(|shape| Shape { locked: false, ..(**shape).clone() }).collect();
+        let locked: Vec<Shape> =
+            self.page_shapes().iter().filter(|shape| shape.locked).map(|shape| Shape { locked: false, ..(**shape).clone() }).collect();
         if !locked.is_empty() {
             self.store.begin();
             self.store.put(locked);
@@ -1575,7 +1751,12 @@ impl Editor {
         // Shapes without a page belong to the first page; keep them there when it changes.
         if id == first {
             let next = pages.iter().find(|page| page.id != id).expect("two pages").id.clone();
-            let moved: Vec<Shape> = self.store.iter().filter(|shape| shape.page.as_deref() == Some(next.as_str())).map(|shape| Shape { page: None, ..shape.clone() }).collect();
+            let moved: Vec<Shape> = self
+                .store
+                .iter()
+                .filter(|shape| shape.page.as_deref() == Some(next.as_str()))
+                .map(|shape| Shape { page: None, ..shape.clone() })
+                .collect();
             self.store.put(moved);
         }
         self.store.remove([id]);
@@ -1702,7 +1883,8 @@ impl Editor {
                 return;
             }
         }
-        if (self.tool == Tool::Select || self.readonly) && input.button == 0
+        if (self.tool == Tool::Select || self.readonly)
+            && input.button == 0
             && let Some(linked) = self.link_at(input.point())
         {
             self.follow(&linked, &input);
@@ -1731,7 +1913,11 @@ impl Editor {
                 let pressure = if input.pressure == 0.0 || input.pressure.is_nan() { 0.5 } else { input.pressure };
                 let points = vec![0.0, 0.0, if pen { round(pressure) } else { 0.5 }];
                 let origin = self.snapped(page, &input);
-                let kind = if self.tool == Tool::Draw { ShapeKind::Draw { points: points.clone(), pen, closed: false } } else { ShapeKind::Highlight { points: points.clone(), pen } };
+                let kind = if self.tool == Tool::Draw {
+                    ShapeKind::Draw { points: points.clone(), pen, closed: false }
+                } else {
+                    ShapeKind::Highlight { points: points.clone(), pen }
+                };
                 let shape = self.base(origin, kind);
                 let id = shape.id.clone();
                 self.active = HashSet::from([id.clone()]);
@@ -1740,7 +1926,12 @@ impl Editor {
                 self.interaction = Some(Interaction::Draw { pointer, id, points, pen });
             }
             Tool::Eraser => {
-                self.erasing = self.page_shapes().iter().filter(|shape| !shape.locked && eraser_hits(shape, page, page, 4.0 / z)).map(|shape| shape.id.clone()).collect();
+                self.erasing = self
+                    .page_shapes()
+                    .iter()
+                    .filter(|shape| !shape.locked && eraser_hits(shape, page, page, 4.0 / z))
+                    .map(|shape| shape.id.clone())
+                    .collect();
                 self.interaction = Some(Interaction::Erase { pointer, last: page });
             }
             Tool::Laser => {
@@ -1787,7 +1978,15 @@ impl Editor {
         let bounds = self.selection_bounds();
         if hit.is_none() && self.selection.len() > 1 && bounds.is_some_and(|b| expand(b, 4.0 / z).contains_point(page)) && !input.shift {
             let target = self.selection.first().cloned();
-            self.interaction = Some(Interaction::Press { pointer, origin: page, screen: input.point(), target, toggle: None, duplicate: input.alt, spot: None });
+            self.interaction = Some(Interaction::Press {
+                pointer,
+                origin: page,
+                screen: input.point(),
+                target,
+                toggle: None,
+                duplicate: input.alt,
+                spot: None,
+            });
             return;
         }
         let Some(hit) = hit else {
@@ -1797,14 +1996,24 @@ impl Editor {
                     self.publish();
                 }
             }
-            self.interaction = Some(Interaction::Press { pointer, origin: page, screen: input.point(), target: None, toggle: None, duplicate: false, spot: None });
+            self.interaction = Some(Interaction::Press {
+                pointer,
+                origin: page,
+                screen: input.point(),
+                target: None,
+                toggle: None,
+                duplicate: false,
+                spot: None,
+            });
             return;
         };
         let members = self.members(&self.selectable_id(&hit));
         // Checkboxes tick on any click. Links and tags open once their shape is selected, so
         // selecting a shape, or double-clicking it to edit, never navigates away.
         let spot = if !input.shift && !input.alt && !double { self.spot_in(&hit, page) } else { None };
-        let armed = spot.filter(|spot| if spot.task.is_some() { !hit.locked } else { self.all_selected(&members) }).map(|spot| (hit.id.clone(), spot));
+        let armed = spot
+            .filter(|spot| if spot.task.is_some() { !hit.locked } else { self.all_selected(&members) })
+            .map(|spot| (hit.id.clone(), spot));
         let mut toggle = None;
         if input.shift {
             if self.all_selected(&members) {
@@ -1817,7 +2026,15 @@ impl Editor {
         } else if !self.all_selected(&members) {
             self.select(members);
         }
-        self.interaction = Some(Interaction::Press { pointer, origin: page, screen: input.point(), target: Some(hit.id.clone()), toggle, duplicate: input.alt, spot: armed });
+        self.interaction = Some(Interaction::Press {
+            pointer,
+            origin: page,
+            screen: input.point(),
+            target: Some(hit.id.clone()),
+            toggle,
+            duplicate: input.alt,
+            spot: armed,
+        });
     }
 
     pub fn pointer_move(&mut self, input: PointerInput) {
@@ -1851,7 +2068,9 @@ impl Editor {
                 self.set_camera(Camera { x: camera.x - (input.x - start.x) / z, y: camera.y - (input.y - start.y) / z, ..camera });
             }
             Interaction::Draw { pointer, id, mut points, pen } => {
-                if let Some(shape) = self.store.get(&id).filter(|shape| matches!(shape.kind, ShapeKind::Draw { .. } | ShapeKind::Highlight { .. })) {
+                if let Some(shape) =
+                    self.store.get(&id).filter(|shape| matches!(shape.kind, ShapeKind::Draw { .. } | ShapeKind::Highlight { .. }))
+                {
                     let (x, y) = (round(page.x - shape.x), round(page.y - shape.y));
                     let n = points.len();
                     if js_hypot(x - points[n - 3], y - points[n - 2]) >= 0.6 / z {
@@ -1873,7 +2092,9 @@ impl Editor {
                 let hits: Vec<String> = shapes
                     .iter()
                     .zip(bounds.iter())
-                    .filter(|(shape, b)| overlaps(**b, sweep) && !shape.locked && !self.erasing.contains(&shape.id) && eraser_hits(shape, last, page, radius))
+                    .filter(|(shape, b)| {
+                        overlaps(**b, sweep) && !shape.locked && !self.erasing.contains(&shape.id) && eraser_hits(shape, last, page, radius)
+                    })
                     .map(|(shape, _)| shape.id.clone())
                     .collect();
                 self.erasing.extend(hits);
@@ -1908,12 +2129,19 @@ impl Editor {
                     let mut initial = self.with_contents(&movable);
                     // Alt-drag leaves the originals in place and drags copies.
                     if duplicate {
-                        let copies = self.insert_shapes(&initial.iter().map(|shape| (**shape).clone()).collect::<Vec<_>>(), Point::default(), true);
+                        let copies =
+                            self.insert_shapes(&initial.iter().map(|shape| (**shape).clone()).collect::<Vec<_>>(), Point::default(), true);
                         initial = copies.iter().filter_map(|shape| self.store.get_arc(&shape.id).cloned()).collect();
                     }
                     let moving: HashSet<&str> = initial.iter().map(|shape| shape.id.as_str()).collect();
                     let view = self.view();
-                    let targets = self.page_shapes().iter().filter(|shape| !moving.contains(shape.id.as_str()) && overlaps(visual_bounds(shape), view)).take(300).map(|shape| geometry_bounds(shape)).collect();
+                    let targets = self
+                        .page_shapes()
+                        .iter()
+                        .filter(|shape| !moving.contains(shape.id.as_str()) && overlaps(visual_bounds(shape), view))
+                        .take(300)
+                        .map(|shape| geometry_bounds(shape))
+                        .collect();
                     let bounds = union(initial.iter().map(|shape| geometry_bounds(shape))).expect("shapes to move");
                     self.translated = (0.0, 0.0);
                     self.interaction = Some(Interaction::Translate { pointer, origin, initial, bounds, targets });
@@ -2007,7 +2235,9 @@ impl Editor {
         self.guides.clear();
         match interaction {
             Interaction::Draw { id, points, .. } => {
-                if let Some(shape) = self.store.get(&id).filter(|shape| matches!(shape.kind, ShapeKind::Draw { .. } | ShapeKind::Highlight { .. })) {
+                if let Some(shape) =
+                    self.store.get(&id).filter(|shape| matches!(shape.kind, ShapeKind::Draw { .. } | ShapeKind::Highlight { .. }))
+                {
                     let mut next = shape.clone();
                     let n = points.len();
                     match &mut next.kind {
@@ -2112,10 +2342,21 @@ impl Editor {
     fn edge_scroll(&mut self, input: &PointerInput) {
         let eligible = matches!(
             self.interaction,
-            Some(Interaction::Translate { .. } | Interaction::Brush { .. } | Interaction::Resize { .. } | Interaction::Create { .. } | Interaction::Arrow { .. } | Interaction::Line { .. } | Interaction::Handle { .. } | Interaction::Draw { .. })
+            Some(
+                Interaction::Translate { .. }
+                    | Interaction::Brush { .. }
+                    | Interaction::Resize { .. }
+                    | Interaction::Create { .. }
+                    | Interaction::Arrow { .. }
+                    | Interaction::Line { .. }
+                    | Interaction::Handle { .. }
+                    | Interaction::Draw { .. }
+            )
         );
         let margin = 24.0;
-        let near = eligible && self.width > margin * 4.0 && (input.x < margin || input.y < margin || input.x > self.width - margin || input.y > self.height - margin);
+        let near = eligible
+            && self.width > margin * 4.0
+            && (input.x < margin || input.y < margin || input.x > self.width - margin || input.y > self.height - margin);
         self.edge_input = near.then_some(*input);
     }
 
@@ -2168,7 +2409,13 @@ impl Editor {
             return page;
         }
         let view = self.view();
-        let targets: Vec<Rect> = self.page_shapes().iter().filter(|shape| !self.active.contains(&shape.id) && overlaps(visual_bounds(shape), view)).take(300).map(|shape| geometry_bounds(shape)).collect();
+        let targets: Vec<Rect> = self
+            .page_shapes()
+            .iter()
+            .filter(|shape| !self.active.contains(&shape.id) && overlaps(visual_bounds(shape), view))
+            .take(300)
+            .map(|shape| geometry_bounds(shape))
+            .collect();
         let snap = snap_point(page, &targets, 8.0 / self.camera.z);
         self.guides = snap.guides;
         Point::new(page.x + snap.dx, page.y + snap.dy)
@@ -2209,11 +2456,24 @@ impl Editor {
             _ => String::new(),
         };
         let kind = match tool {
-            CreateTool::Geo => ShapeKind::Geo { geo: style.geo, w: round(w.abs()), h: round(h.abs()), label: String::new(), font: style.font, align: style.align, vertical_align: style.vertical_align },
+            CreateTool::Geo => ShapeKind::Geo {
+                geo: style.geo,
+                w: round(w.abs()),
+                h: round(h.abs()),
+                label: String::new(),
+                font: style.font,
+                align: style.align,
+                vertical_align: style.vertical_align,
+            },
             CreateTool::Frame => ShapeKind::Frame { w: round(w.abs()), h: round(h.abs()), name },
             CreateTool::Text => ShapeKind::Text {
-                text: String::new(), w: round(js_max(40.0, w.abs())), h: round(font_pixels(style.size, 1.0) * 1.35), font: style.font,
-                align: if style.align == TextAlign::Middle { TextAlign::Start } else { style.align }, auto_size: false, scale: 1.0,
+                text: String::new(),
+                w: round(js_max(40.0, w.abs())),
+                h: round(font_pixels(style.size, 1.0) * 1.35),
+                font: style.font,
+                align: if style.align == TextAlign::Middle { TextAlign::Start } else { style.align },
+                auto_size: false,
+                scale: 1.0,
             },
         };
         let mut shape = self.base(Point::new(x, y), kind);
@@ -2228,7 +2488,11 @@ impl Editor {
         true
     }
     fn next_frame_name(&self) -> String {
-        let names: HashSet<&str> = self.store.iter().filter_map(|shape| if let ShapeKind::Frame { name, .. } = &shape.kind { Some(name.as_str()) } else { None }).collect();
+        let names: HashSet<&str> = self
+            .store
+            .iter()
+            .filter_map(|shape| if let ShapeKind::Frame { name, .. } = &shape.kind { Some(name.as_str()) } else { None })
+            .collect();
         let mut number = names.len() + 1;
         while names.contains(format!("Frame {number}").as_str()) {
             number += 1;
@@ -2262,7 +2526,15 @@ impl Editor {
             self.store.begin();
             let style = self.style;
             let kind = if tool == CreateTool::Geo {
-                ShapeKind::Geo { geo: style.geo, w, h, label: String::new(), font: style.font, align: style.align, vertical_align: style.vertical_align }
+                ShapeKind::Geo {
+                    geo: style.geo,
+                    w,
+                    h,
+                    label: String::new(),
+                    font: style.font,
+                    align: style.align,
+                    vertical_align: style.vertical_align,
+                }
             } else {
                 ShapeKind::Frame { w, h, name: self.next_frame_name() }
             };
@@ -2292,7 +2564,15 @@ impl Editor {
     fn create_text(&mut self, page: Point) {
         let (w, h) = measure_text_shape("", family(self.style.font), font_pixels(self.style.size, 1.0), None);
         let style = self.style;
-        let kind = ShapeKind::Text { text: String::new(), w, h, font: style.font, align: if style.align == TextAlign::Middle { TextAlign::Start } else { style.align }, auto_size: true, scale: 1.0 };
+        let kind = ShapeKind::Text {
+            text: String::new(),
+            w,
+            h,
+            font: style.font,
+            align: if style.align == TextAlign::Middle { TextAlign::Start } else { style.align },
+            auto_size: true,
+            scale: 1.0,
+        };
         let shape = self.base(Point::new(page.x, page.y - h / 2.0), kind);
         let id = shape.id.clone();
         self.store.begin();
@@ -2305,7 +2585,15 @@ impl Editor {
     }
     fn create_note(&mut self, page: Point) {
         let style = self.style;
-        let kind = ShapeKind::Note { text: String::new(), w: NOTE_SIZE, h: NOTE_SIZE, font: style.font, align: style.align, vertical_align: style.vertical_align, scale: 1.0 };
+        let kind = ShapeKind::Note {
+            text: String::new(),
+            w: NOTE_SIZE,
+            h: NOTE_SIZE,
+            font: style.font,
+            align: style.align,
+            vertical_align: style.vertical_align,
+            scale: 1.0,
+        };
         let shape = self.base(Point::new(page.x - NOTE_SIZE / 2.0, page.y - NOTE_SIZE / 2.0), kind);
         let id = shape.id.clone();
         self.store.begin();
@@ -2319,9 +2607,13 @@ impl Editor {
     /// The topmost shape an arrow end over `page` binds to.
     fn bind_target(&self, page: Point, skip: Option<&str>) -> Option<Arc<Shape>> {
         let tolerance = 4.0 / self.camera.z;
-        self.near(page, tolerance)
-            .into_iter()
-            .find(|shape| Some(shape.id.as_str()) != skip && bindable(shape) && !shape.locked && !self.active.contains(&shape.id) && (hit_shape(shape, page, tolerance) || inside_shape(shape, page)))
+        self.near(page, tolerance).into_iter().find(|shape| {
+            Some(shape.id.as_str()) != skip
+                && bindable(shape)
+                && !shape.locked
+                && !self.active.contains(&shape.id)
+                && (hit_shape(shape, page, tolerance) || inside_shape(shape, page))
+        })
     }
     fn update_arrow(&mut self, id: &str, origin: Point, moved: bool, start: Option<&Binding>, page: Point, input: &PointerInput) -> bool {
         if !self.creation_moved(id, origin, moved, page) {
@@ -2339,11 +2631,31 @@ impl Editor {
         let style = self.style;
         let index = self.store.get(id).map_or_else(|| self.top_index(), |shape| shape.index.clone());
         let arrow = Shape {
-            id: id.to_owned(), index, x: round(origin.x), y: round(origin.y), rotation: 0.0, opacity: style.opacity, color: style.color, size: style.size, fill: DrawFill::None,
-            dash: style.dash, locked: false, groups: Vec::new(), frame: None, page: (self.page != self.first_page()).then(|| self.page.clone()), link: None,
+            id: id.to_owned(),
+            index,
+            x: round(origin.x),
+            y: round(origin.y),
+            rotation: 0.0,
+            opacity: style.opacity,
+            color: style.color,
+            size: style.size,
+            fill: DrawFill::None,
+            dash: style.dash,
+            locked: false,
+            groups: Vec::new(),
+            frame: None,
+            page: (self.page != self.first_page()).then(|| self.page.clone()),
+            link: None,
             kind: ShapeKind::Arrow {
-                dx: round(end.x - origin.x), dy: round(end.y - origin.y), bend: 0.0, start_head: style.start_head, end_head: style.end_head, label: String::new(), font: style.font,
-                start: start.cloned(), end: target.map(|target| binding_at(&target, page, input.alt)),
+                dx: round(end.x - origin.x),
+                dy: round(end.y - origin.y),
+                bend: 0.0,
+                start_head: style.start_head,
+                end_head: style.end_head,
+                label: String::new(),
+                font: style.font,
+                start: start.cloned(),
+                end: target.map(|target| binding_at(&target, page, input.alt)),
             },
         };
         let resolved = resolve_arrow(&arrow, |id| self.store.get(id)).unwrap_or(arrow);
@@ -2376,7 +2688,10 @@ impl Editor {
         if input.shift {
             end = snap_angle(origin, end);
         }
-        let mut line = self.base(origin, ShapeKind::Line { points: vec![0.0, 0.0, round(end.x - origin.x), round(end.y - origin.y)], spline: self.style.spline });
+        let mut line = self.base(
+            origin,
+            ShapeKind::Line { points: vec![0.0, 0.0, round(end.x - origin.x), round(end.y - origin.y)], spline: self.style.spline },
+        );
         line.id = id.to_owned();
         if let Some(existing) = self.store.get(id) {
             line.index = existing.index.clone();
@@ -2391,7 +2706,12 @@ impl Editor {
         let adopted: Vec<Shape> = self
             .page_shapes()
             .iter()
-            .filter(|shape| shape.id != frame_id && !matches!(shape.kind, ShapeKind::Frame { .. }) && shape.frame.is_none() && contains(b, geometry_bounds(shape)))
+            .filter(|shape| {
+                shape.id != frame_id
+                    && !matches!(shape.kind, ShapeKind::Frame { .. })
+                    && shape.frame.is_none()
+                    && contains(b, geometry_bounds(shape))
+            })
             .map(|shape| Shape { frame: Some(frame_id.to_owned()), ..(**shape).clone() })
             .collect();
         self.store.put(adopted);
@@ -2400,7 +2720,11 @@ impl Editor {
     fn adopt_into_frames(&mut self, ids: &[String]) {
         let moved: HashSet<&str> = ids.iter().map(String::as_str).collect();
         let shapes = self.page_shapes();
-        let frames: Vec<&Arc<Shape>> = shapes.iter().filter(|shape| matches!(shape.kind, ShapeKind::Frame { .. }) && !moved.contains(shape.id.as_str())).rev().collect();
+        let frames: Vec<&Arc<Shape>> = shapes
+            .iter()
+            .filter(|shape| matches!(shape.kind, ShapeKind::Frame { .. }) && !moved.contains(shape.id.as_str()))
+            .rev()
+            .collect();
         let mut updates = Vec::new();
         for id in ids {
             let Some(shape) = self.store.get(id) else { continue };
@@ -2441,7 +2765,8 @@ impl Editor {
     }
     /// A lone arrow or line, which shows its points instead of a box.
     fn lone_connector(&self) -> bool {
-        self.selection.len() == 1 && self.selected_shapes().iter().any(|shape| matches!(shape.kind, ShapeKind::Arrow { .. } | ShapeKind::Line { .. }))
+        self.selection.len() == 1
+            && self.selected_shapes().iter().any(|shape| matches!(shape.kind, ShapeKind::Arrow { .. } | ShapeKind::Line { .. }))
     }
     /// Handle positions in screen coordinates (empty while editing, in View only or with locked
     /// shapes selected). Connectors expose their points instead of a box.
@@ -2462,10 +2787,19 @@ impl Editor {
                     ];
                 }
                 ShapeKind::Line { points, .. } => {
-                    let mut out: Vec<(Handle, Point)> = points.as_chunks::<2>().0.iter().enumerate().map(|(i, p)| (Handle::Point(i), self.page_to_screen(to_page(shape, p[0], p[1])))).collect();
+                    let mut out: Vec<(Handle, Point)> = points
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| (Handle::Point(i), self.page_to_screen(to_page(shape, p[0], p[1]))))
+                        .collect();
                     for i in 0..points.len().saturating_sub(2) / 2 {
                         let (a, b) = (i * 2, i * 2 + 2);
-                        out.push((Handle::Insert(i), self.page_to_screen(to_page(shape, (points[a] + points[b]) / 2.0, (points[a + 1] + points[b + 1]) / 2.0))));
+                        out.push((
+                            Handle::Insert(i),
+                            self.page_to_screen(to_page(shape, (points[a] + points[b]) / 2.0, (points[a + 1] + points[b + 1]) / 2.0)),
+                        ));
                     }
                     return out;
                 }
@@ -2557,14 +2891,30 @@ impl Editor {
                     self.interaction = Some(Interaction::Handle { pointer, handle, initial: shape.clone() });
                 }
             }
-            Handle::Start | Handle::End | Handle::Bend | Handle::Point(_) => self.interaction = Some(Interaction::Handle { pointer, handle, initial: selected[0].clone() }),
+            Handle::Start | Handle::End | Handle::Bend | Handle::Point(_) => {
+                self.interaction = Some(Interaction::Handle { pointer, handle, initial: selected[0].clone() })
+            }
             Handle::Corner(corner) => {
                 let frame = self.frame_of_selection().expect("a selection");
-                self.interaction = Some(Interaction::Resize { pointer, handle: corner, initial: self.with_contents(&selected), from: frame.rect, single: frame.origin });
+                self.interaction = Some(Interaction::Resize {
+                    pointer,
+                    handle: corner,
+                    initial: self.with_contents(&selected),
+                    from: frame.rect,
+                    single: frame.origin,
+                });
             }
         }
     }
-    fn update_resize(&mut self, handle: Corner, initial: &[Arc<Shape>], from: Rect, single: Option<&Arc<Shape>>, page: Point, input: &PointerInput) {
+    fn update_resize(
+        &mut self,
+        handle: Corner,
+        initial: &[Arc<Shape>],
+        from: Rect,
+        single: Option<&Arc<Shape>>,
+        page: Point,
+        input: &PointerInput,
+    ) {
         let mut pointer = page;
         self.guides.clear();
         if let Some(single) = single {
@@ -2573,7 +2923,13 @@ impl Editor {
             pointer = Point::new(to_grid(page.x), to_grid(page.y));
         } else if self.always_snap != input.modifier {
             let moving: HashSet<&str> = initial.iter().map(|shape| shape.id.as_str()).collect();
-            let targets: Vec<Rect> = self.page_shapes().iter().filter(|shape| !moving.contains(shape.id.as_str())).take(300).map(|shape| geometry_bounds(shape)).collect();
+            let targets: Vec<Rect> = self
+                .page_shapes()
+                .iter()
+                .filter(|shape| !moving.contains(shape.id.as_str()))
+                .take(300)
+                .map(|shape| geometry_bounds(shape))
+                .collect();
             let snap = snap_point(page, &targets, 8.0 / self.camera.z);
             self.guides = snap.guides;
             pointer = Point::new(page.x + snap.dx, page.y + snap.dy);
@@ -2617,7 +2973,11 @@ impl Editor {
         let to = Rect { x: anchor.x + (from.x - anchor.x) * sx, y: anchor.y + (from.y - anchor.y) * sy, w: from.w * sx, h: from.h * sy };
         // Resizing a frame alone clips its contents rather than scaling them.
         let frame_only = self.selected_shapes().iter().all(|shape| matches!(shape.kind, ShapeKind::Frame { .. }));
-        let resized = initial.iter().filter(|shape| !frame_only || matches!(shape.kind, ShapeKind::Frame { .. })).map(|shape| normalize(round_shape(resize_shape(shape, from, to, Some(uniform))))).collect();
+        let resized = initial
+            .iter()
+            .filter(|shape| !frame_only || matches!(shape.kind, ShapeKind::Frame { .. }))
+            .map(|shape| normalize(round_shape(resize_shape(shape, from, to, Some(uniform)))))
+            .collect();
         self.commit(resized);
     }
     fn update_handle(&mut self, handle: Handle, shape: &Arc<Shape>, page: Point, input: &PointerInput) {
@@ -2748,7 +3108,13 @@ impl Editor {
         let z = self.camera.z;
         // Double-clicking inside a hollow shape edits its label, as in tldraw and Excalidraw.
         let hit = self.hit_at(page, 5.0 / z).or_else(|| {
-            self.page_shapes().iter().rev().find(|shape| !shape.locked && matches!(shape.kind, ShapeKind::Geo { .. } | ShapeKind::Note { .. }) && inside_shape(shape, page)).cloned()
+            self.page_shapes()
+                .iter()
+                .rev()
+                .find(|shape| {
+                    !shape.locked && matches!(shape.kind, ShapeKind::Geo { .. } | ShapeKind::Note { .. }) && inside_shape(shape, page)
+                })
+                .cloned()
         });
         if let Some(hit) = &hit
             && !hit.groups.is_empty()
@@ -2908,11 +3274,14 @@ impl Editor {
             }
             _ if !alt && !shift => match Tool::for_key(key) {
                 Some(tool) => {
-                    self.set_tool(tool, match key {
-                        "r" => Some(GeoKind::Rectangle),
-                        "o" => Some(GeoKind::Ellipse),
-                        _ => None,
-                    });
+                    self.set_tool(
+                        tool,
+                        match key {
+                            "r" => Some(GeoKind::Rectangle),
+                            "o" => Some(GeoKind::Ellipse),
+                            _ => None,
+                        },
+                    );
                     true
                 }
                 None => false,
@@ -2967,7 +3336,8 @@ impl Editor {
         let value = utf16_slice(js_trim(text), 20_000).into_owned();
         let (w, h) = measure_text_shape(&value, family(self.style.font), font_pixels(self.style.size, 1.0), None);
         // A pasted URL becomes linked text, like tldraw's bookmarks.
-        let prefixed = |prefix: &str| value.len() > prefix.len() && value.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes());
+        let prefixed =
+            |prefix: &str| value.len() > prefix.len() && value.as_bytes()[..prefix.len()].eq_ignore_ascii_case(prefix.as_bytes());
         let url = (prefixed("http://") || prefixed("https://")) && !value.chars().any(crate::model::js_space);
         let link = url.then(|| value.clone());
         let kind = ShapeKind::Text { text: value, w, h, font: self.style.font, align: TextAlign::Start, auto_size: true, scale: 1.0 };
@@ -3035,19 +3405,17 @@ impl Editor {
     pub fn live(&self) -> HashSet<String> {
         let mut ids: HashSet<String> = self.active.clone();
         match &self.interaction {
-            Some(Interaction::Translate { initial, .. } | Interaction::Resize { initial, .. } | Interaction::Rotate { initial, .. }) => ids.extend(initial.iter().map(|shape| shape.id.clone())),
+            Some(Interaction::Translate { initial, .. } | Interaction::Resize { initial, .. } | Interaction::Rotate { initial, .. }) => {
+                ids.extend(initial.iter().map(|shape| shape.id.clone()))
+            }
             Some(Interaction::Handle { initial, .. }) => {
                 ids.insert(initial.id.clone());
             }
             _ => {}
         }
         if ids.len() > self.active.len() {
-            let bound: Vec<String> = self
-                .store
-                .iter()
-                .filter(|shape| binds_to(shape, |id| ids.contains(id)))
-                .map(|shape| shape.id.clone())
-                .collect();
+            let bound: Vec<String> =
+                self.store.iter().filter(|shape| binds_to(shape, |id| ids.contains(id))).map(|shape| shape.id.clone()).collect();
             ids.extend(bound);
         }
         ids
@@ -3083,7 +3451,8 @@ impl Editor {
         let mut out: Vec<(String, f64)> = Vec::new();
         let mut seen = HashSet::new();
         let hovered = self.hover().map(|id| self.members(id)).unwrap_or_default();
-        let ids = self.selection.iter().filter(|id| Some(id.as_str()) != self.editing.as_deref()).chain(hovered.iter()).chain(self.hint.iter());
+        let ids =
+            self.selection.iter().filter(|id| Some(id.as_str()) != self.editing.as_deref()).chain(hovered.iter()).chain(self.hint.iter());
         for id in ids {
             if !seen.insert(id.clone()) || self.store.get(id).is_none() || self.active.contains(id) {
                 continue;
@@ -3110,12 +3479,20 @@ impl Editor {
             }
         }
         let pad = 6.0 / self.camera.z;
-        groups.iter().filter_map(|group| union(self.members(group).iter().filter_map(|id| self.store.get(id)).map(geometry_bounds))).map(|b| expand(b, pad)).collect()
+        groups
+            .iter()
+            .filter_map(|group| union(self.members(group).iter().filter_map(|id| self.store.get(id)).map(geometry_bounds)))
+            .map(|b| expand(b, pad))
+            .collect()
     }
     /// Link badges (screen centers) for visible linked shapes.
     pub fn link_badges(&self) -> Vec<(String, Point)> {
         let view = self.view();
-        self.page_shapes().iter().filter(|shape| shape.link.is_some() && overlaps(visual_bounds(shape), view)).map(|shape| (shape.id.clone(), self.link_badge(shape))).collect()
+        self.page_shapes()
+            .iter()
+            .filter(|shape| shape.link.is_some() && overlaps(visual_bounds(shape), view))
+            .map(|shape| (shape.id.clone(), self.link_badge(shape)))
+            .collect()
     }
 }
 

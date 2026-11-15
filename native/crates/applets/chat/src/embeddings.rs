@@ -138,7 +138,8 @@ pub fn download(model: Model, progress: impl Fn(u64, u64)) -> Result<PathBuf, St
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let path = dir.join(model.file());
     let partial = dir.join(format!("{}.part", model.file()));
-    let response = ureq::get(model.url()).header("User-Agent", "Notolibra").call().map_err(|e| format!("Couldn't download the model: {e}"))?;
+    let response =
+        ureq::get(model.url()).header("User-Agent", "Notolibra").call().map_err(|e| format!("Couldn't download the model: {e}"))?;
     let total = response.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse().ok()).unwrap_or(0u64);
     let mut body = response.into_body();
     let mut reader = body.with_config().limit(4 << 30).reader();
@@ -172,7 +173,8 @@ static DOWNLOAD: Mutex<Option<Result<(u64, u64), String>>> = Mutex::new(None);
 /// Whether the settings row is changing on its own (a download, the model
 /// loading, notes being embedded), so it redraws.
 pub fn busy(cx: &App) -> bool {
-    matches!(DOWNLOAD.lock().unwrap().as_ref(), Some(Ok(_))) || matches!(state(cx), State::Starting | State::Running(vault_embed::Status { current: false, .. }))
+    matches!(DOWNLOAD.lock().unwrap().as_ref(), Some(Ok(_)))
+        || matches!(state(cx), State::Starting | State::Running(vault_embed::Status { current: false, .. }))
 }
 
 /// Settings → Search's model row: its state, and Download when it's needed.

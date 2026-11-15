@@ -19,9 +19,16 @@ pub(super) fn read(node: Option<&Node>) -> Result<Vec<RibbonEntry>, String> {
         .iter()
         .map(|item| {
             let Kind::Map { items: fields, .. } = &item.kind else { return Err(MESSAGE.to_owned()) };
-            let field = |key: &str| fields.iter().find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key)).and_then(|pair| pair.value.as_ref());
+            let field = |key: &str| {
+                fields
+                    .iter()
+                    .find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == key))
+                    .and_then(|pair| pair.value.as_ref())
+            };
             match (scalar(field("id")), scalar(field("visible"))) {
-                (Some(Value::Str(id)), Some(Value::Bool(visible))) if !id.is_empty() => Ok(RibbonEntry { id: id.clone(), visible: *visible }),
+                (Some(Value::Str(id)), Some(Value::Bool(visible))) if !id.is_empty() => {
+                    Ok(RibbonEntry { id: id.clone(), visible: *visible })
+                }
                 _ => Err(MESSAGE.to_owned()),
             }
         })
@@ -32,11 +39,7 @@ pub(super) fn read(node: Option<&Node>) -> Result<Vec<RibbonEntry>, String> {
 /// flow indicator, else double-quoted.
 fn flow_string(value: &str) -> String {
     let written = yaml_string(value);
-    if written.starts_with('"') || !value.contains([',', '[', ']', '{', '}']) {
-        written
-    } else {
-        crate::frontmatter::json_string(value)
-    }
+    if written.starts_with('"') || !value.contains([',', '[', ']', '{', '}']) { written } else { crate::frontmatter::json_string(value) }
 }
 
 /// The settings text with `ribbon` set to `layout` (its order and every id
@@ -57,7 +60,10 @@ pub fn set_ribbon(text: &str, layout: &[RibbonEntry]) -> Result<String, String> 
             let column = |at: usize| at - text[..at].rfind('\n').map_or(0, |n| n + 1);
             let flow = |indent: usize| {
                 let pad = " ".repeat(indent);
-                let rows: Vec<String> = layout.iter().map(|entry| format!("{pad}    {{ id: {}, visible: {} }}", flow_string(&entry.id), entry.visible)).collect();
+                let rows: Vec<String> = layout
+                    .iter()
+                    .map(|entry| format!("{pad}    {{ id: {}, visible: {} }}", flow_string(&entry.id), entry.visible))
+                    .collect();
                 if rows.is_empty() { "[]".to_owned() } else { format!("[\n{}\n{pad}  ]", rows.join(",\n")) }
             };
             let existing = items.iter().find(|pair| matches!(scalar(Some(&pair.key)), Some(Value::Str(name)) if name == "ribbon"));
@@ -78,7 +84,14 @@ pub fn set_ribbon(text: &str, layout: &[RibbonEntry]) -> Result<String, String> 
                         Some(last) => {
                             let indent = column(yaml + last.key.range[0]);
                             let end = yaml + last.value.as_ref().map_or(last.key.range[1], |value| value.range[1]);
-                            format!("{},\n{}ribbon:\n{}  {}{}", &text[..end], " ".repeat(indent), " ".repeat(indent), flow(indent), &text[end..])
+                            format!(
+                                "{},\n{}ribbon:\n{}  {}{}",
+                                &text[..end],
+                                " ".repeat(indent),
+                                " ".repeat(indent),
+                                flow(indent),
+                                &text[end..]
+                            )
                         }
                         // `{}`: the item goes inside the braces.
                         None => {
@@ -117,7 +130,12 @@ pub fn set_ribbon(text: &str, layout: &[RibbonEntry]) -> Result<String, String> 
                         None => format!("{yaml}{eol}{}", block.trim_end_matches(['\n', '\r'])),
                     };
                     let body = &text[parts.body..];
-                    format!("{}{yaml}{}{}", &text[..parts.yaml.start], &text[parts.yaml.end..parts.body], if body.is_empty() { DEFAULT_BODY } else { body })
+                    format!(
+                        "{}{yaml}{}{}",
+                        &text[..parts.yaml.start],
+                        &text[parts.yaml.end..parts.body],
+                        if body.is_empty() { DEFAULT_BODY } else { body }
+                    )
                 }
             }
         }
@@ -153,7 +171,13 @@ mod tests {
         let layout = settings.ribbon_layout();
         assert_eq!(layout.len(), 34);
         assert_eq!(layout[1].id, "future-thing");
-        for bad in ["ribbon: search", "ribbon:\n  - id: search", "ribbon:\n  - id: 3\n    visible: true", "ribbon:\n  - visible: true", "ribbon:\n  - id: search\n    visible: yes"] {
+        for bad in [
+            "ribbon: search",
+            "ribbon:\n  - id: search",
+            "ribbon:\n  - id: 3\n    visible: true",
+            "ribbon:\n  - visible: true",
+            "ribbon:\n  - id: search\n    visible: yes",
+        ] {
             let text = format!("---\n{bad}\nfontSize: 18\n---\n");
             assert!(super::read(None).unwrap_err().contains("ribbon must be a list"));
             // Read as missing, without refusing the rest of the file; a save replaces it.
@@ -169,7 +193,12 @@ mod tests {
         let text = "---\ntheme: gruvbox\nribbon:\n  - id: search\n    visible: true\nfontSize: 18\n---\nBody\n";
         let layout = move_item(&complete(&read_settings(text).unwrap().ribbon.unwrap()), "settings", Some("search"));
         let out = set_ribbon(text, &layout).unwrap();
-        assert!(out.starts_with("---\ntheme: gruvbox\nribbon:\n  - id: settings\n    visible: true\n  - id: search\n    visible: true\n  - id: new-note\n"), "{out}");
+        assert!(
+            out.starts_with(
+                "---\ntheme: gruvbox\nribbon:\n  - id: settings\n    visible: true\n  - id: search\n    visible: true\n  - id: new-note\n"
+            ),
+            "{out}"
+        );
         // The launcher, Audio and Tutor mode, completed last, are shown.
         assert!(out.ends_with("  - id: launcher\n    visible: true\n  - id: audio\n    visible: true\n  - id: tutor-mode\n    visible: true\nfontSize: 18\n---\nBody\n"), "{out}");
         assert_eq!(read_settings(&out).unwrap().ribbon.unwrap(), layout);
@@ -196,13 +225,19 @@ mod tests {
         assert_eq!(read.ribbon, Some(entries(&[("new-note", true), ("search", false)])));
         let layout = entries(&[("search", true), ("new-note", true), ("future-thing", false)]);
         let out = set_ribbon(text, &layout).unwrap();
-        assert_eq!(out, "---\n{\n  fontSize: 19,\n  ribbon:\n    [\n      { id: search, visible: true },\n      { id: new-note, visible: true },\n      { id: future-thing, visible: false }\n    ],\n  theme: tokyo-night\n}\n---\n\n# Workspace settings\n");
+        assert_eq!(
+            out,
+            "---\n{\n  fontSize: 19,\n  ribbon:\n    [\n      { id: search, visible: true },\n      { id: new-note, visible: true },\n      { id: future-thing, visible: false }\n    ],\n  theme: tokyo-night\n}\n---\n\n# Workspace settings\n"
+        );
         let again = read_settings(&out).unwrap();
         assert_eq!((again.ribbon.unwrap(), again.font_size, again.theme), (layout.clone(), 19., crate::palette::ThemeId::TokyoNight));
         // Without the key: added after the last item.
         let bare = "---\n{\n  fontSize: 19,\n  theme: tokyo-night\n}\n---\nBody\n";
         let out = set_ribbon(bare, &layout).unwrap();
-        assert!(out.starts_with("---\n{\n  fontSize: 19,\n  theme: tokyo-night,\n  ribbon:\n    [\n      { id: search, visible: true },"), "{out}");
+        assert!(
+            out.starts_with("---\n{\n  fontSize: 19,\n  theme: tokyo-night,\n  ribbon:\n    [\n      { id: search, visible: true },"),
+            "{out}"
+        );
         assert_eq!(read_settings(&out).unwrap().ribbon.unwrap(), layout);
         // The whole default round-trips in either style.
         for start in [text, bare, "---\ntheme: gruvbox\n---\n", ""] {

@@ -179,7 +179,8 @@ pub fn diagnostics(view: &View, server: &str, items: &[Value]) -> Vec<Diagnostic
             let source = item.get("source").and_then(Value::as_str).filter(|s| !s.eq_ignore_ascii_case("ts"));
             let who = source.unwrap_or(server).to_owned();
             let message = item.get("message").map(scalar).unwrap_or_default();
-            let tags: Vec<u64> = item.get("tags").and_then(Value::as_array).map(|t| t.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
+            let tags: Vec<u64> =
+                item.get("tags").and_then(Value::as_array).map(|t| t.iter().filter_map(Value::as_u64).collect()).unwrap_or_default();
             Some(Diagnostic {
                 start,
                 end,
@@ -241,9 +242,32 @@ pub fn documentation_markup(value: Option<&Value>) -> Option<(String, bool)> {
 
 /// The kinds a completion item's icon shows, by `CompletionItemKind`.
 pub const COMPLETION_KINDS: [Option<&str>; 26] = [
-    None, Some("text"), Some("method"), Some("function"), Some("constructor"), Some("field"), Some("variable"), Some("class"), Some("interface"),
-    Some("module"), Some("property"), Some("unit"), Some("value"), Some("enum"), Some("keyword"), Some("snippet"), Some("color"), Some("file"),
-    Some("reference"), Some("folder"), Some("enum-member"), Some("constant"), Some("struct"), Some("event"), Some("operator"), Some("type-parameter"),
+    None,
+    Some("text"),
+    Some("method"),
+    Some("function"),
+    Some("constructor"),
+    Some("field"),
+    Some("variable"),
+    Some("class"),
+    Some("interface"),
+    Some("module"),
+    Some("property"),
+    Some("unit"),
+    Some("value"),
+    Some("enum"),
+    Some("keyword"),
+    Some("snippet"),
+    Some("color"),
+    Some("file"),
+    Some("reference"),
+    Some("folder"),
+    Some("enum-member"),
+    Some("constant"),
+    Some("struct"),
+    Some("event"),
+    Some("operator"),
+    Some("type-parameter"),
 ];
 
 /// Lists longer than this are cut (and marked incomplete).
@@ -325,7 +349,13 @@ pub fn completion(view: &View, cursor: usize, result: &Value) -> Option<Completi
             };
             let label = label.trim().to_owned();
             let label_details = item.get("labelDetails").map(|d| {
-                [d.get("detail"), d.get("description")].into_iter().flatten().filter_map(Value::as_str).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+                [d.get("detail"), d.get("description")]
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
             });
             let format = item.get("insertTextFormat").or_else(|| defaults.and_then(|d| d.get("insertTextFormat"))).and_then(Value::as_u64);
             let additional_edits = item
@@ -346,7 +376,8 @@ pub fn completion(view: &View, cursor: usize, result: &Value) -> Option<Completi
                 detail: item.get("detail").and_then(Value::as_str).map(str::to_owned).or_else(|| label_details.filter(|d| !d.is_empty())),
                 documentation: documentation_of(item.get("documentation")),
                 docs_markdown: documentation_markup(item.get("documentation")).is_some_and(|(_, markdown)| markdown),
-                deprecated: item.get("deprecated").and_then(Value::as_bool).unwrap_or(false) || item.get("tags").and_then(Value::as_array).is_some_and(|tags| tags.iter().any(|t| t.as_u64() == Some(1))),
+                deprecated: item.get("deprecated").and_then(Value::as_bool).unwrap_or(false)
+                    || item.get("tags").and_then(Value::as_array).is_some_and(|tags| tags.iter().any(|t| t.as_u64() == Some(1))),
                 unresolved: (item.get("documentation").is_none() || item.get("detail").is_none()).then(|| item.clone()),
                 filter_text: item.get("filterText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label.clone()),
                 sort_text: item.get("sortText").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| label.clone()),
@@ -362,7 +393,8 @@ pub fn completion(view: &View, cursor: usize, result: &Value) -> Option<Completi
     if truncated {
         // Keep what matches the word being typed first, then the server's order.
         let typed = view.text.byte_slice(start..cursor).to_string().to_lowercase();
-        let (matching, rest): (Vec<_>, Vec<_>) = converted.into_iter().partition(|item| item.filter_text.to_lowercase().starts_with(&typed));
+        let (matching, rest): (Vec<_>, Vec<_>) =
+            converted.into_iter().partition(|item| item.filter_text.to_lowercase().starts_with(&typed));
         converted = matching.into_iter().chain(rest).take(MAX_COMPLETIONS).collect();
     }
     let incomplete = truncated || list.and_then(|l| l.get("isIncomplete")).and_then(Value::as_bool).unwrap_or(false);
@@ -433,8 +465,13 @@ pub fn signature_help(result: &Value) -> Option<SignatureHelp> {
                 .collect()
         })
         .unwrap_or_default();
-    let active_parameter = signature.get("activeParameter").or_else(|| result.get("activeParameter")).and_then(Value::as_u64).unwrap_or(0) as usize;
-    let parameter_docs = signature.get("parameters").and_then(Value::as_array).and_then(|p| p.get(active_parameter)).and_then(|p| documentation_markup(p.get("documentation")));
+    let active_parameter =
+        signature.get("activeParameter").or_else(|| result.get("activeParameter")).and_then(Value::as_u64).unwrap_or(0) as usize;
+    let parameter_docs = signature
+        .get("parameters")
+        .and_then(Value::as_array)
+        .and_then(|p| p.get(active_parameter))
+        .and_then(|p| documentation_markup(p.get("documentation")));
     Some(SignatureHelp {
         documentation: documentation_of(signature.get("documentation")),
         docs_markdown: documentation_markup(signature.get("documentation")).is_some_and(|(_, markdown)| markdown),
@@ -454,7 +491,10 @@ pub struct Resolved {
 }
 
 pub fn resolved(result: &Value) -> Resolved {
-    Resolved { detail: result.get("detail").and_then(Value::as_str).filter(|d| !d.is_empty()).map(str::to_owned), documentation: documentation_markup(result.get("documentation")) }
+    Resolved {
+        detail: result.get("detail").and_then(Value::as_str).filter(|d| !d.is_empty()).map(str::to_owned),
+        documentation: documentation_markup(result.get("documentation")),
+    }
 }
 
 /// A definition target: an absolute path, a zero-based line and a UTF-16
@@ -499,7 +539,27 @@ pub fn file_uri(path: &std::path::Path) -> String {
     let mut out = String::from("file://");
     for byte in path.to_string_lossy().bytes() {
         match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' | b'!' | b'$' | b'&' | b'\'' | b'(' | b')' | b'*' | b'+' | b',' | b';' | b'=' | b':' | b'@' => out.push(byte as char),
+            b'A'..=b'Z'
+            | b'a'..=b'z'
+            | b'0'..=b'9'
+            | b'/'
+            | b'-'
+            | b'.'
+            | b'_'
+            | b'~'
+            | b'!'
+            | b'$'
+            | b'&'
+            | b'\''
+            | b'('
+            | b')'
+            | b'*'
+            | b'+'
+            | b','
+            | b';'
+            | b'='
+            | b':'
+            | b'@' => out.push(byte as char),
             _ => out.push_str(&format!("%{byte:02X}")),
         }
     }

@@ -128,7 +128,16 @@ fn compare(case: &Case, l: &MathLayout, report: &mut Vec<String>) -> (bool, usiz
     if !size_ok {
         problems.push(format!(
             "size: got {:.2}x(+{:.2} -{:.2}) line (+{:.2} -{:.2}), want {:.2}x(+{:.2} -{:.2}) line (+{:.2} -{:.2})",
-            l.width, l.height, l.depth, l.line_ascent, l.line_descent, case.width, case.height, case.depth, case.line_ascent, case.line_descent
+            l.width,
+            l.height,
+            l.depth,
+            l.line_ascent,
+            l.line_descent,
+            case.width,
+            case.height,
+            case.depth,
+            case.line_ascent,
+            case.line_descent
         ));
     }
     // Per-character glyphs from the runs.
@@ -159,7 +168,10 @@ fn compare(case: &Case, l: &MathLayout, report: &mut Vec<String>) -> (bool, usiz
                 MAX_GLYPH_ERR.with(|m| m.borrow_mut().push(err));
             }
             Some(o) => {
-                problems.push(format!("glyph {ch:?} {want} at ({x:.2}, {y:.2}) w {w:.2}: got {} at ({:.2}, {:.2}) w {:.2}", o.1, o.2, o.3, o.4));
+                problems.push(format!(
+                    "glyph {ch:?} {want} at ({x:.2}, {y:.2}) w {w:.2}: got {} at ({:.2}, {:.2}) w {:.2}",
+                    o.1, o.2, o.3, o.4
+                ));
                 o.5 = true;
             }
             None => problems.push(format!("glyph {ch:?} {want} at ({x:.2}, {y:.2}): missing")),
@@ -224,7 +236,8 @@ fn dist(a: &[f64; 4], b: &[f64; 4]) -> f64 {
 #[test]
 fn layout_matches_chromium() {
     let golden: Golden = serde_json::from_str(include_str!("golden/layout.json")).unwrap();
-    let mut s = Score { fallback: 0, formulas: 0, exact: 0, glyphs: 0, glyphs_ok: 0, rules: 0, rules_ok: 0, paths: 0, paths_ok: 0, size_ok: 0 };
+    let mut s =
+        Score { fallback: 0, formulas: 0, exact: 0, glyphs: 0, glyphs_ok: 0, rules: 0, rules_ok: 0, paths: 0, paths_ok: 0, size_ok: 0 };
     let mut report = Vec::new();
     for case in &golden.cases {
         let display = case.display == 1;
@@ -257,14 +270,30 @@ fn layout_matches_chromium() {
     std::fs::write(&path, report.join("\n")).unwrap();
     println!(
         "layout parity: {}/{} formulas match fully ({} more use system fallback fonts, not compared); sizes {}/{}; glyphs {}/{}; rules {}/{}; paths {}/{} (tolerance {TOL}px at {}px)",
-        s.exact, s.formulas, s.fallback, s.size_ok, s.formulas, s.glyphs_ok, s.glyphs, s.rules_ok, s.rules, s.paths_ok, s.paths, golden.font_size
+        s.exact,
+        s.formulas,
+        s.fallback,
+        s.size_ok,
+        s.formulas,
+        s.glyphs_ok,
+        s.glyphs,
+        s.rules_ok,
+        s.rules,
+        s.paths_ok,
+        s.paths,
+        golden.font_size
     );
     MAX_GLYPH_ERR.with(|m| {
         let mut v = m.borrow().clone();
         v.sort_by(f64::total_cmp);
         if !v.is_empty() {
             let pct = |p: f64| v[((v.len() - 1) as f64 * p) as usize];
-            println!("glyph position error (px, goldens rounded to 0.01): median {:.3}, p99 {:.3}, max {:.3}", pct(0.5), pct(0.99), v[v.len() - 1]);
+            println!(
+                "glyph position error (px, goldens rounded to 0.01): median {:.3}, p99 {:.3}, max {:.3}",
+                pct(0.5),
+                pct(0.99),
+                v[v.len() - 1]
+            );
         }
     });
     println!("details: {}", path.display());

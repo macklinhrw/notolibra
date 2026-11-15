@@ -151,7 +151,9 @@ pub(super) fn download_file(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let url = call.args.text("url");
     if url.is_none() && reference.is_none() {
-        return super::super::ready(Err("Give `url` (an address, absolute or relative to the tab's page) or `ref` (a link from page_elements).".into()));
+        return super::super::ready(Err(
+            "Give `url` (an address, absolute or relative to the tab's page) or `ref` (a link from page_elements).".into(),
+        ));
     }
     let folder = match folder_arg(&call) {
         Ok(folder) => folder,
@@ -159,7 +161,10 @@ pub(super) fn download_file(call: Call, cx: &mut App) -> Task<ToolResult> {
     };
     let now = shown(&tab.pane, cx);
     if !now.has_page {
-        return super::super::ready(Err(format!("Tab [{}] has no page yet; browse the site first (downloads use its page and sign-in).", tab.id)));
+        return super::super::ready(Err(format!(
+            "Tab [{}] has no page yet; browse the site first (downloads use its page and sign-in).",
+            tab.id
+        )));
     }
     cx.spawn(async move |cx: &mut AsyncApp| match download(&call, &tab, url, reference, &folder, &now, cx).await {
         Ok(text) => ToolResult::ok(text),
@@ -177,25 +182,40 @@ fn default_folder(vault: &Path) -> String {
 fn folder_arg(call: &Call) -> Result<String, String> {
     let Some(folder) = call.args.text("folder") else { return Ok(default_folder(&call.vault)) };
     let folder = folder.trim().trim_matches('/').replace('\\', "/");
-    if Path::new(&folder).is_absolute() || folder.split('/').any(|part| part == ".." || part == "." || part.is_empty() && !folder.is_empty()) {
+    if Path::new(&folder).is_absolute()
+        || folder.split('/').any(|part| part == ".." || part == "." || part.is_empty() && !folder.is_empty())
+    {
         return Err(format!("`folder` is a folder in the vault, like \"Papers\" or \"Attachments/Web\" (not {folder})."));
     }
     Ok(folder)
 }
 
-async fn download(call: &Call, tab: &WebTab, url: Option<String>, reference: Option<Ref>, folder: &str, now: &Shown, cx: &mut AsyncApp) -> Result<String, String> {
+async fn download(
+    call: &Call,
+    tab: &WebTab,
+    url: Option<String>,
+    reference: Option<Ref>,
+    folder: &str,
+    now: &Shown,
+    cx: &mut AsyncApp,
+) -> Result<String, String> {
     // The address, and the frame that fetches it.
     let (address, frame, link_name) = match (&url, &reference) {
         (Some(url), _) => (url.clone(), None, None),
         (None, Some(reference)) => {
-            let asked = cx.update(|cx| evaluate_json_in(&tab.pane, reference.frame.as_deref(), page_script(LINK, &json!({ "ref": reference.n })), cx));
+            let asked = cx.update(|cx| {
+                evaluate_json_in(&tab.pane, reference.frame.as_deref(), page_script(LINK, &json!({ "ref": reference.n })), cx)
+            });
             let answer = asked.await?;
             if answer["missing"] == true {
                 return Err(missing(reference, &tab.id, now));
             }
             let href = answer["href"].as_str().unwrap_or_default().to_owned();
             if href.is_empty() || href.starts_with("javascript:") {
-                return Err(format!("[{reference}] {} leads nowhere to download; click_on_page clicks it, or pass the file's `url`.", answer["what"].as_str().unwrap_or("element")));
+                return Err(format!(
+                    "[{reference}] {} leads nowhere to download; click_on_page clicks it, or pass the file's `url`.",
+                    answer["what"].as_str().unwrap_or("element")
+                ));
             }
             (href, reference.frame.clone(), answer["name"].as_str().filter(|n| !n.is_empty()).map(str::to_owned))
         }
@@ -218,8 +238,17 @@ async fn download(call: &Call, tab: &WebTab, url: Option<String>, reference: Opt
     let given = call.args.text("name");
     let saved = cx.background_spawn({
         let folder = folder.to_owned();
-        let (bytes, url, content_type, disposition, suggested) = (std::mem::take(&mut fetched.bytes), fetched.url.clone(), fetched.content_type.clone(), fetched.disposition.clone(), fetched.suggested.clone());
-        async move { save(&vault, &folder, given.as_deref(), suggested.as_deref(), &disposition, &url, &content_type, &bytes).map(|saved| (saved, bytes.len() as u64)) }
+        let (bytes, url, content_type, disposition, suggested) = (
+            std::mem::take(&mut fetched.bytes),
+            fetched.url.clone(),
+            fetched.content_type.clone(),
+            fetched.disposition.clone(),
+            fetched.suggested.clone(),
+        );
+        async move {
+            save(&vault, &folder, given.as_deref(), suggested.as_deref(), &disposition, &url, &content_type, &bytes)
+                .map(|saved| (saved, bytes.len() as u64))
+        }
     });
     let (saved, bytes) = saved.await?;
     crate::index::of(&call.vault).touched([saved.path.clone()]);
@@ -249,7 +278,11 @@ async fn download(call: &Call, tab: &WebTab, url: Option<String>, reference: Opt
         saved.path,
         saved.kind,
         super::size(bytes),
-        if fetched.content_type.is_empty() { String::new() } else { format!(" (served as {})", fetched.content_type.split(';').next().unwrap_or_default().trim()) },
+        if fetched.content_type.is_empty() {
+            String::new()
+        } else {
+            format!(" (served as {})", fetched.content_type.split(';').next().unwrap_or_default().trim())
+        },
     );
     if saved.renamed {
         out.push_str(" Its extension was set to match its contents.");
@@ -258,9 +291,15 @@ async fn download(call: &Call, tab: &WebTab, url: Option<String>, reference: Opt
         let opened = cx.update(|cx| {
             let Some((workspace, window)) = crate::workspace::for_chat(call.chat.as_deref(), cx) else { return false };
             let (path, chat) = (saved.path.clone(), call.chat.clone());
-            window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_file_for_chat(&path, chat.as_deref(), window, cx))).unwrap_or(false)
+            window
+                .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_file_for_chat(&path, chat.as_deref(), window, cx)))
+                .unwrap_or(false)
         });
-        out.push_str(if opened { " Opened it beside the chat." } else { " It doesn't open in the app (PDFs, EPUB books, notes and code files do); it is in the vault." });
+        out.push_str(if opened {
+            " Opened it beside the chat."
+        } else {
+            " It doesn't open in the app (PDFs, EPUB books, notes and code files do); it is in the vault."
+        });
     } else if matches!(saved.kind, "PDF" | "EPUB book") {
         out.push_str(&format!(" read_pdf / read_book read it; cite it as [[{}]].", saved.path));
     }
@@ -280,11 +319,17 @@ enum Fallback {
 async fn in_page(tab: &WebTab, frame: Option<&str>, address: &str, cx: &mut AsyncApp) -> Result<Fetched, Fallback> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let run = |script: &str, args: Value, cx: &mut AsyncApp| cx.update(|cx| evaluate_json_in(&tab.pane, frame, page_script(script, &args), cx));
+    let run =
+        |script: &str, args: Value, cx: &mut AsyncApp| cx.update(|cx| evaluate_json_in(&tab.pane, frame, page_script(script, &args), cx));
     let started = run(START, json!({ "id": id, "url": address, "max": MAX_BYTES }), cx).await.map_err(Fallback::No)?;
     match started["error"].as_str() {
         Some("bad") => return Err(Fallback::No(format!("“{address}” isn't an address."))),
-        Some(_) => return Err(Fallback::No(format!("{} isn't a web address; only http(s) files are downloaded.", started["url"].as_str().unwrap_or(address)))),
+        Some(_) => {
+            return Err(Fallback::No(format!(
+                "{} isn't a web address; only http(s) files are downloaded.",
+                started["url"].as_str().unwrap_or(address)
+            )));
+        }
         None => {}
     }
     let url = started["url"].as_str().unwrap_or(address).to_owned();
@@ -298,10 +343,20 @@ async fn in_page(tab: &WebTab, frame: Option<&str>, address: &str, cx: &mut Asyn
                 (last, moved) = (received, Instant::now());
             }
             match progress["state"].as_str().unwrap_or_default() {
-                "running" if moved.elapsed() > STALL => return Err(Fallback::No(format!("{url} stopped arriving ({} after a minute without progress).", super::size(received)))),
+                "running" if moved.elapsed() > STALL => {
+                    return Err(Fallback::No(format!(
+                        "{url} stopped arriving ({} after a minute without progress).",
+                        super::size(received)
+                    )));
+                }
                 "running" => continue,
                 "done" => break progress,
-                "http" => return Err(Fallback::No(format!("{url} answered HTTP {}: nothing was saved. (A sign-in may be needed: browse the site, sign in, then try again.)", progress["status"]))),
+                "http" => {
+                    return Err(Fallback::No(format!(
+                        "{url} answered HTTP {}: nothing was saved. (A sign-in may be needed: browse the site, sign in, then try again.)",
+                        progress["status"]
+                    )));
+                }
                 "big" => return Err(Fallback::No(too_big(&url, progress["total"].as_u64()))),
                 "failed" => return Err(Fallback::Engine(url.clone(), progress["error"].as_str().unwrap_or_default().to_owned())),
                 _ => return Err(Fallback::No("The page navigated away while the file was downloading; try again.".into())),
@@ -312,9 +367,15 @@ async fn in_page(tab: &WebTab, frame: Option<&str>, address: &str, cx: &mut Asyn
         let mut from = 0;
         while from < size {
             let part = run(READ, json!({ "id": id, "from": from, "size": CHUNK }), cx).await.map_err(Fallback::No)?;
-            let Some(b64) = part["b64"].as_str() else { return Err(Fallback::No("The page navigated away while the file was read; try again.".into())) };
+            let Some(b64) = part["b64"].as_str() else {
+                return Err(Fallback::No("The page navigated away while the file was read; try again.".into()));
+            };
             use base64::Engine as _;
-            bytes.extend(base64::engine::general_purpose::STANDARD.decode(b64).map_err(|e| Fallback::No(format!("The file couldn't be read from the page ({e}).")))?);
+            bytes.extend(
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64)
+                    .map_err(|e| Fallback::No(format!("The file couldn't be read from the page ({e}).")))?,
+            );
             from += CHUNK;
         }
         Ok(Fetched {
@@ -333,7 +394,11 @@ async fn in_page(tab: &WebTab, frame: Option<&str>, address: &str, cx: &mut Asyn
 }
 
 fn too_big(url: &str, total: Option<u64>) -> String {
-    format!("{url} is larger than {} ({}); nothing was saved.", super::size(MAX_BYTES), total.map(super::size).unwrap_or_else(|| "it kept coming".into()))
+    format!(
+        "{url} is larger than {} ({}); nothing was saved.",
+        super::size(MAX_BYTES),
+        total.map(super::size).unwrap_or_else(|| "it kept coming".into())
+    )
 }
 
 /// Has the engine download `url` (as a click on its link would) into a
@@ -341,11 +406,19 @@ fn too_big(url: &str, total: Option<u64>) -> String {
 async fn by_engine(tab: &WebTab, url: &str, cx: &mut AsyncApp) -> Result<Fetched, String> {
     use crate::browser_engine::DownloadState;
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let scratch = std::env::temp_dir().join("notolibra-agent-downloads").join(format!("{}-{}", std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let scratch = std::env::temp_dir().join("notolibra-agent-downloads").join(format!(
+        "{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
     let saved = crate::browser_pane::claim_download(url, scratch.clone());
     let triggered = cx.update(|cx| evaluate_json(&tab.pane, page_script(TRIGGER, &json!({ "url": url })), cx)).await;
     triggered?;
-    let cannot = || format!("{url} is on another site, which doesn't let this page fetch it, and it didn't download as a file (it may be a page or a PDF the browser shows). Open it with browse (a PDF opens in the reader, whose Save to vault keeps it), or click its link.");
+    let cannot = || {
+        format!(
+            "{url} is on another site, which doesn't let this page fetch it, and it didn't download as a file (it may be a page or a PDF the browser shows). Open it with browse (a PDF opens in the reader, whose Save to vault keeps it), or click its link."
+        )
+    };
     let started = Instant::now();
     let path = loop {
         if let Some(path) = saved.lock().unwrap().clone() {
@@ -388,7 +461,15 @@ async fn by_engine(tab: &WebTab, url: &str, cx: &mut AsyncApp) -> Result<Fetched
     };
     let bytes = std::fs::read(&path).map_err(|e| format!("The downloaded file couldn't be read ({e})."));
     let _ = std::fs::remove_dir_all(&scratch);
-    Ok(Fetched { url: entry.url.clone(), content_type: String::new(), disposition: String::new(), bytes: bytes?, suggested: Some(entry.file_name.clone()), how: "by the browser", engine_entry: Some(entry) })
+    Ok(Fetched {
+        url: entry.url.clone(),
+        content_type: String::new(),
+        disposition: String::new(),
+        bytes: bytes?,
+        suggested: Some(entry.file_name.clone()),
+        how: "by the browser",
+        engine_entry: Some(entry),
+    })
 }
 
 fn file_name_of(path: &Path) -> String {
@@ -413,16 +494,23 @@ fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(b"%PDF-") {
         return Some(("pdf", "PDF"));
     }
-    if bytes.starts_with(b"PK\x03\x04") && bytes.len() > 58 && &bytes[30..38] == b"mimetype" && bytes[38..].starts_with(b"application/epub+zip") {
+    if bytes.starts_with(b"PK\x03\x04")
+        && bytes.len() > 58
+        && &bytes[30..38] == b"mimetype"
+        && bytes[38..].starts_with(b"application/epub+zip")
+    {
         return Some(("epub", "EPUB book"));
     }
     if let Some(extension) = crate::attachments::image_extension(bytes) {
-        return Some((extension, match extension {
-            "png" => "PNG image",
-            "jpg" => "JPEG image",
-            "gif" => "GIF image",
-            _ => "WebP image",
-        }));
+        return Some((
+            extension,
+            match extension {
+                "png" => "PNG image",
+                "jpg" => "JPEG image",
+                "gif" => "GIF image",
+                _ => "WebP image",
+            },
+        ));
     }
     let head = String::from_utf8_lossy(&bytes[..bytes.len().min(512)]).trim_start_matches('\u{feff}').trim_start().to_ascii_lowercase();
     if head.starts_with("<!doctype html") || head.starts_with("<html") || (head.starts_with("<head") || head.starts_with("<body")) {
@@ -495,7 +583,10 @@ fn disposition_name(header: &str) -> Option<String> {
 /// most 120 characters.
 fn clean_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    let cleaned: String = base.chars().map(|c| if matches!(c, ':' | '#' | '^' | '[' | ']' | '|' | '<' | '>' | '"' | '?' | '*') || c.is_control() { ' ' } else { c }).collect();
+    let cleaned: String = base
+        .chars()
+        .map(|c| if matches!(c, ':' | '#' | '^' | '[' | ']' | '|' | '<' | '>' | '"' | '?' | '*') || c.is_control() { ' ' } else { c })
+        .collect();
     let cleaned = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
     let cleaned = cleaned.trim_start_matches('.').trim().to_owned();
     if cleaned.chars().count() <= 120 {
@@ -509,7 +600,9 @@ fn clean_name(name: &str) -> String {
 
 fn split_extension(name: &str) -> (&str, Option<&str>) {
     match name.rsplit_once('.') {
-        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()) => (stem, Some(ext)),
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() && ext.len() <= 8 && ext.chars().all(|c| c.is_ascii_alphanumeric()) => {
+            (stem, Some(ext))
+        }
         _ => (name, None),
     }
 }
@@ -517,18 +610,34 @@ fn split_extension(name: &str) -> (&str, Option<&str>) {
 /// The file's name: `given`, else the engine's or link's, else
 /// Content-Disposition's, else the address's last part; with the
 /// extension its contents call for. (name, renamed).
-fn file_name(given: Option<&str>, suggested: Option<&str>, disposition: &str, url: &str, sniffed: Option<&str>, content_type: &str) -> (String, bool) {
+fn file_name(
+    given: Option<&str>,
+    suggested: Option<&str>,
+    disposition: &str,
+    url: &str,
+    sniffed: Option<&str>,
+    content_type: &str,
+) -> (String, bool) {
     let from_url = || {
         let path = url.split(['?', '#']).next().unwrap_or_default();
         let path = path.split_once("://").map_or(path, |(_, rest)| rest.split_once('/').map_or("", |(_, path)| path));
         Some(percent_decode(path.trim_end_matches('/').rsplit('/').next().unwrap_or_default())).filter(|n| !n.is_empty())
     };
-    let raw = given.map(str::to_owned).or_else(|| suggested.map(str::to_owned)).or_else(|| disposition_name(disposition)).or_else(from_url).unwrap_or_default();
+    let raw = given
+        .map(str::to_owned)
+        .or_else(|| suggested.map(str::to_owned))
+        .or_else(|| disposition_name(disposition))
+        .or_else(from_url)
+        .unwrap_or_default();
     let name = clean_name(&raw);
     let name = if name.is_empty() { "download".to_owned() } else { name };
     let (stem, extension) = split_extension(&name);
     let wanted = sniffed.or_else(|| type_extension(content_type));
-    let same = |a: &str, b: &str| a.eq_ignore_ascii_case(b) || (matches!(a.to_ascii_lowercase().as_str(), "jpg" | "jpeg") && matches!(b, "jpg" | "jpeg")) || (matches!(a.to_ascii_lowercase().as_str(), "htm" | "html") && b == "html");
+    let same = |a: &str, b: &str| {
+        a.eq_ignore_ascii_case(b)
+            || (matches!(a.to_ascii_lowercase().as_str(), "jpg" | "jpeg") && matches!(b, "jpg" | "jpeg"))
+            || (matches!(a.to_ascii_lowercase().as_str(), "htm" | "html") && b == "html")
+    };
     match (extension, wanted) {
         (None, Some(wanted)) => (format!("{name}.{wanted}"), true),
         // Contents known by their bytes win over a misleading name
@@ -540,12 +649,25 @@ fn file_name(given: Option<&str>, suggested: Option<&str>, disposition: &str, ur
 
 /// Writes `bytes` into the vault's `folder` under a free name.
 #[allow(clippy::too_many_arguments)]
-fn save(vault: &Path, folder: &str, given: Option<&str>, suggested: Option<&str>, disposition: &str, url: &str, content_type: &str, bytes: &[u8]) -> Result<Saved, String> {
+fn save(
+    vault: &Path,
+    folder: &str,
+    given: Option<&str>,
+    suggested: Option<&str>,
+    disposition: &str,
+    url: &str,
+    content_type: &str,
+    bytes: &[u8],
+) -> Result<Saved, String> {
     let sniffed = sniff(bytes);
-    let named_html = |n: Option<&str>| n.and_then(|n| split_extension(n).1).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"));
+    let named_html = |n: Option<&str>| {
+        n.and_then(|n| split_extension(n).1).is_some_and(|e| e.eq_ignore_ascii_case("html") || e.eq_ignore_ascii_case("htm"))
+    };
     let html = sniffed.is_some_and(|(e, _)| e == "html") || (sniffed.is_none() && type_extension(content_type) == Some("html"));
     if html && !named_html(given) && !named_html(suggested) && !named_html(Some(url.split(['?', '#']).next().unwrap_or_default())) {
-        return Err(format!("{url} answered with a web page, not a file (a sign-in or error page?); nothing was saved. browse it to see what it says, or save_web_page to keep a page as a note."));
+        return Err(format!(
+            "{url} answered with a web page, not a file (a sign-in or error page?); nothing was saved. browse it to see what it says, or save_web_page to keep a page as a note."
+        ));
     }
     if bytes.is_empty() {
         return Err(format!("{url} answered with nothing; nothing was saved."));
@@ -595,7 +717,11 @@ pub(super) fn tool() -> Tool {
             )
         },
         title: |args, now| {
-            let what = args.text("url").map(|u| short_url(&u)).or_else(|| args.get("ref").map(|_| format!("link {}", ref_title(args)))).unwrap_or_else(|| "a file".into());
+            let what = args
+                .text("url")
+                .map(|u| short_url(&u))
+                .or_else(|| args.get("ref").map(|_| format!("link {}", ref_title(args))))
+                .unwrap_or_else(|| "a file".into());
             format!("{} {what}", if now { "Downloading" } else { "Downloaded" })
         },
         run: download_file,
@@ -621,10 +747,16 @@ mod tests {
     fn files_are_named_from_the_site_with_the_right_extension() {
         assert_eq!(disposition_name(r#"attachment; filename="Paper (final).pdf""#).as_deref(), Some("Paper (final).pdf"));
         assert_eq!(disposition_name("attachment; filename=a.pdf; filename*=UTF-8''Caf%C3%A9.pdf").as_deref(), Some("Café.pdf"));
-        assert_eq!(file_name(None, None, "", "https://x.org/files/My%20Paper.pdf?dl=1", Some("pdf"), "application/pdf"), ("My Paper.pdf".into(), false));
+        assert_eq!(
+            file_name(None, None, "", "https://x.org/files/My%20Paper.pdf?dl=1", Some("pdf"), "application/pdf"),
+            ("My Paper.pdf".into(), false)
+        );
         // No extension: the contents give it.
         assert_eq!(file_name(None, None, "", "https://x.org/report", Some("pdf"), ""), ("report.pdf".into(), true));
-        assert_eq!(file_name(None, None, "", "https://x.org/get.php?id=4", Some("epub"), "application/octet-stream"), ("get.epub".into(), true));
+        assert_eq!(
+            file_name(None, None, "", "https://x.org/get.php?id=4", Some("epub"), "application/octet-stream"),
+            ("get.epub".into(), true)
+        );
         assert_eq!(file_name(None, None, "", "https://x.org/data", None, "text/csv; charset=utf-8"), ("data.csv".into(), true));
         assert_eq!(file_name(Some("photo.jpeg"), None, "", "https://x.org/i", Some("jpg"), ""), ("photo.jpeg".into(), false));
         assert_eq!(file_name(Some("../a[b]|c"), None, "", "https://x.org/", None, ""), ("a b c".into(), false));

@@ -19,7 +19,9 @@
 //! must only queue them (the app sends them to its UI thread).
 
 use crate::client::{ClientOptions, LspClient};
-use crate::convert::{self, Bias, CompletionList, Diagnostic, Edit, Location, Patch, Position, SignatureHelp, View, file_uri, path_of_uri, position_at};
+use crate::convert::{
+    self, Bias, CompletionList, Diagnostic, Edit, Location, Patch, Position, SignatureHelp, View, file_uri, path_of_uri, position_at,
+};
 use crate::servers::{ServerChoices, ServerSpec, Source, Surface, Toolchain, project_root};
 use crate::slot;
 use ropey::Rope;
@@ -59,8 +61,15 @@ impl ServerState {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// A document's problems, in offsets valid at `version`.
-    Diagnostics { path: String, version: u64, diagnostics: Vec<Diagnostic> },
-    State { path: String, state: ServerState },
+    Diagnostics {
+        path: String,
+        version: u64,
+        diagnostics: Vec<Diagnostic>,
+    },
+    State {
+        path: String,
+        state: ServerState,
+    },
 }
 
 /// How a completion request came about (`CompletionTrigger`).
@@ -171,7 +180,8 @@ impl Doc {
                 let len = self.mirror.len_bytes();
                 let (start, end) = (patch.start.min(len), patch.end.min(len).max(patch.start.min(len)));
                 let change = if measure {
-                    let range = json!({ "start": position_at(&self.mirror, start).to_json(), "end": position_at(&self.mirror, end).to_json() });
+                    let range =
+                        json!({ "start": position_at(&self.mirror, start).to_json(), "end": position_at(&self.mirror, end).to_json() });
                     json!({ "range": range, "text": patch.text })
                 } else {
                     Value::Null
@@ -231,7 +241,12 @@ struct Process {
 
 impl Process {
     fn state(&self, language_id: &str) -> ServerState {
-        ServerState { language_id: language_id.to_owned(), server: Some(self.spec.name.to_owned()), status: self.status, message: self.message.clone() }
+        ServerState {
+            language_id: language_id.to_owned(),
+            server: Some(self.spec.name.to_owned()),
+            status: self.status,
+            message: self.message.clone(),
+        }
     }
 
     fn capability(&self, name: &str) -> bool {
@@ -277,7 +292,11 @@ struct Shared {
 /// The Python registered for a configuration scope: the newest whose folder
 /// is inside the scope or holds it.
 fn python_for(pythons: &[(PathBuf, PathBuf)], scope: Option<&Path>) -> Option<PathBuf> {
-    pythons.iter().rev().find(|(folder, _)| scope.is_none_or(|s| folder.starts_with(s) || s.starts_with(folder))).map(|(_, python)| python.clone())
+    pythons
+        .iter()
+        .rev()
+        .find(|(folder, _)| scope.is_none_or(|s| folder.starts_with(s) || s.starts_with(folder)))
+        .map(|(_, python)| python.clone())
 }
 
 /// The language service for one vault. Cheap to clone; every clone is the
@@ -396,7 +415,12 @@ impl LanguageServers {
         }
         // ty reads the environment when it starts: its servers for this
         // folder start again, their documents with them.
-        let keys: Vec<String> = inner.processes.iter().filter(|(_, p)| p.spec.id == "ty" && (p.root.starts_with(folder) || folder.starts_with(&p.root))).map(|(k, _)| k.clone()).collect();
+        let keys: Vec<String> = inner
+            .processes
+            .iter()
+            .filter(|(_, p)| p.spec.id == "ty" && (p.root.starts_with(folder) || folder.starts_with(&p.root)))
+            .map(|(k, _)| k.clone())
+            .collect();
         let mut paths = Vec::new();
         for key in keys {
             if let Some(process) = inner.processes.get(&key) {
@@ -543,7 +567,13 @@ impl LanguageServers {
         let Some(doc) = inner.docs.get(path) else { return };
         let Some(process) = doc.server.as_ref().and_then(|key| inner.processes.get(key)) else { return };
         let Some(client) = process.client.clone().filter(|_| doc.opened) else { return };
-        let include = process.capabilities.get("textDocumentSync").and_then(|s| s.get("save")).and_then(|s| s.get("includeText")).and_then(Value::as_bool).unwrap_or(false);
+        let include = process
+            .capabilities
+            .get("textDocumentSync")
+            .and_then(|s| s.get("save"))
+            .and_then(|s| s.get("includeText"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let mut params = json!({ "textDocument": { "uri": doc.uri } });
         if include {
             params["text"] = Value::String(doc.mirror.to_string());
@@ -601,12 +631,17 @@ impl LanguageServers {
     /// known; "." and "(" are right nearly everywhere.
     pub fn triggers(&self, path: &str) -> (Vec<String>, Vec<String>) {
         let inner = self.shared.inner.lock().unwrap();
-        let Some(process) = inner.docs.get(path).and_then(|doc| doc.server.as_ref()).and_then(|key| inner.processes.get(key)) else { return (Vec::new(), Vec::new()) };
+        let Some(process) = inner.docs.get(path).and_then(|doc| doc.server.as_ref()).and_then(|key| inner.processes.get(key)) else {
+            return (Vec::new(), Vec::new());
+        };
         match process.status {
             Status::Starting => (vec![".".into()], vec!["(".into(), ",".into()]),
             Status::Ready => {
                 let strings = |value: Option<&Value>| -> Vec<String> {
-                    value.and_then(Value::as_array).map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default()
+                    value
+                        .and_then(Value::as_array)
+                        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                        .unwrap_or_default()
                 };
                 let completion = strings(process.capabilities.get("completionProvider").and_then(|c| c.get("triggerCharacters")));
                 let help = process.capabilities.get("signatureHelpProvider");
@@ -660,7 +695,9 @@ impl LanguageServers {
             let process = inner.processes.get_mut(key).unwrap();
             process.status = Status::Missing;
             process.message = Some(match (spec.source, spec.install) {
-                (Source::Bundled, Some(install)) => format!("{} was not found. Install it with: {install}. Notolibra ships it, so its copy may be missing.", spec.name),
+                (Source::Bundled, Some(install)) => {
+                    format!("{} was not found. Install it with: {install}. Notolibra ships it, so its copy may be missing.", spec.name)
+                }
                 (_, Some(install)) => format!("{} was not found. Install it with: {install}", spec.name),
                 _ => format!("{} was not found.", spec.name),
             });
@@ -720,7 +757,16 @@ impl LanguageServers {
                         let items = params.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
                         let files = question_detached.lock().unwrap().clone();
                         Some(Value::Array(
-                            items.iter().map(|item| if item.get("section").and_then(Value::as_str) == Some("rust-analyzer") { json!({ "detachedFiles": files }) } else { Value::Null }).collect(),
+                            items
+                                .iter()
+                                .map(|item| {
+                                    if item.get("section").and_then(Value::as_str) == Some("rust-analyzer") {
+                                        json!({ "detachedFiles": files })
+                                    } else {
+                                        Value::Null
+                                    }
+                                })
+                                .collect(),
                         ))
                     }
                     _ => None,
@@ -822,7 +868,8 @@ impl LanguageServers {
         }
         let process = inner.processes.get_mut(key).unwrap();
         process.status = Status::Failed;
-        process.message = Some(format!("{name} keeps stopping. {reason}{}", if stderr.is_empty() { String::new() } else { format!("\n{stderr}") }));
+        process.message =
+            Some(format!("{name} keeps stopping. {reason}{}", if stderr.is_empty() { String::new() } else { format!("\n{stderr}") }));
         process.settle(None);
         self.emit_states(&inner, key);
     }
@@ -871,7 +918,13 @@ impl LanguageServers {
         let Some(items) = params.get("diagnostics").and_then(Value::as_array) else { return };
         let Some(absolute) = path_of_uri(uri) else { return };
         let inner = self.shared.inner.lock().unwrap();
-        let Some(path) = inner.by_absolute.get(&absolute).or_else(|| std::fs::canonicalize(&absolute).ok().and_then(|real| inner.by_absolute.get(&real))) else { return };
+        let Some(path) = inner
+            .by_absolute
+            .get(&absolute)
+            .or_else(|| std::fs::canonicalize(&absolute).ok().and_then(|real| inner.by_absolute.get(&real)))
+        else {
+            return;
+        };
         let Some(doc) = inner.docs.get(path) else { return };
         let Some(process) = inner.processes.get(key) else { return };
         if doc.server.as_deref() != Some(key) || !doc.opened || process.generation != generation {
@@ -909,8 +962,12 @@ impl LanguageServers {
             let this = LanguageServers { shared };
             let (response, version) = {
                 let inner = this.shared.inner.lock().unwrap();
-                let Some(doc) = inner.docs.get(&path).filter(|d| d.serial == serial && d.pull_generation == generation && d.opened) else { return };
-                let Some(client) = doc.server.as_ref().and_then(|key| inner.processes.get(key)).and_then(|p| p.client.clone()) else { return };
+                let Some(doc) = inner.docs.get(&path).filter(|d| d.serial == serial && d.pull_generation == generation && d.opened) else {
+                    return;
+                };
+                let Some(client) = doc.server.as_ref().and_then(|key| inner.processes.get(key)).and_then(|p| p.client.clone()) else {
+                    return;
+                };
                 (client.request("textDocument/diagnostic", json!({ "textDocument": { "uri": doc.uri } })), doc.version)
             };
             let Some(Ok(report)) = response.wait(Duration::from_secs(30)) else { return };
@@ -947,7 +1004,14 @@ impl LanguageServers {
 
     /// A position request, with the position carried to the text the server
     /// has. `None`: nothing to say (no server, no such feature, an error).
-    fn ask(&self, path: &str, offset: usize, feature: &'static str, method: &'static str, extra: Value) -> impl Future<Output = Option<(Value, View, usize, u64)>> + 'static + use<> {
+    fn ask(
+        &self,
+        path: &str,
+        offset: usize,
+        feature: &'static str,
+        method: &'static str,
+        extra: Value,
+    ) -> impl Future<Output = Option<(Value, View, usize, u64)>> + 'static + use<> {
         let this = self.clone();
         let path = path.to_owned();
         async move {
@@ -1023,7 +1087,12 @@ impl LanguageServers {
         async move { convert::definition(&answer.await?.0) }
     }
 
-    pub fn completion(&self, path: &str, offset: usize, trigger: Trigger) -> impl Future<Output = Option<Versioned<CompletionList>>> + 'static + use<> {
+    pub fn completion(
+        &self,
+        path: &str,
+        offset: usize,
+        trigger: Trigger,
+    ) -> impl Future<Output = Option<Versioned<CompletionList>>> + 'static + use<> {
         let context = match &trigger {
             Trigger::Character(character) => json!({ "triggerKind": 2, "triggerCharacter": character }),
             Trigger::Incomplete => json!({ "triggerKind": 3 }),
@@ -1043,7 +1112,12 @@ impl LanguageServers {
         let request = {
             let inner = self.shared.inner.lock().unwrap();
             inner.docs.get(path).and_then(|doc| doc.server.as_ref()).and_then(|key| inner.processes.get(key)).and_then(|process| {
-                let resolves = process.capabilities.get("completionProvider").and_then(|c| c.get("resolveProvider")).and_then(Value::as_bool).unwrap_or(false);
+                let resolves = process
+                    .capabilities
+                    .get("completionProvider")
+                    .and_then(|c| c.get("resolveProvider"))
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 resolves.then(|| process.client.clone()).flatten().map(|client| client.request("completionItem/resolve", item))
             })
         };
@@ -1073,7 +1147,8 @@ impl LanguageServers {
                 let Some(doc) = inner.docs.get(&path).filter(|d| d.serial == serial && d.opened) else { return none };
                 let Some(process) = doc.server.as_ref().and_then(|key| inner.processes.get(key)) else { return none };
                 let Some(client) = process.client.clone().filter(|_| process.capability("documentFormattingProvider")) else { return none };
-                let params = json!({ "textDocument": { "uri": doc.uri }, "options": { "tabSize": tab_size, "insertSpaces": insert_spaces } });
+                let params =
+                    json!({ "textDocument": { "uri": doc.uri }, "options": { "tabSize": tab_size, "insertSpaces": insert_spaces } });
                 (client.request("textDocument/formatting", params), doc.version)
             };
             let Some(Ok(result)) = response.await else { return none };
@@ -1131,7 +1206,8 @@ impl LanguageServers {
             }
             clients
         };
-        let threads: Vec<_> = clients.into_iter().map(|client| std::thread::spawn(move || client.dispose(Duration::from_millis(1500)))).collect();
+        let threads: Vec<_> =
+            clients.into_iter().map(|client| std::thread::spawn(move || client.dispose(Duration::from_millis(1500)))).collect();
         for thread in threads {
             let _ = thread.join();
         }

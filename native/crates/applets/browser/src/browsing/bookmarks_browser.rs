@@ -19,10 +19,10 @@
 
 use super::BrowsingEvent;
 use crate::tool_panes::{ToolEvent, count, patch};
+use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use browser_data::Transition;
 use browser_data::bookmark_notes::BookmarkNote;
 use chrono::{Datelike as _, NaiveDate};
-use ::ui::menu::{ContextMenuExt as _, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use serde_json::{Map, Value};
@@ -72,10 +72,7 @@ fn day_of(note: &BookmarkNote) -> Option<NaiveDate> {
 /// notes without a day last.
 fn sort(notes: &mut [(BookmarkNote, Option<SystemTime>)]) {
     notes.sort_by(|(a, a_made), (b, b_made)| {
-        day_of(b)
-            .cmp(&day_of(a))
-            .then_with(|| b_made.cmp(a_made))
-            .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+        day_of(b).cmp(&day_of(a)).then_with(|| b_made.cmp(a_made)).then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
 }
 
@@ -237,7 +234,15 @@ impl BookmarksBrowser {
 
     fn render_row(&self, index: usize, cx: &mut Context<Self>) -> AnyElement {
         let entry_index = match &self.rows[index] {
-            Row::Day(day) => return div().h(px(ROW_HEIGHT)).flex().items_end().pb(px(6.)).child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.))).into_any_element(),
+            Row::Day(day) => {
+                return div()
+                    .h(px(ROW_HEIGHT))
+                    .flex()
+                    .items_end()
+                    .pb(px(6.))
+                    .child(::ui::SectionHeader::new(day.clone()).overline().px(px(10.)))
+                    .into_any_element();
+            }
             Row::Entry(entry_index) => *entry_index,
         };
         let Entry { note, icon } = &self.entries[entry_index];
@@ -271,7 +276,11 @@ impl BookmarksBrowser {
                     let _ = open_note.update(cx, |_, cx| cx.emit(BrowsingEvent::OpenNote(n1.path.clone())));
                 }))
                 .separator()
-                .item(PopupMenuItem::new("Edit…").icon(::ui::menu::icon("pencil")).on_click(move |_, window, cx| super::bookmarks_view::open_editor(n2.clone(), window, cx)))
+                .item(
+                    PopupMenuItem::new("Edit…")
+                        .icon(::ui::menu::icon("pencil"))
+                        .on_click(move |_, window, cx| super::bookmarks_view::open_editor(n2.clone(), window, cx)),
+                )
             })
             .into_any_element()
     }
@@ -282,7 +291,11 @@ impl BookmarksBrowser {
         let last = pages(total) - 1;
         let start = self.page * PAGE;
         let end = (start + PAGE).min(total);
-        let label = if total == 0 { String::new() } else { format!("{}–{} of {} · page {} of {}", count(start + 1), count(end), count(total), count(self.page + 1), count(last + 1)) };
+        let label = if total == 0 {
+            String::new()
+        } else {
+            format!("{}–{} of {} · page {} of {}", count(start + 1), count(end), count(total), count(self.page + 1), count(last + 1))
+        };
         let border = ::ui::colors(cx).border;
         div()
             .flex_none()
@@ -306,19 +319,29 @@ impl BookmarksBrowser {
 impl Render for BookmarksBrowser {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *::ui::colors(cx);
-        let header = div().pt(px(28.)).px(px(28.)).pb(px(12.)).child(::ui::SectionHeader::new("Bookmarks Browser").page().description("Your bookmarks, newest first."));
+        let header = div()
+            .pt(px(28.))
+            .px(px(28.))
+            .pb(px(12.))
+            .child(::ui::SectionHeader::new("Bookmarks Browser").page().description("Your bookmarks, newest first."));
         let list: AnyElement = if self.entries.is_empty() {
             if self.loaded {
-                ::ui::EmptyState::new("No bookmarks yet").icon("bookmark").description("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages.").size_full().into_any_element()
+                ::ui::EmptyState::new("No bookmarks yet")
+                    .icon("bookmark")
+                    .description("Star a page in the browser (⌘D), or import bookmarks in Settings → Web pages.")
+                    .size_full()
+                    .into_any_element()
             } else {
                 div().size_full().flex().items_center().justify_center().child(::ui::Spinner::new("bookmarks-loading")).into_any_element()
             }
         } else {
             let entity = cx.entity();
-            uniform_list("bookmarks-browser-rows", self.rows.len(), move |range, _, cx| entity.update(cx, |this, cx| range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>()))
-                .track_scroll(&self.scroll)
-                .size_full()
-                .into_any_element()
+            uniform_list("bookmarks-browser-rows", self.rows.len(), move |range, _, cx| {
+                entity.update(cx, |this, cx| range.map(|index| this.render_row(index, cx)).collect::<Vec<_>>())
+            })
+            .track_scroll(&self.scroll)
+            .size_full()
+            .into_any_element()
         };
         div()
             .id("bookmarks-browser-pane")
@@ -347,7 +370,13 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     fn note(title: &str, date: Option<&str>) -> BookmarkNote {
-        BookmarkNote { path: format!("Web bookmarks/{title}.md"), title: title.into(), url: format!("https://{title}.example/"), tags: Vec::new(), date: date.map(str::to_owned) }
+        BookmarkNote {
+            path: format!("Web bookmarks/{title}.md"),
+            title: title.into(),
+            url: format!("https://{title}.example/"),
+            tags: Vec::new(),
+            date: date.map(str::to_owned),
+        }
     }
 
     #[test]

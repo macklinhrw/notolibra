@@ -126,9 +126,21 @@ impl AccountLimits {
             .windows
             .iter()
             .enumerate()
-            .map(|(i, w)| LimitWindow { id: probe_id(provider, i, w.minutes), used_percent: w.used_percent, minutes: w.minutes, resets_at: w.resets_at })
+            .map(|(i, w)| LimitWindow {
+                id: probe_id(provider, i, w.minutes),
+                used_percent: w.used_percent,
+                minutes: w.minutes,
+                resets_at: w.resets_at,
+            })
             .collect();
-        AccountLimits { windows, warning: false, reached: limits.reached, plan: limits.plan.clone(), checked_at: limits.checked_at, reset_credits: limits.reset_credits }
+        AccountLimits {
+            windows,
+            warning: false,
+            reached: limits.reached,
+            plan: limits.plan.clone(),
+            checked_at: limits.checked_at,
+            reset_credits: limits.reset_credits,
+        }
     }
 
     /// The fullest window now.
@@ -273,7 +285,14 @@ mod tests {
     #[test]
     fn a_stop_is_kept_in_the_meta_and_schedulable_only_with_a_later_reset() {
         let mut meta: ThreadMeta = serde_json::from_value(serde_json::json!({ "id": "t", "vault": "/v", "title": "T", "createdAt": 1, "updatedAt": 1, "settings": { "mode": "full-access" }, "status": "idle" })).unwrap();
-        let stop = UsageLimitStop { resets_at: Some(5_000), at: 1_000, message: "limit".into(), turn: Some("turn-1".into()), resume: true, snooze: false };
+        let stop = UsageLimitStop {
+            resets_at: Some(5_000),
+            at: 1_000,
+            message: "limit".into(),
+            turn: Some("turn-1".into()),
+            resume: true,
+            snooze: false,
+        };
         meta.set_usage_limit(Some(stop.clone()));
         let stored: ThreadMeta = serde_json::from_value(serde_json::to_value(&meta).unwrap()).unwrap();
         assert_eq!(stored.usage_limit(), Some(stop.clone()));

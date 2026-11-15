@@ -30,7 +30,13 @@ fn temp(name: &str) -> std::path::PathBuf {
     dir
 }
 
-fn service(directory: &std::path::Path, clock: Arc<AtomicI64>, changed: Arc<AtomicUsize>, search: Option<SearchEndpoints>, timeout: Duration) -> Arc<FeedService> {
+fn service(
+    directory: &std::path::Path,
+    clock: Arc<AtomicI64>,
+    changed: Arc<AtomicUsize>,
+    search: Option<SearchEndpoints>,
+    timeout: Duration,
+) -> Arc<FeedService> {
     let net: Arc<dyn Net> = Arc::new(Ureq::new("Notolibra test", timeout));
     FeedService::open(Options {
         directory: directory.to_owned(),
@@ -74,7 +80,11 @@ fn fetches_caches_answers_conditionally_keeps_marks_and_finds_feeds() {
     let clock = Arc::new(AtomicI64::new(feeds::service::now_ms()));
     let changed = Arc::new(AtomicUsize::new(0));
     let feeds = service(&directory, clock.clone(), changed.clone(), None, Duration::from_secs(20));
-    let due = feeds.sync(&[(feed.clone(), "Example".into()), (format!("{origin}/broken"), "Broken".into()), ("file:///etc/hosts".into(), "Local".into())]);
+    let due = feeds.sync(&[
+        (feed.clone(), "Example".into()),
+        (format!("{origin}/broken"), "Broken".into()),
+        ("file:///etc/hosts".into(), "Local".into()),
+    ]);
     assert_eq!(due.len(), 2, "only web addresses are followed");
     feeds.refresh(None);
     let list = feeds.list(&Query { feeds: None, filter: Filter::Unread, limit: None });
@@ -87,7 +97,10 @@ fn fetches_caches_answers_conditionally_keeps_marks_and_finds_feeds() {
     let article = feeds.article(&key).unwrap();
     assert_eq!(article.content.as_deref(), Some(r#"<p>Full <a href="/about">text</a></p><img src="/a.png">"#));
     assert_eq!(article.item.link, Some(format!("{origin}/posts/1")));
-    feeds.mark(std::slice::from_ref(&key), &Mark { read: Some(true), starred: Some(true), saved: Some(Some("Feeds/Example/First post.md".into())) });
+    feeds.mark(
+        std::slice::from_ref(&key),
+        &Mark { read: Some(true), starred: Some(true), saved: Some(Some("Feeds/Example/First post.md".into())) },
+    );
     assert!(feeds.list(&Query { feeds: None, filter: Filter::Unread, limit: None }).items.is_empty());
     let starred = feeds.list(&Query { feeds: None, filter: Filter::Starred, limit: None }).items;
     assert_eq!((starred[0].read, starred[0].starred, starred[0].saved.as_deref()), (true, true, Some("Feeds/Example/First post.md")));
@@ -100,7 +113,10 @@ fn fetches_caches_answers_conditionally_keeps_marks_and_finds_feeds() {
     *body.lock().unwrap() = rss(&format!("{FIRST}{EPISODE}"));
     feeds.refresh(Some(std::slice::from_ref(&feed)));
     let list = feeds.list(&Query { feeds: None, filter: Filter::All, limit: None });
-    assert_eq!(list.items.iter().map(|i| (i.title.as_str(), i.read, i.audio)).collect::<Vec<_>>(), [("Episode 2026", false, true), ("First post", true, false)]);
+    assert_eq!(
+        list.items.iter().map(|i| (i.title.as_str(), i.read, i.audio)).collect::<Vec<_>>(),
+        [("Episode 2026", false, true), ("First post", true, false)]
+    );
     let marked = feeds.mark_all(None, feeds::service::now_ms());
     assert_eq!(marked.len(), 1);
     assert!(feeds.list(&Query { feeds: None, filter: Filter::Unread, limit: None }).items.is_empty());
@@ -167,12 +183,18 @@ fn follows_a_page_without_a_feed_and_searches_the_directories() {
     assert_eq!(feeds.discover(&address).unwrap(), [Candidate { url: address.clone(), title: "Essays".into(), page: true, updated: None }]);
     let preview = feeds.preview(&address).unwrap();
     assert!(preview.page);
-    assert_eq!(preview.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(), ["Making Startups Powerful", "How to Do Great Work", "Having Kids"]);
+    assert_eq!(
+        preview.items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+        ["Making Startups Powerful", "How to Do Great Work", "Having Kids"]
+    );
 
     feeds.sync(&[(address.clone(), "Paul Graham".into())]);
     feeds.refresh(None);
     let list = feeds.list(&Query { feeds: None, filter: Filter::All, limit: None });
-    assert_eq!(list.items.iter().map(|i| (i.title.as_str(), i.read)).collect::<Vec<_>>(), [("Making Startups Powerful", false), ("How to Do Great Work", false), ("Having Kids", false)]);
+    assert_eq!(
+        list.items.iter().map(|i| (i.title.as_str(), i.read)).collect::<Vec<_>>(),
+        [("Making Startups Powerful", false), ("How to Do Great Work", false), ("Having Kids", false)]
+    );
     assert_eq!(list.feeds[0].unread, 3);
     *page.lock().unwrap() = essays(r#"<a href="newest.html">A Brand New Essay</a>"#);
     clock.fetch_add(60_000, Ordering::Relaxed);
@@ -204,7 +226,8 @@ fn follows_a_page_without_a_feed_and_searches_the_directories() {
 
 #[test]
 fn clears_the_read_marks_that_following_a_page_used_to_add() {
-    let server = Server::start(|request| if request.path() == "/articles.html" { Reply::ok("text/html", essays("")) } else { Reply::missing() });
+    let server =
+        Server::start(|request| if request.path() == "/articles.html" { Reply::ok("text/html", essays("")) } else { Reply::missing() });
     let url = format!("{}/articles.html", server.origin());
     let directory = temp("marks");
     let clock = Arc::new(AtomicI64::new(utc(2026, 9, 28, 9)));
@@ -213,7 +236,8 @@ fn clears_the_read_marks_that_following_a_page_used_to_add() {
     first.refresh(None);
     drop(first);
     // The marks 0.2.209 left: every link read at the first fetch; one essay genuinely read a minute later.
-    let file = std::fs::read_dir(&directory).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("feed-")).unwrap().path();
+    let file =
+        std::fs::read_dir(&directory).unwrap().flatten().find(|e| e.file_name().to_string_lossy().starts_with("feed-")).unwrap().path();
     let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
     let items = stored["items"].as_array().unwrap();
     let first_added = items[0]["added"].as_i64().unwrap();
@@ -226,7 +250,10 @@ fn clears_the_read_marks_that_following_a_page_used_to_add() {
     let reopened = service(&directory, clock, Arc::default(), None, Duration::from_secs(20));
     reopened.sync(&[(url, "Paul Graham".into())]);
     let list = reopened.list(&Query { feeds: None, filter: Filter::All, limit: None });
-    assert_eq!(list.items.iter().map(|i| (i.title.as_str(), i.read)).collect::<Vec<_>>(), [("Making Startups Powerful", false), ("How to Do Great Work", true), ("Having Kids", false)]);
+    assert_eq!(
+        list.items.iter().map(|i| (i.title.as_str(), i.read)).collect::<Vec<_>>(),
+        [("Making Startups Powerful", false), ("How to Do Great Work", true), ("Having Kids", false)]
+    );
     let marks: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(directory.join("marks.json")).unwrap()).unwrap();
     assert_eq!(marks["read"].as_object().unwrap().keys().cloned().collect::<Vec<_>>(), [items[1]["key"].as_str().unwrap().to_owned()]);
     let _ = std::fs::remove_dir_all(&directory);
@@ -234,7 +261,14 @@ fn clears_the_read_marks_that_following_a_page_used_to_add() {
 
 #[test]
 fn respects_the_limits_redirects_and_errors() {
-    let items: String = (0..230).map(|n| format!("<item><title>Post {n}</title><link>/p/{n}</link><pubDate>{}</pubDate></item>", chrono::DateTime::from_timestamp_millis(utc(2026, 1, 1, 0) + n * 3_600_000).unwrap().to_rfc2822())).collect();
+    let items: String = (0..230)
+        .map(|n| {
+            format!(
+                "<item><title>Post {n}</title><link>/p/{n}</link><pubDate>{}</pubDate></item>",
+                chrono::DateTime::from_timestamp_millis(utc(2026, 1, 1, 0) + n * 3_600_000).unwrap().to_rfc2822()
+            )
+        })
+        .collect();
     let many = rss(&items);
     let modified_seen = Arc::new(Mutex::new(Vec::new()));
     let seen = modified_seen.clone();
@@ -253,7 +287,10 @@ fn respects_the_limits_redirects_and_errors() {
             }
             Reply::ok("application/rss+xml", rss(FIRST)).with_header("last-modified", "Sat, 26 Sep 2026 10:00:00 GMT")
         }
-        "/latin1.xml" => Reply::ok("application/rss+xml; charset=ISO-8859-1", b"<rss><channel><title>Caf\xe9</title><item><title>\xc0 la carte</title><link>/x</link></item></channel></rss>".to_vec()),
+        "/latin1.xml" => Reply::ok(
+            "application/rss+xml; charset=ISO-8859-1",
+            b"<rss><channel><title>Caf\xe9</title><item><title>\xc0 la carte</title><link>/x</link></item></channel></rss>".to_vec(),
+        ),
         _ => Reply::missing(),
     });
     let origin = server.origin();
@@ -264,7 +301,9 @@ fn respects_the_limits_redirects_and_errors() {
     let paths = ["/many.xml", "/moved", "/huge.xml", "/slow.xml", "/broken.xml", "/dated.xml", "/latin1.xml"];
     feeds.sync(&paths.iter().map(|p| (url(p), p.to_string())).collect::<Vec<_>>());
     feeds.refresh(None);
-    let status = |path: &str| feeds.list(&Query { feeds: None, filter: Filter::All, limit: None }).feeds.into_iter().find(|f| f.url == url(path)).unwrap();
+    let status = |path: &str| {
+        feeds.list(&Query { feeds: None, filter: Filter::All, limit: None }).feeds.into_iter().find(|f| f.url == url(path)).unwrap()
+    };
     // The newest 200 are kept, plus starred ones.
     let many_items = feeds.list(&Query { feeds: Some(vec![url("/many.xml")]), filter: Filter::All, limit: Some(1000) });
     assert_eq!(many_items.total, 200);
@@ -283,14 +322,21 @@ fn respects_the_limits_redirects_and_errors() {
     assert_eq!(*modified_seen.lock().unwrap(), [None, Some("Sat, 26 Sep 2026 10:00:00 GMT".to_owned())]);
     assert!(status("/dated.xml").error.is_none());
     // A starred article outlives the cut.
-    let oldest = feeds.list(&Query { feeds: Some(vec![url("/many.xml")]), filter: Filter::All, limit: Some(1000) }).items.last().unwrap().clone();
+    let oldest =
+        feeds.list(&Query { feeds: Some(vec![url("/many.xml")]), filter: Filter::All, limit: Some(1000) }).items.last().unwrap().clone();
     feeds.mark(std::slice::from_ref(&oldest.key), &Mark { starred: Some(true), ..Default::default() });
     // An address that stops being a page to follow says so.
     let page = Server::start(|request| if request.path() == "/p.html" { Reply::ok("text/html", essays("")) } else { Reply::missing() });
     let address = format!("{}/p.html", page.origin());
     feeds.sync(&[(url("/many.xml"), "Many".into()), (address.clone(), "Page".into())]);
     feeds.refresh(None);
-    assert!(feeds.list(&Query { feeds: Some(vec![url("/many.xml")]), filter: Filter::Starred, limit: None }).items.iter().any(|i| i.key == oldest.key));
+    assert!(
+        feeds
+            .list(&Query { feeds: Some(vec![url("/many.xml")]), filter: Filter::Starred, limit: None })
+            .items
+            .iter()
+            .any(|i| i.key == oldest.key)
+    );
     drop(page);
     let _ = std::fs::remove_dir_all(&directory);
 }

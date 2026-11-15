@@ -18,19 +18,32 @@ pub fn lookup_word(pack: &JapanesePack, args: &Value) -> Result<String, String> 
     if let Some(object) = args.as_object() {
         let unknown: Vec<&str> = object.keys().map(String::as_str).filter(|k| !KEYS.contains(k) && *k != "lesson").collect();
         if !unknown.is_empty() {
-            return Err(format!("lookup_word takes {}, not {} (docs/learn-language-courses.md, section 3).", KEYS.join(", "), unknown.join(", ")));
+            return Err(format!(
+                "lookup_word takes {}, not {} (docs/learn-language-courses.md, section 3).",
+                KEYS.join(", "),
+                unknown.join(", ")
+            ));
         }
     }
-    let word = args.get("word").and_then(Value::as_str).map(str::trim).filter(|w| !w.is_empty()).ok_or("lookup_word needs `word`: a word in kanji, kana or romaji (\"食べる\", \"たべる\", \"taberu\").")?;
+    let word = args
+        .get("word")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|w| !w.is_empty())
+        .ok_or("lookup_word needs `word`: a word in kanji, kana or romaji (\"食べる\", \"たべる\", \"taberu\").")?;
     let limit = args.get("limit").and_then(Value::as_u64).map_or(LIMIT, |n| (n as usize).clamp(1, pack_japanese::pack::MAX_RESULTS));
     let id = args.get("id").and_then(|v| v.as_str().map(str::to_owned).or_else(|| v.as_u64().map(|n| n.to_string())));
     let mut entries = match &id {
-        Some(id) => pack.data.entry(id).map(|mut e| {
-            for s in &mut e.sense {
-                s.examples.clear();
-            }
-            vec![e]
-        }).ok_or_else(|| format!("No JMdict entry {id}."))?,
+        Some(id) => pack
+            .data
+            .entry(id)
+            .map(|mut e| {
+                for s in &mut e.sense {
+                    s.examples.clear();
+                }
+                vec![e]
+            })
+            .ok_or_else(|| format!("No JMdict entry {id}."))?,
         None => pack.data.lookup(word),
     };
     let total = entries.len();
@@ -52,7 +65,10 @@ pub fn lookup_word(pack: &JapanesePack, args: &Value) -> Result<String, String> 
         out.insert("more".into(), json!(format!("{} more entries; raise `limit` to see them", total - entries.len())));
     }
     if entries.is_empty() {
-        out.insert("note".into(), json!("No entry has this form exactly (inflected forms aren't looked up: give the dictionary form, 食べる not 食べました)."));
+        out.insert(
+            "note".into(),
+            json!("No entry has this form exactly (inflected forms aren't looked up: give the dictionary form, 食べる not 食べました)."),
+        );
     }
     if let Some(sense) = args.get("examples_for_sense") {
         let sense = sense.as_u64().ok_or("`examples_for_sense` is a sense's number from 0 (its place in `sense`).")? as usize;
@@ -87,7 +103,9 @@ mod tests {
 
     #[test]
     fn entries_as_jmdict_simplified_with_pitch_examples_and_kanji() {
-        let out: Value = serde_json::from_str(&lookup_word(pack(), &json!({ "word": "taberu", "examples_for_sense": 0, "kanji": true })).unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(&lookup_word(pack(), &json!({ "word": "taberu", "examples_for_sense": 0, "kanji": true })).unwrap())
+                .unwrap();
         let word = &out["words"][0];
         assert_eq!(word["id"], "1358280");
         assert_eq!(word["cardId"], "jmdict-1358280");

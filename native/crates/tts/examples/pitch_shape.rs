@@ -30,7 +30,13 @@ fn main() {
             let mut at = 0;
             for (i, &d) in durations.iter().enumerate() {
                 let g = owner[i];
-                let hz = if g == usize::MAX { low_hz } else if high[g] { high_hz } else { low_hz };
+                let hz = if g == usize::MAX {
+                    low_hz
+                } else if high[g] {
+                    high_hz
+                } else {
+                    low_hz
+                };
                 if g != usize::MAX {
                     spans.push((g, at, at + d));
                 }
@@ -39,11 +45,13 @@ fn main() {
             }
             // Glide: a moving average over 40 ms.
             let k = 6;
-            (0..target.len()).map(|i| {
-                let (a, b) = (i.saturating_sub(k), (i + k + 1).min(target.len()));
-                let mean = target[a..b].iter().sum::<f32>() / (b - a) as f32;
-                if f0[i] < 40. { f0[i] } else { mean }
-            }).collect()
+            (0..target.len())
+                .map(|i| {
+                    let (a, b) = (i.saturating_sub(k), (i + k + 1).min(target.len()));
+                    let mean = target[a..b].iter().sum::<f32>() / (b - a) as f32;
+                    if f0[i] < 40. { f0[i] } else { mean }
+                })
+                .collect()
         })
         .unwrap();
     write_wav(out, &audio);
@@ -52,7 +60,12 @@ fn main() {
         let (a, b) = (frames.first().unwrap().0, frames.last().unwrap().1);
         let measured = pitch(&audio[a * 600..(b * 600).min(audio.len())]);
         eprintln!("{group}: frames {a}..{b} of {} samples", audio.len());
-        println!("{group}\t{}\tsung {:.0} Hz\tmeasured {:.0} Hz", if high[g] { "H" } else { "L" }, if high[g] { high_hz } else { low_hz }, measured);
+        println!(
+            "{group}\t{}\tsung {:.0} Hz\tmeasured {:.0} Hz",
+            if high[g] { "H" } else { "L" },
+            if high[g] { high_hz } else { low_hz },
+            measured
+        );
     }
 }
 

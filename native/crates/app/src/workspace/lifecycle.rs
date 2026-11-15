@@ -252,7 +252,9 @@ impl PaneWorkspace {
         }
         let Some(pane) = self.layout.panels.get(id) else { return };
         let long = |resource: &Option<String>| {
-            resource.as_ref().is_some_and(|resource| std::fs::metadata(self.vault.join(resource)).is_ok_and(|meta| meta.len() >= DEFER_FROM_BYTES))
+            resource
+                .as_ref()
+                .is_some_and(|resource| std::fs::metadata(self.vault.join(resource)).is_ok_and(|meta| meta.len() >= DEFER_FROM_BYTES))
         };
         let defer = match pane.kind.as_str() {
             "note" | "code" => long(&pane.resource),

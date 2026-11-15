@@ -69,7 +69,10 @@ fn parse(args: &[String]) -> Result<Run, String> {
 fn check_role(role: &str) -> Result<(), String> {
     match ::learn::pipeline::role(role) {
         Some(_) => Ok(()),
-        None => Err(format!("{role} isn't a role; the roles are {}.", ::learn::pipeline::ROLES.iter().map(|r| r.id).collect::<Vec<_>>().join(", "))),
+        None => Err(format!(
+            "{role} isn't a role; the roles are {}.",
+            ::learn::pipeline::ROLES.iter().map(|r| r.id).collect::<Vec<_>>().join(", ")
+        )),
     }
 }
 
@@ -131,7 +134,14 @@ pub fn run(run: Run) -> anyhow::Result<()> {
                     done.store(true, std::sync::atomic::Ordering::Relaxed);
                 }
                 let mut out = std::io::stdout().lock();
-                let _ = writeln!(out, "### {} {} (as {shown}): {}\n{}\n", n + 1, line.tool, if result.success { "ok" } else { "failed" }, result.text);
+                let _ = writeln!(
+                    out,
+                    "### {} {} (as {shown}): {}\n{}\n",
+                    n + 1,
+                    line.tool,
+                    if result.success { "ok" } else { "failed" },
+                    result.text
+                );
                 let _ = out.flush();
             }
             learn::learn_tools::set_headless_role(None);
@@ -147,9 +157,15 @@ pub fn run(run: Run) -> anyhow::Result<()> {
 
 fn call(vault: &Path, line: &Line, role: Option<String>, read_only: bool, cx: &mut App) -> Task<ToolResult> {
     if line.tool == "start_lesson" {
-        return if read_only { Task::ready(ToolResult::failed("start_lesson changes the vault, and this run is --read-only.")) } else { Task::ready(start_lesson(vault, &line.args)) };
+        return if read_only {
+            Task::ready(ToolResult::failed("start_lesson changes the vault, and this run is --read-only."))
+        } else {
+            Task::ready(start_lesson(vault, &line.args))
+        };
     }
-    let Some(tool) = app_tools::find(&line.tool) else { return Task::ready(ToolResult::failed(format!("Notolibra has no tool named {}.", line.tool))) };
+    let Some(tool) = app_tools::find(&line.tool) else {
+        return Task::ready(ToolResult::failed(format!("Notolibra has no tool named {}.", line.tool)));
+    };
     if !tool.category.offered_in(true) {
         return Task::ready(ToolResult::failed(format!("{} isn't offered to a lesson's chats.", tool.name)));
     }
@@ -160,14 +176,21 @@ fn call(vault: &Path, line: &Line, role: Option<String>, read_only: bool, cx: &m
         return Task::ready(ToolResult::failed(format!("{} changes the vault, and this run is --read-only.", tool.name)));
     }
     learn::learn_tools::set_headless_role(role);
-    app_tools::host::run(Call { name: line.tool.clone(), args: app_tools::Args::from_value(&line.args), vault: vault.to_owned(), chat: None }, cx)
+    app_tools::host::run(
+        Call { name: line.tool.clone(), args: app_tools::Args::from_value(&line.args), vault: vault.to_owned(), chat: None },
+        cx,
+    )
 }
 
 /// A lesson's folder and note, as New lesson makes them (`learn::lesson::new_note`), with no tutor.
 fn start_lesson(vault: &Path, args: &Value) -> ToolResult {
     let text = |key: &str| args.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
-    if let Some(key) = args.as_object().and_then(|o| o.keys().find(|k| !["title", "goal", "minutes_per_day", "finish_by"].contains(&k.as_str()))) {
-        return ToolResult::failed(format!("start_lesson has no `{key}`: it takes `title`, `goal`, `minutes_per_day` and `finish_by` (YYYY-MM-DD)."));
+    if let Some(key) =
+        args.as_object().and_then(|o| o.keys().find(|k| !["title", "goal", "minutes_per_day", "finish_by"].contains(&k.as_str())))
+    {
+        return ToolResult::failed(format!(
+            "start_lesson has no `{key}`: it takes `title`, `goal`, `minutes_per_day` and `finish_by` (YYYY-MM-DD)."
+        ));
     }
     let Some(goal) = text("goal") else { return ToolResult::failed("start_lesson needs `goal`.") };
     let title = text("title").map(::learn::props::file_title).unwrap_or_else(|| ::learn::lesson::title_from_goal(goal));
@@ -181,7 +204,8 @@ fn start_lesson(vault: &Path, args: &Value) -> ToolResult {
     if vault.join(&folder).exists() {
         return ToolResult::failed(format!("{folder} exists already."));
     }
-    let content = ::learn::lesson::new_note(&title, goal, ::learn::lesson::Pace { minutes, finish_by }, None, chrono::Local::now().date_naive());
+    let content =
+        ::learn::lesson::new_note(&title, goal, ::learn::lesson::Pace { minutes, finish_by }, None, chrono::Local::now().date_naive());
     match kind_notes::create(vault, &folder, &title, &content, chrono::Local::now().naive_local(), kind_notes::Taken::Refuse) {
         Ok(created) => {
             crate::index::of(vault).touched([created.path.clone()]);

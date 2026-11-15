@@ -60,7 +60,15 @@ impl PaneWorkspace {
     /// `openNote` for a score: the origin's group reuses its view of the
     /// file, else a launcher, the start page or a clean preview turns into
     /// it, else a new tab.
-    pub fn open_score(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, traversing: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_score(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        traversing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let keep = options.keep || options.side;
         let group = self.document_group(from);
         if !options.background
@@ -70,7 +78,14 @@ impl PaneWorkspace {
             self.maximized = None;
         }
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
-        let existing = (!options.side).then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "score" && p.resource.as_deref() == Some(relative))).cloned()).flatten();
+        let existing = (!options.side)
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| self.layout.panels.get(*id).is_some_and(|p| p.kind == "score" && p.resource.as_deref() == Some(relative)))
+                    .cloned()
+            })
+            .flatten();
         if let Some(existing) = existing {
             if keep {
                 self.keep(&existing, cx);
@@ -94,7 +109,8 @@ impl PaneWorkspace {
         pane.resource = Some(relative.to_owned());
         pane.state.insert("kept".into(), Value::Bool(keep));
         let origin = from.map(str::to_owned).or_else(|| self.active_pane());
-        let replaceable = origin.filter(|id| self.pane(id).is_some_and(|p| p.kind == "launcher" || (p.kind == "score" && p.resource.is_none())));
+        let replaceable =
+            origin.filter(|id| self.pane(id).is_some_and(|p| p.kind == "launcher" || (p.kind == "score" && p.resource.is_none())));
         if !options.side
             && !options.background
             && let Some(replace) = replaceable
@@ -109,7 +125,15 @@ impl PaneWorkspace {
             self.show_group(group, cx);
         }
         let preview = (!options.side && !keep && !options.background)
-            .then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview) && !self.titles.get(*id).is_some_and(|t| t.dirty)).cloned())
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| {
+                        self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview)
+                            && !self.titles.get(*id).is_some_and(|t| t.dirty)
+                    })
+                    .cloned()
+            })
             .flatten();
         if let Some(preview) = preview {
             self.replace_pane(&preview, pane, window, cx);
@@ -174,7 +198,8 @@ impl PaneWorkspace {
     /// Writes every Score pane's unsaved changes (before closing, file
     /// operations, switching vaults).
     pub(super) fn flush_scores(&mut self, cx: &mut Context<Self>) {
-        let views: Vec<Entity<ScorePane>> = self.contents.values().filter_map(|c| if let PaneContent::Score(v) = c { Some(v.clone()) } else { None }).collect();
+        let views: Vec<Entity<ScorePane>> =
+            self.contents.values().filter_map(|c| if let PaneContent::Score(v) = c { Some(v.clone()) } else { None }).collect();
         for view in views {
             view.update(cx, |view, cx| view.flush(cx));
         }
@@ -184,7 +209,11 @@ impl PaneWorkspace {
 /// Settings → Music: which libraries scores play on.
 pub fn follow_settings(cx: &App) {
     let settings = crate::appearance::settings(cx);
-    score::perform::set_library(score::perform::Library { ivory: settings.music_ivory, bbc: settings.music_bbc, pigments: settings.music_pigments });
+    score::perform::set_library(score::perform::Library {
+        ivory: settings.music_ivory,
+        bbc: settings.music_bbc,
+        pigments: settings.music_pigments,
+    });
 }
 
 /// The sound libraries installed on this Mac.

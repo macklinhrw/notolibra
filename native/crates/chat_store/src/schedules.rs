@@ -21,7 +21,11 @@ impl ThreadStore {
 
     /// The vault's schedules; none when the file is missing or unreadable.
     pub fn schedules(&self) -> Vec<Schedule> {
-        std::fs::read(self.schedules_path()).ok().and_then(|b| serde_json::from_slice::<File>(&b).ok()).map(|f| f.schedules).unwrap_or_default()
+        std::fs::read(self.schedules_path())
+            .ok()
+            .and_then(|b| serde_json::from_slice::<File>(&b).ok())
+            .map(|f| f.schedules)
+            .unwrap_or_default()
     }
 
     pub fn save_schedules(&self, schedules: &[Schedule]) -> io::Result<()> {

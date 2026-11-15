@@ -287,8 +287,7 @@ impl<'a> Lexer<'a> {
         if (indent != -1 && indent < indent_next && first != Some(b'#'))
             || (indent == 0 && (line.starts_with(b"---") || line.starts_with(b"...")) && is_empty(line.get(3).copied()))
         {
-            let at_flow_end_marker =
-                indent == indent_next - 1 && self.flow_level == 1 && matches!(first, Some(b']' | b'}'));
+            let at_flow_end_marker = indent == indent_next - 1 && self.flow_level == 1 && matches!(first, Some(b']' | b'}'));
             if !at_flow_end_marker {
                 self.flow_level = 0;
                 self.out.push(FLOW_END);
@@ -432,9 +431,7 @@ impl<'a> Lexer<'a> {
             if self.block_scalar_indent == -1 {
                 self.indent_next = indent as usize;
             } else {
-                self.indent_next = (self.block_scalar_indent
-                    + if self.indent_next == 0 { 1 } else { self.indent_next as isize })
-                    as usize;
+                self.indent_next = (self.block_scalar_indent + if self.indent_next == 0 { 1 } else { self.indent_next as isize }) as usize;
             }
             loop {
                 let cs = self.continue_scalar(nl + 1);
@@ -751,15 +748,51 @@ impl<'a> Item<'a> {
 enum Token<'a> {
     Src(St<'a>),
     Directive,
-    Document { offset: usize, start: Vec<St<'a>>, value: Option<Box<Token<'a>>>, end: Option<Vec<St<'a>>> },
-    DocEnd { offset: usize, source: &'a str, end: Option<Vec<St<'a>>> },
-    Error { offset: usize },
+    Document {
+        offset: usize,
+        start: Vec<St<'a>>,
+        value: Option<Box<Token<'a>>>,
+        end: Option<Vec<St<'a>>>,
+    },
+    DocEnd {
+        offset: usize,
+        source: &'a str,
+        end: Option<Vec<St<'a>>>,
+    },
+    Error {
+        offset: usize,
+    },
     /// `alias`, `scalar`, `single-quoted-scalar` or `double-quoted-scalar`.
-    Flow { ty: Ty, offset: usize, indent: usize, source: &'a str, end: Option<Vec<St<'a>>> },
-    BlockScalar { offset: usize, indent: usize, props: Vec<Token<'a>>, source: &'a str },
-    BlockMap { offset: usize, indent: usize, items: Vec<Item<'a>> },
-    BlockSeq { offset: usize, indent: usize, items: Vec<Item<'a>> },
-    FlowColl { offset: usize, indent: usize, start: St<'a>, items: Vec<Item<'a>>, end: Vec<St<'a>> },
+    Flow {
+        ty: Ty,
+        offset: usize,
+        indent: usize,
+        source: &'a str,
+        end: Option<Vec<St<'a>>>,
+    },
+    BlockScalar {
+        offset: usize,
+        indent: usize,
+        props: Vec<Token<'a>>,
+        source: &'a str,
+    },
+    BlockMap {
+        offset: usize,
+        indent: usize,
+        items: Vec<Item<'a>>,
+    },
+    BlockSeq {
+        offset: usize,
+        indent: usize,
+        items: Vec<Item<'a>>,
+    },
+    FlowColl {
+        offset: usize,
+        indent: usize,
+        start: St<'a>,
+        items: Vec<Item<'a>>,
+        end: Vec<St<'a>>,
+    },
 }
 
 impl<'a> Token<'a> {
@@ -807,9 +840,7 @@ impl<'a> Token<'a> {
     /// `token.end ? token.end.push(st) : (token.end = [st])`.
     fn push_end(&mut self, st: St<'a>) {
         match self {
-            Token::Flow { end, .. } | Token::Document { end, .. } | Token::DocEnd { end, .. } => {
-                end.get_or_insert_with(Vec::new).push(st)
-            }
+            Token::Flow { end, .. } | Token::Document { end, .. } | Token::DocEnd { end, .. } => end.get_or_insert_with(Vec::new).push(st),
             Token::FlowColl { end, .. } => end.push(st),
             _ => {}
         }
@@ -864,10 +895,7 @@ fn get_first_key_start_props<'a>(prev: Option<&mut Vec<St<'a>>>) -> Vec<St<'a>> 
         if i < 0 {
             break;
         }
-        if matches!(
-            prev[i as usize].ty,
-            Ty::DocStart | Ty::ExplicitKeyInd | Ty::MapValueInd | Ty::SeqItemInd | Ty::Newline
-        ) {
+        if matches!(prev[i as usize].ty, Ty::DocStart | Ty::ExplicitKeyInd | Ty::MapValueInd | Ty::SeqItemInd | Ty::Newline) {
             break;
         }
     }
@@ -1071,8 +1099,7 @@ impl<'a> Parser<'a> {
                 && last.value.is_none()
                 && !last.start.is_empty()
                 && find_non_empty_index(&last.start).is_none()
-                && (token_indent == 0
-                    || last.start.iter().all(|st| st.ty != Ty::Comment || st.indent < token_indent))
+                && (token_indent == 0 || last.start.iter().all(|st| st.ty != Ty::Comment || st.indent < token_indent))
             {
                 moved = items.pop().map(|item| item.start);
             }
@@ -1232,9 +1259,7 @@ impl<'a> Parser<'a> {
     }
 
     fn at_indented_comment(&self, start: &[St], indent: usize) -> bool {
-        self.ty == Ty::Comment
-            && self.indent > indent
-            && start.iter().all(|st| matches!(st.ty, Ty::Newline | Ty::Space))
+        self.ty == Ty::Comment && self.indent > indent && start.iter().all(|st| matches!(st.ty, Ty::Newline | Ty::Space))
     }
 
     fn block_map(&mut self) {
@@ -1444,9 +1469,7 @@ impl<'a> Parser<'a> {
                                 self.pop(Some(Token::Error { offset }));
                                 return;
                             }
-                        } else if at_map_indent
-                            && let Token::BlockMap { items, .. } = &mut self.stack[n - 1]
-                        {
+                        } else if at_map_indent && let Token::BlockMap { items, .. } = &mut self.stack[n - 1] {
                             items.push(Item::with_start(start));
                         }
                         self.stack.push(bv);
@@ -1621,9 +1644,7 @@ impl<'a> Parser<'a> {
         }
         let parent = if n >= 2 { self.stack.get(n - 2) } else { None };
         let parent_block_map = match parent {
-            Some(Token::BlockMap { indent, items, .. }) => {
-                Some((*indent, items.last().is_some_and(|it| it.sep.is_none())))
-            }
+            Some(Token::BlockMap { indent, items, .. }) => Some((*indent, items.last().is_some_and(|it| it.sep.is_none()))),
             _ => None,
         };
         let parent_is_flow = matches!(parent, Some(Token::FlowColl { .. }));
@@ -1660,9 +1681,7 @@ impl<'a> Parser<'a> {
                 Some(Token::Flow { ty: self.ty, offset, indent, source: self.source, end: None })
             }
             Ty::BlockScalarHeader => Some(Token::BlockScalar { offset, indent, props: vec![Token::Src(st)], source: "" }),
-            Ty::FlowMapStart | Ty::FlowSeqStart => {
-                Some(Token::FlowColl { offset, indent, start: st, items: Vec::new(), end: Vec::new() })
-            }
+            Ty::FlowMapStart | Ty::FlowSeqStart => Some(Token::FlowColl { offset, indent, start: st, items: Vec::new(), end: Vec::new() }),
             Ty::SeqItemInd => Some(Token::BlockSeq { offset, indent, items: vec![Item::with_start(vec![st])] }),
             Ty::ExplicitKeyInd => {
                 self.on_key_line = true;
@@ -1953,9 +1972,7 @@ impl ScalarTag {
             ScalarTag::IntOct => b.strip_prefix(b"0o").is_some_and(|d| all_digits(d, 8)),
             ScalarTag::Int => all_digits(unsigned(b), 10),
             ScalarTag::IntHex => b.strip_prefix(b"0x").is_some_and(|d| all_digits(d, 16)),
-            ScalarTag::FloatNaN => {
-                matches!(unsigned(b), b".inf" | b".Inf" | b".INF") || matches!(value, ".nan" | ".NaN" | ".NAN")
-            }
+            ScalarTag::FloatNaN => matches!(unsigned(b), b".inf" | b".Inf" | b".INF") || matches!(value, ".nan" | ".NaN" | ".NAN"),
             ScalarTag::FloatExp => {
                 let Some(e) = b.iter().position(|&c| c == b'e' || c == b'E') else { return false };
                 is_decimal(unsigned(&b[..e]), true) && all_digits(unsigned(&b[e + 1..]), 10)
@@ -2097,10 +2114,7 @@ impl<'s> Composer<'s> {
         };
         let props = self.resolve_props(start, None, Ty::DocStart, next, *offset, 0, true);
         let doc_start = props.found.is_some();
-        if doc_start
-            && matches!(value.as_deref(), Some(Token::BlockMap { .. } | Token::BlockSeq { .. }))
-            && !props.has_newline
-        {
+        if doc_start && matches!(value.as_deref(), Some(Token::BlockMap { .. } | Token::BlockSeq { .. })) && !props.has_newline {
             self.problem();
         }
         let contents = match value {
@@ -2156,10 +2170,7 @@ impl<'s> Composer<'s> {
                 Ty::Space => {
                     // At the document level, tabs at line start may be read
                     // as leading white space rather than indentation.
-                    if flow.is_none()
-                        && (indicator != Ty::DocStart || next.ty != NextTy::FlowCollection)
-                        && token.source.contains('\t')
-                    {
+                    if flow.is_none() && (indicator != Ty::DocStart || next.ty != NextTy::FlowCollection) && token.source.contains('\t') {
                         tab = Some(*token);
                     }
                     has_space = true;
@@ -2256,17 +2267,7 @@ impl<'s> Composer<'s> {
         {
             self.problem();
         }
-        Props {
-            comma,
-            found,
-            comment,
-            has_newline,
-            anchor,
-            tag,
-            newline_after_prop,
-            end,
-            start: start.unwrap_or(end),
-        }
+        Props { comma, found, comment, has_newline, anchor, tag, newline_after_prop, end, start: start.unwrap_or(end) }
     }
 
     /// `resolveEnd`: the comment and the end offset.
@@ -2353,13 +2354,7 @@ impl<'s> Composer<'s> {
     }
 
     fn compose_empty_node(&mut self, offset: usize, before: Option<&[St]>, pos: Option<usize>, props: Props) -> Node {
-        let token = Token::Flow {
-            ty: Ty::Scalar,
-            offset: empty_scalar_position(offset, before, pos),
-            indent: 0,
-            source: "",
-            end: None,
-        };
+        let token = Token::Flow { ty: Ty::Scalar, offset: empty_scalar_position(offset, before, pos), indent: 0, source: "", end: None };
         let mut node = self.compose_scalar(&token, props.tag);
         if let Some(anchor) = props.anchor {
             node.anchor = Some(anchor.source[1..].to_owned());
@@ -2491,9 +2486,7 @@ impl<'s> Composer<'s> {
         if let Some(tag) = core.into_iter().find(|tag| tag.tag() == name && tag.test(value)) {
             return tag;
         }
-        if let Some(tag) =
-            [ScalarTag::Binary, ScalarTag::Merge, ScalarTag::Timestamp].into_iter().find(|tag| tag.tag() == name)
-        {
+        if let Some(tag) = [ScalarTag::Binary, ScalarTag::Merge, ScalarTag::Timestamp].into_iter().find(|tag| tag.tag() == name) {
             return tag;
         }
         // Unresolved: a warning, or an error for `str`.
@@ -2657,11 +2650,7 @@ impl<'s> Composer<'s> {
             }
         }
         if chomp_start == 0 {
-            let value = if header.chomp == Some(b'+') && !lines.is_empty() {
-                "\n".repeat(1.max(lines.len() - 1))
-            } else {
-                String::new()
-            };
+            let value = if header.chomp == Some(b'+') && !lines.is_empty() { "\n".repeat(1.max(lines.len() - 1)) } else { String::new() };
             let end = start + header.length + source.len();
             return Resolved { value, style, comment: header.comment, range: [start, end, end] };
         }
@@ -2881,7 +2870,9 @@ impl<'s> Composer<'s> {
                         if name.ends_with("omap")
                             && let Some(Node { kind: Kind::Scalar { value, .. }, .. }) = key
                         {
-                            let same = |a: &Value, b: &Value| a.strict_eq(b) || matches!((a, b), (Value::Num(x), Value::Num(y)) if x.is_nan() && y.is_nan());
+                            let same = |a: &Value, b: &Value| {
+                                a.strict_eq(b) || matches!((a, b), (Value::Num(x), Value::Num(y)) if x.is_nan() && y.is_nan())
+                            };
                             if seen.iter().any(|seen| same(seen, value)) {
                                 self.problem();
                             } else {
@@ -2968,9 +2959,7 @@ impl<'s> Composer<'s> {
                     if matches!(value.as_deref(), Some(Token::BlockMap { .. })) && !value_props.has_newline {
                         self.problem();
                     }
-                    if key_props_start + 1024 < found.offset
-                        && crate::text::utf16_len(&self.src[key_props_start..found.offset]) > 1024
-                    {
+                    if key_props_start + 1024 < found.offset && crate::text::utf16_len(&self.src[key_props_start..found.offset]) > 1024 {
                         self.problem();
                     }
                 }
@@ -3018,15 +3007,7 @@ impl<'s> Composer<'s> {
         let mut offset = *bs_offset;
         let mut comment_end: Option<usize> = None;
         for item in items {
-            let props = self.resolve_props(
-                &item.start,
-                None,
-                Ty::SeqItemInd,
-                Next::token(item.value.as_deref()),
-                offset,
-                *bs_indent,
-                true,
-            );
+            let props = self.resolve_props(&item.start, None, Ty::SeqItemInd, Next::token(item.value.as_deref()), offset, *bs_indent, true);
             if props.found.is_none() {
                 if props.anchor.is_some() || props.tag.is_some() || item.value.is_some() {
                     self.problem();
@@ -3054,9 +3035,7 @@ impl<'s> Composer<'s> {
     }
 
     fn resolve_flow_collection(&mut self, token: &Token) -> Node {
-        let Token::FlowColl { offset: fc_offset, indent: fc_indent, start: fc_start, items, end: fc_end } = token else {
-            unreachable!()
-        };
+        let Token::FlowColl { offset: fc_offset, indent: fc_indent, start: fc_start, items, end: fc_end } = token else { unreachable!() };
         let is_map = fc_start.source == "{";
         let fc_name = if is_map { "flow map" } else { "flow sequence" };
         let at_root = self.at_root;
@@ -3189,9 +3168,7 @@ impl<'s> Composer<'s> {
                                 }
                             }
                         }
-                        if props_start + 1024 < found.offset
-                            && crate::text::utf16_len(&self.src[props_start..found.offset]) > 1024
-                        {
+                        if props_start + 1024 < found.offset && crate::text::utf16_len(&self.src[props_start..found.offset]) > 1024 {
                             self.problem();
                         }
                     }
@@ -3226,10 +3203,7 @@ impl<'s> Composer<'s> {
                 } else {
                     let end_range = value_node.as_ref().unwrap_or(&key_node).range;
                     let range = [key_node.range[0], end_range[1], end_range[2]];
-                    seq_items.push(Node::new(
-                        Kind::Map { flow: true, items: vec![Pair { key: key_node, value: value_node }] },
-                        range,
-                    ));
+                    seq_items.push(Node::new(Kind::Map { flow: true, items: vec![Pair { key: key_node, value: value_node }] }, range));
                 }
             }
         }

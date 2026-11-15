@@ -90,7 +90,12 @@ impl Saved {
     pub fn parse(value: Option<&str>) -> Saved {
         let parsed: Option<Value> = value.and_then(|v| serde_json::from_str(v).ok());
         let strings = |key: &str| -> Vec<String> {
-            parsed.as_ref().and_then(|v| v.get(key)).and_then(Value::as_array).map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect()).unwrap_or_default()
+            parsed
+                .as_ref()
+                .and_then(|v| v.get(key))
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|i| i.as_str().map(str::to_owned)).collect())
+                .unwrap_or_default()
         };
         let mut recent = strings("recent");
         recent.truncate(RECENT_LIMIT);
@@ -130,11 +135,12 @@ impl Saved {
 
     /// The Electron value with these lists, its other keys kept.
     fn merged_into(&self, electron: Option<&str>) -> String {
-        let mut object = electron.and_then(|v| serde_json::from_str::<Value>(v).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_else(|| {
-            let mut map = serde_json::Map::new();
-            map.insert("expanded".into(), json!([]));
-            map
-        });
+        let mut object =
+            electron.and_then(|v| serde_json::from_str::<Value>(v).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_else(|| {
+                let mut map = serde_json::Map::new();
+                map.insert("expanded".into(), json!([]));
+                map
+            });
         object.insert("bookmarks".into(), json!(self.bookmarks));
         object.insert("recent".into(), json!(self.recent));
         if !object.contains_key("sort") {
@@ -172,13 +178,15 @@ impl VaultPrefs {
         });
         let electron = electron_storage();
         let backup = support.map(|dir| dir.join("electron-local-storage-backup"));
-        let mut prefs = VaultPrefs { key, mirror, electron, backup, saved: Saved::default(), sequence: 0, pending: Vec::new(), busy: false };
+        let mut prefs =
+            VaultPrefs { key, mirror, electron, backup, saved: Saved::default(), sequence: 0, pending: Vec::new(), busy: false };
         if let Some(text) = prefs.mirror.as_ref().and_then(|m| std::fs::read_to_string(m).ok())
             && let Ok(value) = serde_json::from_str::<Value>(&text)
         {
             prefs.saved = Saved::parse(Some(&text));
             prefs.sequence = value.get("electronSequence").and_then(Value::as_u64).unwrap_or(0);
-            prefs.pending = value.get("pending").and_then(Value::as_array).map(|a| a.iter().filter_map(Op::from_json).collect()).unwrap_or_default();
+            prefs.pending =
+                value.get("pending").and_then(Value::as_array).map(|a| a.iter().filter_map(Op::from_json).collect()).unwrap_or_default();
         }
         prefs
     }
@@ -522,7 +530,9 @@ mod tests {
     #[test]
     fn writes_keep_the_electron_values_other_keys() {
         let saved = Saved { bookmarks: vec!["N.md".into()], recent: vec![] };
-        let merged: Value = serde_json::from_str(&saved.merged_into(Some(r#"{"expanded":["x"],"bookmarks":[],"recent":["old"],"sort":"modified-desc"}"#))).unwrap();
+        let merged: Value =
+            serde_json::from_str(&saved.merged_into(Some(r#"{"expanded":["x"],"bookmarks":[],"recent":["old"],"sort":"modified-desc"}"#)))
+                .unwrap();
         assert_eq!(merged, json!({ "expanded": ["x"], "bookmarks": ["N.md"], "recent": [], "sort": "modified-desc" }));
         let fresh: Value = serde_json::from_str(&saved.merged_into(None)).unwrap();
         assert_eq!(fresh, json!({ "expanded": [], "bookmarks": ["N.md"], "recent": [], "sort": "name-asc" }));

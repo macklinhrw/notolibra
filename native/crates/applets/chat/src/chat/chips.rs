@@ -16,7 +16,13 @@ use std::ops::Range;
 use std::rc::Rc;
 
 pub fn widget(parts: &ChipParts, missing: bool) -> Widget {
-    Widget::Chip(ChipWidget { badge: parts.badge.clone(), title: parts.title.clone(), scope: parts.scope.clone(), live: parts.live, missing })
+    Widget::Chip(ChipWidget {
+        badge: parts.badge.clone(),
+        title: parts.title.clone(),
+        scope: parts.scope.clone(),
+        live: parts.live,
+        missing,
+    })
 }
 
 /// The chips in `text`, with the records `record` finds.

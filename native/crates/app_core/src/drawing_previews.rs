@@ -36,14 +36,20 @@ pub fn get() -> Option<&'static dyn EmbedPreviews> {
 pub async fn render(path: PathBuf, tier: u32, frame: Option<String>) -> Result<PathBuf, String> {
     let Some(previews) = get() else { return Err("No preview renderer: the Drawing applet isn't running.".into()) };
     let (send, receive) = futures::channel::oneshot::channel();
-    previews.request(path, tier, frame, Box::new(move |result| {
-        let _ = send.send(result);
-    }));
+    previews.request(
+        path,
+        tier,
+        frame,
+        Box::new(move |result| {
+            let _ = send.send(result);
+        }),
+    );
     receive.await.unwrap_or_else(|_| Err("The preview renderer stopped.".into()))
 }
 
 /// Whether embeds may show the Electron app's cached pictures: in verification runs only from
 /// a folder they name (`NOTOLIBRA_DRAWING_PREVIEWS`), never the real app data.
 pub fn electron_cache_allowed() -> bool {
-    std::env::var_os("NOTOLIBRA_DRAWING_PREVIEWS").is_some() || (std::env::var_os("NOTOLIBRA_CAPTURE").is_none() && std::env::var_os("NOTOLIBRA_BACKGROUND").is_none())
+    std::env::var_os("NOTOLIBRA_DRAWING_PREVIEWS").is_some()
+        || (std::env::var_os("NOTOLIBRA_CAPTURE").is_none() && std::env::var_os("NOTOLIBRA_BACKGROUND").is_none())
 }

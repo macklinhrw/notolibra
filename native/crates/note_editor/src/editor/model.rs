@@ -4,11 +4,11 @@
 
 use editor_core::{
     ChangeSpec, EditorState,
-    math::{self, MathEdit, MathKey, MathSettings},
-    snippet::{ActiveSnippet, move_field},
     commands::{self, group_at, line_range_at},
     input::{self, CompositionPhase, EditorCommand},
+    math::{self, MathEdit, MathKey, MathSettings},
     selection::EditorSelection,
+    snippet::{ActiveSnippet, move_field},
     state::{Config, Transaction},
     view::{CommandContext, ViewHooks},
 };
@@ -213,23 +213,12 @@ impl Model {
     }
 
     pub fn selections(&self) -> Vec<Sel> {
-        self.state
-            .selection()
-            .ranges()
-            .iter()
-            .map(|r| Sel {
-                anchor: r.anchor() as u32,
-                head: r.head() as u32,
-            })
-            .collect()
+        self.state.selection().ranges().iter().map(|r| Sel { anchor: r.anchor() as u32, head: r.head() as u32 }).collect()
     }
 
     pub fn main_selection(&self) -> Sel {
         let main = self.state.selection().main();
-        Sel {
-            anchor: main.anchor() as u32,
-            head: main.head() as u32,
-        }
+        Sel { anchor: main.anchor() as u32, head: main.head() as u32 }
     }
 
     /// Applies a math edit, keeping the snippet it starts (if any).
@@ -260,10 +249,7 @@ impl Model {
 
     /// The active snippet's field ranges, for drawing (`.cm-snippetField`).
     pub fn snippet_fields(&self) -> Vec<Range<u32>> {
-        self.snippet
-            .as_ref()
-            .map(|s| s.ranges.iter().map(|r| r.from as u32..r.to as u32).collect())
-            .unwrap_or_default()
+        self.snippet.as_ref().map(|s| s.ranges.iter().map(|r| r.from as u32..r.to as u32).collect()).unwrap_or_default()
     }
 
     /// Sets the bullet focus range the edits are kept inside (`None` for
@@ -322,16 +308,15 @@ impl Model {
         let changed = applied.doc_changed();
         let mut changes = Vec::new();
         if changed {
-            applied.changes.iter_changes(
-                |_, from_a, to_a, from_b, to_b, _| changes.push((from_a, to_a, to_b - from_b)),
-                false,
-            );
+            applied.changes.iter_changes(|_, from_a, to_a, from_b, to_b, _| changes.push((from_a, to_a, to_b - from_b)), false);
             if let TextEdits::On(groups) = &mut self.text_edits {
                 if groups.len() >= TEXT_EDITS_LIMIT {
                     self.text_edits = TextEdits::Lost;
                 } else {
                     let mut edits = Vec::new();
-                    applied.changes.iter_changes(|_, start, end, _, _, text| edits.push(text_crdt::Edit { start, end, text: text.to_owned() }), false);
+                    applied
+                        .changes
+                        .iter_changes(|_, start, end, _, _, text| edits.push(text_crdt::Edit { start, end, text: text.to_owned() }), false);
                     groups.push(crate::text_files::StepEdit { edits, step: applied.history_step.clone() });
                 }
             }
@@ -354,9 +339,7 @@ impl Model {
                 }
             });
         }
-        let heads = applied.selection.as_ref().map(|selection| {
-            selection.ranges().iter().map(|range| range.head()).collect()
-        });
+        let heads = applied.selection.as_ref().map(|selection| selection.ranges().iter().map(|range| range.head()).collect());
         if changed || heads.is_some() {
             self.applied.push((changes, heads));
         }
@@ -371,10 +354,7 @@ impl Model {
         let len = self.text().len();
         let anchor = (sel.anchor as usize).min(len);
         let head = (sel.head as usize).min(len);
-        let tr = self
-            .state
-            .select(EditorSelection::single(anchor, head))
-            .user_event("select.pointer");
+        let tr = self.state.select(EditorSelection::single(anchor, head)).user_event("select.pointer");
         self.apply(tr);
     }
 
@@ -433,26 +413,9 @@ impl Model {
     }
 
     /// An IME composition change (one undo step for the whole composition).
-    pub fn compose(
-        &mut self,
-        range: Range<u32>,
-        text: &str,
-        selected: Option<(usize, usize)>,
-        start: bool,
-    ) -> bool {
-        let phase = if start {
-            CompositionPhase::Start
-        } else {
-            CompositionPhase::Update
-        };
-        match input::compose(
-            &self.state,
-            range.start as usize,
-            range.end as usize,
-            text,
-            selected,
-            phase,
-        ) {
+    pub fn compose(&mut self, range: Range<u32>, text: &str, selected: Option<(usize, usize)>, start: bool) -> bool {
+        let phase = if start { CompositionPhase::Start } else { CompositionPhase::Update };
+        match input::compose(&self.state, range.start as usize, range.end as usize, text, selected, phase) {
             Some(tr) => self.apply(tr),
             None => false,
         }
@@ -471,10 +434,7 @@ impl Model {
 
     /// Replaces a range directly (widgets: toggling a checkbox).
     pub fn replace(&mut self, range: Range<u32>, text: &str) -> bool {
-        let tr = self
-            .state
-            .update([ChangeSpec::replace(range.start as usize, range.end as usize, text)])
-            .user_event("input");
+        let tr = self.state.update([ChangeSpec::replace(range.start as usize, range.end as usize, text)]).user_event("input");
         self.apply(tr)
     }
 

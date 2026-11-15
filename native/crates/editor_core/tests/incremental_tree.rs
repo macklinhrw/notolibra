@@ -16,7 +16,25 @@ impl Rng {
     }
 }
 
-const PIECES: &[&str] = &["\n", "\n\n", "- ", "> ", "# ", "```\n", "$$\n", "| a |\n| - |\n", "---\n", "===\n", "    ", "[a]: /u\n", "text", "*", "`", "1. ", "[ ] "];
+const PIECES: &[&str] = &[
+    "\n",
+    "\n\n",
+    "- ",
+    "> ",
+    "# ",
+    "```\n",
+    "$$\n",
+    "| a |\n| - |\n",
+    "---\n",
+    "===\n",
+    "    ",
+    "[a]: /u\n",
+    "text",
+    "*",
+    "`",
+    "1. ",
+    "[ ] ",
+];
 
 fn boundary(text: &str, mut at: usize) -> usize {
     at = at.min(text.len());
@@ -66,7 +84,12 @@ fn enter_beside_multibyte_characters() {
         let mut state = EditorState::new(text, Config::default()).with_selection(EditorSelection::single(at, at));
         assert!(state.run(|state| run_command(state, EditorCommand::Enter, &ctx)), "{text:?} at {at}");
         let lines: Vec<&str> = state.text().split('\n').collect();
-        assert_eq!(lines.concat().replace(char::is_whitespace, ""), text.replace(char::is_whitespace, ""), "{text:?} at {at}: {:?}", state.text());
+        assert_eq!(
+            lines.concat().replace(char::is_whitespace, ""),
+            text.replace(char::is_whitespace, ""),
+            "{text:?} at {at}: {:?}",
+            state.text()
+        );
     }
     // Between brackets the closer goes to a line of its own.
     let mut state = EditorState::new("x()", Config::default()).with_selection(EditorSelection::single(2, 2));

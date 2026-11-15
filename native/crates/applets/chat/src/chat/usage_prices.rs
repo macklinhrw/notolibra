@@ -59,7 +59,10 @@ pub fn parse_price(raw: &str) -> Result<Option<f64>, ()> {
     }
     let lower = raw.to_ascii_lowercase();
     let (mantissa, exponent) = lower.split_once('e').map_or((lower.as_str(), None), |(m, e)| (m, Some(e)));
-    let digits_ok = !mantissa.is_empty() && mantissa != "." && mantissa.chars().all(|c| c.is_ascii_digit() || c == '.') && mantissa.matches('.').count() <= 1;
+    let digits_ok = !mantissa.is_empty()
+        && mantissa != "."
+        && mantissa.chars().all(|c| c.is_ascii_digit() || c == '.')
+        && mantissa.matches('.').count() <= 1;
     let exponent_ok = exponent.is_none_or(|e| {
         let e = e.strip_prefix(['+', '-']).unwrap_or(e);
         !e.is_empty() && e.chars().all(|c| c.is_ascii_digit())
@@ -115,7 +118,15 @@ pub fn changes(rows: &[(usize, Entered)]) -> Result<Prices, BTreeMap<usize, Stri
             errors.insert(*id, format!("{} is required.", if input.is_none() { "Input" } else { "Output" }));
             continue;
         };
-        prices.prices.insert(model.to_owned(), PriceOverride { input_cost_per_million_tokens: input, output_cost_per_million_tokens: output, cache_read_cost_per_million_tokens: read, cache_write_cost_per_million_tokens: write });
+        prices.prices.insert(
+            model.to_owned(),
+            PriceOverride {
+                input_cost_per_million_tokens: input,
+                output_cost_per_million_tokens: output,
+                cache_read_cost_per_million_tokens: read,
+                cache_write_cost_per_million_tokens: write,
+            },
+        );
     }
     // The saved mappings mustn't loop.
     for (id, (model, ..)) in rows {
@@ -168,10 +179,30 @@ impl PriceDialog {
             id: self.next,
             model: field("Model ID", model.to_owned(), window, cx),
             alias: field("None", alias.to_owned(), window, cx),
-            input: field(if price.is_some() { "0.00" } else { "Automatic" }, written(price.map(|p| p.input_cost_per_million_tokens)), window, cx),
-            output: field(if price.is_some() { "0.00" } else { "Automatic" }, written(price.map(|p| p.output_cost_per_million_tokens)), window, cx),
-            read: field(if price.is_some() { "Input rate" } else { "Automatic" }, written(price.and_then(|p| p.cache_read_cost_per_million_tokens)), window, cx),
-            write: field(if price.is_some() { "Input rate" } else { "Automatic" }, written(price.and_then(|p| p.cache_write_cost_per_million_tokens)), window, cx),
+            input: field(
+                if price.is_some() { "0.00" } else { "Automatic" },
+                written(price.map(|p| p.input_cost_per_million_tokens)),
+                window,
+                cx,
+            ),
+            output: field(
+                if price.is_some() { "0.00" } else { "Automatic" },
+                written(price.map(|p| p.output_cost_per_million_tokens)),
+                window,
+                cx,
+            ),
+            read: field(
+                if price.is_some() { "Input rate" } else { "Automatic" },
+                written(price.and_then(|p| p.cache_read_cost_per_million_tokens)),
+                window,
+                cx,
+            ),
+            write: field(
+                if price.is_some() { "Input rate" } else { "Automatic" },
+                written(price.and_then(|p| p.cache_write_cost_per_million_tokens)),
+                window,
+                cx,
+            ),
             removed: false,
         };
         self.next += 1;
@@ -181,7 +212,11 @@ impl PriceDialog {
     /// The rows as entered (for the checks too).
     pub fn entered(&self, cx: &App) -> Vec<(usize, Entered)> {
         let v = |s: &Entity<InputState>| s.read(cx).value().to_string();
-        self.rows.iter().filter(|r| !r.removed).map(|r| (r.id, (v(&r.model), v(&r.alias), v(&r.input), v(&r.output), v(&r.read), v(&r.write)))).collect()
+        self.rows
+            .iter()
+            .filter(|r| !r.removed)
+            .map(|r| (r.id, (v(&r.model), v(&r.alias), v(&r.input), v(&r.output), v(&r.read), v(&r.write))))
+            .collect()
     }
 
     /// Sets a row's fields (the checks type through this).
@@ -228,7 +263,17 @@ impl Render for PriceDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pal = *::ui::colors(cx);
         let small = |t: &str| div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).child(t.to_owned());
-        let head = div().flex().gap(px(8.)).px(px(4.)).child(small("Model ID").flex_1()).child(small("Map to").w(px(150.))).child(small("Input").w(px(84.))).child(small("Output").w(px(84.))).child(small("Cache read").w(px(84.))).child(small("Cache write").w(px(84.))).child(div().w(px(28.)));
+        let head = div()
+            .flex()
+            .gap(px(8.))
+            .px(px(4.))
+            .child(small("Model ID").flex_1())
+            .child(small("Map to").w(px(150.)))
+            .child(small("Input").w(px(84.)))
+            .child(small("Output").w(px(84.)))
+            .child(small("Cache read").w(px(84.)))
+            .child(small("Cache write").w(px(84.)))
+            .child(div().w(px(28.)));
         let mut rows = div().flex().flex_col().gap(px(8.));
         for (index, row) in self.rows.iter().enumerate().filter(|(_, r)| !r.removed) {
             let error = self.errors.get(&row.id).cloned();
@@ -249,13 +294,20 @@ impl Render for PriceDialog {
                             .child(div().w(px(84.)).child(::ui::TextField::new(&row.output)))
                             .child(div().w(px(84.)).child(::ui::TextField::new(&row.read)))
                             .child(div().w(px(84.)).child(::ui::TextField::new(&row.write)))
-                            .child(::ui::Button::new(SharedString::from(format!("chat-usage-price-remove-{index}"))).icon("trash-2").quiet().small().tooltip("Remove").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                if let Some(r) = this.rows.iter_mut().find(|r| r.id == id) {
-                                    r.removed = true;
-                                }
-                                this.errors.remove(&id);
-                                cx.notify();
-                            }))),
+                            .child(
+                                ::ui::Button::new(SharedString::from(format!("chat-usage-price-remove-{index}")))
+                                    .icon("trash-2")
+                                    .quiet()
+                                    .small()
+                                    .tooltip("Remove")
+                                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                        if let Some(r) = this.rows.iter_mut().find(|r| r.id == id) {
+                                            r.removed = true;
+                                        }
+                                        this.errors.remove(&id);
+                                        cx.notify();
+                                    })),
+                            ),
                     )
                     .when_some(error, |d, e| d.child(div().text_style(::ui::Type::Small).text_color(pal.danger).child(e))),
             );
@@ -309,14 +361,39 @@ mod tests {
 
     #[test]
     fn rows_become_prices_mappings_or_problems() {
-        let saved = changes(&[row(0, ["gpt-x", "", "2", "8", "", "0.5"]), row(1, ["preview", "gpt-x", "", "", "", ""]), row(2, ["", "", "", "", "", ""]), row(3, ["auto", "", "", "", "", ""])]).unwrap();
-        assert_eq!(saved.prices["gpt-x"], PriceOverride { input_cost_per_million_tokens: 2., output_cost_per_million_tokens: 8., cache_read_cost_per_million_tokens: None, cache_write_cost_per_million_tokens: Some(0.5) });
+        let saved = changes(&[
+            row(0, ["gpt-x", "", "2", "8", "", "0.5"]),
+            row(1, ["preview", "gpt-x", "", "", "", ""]),
+            row(2, ["", "", "", "", "", ""]),
+            row(3, ["auto", "", "", "", "", ""]),
+        ])
+        .unwrap();
+        assert_eq!(
+            saved.prices["gpt-x"],
+            PriceOverride {
+                input_cost_per_million_tokens: 2.,
+                output_cost_per_million_tokens: 8.,
+                cache_read_cost_per_million_tokens: None,
+                cache_write_cost_per_million_tokens: Some(0.5)
+            }
+        );
         assert_eq!((saved.aliases["preview"].as_str(), saved.prices.len(), saved.aliases.len()), ("gpt-x", 1, 1));
-        let problems = changes(&[row(0, ["", "x", "", "", "", ""]), row(1, ["m", "m", "", "", "", ""]), row(2, ["n", "", "2", "", "", ""]), row(3, ["o", "", "-2", "1", "", ""]), row(4, ["a", "b", "", "", "", ""]), row(5, ["b", "a", "", "", "", ""])]).unwrap_err();
+        let problems = changes(&[
+            row(0, ["", "x", "", "", "", ""]),
+            row(1, ["m", "m", "", "", "", ""]),
+            row(2, ["n", "", "2", "", "", ""]),
+            row(3, ["o", "", "-2", "1", "", ""]),
+            row(4, ["a", "b", "", "", "", ""]),
+            row(5, ["b", "a", "", "", "", ""]),
+        ])
+        .unwrap_err();
         assert_eq!(problems[&0], "Enter a model ID.");
         assert_eq!(problems[&1], "Map to a different model.");
         assert_eq!(problems[&2], "Output is required.");
         assert_eq!(problems[&3], "Use non-negative numbers for prices.");
-        assert_eq!((problems[&4].as_str(), problems[&5].as_str()), ("Model mappings cannot form a cycle.", "Model mappings cannot form a cycle."));
+        assert_eq!(
+            (problems[&4].as_str(), problems[&5].as_str()),
+            ("Model mappings cannot form a cycle.", "Model mappings cannot form a cycle.")
+        );
     }
 }

@@ -18,7 +18,13 @@ fn stopped(h: &mut Harness) -> EffectId {
     h.start("t");
     let turn = h.send("t", "u1", "SLOW");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::Delta { turn: "turn-1".into(), item: "m".into(), stream: DeltaStream::AssistantText, text: "Thinking".into() }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::Delta { turn: "turn-1".into(), item: "m".into(), stream: DeltaStream::AssistantText, text: "Thinking".into() },
+        ],
+    );
     h.drain();
     h.command(Command::Interrupt { thread: "t".into() });
     let (id, after) = timer(&h.drain()).expect("Stop arms its deadline");
@@ -46,7 +52,11 @@ fn stop_ends_a_reply_the_agent_never_stops() {
     assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
     assert_eq!(h.engine.session("t"), None);
     // The old session's late words are ignored; the next message starts a new one.
-    let late = h.engine.ingest("t", generation, vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    let late = h.engine.ingest(
+        "t",
+        generation,
+        vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }],
+    );
     assert!(late.changes.is_empty());
     let turn = h.send("t", "u2", "Again");
     assert!(h.engine.session("t").is_some_and(|g| g != generation));
@@ -98,11 +108,14 @@ fn a_background_agents_request_outlives_the_reply() {
     h.start("t");
     let turn = h.send("t", "u1", "AWAY AGENT");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![
-        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
-        RuntimeEvent::RequestOpened(PendingRequest::new("agent-ask", "turn-1", ApprovalKind::Command)),
-        RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
-    ]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::RequestOpened(PendingRequest::new("agent-ask", "turn-1", ApprovalKind::Command)),
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     // The agent still waits on it: the card stays, and the chat says so.
     let state = h.engine.thread("t").unwrap();
     assert_eq!(state.approvals.len(), 1);
@@ -116,7 +129,13 @@ fn a_dead_session_leaves_no_cards_and_no_compaction_waiting() {
     h.start("t");
     let turn = h.send("t", "u1", "Hi");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::RequestOpened(PendingRequest::new("r1", "turn-1", ApprovalKind::Command))]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::RequestOpened(PendingRequest::new("r1", "turn-1", ApprovalKind::Command)),
+        ],
+    );
     // The reply fails: its card goes with it.
     h.ingest("t", vec![RuntimeEvent::Exited { message: "Codex stopped.".into() }]);
     assert!(h.engine.thread("t").unwrap().approvals.is_empty());
@@ -124,7 +143,13 @@ fn a_dead_session_leaves_no_cards_and_no_compaction_waiting() {
     // A compaction asked for whose session dies before it starts: the queue goes on.
     let turn = h.send("t", "u2", "Again");
     h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-2".into() }, RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-2".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     h.command(Command::Compact { thread: "t".into() });
     assert!(h.engine.thread("t").unwrap().compacting);
     h.command(Command::Queue { thread: "t".into(), item: queued("q1", "After the compaction") });
@@ -164,7 +189,13 @@ fn a_call_cancelled_with_its_session_doesnt_leave_things_half_done() {
     h.start("t");
     let turn = h.send("t", "u1", "Hi");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     h.drain();
     h.command(Command::Compact { thread: "t".into() });
     let compact = provider_id(&h.drain(), |c| matches!(c, ProviderCall::Compact));
@@ -178,11 +209,24 @@ fn background_work_keeps_its_session_through_the_cap_and_restarts() {
     claude(&mut h, "c");
     let turn = h.send("c", "u1", "AWAY AGENT");
     h.complete(turn, EffectResult::Turn(Ok("t1".into())));
-    h.ingest("c", vec![
-        RuntimeEvent::TurnStarted { turn: "t1".into() },
-        RuntimeEvent::Task(TaskEvent::Started { task: "a1".into(), tool_use: Some("tu1".into()), kind: TaskKind::Agent, title: "Away".into(), agent_type: None, prompt: None, model: None, background: true, depth: None }),
-        RuntimeEvent::TurnCompleted { turn: "t1".into(), state: TurnState::Completed, error: None, anchor: Some("e1".into()) },
-    ]);
+    h.ingest(
+        "c",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "t1".into() },
+            RuntimeEvent::Task(TaskEvent::Started {
+                task: "a1".into(),
+                tool_use: Some("tu1".into()),
+                kind: TaskKind::Agent,
+                title: "Away".into(),
+                agent_type: None,
+                prompt: None,
+                model: None,
+                background: true,
+                depth: None,
+            }),
+            RuntimeEvent::TurnCompleted { turn: "t1".into(), state: TurnState::Completed, error: None, anchor: Some("e1".into()) },
+        ],
+    );
     let generation = h.engine.session("c").unwrap();
     h.drain();
     // An effort change would restart the session: not while its agent works.
@@ -193,7 +237,13 @@ fn background_work_keeps_its_session_through_the_cap_and_restarts() {
         h.start(id);
         let turn = h.send(id, "u1", "Hi");
         h.complete(turn, EffectResult::Turn(Ok(format!("{id}-1"))));
-        h.ingest(id, vec![RuntimeEvent::TurnStarted { turn: format!("{id}-1") }, RuntimeEvent::TurnCompleted { turn: format!("{id}-1"), state: TurnState::Completed, error: None, anchor: None }]);
+        h.ingest(
+            id,
+            vec![
+                RuntimeEvent::TurnStarted { turn: format!("{id}-1") },
+                RuntimeEvent::TurnCompleted { turn: format!("{id}-1"), state: TurnState::Completed, error: None, anchor: None },
+            ],
+        );
     }
     assert_eq!(h.engine.session("c"), Some(generation));
     assert!(!h.drain().iter().any(|e| matches!(e, Effect::RetireSession { thread, .. } if thread == "c")));
@@ -224,7 +274,13 @@ fn a_retry_notice_ends_with_its_turn() {
     h.start("t");
     let turn = h.send("t", "u1", "Hi");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::Error { message: "stream disconnected".into(), will_retry: true }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::Error { message: "stream disconnected".into(), will_retry: true },
+        ],
+    );
     let notice = h.record("t").activities.iter().find(|a| a.id == "retry:turn-1").cloned().unwrap();
     assert_eq!((notice.status, notice.turn_id.as_deref()), (ActivityStatus::Running, Some("turn-1")));
     h.ingest("t", vec![RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
@@ -237,7 +293,13 @@ fn a_turn_that_had_already_ended_doesnt_leave_the_chat_starting() {
     h.start("t");
     let turn = h.send("t", "u1", "Hi");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     // Codex answers the next turn/start with the earlier run's turn.
     let turn = h.send("t", "u2", "Next");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
@@ -263,10 +325,13 @@ fn a_resume_days_after_the_reset_doesnt_send() {
     h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }]);
     // The fake clock is near 1,000,000 ms: a reset two days before it.
     let long_ago = 1_000_000 - 2 * crate::limits::MAX_OVERDUE_RESUME_MS;
-    h.ingest("t", vec![
-        RuntimeEvent::LimitReached { resets_at: Some(long_ago), message: "Limit".into() },
-        RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Failed, error: Some("Limit".into()), anchor: None },
-    ]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::LimitReached { resets_at: Some(long_ago), message: "Limit".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Failed, error: Some("Limit".into()), anchor: None },
+        ],
+    );
     let mut stop = h.record("t").meta.usage_limit().unwrap();
     stop.resume = true;
     h.engine.threads.get_mut("t").unwrap().record.meta.set_usage_limit(Some(stop));
@@ -278,7 +343,15 @@ fn a_resume_days_after_the_reset_doesnt_send() {
 
 fn question(id: &str) -> PendingRequest {
     let mut request = PendingRequest::new(id, "turn-1", ApprovalKind::Question);
-    request.questions = Some(vec![ChatQuestion { id: "tone".into(), header: "Tone".into(), question: "Which tone?".into(), options: Vec::new(), multi_select: false, other: true, secret: None }]);
+    request.questions = Some(vec![ChatQuestion {
+        id: "tone".into(),
+        header: "Tone".into(),
+        question: "Which tone?".into(),
+        options: Vec::new(),
+        multi_select: false,
+        other: true,
+        secret: None,
+    }]);
     request
 }
 
@@ -317,12 +390,15 @@ fn a_session_that_ends_keeps_its_questions_but_not_its_approvals() {
     h.start("t");
     let turn = h.send("t", "u1", "ASK ME");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![
-        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
-        RuntimeEvent::RequestOpened(question("q1")),
-        RuntimeEvent::RequestOpened(PendingRequest::new("a1", "turn-1", ApprovalKind::Command)),
-        RuntimeEvent::Exited { message: "Codex stopped.".into() },
-    ]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::RequestOpened(question("q1")),
+            RuntimeEvent::RequestOpened(PendingRequest::new("a1", "turn-1", ApprovalKind::Command)),
+            RuntimeEvent::Exited { message: "Codex stopped.".into() },
+        ],
+    );
     let state = h.engine.thread("t").unwrap();
     assert_eq!(state.approvals.iter().map(|a| a.request_id.as_str()).collect::<Vec<_>>(), ["q1"]);
     // Dismissed, it just goes.
@@ -338,11 +414,24 @@ fn codex_with_agent(h: &mut Harness, ended: TurnState) {
     h.start("t");
     let turn = h.send("t", "u1", "LATE AGENT");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![
-        RuntimeEvent::TurnStarted { turn: "turn-1".into() },
-        RuntimeEvent::Task(TaskEvent::Started { task: "a1".into(), tool_use: None, kind: TaskKind::Agent, title: "Darwin".into(), agent_type: None, prompt: Some("Check links".into()), model: None, background: true, depth: Some(1) }),
-        RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: ended, error: None, anchor: None },
-    ]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::Task(TaskEvent::Started {
+                task: "a1".into(),
+                tool_use: None,
+                kind: TaskKind::Agent,
+                title: "Darwin".into(),
+                agent_type: None,
+                prompt: Some("Check links".into()),
+                model: None,
+                background: true,
+                depth: Some(1),
+            }),
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: ended, error: None, anchor: None },
+        ],
+    );
     h.drain();
 }
 
@@ -350,16 +439,42 @@ fn codex_with_agent(h: &mut Harness, ended: TurnState) {
 fn a_codex_agent_that_finishes_after_the_reply_wakes_its_chat() {
     let mut h = Harness::new();
     codex_with_agent(&mut h, TurnState::Completed);
-    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("No broken links.".into()), tool_uses: None, tokens: None })]);
+    h.ingest(
+        "t",
+        vec![RuntimeEvent::Task(TaskEvent::Finished {
+            task: "a1".into(),
+            status: SubagentStatus::Completed,
+            summary: Some("No broken links.".into()),
+            tool_uses: None,
+            tokens: None,
+        })],
+    );
     let text = sent_turn(&h.drain()).text;
     assert!(text.contains("Subagent completed: Darwin (a1)\n\nResult:\nNo broken links."), "{text}");
     // Once only.
-    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Updated { task: "a1".into(), status: Some(SubagentStatus::Completed), background: None, title: None })]);
+    h.ingest(
+        "t",
+        vec![RuntimeEvent::Task(TaskEvent::Updated {
+            task: "a1".into(),
+            status: Some(SubagentStatus::Completed),
+            background: None,
+            title: None,
+        })],
+    );
     assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
     // Not after you stopped the reply.
     let mut h = Harness::new();
     codex_with_agent(&mut h, TurnState::Interrupted);
-    h.ingest("t", vec![RuntimeEvent::Task(TaskEvent::Finished { task: "a1".into(), status: SubagentStatus::Completed, summary: Some("Done.".into()), tool_uses: None, tokens: None })]);
+    h.ingest(
+        "t",
+        vec![RuntimeEvent::Task(TaskEvent::Finished {
+            task: "a1".into(),
+            status: SubagentStatus::Completed,
+            summary: Some("Done.".into()),
+            tool_uses: None,
+            tokens: None,
+        })],
+    );
     assert!(!calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
 }
 
@@ -368,30 +483,64 @@ fn goal_commands_go_to_codex_and_claude_keeps_its_own() {
     let mut h = Harness::new();
     h.start("t");
     // Setting a goal is a message and a turn; the call is the goal's.
-    h.command(Command::Send { thread: "t".into(), client_id: "g1".into(), text: "/goal tests pass".into(), context: Vec::new(), workspace: None });
+    h.command(Command::Send {
+        thread: "t".into(),
+        client_id: "g1".into(),
+        text: "/goal tests pass".into(),
+        context: Vec::new(),
+        workspace: None,
+    });
     let effects = h.drain();
-    assert!(calls(&effects).iter().any(|c| matches!(c, ProviderCall::Goal { call: crate::goals::GoalCall::Set(o), input: Some(_) } if o == "tests pass")));
+    assert!(
+        calls(&effects)
+            .iter()
+            .any(|c| matches!(c, ProviderCall::Goal { call: crate::goals::GoalCall::Set(o), input: Some(_) } if o == "tests pass"))
+    );
     assert_eq!(h.record("t").messages.last().unwrap().text, "/goal tests pass");
     // Resume with no goal known: a notice, nothing sent.
     let mut h = Harness::new();
     h.start("t");
-    h.command(Command::Send { thread: "t".into(), client_id: "g2".into(), text: "/goal resume".into(), context: Vec::new(), workspace: None });
+    h.command(Command::Send {
+        thread: "t".into(),
+        client_id: "g2".into(),
+        text: "/goal resume".into(),
+        context: Vec::new(),
+        workspace: None,
+    });
     assert!(calls(&h.drain()).is_empty());
     assert!(h.record("t").messages.is_empty());
     assert!(h.record("t").activities.iter().any(|a| a.title == "No goal is set."));
     // Too long for Codex.
-    h.command(Command::Send { thread: "t".into(), client_id: "g3".into(), text: format!("/goal {}", "x".repeat(4001)), context: Vec::new(), workspace: None });
+    h.command(Command::Send {
+        thread: "t".into(),
+        client_id: "g3".into(),
+        text: format!("/goal {}", "x".repeat(4001)),
+        context: Vec::new(),
+        workspace: None,
+    });
     assert!(h.error.as_deref().is_some_and(|e| e.contains("4000")));
     // Claude: an ordinary message.
     let mut h = Harness::new();
     claude(&mut h, "c");
-    h.command(Command::Send { thread: "c".into(), client_id: "g4".into(), text: "/goal tests pass".into(), context: Vec::new(), workspace: None });
+    h.command(Command::Send {
+        thread: "c".into(),
+        client_id: "g4".into(),
+        text: "/goal tests pass".into(),
+        context: Vec::new(),
+        workspace: None,
+    });
     assert!(calls(&h.drain()).iter().any(|c| matches!(c, ProviderCall::SendTurn(_))));
     // Codex's reports keep the chat's goal.
     let mut h = Harness::new();
     h.start("t");
     h.send("t", "u1", "Hi");
-    let goal = crate::goals::ThreadGoal { objective: "tests pass".into(), status: crate::goals::GoalStatus::Active, tokens_used: 0, token_budget: None, time_used_seconds: 0 };
+    let goal = crate::goals::ThreadGoal {
+        objective: "tests pass".into(),
+        status: crate::goals::GoalStatus::Active,
+        tokens_used: 0,
+        token_budget: None,
+        time_used_seconds: 0,
+    };
     h.ingest("t", vec![RuntimeEvent::Goal(Some(goal.clone()))]);
     assert_eq!(h.engine.thread("t").unwrap().goal, Some(goal));
     h.ingest("t", vec![RuntimeEvent::Goal(None)]);
@@ -406,7 +555,13 @@ fn restarting_a_session_waits_for_the_reply_then_ends_it() {
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
     h.command(Command::RestartSession { thread: "t".into() });
     assert!(h.error.as_deref().is_some_and(|e| e.contains("still replying")));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     let generation = h.engine.session("t").unwrap();
     h.command(Command::RestartSession { thread: "t".into() });
     assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { generation: g, .. } if *g == generation)));
@@ -478,7 +633,13 @@ fn a_steer_during_a_compaction_stops_it_and_goes_next() {
     h.start("t");
     let turn = h.send("t", "u1", "Hi");
     h.complete(turn, EffectResult::Turn(Ok("turn-1".into())));
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-1".into() }, RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-1".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-1".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     h.command(Command::Compact { thread: "t".into() });
     h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "compact-1".into() }]);
     h.drain();
@@ -531,7 +692,13 @@ fn a_held_queue_lets_messages_nobody_reviews_go_once_a_reply_completes() {
     let turn = h.send("t", "u2", "Something else");
     h.complete(turn, EffectResult::Turn(Ok("turn-2".into())));
     h.drain();
-    h.ingest("t", vec![RuntimeEvent::TurnStarted { turn: "turn-2".into() }, RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None }]);
+    h.ingest(
+        "t",
+        vec![
+            RuntimeEvent::TurnStarted { turn: "turn-2".into() },
+            RuntimeEvent::TurnCompleted { turn: "turn-2".into(), state: TurnState::Completed, error: None, anchor: None },
+        ],
+    );
     assert!(sent_turn(&h.drain()).text.contains("The chat you started ended"));
     let state = h.engine.thread("t").unwrap();
     assert_eq!(state.record.meta.queued.iter().map(|q| q.id.as_str()).collect::<Vec<_>>(), ["q1"]);

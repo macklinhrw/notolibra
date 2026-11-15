@@ -49,7 +49,14 @@ pub struct Shown {
 impl fmt::Display for Shown {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let [x, y, w, h] = self.bounds;
-        write!(f, "window {} (layer {}, alpha {:.2}) at {x:.0},{y:.0} {w:.0}x{h:.0}, {:.2} s in", self.number, self.layer, self.alpha, self.at.as_secs_f64())
+        write!(
+            f,
+            "window {} (layer {}, alpha {:.2}) at {x:.0},{y:.0} {w:.0}x{h:.0}, {:.2} s in",
+            self.number,
+            self.layer,
+            self.alpha,
+            self.at.as_secs_f64()
+        )
     }
 }
 
@@ -125,11 +132,7 @@ pub fn own_windows() -> Vec<Shown> {
                     continue;
                 }
                 let bounds = key(dict, "kCGWindowBounds");
-                let bounds = if bounds.is_null() {
-                    [0.; 4]
-                } else {
-                    ["X", "Y", "Width", "Height"].map(|name| number(key(bounds, name)))
-                };
+                let bounds = if bounds.is_null() { [0.; 4] } else { ["X", "Y", "Width", "Height"].map(|name| number(key(bounds, name))) };
                 let alpha = key(dict, "kCGWindowAlpha");
                 windows.push(Shown {
                     number: number(key(dict, "kCGWindowNumber")) as u32,
@@ -154,10 +157,7 @@ fn overlaps(a: [f64; 4], b: [f64; 4]) -> bool {
 /// window check's zoom steps put the test window on a display at alpha 0).
 pub fn shown_now() -> Vec<Shown> {
     let displays = displays();
-    own_windows()
-        .into_iter()
-        .filter(|w| w.alpha > 0. && displays.iter().any(|d| overlaps(w.bounds, *d)))
-        .collect()
+    own_windows().into_iter().filter(|w| w.alpha > 0. && displays.iter().any(|d| overlaps(w.bounds, *d))).collect()
 }
 
 /// Windows that showed since the guard started, in order.
@@ -232,11 +232,7 @@ impl Watch {
                 shown.push(window);
             }
         }
-        if shown.is_empty() {
-            Ok(())
-        } else {
-            Err(shown.iter().map(|w| w.to_string()).collect::<Vec<_>>().join("; "))
-        }
+        if shown.is_empty() { Ok(()) } else { Err(shown.iter().map(|w| w.to_string()).collect::<Vec<_>>().join("; ")) }
     }
 }
 

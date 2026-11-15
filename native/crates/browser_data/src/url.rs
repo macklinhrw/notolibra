@@ -80,7 +80,9 @@ mod tests {
         assert!(is_recordable("https://example.com"));
         assert!(is_recordable("HTTP://example.com"));
         assert!(is_recordable("file:///tmp/a.html"));
-        for url in ["about:blank", "data:text/html,x", "javascript:void(0)", "blob:https://a/1", "chrome://settings", "view-source:https://a", ""] {
+        for url in
+            ["about:blank", "data:text/html,x", "javascript:void(0)", "blob:https://a/1", "chrome://settings", "view-source:https://a", ""]
+        {
             assert!(!is_recordable(url), "{url}");
         }
     }

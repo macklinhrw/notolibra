@@ -55,23 +55,22 @@
 //!   `check_course_ui` for the course pages.
 
 pub mod agents;
-pub mod visual_tools;
-pub mod learn_tools;
-pub mod list_tools;
 mod assignment_view;
 pub mod card_audio;
 pub mod cards_view;
 mod course;
-mod course_rows;
-mod derived;
-pub mod course_store;
 pub mod course_page;
+mod course_rows;
+pub mod course_store;
+mod derived;
 pub mod explainer;
 pub mod graph_view;
-pub mod kinds;
-pub mod packs;
 mod history;
+pub mod kinds;
+pub mod learn_tools;
 mod lesson_view;
+pub mod list_tools;
+pub mod packs;
 pub mod pane;
 pub mod practice_view;
 mod render;
@@ -82,8 +81,9 @@ mod study_view;
 mod test_run;
 mod test_view;
 mod text_select;
-mod vim_keys;
 pub mod tutor_pane;
+mod vim_keys;
+pub mod visual_tools;
 
 pub use pane::{LearnEvent, LearnPane};
 pub use tutor_pane::{TutorEvent, TutorPane};

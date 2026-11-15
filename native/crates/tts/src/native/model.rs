@@ -258,7 +258,14 @@ impl BinTables {
         let (mt0, mt1, mn0, mn1) = (map("h.Mt0"), map("h.Mt1"), map("h.Mn0"), map("h.Mn1"));
         let (sgn0, sgn1) = (w.vec("h.sgn0"), w.vec("h.sgn1"));
         let (om0, om1) = (w.vec("h.fr2pi0"), w.vec("h.fr2pi1"));
-        let mut t = BinTables { mt: [(0, 0., 0.); BINS], mn: [(0, 0., 0.); BINS], sgn: [0.; BINS], omega: [0.; BINS], scale_re: [0.; BINS], scale_im: [0.; BINS] };
+        let mut t = BinTables {
+            mt: [(0, 0., 0.); BINS],
+            mn: [(0, 0., 0.); BINS],
+            sgn: [0.; BINS],
+            omega: [0.; BINS],
+            scale_re: [0.; BINS],
+            scale_im: [0.; BINS],
+        };
         let (s150, s300) = (150f32.sqrt(), 300f32.sqrt());
         for k in 0..BINS {
             let r = k / 2;
@@ -503,7 +510,9 @@ impl Model {
         for b in &self.f0 {
             (y, tt) = b.apply(&y, tt);
         }
-        let proj = |(w, b): &(Vec<f32>, f32)| -> Vec<f32> { y.chunks_exact(48).map(|row| row.iter().zip(w).map(|(a, b)| a * b).sum::<f32>() + b).collect() };
+        let proj = |(w, b): &(Vec<f32>, f32)| -> Vec<f32> {
+            y.chunks_exact(48).map(|row| row.iter().zip(w).map(|(a, b)| a * b).sum::<f32>() + b).collect()
+        };
         let f0: Vec<f32> = proj(&self.f0p).iter().map(|v| v * 100.).collect();
         let nn = proj(&self.np);
         let f0d = down(&f0, &self.f0c, frames);
@@ -587,7 +596,8 @@ impl Model {
         // last frame in unused lanes, which are not written out).
         let mut x = [[0f32; LANES]; 2 * HOP];
         let (mut xr, mut xi) = ([[0f32; LANES]; BINS], [[0f32; LANES]; BINS]);
-        let (mut re, mut im, mut log_mag, mut log_gain) = ([[0f32; LANES]; BINS], [[0f32; LANES]; BINS], [[0f32; LANES]; BINS], [[0f32; LANES]; BINS]);
+        let (mut re, mut im, mut log_mag, mut log_gain) =
+            ([[0f32; LANES]; BINS], [[0f32; LANES]; BINS], [[0f32; LANES]; BINS], [[0f32; LANES]; BINS]);
         let (mut nr, mut ni) = ([[0f32; LANES]; BINS], [[0f32; LANES]; BINS]);
         let (mut nr1, mut ni1) = ([0f32; BINS], [0f32; BINS]);
         for first in (0..frames).step_by(LANES) {

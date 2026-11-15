@@ -83,13 +83,6 @@ pub fn expand_selection(text: &str, selection: Selection, language: &str) -> Opt
     }
     candidates.push(text.line_start(text.point_at(from).0)..text.line_end(text.point_at(to).0));
     candidates.push(0..text.len());
-    let next = candidates
-        .into_iter()
-        .filter(|r| r.start <= from && to <= r.end && r.len() > to - from)
-        .min_by_key(|r| r.len())?;
-    Some(if selection.head < selection.tail {
-        Selection::new(next.end, next.start)
-    } else {
-        Selection::new(next.start, next.end)
-    })
+    let next = candidates.into_iter().filter(|r| r.start <= from && to <= r.end && r.len() > to - from).min_by_key(|r| r.len())?;
+    Some(if selection.head < selection.tail { Selection::new(next.end, next.start) } else { Selection::new(next.start, next.end) })
 }

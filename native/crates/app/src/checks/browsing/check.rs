@@ -73,7 +73,15 @@ pub(crate) fn serve(pages: PathBuf) -> std::io::Result<u16> {
                 if reader.read_line(&mut line).is_err() {
                     return;
                 }
-                let path = line.split_whitespace().nth(1).unwrap_or("/").split(['?', '#']).next().unwrap_or("/").trim_start_matches('/').to_owned();
+                let path = line
+                    .split_whitespace()
+                    .nth(1)
+                    .unwrap_or("/")
+                    .split(['?', '#'])
+                    .next()
+                    .unwrap_or("/")
+                    .trim_start_matches('/')
+                    .to_owned();
                 let mut cookie = String::new();
                 loop {
                     let mut header = String::new();
@@ -90,7 +98,11 @@ pub(crate) fn serve(pages: PathBuf) -> std::io::Result<u16> {
                 let signed_in = format!("notolibra_check=signed-in-{}", std::process::id());
                 if path.starts_with("private/") && !cookie.split(';').any(|c| c.trim() == signed_in) {
                     let body = "<!doctype html><title>Sign in</title><p>Sign in first.</p>";
-                    let _ = write!(writer, "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                    let _ = write!(
+                        writer,
+                        "HTTP/1.1 403 Forbidden\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
                     return;
                 }
                 match (!path.contains("..")).then(|| std::fs::read(pages.join(&path))).and_then(Result::ok) {
@@ -111,7 +123,11 @@ pub(crate) fn serve(pages: PathBuf) -> std::io::Result<u16> {
                         if path.starts_with("attach/") {
                             extra.push_str(&format!("Content-Disposition: attachment; filename=\"{name}\"\r\n"));
                         }
-                        let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n", body.len());
+                        let _ = write!(
+                            writer,
+                            "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n",
+                            body.len()
+                        );
                         let _ = writer.write_all(&body);
                     }
                     None => {
@@ -195,9 +211,13 @@ pub fn scratch_vault() -> PathBuf {
     let pages = root.join("pages");
     let _ = std::fs::create_dir_all(&pages);
     for (name, title) in [("a.html", "Page A"), ("b.html", "Page B"), ("c.html", "Page C")] {
-        let _ = std::fs::write(pages.join(name), format!("<!doctype html><title>{title}</title><h1>{title}</h1><p>A page for the browsing check.</p>"));
+        let _ = std::fs::write(
+            pages.join(name),
+            format!("<!doctype html><title>{title}</title><h1>{title}</h1><p>A page for the browsing check.</p>"),
+        );
     }
-    let _ = std::fs::write(pages.join("icon.html"), "<!doctype html><title>Icon page</title><link rel=icon href=icon.png><h1>Icon page</h1>");
+    let _ =
+        std::fs::write(pages.join("icon.html"), "<!doctype html><title>Icon page</title><link rel=icon href=icon.png><h1>Icon page</h1>");
     let _ = std::fs::write(pages.join("icon.png"), crate::engine_ui_check::ICON_PNG);
     // Save page (`save_page_step`): an article inside a site's clutter.
     let _ = std::fs::write(pages.join("photo.png"), crate::engine_ui_check::ICON_PNG);
@@ -302,7 +322,11 @@ impl Run {
         self.read(cx, |ws, _| ws.recent_browser().or_else(|| ws.first_browser()))
     }
 
-    fn with_browser<R>(&self, cx: &mut AsyncApp, f: impl FnOnce(&mut crate::browser_pane::BrowserPane, &mut Window, &mut Context<crate::browser_pane::BrowserPane>) -> R) -> Option<R> {
+    fn with_browser<R>(
+        &self,
+        cx: &mut AsyncApp,
+        f: impl FnOnce(&mut crate::browser_pane::BrowserPane, &mut Window, &mut Context<crate::browser_pane::BrowserPane>) -> R,
+    ) -> Option<R> {
         let browser = self.browser(cx)?;
         self.window.update(cx, |_, window, cx| browser.update(cx, |b, cx| f(b, window, cx))).ok()
     }
@@ -319,11 +343,12 @@ impl Run {
 
     /// Waits until the page shows `url` loaded, then for its visits to be written.
     async fn loaded(&self, url: &str, cx: &mut AsyncApp) -> bool {
-        let done = self.until(15_000, cx, |run, cx| {
-            let (shown, loading) = run.page(cx);
-            shown == url && !loading
-        })
-        .await;
+        let done = self
+            .until(15_000, cx, |run, cx| {
+                let (shown, loading) = run.page(cx);
+                shown == url && !loading
+            })
+            .await;
         // The pane's poll, then the writer.
         self.frames(100, cx).await;
         crate::browsing::flush();
@@ -338,7 +363,10 @@ impl Run {
     fn type_text(&self, text: &str) {
         for ch in text.chars() {
             let code: u16 = match ch {
-                'a' => 0, 'g' => 5, 'e' => 14, 'p' => 35,
+                'a' => 0,
+                'g' => 5,
+                'e' => 14,
+                'p' => 35,
                 _ => continue,
             };
             mac::post_key(self.ns(), true, code, &ch.to_string());
@@ -390,7 +418,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // Last: its note takes the document group's place.
     property_link(&run, &mut check, cx).await;
     let _ = std::fs::remove_dir_all(scratch_dir());
-    log::info!("browsing: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+    log::info!(
+        "browsing: {} passed, {} failed{}",
+        check.passed,
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) }
+    );
 }
 
 async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -399,7 +432,11 @@ async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("the first page loads", loaded, format!("{:?}", run.page(cx)));
     let store = crate::browsing::store();
     let place = store.place(&a).ok().flatten();
-    check.ok("its visit is recorded with its title", place.as_ref().is_some_and(|p| p.visit_count == 1 && p.title == "Page A"), format!("{place:?}"));
+    check.ok(
+        "its visit is recorded with its title",
+        place.as_ref().is_some_and(|p| p.visit_count == 1 && p.title == "Page A"),
+        format!("{place:?}"),
+    );
 
     // A typed address: the address bar's Enter.
     let browser = run.browser(cx);
@@ -413,7 +450,11 @@ async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.loaded(&b, cx).await;
     let place = store.place(&b).ok().flatten();
-    check.ok("an address typed in the address bar is a typed visit", place.as_ref().is_some_and(|p| p.typed_count == 1 && p.title == "Page B"), format!("{place:?} {:?}", transitions(&b)));
+    check.ok(
+        "an address typed in the address bar is a typed visit",
+        place.as_ref().is_some_and(|p| p.typed_count == 1 && p.title == "Page B"),
+        format!("{place:?} {:?}", transitions(&b)),
+    );
 
     // A link the page follows itself.
     if let Some(browser) = &browser {
@@ -429,7 +470,11 @@ async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         cx.update(|cx| browser.read(cx).run_script("history.pushState({}, '', '#two')"));
     }
     run.loaded(&fragment, cx).await;
-    check.ok("a same-document navigation is a visit", transitions(&fragment) == [Transition::Link], format!("{:?}", transitions(&fragment)));
+    check.ok(
+        "a same-document navigation is a visit",
+        transitions(&fragment) == [Transition::Link],
+        format!("{:?}", transitions(&fragment)),
+    );
 
     // A reload: a visit that doesn't count.
     run.with_browser(cx, |pane, _, _| {
@@ -440,7 +485,11 @@ async fn visits(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(300, cx).await;
     run.loaded(&fragment, cx).await;
     let place = store.place(&fragment).ok().flatten();
-    check.ok("a reload is recorded but not counted", transitions(&fragment) == [Transition::Link, Transition::Reload] && place.as_ref().is_some_and(|p| p.visit_count == 1), format!("{:?} {place:?}", transitions(&fragment)));
+    check.ok(
+        "a reload is recorded but not counted",
+        transitions(&fragment) == [Transition::Link, Transition::Reload] && place.as_ref().is_some_and(|p| p.visit_count == 1),
+        format!("{:?} {place:?}", transitions(&fragment)),
+    );
 }
 
 /// A web page's tab shows the page's favicon in place of the globe.
@@ -453,7 +502,9 @@ async fn tab_icon(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.loaded(&page, cx).await;
     let shown = run
         .until(5000, cx, |run, cx| {
-            run.read(cx, |ws, _| ws.ordered_panes().iter().any(|id| ws.title(id).title.as_ref() == "Icon page" && ws.title(id).favicon.is_some()))
+            run.read(cx, |ws, _| {
+                ws.ordered_panes().iter().any(|id| ws.title(id).title.as_ref() == "Icon page" && ws.title(id).favicon.is_some())
+            })
         })
         .await;
     check.ok("a web page's tab shows its favicon", shown, "");
@@ -470,9 +521,17 @@ async fn suggestions(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.frames(100, cx).await;
     run.type_text("page");
-    let shown = run.until(5_000, cx, |run, cx| run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).suggestions_for_test().1.len() >= 3))).await;
+    let shown = run
+        .until(5_000, cx, |run, cx| {
+            run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).suggestions_for_test().1.len() >= 3))
+        })
+        .await;
     let (open, urls) = run.read(cx, |ws, cx| ws.recent_browser().map(|b| b.read(cx).suggestions_for_test()).unwrap_or_default());
-    check.ok("typing lists pages from history", shown && open && urls.contains(&page_url("a.html")) && urls.contains(&page_url("b.html")), format!("{open} {urls:?}"));
+    check.ok(
+        "typing lists pages from history",
+        shown && open && urls.contains(&page_url("a.html")) && urls.contains(&page_url("b.html")),
+        format!("{open} {urls:?}"),
+    );
     run.frames(200, cx).await;
     run.shot("suggestions");
     let first = urls.first().cloned().unwrap_or_default();
@@ -482,7 +541,11 @@ async fn suggestions(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(36, "\r", 0);
     run.loaded(&first, cx).await;
     let typed_after = crate::browsing::store().place(&first).ok().flatten().map(|p| p.typed_count).unwrap_or(0);
-    check.ok("↓ and Enter open the first as a typed visit", run.page(cx).0 == first && typed_after == typed_before + 1, format!("{:?} typed {typed_before} → {typed_after}", run.page(cx)));
+    check.ok(
+        "↓ and Enter open the first as a typed visit",
+        run.page(cx).0 == first && typed_after == typed_before + 1,
+        format!("{:?} typed {typed_before} → {typed_after}", run.page(cx)),
+    );
 }
 
 /// The scratch vault.
@@ -503,7 +566,12 @@ async fn older_notes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let older = read("Web bookmarks/Older page.md");
     let expected = OLDER_NOTE.replace("tags:\n  - reading", "tags:\n  - \"web-bookmark\"\n  - \"reading\"");
     check.ok("an older bookmark note gets the bookmark tag, the rest kept", tagged && older == expected, format!("{older:?}"));
-    let indexed = run.until(3_000, cx, |_, _| crate::browsing::notes::index().is_some_and(|i| i.notes_for("https://older.example/").first().is_some_and(|n| n.tags == ["web-bookmark", "reading"]))).await;
+    let indexed = run
+        .until(3_000, cx, |_, _| {
+            crate::browsing::notes::index()
+                .is_some_and(|i| i.notes_for("https://older.example/").first().is_some_and(|n| n.tags == ["web-bookmark", "reading"]))
+        })
+        .await;
     check.ok("the index sees the tag", indexed, "");
     check.ok("a note outside the folder keeps its tags", read("Clipped.md") == CLIPPED_NOTE, read("Clipped.md"));
     // Gone again, for the Web bookmarks pane's own steps.
@@ -512,7 +580,11 @@ async fn older_notes(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let _ = std::fs::remove_file(root.join(path));
     }
     crate::browsing::notes::touched(&paths);
-    run.until(3_000, cx, |_, _| crate::browsing::notes::index().is_some_and(|i| !i.is_bookmarked("https://older.example/") && !i.is_bookmarked("https://clipped.example/"))).await;
+    run.until(3_000, cx, |_, _| {
+        crate::browsing::notes::index()
+            .is_some_and(|i| !i.is_bookmarked("https://older.example/") && !i.is_bookmarked("https://clipped.example/"))
+    })
+    .await;
 }
 
 /// A note's web address property is a link: a real click on it opens the
@@ -524,7 +596,9 @@ async fn property_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = std::fs::write(&note, format!("---\nurl: \"{c}\"\n---\n"));
     run.act(cx, |ws, window, cx| ws.open_file(&note, true, window, cx));
     let bounds = |run: &Run, cx: &mut AsyncApp| {
-        run.read(cx, |ws, cx| ws.active_pane().and_then(|id| ws.note_view(&id)).and_then(|n| n.read(cx).properties().read(cx).link_bounds_for_test("url")))
+        run.read(cx, |ws, cx| {
+            ws.active_pane().and_then(|id| ws.note_view(&id)).and_then(|n| n.read(cx).properties().read(cx).link_bounds_for_test("url"))
+        })
     };
     run.until(5_000, cx, |run, cx| bounds(run, cx).is_some()).await;
     run.frames(100, cx).await;
@@ -537,8 +611,19 @@ async fn property_link(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let at = point(b.origin.x + px(20.), b.origin.y + b.size.height / 2.);
         let events = [
             PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
-            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }),
-            PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
         ];
         for event in events {
             let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
@@ -574,7 +659,9 @@ async fn star(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     run.frames(50, cx).await;
     run.key(2, "d", mac::CMD);
-    let opened = run.until(5_000, cx, |run, cx| run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).star_editor_for_test().1))).await;
+    let opened = run
+        .until(5_000, cx, |run, cx| run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).star_editor_for_test().1)))
+        .await;
     let note = root.join("Web bookmarks/Page A.md");
     let text = std::fs::read_to_string(&note).unwrap_or_default();
     check.ok(
@@ -599,20 +686,34 @@ async fn star(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let renamed = root.join("Web bookmarks/Renamed A.md");
     let moved = run.until(5_000, cx, |_, _| renamed.exists() && !note.exists()).await;
     let closed = run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| !b.read(cx).star_editor_for_test().1));
-    check.ok("Done renames the note (a vault move) and closes", moved && closed && starred(run, cx), format!("moved {moved} closed {closed}"));
+    check.ok(
+        "Done renames the note (a vault move) and closes",
+        moved && closed && starred(run, cx),
+        format!("moved {moved} closed {closed}"),
+    );
     // The star again: the editor for that note, no second note.
     run.with_browser(cx, |pane, window, cx| pane.star(window, cx));
-    let opened = run.until(3_000, cx, |run, cx| run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).star_editor_for_test().1))).await;
+    let opened = run
+        .until(3_000, cx, |run, cx| run.read(cx, |ws, cx| ws.recent_browser().is_some_and(|b| b.read(cx).star_editor_for_test().1)))
+        .await;
     let shown = editor.as_ref().and_then(|e| cx.update(|cx| e.read(cx).bookmark().map(|b| b.path.clone())));
     let notes_for_a = crate::browsing::notes::index().map(|i| i.notes_for(&a).len()).unwrap_or(0);
-    check.ok("the star on a bookmarked page opens its note", opened && notes_for_a == 1 && shown.as_deref() == Some("Web bookmarks/Renamed A.md"), format!("{opened} {shown:?} {notes_for_a}"));
+    check.ok(
+        "the star on a bookmarked page opens its note",
+        opened && notes_for_a == 1 && shown.as_deref() == Some("Web bookmarks/Renamed A.md"),
+        format!("{opened} {shown:?} {notes_for_a}"),
+    );
     if let Some(editor) = &editor {
         cx.update(|cx| editor.update(cx, |editor, cx| editor.done(cx)));
     }
     // Renamed in Finder: the star stays (the vault's walk reports it).
     let finder = root.join("Web bookmarks/Renamed in Finder.md");
     let _ = std::fs::rename(&renamed, &finder);
-    let followed = run.until(6_000, cx, |_, _| crate::browsing::notes::index().is_some_and(|i| i.notes_for(&a).first().is_some_and(|n| n.title == "Renamed in Finder"))).await;
+    let followed = run
+        .until(6_000, cx, |_, _| {
+            crate::browsing::notes::index().is_some_and(|i| i.notes_for(&a).first().is_some_and(|n| n.title == "Renamed in Finder"))
+        })
+        .await;
     check.ok("a note renamed outside the app keeps the star", followed && starred(run, cx), format!("{followed}"));
     // Deleted outside the app: the star goes.
     let _ = std::fs::remove_file(&finder);
@@ -625,7 +726,9 @@ async fn star(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         cx.update(|cx| editor.update(cx, |editor, cx| editor.remove_for_test(cx)));
     }
     let trashed = run.until(5_000, cx, |run, cx| !starred(run, cx) && !note.exists()).await;
-    let in_trash = std::fs::read_dir(std::env::temp_dir().join(format!("notolibra-explorer-test-{}", std::process::id())).join("trash")).map(|d| d.count()).unwrap_or(0);
+    let in_trash = std::fs::read_dir(std::env::temp_dir().join(format!("notolibra-explorer-test-{}", std::process::id())).join("trash"))
+        .map(|d| d.count())
+        .unwrap_or(0);
     check.ok("Move to Trash un-stars the page (into the run's scratch Trash)", trashed && in_trash == 1, format!("{trashed} {in_trash}"));
     let undo = crate::explorer::operations(&root).lock().map(|ops| ops.history().0).unwrap_or_default();
     check.ok("the trash is undoable from Files", undo.is_some(), format!("{undo:?}"));
@@ -647,7 +750,11 @@ async fn history_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let ready = |cx: &mut AsyncApp| cx.update(|cx| !view.read(cx).loading_for_test());
     run.until(3_000, cx, |_, cx| ready(cx)).await;
     let urls = cx.update(|cx| view.read(cx).urls_for_test());
-    check.ok("History lists the visited pages, newest first", urls.first() == Some(&a) && urls.contains(&b) && urls.len() >= 4, format!("{urls:?}"));
+    check.ok(
+        "History lists the visited pages, newest first",
+        urls.first() == Some(&a) && urls.contains(&b) && urls.len() >= 4,
+        format!("{urls:?}"),
+    );
     run.frames(200, cx).await;
     run.shot("history");
     let _ = run.window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.search_for_test("b.html", window, cx)));
@@ -662,7 +769,11 @@ async fn history_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     crate::browsing::flush();
     run.until(3_000, cx, |_, cx| cx.update(|cx| view.read(cx).urls_for_test().is_empty())).await;
     let urls = cx.update(|cx| view.read(cx).urls_for_test());
-    check.ok("a deleted entry leaves History", urls.is_empty() && crate::browsing::store().place(&b).ok().flatten().is_none(), format!("{urls:?}"));
+    check.ok(
+        "a deleted entry leaves History",
+        urls.is_empty() && crate::browsing::store().place(&b).ok().flatten().is_none(),
+        format!("{urls:?}"),
+    );
     let _ = run.window.update(cx, |_, window, cx| view.update(cx, |view, cx| view.search_for_test("", window, cx)));
     run.until(3_000, cx, |_, cx| cx.update(|cx| view.read(cx).urls_for_test().len() >= 3)).await;
     // A click opens the page (here a page that isn't showing) in a new tab,
@@ -673,7 +784,11 @@ async fn history_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     cx.update(|cx| view.update(cx, |view, cx| view.open_for_test(&c, cx)));
     let opened = run.loaded(&c, cx).await;
     let after = tabs(run, cx);
-    check.ok("a click in History opens the page in a new tab", opened && after == before + 1, format!("{:?}; {before} tabs, then {after}", run.page(cx)));
+    check.ok(
+        "a click in History opens the page in a new tab",
+        opened && after == before + 1,
+        format!("{:?}; {before} tabs, then {after}", run.page(cx)),
+    );
     // Clear everything.
     crate::browsing::submit(|store| {
         let _ = store.clear_history();
@@ -681,7 +796,11 @@ async fn history_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     crate::browsing::flush();
     run.until(3_000, cx, |_, cx| cx.update(|cx| view.read(cx).urls_for_test().is_empty())).await;
     let urls = cx.update(|cx| view.read(cx).urls_for_test());
-    check.ok("clearing history empties it", urls.is_empty() && crate::browsing::store().history_count().unwrap_or(-1) == 0, format!("{urls:?}"));
+    check.ok(
+        "clearing history empties it",
+        urls.is_empty() && crate::browsing::store().history_count().unwrap_or(-1) == 0,
+        format!("{urls:?}"),
+    );
 }
 
 /// Every file in a folder with its bytes.
@@ -698,11 +817,15 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     out
 }
 
-async fn import_once(run: &Run, cx: &mut AsyncApp) -> Option<(Entity<crate::browser_import::ImportDialog>, browser_data::import::ImportReport)> {
+async fn import_once(
+    run: &Run,
+    cx: &mut AsyncApp,
+) -> Option<(Entity<crate::browser_import::ImportDialog>, browser_data::import::ImportReport)> {
     run.act(cx, |_, window, cx| window.dispatch_action(Box::new(crate::browsing::ImportBrowserData), cx));
     run.until(3_000, cx, |_, _| crate::browser_import::current().is_some()).await;
     let dialog = crate::browser_import::current()?;
-    run.until(10_000, cx, |_, cx| cx.update(|cx| dialog.read(cx).probes().is_some() && !dialog.read(cx).spaces_for_test().is_empty())).await;
+    run.until(10_000, cx, |_, cx| cx.update(|cx| dialog.read(cx).probes().is_some() && !dialog.read(cx).spaces_for_test().is_empty()))
+        .await;
     // The spaces imported the first time.
     cx.update(|cx| dialog.update(cx, |dialog, _| dialog.choose_spaces_for_test(&["Work", "Personal"])));
     cx.update(|cx| dialog.update(cx, |dialog, cx| dialog.start(cx)));
@@ -756,10 +879,12 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         format!("{spaces:?}"),
     );
     // Two of the three.
-    cx.update(|cx| dialog.update(cx, |dialog, cx| {
-        dialog.choose_spaces_for_test(&["Work", "Personal"]);
-        cx.notify();
-    }));
+    cx.update(|cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose_spaces_for_test(&["Work", "Personal"]);
+            cx.notify();
+        })
+    });
     run.frames(200, cx).await;
     run.shot("import-choose");
     let workspaces_before = run.read(cx, |ws, _| ws.workspaces().list.len());
@@ -775,15 +900,23 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     };
     check.ok(
         "the import brings bookmarks, history and tabs",
-        added(&report, DataKind::Bookmarks) == Some(fixtures::IMPORTED_BOOKMARKS) && added(&report, DataKind::History) == Some(fixtures::IMPORTED_VISITS) && added(&report, DataKind::OpenTabs) == Some(fixtures::SESSION_TABS as u64),
+        added(&report, DataKind::Bookmarks) == Some(fixtures::IMPORTED_BOOKMARKS)
+            && added(&report, DataKind::History) == Some(fixtures::IMPORTED_VISITS)
+            && added(&report, DataKind::OpenTabs) == Some(fixtures::SESSION_TABS as u64),
         report.summary().join("; "),
     );
     check.ok("the source profile is unchanged", snapshot(&source) == before, "files changed");
     let root = vault(run, cx);
-    let written: Vec<bool> = ["Web bookmarks/Rust.md", "Web bookmarks/Reading/std docs.md", "Web bookmarks/Reading/Tagged page.md", "Web bookmarks/Bookmarks menu/Zen Browser.md", "Web bookmarks/An article.md"]
-        .iter()
-        .map(|path| root.join(path).is_file())
-        .collect();
+    let written: Vec<bool> = [
+        "Web bookmarks/Rust.md",
+        "Web bookmarks/Reading/std docs.md",
+        "Web bookmarks/Reading/Tagged page.md",
+        "Web bookmarks/Bookmarks menu/Zen Browser.md",
+        "Web bookmarks/An article.md",
+    ]
+    .iter()
+    .map(|path| root.join(path).is_file())
+    .collect();
     check.ok("bookmarks arrive as notes in the scratch vault's bookmarks folder", written.iter().all(|w| *w), format!("{written:?}"));
     // The chosen spaces became workspaces, beside the shown one.
     run.until(3_000, cx, |_, cx| cx.update(|cx| dialog.read(cx).workspaces.is_some())).await;
@@ -793,20 +926,33 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         made.created == [("💼".to_owned(), "Work".to_owned(), 4), ("🏠".to_owned(), "Personal".to_owned(), 2)] && made.updated.is_empty(),
         format!("{made:?}"),
     );
-    let (list, active) = run.read(cx, |ws, _| (ws.workspaces().list.iter().map(|e| (e.icon.clone(), e.name.clone())).collect::<Vec<_>>(), ws.workspaces().active.clone()));
+    let (list, active) = run.read(cx, |ws, _| {
+        (ws.workspaces().list.iter().map(|e| (e.icon.clone(), e.name.clone())).collect::<Vec<_>>(), ws.workspaces().active.clone())
+    });
     check.ok(
         "the list gains Work and Personal, not Archive, and the shown workspace stays",
-        list.len() == workspaces_before + 2 && list.iter().any(|(i, n)| i == "💼" && n == "Work") && !list.iter().any(|(_, n)| n == "Archive") && active == "default",
+        list.len() == workspaces_before + 2
+            && list.iter().any(|(i, n)| i == "💼" && n == "Work")
+            && !list.iter().any(|(_, n)| n == "Archive")
+            && active == "default",
         format!("{list:?} active {active}"),
     );
     let work = run.read(cx, |ws, _| ws.workspaces().list.iter().find(|e| e.name == "Work").map(|e| e.id.clone())).unwrap_or_default();
     let tabs: Vec<(String, String, bool, bool)> = run.read(cx, |ws, _| {
-        ws.hidden_tabs_for_check(&work).into_iter().filter(|(_, kind, ..)| kind == "browser").map(|(_, _, title, kept, built)| (title, String::new(), kept, built)).collect()
+        ws.hidden_tabs_for_check(&work)
+            .into_iter()
+            .filter(|(_, kind, ..)| kind == "browser")
+            .map(|(_, _, title, kept, built)| (title, String::new(), kept, built))
+            .collect()
     });
     let titles: Vec<&str> = tabs.iter().map(|(t, ..)| t.as_str()).collect();
     check.ok(
         "Work's tabs: the essential and the pinned tab first and kept, then the rest, none loaded",
-        titles == ["Mail", "Calendar", "Rust Programming Language", "std - Rust"] && tabs[0].2 && tabs[1].2 && !tabs[3].2 && tabs.iter().all(|t| !t.3),
+        titles == ["Mail", "Calendar", "Rust Programming Language", "std - Rust"]
+            && tabs[0].2
+            && tabs[1].2
+            && !tabs[3].2
+            && tabs.iter().all(|t| !t.3),
         format!("{tabs:?}"),
     );
     let selected = run.read(cx, |ws, _| ws.hidden_active_tab_for_check(&work));
@@ -817,7 +963,9 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = run.window.update(cx, |_, window, cx| dialog.update(cx, |dialog, cx| dialog.close(window, cx)));
     run.frames(20, cx).await;
     let again = import_once(run, cx).await;
-    let nothing = again.as_ref().is_some_and(|(_, report)| [DataKind::Bookmarks, DataKind::History, DataKind::OpenTabs].iter().all(|kind| added(report, *kind) == Some(0)));
+    let nothing = again.as_ref().is_some_and(|(_, report)| {
+        [DataKind::Bookmarks, DataKind::History, DataKind::OpenTabs].iter().all(|kind| added(report, *kind) == Some(0))
+    });
     check.ok("importing again adds nothing", nothing, again.as_ref().map(|(_, r)| r.summary().join("; ")).unwrap_or_default());
     if let Some((dialog, _)) = &again {
         run.until(3_000, cx, |_, cx| cx.update(|cx| dialog.read(cx).workspaces.is_some())).await;
@@ -826,7 +974,11 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         let work_tabs = run.read(cx, |ws, _| ws.hidden_tabs_for_check(&work).len());
         check.ok(
             "re-importing makes no workspace or tab twice",
-            made.created.is_empty() && made.updated.is_empty() && made.skipped == 6 && count == workspaces_before + 2 && work_tabs == tabs.len() + 1,
+            made.created.is_empty()
+                && made.updated.is_empty()
+                && made.skipped == 6
+                && count == workspaces_before + 2
+                && work_tabs == tabs.len() + 1,
             format!("{made:?}, {count} workspaces, Work has {work_tabs} panes"),
         );
     }
@@ -837,8 +989,13 @@ async fn import(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = std::fs::remove_file(root.join("Web bookmarks/Rust.md"));
     run.until(6_000, cx, |_, _| crate::browsing::notes::index().is_some_and(|i| !i.is_bookmarked("https://www.rust-lang.org/"))).await;
     let third = import_once(run, cx).await;
-    let stayed = !root.join("Web bookmarks/Rust.md").exists() && third.as_ref().is_some_and(|(_, report)| added(report, DataKind::Bookmarks) == Some(0));
-    check.ok("a deleted bookmark note isn't brought back by a re-import", stayed, third.map(|(_, r)| r.summary().join("; ")).unwrap_or_default());
+    let stayed = !root.join("Web bookmarks/Rust.md").exists()
+        && third.as_ref().is_some_and(|(_, report)| added(report, DataKind::Bookmarks) == Some(0));
+    check.ok(
+        "a deleted bookmark note isn't brought back by a re-import",
+        stayed,
+        third.map(|(_, r)| r.summary().join("; ")).unwrap_or_default(),
+    );
     if crate::browser_import::current().is_some() {
         let _ = run.window.update(cx, |_, window, cx| window.close_dialog(cx));
     }
@@ -863,7 +1020,8 @@ async fn bookmarks_browser(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     crate::browsing::notes::touched(&paths);
     let total = run.until(5_000, cx, |_, _| crate::browsing::notes::index().is_some_and(|i| i.all().len() >= 60)).await;
     let total = if total { crate::browsing::notes::index().map_or(0, |i| i.all().len()) } else { 0 };
-    let opened = run.act(cx, |ws, window, cx| ws.open_tool("bookmarks-browser", serde_json::Map::new(), None, window, cx)).flatten().is_some();
+    let opened =
+        run.act(cx, |ws, window, cx| ws.open_tool("bookmarks-browser", serde_json::Map::new(), None, window, cx)).flatten().is_some();
     let Some(ToolView::BookmarksBrowser(view)) = run.tool(cx, "bookmarks-browser") else {
         check.ok("Applets → Bookmarks Browser opens", false, format!("opened {opened}"));
         return;
@@ -873,13 +1031,22 @@ async fn bookmarks_browser(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.shot("bookmarks-browser");
     let (page, pages, first) = cx.update(|cx| view.read(cx).page_for_test());
     // Newest first: the run's own (October 2026) before 2020's, those newest first.
-    let newest_first = first.first().is_some_and(|t| !t.starts_with("Paged")) && first.iter().filter(|t| t.starts_with("Paged")).take(2).eq(["Paged 60", "Paged 59"].iter());
-    check.ok("Bookmarks Browser lists every bookmark newest first, 50 to a page", page == 0 && pages == total.div_ceil(PAGE) && first.len() == PAGE && newest_first, format!("{total} notes; page {page} of {pages}: {first:?}"));
+    let newest_first = first.first().is_some_and(|t| !t.starts_with("Paged"))
+        && first.iter().filter(|t| t.starts_with("Paged")).take(2).eq(["Paged 60", "Paged 59"].iter());
+    check.ok(
+        "Bookmarks Browser lists every bookmark newest first, 50 to a page",
+        page == 0 && pages == total.div_ceil(PAGE) && first.len() == PAGE && newest_first,
+        format!("{total} notes; page {page} of {pages}: {first:?}"),
+    );
     cx.update(|cx| view.update(cx, |view, cx| view.turn_for_test(true, cx)));
     let (page, _, second) = cx.update(|cx| view.read(cx).page_for_test());
     run.frames(200, cx).await;
     run.shot("bookmarks-browser-older");
-    check.ok("Older shows the next page, the oldest last", page == 1 && second.len() == total - PAGE && second.last().map(String::as_str) == Some("Paged 01"), format!("page {page}: {second:?}"));
+    check.ok(
+        "Older shows the next page, the oldest last",
+        page == 1 && second.len() == total - PAGE && second.last().map(String::as_str) == Some("Paged 01"),
+        format!("page {page}: {second:?}"),
+    );
     cx.update(|cx| view.update(cx, |view, cx| view.turn_for_test(false, cx)));
     let (page, _, again) = cx.update(|cx| view.read(cx).page_for_test());
     check.ok("Newer goes back", page == 0 && again == first, format!("page {page}"));
@@ -932,7 +1099,13 @@ async fn bookmarks_view(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
 
 /// The Markdown notes in `Saved pages`, by name.
 fn saved_pages(root: &Path) -> Vec<String> {
-    let mut names: Vec<String> = std::fs::read_dir(root.join("Saved pages")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| n.ends_with(".md")).collect();
+    let mut names: Vec<String> = std::fs::read_dir(root.join("Saved pages"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
     names.sort();
     names
 }
@@ -982,21 +1155,41 @@ async fn save_page_step(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         "*Ten times faster.*",
     ];
     let missing: Vec<&str> = structure.iter().copied().filter(|s| !note.contains(s)).collect();
-    check.ok("its headings, emphasis, code, table, math, footnote, image and caption come through", missing.is_empty(), format!("missing {missing:?}"));
+    check.ok(
+        "its headings, emphasis, code, table, math, footnote, image and caption come through",
+        missing.is_empty(),
+        format!("missing {missing:?}"),
+    );
     let escaped = ["\\#rust", "\\$5 and \\$10", "\\[\\[a wiki link\\]\\]"];
     let unescaped: Vec<&str> = escaped.iter().copied().filter(|s| !note.contains(s)).collect();
-    let clutter: Vec<&str> = ["Subscribe to the newsletter", "Accept all cookies", "premium plan", "Popular posts", "All rights reserved"].into_iter().filter(|s| note.contains(s)).collect();
-    check.ok("the vault's syntax in its text stays text, and the site's clutter is left out", unescaped.is_empty() && clutter.is_empty(), format!("unescaped {unescaped:?}, clutter {clutter:?}"));
+    let clutter: Vec<&str> = ["Subscribe to the newsletter", "Accept all cookies", "premium plan", "Popular posts", "All rights reserved"]
+        .into_iter()
+        .filter(|s| note.contains(s))
+        .collect();
+    check.ok(
+        "the vault's syntax in its text stays text, and the site's clutter is left out",
+        unescaped.is_empty() && clutter.is_empty(),
+        format!("unescaped {unescaped:?}, clutter {clutter:?}"),
+    );
     let times = crate::save_page::LAST_TIMES.lock().unwrap().clone().unwrap_or_default();
     check.ok(
         "saving holds the UI thread briefly; the page answers and the note is written quickly",
         pressed < 50. && times.page_ms < 3000. && times.write_ms < 200.,
-        format!("press {pressed:.1} ms, page {:.0} ms (Defuddle {:.0} ms), write {:.1} ms", times.page_ms, times.defuddle_ms, times.write_ms),
+        format!(
+            "press {pressed:.1} ms, page {:.0} ms (Defuddle {:.0} ms), write {:.1} ms",
+            times.page_ms, times.defuddle_ms, times.write_ms
+        ),
     );
     run.shot("save-page");
     // The button now opens the note, in a tab beside the page.
     run.with_browser(cx, |pane, _, cx| pane.save_page(cx));
-    let opened = run.until(5_000, cx, |run, cx| run.read(cx, |ws, _| ws.active_pane().and_then(|p| ws.pane(&p).and_then(|d| d.resource.clone())).is_some_and(|r| r.starts_with("Saved pages/")))).await;
+    let opened = run
+        .until(5_000, cx, |run, cx| {
+            run.read(cx, |ws, _| {
+                ws.active_pane().and_then(|p| ws.pane(&p).and_then(|d| d.resource.clone())).is_some_and(|r| r.starts_with("Saved pages/"))
+            })
+        })
+        .await;
     check.ok("pressed again, Save page opens the note", opened, "not opened");
     if let Some(note_pane) = run.read(cx, |ws, _| ws.active_pane()) {
         run.act(cx, |ws, window, cx| ws.close(&note_pane, window, cx));
@@ -1042,7 +1235,11 @@ async fn save_page_step(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let embedded = with_images.lines().find(|l| l.starts_with("![[")).unwrap_or_default().to_owned();
     check.ok(
         "with Save images on, the image is downloaded into Saved pages/attachments and embedded",
-        third && image.exists() && std::fs::read(&image).ok().as_deref() == Some(crate::engine_ui_check::ICON_PNG) && embedded.starts_with("![[Saved pages/attachments/") && embedded.ends_with(".png]]"),
+        third
+            && image.exists()
+            && std::fs::read(&image).ok().as_deref() == Some(crate::engine_ui_check::ICON_PNG)
+            && embedded.starts_with("![[Saved pages/attachments/")
+            && embedded.ends_with(".png]]"),
         format!("{embedded:?} {}", image.display()),
     );
     let _ = cx.update(|cx| crate::appearance::save("savedPageImages", note_model::settings::SettingValue::Bool(false), cx));
@@ -1069,8 +1266,16 @@ async fn save_page_step(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         "| Team | W | L |\n| --- | --- | --- |\n| Pacers | 10 | 2 |\n| Raptors | 7 | 5 |".into(),
     ];
     let missing: Vec<&str> = expected.iter().map(String::as_str).filter(|e| !stats.contains(e)).collect();
-    check.ok("a stats page is saved as drawn: label/value tables, grid rows, a skill order, cards, a split table joined", saved && missing.is_empty(), format!("missing {missing:?}"));
+    check.ok(
+        "a stats page is saved as drawn: label/value tables, grid rows, a skill order, cards, a split table joined",
+        saved && missing.is_empty(),
+        format!("missing {missing:?}"),
+    );
     let chosen = stats.contains(&format!("![Arcane Comet]({})", page_url("chosen.png"))) && stats.contains("![Manaflow Band]");
     let left_out = ["Summon Aery", "Phase Rush", "secret build order"].into_iter().filter(|t| stats.contains(t)).collect::<Vec<_>>();
-    check.ok("its chosen icons stay as pictures; dimmed options and a blurred teaser are left out", chosen && left_out.is_empty(), format!("chosen {chosen}, kept {left_out:?}"));
+    check.ok(
+        "its chosen icons stay as pictures; dimmed options and a blurred teaser are left out",
+        chosen && left_out.is_empty(),
+        format!("chosen {chosen}, kept {left_out:?}"),
+    );
 }

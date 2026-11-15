@@ -11,7 +11,10 @@ use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
-    Note { pitches: Vec<(Pitch, bool)>, chord: bool },
+    Note {
+        pitches: Vec<(Pitch, bool)>,
+        chord: bool,
+    },
     Rest,
     Space,
     /// `R`: whole bars of rest.
@@ -127,7 +130,8 @@ impl Score {
     /// Dynamics-line marks that apply to `staff`: its instrument's lines
     /// (a piano's dynamics, written between its staves, are both hands').
     pub fn line_marks(&self, staff: usize) -> Vec<(Frac, &Post)> {
-        let mut out: Vec<(Frac, &Post)> = self.instrument_staves(staff).filter_map(|s| self.staves.get(s)).flat_map(|s| s.marks.iter().map(|(t, p)| (*t, p))).collect();
+        let mut out: Vec<(Frac, &Post)> =
+            self.instrument_staves(staff).filter_map(|s| self.staves.get(s)).flat_map(|s| s.marks.iter().map(|(t, p)| (*t, p))).collect();
         out.sort_by_key(|m| m.0);
         out
     }
@@ -272,7 +276,23 @@ pub fn build(header: Vec<(String, String)>, music: &[Music]) -> Result<Score, Er
         // Chord names alone get an empty staff to sit on.
         let end = builder.chord_end;
         let staff = builder.staff(None);
-        builder.push(staff, 0, Frac::ZERO, Event { grace: None, time: Frac::ZERO, length: end, written: (0, 0), tuplet: None, kind: Kind::Space, post: Vec::new(), id: "s0".into(), span: 0..0, lyrics: Vec::new() })?;
+        builder.push(
+            staff,
+            0,
+            Frac::ZERO,
+            Event {
+                grace: None,
+                time: Frac::ZERO,
+                length: end,
+                written: (0, 0),
+                tuplet: None,
+                kind: Kind::Space,
+                post: Vec::new(),
+                id: "s0".into(),
+                span: 0..0,
+                lyrics: Vec::new(),
+            },
+        )?;
     }
     let orphans = std::mem::take(&mut builder.orphan_marks);
     let mut score = builder.score;
@@ -337,7 +357,18 @@ impl Builder {
         let list = &mut voices[voice];
         let end = list.last().map(|e| e.time + e.length).unwrap_or(Frac::ZERO);
         if end < time {
-            list.push(Event { grace: None, time: end, length: time - end, written: (0, 0), tuplet: None, kind: Kind::Space, post: Vec::new(), id: String::new(), span: 0..0, lyrics: Vec::new() });
+            list.push(Event {
+                grace: None,
+                time: end,
+                length: time - end,
+                written: (0, 0),
+                tuplet: None,
+                kind: Kind::Space,
+                post: Vec::new(),
+                id: String::new(),
+                span: 0..0,
+                lyrics: Vec::new(),
+            });
         }
         list.push(event);
         self.order.push((staff, voice, list.len() - 1));
@@ -376,7 +407,10 @@ impl Builder {
             }
             Music::Note(note) => {
                 if self.line.is_some() {
-                    return Err(Error { message: format!("a Dynamics line holds spacer rests with marks (s1\\f), not notes — see {DOCS}"), span: note.span.clone() });
+                    return Err(Error {
+                        message: format!("a Dynamics line holds spacer rests with marks (s1\\f), not notes — see {DOCS}"),
+                        span: note.span.clone(),
+                    });
                 }
                 let staff = self.staff(place.staff);
                 let (length, tuplet) = if self.grace.is_some() { (Frac::ZERO, None) } else { self.timed(&note.duration) };
@@ -400,7 +434,10 @@ impl Builder {
             Music::Rest { kind, duration, post, span } => {
                 if let Some(line) = self.line {
                     let (length, _) = self.timed(duration);
-                    let marks = post.iter().filter(|p| !matches!(p, Post::Tie | Post::BeamStart | Post::BeamEnd | Post::SlurStart | Post::SlurEnd)).map(|p| (time, p.clone()));
+                    let marks = post
+                        .iter()
+                        .filter(|p| !matches!(p, Post::Tie | Post::BeamStart | Post::BeamEnd | Post::SlurStart | Post::SlurEnd))
+                        .map(|p| (time, p.clone()));
                     match line {
                         Some(staff) => self.score.staves[staff].marks.extend(marks),
                         None => self.orphan_marks.extend(marks),
@@ -419,7 +456,18 @@ impl Builder {
                     RestKind::Bars => Kind::BarRest,
                 };
                 let id = self.unique_id(format!("r{}", span.start));
-                let event = Event { grace: None, time, length, written: (duration.log, duration.dots), tuplet, kind, post: post.clone(), id, span: span.clone(), lyrics: Vec::new() };
+                let event = Event {
+                    grace: None,
+                    time,
+                    length,
+                    written: (duration.log, duration.dots),
+                    tuplet,
+                    kind,
+                    post: post.clone(),
+                    id,
+                    span: span.clone(),
+                    lyrics: Vec::new(),
+                };
                 self.push(staff, place.voice, time, event)?;
                 time + length
             }
@@ -444,7 +492,12 @@ impl Builder {
             Music::Chords(symbols) => {
                 let mut t = time;
                 for symbol in symbols {
-                    self.score.chords.push(ChordMark { time: t, length: symbol.duration.length(), text: symbol.text.clone(), name: symbol.name.clone() });
+                    self.score.chords.push(ChordMark {
+                        time: t,
+                        length: symbol.duration.length(),
+                        text: symbol.text.clone(),
+                        name: symbol.name.clone(),
+                    });
                     t = t + symbol.duration.length();
                 }
                 self.chord_end = self.chord_end.max(t);
@@ -531,7 +584,18 @@ impl Builder {
             Music::Clef(clef) => {
                 let staff = self.staff(place.staff);
                 let id = self.unique_id(format!("k{}", self.events));
-                let event = Event { grace: None, time, length: Frac::ZERO, written: (0, 0), tuplet: None, kind: Kind::Clef(clef), post: Vec::new(), id, span: 0..0, lyrics: Vec::new() };
+                let event = Event {
+                    grace: None,
+                    time,
+                    length: Frac::ZERO,
+                    written: (0, 0),
+                    tuplet: None,
+                    kind: Kind::Clef(clef),
+                    post: Vec::new(),
+                    id,
+                    span: 0..0,
+                    lyrics: Vec::new(),
+                };
                 self.push(staff, place.voice, time, event)?;
                 time
             }
@@ -557,11 +621,16 @@ impl Builder {
         Ok(match kind {
             ContextKind::Staff => {
                 let setting = |key: &str| with.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()).filter(|v| !v.is_empty());
-                self.score.staves.push(Staff { name: setting("instrumentName"), short_name: setting("shortInstrumentName"), midi_instrument: setting("midiInstrument"), ..Staff::default() });
+                self.score.staves.push(Staff {
+                    name: setting("instrumentName"),
+                    short_name: setting("shortInstrumentName"),
+                    midi_instrument: setting("midiInstrument"),
+                    ..Staff::default()
+                });
                 let staff = self.score.staves.len() - 1;
                 self.run(body, Place { staff: Some(staff), voice: 0 }, time)?
             }
-                ContextKind::PianoStaff | ContextKind::GrandStaff | ContextKind::StaffGroup | ContextKind::ChoirStaff => {
+            ContextKind::PianoStaff | ContextKind::GrandStaff | ContextKind::StaffGroup | ContextKind::ChoirStaff => {
                 let first = self.score.staves.len();
                 let end = self.run(body, Place { staff: None, voice: 0 }, time)?;
                 if self.score.staves.len() > first {
@@ -596,7 +665,10 @@ impl Builder {
     /// first voice: tied-to notes and notes inside a slur hold the last one.
     fn attach_lyrics(&mut self, made: std::ops::Range<usize>, verses: &[Vec<Syllable>], first_verse: u32) {
         let made: Vec<(usize, usize, usize)> = self.order[made].to_vec();
-        let Some(&(staff, voice, _)) = made.iter().find(|(s, v, i)| matches!(self.score.staves[*s].voices[*v][*i].kind, Kind::Note { .. })) else { return };
+        let Some(&(staff, voice, _)) = made.iter().find(|(s, v, i)| matches!(self.score.staves[*s].voices[*v][*i].kind, Kind::Note { .. }))
+        else {
+            return;
+        };
         let indices: Vec<usize> = made.iter().filter(|(s, v, _)| *s == staff && *v == voice).map(|(_, _, i)| *i).collect();
         let events = &mut self.score.staves[staff].voices[voice];
         // Which notes start a syllable.

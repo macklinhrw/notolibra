@@ -75,7 +75,13 @@ pub struct LinkedTask {
 impl LinkedTask {
     /// `linkedTask`.
     pub fn of(task: &TaskEntry) -> LinkedTask {
-        LinkedTask { path: task.path.clone(), line: task.line, raw: task.raw.clone(), title: crate::task::display_title(&task.title), id: task.id.clone() }
+        LinkedTask {
+            path: task.path.clone(),
+            line: task.line,
+            raw: task.raw.clone(),
+            title: crate::task::display_title(&task.title),
+            id: task.id.clone(),
+        }
     }
 
     pub fn reference(&self) -> crate::document::TaskRef {
@@ -110,7 +116,17 @@ pub struct TimerState {
 
 impl Default for TimerState {
     fn default() -> Self {
-        TimerState { phase: Phase::Focus, status: Status::Idle, length: None, ends_at: None, remaining: None, started_at: None, round: 0, waiting: false, task: None }
+        TimerState {
+            phase: Phase::Focus,
+            status: Status::Idle,
+            length: None,
+            ends_at: None,
+            remaining: None,
+            started_at: None,
+            round: 0,
+            waiting: false,
+            task: None,
+        }
     }
 }
 
@@ -169,7 +185,16 @@ pub fn clock(ms: i64) -> String {
 
 fn running(state: &TimerState, phase: Phase, settings: &PomodoroSettings, at: i64) -> TimerState {
     let length = minutes_of(phase, settings) as i64 * MINUTE;
-    TimerState { phase, status: Status::Running, length: Some(length), ends_at: Some(at + length), started_at: Some(at), remaining: None, waiting: false, ..state.clone() }
+    TimerState {
+        phase,
+        status: Status::Running,
+        length: Some(length),
+        ends_at: Some(at + length),
+        started_at: Some(at),
+        remaining: None,
+        waiting: false,
+        ..state.clone()
+    }
 }
 
 fn idle(state: &TimerState, phase: Phase, round: u32, waiting: bool) -> TimerState {
@@ -179,7 +204,9 @@ fn idle(state: &TimerState, phase: Phase, round: u32, waiting: bool) -> TimerSta
 pub fn start(state: &TimerState, settings: &PomodoroSettings, now: i64) -> TimerState {
     match state.status {
         Status::Running => state.clone(),
-        Status::Paused => TimerState { status: Status::Running, ends_at: Some(now + state.remaining.unwrap_or(0)), remaining: None, ..state.clone() },
+        Status::Paused => {
+            TimerState { status: Status::Running, ends_at: Some(now + state.remaining.unwrap_or(0)), remaining: None, ..state.clone() }
+        }
         Status::Idle => running(state, state.phase, settings, now),
     }
 }
@@ -264,12 +291,17 @@ impl TimerState {
     pub fn to_json(&self) -> Value {
         let mut out = Map::new();
         out.insert("phase".into(), json!(self.phase.id()));
-        out.insert("status".into(), json!(match self.status {
-            Status::Idle => "idle",
-            Status::Running => "running",
-            Status::Paused => "paused",
-        }));
-        for (key, value) in [("length", self.length), ("endsAt", self.ends_at), ("remaining", self.remaining), ("startedAt", self.started_at)] {
+        out.insert(
+            "status".into(),
+            json!(match self.status {
+                Status::Idle => "idle",
+                Status::Running => "running",
+                Status::Paused => "paused",
+            }),
+        );
+        for (key, value) in
+            [("length", self.length), ("endsAt", self.ends_at), ("remaining", self.remaining), ("startedAt", self.started_at)]
+        {
             if let Some(value) = value {
                 out.insert(key.into(), json!(value));
             }
@@ -426,7 +458,13 @@ pub fn parse_sessions(content: &str) -> Vec<LoggedSession> {
             let start = format!("{:0>5}", &captures[1]);
             let end = format!("{:0>5}", &captures[2]);
             let minutes = captures.get(4).and_then(|m| m.as_str().parse().ok()).unwrap_or_else(|| span(&captures[1], &captures[2]));
-            sessions.push(LoggedSession { minutes, start, end, title: captures.get(3).map_or(String::new(), |m| m.as_str().trim().to_owned()), line: index });
+            sessions.push(LoggedSession {
+                minutes,
+                start,
+                end,
+                title: captures.get(3).map_or(String::new(), |m| m.as_str().trim().to_owned()),
+                line: index,
+            });
         }
         index += 1;
     }
@@ -498,13 +536,21 @@ pub fn validate_profiles(profiles: &[Profile]) -> Result<(), String> {
         return Err("Pomodoro profile ids must be unique.".into());
     }
     for profile in profiles {
-        if profile.id.is_empty() || profile.id.len() > 40 || !profile.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-            return Err(format!("Pomodoro profile id {} must be lowercase letters, digits and hyphens.", serde_json::to_string(&profile.id).unwrap_or_default()));
+        if profile.id.is_empty()
+            || profile.id.len() > 40
+            || !profile.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err(format!(
+                "Pomodoro profile id {} must be lowercase letters, digits and hyphens.",
+                serde_json::to_string(&profile.id).unwrap_or_default()
+            ));
         }
         if profile.name.trim().is_empty() || profile.name.chars().count() > NAME_LIMIT {
             return Err(format!("Each Pomodoro profile needs a name of up to {NAME_LIMIT} characters."));
         }
-        for (key, (min, max), minutes) in [("focus", FOCUS_LIMITS, profile.focus), ("short", SHORT_LIMITS, profile.short), ("long", LONG_LIMITS, profile.long)] {
+        for (key, (min, max), minutes) in
+            [("focus", FOCUS_LIMITS, profile.focus), ("short", SHORT_LIMITS, profile.short), ("long", LONG_LIMITS, profile.long)]
+        {
             if minutes < min || minutes > max {
                 return Err(format!("Pomodoro {key} lengths must be whole minutes from {min} to {max}."));
             }
@@ -524,7 +570,14 @@ pub struct Candidate {
 }
 
 /// `focusCandidates`: open tasks in the order Today shows them.
-pub fn focus_candidates(tasks: &[Arc<TaskEntry>], ledger: &dyn Ledger, today: &str, now: &str, query: &str, limit: usize) -> Vec<Candidate> {
+pub fn focus_candidates(
+    tasks: &[Arc<TaskEntry>],
+    ledger: &dyn Ledger,
+    today: &str,
+    now: &str,
+    query: &str,
+    limit: usize,
+) -> Vec<Candidate> {
     let terms: Vec<String> = query.trim().to_lowercase().split_whitespace().map(str::to_owned).collect();
     let matches = |task: &TaskEntry| {
         let title = task.title.to_lowercase();
@@ -539,7 +592,13 @@ pub fn focus_candidates(tasks: &[Arc<TaskEntry>], ledger: &dyn Ledger, today: &s
         }
         seen.push(Arc::as_ptr(&item.task));
         let ended = item.time.as_deref().is_some_and(|t| minutes_of_day(t) + item.duration.unwrap_or(0) as i64 <= now_minutes);
-        let rank = if item.time.is_none() { 1 } else if ended { 2 } else { 0 };
+        let rank = if item.time.is_none() {
+            1
+        } else if ended {
+            2
+        } else {
+            0
+        };
         let key = item.time.clone().unwrap_or_default();
         ranked.push((Candidate { task: item.task.clone(), date: Some(today.to_owned()), time: item.time.clone() }, rank, key));
     }
@@ -581,14 +640,23 @@ mod tests {
         crate::time::local_time("2026-09-27", "09:00", ZONE).unwrap()
     }
     fn task() -> LinkedTask {
-        LinkedTask { path: "Tasks/Inbox.md".into(), line: 0, raw: "- [ ] Write the report".into(), title: "Write the report".into(), id: None }
+        LinkedTask {
+            path: "Tasks/Inbox.md".into(),
+            line: 0,
+            raw: "- [ ] Write the report".into(),
+            title: "Write the report".into(),
+            id: None,
+        }
     }
 
     // tests/pomodoro.test.ts › pomodoro timer
     #[test]
     fn runs_pauses_and_resumes() {
         let running = start(&TimerState::default(), &S, t0());
-        assert_eq!((running.phase, running.status, running.length, running.ends_at, running.started_at), (Phase::Focus, Status::Running, Some(25 * M), Some(t0() + 25 * M), Some(t0())));
+        assert_eq!(
+            (running.phase, running.status, running.length, running.ends_at, running.started_at),
+            (Phase::Focus, Status::Running, Some(25 * M), Some(t0() + 25 * M), Some(t0()))
+        );
         assert_eq!(remaining_of(&running, &S, t0() + 10 * M), 15 * M);
         let paused = pause(&running, t0() + 10 * M);
         assert_eq!((paused.status, paused.remaining), (Status::Paused, Some(15 * M)));
@@ -618,7 +686,21 @@ mod tests {
     #[test]
     fn loops_with_a_long_break_every_fourth_session() {
         let (sequence, state) = cycle(&S, 10);
-        assert_eq!(sequence, ["focus>short", "short>focus", "focus>short", "short>focus", "focus>short", "short>focus", "focus>long", "long>focus", "focus>short", "short>focus"]);
+        assert_eq!(
+            sequence,
+            [
+                "focus>short",
+                "short>focus",
+                "focus>short",
+                "short>focus",
+                "focus>short",
+                "short>focus",
+                "focus>long",
+                "long>focus",
+                "focus>short",
+                "short>focus"
+            ]
+        );
         assert_eq!((state.phase, state.status, state.round), (Phase::Focus, Status::Running, 1));
         assert_eq!(following(&TimerState { phase: Phase::Long, round: 4, ..TimerState::default() }, &S), (Phase::Focus, 0));
     }
@@ -643,8 +725,23 @@ mod tests {
         let end = t0() + 25 * M;
         assert!(complete(&running, &S, end - 1).is_none());
         let (state, finished) = complete(&running, &S, end + 3000).unwrap();
-        assert_eq!(finished, FinishedPhase { phase: Phase::Focus, started_at: t0(), ended_at: end, minutes: 25, task: None, next: Phase::Short, next_minutes: 5, started: true });
-        assert_eq!((state.phase, state.status, state.started_at, state.ends_at, state.round), (Phase::Short, Status::Running, Some(end), Some(end + 5 * M), 1));
+        assert_eq!(
+            finished,
+            FinishedPhase {
+                phase: Phase::Focus,
+                started_at: t0(),
+                ended_at: end,
+                minutes: 25,
+                task: None,
+                next: Phase::Short,
+                next_minutes: 5,
+                started: true
+            }
+        );
+        assert_eq!(
+            (state.phase, state.status, state.started_at, state.ends_at, state.round),
+            (Phase::Short, Status::Running, Some(end), Some(end + 5 * M), 1)
+        );
         let (late, finished) = complete(&running, &S, end + LATE_LIMIT + 1).unwrap();
         assert!(!finished.started);
         assert_eq!(late, TimerState { phase: Phase::Short, round: 1, waiting: true, ..TimerState::default() });
@@ -659,11 +756,17 @@ mod tests {
         assert_eq!((idle_skip.phase, idle_skip.status), (Phase::Short, Status::Idle));
         assert_eq!(reset(&running), TimerState { task: Some(task()), ..TimerState::default() });
         assert_eq!(select(&running, Phase::Long), running);
-        assert_eq!(select(&pause(&running, t0()), Phase::Long), TimerState { phase: Phase::Long, task: Some(task()), ..TimerState::default() });
+        assert_eq!(
+            select(&pause(&running, t0()), Phase::Long),
+            TimerState { phase: Phase::Long, task: Some(task()), ..TimerState::default() }
+        );
         assert!(link(&running, None).task.is_none());
         assert_eq!(TimerState::restore(&running.to_json()), running);
         assert_eq!(TimerState::restore(&pause(&running, t0() + M).to_json()), pause(&running, t0() + M));
-        assert_eq!(TimerState::restore(&json!({ "phase": "nap", "status": "running", "round": -3, "task": { "path": 1 } })), TimerState::default());
+        assert_eq!(
+            TimerState::restore(&json!({ "phase": "nap", "status": "running", "round": -3, "task": { "path": 1 } })),
+            TimerState::default()
+        );
         assert_eq!(TimerState::restore(&json!("junk")), TimerState::default());
     }
 
@@ -703,7 +806,10 @@ mod tests {
         assert_eq!(append_session(note, "- 🍅 09:30–09:55 Two"), note.replace("One\n", "One\n- 🍅 09:30–09:55 Two\n"));
         assert_eq!(append_session("# Pomodoro\n", "- 🍅 09:00–09:25 One"), "# Pomodoro\n\n- 🍅 09:00–09:25 One\n");
         assert_eq!(append_session("", "- 🍅 09:00–09:25 One"), "- 🍅 09:00–09:25 One\n");
-        assert_eq!(append_session("```\n- 🍅 09:00–09:25 code\n```\n", "- 🍅 10:00–10:25 Two"), "```\n- 🍅 09:00–09:25 code\n```\n\n- 🍅 10:00–10:25 Two\n");
+        assert_eq!(
+            append_session("```\n- 🍅 09:00–09:25 code\n```\n", "- 🍅 10:00–10:25 Two"),
+            "```\n- 🍅 09:00–09:25 code\n```\n\n- 🍅 10:00–10:25 Two\n"
+        );
         assert_eq!(pomodoro_note_path("", "2026-09-27"), "Pomodoro/2026-09-27 Pomodoro.md");
         assert_eq!(pomodoro_note_path("/Areas/Focus/", "2026-09-27"), "Areas/Focus/2026-09-27 Pomodoro.md");
         assert_eq!(pomodoro_note_title("2026-09-27"), "# Pomodoro · Sunday, September 27, 2026");
@@ -713,7 +819,10 @@ mod tests {
     #[test]
     fn profiles_and_their_validation() {
         let profiles = default_profiles();
-        assert_eq!(profiles.iter().map(|p| (p.name.as_str(), p.focus, p.short, p.long)).collect::<Vec<_>>(), [("Classic", 25, 5, 15), ("Deep work", 50, 10, 15)]);
+        assert_eq!(
+            profiles.iter().map(|p| (p.name.as_str(), p.focus, p.short, p.long)).collect::<Vec<_>>(),
+            [("Classic", 25, 5, 15), ("Deep work", 50, 10, 15)]
+        );
         assert_eq!(active_profile(&profiles, "deep-work").unwrap().focus, 50);
         assert_eq!(active_profile(&profiles, "deleted").unwrap().id, "classic");
         let reading = Profile { id: "reading".into(), name: "Reading".into(), focus: 40, short: 8, long: 20 };
@@ -734,19 +843,41 @@ mod tests {
         )
         .tasks;
         let at = "2026-10-04T00:00:00.000Z";
-        let data = with_exception(&TaskData::default(), "work", "2026-10-04", Some(Change::Move { date: None, time: Some("12:15".into()), duration: Some(140) }), at);
+        let data = with_exception(
+            &TaskData::default(),
+            "work",
+            "2026-10-04",
+            Some(Change::Move { date: None, time: Some("12:15".into()), duration: Some(140) }),
+            at,
+        );
         let data = with_exception(&data, "walk", "2026-10-04", Some(Change::Skip), at);
         let data = with_completion(&data, "shower", "2026-10-04", at);
         let ledger = LedgerIndex::new(&data);
         let pick = |now: &str, query: &str| -> Vec<String> {
             focus_candidates(&tasks, &ledger, "2026-10-04", now, query, 60)
                 .iter()
-                .map(|c| format!("{}@{}{}", c.task.title, c.date.clone().unwrap_or_else(|| "-".into()), c.time.as_ref().map_or(String::new(), |t| format!(" {t}"))))
+                .map(|c| {
+                    format!(
+                        "{}@{}{}",
+                        c.task.title,
+                        c.date.clone().unwrap_or_else(|| "-".into()),
+                        c.time.as_ref().map_or(String::new(), |t| format!(" {t}"))
+                    )
+                })
                 .collect()
         };
         assert_eq!(
             pick("13:00", ""),
-            ["Work block@2026-10-04 12:15", "Dinner@2026-10-04 19:00", "Pack bag@2026-10-04", "Old errand@2026-09-30", "Walk@2026-10-05 09:00", "Shower@2026-10-05 10:30", "Call bank@2026-10-06", "Read paper@-"]
+            [
+                "Work block@2026-10-04 12:15",
+                "Dinner@2026-10-04 19:00",
+                "Pack bag@2026-10-04",
+                "Old errand@2026-09-30",
+                "Walk@2026-10-05 09:00",
+                "Shower@2026-10-05 10:30",
+                "Call bank@2026-10-06",
+                "Read paper@-"
+            ]
         );
         assert_eq!(pick("20:00", "")[..3], ["Pack bag@2026-10-04", "Work block@2026-10-04 12:15", "Dinner@2026-10-04 19:00"]);
         assert_eq!(pick("13:00", "work"), ["Work block@2026-10-04 12:15", "Work block 1 (July)@2026-07-16 11:00"]);

@@ -42,7 +42,10 @@ impl View {
         // The CRDT is the truth: a flip that came out differently from the
         // editor's own inverse is taken outside the history.
         if flipped && self.text() != file.text() {
-            let patches: Vec<Patch> = text_crdt::diff_text(&self.text(), file.text(), Default::default()).into_iter().map(|e| Patch { start: e.start, end: e.end, text: e.text }).collect();
+            let patches: Vec<Patch> = text_crdt::diff_text(&self.text(), file.text(), Default::default())
+                .into_iter()
+                .map(|e| Patch { start: e.start, end: e.end, text: e.text })
+                .collect();
             self.external(&patches);
         }
     }
@@ -141,7 +144,10 @@ fn another_views_edit_inside_the_undone_text_comes_out_as_the_crdt_says() {
     other.external(&[Patch { start: 1, end: 1, text: "XYZ".into() }]);
     let before = file.text().to_owned();
     other.type_at(&mut file, 3, "q");
-    let patches: Vec<Patch> = text_crdt::diff_text(&before, file.text(), Default::default()).into_iter().map(|e| Patch { start: e.start, end: e.end, text: e.text }).collect();
+    let patches: Vec<Patch> = text_crdt::diff_text(&before, file.text(), Default::default())
+        .into_iter()
+        .map(|e| Patch { start: e.start, end: e.end, text: e.text })
+        .collect();
     mine.external(&patches);
     assert_eq!(file.text(), "aXYqZb\n");
     mine.undo(&mut file);

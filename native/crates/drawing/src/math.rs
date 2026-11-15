@@ -102,7 +102,11 @@ fn flatten(layout: &math::layout::MathLayout) -> MathLayout {
     let mut texts = Vec::new();
     let rect = |x: f64, y: f64, w: f64, h: f64| Rect::new(x, y, x + w, y + h).to_path(0.1);
     for background in &layout.backgrounds {
-        parts.push(MathPart { path: rect(background.x, background.y, background.width, background.height), color: background.color.as_deref().map(str::to_owned), stroke: None });
+        parts.push(MathPart {
+            path: rect(background.x, background.y, background.width, background.height),
+            color: background.color.as_deref().map(str::to_owned),
+            stroke: None,
+        });
     }
     // One path per colour run of glyphs keeps the part count small.
     for glyph in &layout.glyphs {
@@ -115,7 +119,14 @@ fn flatten(layout: &math::layout::MathLayout) -> MathLayout {
             match metrics.outline(ch) {
                 Some(outline) => {
                     if !missing.is_empty() {
-                        texts.push(MathText { text: std::mem::take(&mut missing), x: missing_x, y: glyph.y, size: glyph.size, face: fallback_face(glyph.face), color: glyph.color.as_deref().map(str::to_owned) });
+                        texts.push(MathText {
+                            text: std::mem::take(&mut missing),
+                            x: missing_x,
+                            y: glyph.y,
+                            size: glyph.size,
+                            face: fallback_face(glyph.face),
+                            color: glyph.color.as_deref().map(str::to_owned),
+                        });
                     }
                     let (s, x0, y0) = (glyph.size, pen, glyph.y);
                     push(&mut path, &outline, |x, y| (x0 + x * s, y0 - y * s));
@@ -130,14 +141,25 @@ fn flatten(layout: &math::layout::MathLayout) -> MathLayout {
             pen += advance;
         }
         if !missing.is_empty() {
-            texts.push(MathText { text: missing, x: missing_x, y: glyph.y, size: glyph.size, face: fallback_face(glyph.face), color: glyph.color.as_deref().map(str::to_owned) });
+            texts.push(MathText {
+                text: missing,
+                x: missing_x,
+                y: glyph.y,
+                size: glyph.size,
+                face: fallback_face(glyph.face),
+                color: glyph.color.as_deref().map(str::to_owned),
+            });
         }
         if !path.elements().is_empty() {
             parts.push(MathPart { path, color: glyph.color.as_deref().map(str::to_owned), stroke: None });
         }
     }
     for rule in &layout.rules {
-        parts.push(MathPart { path: rect(rule.x, rule.y, rule.width, rule.height), color: rule.color.as_deref().map(str::to_owned), stroke: None });
+        parts.push(MathPart {
+            path: rect(rule.x, rule.y, rule.width, rule.height),
+            color: rule.color.as_deref().map(str::to_owned),
+            stroke: None,
+        });
     }
     for item in &layout.paths {
         let mut path = BezPath::new();

@@ -16,22 +16,12 @@ pub(crate) struct Element {
 
 #[inline]
 pub(crate) fn elt(kind: NodeKind, from: usize, to: usize) -> Element {
-    Element {
-        kind,
-        from,
-        to,
-        children: Vec::new(),
-    }
+    Element { kind, from, to, children: Vec::new() }
 }
 
 #[inline]
 pub(crate) fn elt_with(kind: NodeKind, from: usize, to: usize, children: Vec<Element>) -> Element {
-    Element {
-        kind,
-        from,
-        to,
-        children,
-    }
+    Element { kind, from, to, children }
 }
 
 /// `injectMarks`: inserts composite-block markers (such as blockquote `>`
@@ -79,13 +69,7 @@ pub(crate) fn inject_marks(elements: Vec<Element>, marks: &[Element]) -> Vec<Ele
 /// when the elements drop.
 pub(crate) fn flatten(root: Element) -> Vec<RawNode> {
     let mut nodes = Vec::with_capacity(256);
-    nodes.push(RawNode {
-        kind: root.kind,
-        from: root.from as u32,
-        to: root.to as u32,
-        end: 0,
-        parent: 0,
-    });
+    nodes.push(RawNode { kind: root.kind, from: root.from as u32, to: root.to as u32, end: 0, parent: 0 });
     flatten_children(root.children, &mut nodes);
     nodes[0].end = nodes.len() as u32;
     nodes
@@ -101,13 +85,7 @@ pub(crate) fn flatten_children(children: Vec<Element>, nodes: &mut Vec<RawNode>)
         match iter.next() {
             Some(child) => {
                 let index = nodes.len() as u32;
-                nodes.push(RawNode {
-                    kind: child.kind,
-                    from: child.from as u32,
-                    to: child.to as u32,
-                    end: 0,
-                    parent,
-                });
+                nodes.push(RawNode { kind: child.kind, from: child.from as u32, to: child.to as u32, end: 0, parent });
                 stack.push((child.children.into_iter(), index));
             }
             None => {

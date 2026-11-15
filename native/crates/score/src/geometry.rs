@@ -88,7 +88,14 @@ impl Geometry {
                                 let right = lines.iter().map(|l| l.1).fold(f32::MIN, f32::max);
                                 let space = (bottom - top) / (lines.len() - 1) as f32;
                                 let px = |v: f32, o: f32| (v + o) * scale;
-                                geometry.staves.push(StaffBox { measure: m, staff: s, left: px(left, offset.0), right: px(right, offset.0), top: px(top, offset.1), space: space * scale });
+                                geometry.staves.push(StaffBox {
+                                    measure: m,
+                                    staff: s,
+                                    left: px(left, offset.0),
+                                    right: px(right, offset.0),
+                                    top: px(top, offset.1),
+                                    space: space * scale,
+                                });
                             }
                             staff = None;
                             lines.clear();
@@ -180,7 +187,9 @@ impl Geometry {
         // The bar ends where the next one starts when it's on the same
         // line, so a playhead crossing the barline doesn't hop.
         let end = barlines.get(measure + 1).copied().unwrap_or(barlines[measure]);
-        let next = self.anchors(score, &barlines, measure + 1, staff, false).filter(|(b, _)| (b.top - staff_box.top).abs() < 0.5 && b.left >= staff_box.left);
+        let next = self
+            .anchors(score, &barlines, measure + 1, staff, false)
+            .filter(|(b, _)| (b.top - staff_box.top).abs() < 0.5 && b.left >= staff_box.left);
         let end_x = match next {
             Some((_, next_points)) => next_points[0].1,
             None => staff_box.right - staff_box.space,
@@ -196,20 +205,33 @@ impl Geometry {
     /// A bar's staff box and where its times are drawn: the bar's start,
     /// then each note's or rest's onset (a bar rest is centred, so it
     /// doesn't count, nor do invisible spacers).
-    fn anchors(&self, score: &Score, barlines: &[Frac], measure: usize, staff: usize, fallback: bool) -> Option<(StaffBox, Vec<(Frac, f32)>)> {
+    fn anchors(
+        &self,
+        score: &Score,
+        barlines: &[Frac],
+        measure: usize,
+        staff: usize,
+        fallback: bool,
+    ) -> Option<(StaffBox, Vec<(Frac, f32)>)> {
         let staff_box = match self.staff_box(measure, staff) {
             Some(b) => *b,
             // Past the engraving (the music grew since): its last bar. A
             // bar other staves have is one this staff is left out of (a
             // resting staff hidden on its system): no playhead there.
-            None if fallback && !self.staves.iter().any(|b| b.measure == measure) => *self.staves.iter().filter(|b| b.staff == staff).last()?,
+            None if fallback && !self.staves.iter().any(|b| b.measure == measure) => {
+                *self.staves.iter().filter(|b| b.staff == staff).last()?
+            }
             None => return None,
         };
         let (start, end) = (*barlines.get(measure)?, barlines.get(measure + 1).copied().unwrap_or(barlines[measure]));
         let mut points: Vec<(Frac, f32)> = Vec::new();
         for voice in &score.staves.get(staff)?.voices {
             for event in voice {
-                if event.time < start || event.time >= end || event.length.is_zero() || matches!(event.kind, Kind::BarRest | Kind::Space | Kind::Clef(_)) {
+                if event.time < start
+                    || event.time >= end
+                    || event.length.is_zero()
+                    || matches!(event.kind, Kind::BarRest | Kind::Space | Kind::Clef(_))
+                {
                     continue;
                 }
                 let id = match &event.kind {
@@ -232,7 +254,10 @@ impl Geometry {
         }
         let first_x = points.first().map(|p| p.1).unwrap_or(staff_box.left + staff_box.space * 2.);
         if points.first().is_none_or(|p| p.0 > start) {
-            points.insert(0, (start, if points.is_empty() { first_x } else { (first_x - staff_box.space * 2.).max(staff_box.left + staff_box.space) }));
+            points.insert(
+                0,
+                (start, if points.is_empty() { first_x } else { (first_x - staff_box.space * 2.).max(staff_box.left + staff_box.space) }),
+            );
         }
         Some((staff_box, points))
     }
@@ -265,13 +290,18 @@ impl Geometry {
 
     /// The staff (and bar) under a point.
     pub fn staff_at(&self, x: f32, y: f32) -> Option<&StaffBox> {
-        self.staves
-            .iter()
-            .filter(|b| x >= b.left && x <= b.right)
-            .min_by(|a, b| {
-                let distance = |s: &StaffBox| if y < s.top { s.top - y } else if y > s.bottom() { y - s.bottom() } else { 0. };
-                distance(a).total_cmp(&distance(b))
-            })
+        self.staves.iter().filter(|b| x >= b.left && x <= b.right).min_by(|a, b| {
+            let distance = |s: &StaffBox| {
+                if y < s.top {
+                    s.top - y
+                } else if y > s.bottom() {
+                    y - s.bottom()
+                } else {
+                    0.
+                }
+            };
+            distance(a).total_cmp(&distance(b))
+        })
     }
 }
 
@@ -308,5 +338,11 @@ mod tests {
 }
 
 fn staff_of(stack: &[(String, String)]) -> Option<usize> {
-    stack.iter().rev().find(|(c, _)| c == "staff").and_then(|(_, id)| id.split_once('s')).and_then(|(_, n)| n.parse::<usize>().ok()).map(|n| n.saturating_sub(1))
+    stack
+        .iter()
+        .rev()
+        .find(|(c, _)| c == "staff")
+        .and_then(|(_, id)| id.split_once('s'))
+        .and_then(|(_, n)| n.parse::<usize>().ok())
+        .map(|n| n.saturating_sub(1))
 }

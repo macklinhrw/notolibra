@@ -20,9 +20,9 @@
 //!   development builds use a mock keychain (see `keychain_service`).
 
 use crate::browser_engine::{
-    self, Answer, DialogKind, DownloadState, DownloadStatus, EditCommand, FileMode, FrameInfo, HostOptions, KeyInput,
-    KeyKind, MenuEntry, MenuEntryKind, MouseInput, MouseKind, OpenedTab, Page, PageHandle, PinchInput, PinchPhase, PageRequest, PageRequestKind,
-    PendingDialog, SharedPage, WheelInput, key_flags, update,
+    self, Answer, DialogKind, DownloadState, DownloadStatus, EditCommand, FileMode, FrameInfo, HostOptions, KeyInput, KeyKind, MenuEntry,
+    MenuEntryKind, MouseInput, MouseKind, OpenedTab, Page, PageHandle, PageRequest, PageRequestKind, PendingDialog, PinchInput, PinchPhase,
+    SharedPage, WheelInput, key_flags, update,
 };
 use engine_sys::*;
 use std::cell::RefCell;
@@ -130,11 +130,9 @@ pub fn initialize(options: HostOptions, engine_root: &Path, cx: &mut gpui_kit::A
     let engine_root = std::fs::canonicalize(engine_root)?;
     let mut switches: Vec<String> = Vec::new();
     if options.background {
-        for switch in [
-            "--disable-backgrounding-occluded-windows",
-            "--disable-renderer-backgrounding",
-            "--disable-background-timer-throttling",
-        ] {
+        for switch in
+            ["--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]
+        {
             switches.push(switch.into());
         }
     }
@@ -369,7 +367,9 @@ type ImportReply<R> = std::sync::mpsc::SyncSender<Result<R, String>>;
 
 /// Runs `call` on the main thread with the engine and its profile, and
 /// waits for the result its completion sends.
-fn import_on_main<R: Send + 'static>(call: impl FnOnce(&'static Api, *mut ne_profile, ImportReply<R>) + Send + 'static) -> Result<R, String> {
+fn import_on_main<R: Send + 'static>(
+    call: impl FnOnce(&'static Api, *mut ne_profile, ImportReply<R>) + Send + 'static,
+) -> Result<R, String> {
     wait_for_profile()?;
     let (tx, rx) = std::sync::mpsc::sync_channel::<Result<R, String>>(1);
     on_main(move || {
@@ -394,7 +394,15 @@ pub fn import_cookies(cookies: &[browser_data::import::cookies::Cookie]) -> Resu
         let answer = if status == NE_OK && !result.is_null() {
             // SAFETY: valid during the callback.
             let r = unsafe { *result };
-            Ok(CookieWrite { added: r.added, updated: r.updated, unchanged: r.unchanged, kept_newer: r.kept_newer, expired: r.expired, invalid: r.invalid, refused: r.refused })
+            Ok(CookieWrite {
+                added: r.added,
+                updated: r.updated,
+                unchanged: r.unchanged,
+                kept_newer: r.kept_newer,
+                expired: r.expired,
+                invalid: r.invalid,
+                refused: r.refused,
+            })
         } else {
             Err(format!("the engine refused the cookies ({status})"))
         };
@@ -439,7 +447,10 @@ pub fn import_cookies(cookies: &[browser_data::import::cookies::Cookie]) -> Resu
 }
 
 /// Writes local storage into the engine's profile; blocks until stored.
-pub fn import_local_storage(origins: &[browser_data::import::site_storage::OriginStorage], overwrite: bool) -> Result<browser_data::import::site_storage::StorageWrite, String> {
+pub fn import_local_storage(
+    origins: &[browser_data::import::site_storage::OriginStorage],
+    overwrite: bool,
+) -> Result<browser_data::import::site_storage::StorageWrite, String> {
     use browser_data::import::site_storage::StorageWrite;
     type Sender = std::sync::mpsc::SyncSender<Result<StorageWrite, String>>;
     unsafe extern "C" fn done(user_data: *mut c_void, status: ne_status, result: *const ne_storage_import_result) {
@@ -448,7 +459,15 @@ pub fn import_local_storage(origins: &[browser_data::import::site_storage::Origi
         let answer = if status == NE_OK && !result.is_null() {
             // SAFETY: valid during the callback.
             let r = unsafe { *result };
-            Ok(StorageWrite { origins: r.origins, added: r.added, updated: r.updated, unchanged: r.unchanged, kept: r.kept, refused: r.refused, invalid_origins: r.invalid_origins })
+            Ok(StorageWrite {
+                origins: r.origins,
+                added: r.added,
+                updated: r.updated,
+                unchanged: r.unchanged,
+                kept: r.kept,
+                refused: r.refused,
+                invalid_origins: r.invalid_origins,
+            })
         } else {
             Err(format!("the engine refused the site data ({status})"))
         };
@@ -458,12 +477,23 @@ pub fn import_local_storage(origins: &[browser_data::import::site_storage::Origi
     import_on_main(move |api, profile, tx| {
         let items: Vec<Vec<ne_storage_item>> = owned
             .iter()
-            .map(|origin| origin.items.iter().map(|(key, value)| ne_storage_item { key: ne_utf16_view::new(key), value: ne_utf16_view::new(value) }).collect())
+            .map(|origin| {
+                origin
+                    .items
+                    .iter()
+                    .map(|(key, value)| ne_storage_item { key: ne_utf16_view::new(key), value: ne_utf16_view::new(value) })
+                    .collect()
+            })
             .collect();
         let raw: Vec<ne_storage_origin> = owned
             .iter()
             .zip(&items)
-            .map(|(origin, items)| ne_storage_origin { size: size_of::<ne_storage_origin>(), origin: ne_string_view::new(&origin.origin), items: items.as_ptr(), item_count: items.len() })
+            .map(|(origin, items)| ne_storage_origin {
+                size: size_of::<ne_storage_origin>(),
+                origin: ne_string_view::new(&origin.origin),
+                items: items.as_ptr(),
+                item_count: items.len(),
+            })
             .collect();
         let user_data = Box::into_raw(Box::new(tx)) as *mut c_void;
         // SAFETY: a live profile on the main thread; everything borrowed
@@ -965,8 +995,7 @@ impl Drop for NotolibraPage {
 
 /// Pages by tab, for calls from other threads (`dark_mode`'s fetches
 /// answer from worker threads).
-static HANDLES: std::sync::LazyLock<Mutex<HashMap<usize, Weak<NotolibraPage>>>> =
-    std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
+static HANDLES: std::sync::LazyLock<Mutex<HashMap<usize, Weak<NotolibraPage>>>> = std::sync::LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn arc_of_any_thread(tab: usize) -> Option<Arc<NotolibraPage>> {
     HANDLES.lock().unwrap().get(&tab).and_then(Weak::upgrade)
@@ -1050,12 +1079,8 @@ pub fn adopt_page(tab: usize, page: SharedPage, sink: crate::osr::SharedSink) ->
 
 /// Registers a live tab as `page`'s and presents its frames into `sink`.
 fn attach(api: &'static Api, tab: *mut ne_tab, page: SharedPage, sink: crate::osr::SharedSink) -> PageHandle {
-    let handle = Arc::new(NotolibraPage {
-        tab: tab as usize,
-        sink: sink.clone(),
-        closed: AtomicBool::new(false),
-        presenter: Mutex::new(None),
-    });
+    let handle =
+        Arc::new(NotolibraPage { tab: tab as usize, sink: sink.clone(), closed: AtomicBool::new(false), presenter: Mutex::new(None) });
     ENGINE.with_borrow_mut(|engine| {
         if let Some(engine) = engine {
             engine.tabs.insert(tab as usize, TabEntry { page: Arc::downgrade(&page), handle: Arc::downgrade(&handle), loading: false });
@@ -1120,7 +1145,8 @@ unsafe extern "C" fn on_frame(user_data: *mut c_void, frame: *const ne_frame) {
     // commit and the engine's report of its first paint, a blank white frame
     // is parked rather than shown (shown at that report if nothing newer
     // came). Never a white frame where the theme should be.
-    let awaiting = page.as_ref().is_some_and(|page| page.lock().unwrap().awaiting_paint.is_some_and(|since| since.elapsed() < AWAIT_PAINT_AT_MOST));
+    let awaiting =
+        page.as_ref().is_some_and(|page| page.lock().unwrap().awaiting_paint.is_some_and(|since| since.elapsed() < AWAIT_PAINT_AT_MOST));
     let mut sink = presenter.sink.lock().unwrap();
     let first = sink.shown_frame.is_none();
     let release = if awaiting && crate::osr::FrameSink::blank_white(frame.surface, content) {
@@ -1415,14 +1441,7 @@ pub fn cancel_download(id: u64) {
     });
 }
 
-unsafe extern "C" fn on_download_updated(
-    _: *mut c_void,
-    id: u64,
-    state: i32,
-    received: i64,
-    total: i64,
-    path: ne_string_view,
-) {
+unsafe extern "C" fn on_download_updated(_: *mut c_void, id: u64, state: i32, received: i64, total: i64, path: ne_string_view) {
     let Some((page, file_name, url)) = DOWNLOADS.lock().unwrap().get(&id).cloned() else { return };
     // SAFETY: valid during the callback.
     let path = PathBuf::from(unsafe { path.to_string_lossy() });
@@ -1622,14 +1641,7 @@ unsafe extern "C" fn on_console_message(
     browser_engine::console_message(&page, &handle, &message, Some(&frame.to_string()))
 }
 
-unsafe extern "C" fn on_load_event(
-    _: *mut c_void,
-    tab: *mut ne_tab,
-    frame: ne_frame_id,
-    is_main: bool,
-    kind: i32,
-    url: ne_string_view,
-) {
+unsafe extern "C" fn on_load_event(_: *mut c_void, tab: *mut ne_tab, frame: ne_frame_id, is_main: bool, kind: i32, url: ne_string_view) {
     let Some((page, handle)) = entry(tab) else { return };
     // SAFETY: valid during the callback.
     let url = unsafe { url.to_string_lossy() };
@@ -1683,11 +1695,7 @@ fn respond(id: ne_request_id, accept: bool, text: Option<&str>) {
     if app == 0 {
         return;
     }
-    let response = ne_ui_response {
-        accept,
-        text: text.map(ne_string_view::new).unwrap_or(ne_string_view::EMPTY),
-        ..Default::default()
-    };
+    let response = ne_ui_response { accept, text: text.map(ne_string_view::new).unwrap_or(ne_string_view::EMPTY), ..Default::default() };
     // SAFETY: a live app, main thread; the response is valid for the call.
     unsafe { (api.ne_ui_respond)(app as *mut ne_app, id, &response) };
 }

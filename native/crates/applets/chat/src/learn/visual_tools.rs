@@ -43,7 +43,12 @@ fn page_of(call: &Call) -> Result<(String, String, Vec<String>, Vec<String>), St
 }
 
 fn problems_text(problems: &[String]) -> String {
-    format!("{} problem{} with the explainer format (visual_format has the reference, by topic):\n{}", problems.len(), if problems.len() == 1 { "" } else { "s" }, problems.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n"))
+    format!(
+        "{} problem{} with the explainer format (visual_format has the reference, by topic):\n{}",
+        problems.len(),
+        if problems.len() == 1 { "" } else { "s" },
+        problems.iter().map(|p| format!("- {p}")).collect::<Vec<_>>().join("\n")
+    )
 }
 
 fn visuals_dir(call: &Call, cx: &App) -> Result<PathBuf, String> {
@@ -59,7 +64,9 @@ fn html_preview(call: Call, cx: &mut App) -> Task<ToolResult> {
     let width = call.args.get("width").and_then(serde_json::Value::as_f64).map_or(WIDTH, |w| (w as f32).clamp(240., 1600.));
     // Fractions of an animation's length, in order: `[0, 0.5, 1]`; `true` is those three.
     let mut frames: Vec<f32> = match call.args.get("frames") {
-        Some(serde_json::Value::Array(list)) => list.iter().filter_map(serde_json::Value::as_f64).map(|f| (f as f32).clamp(0., 1.)).collect(),
+        Some(serde_json::Value::Array(list)) => {
+            list.iter().filter_map(serde_json::Value::as_f64).map(|f| (f as f32).clamp(0., 1.)).collect()
+        }
         Some(serde_json::Value::Bool(true)) => vec![0., 0.5, 1.],
         _ => Vec::new(),
     };
@@ -70,11 +77,17 @@ fn html_preview(call: Call, cx: &mut App) -> Task<ToolResult> {
     let set: Vec<(String, serde_json::Value)> = match call.args.get("set") {
         Some(serde_json::Value::Object(map)) => map.iter().map(|(name, value)| (name.clone(), value.clone())).collect(),
         None | Some(serde_json::Value::Null) => Vec::new(),
-        Some(other) => return Task::ready(ToolResult::failed(format!("`set` is an object of controls and their values, by id or label, as {{ \"c0\": \"sum((2, 0))\", \"c1\": 1 }}, not {other}."))),
+        Some(other) => {
+            return Task::ready(ToolResult::failed(format!(
+                "`set` is an object of controls and their values, by id or label, as {{ \"c0\": \"sum((2, 0))\", \"c1\": 1 }}, not {other}."
+            )));
+        }
     };
     // (`states: false` leaves out the pictures of the figures' other states.)
     let states = call.args.get("states").and_then(serde_json::Value::as_bool).unwrap_or(true);
-    let Some(folder) = crate::vaults::support_dir().map(|d| d.join("visual-previews")) else { return Task::ready(ToolResult::failed("The app's support folder is missing.")) };
+    let Some(folder) = crate::vaults::support_dir().map(|d| d.join("visual-previews")) else {
+        return Task::ready(ToolResult::failed("The app's support folder is missing."));
+    };
     cx.spawn(async move |cx: &mut AsyncApp| {
         let file = folder.join(format!("{}.html", uuid::Uuid::new_v4()));
         if let Err(error) = std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&file, &page)) {
@@ -163,7 +176,9 @@ fn html_render(call: Call, cx: &mut App) -> Task<ToolResult> {
 }
 
 fn html_arg() -> serde_json::Value {
-    string("The visual in the explainer format: its content (paragraphs, tables, <figure> programs, inline <svg>, <pre class=\"mermaid\">), or a whole HTML document. visual_format has the reference.")
+    string(
+        "The visual in the explainer format: its content (paragraphs, tables, <figure> programs, inline <svg>, <pre class=\"mermaid\">), or a whole HTML document. visual_format has the reference.",
+    )
 }
 
 pub fn tools() -> Vec<Tool> {
@@ -212,7 +227,9 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Shows,
             description: "Show a finished visual (chart, diagram, interactive figure, table) inline in this chat, above your final reply. Check it with html_preview first. Your reply adds what the visual doesn't already show, without describing it.",
             schema: || (json!({ "html": html_arg(), "title": string("A short name for the visual.") }), &["html", "title"]),
-            title: |args: &Args, running| format!("{} {}", if running { "Showing" } else { "Showed" }, args.text("title").unwrap_or_else(|| "a visual".into())),
+            title: |args: &Args, running| {
+                format!("{} {}", if running { "Showing" } else { "Showed" }, args.text("title").unwrap_or_else(|| "a visual".into()))
+            },
             run: html_render,
         },
     ]

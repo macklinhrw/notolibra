@@ -29,7 +29,10 @@ pub enum PaneEvent {
 pub enum Undo {
     Completion(CompletionUndo),
     /// Restores a skipped occurrence.
-    Skip { task: TaskRef, day: String },
+    Skip {
+        task: TaskRef,
+        day: String,
+    },
 }
 
 /// A short-lived message; completions offer Undo, as in Todoist.

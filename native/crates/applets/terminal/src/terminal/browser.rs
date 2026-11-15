@@ -29,9 +29,9 @@ use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 /// The shell's `BROWSER`.
@@ -100,7 +100,9 @@ fn folders() -> Option<&'static (PathBuf, PathBuf)> {
                 }
                 std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
             };
-            let written = write(&bin.join("notolibra-browser"), BROWSER, 0o755).and_then(|_| write(&bin.join("open"), OPEN, 0o755)).and_then(|_| write(&zsh.join(".zshenv"), ZSHENV, 0o644));
+            let written = write(&bin.join("notolibra-browser"), BROWSER, 0o755)
+                .and_then(|_| write(&bin.join("open"), OPEN, 0o755))
+                .and_then(|_| write(&zsh.join(".zshenv"), ZSHENV, 0o644));
             match written {
                 Ok(()) => Some((bin, zsh)),
                 Err(error) => {

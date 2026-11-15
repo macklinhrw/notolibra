@@ -72,7 +72,15 @@ pub fn window_pixels(ns_window: *mut objc2::runtime::AnyObject) -> Option<(Vec<u
         fn CGImageGetWidth(image: *mut c_void) -> usize;
         fn CGImageGetHeight(image: *mut c_void) -> usize;
         fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
-        fn CGBitmapContextCreate(data: *mut c_void, width: usize, height: usize, bits: usize, row: usize, space: *mut c_void, info: u32) -> *mut c_void;
+        fn CGBitmapContextCreate(
+            data: *mut c_void,
+            width: usize,
+            height: usize,
+            bits: usize,
+            row: usize,
+            space: *mut c_void,
+            info: u32,
+        ) -> *mut c_void;
         fn CGContextDrawImage(context: *mut c_void, rect: CGRect, image: *mut c_void);
         fn CGContextRelease(context: *mut c_void);
         fn CGColorSpaceRelease(space: *mut c_void);

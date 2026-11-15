@@ -57,8 +57,25 @@ impl Run {
 
     fn click_at(&self, at: Point<Pixels>, cx: &mut AsyncApp) {
         self.input(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
-        self.input(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-        self.input(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+        self.input(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        self.input(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
     }
 
     /// Clicks the probe `name` at `(dx, dy)` from its top-left corner (its
@@ -98,8 +115,13 @@ impl Run {
 /// for the pages of `NOTOLIBRA_DESIGN_PAGES` (page ids, default every page).
 /// Saved as `full-<theme>-<page>.png` beside the capture.
 async fn full_pages(run: &mut Run, cx: &mut AsyncApp) {
-    let themes: Vec<usize> = std::env::var("NOTOLIBRA_DESIGN_THEMES").unwrap_or_else(|_| "0,1".into()).split(',').filter_map(|s| s.trim().parse().ok()).collect();
-    let wanted: Option<Vec<String>> = std::env::var("NOTOLIBRA_DESIGN_PAGES").ok().map(|s| s.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect());
+    let themes: Vec<usize> = std::env::var("NOTOLIBRA_DESIGN_THEMES")
+        .unwrap_or_else(|_| "0,1".into())
+        .split(',')
+        .filter_map(|s| s.trim().parse().ok())
+        .collect();
+    let wanted: Option<Vec<String>> =
+        std::env::var("NOTOLIBRA_DESIGN_PAGES").ok().map(|s| s.split(',').map(|p| p.trim().to_owned()).filter(|p| !p.is_empty()).collect());
     let pages: Vec<Page> = Page::ALL.into_iter().filter(|p| wanted.as_ref().is_none_or(|w| w.iter().any(|id| id == p.id()))).collect();
     let view = run.view.clone();
     for theme in themes {
@@ -119,13 +141,18 @@ async fn full_pages(run: &mut Run, cx: &mut AsyncApp) {
                 run.d.frames(60, cx).await;
                 let part = format!("part-{name}-{}-{}", page.id(), parts.len());
                 run.d.shot(&part, Some(bounds), cx).await;
-                parts.push((at, run.d.dir.join(format!("native-{}-{part}.png", run.d.tag)), run.d.dir.join(format!("native-{}-window-{part}.png", run.d.tag))));
+                parts.push((
+                    at,
+                    run.d.dir.join(format!("native-{}-{part}.png", run.d.tag)),
+                    run.d.dir.join(format!("native-{}-window-{part}.png", run.d.tag)),
+                ));
                 if at >= max {
                     break;
                 }
                 y += step;
             }
-            let images: Vec<(Pixels, image::RgbaImage)> = parts.iter().filter_map(|(at, file, _)| image::open(file).ok().map(|i| (*at, i.to_rgba8()))).collect();
+            let images: Vec<(Pixels, image::RgbaImage)> =
+                parts.iter().filter_map(|(at, file, _)| image::open(file).ok().map(|i| (*at, i.to_rgba8()))).collect();
             if let Some((_, first)) = images.first() {
                 let scale = first.height() as f32 / f32::from(shown).max(1.);
                 let total = (f32::from(max) * scale) as u32 + first.height();
@@ -203,24 +230,39 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             run.d.shot(page.id(), None, cx).await;
         }
     }
-    run.d.ok("every page opens from the sidebar", reached.len() == Page::ALL.len(), format!("{} of {}: {reached:?}", reached.len(), Page::ALL.len()));
+    run.d.ok(
+        "every page opens from the sidebar",
+        reached.len() == Page::ALL.len(),
+        format!("{} of {}: {reached:?}", reached.len(), Page::ALL.len()),
+    );
 
     // Buttons.
     run.page(Page::Button, cx).await;
     let (before, _) = run.clicks(cx);
     run.click("demo-ghost", None, cx).await;
     let (after, last) = run.clicks(cx);
-    run.d.ok("a click activates a button", after == before + 1 && last.as_deref() == Some("Cancel"), format!("{before} → {after}, {last:?}"));
+    run.d.ok(
+        "a click activates a button",
+        after == before + 1 && last.as_deref() == Some("Cancel"),
+        format!("{before} → {after}, {last:?}"),
+    );
     run.click("demo-outline", None, cx).await;
     let gallery = run.view.downgrade();
-    let inside = run.d.with_window(cx, |window, cx| gallery.upgrade().is_some_and(|view| view.read(cx).focus_handle(cx).contains_focused(window, cx))).unwrap_or(false);
+    let inside = run
+        .d
+        .with_window(cx, |window, cx| gallery.upgrade().is_some_and(|view| view.read(cx).focus_handle(cx).contains_focused(window, cx)))
+        .unwrap_or(false);
     run.d.ok("a pressed button takes focus", inside, "focus is outside the gallery");
     run.press(SPACE);
     run.d.frames(80, cx).await;
     run.press(ENTER);
     run.d.frames(80, cx).await;
     let (keyed, last) = run.clicks(cx);
-    run.d.ok("Space and Enter activate the focused button", keyed == after + 3 && last.as_deref() == Some("Export"), format!("{after} → {keyed}, {last:?}"));
+    run.d.ok(
+        "Space and Enter activate the focused button",
+        keyed == after + 3 && last.as_deref() == Some("Export"),
+        format!("{after} → {keyed}, {last:?}"),
+    );
     let disabled_before = ui::gallery::actions::DISABLED_ACTIVATIONS.load(std::sync::atomic::Ordering::Relaxed);
     run.click("btn-disabled", None, cx).await;
     run.press(SPACE);
@@ -228,7 +270,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let disabled_after = ui::gallery::actions::DISABLED_ACTIVATIONS.load(std::sync::atomic::Ordering::Relaxed);
     // A press on a disabled button doesn't take focus, so Space goes to the
     // button focused before (Export); only the disabled one's count matters.
-    run.d.ok("a disabled button ignores a click and Space", disabled_after == disabled_before, format!("{disabled_before} → {disabled_after}"));
+    run.d.ok(
+        "a disabled button ignores a click and Space",
+        disabled_after == disabled_before,
+        format!("{disabled_before} → {disabled_after}"),
+    );
     run.click("demo-save", None, cx).await;
     let loading = run.look(cx, |g, _| g.demo.loading);
     let (saved, _) = run.clicks(cx);
@@ -240,13 +286,35 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // It's low on the page: scroll the page there first.
     if let Some(b) = ui::gallery::story::probed("btn-narrow") {
         let at = point(px(1000.), px(600.));
-        run.input(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(500.) - b.origin.y)), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+        run.input(
+            PlatformInput::ScrollWheel(ScrollWheelEvent {
+                position: at,
+                delta: ScrollDelta::Pixels(point(px(0.), px(500.) - b.origin.y)),
+                modifiers: Modifiers::default(),
+                touch_phase: TouchPhase::Moved,
+            }),
+            cx,
+        );
         run.d.frames(80, cx).await;
     }
-    let narrow = run.d.until(2000, cx, |_| ui::gallery::story::probed("btn-narrow").is_some()).await.and_then(|_| ui::gallery::story::probed("btn-narrow"));
-    run.d.ok("a button held narrower than its label stays at its width", narrow.is_some_and(|b| b.size.width <= px(240.5)), format!("{narrow:?}"));
+    let narrow = run
+        .d
+        .until(2000, cx, |_| ui::gallery::story::probed("btn-narrow").is_some())
+        .await
+        .and_then(|_| ui::gallery::story::probed("btn-narrow"));
+    run.d.ok(
+        "a button held narrower than its label stays at its width",
+        narrow.is_some_and(|b| b.size.width <= px(240.5)),
+        format!("{narrow:?}"),
+    );
     if let Some(b) = narrow {
-        run.d.shot("button-narrow", Some(Bounds::new(point(b.origin.x - px(16.), b.origin.y - px(12.)), size(px(280.), b.size.height + px(24.)))), cx).await;
+        run.d
+            .shot(
+                "button-narrow",
+                Some(Bounds::new(point(b.origin.x - px(16.), b.origin.y - px(12.)), size(px(280.), b.size.height + px(24.)))),
+                cx,
+            )
+            .await;
     }
 
     // Switches and checkboxes.
@@ -265,7 +333,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let one_off = run.look(cx, |g, _| g.demo.checks);
     run.click("check-all", Some((8., 10.)), cx).await;
     let mixed_to_all = run.look(cx, |g, _| g.demo.checks);
-    run.d.ok("a mixed parent checks all, a child unchecks one", all == [true; 3] && one_off == [false, true, true] && mixed_to_all == [true; 3], format!("{all:?} {one_off:?} {mixed_to_all:?}"));
+    run.d.ok(
+        "a mixed parent checks all, a child unchecks one",
+        all == [true; 3] && one_off == [false, true, true] && mixed_to_all == [true; 3],
+        format!("{all:?} {one_off:?} {mixed_to_all:?}"),
+    );
     run.d.shot("checkbox-after", None, cx).await;
 
     // Roving focus: radios, segments, tabs.
@@ -279,7 +351,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.press(DOWN);
     run.d.frames(80, cx).await;
     let wrapped = run.look(cx, |g, _| g.demo.radio);
-    run.d.ok("↓ moves and chooses in a radio group, wrapping", first == Some(1) && wrapped == Some(0), format!("{first:?}, then {wrapped:?}"));
+    run.d.ok(
+        "↓ moves and chooses in a radio group, wrapping",
+        first == Some(1) && wrapped == Some(0),
+        format!("{first:?}, then {wrapped:?}"),
+    );
     run.d.shot("radio-focus", None, cx).await;
     run.page(Page::Segmented, cx).await;
     let start = run.look(cx, |g, _| g.demo.segment);
@@ -329,7 +405,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.press(ESCAPE);
     run.d.frames(150, cx).await;
     let (escaped, last) = run.look(cx, |g, _| (!g.demo.dialog_open, g.demo.last.as_ref().map(|s| s.to_string())));
-    run.d.ok("a dialog opens, and Escape dismisses it", open && escaped && last.as_deref() == Some("Dismissed"), format!("open {open}, closed {escaped}, {last:?}"));
+    run.d.ok(
+        "a dialog opens, and Escape dismisses it",
+        open && escaped && last.as_deref() == Some("Dismissed"),
+        format!("open {open}, closed {escaped}, {last:?}"),
+    );
     run.click("dialog-open", None, cx).await;
     run.d.frames(200, cx).await;
     run.press(ENTER);
@@ -351,7 +431,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let setting = run.d.read(cx, |_, cx| crate::appearance::settings(cx).theme.label());
     run.page(Page::Colour, cx).await;
     run.d.shot("colour-gruvbox", None, cx).await;
-    run.d.ok("a theme preview applies without saving", previewed == "Gruvbox Dark" && setting == "Notolibra", format!("{previewed} / saved {setting}"));
+    run.d.ok(
+        "a theme preview applies without saving",
+        previewed == "Gruvbox Dark" && setting == "Notolibra",
+        format!("{previewed} / saved {setting}"),
+    );
     drop(view);
     // The check's own handle would keep the gallery alive.
     let Run { mut d, view } = run;

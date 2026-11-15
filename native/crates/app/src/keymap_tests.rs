@@ -16,7 +16,12 @@ fn registry() -> Registry {
 
 fn keys_in(registry: &Registry, id: &str, context: Option<&str>) -> Vec<String> {
     let action = registry.get(id).unwrap_or_else(|| panic!("no {id}"));
-    action.binds.iter().filter(|b| b.context == context && b.layer != Layer::Vim && b.layer != Layer::Display).map(|b| keys::normalize(b.keys)).collect()
+    action
+        .binds
+        .iter()
+        .filter(|b| b.context == context && b.layer != Layer::Vim && b.layer != Layer::Display)
+        .map(|b| keys::normalize(b.keys))
+        .collect()
 }
 
 /// Every key bound in `context` (both and regular layers), and what for.
@@ -40,7 +45,12 @@ fn every_action_has_an_id_a_title_and_a_real_gpui_action() {
         let (namespace, name) = action.id.split_once("::").unwrap_or_else(|| panic!("{} isn't namespace::Name", action.id));
         assert!(!namespace.is_empty() && name.chars().next().is_some_and(char::is_uppercase), "{}", action.id);
         assert!(!action.title.trim().is_empty(), "{} has no title", action.id);
-        assert!(action.display_only() || registered.contains(action.action), "{} dispatches {}, which no actions! declares", action.id, action.action);
+        assert!(
+            action.display_only() || registered.contains(action.action),
+            "{} dispatches {}, which no actions! declares",
+            action.id,
+            action.action
+        );
     }
     assert!(registry.actions.len() > 300, "{}", registry.actions.len());
 }
@@ -108,7 +118,15 @@ fn the_decided_regular_keys() {
     has("browser::FocusAddressBar", Some("BrowserPane"), "cmd-l");
     has("chat::AddToChat", Some("BrowserPane"), "cmd-shift-l");
     has("chat::AddToChat", ws, "cmd-l");
-    for (id, k) in [("browser::Back", "cmd-["), ("browser::Forward", "cmd-]"), ("browser::Reload", "cmd-r"), ("browser::Find", "cmd-f"), ("browser::ZoomIn", "cmd-="), ("browser::ZoomOut", "cmd--"), ("browser::ResetZoom", "cmd-0")] {
+    for (id, k) in [
+        ("browser::Back", "cmd-["),
+        ("browser::Forward", "cmd-]"),
+        ("browser::Reload", "cmd-r"),
+        ("browser::Find", "cmd-f"),
+        ("browser::ZoomIn", "cmd-="),
+        ("browser::ZoomOut", "cmd--"),
+        ("browser::ResetZoom", "cmd-0"),
+    ] {
         has(id, Some("BrowserPane"), k);
     }
     // The terminal: ⌘K is the palette's, Clear is ⌥⌘K.
@@ -121,7 +139,17 @@ fn the_decided_regular_keys() {
     has("chat::NextChat", Some("ChatPane"), "cmd-alt-]");
     assert!(!bound_in(&r, Some("ChatPane")).contains_key(&keys::normalize("cmd-shift-[")));
     // Panes: Ghostty's.
-    for (id, k) in [("pane::FocusLeft", "cmd-alt-left"), ("pane::FocusDown", "cmd-alt-down"), ("pane::Wider", "ctrl-cmd-right"), ("pane::Shorter", "ctrl-cmd-up"), ("pane::SwapUp", "cmd-alt-shift-up"), ("pane::SplitRight", "cmd-\\"), ("pane::SplitDown", "cmd-|"), ("pane::Close", "cmd-shift-w"), ("pane::FocusNext", "f6")] {
+    for (id, k) in [
+        ("pane::FocusLeft", "cmd-alt-left"),
+        ("pane::FocusDown", "cmd-alt-down"),
+        ("pane::Wider", "ctrl-cmd-right"),
+        ("pane::Shorter", "ctrl-cmd-up"),
+        ("pane::SwapUp", "cmd-alt-shift-up"),
+        ("pane::SplitRight", "cmd-\\"),
+        ("pane::SplitDown", "cmd-|"),
+        ("pane::Close", "cmd-shift-w"),
+        ("pane::FocusNext", "f6"),
+    ] {
         has(id, ws, k);
     }
     // Code keeps ⌥⌘↑↓ for cursors, and no longer shadows Split down or Open tabs.
@@ -161,7 +189,8 @@ fn window_manager_keys_stay_free() {
                 let has = |m: &str| parts[..parts.len() - 1].contains(&m);
                 assert!(!(has("ctrl") && has("alt") && has("shift") && has("cmd")), "{} uses Hyper: {}", action.id, bind.keys);
                 let key = parts[parts.len() - 1];
-                let alt_letter = has("alt") && !has("cmd") && !has("ctrl") && key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
+                let alt_letter =
+                    has("alt") && !has("cmd") && !has("ctrl") && key.len() == 1 && key.chars().all(|c| c.is_ascii_alphanumeric());
                 if alt_letter {
                     assert!(existing.contains(&stroke), "{} adds an ⌥-letter key: {}", action.id, bind.keys);
                     assert!(action.palette, "{} has only an ⌥-letter key and isn't in the palette", action.id);
@@ -178,7 +207,10 @@ fn context_less_bindings_come_first_and_the_users_last() {
     assert!(user.errors.is_empty(), "{:?}", user.errors);
     let planned = plan(&r, Mode::Regular, &user);
     let first_contextual = planned.iter().position(|p| p.context.is_some()).unwrap();
-    assert!(planned[first_contextual..].iter().filter(|p| !p.from_user).all(|p| p.context.is_some()), "a context-less default after a contextual one");
+    assert!(
+        planned[first_contextual..].iter().filter(|p| !p.from_user).all(|p| p.context.is_some()),
+        "a context-less default after a contextual one"
+    );
     let last = planned.last().unwrap();
     assert!(last.from_user && last.keys == "cmd-y" && last.action.as_deref() == Some("pane_workspace::SplitRight"));
     // Notebook cells' ⌘↵ after the code editor's; Learn's Esc after the editor's.
@@ -192,10 +224,13 @@ fn context_less_bindings_come_first_and_the_users_last() {
 #[test]
 fn shown_keys_follow_the_users_file() {
     let r = registry();
-    let user = user::parse(r#"[
+    let user = user::parse(
+        r#"[
         { "bindings": { "ctrl-alt-e": null } },
         { "context": "PaneWorkspace", "bindings": { "cmd-y": "pane::SplitRight", "cmd-\\": "pane::SplitDown" } }
-    ]"#, &r);
+    ]"#,
+        &r,
+    );
     assert!(user.errors.is_empty(), "{:?}", user.errors);
     let shown = shown(&plan(&r, Mode::Regular, &user));
     assert_eq!(shown.get("pane::SplitRight").unwrap(), &vec!["cmd-y".to_owned()]);
@@ -236,11 +271,17 @@ fn keymap_json_reads_zeds_shape_with_comments() {
 #[test]
 fn keymap_json_errors_name_what_is_supported_and_where() {
     let r = registry();
-    let parsed = user::parse(r#"[{ "context": "PaneWorkspace", "bindings": { "cmd-y": "pane::SplitRigth", "hyper-k": "pane::SplitDown", "cmd-u": ["pane::SplitDown", {}], "cmd-j": "pane::SplitDown" } }]"#, &r);
+    let parsed = user::parse(
+        r#"[{ "context": "PaneWorkspace", "bindings": { "cmd-y": "pane::SplitRigth", "hyper-k": "pane::SplitDown", "cmd-u": ["pane::SplitDown", {}], "cmd-j": "pane::SplitDown" } }]"#,
+        &r,
+    );
     assert_eq!(parsed.sections[0].bindings, vec![("cmd-j".into(), Some("pane::SplitDown".into()))], "the good binding stays");
     assert_eq!(parsed.errors.len(), 3, "{:?}", parsed.errors);
     let unknown = parsed.errors.iter().find(|e| e.contains("SplitRigth")).unwrap();
-    assert!(unknown.contains("pane::SplitRight") && unknown.contains("docs/keymaps.md") && unknown.contains("Settings → Hotkeys"), "{unknown}");
+    assert!(
+        unknown.contains("pane::SplitRight") && unknown.contains("docs/keymaps.md") && unknown.contains("Settings → Hotkeys"),
+        "{unknown}"
+    );
     let key = parsed.errors.iter().find(|e| e.contains("hyper")).unwrap();
     assert!(key.contains("cmd, ctrl, alt, shift") && key.contains("docs/keymaps.md"), "{key}");
     assert!(parsed.errors.iter().any(|e| e.contains("arguments")));
@@ -300,7 +341,14 @@ fn the_rest_of_section_5_has_its_regular_keys() {
     assert_eq!(keys_in(&registry, "pdf::GoToPage", Some("PdfPane")), ["cmd-alt-g"]);
     assert_eq!(keys_in(&registry, "epub::GoToPage", Some("EpubPane")), ["cmd-alt-g"]);
     let epub = bound_in(&registry, Some("EpubPane"));
-    for (key, id) in [("cmd-f", "epub::Find"), ("cmd-g", "epub::FindNext"), ("cmd-shift-g", "epub::FindPrevious"), ("cmd-=", "epub::ZoomIn"), ("cmd--", "epub::ZoomOut"), ("cmd-0", "epub::ZoomReset")] {
+    for (key, id) in [
+        ("cmd-f", "epub::Find"),
+        ("cmd-g", "epub::FindNext"),
+        ("cmd-shift-g", "epub::FindPrevious"),
+        ("cmd-=", "epub::ZoomIn"),
+        ("cmd--", "epub::ZoomOut"),
+        ("cmd-0", "epub::ZoomReset"),
+    ] {
         assert_eq!(epub.get(key), Some(&id), "{key}");
     }
     // The Books library and the reader's panels in regular mode.
@@ -324,11 +372,20 @@ fn the_rest_of_section_5_has_its_regular_keys() {
         assert_eq!(books.get(key), Some(&id), "{key}");
     }
     let drawer = bound_in(&registry, Some("EpubPane && EpubDrawer"));
-    for (key, id) in [("down", "epub::DrawerDown"), ("up", "epub::DrawerUp"), ("enter", "epub::DrawerOpen"), ("right", "epub::DrawerNextTab"), ("backspace", "epub::DrawerRemove"), ("cmd-enter", "epub::DrawerShowInNote")] {
+    for (key, id) in [
+        ("down", "epub::DrawerDown"),
+        ("up", "epub::DrawerUp"),
+        ("enter", "epub::DrawerOpen"),
+        ("right", "epub::DrawerNextTab"),
+        ("backspace", "epub::DrawerRemove"),
+        ("cmd-enter", "epub::DrawerShowInNote"),
+    ] {
         assert_eq!(drawer.get(key), Some(&id), "{key}");
     }
     let settings = bound_in(&registry, Some("EpubPane && EpubSettings"));
-    for (key, id) in [("down", "epub::SettingDown"), ("left", "epub::SettingLess"), ("right", "epub::SettingMore"), ("enter", "epub::SettingPress")] {
+    for (key, id) in
+        [("down", "epub::SettingDown"), ("left", "epub::SettingLess"), ("right", "epub::SettingMore"), ("enter", "epub::SettingPress")]
+    {
         assert_eq!(settings.get(key), Some(&id), "{key}");
     }
     assert_eq!(epub.get("cmd-d"), Some(&"epub::ToggleBookmark"));
@@ -336,7 +393,15 @@ fn the_rest_of_section_5_has_its_regular_keys() {
     assert_eq!(keys_in(&registry, "epub::Start", Some("EpubPane && !EpubPanel")), ["home"]);
     assert_eq!(keys_in(&registry, "chat::Stop", Some("ChatPane")), ["cmd-."]);
     // Vim-only additions bind nothing in regular mode.
-    for id in ["files::OpenSplitRight", "pdf::LinkHints", "pdf::VisualMode", "tasks::ToggleDone", "graph::NodeHints", "chat::EditQueued", "browser::CopyMarkdownLink"] {
+    for id in [
+        "files::OpenSplitRight",
+        "pdf::LinkHints",
+        "pdf::VisualMode",
+        "tasks::ToggleDone",
+        "graph::NodeHints",
+        "chat::EditQueued",
+        "browser::CopyMarkdownLink",
+    ] {
         let action = registry.get(id).unwrap_or_else(|| panic!("no {id}"));
         assert!(action.binds.iter().all(|b| b.layer == Layer::Vim), "{id}");
     }
@@ -385,7 +450,12 @@ fn a_notebooks_regular_keys_follow_jupyterlab_and_vs_code() {
     ] {
         has(id, command, k);
     }
-    for (id, k) in [("notebook::RunCell", "cmd-enter"), ("notebook::RunCellAndAdvance", "shift-enter"), ("notebook::RunCellAndInsert", "alt-enter"), ("notebook::SplitCell", "ctrl-shift--")] {
+    for (id, k) in [
+        ("notebook::RunCell", "cmd-enter"),
+        ("notebook::RunCellAndAdvance", "shift-enter"),
+        ("notebook::RunCellAndInsert", "alt-enter"),
+        ("notebook::SplitCell", "ctrl-shift--"),
+    ] {
         has(id, cell, k);
     }
     // No plain letter where a cell or the notebook as a whole has the keys.

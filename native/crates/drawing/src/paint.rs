@@ -9,15 +9,15 @@
 //! Paths are built at full precision (the TypeScript writes SVG path text
 //! rounded to hundredths; the difference is under 0.005 units).
 
-use crate::geometry::{arrow_curve, arrowhead_size, geo_polygon, highlight_diameter, ink_diameter, label_box, line_samples, FRAME_TITLE};
-use crate::layout::{css_font, family, font_pixels, layout_markdown, markdown_font, metrics_em as m, Block, Font, LINE_HEIGHT};
-use crate::markdown::{Marker, CODE, HIGHLIGHT, LINK, MATH_ERROR, MUTED, STRIKE, TAG};
+use crate::geometry::{FRAME_TITLE, arrow_curve, arrowhead_size, geo_polygon, highlight_diameter, ink_diameter, label_box, line_samples};
+use crate::layout::{Block, Font, LINE_HEIGHT, css_font, family, font_pixels, layout_markdown, markdown_font, metrics_em as m};
+use crate::markdown::{CODE, HIGHLIGHT, LINK, MATH_ERROR, MUTED, Marker, STRIKE, TAG};
 use crate::math::MATH_ERROR_COLOR;
-use crate::model::{stroke_width, Arrowhead, DrawDash, DrawFill, DrawFont, GeoKind, Palette, Shape, ShapeKind, TextAlign};
-use canvas_core::freehand::{get_stroke, StrokeOptions};
+use crate::model::{Arrowhead, DrawDash, DrawFill, DrawFont, GeoKind, Palette, Shape, ShapeKind, TextAlign, stroke_width};
+use canvas_core::freehand::{StrokeOptions, get_stroke};
 use canvas_core::geom::Rect;
-use canvas_core::raster::kurbo::{Affine, BezPath, Circle, Shape as _};
 use canvas_core::raster::Rgba;
+use canvas_core::raster::kurbo::{Affine, BezPath, Circle, Shape as _};
 use canvas_core::text::Family;
 use std::sync::Arc;
 
@@ -244,8 +244,10 @@ fn drawn_path(points: &[f64], closed: bool, width: f64, seed: &str, extent: f64)
             along.push(along[i - 1] + (px(b) - px(a)).hypot(py(b) - py(a)));
         }
         let total = if along[segments] != 0.0 { along[segments] } else { 1.0 };
-        let knots = if closed { (crate::model::js_round(total / 180.0) as usize).max(4) } else { ((total / 180.0).ceil() as usize + 1).max(2) };
-        let values: Vec<f64> = (0..knots).map(|k| if !closed && (k == 0 || k == knots - 1) { 0.0 } else { (next.next() * 2.0 - 1.0) * drift }).collect();
+        let knots =
+            if closed { (crate::model::js_round(total / 180.0) as usize).max(4) } else { ((total / 180.0).ceil() as usize + 1).max(2) };
+        let values: Vec<f64> =
+            (0..knots).map(|k| if !closed && (k == 0 || k == knots - 1) { 0.0 } else { (next.next() * 2.0 - 1.0) * drift }).collect();
         for i in 0..count {
             let u = along[i] / total * if closed { knots as f64 } else { (knots - 1) as f64 };
             let k = u.floor();
@@ -255,7 +257,10 @@ fn drawn_path(points: &[f64], closed: bool, width: f64, seed: &str, extent: f64)
             let p = if end(i) && i == 0 { i } else { wrap(i as isize - 1) };
             let q = if end(i) && i + 1 == count { i } else { wrap(i as isize + 1) };
             let (tx, ty) = (px(q) - px(p), py(q) - py(p));
-            let length = { let l = tx.hypot(ty); if l != 0.0 { l } else { 1.0 } };
+            let length = {
+                let l = tx.hypot(ty);
+                if l != 0.0 { l } else { 1.0 }
+            };
             x[i] = px(i) - ty / length * offset;
             y[i] = py(i) + tx / length * offset;
         }
@@ -274,7 +279,10 @@ fn drawn_path(points: &[f64], closed: bool, width: f64, seed: &str, extent: f64)
     let radius = (width * 1.6).max(2.0);
     let toward = |i: isize, j: isize, r: f64| {
         let (dx, dy) = (x[wrap(j)] - x[wrap(i)], y[wrap(j)] - y[wrap(i)]);
-        let size = { let s = dx.hypot(dy); if s != 0.0 { s } else { 1.0 } };
+        let size = {
+            let s = dx.hypot(dy);
+            if s != 0.0 { s } else { 1.0 }
+        };
         [x[wrap(i)] + dx / size * r, y[wrap(i)] + dy / size * r]
     };
     let round_corner = |i: isize| {
@@ -288,7 +296,9 @@ fn drawn_path(points: &[f64], closed: bool, width: f64, seed: &str, extent: f64)
         path.line_to((to[0], to[1]));
     };
     let quad = |path: &mut BezPath, samples: &mut Vec<[f64; 2]>, from: [f64; 2], control: [f64; 2], to: [f64; 2]| {
-        let steps = ((((control[0] - from[0]).hypot(control[1] - from[1]) + (to[0] - control[0]).hypot(to[1] - control[1])) / 3.0).ceil() as usize).max(4);
+        let steps = ((((control[0] - from[0]).hypot(control[1] - from[1]) + (to[0] - control[0]).hypot(to[1] - control[1])) / 3.0).ceil()
+            as usize)
+            .max(4);
         sample(samples, steps, &|t| {
             let u = 1.0 - t;
             [u * u * from[0] + 2.0 * u * t * control[0] + t * t * to[0], u * u * from[1] + 2.0 * u * t * control[1] + t * t * to[1]]
@@ -358,7 +368,11 @@ fn inked(samples: &[[f64; 2]], closed: bool, width: f64, seed: &str) -> BezPath 
     for i in 1..count {
         along.push(along[i - 1] + (samples[i][0] - samples[i - 1][0]).hypot(samples[i][1] - samples[i - 1][1]));
     }
-    let raw_total = if closed { along[count - 1] + (samples[0][0] - samples[count - 1][0]).hypot(samples[0][1] - samples[count - 1][1]) } else { along[count - 1] };
+    let raw_total = if closed {
+        along[count - 1] + (samples[0][0] - samples[count - 1][0]).hypot(samples[0][1] - samples[count - 1][1])
+    } else {
+        along[count - 1]
+    };
     let total = if raw_total != 0.0 { raw_total } else { 1.0 };
     let knots = if closed { (crate::model::js_round(total / 70.0) as usize).max(3) } else { ((total / 70.0).ceil() as usize + 1).max(2) };
     let values: Vec<f64> = (0..knots).map(|_| next.next()).collect();
@@ -373,7 +387,10 @@ fn inked(samples: &[[f64; 2]], closed: bool, width: f64, seed: &str) -> BezPath 
         let p = samples[if closed { (i + count - 1) % count } else { i.saturating_sub(1) }];
         let q = samples[if closed { (i + 1) % count } else { (i + 1).min(count - 1) }];
         let (tx, ty) = (q[0] - p[0], q[1] - p[1]);
-        let size = { let s = tx.hypot(ty); if s != 0.0 { s } else { 1.0 } };
+        let size = {
+            let s = tx.hypot(ty);
+            if s != 0.0 { s } else { 1.0 }
+        };
         [-ty / size, tx / size]
     };
     let mut path = BezPath::new();
@@ -497,7 +514,17 @@ fn decoration(path: BezPath, tint: Rgba, alpha: f64) -> PaintOp {
 /// bars) paint beneath it, lines and markers above. Colors derive from the text color, so
 /// formatting reads on any fill and follows the shape's color, as its plain text does.
 #[allow(clippy::too_many_arguments)]
-fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAlign, vertical_align: TextAlign, color: Rgba, wrap: bool, backdrop: Rgba) -> Vec<PaintOp> {
+fn text_ops(
+    text: &str,
+    font: DrawFont,
+    pixels: f64,
+    bounds: Rect,
+    align: TextAlign,
+    vertical_align: TextAlign,
+    color: Rgba,
+    wrap: bool,
+    backdrop: Rgba,
+) -> Vec<PaintOp> {
     if text.is_empty() {
         return Vec::new();
     }
@@ -525,7 +552,11 @@ fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAl
         // A rule sits where CSS's vertical-align: middle puts it: half an x-height above the baseline.
         if line.rule {
             let baseline = block.rows.first().map_or(block.h / 2.0, |row| row.baseline);
-            over.push(decoration(round_rect(available.max(0.0), hair, 0.0, bounds.x + block.left, y + baseline - block.metrics.x_height / 2.0 - hair / 2.0), color, faint));
+            over.push(decoration(
+                round_rect(available.max(0.0), hair, 0.0, bounds.x + block.left, y + baseline - block.metrics.x_height / 2.0 - hair / 2.0),
+                color,
+                faint,
+            ));
         }
         for (index, row) in block.rows.iter().enumerate() {
             // Display math centers, as KaTeX's display mode does in notes.
@@ -547,8 +578,24 @@ fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAl
             let flush = |background: &mut Option<Background>, under: &mut Vec<PaintOp>| {
                 if let Some(b) = background.take() {
                     let tint = if b.kind == HIGHLIGHT { Rgba::rgb(0xd6, 0xb9, 0x4a) } else { color };
-                    let alpha = if b.kind == HIGHLIGHT { 0.25 } else if b.kind == CODE { 0.12 } else { 0.14 };
-                    under.push(decoration(round_rect(b.end - b.x + b.spread * 2.0, b.bottom - b.top + b.spread * 2.0, b.radius + b.spread, b.x - b.spread, b.top - b.spread), tint, alpha));
+                    let alpha = if b.kind == HIGHLIGHT {
+                        0.25
+                    } else if b.kind == CODE {
+                        0.12
+                    } else {
+                        0.14
+                    };
+                    under.push(decoration(
+                        round_rect(
+                            b.end - b.x + b.spread * 2.0,
+                            b.bottom - b.top + b.spread * 2.0,
+                            b.radius + b.spread,
+                            b.x - b.spread,
+                            b.top - b.spread,
+                        ),
+                        tint,
+                        alpha,
+                    ));
                 }
             };
             for piece in &row.pieces {
@@ -563,7 +610,16 @@ fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAl
                         let tint = part.color.as_deref().and_then(Rgba::parse).unwrap_or(color);
                         let path = place * part.path.clone();
                         over.push(match part.stroke {
-                            Some(width) => PaintOp::Path(PathOp { path: Arc::new(path), fill: None, stroke: Some(tint), width: width * scale, dash: None, alpha, hatch: None, text: true }),
+                            Some(width) => PaintOp::Path(PathOp {
+                                path: Arc::new(path),
+                                fill: None,
+                                stroke: Some(tint),
+                                width: width * scale,
+                                dash: None,
+                                alpha,
+                                hatch: None,
+                                text: true,
+                            }),
                             None => decoration(path, tint, alpha),
                         });
                     }
@@ -580,19 +636,51 @@ fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAl
                     continue;
                 }
                 if !piece.text.trim().is_empty() {
-                    runs.push(TextRun { text: piece.text.clone(), x, y: baseline, font: piece.font, color: if piece.flags & MATH_ERROR != 0 { error } else { color }, alpha });
+                    runs.push(TextRun {
+                        text: piece.text.clone(),
+                        x,
+                        y: baseline,
+                        font: piece.font,
+                        color: if piece.flags & MATH_ERROR != 0 { error } else { color },
+                        alpha,
+                    });
                 }
                 // Inline code, tags and highlights tint their text's content area; the tint may spread past it without moving text.
-                let kind = if piece.flags & CODE != 0 { CODE } else if piece.flags & TAG != 0 { TAG } else if piece.flags & HIGHLIGHT != 0 { HIGHLIGHT } else { 0 };
+                let kind = if piece.flags & CODE != 0 {
+                    CODE
+                } else if piece.flags & TAG != 0 {
+                    TAG
+                } else if piece.flags & HIGHLIGHT != 0 {
+                    HIGHLIGHT
+                } else {
+                    0
+                };
                 if background.as_ref().is_some_and(|b| kind != b.kind || (b.end - x).abs() > 0.5) {
                     flush(&mut background, &mut under);
                 }
                 if kind != 0 {
                     let size = if kind == CODE { piece.size } else { pixels };
-                    let spread = size * if kind == CODE { 0.12 } else if kind == TAG { 0.08 } else { 0.0 };
+                    let spread = size
+                        * if kind == CODE {
+                            0.12
+                        } else if kind == TAG {
+                            0.08
+                        } else {
+                            0.0
+                        };
                     match background.as_mut() {
                         Some(b) => b.end = x + piece.w,
-                        None => background = Some(Background { kind, x, end: x + piece.w, top: baseline - metrics.ascent, bottom: baseline + metrics.descent, spread, radius: size * if kind == HIGHLIGHT { 0.125 } else { 0.2 } }),
+                        None => {
+                            background = Some(Background {
+                                kind,
+                                x,
+                                end: x + piece.w,
+                                top: baseline - metrics.ascent,
+                                bottom: baseline + metrics.descent,
+                                spread,
+                                radius: size * if kind == HIGHLIGHT { 0.125 } else { 0.2 },
+                            })
+                        }
                     }
                 }
                 if piece.flags & LINK != 0 && !piece.text.trim().is_empty() {
@@ -616,7 +704,18 @@ fn text_ops(text: &str, font: DrawFont, pixels: f64, bounds: Rect, align: TextAl
 
 /// List markers hang left of the first row: a bullet dot, the item number, or a task checkbox.
 #[allow(clippy::too_many_arguments)]
-fn marker_ops(block: &Block, family: Family, pixels: f64, text_x: f64, baseline: f64, color: Rgba, backdrop: Rgba, runs: &mut Vec<TextRun>, ops: &mut Vec<PaintOp>, spots: &mut Vec<TextSpot>) {
+fn marker_ops(
+    block: &Block,
+    family: Family,
+    pixels: f64,
+    text_x: f64,
+    baseline: f64,
+    color: Rgba,
+    backdrop: Rgba,
+    runs: &mut Vec<TextRun>,
+    ops: &mut Vec<PaintOp>,
+    spots: &mut Vec<TextSpot>,
+) {
     let list = block.line.list.as_ref().expect("a list line");
     let marker = list.marker.as_ref().expect("a marker");
     let x = text_x - list.width * pixels / 16.0;
@@ -626,7 +725,9 @@ fn marker_ops(block: &Block, family: Family, pixels: f64, text_x: f64, baseline:
             let r = pixels * m::BULLET / 2.0;
             ops.push(decoration(circle(x + pixels * m::BULLET_INSET + r, middle, r), color, 0.6));
         }
-        Marker::Number(text) => runs.push(TextRun { text: text.clone(), x, y: baseline, font: markdown_font(family, pixels, 0), color, alpha: 0.6 }),
+        Marker::Number(text) => {
+            runs.push(TextRun { text: text.clone(), x, y: baseline, font: markdown_font(family, pixels, 0), color, alpha: 0.6 })
+        }
         Marker::Task { checked, at } => {
             let size = pixels * m::BOX;
             let top = middle - size / 2.0;
@@ -641,12 +742,37 @@ fn marker_ops(block: &Block, family: Family, pixels: f64, text_x: f64, baseline:
                 tick.move_to(point(20.0, 6.0));
                 tick.line_to(point(9.0, 17.0));
                 tick.line_to(point(4.0, 12.0));
-                ops.push(PaintOp::Path(PathOp { path: Arc::new(tick), fill: None, stroke: Some(backdrop), width: unit * 3.0, dash: None, alpha: 1.0, hatch: None, text: true }));
+                ops.push(PaintOp::Path(PathOp {
+                    path: Arc::new(tick),
+                    fill: None,
+                    stroke: Some(backdrop),
+                    width: unit * 3.0,
+                    dash: None,
+                    alpha: 1.0,
+                    hatch: None,
+                    text: true,
+                }));
             } else {
-                ops.push(PaintOp::Path(PathOp { path: Arc::new(round_rect(size - hair, size - hair, radius, x + hair / 2.0, top + hair / 2.0)), fill: None, stroke: Some(color), width: hair, dash: None, alpha: 0.6, hatch: None, text: true }));
+                ops.push(PaintOp::Path(PathOp {
+                    path: Arc::new(round_rect(size - hair, size - hair, radius, x + hair / 2.0, top + hair / 2.0)),
+                    fill: None,
+                    stroke: Some(color),
+                    width: hair,
+                    dash: None,
+                    alpha: 0.6,
+                    hatch: None,
+                    text: true,
+                }));
             }
             // A little slack around the box makes it easier to hit.
-            spots.push(TextSpot { x: x - hair * 2.0, y: top - hair * 2.0, w: size + hair * 4.0, h: size + hair * 4.0, target: None, task: Some(*at) });
+            spots.push(TextSpot {
+                x: x - hair * 2.0,
+                y: top - hair * 2.0,
+                w: size + hair * 4.0,
+                h: size + hair * 4.0,
+                target: None,
+                task: Some(*at),
+            });
         }
     }
 }
@@ -656,7 +782,18 @@ fn marker_ops(block: &Block, family: Family, pixels: f64, text_x: f64, baseline:
 #[allow(clippy::too_many_arguments)]
 fn head(kind: Arrowhead, x: f64, y: f64, angle: f64, size: f64, width: f64, color: Rgba, background: Rgba) -> Vec<PaintOp> {
     let at = |distance: f64, spread: f64| (x - (angle + spread).cos() * distance, y - (angle + spread).sin() * distance);
-    let both = |path: BezPath| PaintOp::Path(PathOp { path: Arc::new(path), fill: Some(color), stroke: Some(color), width, dash: None, alpha: 1.0, hatch: None, text: false });
+    let both = |path: BezPath| {
+        PaintOp::Path(PathOp {
+            path: Arc::new(path),
+            fill: Some(color),
+            stroke: Some(color),
+            width,
+            dash: None,
+            alpha: 1.0,
+            hatch: None,
+            text: false,
+        })
+    };
     match kind {
         Arrowhead::None => Vec::new(),
         Arrowhead::Arrow => {
@@ -694,7 +831,16 @@ fn head(kind: Arrowhead, x: f64, y: f64, angle: f64, size: f64, width: f64, colo
         Arrowhead::Dot => {
             let r = (width * 1.2).max(size * 0.22);
             let (cx, cy) = at(r * 0.6, 0.0);
-            vec![PaintOp::Path(PathOp { path: Arc::new(circle(cx, cy, r)), fill: Some(color), stroke: Some(background), width: width * 0.4, dash: None, alpha: 1.0, hatch: None, text: false })]
+            vec![PaintOp::Path(PathOp {
+                path: Arc::new(circle(cx, cy, r)),
+                fill: Some(color),
+                stroke: Some(background),
+                width: width * 0.4,
+                dash: None,
+                alpha: 1.0,
+                hatch: None,
+                text: false,
+            })]
         }
         Arrowhead::Bar => {
             let (a, b) = (at(size * 0.45, std::f64::consts::FRAC_PI_2), at(size * 0.45, -std::f64::consts::FRAC_PI_2));
@@ -714,9 +860,25 @@ fn freehand_input(points: &[f64]) -> Vec<[f64; 3]> {
 pub fn ink_outline(points: &[f64], size: crate::model::DrawSize, pen: bool, highlight: bool) -> BezPath {
     let input = freehand_input(points);
     let options = if highlight {
-        StrokeOptions { size: highlight_diameter(size), thinning: 0.0, smoothing: 0.6, streamline: 0.5, simulate_pressure: false, last: true, ..StrokeOptions::default() }
+        StrokeOptions {
+            size: highlight_diameter(size),
+            thinning: 0.0,
+            smoothing: 0.6,
+            streamline: 0.5,
+            simulate_pressure: false,
+            last: true,
+            ..StrokeOptions::default()
+        }
     } else {
-        StrokeOptions { size: ink_diameter(size), thinning: if pen { 0.62 } else { 0.5 }, smoothing: 0.62, streamline: 0.4, simulate_pressure: !pen, last: true, ..StrokeOptions::default() }
+        StrokeOptions {
+            size: ink_diameter(size),
+            thinning: if pen { 0.62 } else { 0.5 },
+            smoothing: 0.62,
+            streamline: 0.4,
+            simulate_pressure: !pen,
+            last: true,
+            ..StrokeOptions::default()
+        }
     };
     smooth_closed(&get_stroke(&input, &options))
 }
@@ -725,10 +887,13 @@ fn ops_for(shape: &Shape, palette: &'static Palette) -> Vec<PaintOp> {
     let color = css(palette.ink(shape.color));
     let background = css(palette.background);
     match &shape.kind {
-        ShapeKind::Highlight { points, pen } => vec![fill_op(ink_outline(points, shape.size, *pen, true), css(palette.highlight(shape.color)), 0.42)],
+        ShapeKind::Highlight { points, pen } => {
+            vec![fill_op(ink_outline(points, shape.size, *pen, true), css(palette.highlight(shape.color)), 0.42)]
+        }
         ShapeKind::Draw { points, pen, closed } => {
             let pairs: Vec<f64> = points.chunks_exact(3).flat_map(|p| [p[0], p[1]]).collect();
-            let mut ops = if *closed { fill_ops(&polygon_path(&pairs, true), shape.fill, color, palette, extent_of(points, 3)) } else { Vec::new() };
+            let mut ops =
+                if *closed { fill_ops(&polygon_path(&pairs, true), shape.fill, color, palette, extent_of(points, 3)) } else { Vec::new() };
             if shape.dash == DrawDash::Draw {
                 ops.push(fill_op(ink_outline(points, shape.size, *pen, false), color, 1.0));
             } else {
@@ -756,7 +921,17 @@ fn ops_for(shape: &Shape, palette: &'static Palette) -> Vec<PaintOp> {
             // Labels use the default ink (tldraw's labelColor), dark on solid fills.
             let solid = shape.fill == DrawFill::Solid;
             let ink = if solid { background } else { css(palette.ink(crate::model::DrawColor::Black)) };
-            ops.extend(text_ops(label, *font, font_pixels(shape.size, 1.0), label_box(shape).expect("label box"), *align, *vertical_align, ink, true, if solid { color } else { background }));
+            ops.extend(text_ops(
+                label,
+                *font,
+                font_pixels(shape.size, 1.0),
+                label_box(shape).expect("label box"),
+                *align,
+                *vertical_align,
+                ink,
+                true,
+                if solid { color } else { background },
+            ));
             ops
         }
         ShapeKind::Arrow { dx, dy, bend, start_head, end_head, label, font, .. } => {
@@ -774,7 +949,17 @@ fn ops_for(shape: &Shape, palette: &'static Palette) -> Vec<PaintOp> {
             // The label knocks the line out behind it.
             if let Some(label_rect) = label_box(shape) {
                 ops.push(fill_op(round_rect(label_rect.w, label_rect.h, 4.0, label_rect.x, label_rect.y), background, 1.0));
-                ops.extend(text_ops(label, *font, font_pixels(shape.size, 1.0), label_rect, TextAlign::Middle, TextAlign::Middle, css(palette.ink(crate::model::DrawColor::Black)), true, background));
+                ops.extend(text_ops(
+                    label,
+                    *font,
+                    font_pixels(shape.size, 1.0),
+                    label_rect,
+                    TextAlign::Middle,
+                    TextAlign::Middle,
+                    css(palette.ink(crate::model::DrawColor::Black)),
+                    true,
+                    background,
+                ));
             }
             ops
         }
@@ -782,13 +967,34 @@ fn ops_for(shape: &Shape, palette: &'static Palette) -> Vec<PaintOp> {
             let width = stroke_width(shape.size);
             vec![outline_op(&line_samples(points, *spline), false, shape.dash, width, color, &shape.id, f64::INFINITY)]
         }
-        ShapeKind::Text { text, w, h, font, align, auto_size, scale } => {
-            text_ops(text, *font, font_pixels(shape.size, *scale), Rect { x: 0.0, y: 0.0, w: *w, h: *h }, *align, TextAlign::Start, color, !auto_size, background)
-        }
+        ShapeKind::Text { text, w, h, font, align, auto_size, scale } => text_ops(
+            text,
+            *font,
+            font_pixels(shape.size, *scale),
+            Rect { x: 0.0, y: 0.0, w: *w, h: *h },
+            *align,
+            TextAlign::Start,
+            color,
+            !auto_size,
+            background,
+        ),
         ShapeKind::Note { text, w, h, font, align, vertical_align, scale } => {
             let radius = 6.0 * scale;
-            let mut ops = vec![fill_op(round_rect(*w, *h, radius, 0.0, 3.0 * scale), Rgba::BLACK, 0.28), fill_op(round_rect(*w, *h, radius, 0.0, 0.0), css(palette.note(shape.color)), 1.0)];
-            ops.extend(text_ops(text, *font, font_pixels(shape.size, *scale), label_box(shape).expect("label box"), *align, *vertical_align, css(palette.note_text), true, css(palette.note(shape.color))));
+            let mut ops = vec![
+                fill_op(round_rect(*w, *h, radius, 0.0, 3.0 * scale), Rgba::BLACK, 0.28),
+                fill_op(round_rect(*w, *h, radius, 0.0, 0.0), css(palette.note(shape.color)), 1.0),
+            ];
+            ops.extend(text_ops(
+                text,
+                *font,
+                font_pixels(shape.size, *scale),
+                label_box(shape).expect("label box"),
+                *align,
+                *vertical_align,
+                css(palette.note_text),
+                true,
+                css(palette.note(shape.color)),
+            ));
             ops
         }
         ShapeKind::Frame { w, h, name } => {

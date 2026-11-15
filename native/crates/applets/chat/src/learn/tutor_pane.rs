@@ -72,7 +72,12 @@ fn touches(change: &vault_index::Change) -> bool {
 }
 
 impl TutorPane {
-    pub fn new(workspace: Option<crate::chat::workspace_api::Workspace>, state: &Map<String, Value>, _window: &mut Window, cx: &mut Context<Self>) -> TutorPane {
+    pub fn new(
+        workspace: Option<crate::chat::workspace_api::Workspace>,
+        state: &Map<String, Value>,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> TutorPane {
         let vault = crate::appearance::vault(cx).map(Path::to_owned);
         let mut subscriptions = Vec::new();
         if let Some(vault) = &vault {
@@ -142,7 +147,13 @@ impl TutorPane {
                 this.scans += 1;
                 // A lesson that went away (or none chosen yet): the first with a tutor.
                 if this.lesson.as_ref().is_none_or(|l| this.library.lesson_at(l).is_none()) {
-                    let first = this.library.lessons.iter().find(|l| l.lesson.tutor.is_some()).or(this.library.lessons.first()).map(|l| l.lesson.path.clone());
+                    let first = this
+                        .library
+                        .lessons
+                        .iter()
+                        .find(|l| l.lesson.tutor.is_some())
+                        .or(this.library.lessons.first())
+                        .map(|l| l.lesson.path.clone());
                     if first != this.lesson {
                         this.lesson = first;
                         this.chat = None;
@@ -208,7 +219,8 @@ impl TutorPane {
             return;
         }
         let chats = self.lesson_chats();
-        let show = chat.filter(|c| chats.contains(c)).or_else(|| self.vault.as_ref().and_then(|v| agents::chat_used_last(v, lesson, &chats, cx)));
+        let show =
+            chat.filter(|c| chats.contains(c)).or_else(|| self.vault.as_ref().and_then(|v| agents::chat_used_last(v, lesson, &chats, cx)));
         match (&self.chat, show) {
             (Some(view), Some(show)) => {
                 let view = view.clone();
@@ -249,7 +261,10 @@ impl TutorPane {
         if let Some(show) = &show {
             state.insert("threadId".into(), Value::String(show.clone()));
         }
-        let view = cx.new(|cx| ChatPane::new_in(vault.clone(), Space::Learn, true, self.workspace.clone(), &state, window, cx).expect("the Learn store opened above"));
+        let view = cx.new(|cx| {
+            ChatPane::new_in(vault.clone(), Space::Learn, true, self.workspace.clone(), &state, window, cx)
+                .expect("the Learn store opened above")
+        });
         let me = cx.entity().downgrade();
         view.update(cx, |pane, cx| {
             pane.set_placeholder("Message your tutor", cx);
@@ -446,7 +461,13 @@ impl TutorPane {
             .children(stage.map(|s| div().flex_none().truncate().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(s)))
             .child(div().flex_1())
             .when_some(open, |d, lesson| {
-                d.child(ui::Button::new("tutor-open-lesson").icon("network").ghost().tooltip("The lesson in Learn").on_click(cx.listener(move |_, _, _, cx| cx.emit(TutorEvent::OpenLesson(lesson.clone())))))
+                d.child(
+                    ui::Button::new("tutor-open-lesson")
+                        .icon("network")
+                        .ghost()
+                        .tooltip("The lesson in Learn")
+                        .on_click(cx.listener(move |_, _, _, cx| cx.emit(TutorEvent::OpenLesson(lesson.clone())))),
+                )
             })
     }
 }
@@ -465,7 +486,14 @@ impl Render for TutorPane {
                 } else {
                     ("No tutor yet", "This lesson has no tutor yet. Open it in Learn and start one from the Tutor popup.".to_owned())
                 };
-                div().flex_1().flex().items_center().justify_center().p_6().child(ui::EmptyState::new(title).icon("graduation-cap").description(description)).into_any_element()
+                div()
+                    .flex_1()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p_6()
+                    .child(ui::EmptyState::new(title).icon("graduation-cap").description(description))
+                    .into_any_element()
             }
         };
         div()

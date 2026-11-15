@@ -37,12 +37,7 @@ impl TabRecency {
             if group.views.contains(old_active) {
                 continue;
             }
-            let siblings: Vec<String> = old
-                .views
-                .iter()
-                .filter(|id| *id == old_active || group.views.contains(id))
-                .cloned()
-                .collect();
+            let siblings: Vec<String> = old.views.iter().filter(|id| *id == old_active || group.views.contains(id)).cloned().collect();
             if let Some(successor) = self.successor(old_active, &siblings) {
                 group.active_view = Some(successor.clone());
                 selected.push(successor);

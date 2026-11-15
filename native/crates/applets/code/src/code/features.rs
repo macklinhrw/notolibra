@@ -94,7 +94,17 @@ impl EditorFeatures {
     /// A notebook cell's: colours and language features, no line numbers,
     /// as tall as its text.
     pub const fn cell() -> Self {
-        EditorFeatures { line_numbers: false, folding: false, scrollbars: false, find: false, grow: true, current_line: false, focus_only: true, context: Some("NotebookCell"), ..Self::full() }
+        EditorFeatures {
+            line_numbers: false,
+            folding: false,
+            scrollbars: false,
+            find: false,
+            grow: true,
+            current_line: false,
+            focus_only: true,
+            context: Some("NotebookCell"),
+            ..Self::full()
+        }
     }
 
     /// Code shown, not edited (outputs, previews): colours only.

@@ -12,7 +12,24 @@
 use super::{ChatPane, Row};
 use gpui_kit::*;
 
-actions!(chat_pane, [NextMessage, PreviousMessage, FirstMessage, LastMessage, CopyMessage, ScrollChatDown, ScrollChatUp, HalfPageChatDown, HalfPageChatUp, StopReply, EditLastQueued, ChatBack, ChatForward]);
+actions!(
+    chat_pane,
+    [
+        NextMessage,
+        PreviousMessage,
+        FirstMessage,
+        LastMessage,
+        CopyMessage,
+        ScrollChatDown,
+        ScrollChatUp,
+        HalfPageChatDown,
+        HalfPageChatUp,
+        StopReply,
+        EditLastQueued,
+        ChatBack,
+        ChatForward
+    ]
+);
 
 /// The chats viewed before and after the one shown: Back and Forward go
 /// through them as a browser's history does (docs/keymaps.md → Chat).

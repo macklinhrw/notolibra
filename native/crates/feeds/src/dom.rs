@@ -12,7 +12,10 @@ pub type Id = usize;
 pub enum Data {
     Root,
     /// Lower-case local name and attributes, in order.
-    Element { name: String, attrs: Vec<(String, String)> },
+    Element {
+        name: String,
+        attrs: Vec<(String, String)>,
+    },
     Text(String),
 }
 
@@ -42,7 +45,10 @@ impl Dom {
     /// Comments, doctypes and processing instructions are left out (the
     /// sanitizer and Turndown drop them anyway).
     pub fn parse_body(html: &str) -> Dom {
-        let opts = html5ever::ParseOpts { tree_builder: html5ever::tree_builder::TreeBuilderOpts { scripting_enabled: false, ..Default::default() }, ..Default::default() };
+        let opts = html5ever::ParseOpts {
+            tree_builder: html5ever::tree_builder::TreeBuilderOpts { scripting_enabled: false, ..Default::default() },
+            ..Default::default()
+        };
         let rc = html5ever::parse_document(RcDom::default(), opts).one(html);
         let mut dom = Dom::new();
         if let Some(body) = find_body(&rc.document) {

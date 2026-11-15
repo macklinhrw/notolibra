@@ -58,7 +58,9 @@ fn item(line: &str) -> Option<Item<'_>> {
     }
     let body = &after[space_len..];
     let checkbox = match body.as_bytes() {
-        [b'[', c @ (b' ' | b'x' | b'X'), b']', rest @ ..] if rest.is_empty() || rest[0] == b' ' => Some((*c != b' ', 3 + usize::from(!rest.is_empty()))),
+        [b'[', c @ (b' ' | b'x' | b'X'), b']', rest @ ..] if rest.is_empty() || rest[0] == b' ' => {
+            Some((*c != b' ', 3 + usize::from(!rest.is_empty())))
+        }
         _ => None,
     };
     Some(Item { indent: &line[..indent_len], marker: &rest[..marker_len], space: &after[..space_len], checkbox })

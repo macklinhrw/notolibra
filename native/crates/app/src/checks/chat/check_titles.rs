@@ -8,11 +8,11 @@
 //! and leaves the note's file name; Settings → Chat has the switch.
 
 use crate::checks::chat::check::*;
-#[allow(unused_imports)]
-use gpui_kit::*;
+use crate::checks::code::check::CMD;
 #[allow(unused_imports)]
 use chat_model::Role;
-use crate::checks::code::check::CMD;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 const DOWN: u16 = 125;
 const RETURN: u16 = 36;
@@ -29,8 +29,25 @@ fn exec_runs(r: &Run) -> Vec<serde_json::Value> {
 /// AppKit's synthetic events can't carry the right button, so the press goes to gpui.
 async fn right_click(r: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     r.d.with_window(cx, |window, cx| {
-        window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position: at, modifiers: Default::default(), click_count: 1, first_mouse: false }), cx);
-        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position: at, modifiers: Default::default(), click_count: 1 }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Default::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Default::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
     });
     r.d.frames(250, cx).await;
 }
@@ -75,13 +92,21 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     r.d.until(8000, cx, |cx| title_and_note(r, pane, cx).1.is_some()).await;
     let (_, note) = title_and_note(r, pane, cx);
     let note = note.unwrap_or_default();
-    r.d.ok("the conversation note is created under the generated title", note.starts_with("Conversations/") && note.ends_with(" Garden Bed Layout.md") && r.vault.join(&note).is_file(), &note);
+    r.d.ok(
+        "the conversation note is created under the generated title",
+        note.starts_with("Conversations/") && note.ends_with(" Garden Bed Layout.md") && r.vault.join(&note).is_file(),
+        &note,
+    );
     let runs = exec_runs(r);
     let flags = runs.first().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
     let has = |flag: &str| flags.iter().any(|a| a == flag);
     r.d.ok(
         "the title is one ephemeral, read-only Codex run with the small model",
-        runs.len() == 1 && has("--ephemeral") && has("read-only") && has(chat_runtime::titles::CODEX_TITLE_MODEL) && has("model_reasoning_effort=\"low\""),
+        runs.len() == 1
+            && has("--ephemeral")
+            && has("read-only")
+            && has(chat_runtime::titles::CODEX_TITLE_MODEL)
+            && has("model_reasoning_effort=\"low\""),
         format!("{} runs {flags:?}", runs.len()),
     );
     r.d.frames(200, cx).await;
@@ -112,18 +137,44 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
         r.d.frames(100, cx).await;
     }
     let titling = cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&renamed_chat).is_some_and(|t| t.titling.is_some()));
-    let renamed = cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&renamed_chat).map(|t| t.record.meta.title.clone())).unwrap_or_default();
-    r.d.ok("Rename… in the list renames the chat while its title is generated", row.is_some() && titling && renamed == "My budget", format!("{row:?} titling {titling} {renamed}"));
+    let renamed = cx
+        .update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&renamed_chat).map(|t| t.record.meta.title.clone()))
+        .unwrap_or_default();
+    r.d.ok(
+        "Rename… in the list renames the chat while its title is generated",
+        row.is_some() && titling && renamed == "My budget",
+        format!("{row:?} titling {titling} {renamed}"),
+    );
     let settled =
-        r.d.until(10_000, cx, |cx| cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&renamed_chat).is_some_and(|t| t.titling.is_none() && t.record.meta.note.is_some())))
-            .await
-            .is_some();
+        r.d.until(10_000, cx, |cx| {
+            cx.update(|cx| {
+                pane.read(cx)
+                    .hub()
+                    .read(cx)
+                    .service
+                    .engine()
+                    .thread(&renamed_chat)
+                    .is_some_and(|t| t.titling.is_none() && t.record.meta.note.is_some())
+            })
+        })
+        .await
+        .is_some();
     let (title, note) = cx
         .update(|cx| {
-            pane.read(cx).hub().read(cx).service.engine().thread(&renamed_chat).map(|t| (t.record.meta.title.clone(), t.record.meta.note.as_ref().map(|n| n.path.clone()).unwrap_or_default()))
+            pane.read(cx)
+                .hub()
+                .read(cx)
+                .service
+                .engine()
+                .thread(&renamed_chat)
+                .map(|t| (t.record.meta.title.clone(), t.record.meta.note.as_ref().map(|n| n.path.clone()).unwrap_or_default()))
         })
         .unwrap_or_default();
-    r.d.ok("the generated title doesn't overwrite the rename, and the note takes the user's name", settled && title == "My budget" && note.ends_with(" My budget.md"), format!("{title} {note}"));
+    r.d.ok(
+        "the generated title doesn't overwrite the rename, and the note takes the user's name",
+        settled && title == "My budget" && note.ends_with(" My budget.md"),
+        format!("{title} {note}"),
+    );
     hide_list(r, pane, cx).await;
 
     // ---- Regenerate title from the row menu: the chat only ----
@@ -156,7 +207,9 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
     );
     r.d.until(4000, cx, |cx| title_and_note(r, pane, cx).1.is_some()).await;
     let (_, after) = title_and_note(r, pane, cx);
-    let notes: Vec<String> = std::fs::read_dir(r.vault.join("Conversations")).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default();
+    let notes: Vec<String> = std::fs::read_dir(r.vault.join("Conversations"))
+        .map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
     r.d.ok(
         "the note keeps its file name (no file is renamed or added)",
         after.as_deref() == Some(note_path_of(&notes, "Garden Bed Layout").as_str()) && !notes.iter().any(|n| n.contains("Compost")),
@@ -166,8 +219,14 @@ pub async fn title_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp
 
     // ---- Settings → Chat ----
     let settings = note_model::settings::Settings::default();
-    let row = crate::settings_dialog::rows(&settings, None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular).into_iter().find(|row| row.id == "chatGeneratedTitles");
-    r.d.ok("Settings → Chat has “Name new chats for me”, on by default", row.is_some_and(|row| matches!(row.control, crate::settings_dialog::Control::Toggle { value: true, .. })), "no row");
+    let row = crate::settings_dialog::rows(&settings, None, crate::keymap::Mode::Regular, crate::keymap::Mode::Regular)
+        .into_iter()
+        .find(|row| row.id == "chatGeneratedTitles");
+    r.d.ok(
+        "Settings → Chat has “Name new chats for me”, on by default",
+        row.is_some_and(|row| matches!(row.control, crate::settings_dialog::Control::Toggle { value: true, .. })),
+        "no row",
+    );
 
     text_model_steps(r, pane, cx).await;
 }
@@ -183,7 +242,12 @@ async fn titled(r: &Run, pane: &Entity<ChatPane>, message: &str, title: &str, cx
 
 fn claude_titles() -> Vec<serde_json::Value> {
     let log = scratch_dir().join("claude.jsonl");
-    std::fs::read_to_string(log).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok()).filter(|e| e["type"] == "title").collect()
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|e| e["type"] == "title")
+        .collect()
 }
 
 fn arg_after<'a>(args: &'a [serde_json::Value], flag: &str) -> Option<&'a str> {
@@ -199,9 +263,20 @@ async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     use chat_model::text_generation::TextModel;
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     let opened = text_check::open(&r.d, cx).await;
-    let ready = r.d.until(10000, cx, |cx| cx.update(|cx| hub.read(cx).service.claude.state == ProviderState::Ready && hub.read(cx).service.codex.state == ProviderState::Ready)).await.is_some();
+    let ready =
+        r.d.until(10000, cx, |cx| {
+            cx.update(|cx| {
+                hub.read(cx).service.claude.state == ProviderState::Ready && hub.read(cx).service.codex.state == ProviderState::Ready
+            })
+        })
+        .await
+        .is_some();
     let default = cx.update(|cx| model_picker::text_model(TextFeature::Text, cx));
-    r.d.ok("Settings → Text generation's default is the small model of the provider new chats start on (Codex here)", opened && ready && default == TextModel::default_for(ProviderId::Codex), format!("{opened} {ready} {default:?}"));
+    r.d.ok(
+        "Settings → Text generation's default is the small model of the provider new chats start on (Codex here)",
+        opened && ready && default == TextModel::default_for(ProviderId::Codex),
+        format!("{opened} {ready} {default:?}"),
+    );
     let chosen = text_check::choose_model(&r.d, TextFeature::Text, "fake model", cx).await;
     let effort = text_check::choose_effort(&r.d, TextFeature::Text, "high", cx).await;
     text_check::close(&r.d, cx).await;
@@ -209,7 +284,11 @@ async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
     r.d.ok(
         "the text generation model and effort chosen in Settings write the title (Codex: --model and model_reasoning_effort)",
-        chosen && effort && done && arg_after(&flags, "--model") == Some("fake-model") && flags.iter().any(|a| a == "model_reasoning_effort=\"high\""),
+        chosen
+            && effort
+            && done
+            && arg_after(&flags, "--model") == Some("fake-model")
+            && flags.iter().any(|a| a == "model_reasoning_effort=\"high\""),
         format!("{chosen} {effort} {done} {flags:?}"),
     );
 
@@ -225,7 +304,13 @@ async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     let flags = runs.last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
     r.d.ok(
         "a Codex chat's title is written by the chosen Claude model at its effort (--model, --effort)",
-        chosen && effort && done && codex_chat && runs.len() == before + 1 && arg_after(&flags, "--model") == Some("claude-opus-5-5") && arg_after(&flags, "--effort") == Some("max"),
+        chosen
+            && effort
+            && done
+            && codex_chat
+            && runs.len() == before + 1
+            && arg_after(&flags, "--model") == Some("claude-opus-5-5")
+            && arg_after(&flags, "--effort") == Some("max"),
         format!("{chosen} {effort} {done} codex chat {codex_chat} {flags:?}"),
     );
 
@@ -235,7 +320,9 @@ async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
     r.d.ok(
         "with the chosen provider signed out, the title falls back to an available provider's small model",
-        done && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && flags.iter().any(|a| a == "model_reasoning_effort=\"low\"") && claude_titles().len() == before + 1,
+        done && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL)
+            && flags.iter().any(|a| a == "model_reasoning_effort=\"low\"")
+            && claude_titles().len() == before + 1,
         format!("{done} {flags:?}"),
     );
     hub.update(cx, |hub, _| hub.service.probe_provider(ProviderId::Claude));
@@ -249,7 +336,11 @@ async fn text_model_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     let flags = exec_runs(r).last().and_then(|e| e["args"].as_array().cloned()).unwrap_or_default();
     r.d.ok(
         "Reset returns titles to the default small model",
-        reset && model_picker::text_model_setting(TextFeature::Text).is_none() && done && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL) && claude_titles().len() == before + 1,
+        reset
+            && model_picker::text_model_setting(TextFeature::Text).is_none()
+            && done
+            && arg_after(&flags, "--model") == Some(chat_runtime::titles::CODEX_TITLE_MODEL)
+            && claude_titles().len() == before + 1,
         format!("{reset} {done} {flags:?}"),
     );
 }

@@ -462,7 +462,9 @@ impl Importer for CookiesImporter {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let cx = ImportContext::for_test(profile, DataKind::Cookies, &snapshots, &cancel);
         match read(&cx) {
-            Ok(Some(source)) if !source.cookies.is_empty() => Probe::Available { detail: Some(count_label(source.cookies.len() as u64, "cookie", "cookies")) },
+            Ok(Some(source)) if !source.cookies.is_empty() => {
+                Probe::Available { detail: Some(count_label(source.cookies.len() as u64, "cookie", "cookies")) }
+            }
             Ok(_) => Probe::Unavailable("No cookies".into()),
             Err(error) => Probe::Unavailable(error.to_string()),
         }
@@ -649,7 +651,10 @@ mod tests {
 
     #[test]
     fn parses_partition_keys_and_attributes() {
-        assert_eq!(parse_partition_key("(https,example.com,8443,f)"), Some(Partition { top_level_site: "https://example.com".into(), cross_site_ancestor: true }));
+        assert_eq!(
+            parse_partition_key("(https,example.com,8443,f)"),
+            Some(Partition { top_level_site: "https://example.com".into(), cross_site_ancestor: true })
+        );
         assert_eq!(parse_partition_key("(file,)"), None);
         assert_eq!(parse_partition_key("(resource,x)"), None);
         let attributes = parse_suffix("^partitionKey=%28https%2Cexample.com%29&userContextId=3");
@@ -665,7 +670,10 @@ mod tests {
         let store = Arc::new(MapStore::default());
         let mut registry = Registry::new();
         registry.register(Arc::new(CookiesImporter::new(store.clone())));
-        assert_eq!(registry.available(&profile), [(DataKind::Cookies, Probe::Available { detail: Some(format!("{} cookies", fixtures::IMPORTED_COOKIES)) })]);
+        assert_eq!(
+            registry.available(&profile),
+            [(DataKind::Cookies, Probe::Available { detail: Some(format!("{} cookies", fixtures::IMPORTED_COOKIES)) })]
+        );
         let before = std::fs::read(profile.path.join("cookies.sqlite")).unwrap();
         let request = ImportRequest { profile: profile.clone(), kinds: vec![DataKind::Cookies] };
         let report = registry.run(&request, &|_| {}, &AtomicBool::new(false), &Decline);

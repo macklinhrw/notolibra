@@ -35,15 +35,15 @@
 //!   floating where it was, else where a new tab opens.
 
 use super::render::{self, HEADER_HEIGHT};
+use super::ribbon::builder::{Catalog, CatalogItem, Text};
 use super::{PaneContent, PaneWorkspace, ToggleFloat, pane_layers, uuid};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use ui::StyledExt as _;
+use note_model::ribbon::RibbonEntry;
 use pane_layout::floating;
 use pane_layout::geometry::{self, Bounds as LayoutBounds};
 use pane_layout::layout::Group;
-use super::ribbon::builder::{Catalog, CatalogItem, Text};
-use note_model::ribbon::RibbonEntry;
 use std::collections::HashSet;
+use ui::StyledExt as _;
 use ui::{Button, Tip};
 
 /// A minimized group as the ribbon's Minimized tabs panel lists it.
@@ -79,7 +79,14 @@ pub enum DrawerAction {
 const SETTING: &str = "pane-drawer";
 
 impl DrawerAction {
-    pub const ALL: [DrawerAction; 6] = [DrawerAction::Maximize, DrawerAction::FloatTab, DrawerAction::FloatPane, DrawerAction::MinimizePane, DrawerAction::TogglePane, DrawerAction::SearchTabs];
+    pub const ALL: [DrawerAction; 6] = [
+        DrawerAction::Maximize,
+        DrawerAction::FloatTab,
+        DrawerAction::FloatPane,
+        DrawerAction::MinimizePane,
+        DrawerAction::TogglePane,
+        DrawerAction::SearchTabs,
+    ];
     const IDS: [&'static str; 6] = ["maximize", "float-tab", "float-pane", "minimize-pane", "toggle-pane", "search-tabs"];
 
     fn from_key(key: &str) -> Option<DrawerAction> {
@@ -418,7 +425,9 @@ impl PaneWorkspace {
                 let title = self.title(&shown);
                 let chat = pane.state.get(crate::app_tools::tab_control::OWNER_KEY).and_then(serde_json::Value::as_str);
                 let address = match self.contents.get(&shown) {
-                    Some(PaneContent::Browser(browser)) => Some(browser.read(cx).page.lock().unwrap().url.clone()).filter(|u| !u.is_empty()),
+                    Some(PaneContent::Browser(browser)) => {
+                        Some(browser.read(cx).page.lock().unwrap().url.clone()).filter(|u| !u.is_empty())
+                    }
                     _ => None,
                 }
                 .or_else(|| (pane.kind == "browser").then(|| pane.resource.clone()).flatten());
@@ -427,7 +436,9 @@ impl PaneWorkspace {
                     title: title.title.to_string(),
                     kind: pane.kind.clone(),
                     favicon: title.favicon.clone(),
-                    site: address.map(|a| crate::app_tools::tab_control::site(&a)).or_else(|| (pane.kind != "browser").then(|| pane.resource.clone()).flatten()),
+                    site: address
+                        .map(|a| crate::app_tools::tab_control::site(&a))
+                        .or_else(|| (pane.kind != "browser").then(|| pane.resource.clone()).flatten()),
                     agent: chat.map(|chat| crate::app_tools::tab_control::chat_title(vault.as_deref(), chat, cx)),
                     tabs: m.group.views.len(),
                 })
@@ -534,7 +545,11 @@ impl PaneWorkspace {
     /// Each floating pane's rectangle, bottom to top: the whole workspace
     /// for a maximized one.
     pub(super) fn float_targets(&self) -> Vec<(String, Bounds<Pixels>)> {
-        self.layout.floating.iter().map(|f| (f.group.id.clone(), render::snapped(render::to_pixels(self.float_rect(&f.group.id).unwrap_or(f.bounds))))).collect()
+        self.layout
+            .floating
+            .iter()
+            .map(|f| (f.group.id.clone(), render::snapped(render::to_pixels(self.float_rect(&f.group.id).unwrap_or(f.bounds)))))
+            .collect()
     }
 
     /// Where a floating pane is: its rectangle, or the workspace while
@@ -589,7 +604,10 @@ impl PaneWorkspace {
                 plan.pages.push((page, id.clone(), true));
             }
             let reach = px(GRAB);
-            let bands = Bounds::new(point(in_window.origin.x - reach, in_window.origin.y - reach), size(rect.size.width + reach * 2., rect.size.height + reach * 2.));
+            let bands = Bounds::new(
+                point(in_window.origin.x - reach, in_window.origin.y - reach),
+                size(rect.size.width + reach * 2., rect.size.height + reach * 2.),
+            );
             plan.floats.push((id, bands));
         }
         elements
@@ -656,10 +674,18 @@ impl PaneWorkspace {
             let (w, h) = (f32::from(rect.size.width) + 2. * GRAB, f32::from(rect.size.height) + 2. * GRAB);
             let corner = 2. * GRAB + 6.;
             band = match (left, right, top, bottom) {
-                (true, false, false, false) => band.left_0().top(px(corner)).w(px(2. * GRAB)).h(px((h - 2. * corner).max(0.))).cursor_ew_resize(),
-                (false, true, false, false) => band.right_0().top(px(corner)).w(px(2. * GRAB)).h(px((h - 2. * corner).max(0.))).cursor_ew_resize(),
-                (false, false, true, false) => band.top_0().left(px(corner)).h(px(2. * GRAB)).w(px((w - 2. * corner).max(0.))).cursor_ns_resize(),
-                (false, false, false, true) => band.bottom_0().left(px(corner)).h(px(2. * GRAB)).w(px((w - 2. * corner).max(0.))).cursor_ns_resize(),
+                (true, false, false, false) => {
+                    band.left_0().top(px(corner)).w(px(2. * GRAB)).h(px((h - 2. * corner).max(0.))).cursor_ew_resize()
+                }
+                (false, true, false, false) => {
+                    band.right_0().top(px(corner)).w(px(2. * GRAB)).h(px((h - 2. * corner).max(0.))).cursor_ew_resize()
+                }
+                (false, false, true, false) => {
+                    band.top_0().left(px(corner)).h(px(2. * GRAB)).w(px((w - 2. * corner).max(0.))).cursor_ns_resize()
+                }
+                (false, false, false, true) => {
+                    band.bottom_0().left(px(corner)).h(px(2. * GRAB)).w(px((w - 2. * corner).max(0.))).cursor_ns_resize()
+                }
                 _ => {
                     let band = band.w(px(corner)).h(px(corner));
                     let band = if left { band.left_0() } else { band.right_0() };
@@ -668,10 +694,13 @@ impl PaneWorkspace {
                 }
             };
             let group = id.clone();
-            band.on_mouse_down(MouseButton::Left, cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                cx.stop_propagation();
-                this.float_edge_pressed(&group, (left, right, top, bottom), event, window, cx);
-            }))
+            band.on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.float_edge_pressed(&group, (left, right, top, bottom), event, window, cx);
+                }),
+            )
         };
         div()
             .id(SharedString::from(format!("float-{}", group.id)))
@@ -687,17 +716,23 @@ impl PaneWorkspace {
             // listener misses presses its content keeps from hovering it.
             .child({
                 let workspace = cx.entity().downgrade();
-                canvas(|_, _, _| (), move |bounds, _, window, _| {
-                    let (workspace, active) = (workspace.clone(), active.clone());
-                    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                        if phase != DispatchPhase::Capture || !bounds.contains(&event.position) || !pane_layers::topmost_at(surface, event.position) {
-                            return;
-                        }
-                        if let Some(active) = &active {
-                            let _ = workspace.update(cx, |this, cx| this.activate(active, false, window, cx));
-                        }
-                    });
-                })
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let (workspace, active) = (workspace.clone(), active.clone());
+                        window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                            if phase != DispatchPhase::Capture
+                                || !bounds.contains(&event.position)
+                                || !pane_layers::topmost_at(surface, event.position)
+                            {
+                                return;
+                            }
+                            if let Some(active) = &active {
+                                let _ = workspace.update(cx, |this, cx| this.activate(active, false, window, cx));
+                            }
+                        });
+                    },
+                )
                 .absolute()
                 .size_full()
             })
@@ -724,7 +759,8 @@ impl PaneWorkspace {
         if floating {
             choices.push(("dock".into(), "pin", crate::keymap::tip(Tip::new("Dock"), "pane::ToggleFloat", cx), None));
         }
-        let chosen: Vec<DrawerAction> = drawer_layout(cx).iter().filter(|e| e.visible).filter_map(|e| DrawerAction::from_key(&e.id)).collect();
+        let chosen: Vec<DrawerAction> =
+            drawer_layout(cx).iter().filter(|e| e.visible).filter_map(|e| DrawerAction::from_key(&e.id)).collect();
         // A maximized pane always offers Restore panes, first when hidden.
         let restore_hidden = maximized && !chosen.contains(&DrawerAction::Maximize);
         for action in restore_hidden.then_some(DrawerAction::Maximize).into_iter().chain(chosen) {
@@ -740,7 +776,11 @@ impl PaneWorkspace {
                 choices.push((action.key().into(), if shown { "eye" } else { "eye-off" }, tip, Some(action)));
                 continue;
             }
-            let (icon, label) = if action == DrawerAction::Maximize && maximized { ("minimize-2", "Restore panes") } else { (action.icon(), action.label()) };
+            let (icon, label) = if action == DrawerAction::Maximize && maximized {
+                ("minimize-2", "Restore panes")
+            } else {
+                (action.icon(), action.label())
+            };
             let tip = action.shortcut().map_or_else(|| Tip::new(label), |id| crate::keymap::tip(Tip::new(label), id, cx));
             choices.push((action.key().into(), icon, tip, Some(action)));
         }
@@ -752,10 +792,14 @@ impl PaneWorkspace {
     /// Maximize pane on a maximized one).
     pub(super) fn render_drawer_button(&mut self, group: &Group, cx: &mut Context<Self>) -> AnyElement {
         let id = group.id.clone();
-        let button = Button::new(SharedString::from(format!("maximize-{id}"))).icon("panels-top-left").quiet().tooltip("Maximize, float or minimize");
+        let button = Button::new(SharedString::from(format!("maximize-{id}")))
+            .icon("panels-top-left")
+            .quiet()
+            .tooltip("Maximize, float or minimize");
         let open = self.drawer_open.as_deref() == Some(id.as_str());
         let choices = self.drawer_choices(group, cx);
-        let targets = if open && self.drawer_choosing { super::menus::toggle_choices(self, super::toggles::Slot::Right) } else { Vec::new() };
+        let targets =
+            if open && self.drawer_choosing { super::menus::toggle_choices(self, super::toggles::Slot::Right) } else { Vec::new() };
         let drawer_id = id.clone();
         let workspace = cx.entity().downgrade();
         let popover = ui::menu::Popover::new(SharedString::from(format!("drawer-{id}")))
@@ -781,7 +825,9 @@ impl PaneWorkspace {
                 // Choosing Show or hide pane's target, in place of the buttons.
                 if !targets.is_empty() {
                     let c = *ui::colors(cx);
-                    column = column.min_w(px(220.)).max_w(px(340.)).child(div().px(px(8.)).py(px(4.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Show or hide pane"));
+                    column = column.min_w(px(220.)).max_w(px(340.)).child(
+                        div().px(px(8.)).py(px(4.)).text_style(ui::Type::Caption).text_color(c.muted_foreground).child("Show or hide pane"),
+                    );
                     for (index, (target, label, checked)) in targets.iter().cloned().enumerate() {
                         let workspace = workspace.clone();
                         column = column.child(
@@ -793,14 +839,24 @@ impl PaneWorkspace {
                                         this.set_toggle_target(super::toggles::Slot::Right, target.clone(), cx);
                                     });
                                 })
-                                .child(ui::ListItem::new(SharedString::from(format!("drawer-target-{index}")), label).when(checked, |item| item.trailing(ui::Icon::new("check")))),
+                                .child(
+                                    ui::ListItem::new(SharedString::from(format!("drawer-target-{index}")), label)
+                                        .when(checked, |item| item.trailing(ui::Icon::new("check"))),
+                                ),
                         );
                     }
                     return column;
                 }
                 if choices.is_empty() {
                     let c = *ui::colors(cx);
-                    column = column.child(div().p(px(6.)).w(px(160.)).text_style(ui::Type::Small).text_color(c.muted_foreground).child("No buttons. Choose them in Settings → Pane drawer."));
+                    column = column.child(
+                        div()
+                            .p(px(6.))
+                            .w(px(160.))
+                            .text_style(ui::Type::Small)
+                            .text_color(c.muted_foreground)
+                            .child("No buttons. Choose them in Settings → Pane drawer."),
+                    );
                 }
                 for (key, icon, tip, action) in choices.iter().cloned() {
                     let (workspace, id) = (workspace.clone(), id.clone());
@@ -847,7 +903,17 @@ mod tests {
         let layout = parse_drawer("float-pane:1,maximize:0,minimize-tab:1,float-pane:0");
         let ids: Vec<(&str, bool)> = layout.iter().map(|e| (e.id.as_str(), e.visible)).collect();
         // Unknown and repeated ids go; missing ones are added, shown.
-        assert_eq!(ids, [("float-pane", true), ("maximize", false), ("float-tab", true), ("minimize-pane", true), ("toggle-pane", true), ("search-tabs", true)]);
+        assert_eq!(
+            ids,
+            [
+                ("float-pane", true),
+                ("maximize", false),
+                ("float-tab", true),
+                ("minimize-pane", true),
+                ("toggle-pane", true),
+                ("search-tabs", true)
+            ]
+        );
         assert_eq!(parse_drawer(&format_drawer(&layout)), layout);
         assert_eq!(parse_drawer(""), default_drawer());
     }

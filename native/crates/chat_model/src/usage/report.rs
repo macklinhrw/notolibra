@@ -40,7 +40,10 @@ impl Window {
             return Window { days, since_day: day_of(since), until_day: day_of(until), hours: Some((since, until)) };
         }
         // Calendar arithmetic: subtracting milliseconds crosses DST days wrongly.
-        let since_day = chrono::NaiveDate::parse_from_str(&until_day, "%Y-%m-%d").ok().and_then(|d| d.checked_sub_days(chrono::Days::new(days as u64 - 1))).map_or_else(|| until_day.clone(), |d| d.format("%Y-%m-%d").to_string());
+        let since_day = chrono::NaiveDate::parse_from_str(&until_day, "%Y-%m-%d")
+            .ok()
+            .and_then(|d| d.checked_sub_days(chrono::Days::new(days as u64 - 1)))
+            .map_or_else(|| until_day.clone(), |d| d.format("%Y-%m-%d").to_string());
         Window { days, since_day, until_day, hours: None }
     }
 
@@ -96,11 +99,7 @@ impl ModelTotals {
 
     /// `modelShare`: no cost share when the cost is unknown.
     pub fn share(&self, tokens: bool) -> Option<f64> {
-        if tokens {
-            Some(self.token_share)
-        } else {
-            (!self.cost_unknown()).then_some(self.cost_share)
-        }
+        if tokens { Some(self.token_share) } else { (!self.cost_unknown()).then_some(self.cost_share) }
     }
 
     /// `cacheHitRate`: cache writes count as misses.
@@ -234,7 +233,11 @@ pub fn summarize(buckets: &[Bucket], filter: Filter) -> Summary {
             provider_sessions[index(provider)].insert(&bucket.session_id);
         }
 
-        let m = models.entry((provider, &bucket.model)).or_insert_with(|| ModelTotals { provider: Some(provider), model: bucket.model.clone(), ..ModelTotals::default() });
+        let m = models.entry((provider, &bucket.model)).or_insert_with(|| ModelTotals {
+            provider: Some(provider),
+            model: bucket.model.clone(),
+            ..ModelTotals::default()
+        });
         m.cost_usd += bucket.cost_usd;
         m.tokens += tokens;
         m.totals.add(&bucket.totals);
@@ -244,14 +247,23 @@ pub fn summarize(buckets: &[Bucket], filter: Filter) -> Summary {
             m.unpriced_tokens += tokens as f64 * bucket.unpriced_records as f64 / bucket.records as f64;
         }
 
-        let period = periods.entry((bucket.day.clone(), bucket.hour_start_ms)).or_insert_with(|| Period { day: bucket.day.clone(), hour_start_ms: bucket.hour_start_ms, ..Period::default() });
+        let period = periods.entry((bucket.day.clone(), bucket.hour_start_ms)).or_insert_with(|| Period {
+            day: bucket.day.clone(),
+            hour_start_ms: bucket.hour_start_ms,
+            ..Period::default()
+        });
         period.cost_usd += bucket.cost_usd;
         period.tokens += tokens;
         period.by_provider[index(provider)].0 += bucket.cost_usd;
         period.by_provider[index(provider)].1 += tokens;
 
         if !bucket.session_id.is_empty() {
-            let (session, by_model) = sessions.entry((provider, &bucket.session_id)).or_insert_with(|| (SessionTotals { provider: Some(provider), session_id: bucket.session_id.clone(), ..SessionTotals::default() }, HashMap::new()));
+            let (session, by_model) = sessions.entry((provider, &bucket.session_id)).or_insert_with(|| {
+                (
+                    SessionTotals { provider: Some(provider), session_id: bucket.session_id.clone(), ..SessionTotals::default() },
+                    HashMap::new(),
+                )
+            });
             session.cost_usd += bucket.cost_usd;
             session.tokens += tokens;
             session.records += bucket.records;
@@ -415,13 +427,22 @@ mod tests {
         ];
         let s = summarize(&buckets, Filter::default());
         assert_eq!((s.cost_usd, s.tokens, s.records, s.sessions), (8., 2000, 8, 2));
-        assert_eq!(s.providers.iter().map(|p| (p.provider, p.sessions, p.cost_share)).collect::<Vec<_>>(), [(Some(Provider::Codex), 1, 0.5), (Some(Provider::Claude), 1, 0.5)]);
+        assert_eq!(
+            s.providers.iter().map(|p| (p.provider, p.sessions, p.cost_share)).collect::<Vec<_>>(),
+            [(Some(Provider::Codex), 1, 0.5), (Some(Provider::Claude), 1, 0.5)]
+        );
         assert_eq!(s.models.iter().map(|m| m.model.as_str()).collect::<Vec<_>>(), ["claude-opus-5-5", "gpt-5.5", "kimi-k3"]);
         let unknown = s.models.iter().find(|m| m.model == "kimi-k3").unwrap();
         assert!(unknown.cost_unknown() && unknown.share(false).is_none() && unknown.cost_per_million().is_none());
         assert_eq!(models_by_tokens(&s.models)[0].model, "claude-opus-5-5");
-        assert_eq!(s.periods.iter().map(|p| (p.day.as_str(), p.cost_usd, p.by_provider)).collect::<Vec<_>>(), [("2026-11-04", 3., [(3., 400), (0., 0)]), ("2026-11-05", 5., [(1., 400), (4., 1200)])]);
-        assert_eq!(s.sessions_list.iter().map(|x| (x.session_id.as_str(), x.cost_usd, x.models.clone())).collect::<Vec<_>>(), [("b", 4., vec!["claude-opus-5-5".to_owned(), "kimi-k3".to_owned()]), ("a", 4., vec!["gpt-5.5".to_owned()])]);
+        assert_eq!(
+            s.periods.iter().map(|p| (p.day.as_str(), p.cost_usd, p.by_provider)).collect::<Vec<_>>(),
+            [("2026-11-04", 3., [(3., 400), (0., 0)]), ("2026-11-05", 5., [(1., 400), (4., 1200)])]
+        );
+        assert_eq!(
+            s.sessions_list.iter().map(|x| (x.session_id.as_str(), x.cost_usd, x.models.clone())).collect::<Vec<_>>(),
+            [("b", 4., vec!["claude-opus-5-5".to_owned(), "kimi-k3".to_owned()]), ("a", 4., vec!["gpt-5.5".to_owned()])]
+        );
         assert_eq!(s.unpriced_share, 0.25);
         // Hidden providers and the model dialog's filter.
         let codex = summarize(&buckets, Filter { hidden: &[Provider::Claude], model: None });
@@ -444,7 +465,10 @@ mod tests {
     fn limit_pace_and_reset_wording() {
         let now = 1_000_000_000_000;
         let window = LimitWindow { id: "primary".into(), used_percent: 70., minutes: Some(300), resets_at: Some(now + 150 * MINUTE) };
-        assert_eq!((remaining_percent(&window), pace_remaining_percent(&window, now), pace(&window, now)), (30, Some(50), Some(Pace::Ahead)));
+        assert_eq!(
+            (remaining_percent(&window), pace_remaining_percent(&window, now), pace(&window, now)),
+            (30, Some(50), Some(Pace::Ahead))
+        );
         assert_eq!(pace(&LimitWindow { used_percent: 52., ..window.clone() }, now), Some(Pace::On));
         assert_eq!(pace(&LimitWindow { used_percent: 10., ..window.clone() }, now), Some(Pace::Under));
         assert_eq!(resets_in(&window, now).as_deref(), Some("resets in 2h 30m"));

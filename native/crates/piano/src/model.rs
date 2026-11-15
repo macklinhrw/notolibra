@@ -339,7 +339,16 @@ pub fn spoken_time(when: chrono::NaiveDateTime) -> String {
     use chrono::{Datelike as _, Timelike as _};
     let hour = when.hour() % 12;
     let hour = if hour == 0 { 12 } else { hour };
-    format!("{}, {} {}, {} at {}:{:02} {}", when.format("%A"), when.format("%B"), when.day(), when.year(), hour, when.minute(), if when.hour() < 12 { "AM" } else { "PM" })
+    format!(
+        "{}, {} {}, {} at {}:{:02} {}",
+        when.format("%A"),
+        when.format("%B"),
+        when.day(),
+        when.year(),
+        hour,
+        when.minute(),
+        if when.hour() < 12 { "AM" } else { "PM" }
+    )
 }
 
 /// The recording's title: `2026-10-12 14.03 Recording`, when it was played.
@@ -467,7 +476,10 @@ mod tests {
     #[test]
     fn names_notes_in_scientific_pitch_notation_and_reads_them_back() {
         assert_eq!([21, 60, 61, 69, 108].map(note_name), ["A0", "C4", "C#4", "A4", "C8"]);
-        assert_eq!(["A0", "C4", "C#4", "c♯4", "Db4", "B♭3", "C8"].map(parse_note_name), [Some(21), Some(60), Some(61), Some(61), Some(61), Some(58), Some(108)]);
+        assert_eq!(
+            ["A0", "C4", "C#4", "c♯4", "Db4", "B♭3", "C8"].map(parse_note_name),
+            [Some(21), Some(60), Some(61), Some(61), Some(61), Some(58), Some(108)]
+        );
         assert_eq!(parse_note_name("H2"), None);
         assert_eq!(display_name(61), "C♯4");
     }
@@ -482,7 +494,10 @@ mod tests {
         assert_eq!(parse_midi(&[0xb0, 7, 100]), None);
         assert_eq!(parse_midi(&[0xf8]), None);
         // Running status, real-time bytes inside, and a SysEx skipped.
-        assert_eq!(split_messages(&[0x90, 60, 90, 64, 80, 0xf8, 67, 70, 0xf0, 1, 2, 0xf7, 0xb0, 64, 127, 0xc0, 5]), [[0x90, 60, 90], [0x90, 64, 80], [0x90, 67, 70], [0xb0, 64, 127], [0xc0, 5, 0]]);
+        assert_eq!(
+            split_messages(&[0x90, 60, 90, 64, 80, 0xf8, 67, 70, 0xf0, 1, 2, 0xf7, 0xb0, 64, 127, 0xc0, 5]),
+            [[0x90, 60, 90], [0x90, 64, 80], [0x90, 67, 70], [0xb0, 64, 127], [0xc0, 5, 0]]
+        );
     }
 
     #[test]
@@ -516,16 +531,39 @@ mod tests {
 
     #[test]
     fn writes_the_note_list_as_aligned_plain_text_and_reads_it_back() {
-        let played = [Played::Note { start: 0., length: 0.412, note: 60, velocity: 72 }, Played::Pedal { start: 0.2, length: 2.5 }, Played::Note { start: 12.5, length: 0.1, note: 61, velocity: 5 }];
+        let played = [
+            Played::Note { start: 0., length: 0.412, note: 60, velocity: 72 },
+            Played::Pedal { start: 0.2, length: 2.5 },
+            Played::Note { start: 12.5, length: 0.1, note: 61, velocity: 5 },
+        ];
         let text = format_note_list(&played);
-        assert_eq!(text, ["# seconds from the first note; middle C is C4 (MIDI 60)", "# start  length  note  velocity", "0.000   0.412   C4    72", "0.200   2.500   pedal", "12.500  0.100   C#4   5"].join("\n"));
+        assert_eq!(
+            text,
+            [
+                "# seconds from the first note; middle C is C4 (MIDI 60)",
+                "# start  length  note  velocity",
+                "0.000   0.412   C4    72",
+                "0.200   2.500   pedal",
+                "12.500  0.100   C#4   5"
+            ]
+            .join("\n")
+        );
         assert_eq!(parse_note_list(&text), played);
-        assert_eq!(parse_note_list("0 1 C4\n\n# a comment\nnonsense\n1 1 C4 0\n2 0.5 Bb3 99 extra"), [Played::Note { start: 0., length: 1., note: 60, velocity: 64 }, Played::Note { start: 2., length: 0.5, note: 58, velocity: 99 }]);
+        assert_eq!(
+            parse_note_list("0 1 C4\n\n# a comment\nnonsense\n1 1 C4 0\n2 0.5 Bb3 99 extra"),
+            [
+                Played::Note { start: 0., length: 1., note: 60, velocity: 64 },
+                Played::Note { start: 2., length: 0.5, note: 58, velocity: 99 }
+            ]
+        );
     }
 
     #[test]
     fn makes_a_note_with_the_instrument_a_summary_and_the_note_list() {
-        let played = [Played::Note { start: 0., length: 1., note: 60, velocity: 80 }, Played::Note { start: 41.6, length: 1., note: 67, velocity: 80 }];
+        let played = [
+            Played::Note { start: 0., length: 1., note: 60, velocity: 80 },
+            Played::Note { start: 41.6, length: 1., note: 67, velocity: 80 },
+        ];
         let started = chrono::NaiveDate::from_ymd_opt(2026, 10, 12).unwrap().and_hms_opt(14, 3, 0).unwrap();
         let note = recording_note(&played, started, Some("Digital \"Piano\""));
         assert!(note.starts_with("---\ninstrument: \"Digital \\\"Piano\\\"\"\n---\n# Piano · Monday, October 12, 2026 at 2:03 PM\n\n0:43 · 2 notes\n\n```midi-notes\n"), "{note}");
@@ -541,10 +579,29 @@ mod tests {
         let doc = include_str!("../../../../docs/piano.md");
         let block = doc.split("````markdown\n").nth(1).unwrap().split("\n````").next().unwrap();
         let played = notes_in_note(block);
-        assert_eq!(played, [Played::Note { start: 0., length: 0.412, note: 60, velocity: 72 }, Played::Note { start: 0.003, length: 0.41, note: 64, velocity: 68 }, Played::Pedal { start: 1.2, length: 2.5 }]);
+        assert_eq!(
+            played,
+            [
+                Played::Note { start: 0., length: 0.412, note: 60, velocity: 72 },
+                Played::Note { start: 0.003, length: 0.41, note: 64, velocity: 68 },
+                Played::Pedal { start: 1.2, length: 2.5 }
+            ]
+        );
         // The doc's block is the format written, but for its wider first column.
         let written = format_note_list(&played);
-        assert_eq!(written.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).collect::<Vec<_>>(), block.split("```midi-notes\n").nth(1).unwrap().split("\n```").next().unwrap().lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).collect::<Vec<_>>());
+        assert_eq!(
+            written.lines().map(|l| l.split_whitespace().collect::<Vec<_>>()).collect::<Vec<_>>(),
+            block
+                .split("```midi-notes\n")
+                .nth(1)
+                .unwrap()
+                .split("\n```")
+                .next()
+                .unwrap()
+                .lines()
+                .map(|l| l.split_whitespace().collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

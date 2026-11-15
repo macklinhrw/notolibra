@@ -64,14 +64,35 @@ impl ChatPane {
         let mut answers = div().flex().flex_wrap().items_center().gap_x(px(10.)).gap_y(px(2.)).pt(px(2.));
         if !question {
             let mut offered = approval.offered();
-            offered.sort_by_key(|d| match d { ApprovalDecision::Accept => 0, ApprovalDecision::Decline | ApprovalDecision::Cancel => 2, _ => 1 });
+            offered.sort_by_key(|d| match d {
+                ApprovalDecision::Accept => 0,
+                ApprovalDecision::Decline | ApprovalDecision::Cancel => 2,
+                _ => 1,
+            });
             for (index, choice) in offered.into_iter().enumerate() {
                 let (thread, request) = (child.clone(), approval.request_id.clone());
-                let tone = if matches!(choice, ApprovalDecision::Decline | ApprovalDecision::Cancel) { ::ui::InlineTone::Muted } else { ::ui::InlineTone::Default };
-                answers = answers.child(::ui::InlineButton::new(SharedString::from(format!("child-approval-{index}"))).label(choice.label()).tone(tone).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.respond_in(thread.clone(), request.clone(), choice, cx))));
+                let tone = if matches!(choice, ApprovalDecision::Decline | ApprovalDecision::Cancel) {
+                    ::ui::InlineTone::Muted
+                } else {
+                    ::ui::InlineTone::Default
+                };
+                answers = answers.child(
+                    ::ui::InlineButton::new(SharedString::from(format!("child-approval-{index}")))
+                        .label(choice.label())
+                        .tone(tone)
+                        .on_click(
+                            cx.listener(move |this, _: &ClickEvent, _, cx| this.respond_in(thread.clone(), request.clone(), choice, cx)),
+                        ),
+                );
             }
         }
-        answers = answers.child(::ui::InlineButton::new("child-approval-open").label("Open chat").icon("arrow-up-right").muted().on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&open, cx))));
+        answers = answers.child(
+            ::ui::InlineButton::new("child-approval-open")
+                .label("Open chat")
+                .icon("arrow-up-right")
+                .muted()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_related(&open, cx))),
+        );
         let content = div()
             .flex()
             .flex_col()
@@ -79,10 +100,29 @@ impl ChatPane {
             .gap(px(2.))
             .w_full()
             .min_w_0()
-            .child(div().font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(pal.warning).child(if question { format!("A question from “{title}”") } else { format!("Approval needed in “{title}”") }))
-            .child(div().w_full().min_w_0().font_family(::ui::MONO).text_size(px(12.)).line_height(px(20.)).text_color(pal.document_foreground).overflow_hidden().text_ellipsis().whitespace_nowrap().child(what))
+            .child(div().font_weight(::ui::tokens::CONTROL_WEIGHT).text_color(pal.warning).child(if question {
+                format!("A question from “{title}”")
+            } else {
+                format!("Approval needed in “{title}”")
+            }))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .font_family(::ui::MONO)
+                    .text_size(px(12.))
+                    .line_height(px(20.))
+                    .text_color(pal.document_foreground)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(what),
+            )
             .child(answers);
-        let banner = ::ui::Banner::new(SharedString::from(format!("child-approval-{}", approval.request_id))).tone(::ui::Tone::Warning).icon(::ui::Icon::new("shield").size_px(px(12.)).color(pal.warning)).content(content);
+        let banner = ::ui::Banner::new(SharedString::from(format!("child-approval-{}", approval.request_id)))
+            .tone(::ui::Tone::Warning)
+            .icon(::ui::Icon::new("shield").size_px(px(12.)).color(pal.warning))
+            .content(content);
         Some(banner)
     }
 
@@ -98,8 +138,30 @@ impl ChatPane {
             .justify_end()
             .gap(px(6.))
             .pt(px(4.))
-            .child(div().relative().child(::ui::Button::new(SharedString::from(format!("chat-ask-{id}-deny"))).label("Deny").xsmall().outline().on_click(move |_: &ClickEvent, _, cx| asks.update(cx, |a, cx| a.answer(id, false, cx)))).child(super::probe::probe("chat-ask-deny")))
-            .child(div().relative().child(::ui::Button::new(SharedString::from(format!("chat-ask-{id}-allow"))).label("Allow").xsmall().primary().on_click(move |_: &ClickEvent, _, cx| allow.update(cx, |a, cx| a.answer(id, true, cx)))).child(super::probe::probe("chat-ask-allow")));
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        ::ui::Button::new(SharedString::from(format!("chat-ask-{id}-deny")))
+                            .label("Deny")
+                            .xsmall()
+                            .outline()
+                            .on_click(move |_: &ClickEvent, _, cx| asks.update(cx, |a, cx| a.answer(id, false, cx))),
+                    )
+                    .child(super::probe::probe("chat-ask-deny")),
+            )
+            .child(
+                div()
+                    .relative()
+                    .child(
+                        ::ui::Button::new(SharedString::from(format!("chat-ask-{id}-allow")))
+                            .label("Allow")
+                            .xsmall()
+                            .primary()
+                            .on_click(move |_: &ClickEvent, _, cx| allow.update(cx, |a, cx| a.answer(id, true, cx))),
+                    )
+                    .child(super::probe::probe("chat-ask-allow")),
+            );
         let content = div()
             .flex()
             .flex_col()
@@ -107,16 +169,40 @@ impl ChatPane {
             .gap(px(2.))
             .w_full()
             .min_w_0()
-            .child(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.warning).child(format!("{agent} wants to message another chat")))
-            .child(div().w_full().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(pal.document_foreground).child(format!("‘{target}’")))
+            .child(
+                div()
+                    .text_style(::ui::Type::Caption)
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(pal.warning)
+                    .child(format!("{agent} wants to message another chat")),
+            )
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .text_color(pal.document_foreground)
+                    .child(format!("‘{target}’")),
+            )
             .child(div().w_full().text_color(pal.muted_foreground).child(message))
             .child(actions);
-        Some(::ui::Banner::new(SharedString::from(format!("chat-ask-{id}"))).tone(::ui::Tone::Warning).spacious().icon(::ui::Icon::new("messages-square").size_px(px(16.)).color(pal.warning)).content(content))
+        Some(
+            ::ui::Banner::new(SharedString::from(format!("chat-ask-{id}")))
+                .tone(::ui::Tone::Warning)
+                .spacious()
+                .icon(::ui::Icon::new("messages-square").size_px(px(16.)).color(pal.warning))
+                .content(content),
+        )
     }
 
     /// The Schedules dialog, the shown chat (once it has messages) offered as a target.
     pub fn open_schedules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let chat = self.record(cx).filter(|r| !r.messages.is_empty() && r.meta.subagent_of.is_none()).map(|r| (r.meta.id.clone(), r.meta.title.clone()));
+        let chat = self
+            .record(cx)
+            .filter(|r| !r.messages.is_empty() && r.meta.subagent_of.is_none())
+            .map(|r| (r.meta.id.clone(), r.meta.title.clone()));
         let pane = cx.entity().downgrade();
         let opener: Rc<dyn Fn(String, &mut Window, &mut App)> = Rc::new(move |id, _, cx| {
             let _ = pane.update(cx, |pane, cx| pane.open_related(&id, cx));

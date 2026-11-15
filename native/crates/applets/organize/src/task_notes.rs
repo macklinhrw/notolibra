@@ -67,7 +67,11 @@ pub fn write_file(path: &Path, text: &str) -> Result<(), String> {
 }
 
 fn invalid_title(title: &str) -> bool {
-    title.is_empty() || title.chars().count() > 240 || title.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 0x20) || title.starts_with('.') || title.ends_with('.')
+    title.is_empty()
+        || title.chars().count() > 240
+        || title.chars().any(|c| matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 0x20)
+        || title.starts_with('.')
+        || title.ends_with('.')
 }
 
 impl Notes for AppNotes<'_> {
@@ -120,7 +124,8 @@ impl Notes for AppNotes<'_> {
             return Err("Choose a valid filename without slashes or filename punctuation.".into());
         }
         let relative = if folder.is_empty() { format!("{title}.md") } else { format!("{folder}/{title}.md") };
-        let (text, _) = note_model::creation::properties::with_note_properties(&content, date, Some(settings.periodic_notes.daily()), false);
+        let (text, _) =
+            note_model::creation::properties::with_note_properties(&content, date, Some(settings.periodic_notes.daily()), false);
         let absolute = self.vault.join(&relative);
         if let Some(dir) = absolute.parent() {
             std::fs::create_dir_all(dir).map_err(|e| format!("{title} could not be created: {e}"))?;

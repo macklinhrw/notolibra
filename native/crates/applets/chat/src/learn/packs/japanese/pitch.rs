@@ -19,7 +19,10 @@ pub struct Pitch;
 
 /// The reading a pitch review marks: the card's first, else a kana word.
 pub fn reading_of(input: &KindInput) -> Option<String> {
-    super::readings(input.field("reading")).into_iter().next().or_else(|| input.field("word").map(str::trim).filter(|w| pack_japanese::kana::is_kana_only(w)).map(str::to_owned))
+    super::readings(input.field("reading"))
+        .into_iter()
+        .next()
+        .or_else(|| input.field("word").map(str::trim).filter(|w| pack_japanese::kana::is_kana_only(w)).map(str::to_owned))
 }
 
 impl ReviewKind for Pitch {
@@ -31,7 +34,9 @@ impl ReviewKind for Pitch {
     }
     fn unavailable(&self, input: &KindInput) -> Option<String> {
         if reading_of(input).is_none() || input.field("pitch").map(learn_japanese::accents).unwrap_or_default().is_empty() {
-            return Some("This card needs a `reading` and a `pitch` (its accent) for a pitch review, so it shows as a flip card.".to_owned());
+            return Some(
+                "This card needs a `reading` and a `pitch` (its accent) for a pitch review, so it shows as a flip card.".to_owned(),
+            );
         }
         None
     }
@@ -56,7 +61,22 @@ impl ReviewKind for Pitch {
             let view = view.clone();
             Rc::new(move |cx: &App| {
                 let v = view.read(cx);
-                let targets: serde_json::Map<String, serde_json::Value> = v.targets.borrow().iter().map(|(k, b)| (k.clone(), serde_json::json!([f32::from(b.origin.x), f32::from(b.origin.y), f32::from(b.size.width), f32::from(b.size.height)]))).collect();
+                let targets: serde_json::Map<String, serde_json::Value> = v
+                    .targets
+                    .borrow()
+                    .iter()
+                    .map(|(k, b)| {
+                        (
+                            k.clone(),
+                            serde_json::json!([
+                                f32::from(b.origin.x),
+                                f32::from(b.origin.y),
+                                f32::from(b.size.width),
+                                f32::from(b.size.height)
+                            ]),
+                        )
+                    })
+                    .collect();
                 serde_json::json!({ "morae": v.morae, "marked": v.marked, "verdict": v.result.as_ref().map(|r| r.verdict.label()), "rating": v.result.as_ref().map(|r| r.rating.label()), "targets": targets })
             }) as Rc<dyn Fn(&App) -> serde_json::Value>
         };
@@ -100,9 +120,12 @@ impl PitchView {
 /// An element recording where its parent was drawn under `name`.
 pub(super) fn probe(targets: &Rc<RefCell<HashMap<String, Bounds<Pixels>>>>, name: String) -> impl IntoElement {
     let targets = targets.clone();
-    canvas(move |bounds, _, _| {
-        targets.borrow_mut().insert(name.clone(), bounds);
-    }, |_, _, _, _| {})
+    canvas(
+        move |bounds, _, _| {
+            targets.borrow_mut().insert(name.clone(), bounds);
+        },
+        |_, _, _, _| {},
+    )
     .absolute()
     .top_0()
     .left_0()
@@ -113,14 +136,50 @@ impl Render for PitchView {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = *ui::colors(cx);
         let word = self.input.field("word").unwrap_or("").trim().to_owned();
-        let mut column = div().flex().flex_col().gap_4().child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child("Where does the pitch fall? Click the mora it falls after, or No fall.")).child(plain_word(&word, WORD));
+        let mut column = div()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .text_color(c.muted_foreground)
+                    .child("Where does the pitch fall? Click the mora it falls after, or No fall."),
+            )
+            .child(plain_word(&word, WORD));
         match (&self.result, self.marked) {
             (Some(graded), Some(marked)) => {
                 let right = graded.verdict == Verdict::Right;
                 let tone = if right { c.success } else { c.danger };
-                let mut graphs = div().flex().flex_wrap().gap_8().child(div().flex().flex_col().gap_1().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child("YOURS")).child(pitch_graph(&self.reading, marked, "が", tone, c)));
+                let mut graphs = div().flex().flex_wrap().gap_8().child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_style(ui::Type::Caption)
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c.muted_foreground)
+                                .child("YOURS"),
+                        )
+                        .child(pitch_graph(&self.reading, marked, "が", tone, c)),
+                );
                 if !right {
-                    graphs = graphs.child(div().flex().flex_col().gap_1().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child("RIGHT")).child(pitch_graph(&self.reading, self.accents[0], "が", c.success, c)));
+                    graphs = graphs.child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_style(ui::Type::Caption)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(c.muted_foreground)
+                                    .child("RIGHT"),
+                            )
+                            .child(pitch_graph(&self.reading, self.accents[0], "が", c.success, c)),
+                    );
                 }
                 column = column.child(graphs);
             }
@@ -150,13 +209,39 @@ impl Render for PitchView {
                             .child(probe(&targets, format!("mora:{i}"))),
                     );
                 }
-                row = row.child(div().w(px(46.)).h(px(46.)).flex().items_center().justify_center().text_size(px(22.)).text_color(c.muted_foreground).child("が"));
+                row = row.child(
+                    div()
+                        .w(px(46.))
+                        .h(px(46.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_size(px(22.))
+                        .text_color(c.muted_foreground)
+                        .child("が"),
+                );
                 column = column.child(row).child(
                     div()
                         .flex()
                         .gap_2()
-                        .child(div().relative().child(ui::Button::new("ja-pitch-heiban").label("No fall (heiban)").outline().shortcut("0").on_click(cx.listener(|this, _, window, cx| this.mark(0, window, cx)))).child(probe(&targets, "heiban".into())))
-                        .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("Keys: 1–{} the mora, 0 no fall.", self.morae.len()))),
+                        .child(
+                            div()
+                                .relative()
+                                .child(
+                                    ui::Button::new("ja-pitch-heiban")
+                                        .label("No fall (heiban)")
+                                        .outline()
+                                        .shortcut("0")
+                                        .on_click(cx.listener(|this, _, window, cx| this.mark(0, window, cx))),
+                                )
+                                .child(probe(&targets, "heiban".into())),
+                        )
+                        .child(
+                            div()
+                                .text_style(ui::Type::Small)
+                                .text_color(c.muted_foreground)
+                                .child(format!("Keys: 1–{} the mora, 0 no fall.", self.morae.len())),
+                        ),
                 );
             }
         }

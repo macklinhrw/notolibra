@@ -151,7 +151,17 @@ pub fn build(input: &BuildInput) -> Built {
     for (i, page) in input.pages.iter().enumerate() {
         let n = i + 1;
         for problem in &page.prepare_problems {
-            push(&mut problems, page, Problem { rule: "prepare", severity: Severity::Error, page: Some(n), line: None, message: format!("{problem}; fix the page's select or drop.") });
+            push(
+                &mut problems,
+                page,
+                Problem {
+                    rule: "prepare",
+                    severity: Severity::Error,
+                    page: Some(n),
+                    line: None,
+                    message: format!("{problem}; fix the page's select or drop."),
+                },
+            );
         }
         let converted = crate::convert(&page.extracted.content, Some(&page.url));
         let mut body = drawn_footnotes(&page_body(&converted.markdown, page), n);
@@ -160,32 +170,96 @@ pub fn build(input: &BuildInput) -> Built {
             match page.images.get(url) {
                 Some(stored) => match extension(&stored.kind, url) {
                     Some(ext) => {
-                        let path = format!("{}/{} {}.{ext}", input.attachments.trim_end_matches('/'), prefix, &stored.sha256[..12.min(stored.sha256.len())]);
+                        let path = format!(
+                            "{}/{} {}.{ext}",
+                            input.attachments.trim_end_matches('/'),
+                            prefix,
+                            &stored.sha256[..12.min(stored.sha256.len())]
+                        );
                         body = replace_image(&body, url, &path);
                         images.insert(ImageOut { path, sha256: stored.sha256.clone() });
                     }
-                    None => push(&mut problems, page, Problem { rule: "image-remote", severity: Severity::Warning, page: Some(n), line: None, message: format!("{url} isn't a picture type the app shows ({}); it stays a link to the web.", stored.kind) }),
+                    None => push(
+                        &mut problems,
+                        page,
+                        Problem {
+                            rule: "image-remote",
+                            severity: Severity::Warning,
+                            page: Some(n),
+                            line: None,
+                            message: format!("{url} isn't a picture type the app shows ({}); it stays a link to the web.", stored.kind),
+                        },
+                    ),
                 },
-                None => push(&mut problems, page, Problem { rule: "image-remote", severity: Severity::Warning, page: Some(n), line: None, message: format!("{url} wasn't in the snapshot; it stays a link to the web. Capture again to store it.") }),
+                None => push(
+                    &mut problems,
+                    page,
+                    Problem {
+                        rule: "image-remote",
+                        severity: Severity::Warning,
+                        page: Some(n),
+                        line: None,
+                        message: format!("{url} wasn't in the snapshot; it stays a link to the web. Capture again to store it."),
+                    },
+                ),
             }
         }
         // Figures the page shows that the reading left out.
         for picture in &page.pictures {
             if !converted.images.iter().any(|u| same_image(u, &picture.src)) {
                 let what = if picture.alt.is_empty() { String::new() } else { format!(" (\"{}\")", picture.alt) };
-                push(&mut problems, page, Problem { rule: "figure-dropped", severity: Severity::Error, page: Some(n), line: None, message: format!("the page shows a {}×{} picture{what} that the reading left out: {}. Wrap its part of the page in select, or allow it if it isn't content.", picture.width, picture.height, picture.src) });
+                push(
+                    &mut problems,
+                    page,
+                    Problem {
+                        rule: "figure-dropped",
+                        severity: Severity::Error,
+                        page: Some(n),
+                        line: None,
+                        message: format!(
+                            "the page shows a {}×{} picture{what} that the reading left out: {}. Wrap its part of the page in select, or allow it if it isn't content.",
+                            picture.width, picture.height, picture.src
+                        ),
+                    },
+                );
             }
         }
         // Paragraphs the page shows that the reading dropped.
         for lost in &page.lost_prose {
-            push(&mut problems, page, Problem { rule: "prose-dropped", severity: Severity::Error, page: Some(n), line: None, message: format!("the reading dropped (all or part of) \"{}\" ({}). If it's the site's, not the article's, drop it; if it's the article's, keep its part with select.", snippet(&lost.text), lost.r#where) });
+            push(
+                &mut problems,
+                page,
+                Problem {
+                    rule: "prose-dropped",
+                    severity: Severity::Error,
+                    page: Some(n),
+                    line: None,
+                    message: format!(
+                        "the reading dropped (all or part of) \"{}\" ({}). If it's the site's, not the article's, drop it; if it's the article's, keep its part with select.",
+                        snippet(&lost.text),
+                        lost.r#where
+                    ),
+                },
+            );
         }
         // Text lost between the extracted HTML and the Markdown.
         // (Formulas left out of both: TeX's words aren't the HTML's.)
         let source_words = html_words(&without_between(&page.extracted.content, "<math", "</math>"));
         let kept = words_outside_math(&converted.markdown);
         if source_words > 50 && (kept as f64) < source_words as f64 * 0.97 {
-            push(&mut problems, page, Problem { rule: "text-lost", severity: Severity::Error, page: Some(n), line: None, message: format!("the Markdown has {kept} words of the {source_words} the reading found; the converter dropped some (web_note::markdown).") });
+            push(
+                &mut problems,
+                page,
+                Problem {
+                    rule: "text-lost",
+                    severity: Severity::Error,
+                    page: Some(n),
+                    line: None,
+                    message: format!(
+                        "the Markdown has {kept} words of the {source_words} the reading found; the converter dropped some (web_note::markdown)."
+                    ),
+                },
+            );
         }
         sections.push(section(page, &body));
     }
@@ -306,7 +380,10 @@ fn page_body(markdown: &str, page: &PageInput) -> String {
             // The page's own title, before any text.
             // (Or contained in it: "Addressing Cascading Failures" under "Ch. 22
             // Addressing Cascading Failures".)
-            let title = !seen_text && titles.iter().any(|t| !t.is_empty() && (normalized(text) == *t || t.contains(&normalized(text)) && normalized(text).len() > 8));
+            let title = !seen_text
+                && titles
+                    .iter()
+                    .any(|t| !t.is_empty() && (normalized(text) == *t || t.contains(&normalized(text)) && normalized(text).len() > 8));
             if eyebrow && !seen_text || title {
                 dropped[i] = true;
                 continue;
@@ -382,23 +459,40 @@ fn guess_language(body: &[&str]) -> Option<&'static str> {
     if first.starts_with("HTTP/1") || first.starts_with("HTTP/2") {
         return Some("http");
     }
-    if ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].contains(&word) && first.split_whitespace().nth(1).is_some_and(|p| p.starts_with('/') || p.starts_with("http")) {
+    if ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].contains(&word)
+        && first.split_whitespace().nth(1).is_some_and(|p| p.starts_with('/') || p.starts_with("http"))
+    {
         return Some("http");
     }
-    if (first.starts_with('{') || first.starts_with('[')) && (serde_json::from_str::<serde_json::Value>(&text).is_ok() || text.contains("\":")) {
+    if (first.starts_with('{') || first.starts_with('['))
+        && (serde_json::from_str::<serde_json::Value>(&text).is_ok() || text.contains("\":"))
+    {
         return Some("json");
     }
-    if ["query", "mutation", "subscription", "fragment", "type", "input", "schema", "enum", "interface"].contains(&word) && first.ends_with('{') && text.contains(':') {
+    if ["query", "mutation", "subscription", "fragment", "type", "input", "schema", "enum", "interface"].contains(&word)
+        && first.ends_with('{')
+        && text.contains(':')
+    {
         return Some("graphql");
     }
-    if (["service", "message"].contains(&word) && first.ends_with('{') && (text.contains("rpc ") || text.contains(" = 1;"))) || first.starts_with("syntax = \"proto") {
+    if (["service", "message"].contains(&word) && first.ends_with('{') && (text.contains("rpc ") || text.contains(" = 1;")))
+        || first.starts_with("syntax = \"proto")
+    {
         return Some("protobuf");
     }
     let upper = first.to_ascii_uppercase();
-    if ["SELECT ", "INSERT INTO", "UPDATE ", "DELETE FROM", "CREATE TABLE", "CREATE INDEX", "ALTER TABLE", "WITH "].iter().any(|k| upper.starts_with(k)) {
+    if ["SELECT ", "INSERT INTO", "UPDATE ", "DELETE FROM", "CREATE TABLE", "CREATE INDEX", "ALTER TABLE", "WITH "]
+        .iter()
+        .any(|k| upper.starts_with(k))
+    {
         return Some("sql");
     }
-    if first.starts_with(">>> ") || first.starts_with("def ") || first.starts_with("class ") && first.ends_with(':') || first.starts_with("import ") && !first.contains(';') || first.starts_with("from ") && first.contains(" import ") {
+    if first.starts_with(">>> ")
+        || first.starts_with("def ")
+        || first.starts_with("class ") && first.ends_with(':')
+        || first.starts_with("import ") && !first.contains(';')
+        || first.starts_with("from ") && first.contains(" import ")
+    {
         return Some("python");
     }
     if first.starts_with("package ") || first.starts_with("func ") && first.ends_with('{') {
@@ -428,7 +522,10 @@ fn tidy_line(line: &str) -> String {
         let rest = &out[at + 2..];
         let Some(end) = rest.find('>') else { break };
         let inner = &rest[..end];
-        if !inner.starts_with(|c: char| c.is_alphabetic()) || inner.len() > 40 || !inner.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-')) {
+        if !inner.starts_with(|c: char| c.is_alphabetic())
+            || inner.len() > 40
+            || !inner.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '-'))
+        {
             break;
         }
         out = format!("{}`<{inner}>`{}", &out[..at], &rest[end + 1..]);
@@ -468,7 +565,11 @@ fn is_repeated_caption(out: &[String], line: &str) -> bool {
     let last = out.iter().rev().find(|l| !l.trim().is_empty());
     last.is_some_and(|l| {
         let l = l.trim();
-        l.len() > 2 && l.starts_with('*') && l.ends_with('*') && normalized(&l[1..l.len() - 1]) == normalized(line.trim()) && !line.trim().is_empty()
+        l.len() > 2
+            && l.starts_with('*')
+            && l.ends_with('*')
+            && normalized(&l[1..l.len() - 1]) == normalized(line.trim())
+            && !line.trim().is_empty()
     })
 }
 
@@ -514,7 +615,12 @@ fn decode_entities(text: &str) -> String {
                 "amp" => Some('&'),
                 "lt" => Some('<'),
                 "gt" => Some('>'),
-                _ => name.strip_prefix("#x").or_else(|| name.strip_prefix("#X")).and_then(|h| u32::from_str_radix(h, 16).ok()).or_else(|| name.strip_prefix('#').and_then(|d| d.parse().ok())).and_then(char::from_u32),
+                _ => name
+                    .strip_prefix("#x")
+                    .or_else(|| name.strip_prefix("#X"))
+                    .and_then(|h| u32::from_str_radix(h, 16).ok())
+                    .or_else(|| name.strip_prefix('#').and_then(|d| d.parse().ok()))
+                    .and_then(char::from_u32),
             }?;
             Some((c, e + 1))
         });
@@ -551,7 +657,10 @@ fn drawn_footnotes(body: &str, page: usize) -> String {
         let definition = (!fences[i]).then(|| line.strip_prefix("[^")).flatten().and_then(|rest| rest.split_once("]: "));
         if let Some((label, text)) = definition {
             let mut text = text.trim().to_owned();
-            while i + 1 < lines.len() && (lines[i + 1].starts_with("    ") || lines[i + 1].trim().is_empty() && lines.get(i + 2).is_some_and(|l| l.starts_with("    "))) {
+            while i + 1 < lines.len()
+                && (lines[i + 1].starts_with("    ")
+                    || lines[i + 1].trim().is_empty() && lines.get(i + 2).is_some_and(|l| l.starts_with("    ")))
+            {
                 i += 1;
                 if !lines[i].trim().is_empty() {
                     text.push(' ');
@@ -708,7 +817,8 @@ fn replace_image(body: &str, url: &str, path: &str) -> String {
 
 fn section(page: &PageInput, body: &str) -> String {
     let e = &page.extracted;
-    let mut source = format!("[{}]({})", crate::markdown::escape(e.title.trim()).replace(['[', ']'], ""), crate::markdown::destination(&page.url));
+    let mut source =
+        format!("[{}]({})", crate::markdown::escape(e.title.trim()).replace(['[', ']'], ""), crate::markdown::destination(&page.url));
     if e.title.trim().is_empty() {
         source = format!("<{}>", page.url);
     }
@@ -746,7 +856,8 @@ fn without_trailing_date(author: &str) -> &str {
 fn published(raw: &str) -> Option<String> {
     let raw = raw.trim();
     let bytes = raw.as_bytes();
-    let iso = bytes.len() >= 10 && bytes[..10].iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
+    let iso =
+        bytes.len() >= 10 && bytes[..10].iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
     iso.then(|| raw[..10].to_owned())
 }
 
@@ -817,7 +928,10 @@ fn extension(kind: &str, url: &str) -> Option<&'static str> {
     };
     by_type.or_else(|| {
         let path = url.split(['?', '#']).next().unwrap_or(url).to_ascii_lowercase();
-        ["svg", "png", "jpg", "jpeg", "gif", "webp", "avif"].into_iter().find(|ext| path.ends_with(&format!(".{ext}"))).map(|ext| if ext == "jpeg" { "jpg" } else { ext })
+        ["svg", "png", "jpg", "jpeg", "gif", "webp", "avif"]
+            .into_iter()
+            .find(|ext| path.ends_with(&format!(".{ext}")))
+            .map(|ext| if ext == "jpeg" { "jpg" } else { ext })
     })
 }
 
@@ -845,7 +959,11 @@ fn without_between(text: &str, open: &str, close: &str) -> String {
 fn words_outside_math(markdown: &str) -> usize {
     let tree = markdown::parse(markdown);
     let mut text = markdown.to_owned();
-    let mut spans: Vec<(usize, usize)> = tree.iter().filter(|n| matches!(n.kind(), NodeKind::InlineMath | NodeKind::MathBlock)).map(|n| (n.from() as usize, n.to() as usize)).collect();
+    let mut spans: Vec<(usize, usize)> = tree
+        .iter()
+        .filter(|n| matches!(n.kind(), NodeKind::InlineMath | NodeKind::MathBlock))
+        .map(|n| (n.from() as usize, n.to() as usize))
+        .collect();
     spans.sort();
     spans.dedup();
     for (from, to) in spans.into_iter().rev() {
@@ -875,7 +993,13 @@ fn html_words(html: &str) -> usize {
             _ => {}
         }
     }
-    let text = text.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'");
+    let text = text
+        .replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'");
     words(&text)
 }
 
@@ -956,7 +1080,11 @@ fn render_signature(text: &str, definitions: bool) -> Vec<(NodeKind, String)> {
     let plain_link = |n: &markdown::Node| n.kind() == NodeKind::Link && n.child(NodeKind::URL).is_none();
     tree.iter()
         .filter(|n| n.kind() != NodeKind::Escape)
-        .filter(|n| definitions || !(plain_link(n) || matches!(n.kind(), NodeKind::LinkMark | NodeKind::LinkLabel) && n.parent().is_some_and(|p| plain_link(&p))))
+        .filter(|n| {
+            definitions
+                || !(plain_link(n)
+                    || matches!(n.kind(), NodeKind::LinkMark | NodeKind::LinkLabel) && n.parent().is_some_and(|p| plain_link(&p)))
+        })
         .map(|n| (n.kind(), unescape(&text[n.from() as usize..n.to() as usize])))
         .collect()
 }
@@ -994,22 +1122,61 @@ pub fn check_text(text: &str, inbound: &[Inbound]) -> Vec<Problem> {
             NodeKind::FencedCode => {
                 code.push((from, to));
                 if node.child(NodeKind::CodeInfo).is_none() {
-                    problems.push(Problem { rule: "code-language", severity: Severity::Error, page: None, line: Some(line_of(from)), message: "a code block has no language, so it isn't highlighted; give the page `code:` (or the block its language).".into() });
+                    problems.push(Problem {
+                        rule: "code-language",
+                        severity: Severity::Error,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message:
+                            "a code block has no language, so it isn't highlighted; give the page `code:` (or the block its language)."
+                                .into(),
+                    });
                 }
             }
-            NodeKind::CodeBlock | NodeKind::InlineCode | NodeKind::InlineMath | NodeKind::MathBlock | NodeKind::Comment | NodeKind::CommentBlock => code.push((from, to)),
+            NodeKind::CodeBlock
+            | NodeKind::InlineCode
+            | NodeKind::InlineMath
+            | NodeKind::MathBlock
+            | NodeKind::Comment
+            | NodeKind::CommentBlock => code.push((from, to)),
             // `\|` in a table row is the cell's own `|` (GFM), drawn as such.
-            NodeKind::Escape if text[from..to].ends_with('|') && node.ancestors().any(|a| a.kind() == NodeKind::TableRow || a.kind() == NodeKind::TableHeader) => {}
-            NodeKind::Escape => problems.push(Problem { rule: "visible-escape", severity: Severity::Warning, page: None, line: Some(line_of(from)), message: format!("the app shows this escape's backslash: {}", snippet(around(text, from))) }),
-            NodeKind::HTMLBlock | NodeKind::HTMLTag => problems.push(Problem { rule: "html", severity: Severity::Error, page: None, line: Some(line_of(from)), message: format!("raw HTML shows as text: {}", snippet(&text[from..to])) }),
+            NodeKind::Escape
+                if text[from..to].ends_with('|')
+                    && node.ancestors().any(|a| a.kind() == NodeKind::TableRow || a.kind() == NodeKind::TableHeader) => {}
+            NodeKind::Escape => problems.push(Problem {
+                rule: "visible-escape",
+                severity: Severity::Warning,
+                page: None,
+                line: Some(line_of(from)),
+                message: format!("the app shows this escape's backslash: {}", snippet(around(text, from))),
+            }),
+            NodeKind::HTMLBlock | NodeKind::HTMLTag => problems.push(Problem {
+                rule: "html",
+                severity: Severity::Error,
+                page: None,
+                line: Some(line_of(from)),
+                message: format!("raw HTML shows as text: {}", snippet(&text[from..to])),
+            }),
             kind if heading_level(kind) > 0 => {
                 let level = heading_level(kind);
                 let title = text[from..to].trim_start_matches('#').trim();
                 if title.is_empty() {
-                    problems.push(Problem { rule: "heading-empty", severity: Severity::Error, page: None, line: Some(line_of(from)), message: "an empty heading.".into() });
+                    problems.push(Problem {
+                        rule: "heading-empty",
+                        severity: Severity::Error,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: "an empty heading.".into(),
+                    });
                 }
                 if previous_heading > 0 && level > previous_heading + 1 {
-                    problems.push(Problem { rule: "heading-skip", severity: Severity::Error, page: None, line: Some(line_of(from)), message: format!("a level-{level} heading under a level-{previous_heading} one: the outline skips a level.") });
+                    problems.push(Problem {
+                        rule: "heading-skip",
+                        severity: Severity::Error,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: format!("a level-{level} heading under a level-{previous_heading} one: the outline skips a level."),
+                    });
                 }
                 previous_heading = level;
             }
@@ -1017,26 +1184,55 @@ pub fn check_text(text: &str, inbound: &[Inbound]) -> Vec<Problem> {
                 let paragraph = &text[from..to];
                 let lines: Vec<&str> = paragraph.lines().collect();
                 let hard_breaks = lines.iter().filter(|l| l.ends_with('\\')).count();
-                if lines.first().is_some_and(|l| l.starts_with(">>>") || l.starts_with("\\>\\>\\>") || l.starts_with("$ ")) || hard_breaks >= 3 {
-                    problems.push(Problem { rule: "code-as-text", severity: Severity::Error, page: None, line: Some(line_of(from)), message: format!("code written as a paragraph: {}", snippet(paragraph)) });
+                if lines.first().is_some_and(|l| l.starts_with(">>>") || l.starts_with("\\>\\>\\>") || l.starts_with("$ "))
+                    || hard_breaks >= 3
+                {
+                    problems.push(Problem {
+                        rule: "code-as-text",
+                        severity: Severity::Error,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: format!("code written as a paragraph: {}", snippet(paragraph)),
+                    });
                 }
                 let plain = paragraph.trim();
                 let short = words(plain) <= 12;
                 let lower = plain.to_lowercase();
                 if short && CHROME.iter().any(|p| lower.contains(p)) && !in_ranges(&code, from) {
-                    problems.push(Problem { rule: "site-chrome", severity: Severity::Error, page: None, line: Some(line_of(from)), message: format!("the site's own controls or navigation, not reading: \"{}\"; drop it with the page's drop.", snippet(plain)) });
+                    problems.push(Problem {
+                        rule: "site-chrome",
+                        severity: Severity::Error,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: format!(
+                            "the site's own controls or navigation, not reading: \"{}\"; drop it with the page's drop.",
+                            snippet(plain)
+                        ),
+                    });
                 }
             }
             NodeKind::Link => {
                 let label = &text[from..to];
                 if label.starts_with('[') && label.split("](").next().is_some_and(|t| t.contains('`')) {
-                    problems.push(Problem { rule: "code-in-link", severity: Severity::Warning, page: None, line: Some(line_of(from)), message: format!("the app draws a link's text as written, backticks and all: {}", snippet(label)) });
+                    problems.push(Problem {
+                        rule: "code-in-link",
+                        severity: Severity::Warning,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: format!("the app draws a link's text as written, backticks and all: {}", snippet(label)),
+                    });
                 }
             }
             NodeKind::Table => {
                 let columns = text[from..to].lines().next().map_or(0, |l| l.trim().trim_matches('|').split('|').count());
                 if columns > 6 {
-                    problems.push(Problem { rule: "table-wide", severity: Severity::Warning, page: None, line: Some(line_of(from)), message: format!("a table of {columns} columns may be cramped in a note.") });
+                    problems.push(Problem {
+                        rule: "table-wide",
+                        severity: Severity::Warning,
+                        page: None,
+                        line: Some(line_of(from)),
+                        message: format!("a table of {columns} columns may be cramped in a note."),
+                    });
                 }
             }
             _ => {}
@@ -1047,7 +1243,13 @@ pub fn check_text(text: &str, inbound: &[Inbound]) -> Vec<Problem> {
     for (offset, _) in find_all(text, &["[^"]) {
         let after = &text[offset + 2..];
         let label = after.split(']').next().unwrap_or("");
-        if offset >= body_start && !in_ranges(&code, offset) && !label.is_empty() && label.len() < 20 && !label.contains([' ', '\n']) && after.len() > label.len() {
+        if offset >= body_start
+            && !in_ranges(&code, offset)
+            && !label.is_empty()
+            && label.len() < 20
+            && !label.contains([' ', '\n'])
+            && after.len() > label.len()
+        {
             problems.push(Problem { rule: "footnote-syntax", severity: Severity::Error, page: None, line: Some(line_of(offset)), message: format!("the app draws `[^{label}]` as text: write it as a linked superscript and a note with a block id (as readings do), or as text.") });
         }
     }
@@ -1066,14 +1268,29 @@ pub fn check_text(text: &str, inbound: &[Inbound]) -> Vec<Problem> {
             continue;
         }
         if offset >= body_start && !in_ranges(&code, offset) {
-            problems.push(Problem { rule: "text-gap", severity: Severity::Error, page: None, line: Some(line_of(offset)), message: format!("\"{gap}\" in the text: something inside was dropped (a code span or link): {}", snippet(around(text, offset))) });
+            problems.push(Problem {
+                rule: "text-gap",
+                severity: Severity::Error,
+                page: None,
+                line: Some(line_of(offset)),
+                message: format!(
+                    "\"{gap}\" in the text: something inside was dropped (a code span or link): {}",
+                    snippet(around(text, offset))
+                ),
+            });
         }
     }
 
     // Heading links inside the note, and links from elsewhere into it.
     for (offset, fragment) in wiki_fragments(text) {
         if offset >= body_start && !in_ranges(&code, offset) && note_model::anchors::anchor(text, &tree, &fragment).is_none() {
-            problems.push(Problem { rule: "link-anchor", severity: Severity::Error, page: None, line: Some(line_of(offset)), message: format!("[[#{fragment}]] matches no heading in this note.") });
+            problems.push(Problem {
+                rule: "link-anchor",
+                severity: Severity::Error,
+                page: None,
+                line: Some(line_of(offset)),
+                message: format!("[[#{fragment}]] matches no heading in this note."),
+            });
         }
     }
     for link in inbound {
@@ -1099,7 +1316,14 @@ pub struct LinkFix {
 pub fn link_fixes(text: &str, inbound: &[Inbound]) -> Vec<LinkFix> {
     let tree = markdown::parse(text);
     let loose = |s: &str| -> String {
-        let folded: String = s.chars().map(|c| match c { '’' | '‘' | '`' => '\'', '“' | '”' => '"', c => c }).collect();
+        let folded: String = s
+            .chars()
+            .map(|c| match c {
+                '’' | '‘' | '`' => '\'',
+                '“' | '”' => '"',
+                c => c,
+            })
+            .collect();
         folded.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
     };
     let headings: Vec<String> = tree
@@ -1225,7 +1449,12 @@ mod tests {
             title: "Delivery Framework".into(),
             code: Some("python".into()),
             retrieved: Some("2026-11-03".into()),
-            extracted: Extracted { content: content.into(), title: "Delivery Framework | Example".into(), site: "Example".into(), ..Default::default() },
+            extracted: Extracted {
+                content: content.into(),
+                title: "Delivery Framework | Example".into(),
+                site: "Example".into(),
+                ..Default::default()
+            },
             ..Default::default()
         }
     }
@@ -1243,23 +1472,43 @@ mod tests {
 
     #[test]
     fn keeps_the_header_and_lays_out_the_pages() {
-        let built = build(&input(vec![page("<h6>Guide</h6><h1>Delivery Framework</h1><p>Intro words here.</p><h2>Requirements</h2><p>Some.</p><h4>Deep</h4><p>More.</p><pre><code>x = 1</code></pre><p><a href=\"/next\">Next: How to Prepare</a></p>")]));
+        let built = build(&input(vec![page(
+            "<h6>Guide</h6><h1>Delivery Framework</h1><p>Intro words here.</p><h2>Requirements</h2><p>Some.</p><h4>Deep</h4><p>More.</p><pre><code>x = 1</code></pre><p><a href=\"/next\">Next: How to Prepare</a></p>",
+        )]));
         let text = &built.text;
-        assert!(text.starts_with("---\ntype: source\n---\n# S16 — Example\n\nWhat it is.\n\n- **Converted:** 2026-11-03, by `scripts/learn/readings.mjs`"), "{text}");
+        assert!(
+            text.starts_with(
+                "---\ntype: source\n---\n# S16 — Example\n\nWhat it is.\n\n- **Converted:** 2026-11-03, by `scripts/learn/readings.mjs`"
+            ),
+            "{text}"
+        );
         assert!(text.contains("- **Use in the lesson:** track 3.\n\n## Contents"), "{text}");
-        assert!(text.contains("## Contents\n\n- [[#Delivery Framework|Delivery Framework]]\n  - [[#Requirements|Requirements]]\n"), "{text}");
+        assert!(
+            text.contains("## Contents\n\n- [[#Delivery Framework|Delivery Framework]]\n  - [[#Requirements|Requirements]]\n"),
+            "{text}"
+        );
         assert!(text.contains("## Delivery Framework\n\n> [!quote] Source\n> [Delivery Framework | Example](https://example.com/guide/delivery) · retrieved 2026-11-03\n\nIntro words here.\n\n### Requirements\n\nSome.\n\n#### Deep\n\nMore.\n\n```python\nx = 1\n```\n"), "{text}");
         assert!(!text.contains("Guide") && !text.contains("Next:") && !text.contains("old"), "{text}");
         assert_eq!(built.problems, vec![], "{text}");
         // The same input, the same note; and building it again keeps it.
-        let again = build(&BuildInput { note: built.text.clone(), ..input(vec![page("<h6>Guide</h6><h1>Delivery Framework</h1><p>Intro words here.</p><h2>Requirements</h2><p>Some.</p><h4>Deep</h4><p>More.</p><pre><code>x = 1</code></pre><p><a href=\"/next\">Next: How to Prepare</a></p>")]) });
+        let again = build(&BuildInput {
+            note: built.text.clone(),
+            ..input(vec![page(
+                "<h6>Guide</h6><h1>Delivery Framework</h1><p>Intro words here.</p><h2>Requirements</h2><p>Some.</p><h4>Deep</h4><p>More.</p><pre><code>x = 1</code></pre><p><a href=\"/next\">Next: How to Prepare</a></p>",
+            )])
+        });
         assert_eq!(again.text, built.text);
     }
 
     #[test]
     fn pictures_are_stored_and_captioned_and_dropped_ones_reported() {
-        let mut p = page("<p>Text before it.</p><figure><img src=\"/a.svg?v=1\" alt=\"The flow\"><figcaption>The flow</figcaption></figure><p><img src=\"/b.png\" alt=\"A chart\"></p>");
-        p.images.insert("https://example.com/a.svg?v=1".into(), StoredImage { sha256: "abcdef0123456789".into(), kind: "image/svg+xml".into() });
+        let mut p = page(
+            "<p>Text before it.</p><figure><img src=\"/a.svg?v=1\" alt=\"The flow\"><figcaption>The flow</figcaption></figure><p><img src=\"/b.png\" alt=\"A chart\"></p>",
+        );
+        p.images.insert(
+            "https://example.com/a.svg?v=1".into(),
+            StoredImage { sha256: "abcdef0123456789".into(), kind: "image/svg+xml".into() },
+        );
         p.images.insert("https://example.com/b.png".into(), StoredImage { sha256: "0011223344556677".into(), kind: "image/png".into() });
         p.pictures.push(Picture { src: "https://example.com/c.png".into(), alt: "Lost".into(), width: 600, height: 300 });
         let built = build(&input(vec![p]));
@@ -1298,16 +1547,27 @@ mod tests {
         assert_eq!(tidy_line("\\# Keep around the largest $e_i$"), "*# Keep around the largest $e_i$*");
         assert_eq!(without_trailing_date("Evan King, Stefan Mai"), "Evan King, Stefan Mai");
         assert_eq!(visible_text("[Company](https://a/b) [Engineering](https://a/c)"), "Company Engineering");
-        assert_eq!(tidy_line("A `Counter` is a [`dict`](https://x.y/#dict) and [`a` or `b`](u)"), "A `Counter` is a [dict](https://x.y/#dict) and [a or b](u)");
-        assert_eq!(tidy_line("see [`round(x[, n])`](https://d/f#round) and [picks up `Read` rules](https://c/p)"), "see [round(x[, n])](https://d/f#round) and [picks up Read rules](https://c/p)");
-        let built = build(&input(vec![page("<p>Before.</p><figure><img src=\"/a.png\" alt=\"Flow\"><figcaption>Flow</figcaption></figure><p>Flow</p><p>After.</p>")]));
+        assert_eq!(
+            tidy_line("A `Counter` is a [`dict`](https://x.y/#dict) and [`a` or `b`](u)"),
+            "A `Counter` is a [dict](https://x.y/#dict) and [a or b](u)"
+        );
+        assert_eq!(
+            tidy_line("see [`round(x[, n])`](https://d/f#round) and [picks up `Read` rules](https://c/p)"),
+            "see [round(x[, n])](https://d/f#round) and [picks up Read rules](https://c/p)"
+        );
+        let built = build(&input(vec![page(
+            "<p>Before.</p><figure><img src=\"/a.png\" alt=\"Flow\"><figcaption>Flow</figcaption></figure><p>Flow</p><p>After.</p>",
+        )]));
         assert_eq!(built.text.matches("Flow").count(), 2, "{}", built.text);
     }
 
     #[test]
     fn footnotes_become_linked_superscripts_and_notes() {
         let body = "Grows by feedback.[^1] And more.[^x]\n\n[^1]: First note,\n    continued.\n[^x]: Second.\n";
-        assert_eq!(drawn_footnotes(body, 4), "Grows by feedback.[[#^p4-fn1|¹]] And more.[[#^p4-fn2|²]]\n\n**Notes**\n\n¹ First note, continued. ^p4-fn1\n\n² Second. ^p4-fn2\n");
+        assert_eq!(
+            drawn_footnotes(body, 4),
+            "Grows by feedback.[[#^p4-fn1|¹]] And more.[[#^p4-fn2|²]]\n\n**Notes**\n\n¹ First note, continued. ^p4-fn1\n\n² Second. ^p4-fn2\n"
+        );
         assert!(check_text(&format!("# T\n\n{}", drawn_footnotes(body, 4)), &[]).is_empty());
         assert!(check_text("# T\n\nA[^1]\n\n[^1]: B\n", &[]).iter().any(|p| p.rule == "footnote-syntax"));
     }
@@ -1324,13 +1584,23 @@ mod tests {
     #[test]
     fn checks_what_renders_badly() {
         let note = "---\na: 1\n---\n# T\n\n<div>raw</div>\n\n\\>\\>\\> c = 1\\\nc\\\n1\\\n\n```\nplain\n```\n\n### Skipped\n\nSee [[#Nowhere]] and (using ) here.\n\n[Next: Part 2](https://x.y/2) Ask Tutor\n";
-        let rules: Vec<&str> = check_text(note, &[Inbound { fragment: "Missing".into(), from: vec!["A.md".into()] }]).iter().map(|p| p.rule).collect();
+        let rules: Vec<&str> =
+            check_text(note, &[Inbound { fragment: "Missing".into(), from: vec!["A.md".into()] }]).iter().map(|p| p.rule).collect();
         for rule in ["html", "code-as-text", "code-language", "heading-skip", "link-anchor", "text-gap", "site-chrome", "inbound-anchor"] {
             assert!(rules.contains(&rule), "{rule} not in {rules:?}");
         }
         let clean = "# T\n\n## A `Counter` objects\n\nSee [[#A Counter objects]].\n\n```python\nf()\n```\n";
         assert_eq!(check_text(clean, &[Inbound { fragment: "a counter objects".into(), from: vec![] }]), vec![]);
-        let fixes = link_fixes("# T\n\n### What We Measure: Three Baseline Signals\n\n### Tell Claude what it can’t see\n", &[Inbound { fragment: "What We Measure  Three Baseline Signals".into(), from: vec!["A.md".into()] }, Inbound { fragment: "Tell Claude what it can't see".into(), from: vec![] }]);
-        assert_eq!(fixes.iter().map(|f| f.heading.as_str()).collect::<Vec<_>>(), ["What We Measure: Three Baseline Signals", "Tell Claude what it can’t see"]);
+        let fixes = link_fixes(
+            "# T\n\n### What We Measure: Three Baseline Signals\n\n### Tell Claude what it can’t see\n",
+            &[
+                Inbound { fragment: "What We Measure  Three Baseline Signals".into(), from: vec!["A.md".into()] },
+                Inbound { fragment: "Tell Claude what it can't see".into(), from: vec![] },
+            ],
+        );
+        assert_eq!(
+            fixes.iter().map(|f| f.heading.as_str()).collect::<Vec<_>>(),
+            ["What We Measure: Three Baseline Signals", "Tell Claude what it can’t see"]
+        );
     }
 }

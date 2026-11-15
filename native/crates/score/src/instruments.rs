@@ -137,22 +137,134 @@ pub fn by_id(id: &str) -> Option<&'static Instrument> {
 /// General MIDI's 128 program names, as LilyPond's `midiInstrument` takes
 /// them.
 pub const GM: [&str; 128] = [
-    "acoustic grand", "bright acoustic", "electric grand", "honky-tonk", "electric piano 1", "electric piano 2", "harpsichord", "clav",
-    "celesta", "glockenspiel", "music box", "vibraphone", "marimba", "xylophone", "tubular bells", "dulcimer",
-    "drawbar organ", "percussive organ", "rock organ", "church organ", "reed organ", "accordion", "harmonica", "concertina",
-    "acoustic guitar (nylon)", "acoustic guitar (steel)", "electric guitar (jazz)", "electric guitar (clean)", "electric guitar (muted)", "overdriven guitar", "distorted guitar", "guitar harmonics",
-    "acoustic bass", "electric bass (finger)", "electric bass (pick)", "fretless bass", "slap bass 1", "slap bass 2", "synth bass 1", "synth bass 2",
-    "violin", "viola", "cello", "contrabass", "tremolo strings", "pizzicato strings", "orchestral harp", "timpani",
-    "string ensemble 1", "string ensemble 2", "synthstrings 1", "synthstrings 2", "choir aahs", "voice oohs", "synth voice", "orchestra hit",
-    "trumpet", "trombone", "tuba", "muted trumpet", "french horn", "brass section", "synthbrass 1", "synthbrass 2",
-    "soprano sax", "alto sax", "tenor sax", "baritone sax", "oboe", "english horn", "bassoon", "clarinet",
-    "piccolo", "flute", "recorder", "pan flute", "blown bottle", "shakuhachi", "whistle", "ocarina",
-    "lead 1 (square)", "lead 2 (sawtooth)", "lead 3 (calliope)", "lead 4 (chiff)", "lead 5 (charang)", "lead 6 (voice)", "lead 7 (fifths)", "lead 8 (bass+lead)",
-    "pad 1 (new age)", "pad 2 (warm)", "pad 3 (polysynth)", "pad 4 (choir)", "pad 5 (bowed)", "pad 6 (metallic)", "pad 7 (halo)", "pad 8 (sweep)",
-    "fx 1 (rain)", "fx 2 (soundtrack)", "fx 3 (crystal)", "fx 4 (atmosphere)", "fx 5 (brightness)", "fx 6 (goblin)", "fx 7 (echoes)", "fx 8 (sci-fi)",
-    "sitar", "banjo", "shamisen", "koto", "kalimba", "bagpipe", "fiddle", "shanai",
-    "tinkle bell", "agogo", "steel drums", "woodblock", "taiko drum", "melodic tom", "synth drum", "reverse cymbal",
-    "guitar fret noise", "breath noise", "seashore", "bird tweet", "telephone ring", "helicopter", "applause", "gunshot",
+    "acoustic grand",
+    "bright acoustic",
+    "electric grand",
+    "honky-tonk",
+    "electric piano 1",
+    "electric piano 2",
+    "harpsichord",
+    "clav",
+    "celesta",
+    "glockenspiel",
+    "music box",
+    "vibraphone",
+    "marimba",
+    "xylophone",
+    "tubular bells",
+    "dulcimer",
+    "drawbar organ",
+    "percussive organ",
+    "rock organ",
+    "church organ",
+    "reed organ",
+    "accordion",
+    "harmonica",
+    "concertina",
+    "acoustic guitar (nylon)",
+    "acoustic guitar (steel)",
+    "electric guitar (jazz)",
+    "electric guitar (clean)",
+    "electric guitar (muted)",
+    "overdriven guitar",
+    "distorted guitar",
+    "guitar harmonics",
+    "acoustic bass",
+    "electric bass (finger)",
+    "electric bass (pick)",
+    "fretless bass",
+    "slap bass 1",
+    "slap bass 2",
+    "synth bass 1",
+    "synth bass 2",
+    "violin",
+    "viola",
+    "cello",
+    "contrabass",
+    "tremolo strings",
+    "pizzicato strings",
+    "orchestral harp",
+    "timpani",
+    "string ensemble 1",
+    "string ensemble 2",
+    "synthstrings 1",
+    "synthstrings 2",
+    "choir aahs",
+    "voice oohs",
+    "synth voice",
+    "orchestra hit",
+    "trumpet",
+    "trombone",
+    "tuba",
+    "muted trumpet",
+    "french horn",
+    "brass section",
+    "synthbrass 1",
+    "synthbrass 2",
+    "soprano sax",
+    "alto sax",
+    "tenor sax",
+    "baritone sax",
+    "oboe",
+    "english horn",
+    "bassoon",
+    "clarinet",
+    "piccolo",
+    "flute",
+    "recorder",
+    "pan flute",
+    "blown bottle",
+    "shakuhachi",
+    "whistle",
+    "ocarina",
+    "lead 1 (square)",
+    "lead 2 (sawtooth)",
+    "lead 3 (calliope)",
+    "lead 4 (chiff)",
+    "lead 5 (charang)",
+    "lead 6 (voice)",
+    "lead 7 (fifths)",
+    "lead 8 (bass+lead)",
+    "pad 1 (new age)",
+    "pad 2 (warm)",
+    "pad 3 (polysynth)",
+    "pad 4 (choir)",
+    "pad 5 (bowed)",
+    "pad 6 (metallic)",
+    "pad 7 (halo)",
+    "pad 8 (sweep)",
+    "fx 1 (rain)",
+    "fx 2 (soundtrack)",
+    "fx 3 (crystal)",
+    "fx 4 (atmosphere)",
+    "fx 5 (brightness)",
+    "fx 6 (goblin)",
+    "fx 7 (echoes)",
+    "fx 8 (sci-fi)",
+    "sitar",
+    "banjo",
+    "shamisen",
+    "koto",
+    "kalimba",
+    "bagpipe",
+    "fiddle",
+    "shanai",
+    "tinkle bell",
+    "agogo",
+    "steel drums",
+    "woodblock",
+    "taiko drum",
+    "melodic tom",
+    "synth drum",
+    "reverse cymbal",
+    "guitar fret noise",
+    "breath noise",
+    "seashore",
+    "bird tweet",
+    "telephone ring",
+    "helicopter",
+    "applause",
+    "gunshot",
 ];
 
 /// What plays a staff: its instrument and, for `midiInstrument`, the
@@ -180,7 +292,8 @@ pub const PIGMENTS: &str = "Pigments: ";
 pub const GENERAL_MIDI: &str = "General MIDI: ";
 
 fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
-    (text.len() >= prefix.len() && text.is_char_boundary(prefix.len()) && text[..prefix.len()].eq_ignore_ascii_case(prefix)).then(|| text[prefix.len()..].trim())
+    (text.len() >= prefix.len() && text.is_char_boundary(prefix.len()) && text[..prefix.len()].eq_ignore_ascii_case(prefix))
+        .then(|| text[prefix.len()..].trim())
 }
 
 /// The exact sound a `midiInstrument` value names, with the instrument it
@@ -270,7 +383,11 @@ pub fn catalog(installed: crate::perform::Library) -> Vec<Entry> {
                 && !seen.contains(&patch)
             {
                 seen.push(patch);
-                out.push(Entry { value: Some(format!("{BBC}{patch}")), label: patch.into(), group: format!("BBC Symphony Orchestra · {family}") });
+                out.push(Entry {
+                    value: Some(format!("{BBC}{patch}")),
+                    label: patch.into(),
+                    group: format!("BBC Symphony Orchestra · {family}"),
+                });
             }
         }
     }
@@ -304,10 +421,13 @@ fn cast_staff(score: &Score, staff: usize) -> Casting {
             let instrument = from_program(program, second);
             return Casting { instrument, program, explicit: true, forced: None };
         }
-        log::warn!("score: midiInstrument \"{value}\" names no instrument or sound (docs/sheet-music.md, Playback); its staff name decides");
+        log::warn!(
+            "score: midiInstrument \"{value}\" names no instrument or sound (docs/sheet-music.md, Playback); its staff name decides"
+        );
     }
     let choir = score.groups.iter().any(|g| g.choir && (g.first..=g.last).contains(&staff));
-    let instrument = s.name.as_deref().and_then(|name| from_name(name, choir)).unwrap_or(if choir { by_id("soprano").unwrap() } else { &PIANO });
+    let instrument =
+        s.name.as_deref().and_then(|name| from_name(name, choir)).unwrap_or(if choir { by_id("soprano").unwrap() } else { &PIANO });
     Casting { instrument, program: instrument.program, explicit: false, forced: None }
 }
 
@@ -395,13 +515,18 @@ fn from_name(name: &str, choir: bool) -> Option<&'static Instrument> {
         } else {
             "synth lead"
         }
-    } else if starts(&["violin", "violon", "geige"]) && !starts(&["violoncell", "violone"]) || has(&["vl", "vn", "vln", "vni", "vl1", "vl2"]) {
+    } else if starts(&["violin", "violon", "geige"]) && !starts(&["violoncell", "violone"])
+        || has(&["vl", "vn", "vln", "vni", "vl1", "vl2"])
+    {
         if second { "violins 2" } else { "violins 1" }
     } else if starts(&["viola", "viole", "bratsch"]) || has(&["va", "vla", "br"]) {
         "violas"
     } else if starts(&["violoncell", "cello", "celli", "violonchel"]) || has(&["vc", "vlc", "vcl"]) {
         "celli"
-    } else if starts(&["kontrabass", "contrabass", "contrebasse", "violone", "double bass", "doublebass"]) || has(&["cb", "kb", "db"]) || (has(&["bass", "basses", "basso", "bassi"]) && !choir && !lower.contains("trombon") && !lower.contains("clarinet")) {
+    } else if starts(&["kontrabass", "contrabass", "contrebasse", "violone", "double bass", "doublebass"])
+        || has(&["cb", "kb", "db"])
+        || (has(&["bass", "basses", "basso", "bassi"]) && !choir && !lower.contains("trombon") && !lower.contains("clarinet"))
+    {
         "basses"
     } else if starts(&["piccolo", "ottavino"]) || has(&["picc"]) {
         "piccolo"
@@ -415,10 +540,17 @@ fn from_name(name: &str, choir: bool) -> Option<&'static Instrument> {
         if lower.contains("a3") || lower.contains("bassoons") || lower.contains("fagotti") { "bassoons" } else { "bassoon" }
     } else if (starts(&["corn", "horn"]) && !starts(&["cornet"])) || has(&["cor", "hn", "hns"]) {
         if lower.contains("a4") || lower.contains("horns") || lower.contains("corni") { "horns" } else { "horn" }
-    } else if starts(&["tromba", "trombe", "trumpet", "trompete", "trompette", "clarino", "clarini"]) || has(&["tpt", "tpts", "tr", "trp"]) {
+    } else if starts(&["tromba", "trombe", "trumpet", "trompete", "trompette", "clarino", "clarini"]) || has(&["tpt", "tpts", "tr", "trp"])
+    {
         if lower.contains("a2") || lower.contains("trumpets") || lower.contains("trombe") { "trumpets" } else { "trumpet" }
     } else if starts(&["trombon", "posaune"]) || has(&["trb", "tbn", "tbns", "pos"]) {
-        if lower.contains("bass") { "bass trombones" } else if lower.contains("a3") || lower.contains("trombones") || lower.contains("tromboni") { "trombones" } else { "trombone" }
+        if lower.contains("bass") {
+            "bass trombones"
+        } else if lower.contains("a3") || lower.contains("trombones") || lower.contains("tromboni") {
+            "trombones"
+        } else {
+            "trombone"
+        }
     } else if starts(&["tuba"]) || has(&["tb"]) {
         "tuba"
     } else if starts(&["timp", "pauke", "timbales"]) {
@@ -471,11 +603,47 @@ mod tests {
     #[test]
     fn names_and_midi_instruments() {
         let staff = |name: &str| format!("\\new Staff \\with {{ instrumentName = \"{name}\" }} {{ c'1 }}");
-        let names = ["Violino I", "Violino II", "Viola", "Vc., Basso ed Organo", "Contrabasso", "Flauto", "Oboi", "Clarinetto in B", "Fagotto", "Corno in F", "Tromba in D", "Trombone", "Timpani", "Arpa", "Pianoforte", "Organo", "Soprano"];
+        let names = [
+            "Violino I",
+            "Violino II",
+            "Viola",
+            "Vc., Basso ed Organo",
+            "Contrabasso",
+            "Flauto",
+            "Oboi",
+            "Clarinetto in B",
+            "Fagotto",
+            "Corno in F",
+            "Tromba in D",
+            "Trombone",
+            "Timpani",
+            "Arpa",
+            "Pianoforte",
+            "Organo",
+            "Soprano",
+        ];
         let source = format!("<< {} >>", names.iter().map(|n| staff(n)).collect::<Vec<_>>().join(" "));
         assert_eq!(
             ids(&source),
-            ["violins 1", "violins 2", "violas", "celli", "basses", "flute", "oboes", "clarinet", "bassoon", "horn", "trumpet", "trombone", "timpani", "harp", "piano", "organ", "soprano"]
+            [
+                "violins 1",
+                "violins 2",
+                "violas",
+                "celli",
+                "basses",
+                "flute",
+                "oboes",
+                "clarinet",
+                "bassoon",
+                "horn",
+                "trumpet",
+                "trombone",
+                "timpani",
+                "harp",
+                "piano",
+                "organ",
+                "soprano"
+            ]
         );
         // A choir's Basso is a voice; a lone staff with no name is a piano.
         let choir = "\\new ChoirStaff << \\new Staff \\with { instrumentName = \"Soprano\" } { c''1 } \\new Staff \\with { instrumentName = \"Alto\" } { c'1 } \\new Staff \\with { instrumentName = \"Tenore\" } { c1 } \\new Staff \\with { instrumentName = \"Basso\" } { c,1 } >>";
@@ -501,7 +669,16 @@ mod tests {
         let everything = Library { ivory: true, bbc: true, pigments: true };
         let sounds: Vec<Sound> = cast.iter().map(|c| sound_for(c, everything)).collect();
         // Chosen sounds win over the defaults; an unknown patch leaves it to them.
-        assert_eq!(sounds, [Sound::BuiltIn, Sound::Bbc("Strings", "Celli"), Sound::Ivory, Sound::Bbc("Strings", "Violas"), Sound::Bbc("Strings", "Violas")]);
+        assert_eq!(
+            sounds,
+            [
+                Sound::BuiltIn,
+                Sound::Bbc("Strings", "Celli"),
+                Sound::Ivory,
+                Sound::Bbc("Strings", "Violas"),
+                Sound::Bbc("Strings", "Violas")
+            ]
+        );
         assert_eq!(cast[0].program, 40);
         let nothing = Library::default();
         assert_eq!(sound_for(&cast[1], nothing), Sound::Bbc("Strings", "Celli"));

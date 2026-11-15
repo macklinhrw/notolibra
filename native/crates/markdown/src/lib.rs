@@ -24,10 +24,7 @@ pub use tree::{Children, Node, NodeKind, RawNode, Tree};
 
 /// Parses a whole document.
 pub fn parse(text: &str) -> Tree {
-    assert!(
-        text.len() < u32::MAX as usize,
-        "documents are limited to 4 GiB"
-    );
+    assert!(text.len() < u32::MAX as usize, "documents are limited to 4 GiB");
     let blocks = block::parse_blocks(text, 0, 0, 0, &|_| None);
     let to = blocks.children.last().map_or(blocks.end, |c| blocks.end.max(c.to));
     let mut nodes = Vec::with_capacity(256);
@@ -61,11 +58,7 @@ impl Edit {
     /// This change followed by `next` (positioned in the text this one made).
     pub fn then(self, next: Edit) -> Edit {
         let end = self.new_to.max(next.old_to);
-        Edit {
-            from: self.from.min(next.from),
-            old_to: end - self.new_to + self.old_to,
-            new_to: end - next.old_to + next.new_to,
-        }
+        Edit { from: self.from.min(next.from), old_to: end - self.new_to + self.old_to, new_to: end - next.old_to + next.new_to }
     }
 }
 
@@ -80,10 +73,7 @@ impl Edit {
 /// Lezer's fragment reuse this needs no judgement of which blocks a change
 /// can reach (`docs/native-editor.md`).
 pub fn parse_incremental(text: &str, old: &Tree, edit: Edit) -> Tree {
-    assert!(
-        text.len() < u32::MAX as usize,
-        "documents are limited to 4 GiB"
-    );
+    assert!(text.len() < u32::MAX as usize, "documents are limited to 4 GiB");
     let sync = old.sync();
     let resume = sync.partition_point(|s| s.horizon as usize <= edit.from);
     if resume == 0 {
@@ -179,10 +169,7 @@ pub fn parse_commonmark(text: &str, defined: Defined<'_>) -> Tree {
 /// literals: close to how remark-gfm reads (it has no math, and links URL
 /// literals after parsing by its own rules, which callers apply).
 pub fn parse_micromark(text: &str, defined: Defined<'_>, extensions: bool) -> Tree {
-    assert!(
-        text.len() < u32::MAX as usize,
-        "documents are limited to 4 GiB"
-    );
+    assert!(text.len() < u32::MAX as usize, "documents are limited to 4 GiB");
     let doc = block::parse_document(text, Mode { defined: Some(defined), plain: !extensions, remark: true });
     Tree::from_raw(element::flatten(doc))
 }
@@ -198,37 +185,17 @@ mod tests {
         let n = 20_000;
         let text = format!("> {}b\n> {}\n", "*a ".repeat(n), " c*".repeat(n));
         let tree = parse(&text);
-        assert_eq!(
-            tree.raw()
-                .iter()
-                .filter(|node| node.kind == NodeKind::Emphasis)
-                .count(),
-            n
-        );
-        assert!(
-            tree.raw()
-                .iter()
-                .any(|node| node.kind == NodeKind::QuoteMark && node.from > 2)
-        );
+        assert_eq!(tree.raw().iter().filter(|node| node.kind == NodeKind::Emphasis).count(), n);
+        assert!(tree.raw().iter().any(|node| node.kind == NodeKind::QuoteMark && node.from > 2));
         let quotes = format!("{} a\n", ">".repeat(n));
-        assert_eq!(
-            parse(&quotes)
-                .raw()
-                .iter()
-                .filter(|node| node.kind == NodeKind::Blockquote)
-                .count(),
-            n
-        );
+        assert_eq!(parse(&quotes).raw().iter().filter(|node| node.kind == NodeKind::Blockquote).count(), n);
     }
 
     #[test]
     fn root_spans_text() {
         for text in ["", "\n", "a", "# h\n\n- x\n", "> q\n>"] {
             let tree = parse(text);
-            assert_eq!(
-                (tree.root().from(), tree.root().to()),
-                (0, text.len() as u32)
-            );
+            assert_eq!((tree.root().from(), tree.root().to()), (0, text.len() as u32));
         }
     }
 }

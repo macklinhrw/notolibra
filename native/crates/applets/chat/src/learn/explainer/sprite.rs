@@ -30,10 +30,25 @@ pub type Rgba8 = [u8; 4];
 pub enum Fill {
     Solid(Rgba8),
     /// `boxed`: coordinates are fractions of the shape's box (SVG's `objectBoundingBox`).
-    Linear { from: (f32, f32), to: (f32, f32), boxed: bool, stops: Vec<(f32, Rgba8)> },
-    Radial { centre: (f32, f32), radius: f32, boxed: bool, stops: Vec<(f32, Rgba8)> },
+    Linear {
+        from: (f32, f32),
+        to: (f32, f32),
+        boxed: bool,
+        stops: Vec<(f32, Rgba8)>,
+    },
+    Radial {
+        centre: (f32, f32),
+        radius: f32,
+        boxed: bool,
+        stops: Vec<(f32, Rgba8)>,
+    },
     /// Parallel lines `gap` apart, `angle` degrees anticlockwise from the horizontal.
-    Hatch { angle: f32, gap: f32, color: Rgba8, width: f32 },
+    Hatch {
+        angle: f32,
+        gap: f32,
+        color: Rgba8,
+        width: f32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -149,15 +164,29 @@ fn shader(fill: &Fill, bounds: sk::Rect, opacity: f32) -> Option<sk::Paint<'stat
     let mut paint = sk::Paint { anti_alias: true, ..sk::Paint::default() };
     let stops = |stops: &[(f32, Rgba8)]| stops.iter().map(|(at, c)| sk::GradientStop::new(*at, color(*c, opacity))).collect::<Vec<_>>();
     // A gradient in fractions of the box: the unit square mapped onto it.
-    let unit = |boxed: bool| if boxed { sk::Transform::from_row(bounds.width().max(1e-3), 0., 0., bounds.height().max(1e-3), bounds.x(), bounds.y()) } else { sk::Transform::identity() };
+    let unit = |boxed: bool| {
+        if boxed {
+            sk::Transform::from_row(bounds.width().max(1e-3), 0., 0., bounds.height().max(1e-3), bounds.x(), bounds.y())
+        } else {
+            sk::Transform::identity()
+        }
+    };
     match fill {
         Fill::Solid(c) => paint.shader = sk::Shader::SolidColor(color(*c, opacity)),
         Fill::Linear { from, to, boxed, stops: list } => {
-            paint.shader = sk::LinearGradient::new(sk::Point::from_xy(from.0, from.1), sk::Point::from_xy(to.0, to.1), stops(list), sk::SpreadMode::Pad, unit(*boxed)).or_else(|| list.last().map(|(_, c)| sk::Shader::SolidColor(color(*c, opacity))))?;
+            paint.shader = sk::LinearGradient::new(
+                sk::Point::from_xy(from.0, from.1),
+                sk::Point::from_xy(to.0, to.1),
+                stops(list),
+                sk::SpreadMode::Pad,
+                unit(*boxed),
+            )
+            .or_else(|| list.last().map(|(_, c)| sk::Shader::SolidColor(color(*c, opacity))))?;
         }
         Fill::Radial { centre, radius, boxed, stops: list } => {
             let at = sk::Point::from_xy(centre.0, centre.1);
-            paint.shader = sk::RadialGradient::new(at, at, *radius, stops(list), sk::SpreadMode::Pad, unit(*boxed)).or_else(|| list.last().map(|(_, c)| sk::Shader::SolidColor(color(*c, opacity))))?;
+            paint.shader = sk::RadialGradient::new(at, at, *radius, stops(list), sk::SpreadMode::Pad, unit(*boxed))
+                .or_else(|| list.last().map(|(_, c)| sk::Shader::SolidColor(color(*c, opacity))))?;
         }
         Fill::Hatch { .. } => return None,
     }
@@ -169,7 +198,12 @@ fn hatch_lines(angle: f32, gap: f32, bounds: sk::Rect) -> Option<sk::Path> {
     let (sin, cos) = angle.to_radians().sin_cos();
     let (d, n) = ((cos, -sin), (sin, cos));
     let gap = gap.max(0.5);
-    let corners = [(bounds.left(), bounds.top()), (bounds.right(), bounds.top()), (bounds.right(), bounds.bottom()), (bounds.left(), bounds.bottom())];
+    let corners = [
+        (bounds.left(), bounds.top()),
+        (bounds.right(), bounds.top()),
+        (bounds.right(), bounds.bottom()),
+        (bounds.left(), bounds.bottom()),
+    ];
     let along = corners.iter().map(|c| c.0 * d.0 + c.1 * d.1);
     let across = corners.iter().map(|c| c.0 * n.0 + c.1 * n.1);
     let (a0, a1) = (along.clone().fold(f32::MAX, f32::min), along.fold(f32::MIN, f32::max));
@@ -188,7 +222,15 @@ fn hatch_lines(angle: f32, gap: f32, bounds: sk::Rect) -> Option<sk::Path> {
 }
 
 /// Fills `outline` with `fill` through `ts`, inside `mask`.
-fn fill_outline(pixmap: &mut sk::Pixmap, outline: &sk::Path, fill: &Fill, bounds: sk::Rect, ts: sk::Transform, mask: Option<&sk::Mask>, opacity: f32) {
+fn fill_outline(
+    pixmap: &mut sk::Pixmap,
+    outline: &sk::Path,
+    fill: &Fill,
+    bounds: sk::Rect,
+    ts: sk::Transform,
+    mask: Option<&sk::Mask>,
+    opacity: f32,
+) {
     if let Fill::Hatch { angle, gap, color: c, width } = fill {
         // The lines, kept to the outline: a mask of it, within the clip.
         let Some(lines) = hatch_lines(*angle, *gap, outline.bounds()) else { return };
@@ -270,7 +312,8 @@ fn decode(source: &Source) -> Option<sk::Pixmap> {
         }
         Source::DataUrl(url) => {
             let (head, data) = url.split_once(',')?;
-            let bytes = if head.ends_with(";base64") { base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()? } else { return None };
+            let bytes =
+                if head.ends_with(";base64") { base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()? } else { return None };
             let picture = image::load_from_memory(&bytes).ok()?.to_rgba8();
             (picture.width(), picture.height(), picture.into_raw())
         }
@@ -315,10 +358,20 @@ pub fn rasterize(job: &Job) -> Option<Raster> {
                 let Some(outline) = path_of(steps) else { continue };
                 let bounds = outline.bounds();
                 let stroke = item.stroke.as_ref().map(|s| {
-                    let dash = if s.dash.iter().any(|d| *d > 0.) && s.dash.len() >= 2 { sk::StrokeDash::new(s.dash.clone(), s.offset) } else { None };
+                    let dash = if s.dash.iter().any(|d| *d > 0.) && s.dash.len() >= 2 {
+                        sk::StrokeDash::new(s.dash.clone(), s.offset)
+                    } else {
+                        None
+                    };
                     let line = sk::Stroke {
                         width: s.width,
-                        line_cap: if s.round_cap { sk::LineCap::Round } else if s.square_cap { sk::LineCap::Square } else { sk::LineCap::Butt },
+                        line_cap: if s.round_cap {
+                            sk::LineCap::Round
+                        } else if s.square_cap {
+                            sk::LineCap::Square
+                        } else {
+                            sk::LineCap::Butt
+                        },
                         line_join: if s.round_join { sk::LineJoin::Round } else { sk::LineJoin::Miter },
                         dash,
                         ..sk::Stroke::default()
@@ -327,7 +380,11 @@ pub fn rasterize(job: &Job) -> Option<Raster> {
                 });
                 if item.shadow {
                     // Of what is filled; of the line itself when nothing is.
-                    let cast = if item.fill.is_some() { Some(outline.clone()) } else { stroke.as_ref().and_then(|(_, line)| outline.stroke(line, job.scale.max(1.))) };
+                    let cast = if item.fill.is_some() {
+                        Some(outline.clone())
+                    } else {
+                        stroke.as_ref().and_then(|(_, line)| outline.stroke(line, job.scale.max(1.)))
+                    };
                     if let Some(cast) = cast {
                         shadow(&mut pixmap, &cast, ts, mask, item.opacity, job.scale);
                     }
@@ -448,9 +505,11 @@ impl Sprites {
     pub fn begin(&mut self) -> Vec<Arc<RenderImage>> {
         self.render += 1;
         let render = self.render;
-        let mut old: Vec<(u64, u64)> = self.ready.iter().map(|(key, s)| (*key, s.used)).filter(|(_, used)| used + KEEP_RENDERS < render).collect();
+        let mut old: Vec<(u64, u64)> =
+            self.ready.iter().map(|(key, s)| (*key, s.used)).filter(|(_, used)| used + KEEP_RENDERS < render).collect();
         if self.bytes > BUDGET {
-            let mut by_age: Vec<(u64, u64)> = self.ready.iter().map(|(key, s)| (*key, s.used)).filter(|(_, used)| *used + 1 < render).collect();
+            let mut by_age: Vec<(u64, u64)> =
+                self.ready.iter().map(|(key, s)| (*key, s.used)).filter(|(_, used)| *used + 1 < render).collect();
             by_age.sort_by_key(|(_, used)| *used);
             let mut bytes = self.bytes;
             for (key, used) in by_age {
@@ -539,7 +598,8 @@ pub fn raster_checks() -> Vec<(&'static str, bool)> {
         [r.bgra[i + 2], r.bgra[i + 1], r.bgra[i], r.bgra[i + 3]]
     }
     const ID: [f32; 6] = [1., 0., 0., 1., 0., 0.];
-    let plain = |geometry: Geometry, fill: Option<Fill>, opacity: f32, shadow: bool| Item { geometry, ts: ID, fill, stroke: None, opacity, shadow };
+    let plain =
+        |geometry: Geometry, fill: Option<Fill>, opacity: f32, shadow: bool| Item { geometry, ts: ID, fill, stroke: None, opacity, shadow };
     let job = |items: Vec<Item>, clips: Vec<Clip>, size: (u32, u32)| Job { items, clips, origin: (0, 0), size, scale: 1. };
     let mut out = Vec::new();
 
@@ -547,38 +607,61 @@ pub fn raster_checks() -> Vec<(&'static str, bool)> {
     match rasterize(&job(vec![plain(Geometry::Path(rect(10., 10., 80., 20.)), Some(across), 1., false)], vec![], (100, 40))) {
         Some(r) => {
             let (left, right) = (pixel(&r, 12, 20), pixel(&r, 88, 20));
-            out.push(("a gradient runs across its shape's box", left[0] > 230 && left[2] < 30 && left[3] == 255 && right[2] > 230 && right[0] < 30));
+            out.push((
+                "a gradient runs across its shape's box",
+                left[0] > 230 && left[2] < 30 && left[3] == 255 && right[2] > 230 && right[0] < 30,
+            ));
             out.push(("outside the shape is clear", pixel(&r, 2, 2)[3] == 0));
         }
         None => out.push(("a gradient-filled shape is drawn", false)),
     }
 
     let diamond = vec![Step::Move(60., 20.), Step::Line(20., 60.), Step::Line(-20., 20.), Step::Line(20., -20.), Step::Close];
-    let clipped = job(vec![plain(Geometry::Path(rect(0., 0., 40., 40.)), Some(Fill::Solid([0, 255, 0, 255])), 0.5, false)], vec![Clip { steps: diamond, ts: ID }, Clip { steps: rect(0., 0., 20., 40.), ts: ID }], (40, 40));
+    let clipped = job(
+        vec![plain(Geometry::Path(rect(0., 0., 40., 40.)), Some(Fill::Solid([0, 255, 0, 255])), 0.5, false)],
+        vec![Clip { steps: diamond, ts: ID }, Clip { steps: rect(0., 0., 20., 40.), ts: ID }],
+        (40, 40),
+    );
     match rasterize(&clipped) {
-        Some(r) => out.push(("clips keep shapes inside them, one inside the other", pixel(&r, 10, 20) == [0, 255, 0, 128] && pixel(&r, 30, 20)[3] == 0)),
+        Some(r) => out.push((
+            "clips keep shapes inside them, one inside the other",
+            pixel(&r, 10, 20) == [0, 255, 0, 128] && pixel(&r, 30, 20)[3] == 0,
+        )),
         None => out.push(("a clipped shape is drawn", false)),
     }
 
     let lines = Fill::Hatch { angle: 0., gap: 10., color: [255, 255, 255, 255], width: 2. };
     match rasterize(&job(vec![plain(Geometry::Path(rect(0., 0., 40., 40.)), Some(lines), 1., false)], vec![], (40, 40))) {
         // Lines along y = 5, 15, 25, 35; clear between them.
-        Some(r) => out.push(("a hatch draws its lines a gap apart", pixel(&r, 20, 5)[3] > 200 && pixel(&r, 20, 15)[3] > 200 && pixel(&r, 20, 10)[3] == 0)),
+        Some(r) => out.push((
+            "a hatch draws its lines a gap apart",
+            pixel(&r, 20, 5)[3] > 200 && pixel(&r, 20, 15)[3] > 200 && pixel(&r, 20, 10)[3] == 0,
+        )),
         None => out.push(("a hatched shape is drawn", false)),
     }
 
     use base64::Engine as _;
     let data = base64::engine::general_purpose::STANDARD.encode([255u8, 0, 0, 255, 0, 0, 255, 255]);
-    let picture = Geometry::Image { x: 0., y: 0., w: 40., h: 20., source: Source::Pixels { width: 2, height: 1, base64: data }, smooth: false };
+    let picture =
+        Geometry::Image { x: 0., y: 0., w: 40., h: 20., source: Source::Pixels { width: 2, height: 1, base64: data }, smooth: false };
     match rasterize(&job(vec![plain(picture, None, 1., false)], vec![], (40, 20))) {
-        Some(r) => out.push(("a picture's pixels stay sharp", pixel(&r, 19, 10) == [255, 0, 0, 255] && pixel(&r, 20, 10) == [0, 0, 255, 255])),
+        Some(r) => {
+            out.push(("a picture's pixels stay sharp", pixel(&r, 19, 10) == [255, 0, 0, 255] && pixel(&r, 20, 10) == [0, 0, 255, 255]))
+        }
         None => out.push(("a picture is drawn", false)),
     }
 
-    match rasterize(&job(vec![plain(Geometry::Path(rect(10., 10., 20., 10.)), Some(Fill::Solid([200, 200, 200, 255])), 1., true)], vec![], (40, 40))) {
+    match rasterize(&job(
+        vec![plain(Geometry::Path(rect(10., 10., 20., 10.)), Some(Fill::Solid([200, 200, 200, 255])), 1., true)],
+        vec![],
+        (40, 40),
+    )) {
         Some(r) => {
             let under = pixel(&r, 20, 22);
-            out.push(("a shadow falls dark below its shape, never coloured", under[3] > 20 && under[..3] == [0, 0, 0] && pixel(&r, 20, 15) == [200, 200, 200, 255] && pixel(&r, 20, 4)[3] == 0));
+            out.push((
+                "a shadow falls dark below its shape, never coloured",
+                under[3] > 20 && under[..3] == [0, 0, 0] && pixel(&r, 20, 15) == [200, 200, 200, 255] && pixel(&r, 20, 4)[3] == 0,
+            ));
         }
         None => out.push(("a shape with a shadow is drawn", false)),
     }

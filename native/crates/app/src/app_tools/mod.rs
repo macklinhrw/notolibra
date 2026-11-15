@@ -72,13 +72,20 @@ pub fn session_tools(vault: PathBuf, learn: bool, cx: &mut App) -> (std::sync::A
 
 /// The instructions' paragraphs for the categories a space's chats are offered.
 pub fn guide(space: crate::chat::Space) -> String {
-    Category::ALL.iter().filter(|c| c.offered_in(space == crate::chat::Space::Learn) && catalogue().iter().any(|t| t.category == **c)).map(|c| c.guide()).collect::<Vec<_>>().join("\n\n")
+    Category::ALL
+        .iter()
+        .filter(|c| c.offered_in(space == crate::chat::Space::Learn) && catalogue().iter().any(|t| t.category == **c))
+        .map(|c| c.guide())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// The work log's wording for a call, for every session
 /// (`chat_runtime::tools::set_titles`).
 pub fn install_titles() {
-    chat_runtime::tools::set_titles(std::sync::Arc::new(|name, args, running| find(name).map(|tool| (tool.title)(&Args::from_value(args), running))));
+    chat_runtime::tools::set_titles(std::sync::Arc::new(|name, args, running| {
+        find(name).map(|tool| (tool.title)(&Args::from_value(args), running))
+    }));
     chat_runtime::tools::set_sites(std::sync::Arc::new(browser::site::site_for));
 }
 
@@ -108,7 +115,23 @@ mod tests {
 
     #[test]
     fn electrons_tools_keep_their_names() {
-        for name in ["reader_state", "document_outline", "read_pdf", "read_book", "search_document", "tasks_schedule", "tasks_find", "task_add", "task_update", "task_complete", "task_skip", "task_move_occurrence", "task_change_following", "day_reset", "task_delete"] {
+        for name in [
+            "reader_state",
+            "document_outline",
+            "read_pdf",
+            "read_book",
+            "search_document",
+            "tasks_schedule",
+            "tasks_find",
+            "task_add",
+            "task_update",
+            "task_complete",
+            "task_skip",
+            "task_move_occurrence",
+            "task_change_following",
+            "day_reset",
+            "task_delete",
+        ] {
             assert!(find(name).is_some(), "{name}");
         }
     }

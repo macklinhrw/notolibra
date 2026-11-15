@@ -186,10 +186,38 @@ impl LearnPane {
                     .items_center()
                     .gap(px(3.))
                     .child(ui::TextField::new(&find.input).xsmall().leading_icon("search").flex_1().min_w_0())
-                    .child(div().flex_none().min_w(px(64.)).px(px(4.)).text_style(ui::Type::Caption).tabular_nums().text_color(c.muted_foreground).text_center().whitespace_nowrap().child(count))
-                    .child(button("learn-find-previous").icon("arrow-up").disabled(n == 0).tooltip_with(ui::Tip::new("Previous match").shortcut("⇧↵")).on_click(cx.listener(|this, _, window, cx| this.step_explainer_find(false, window, cx))))
-                    .child(button("learn-find-next").icon("arrow-down").disabled(n == 0).tooltip_with(ui::Tip::new("Next match").shortcut("↵")).on_click(cx.listener(|this, _, window, cx| this.step_explainer_find(true, window, cx))))
-                    .child(button("learn-find-close").icon("x").tooltip_with(ui::Tip::new("Close").shortcut("Esc")).on_click(cx.listener(|this, _, window, cx| this.close_explainer_find(window, cx)))),
+                    .child(
+                        div()
+                            .flex_none()
+                            .min_w(px(64.))
+                            .px(px(4.))
+                            .text_style(ui::Type::Caption)
+                            .tabular_nums()
+                            .text_color(c.muted_foreground)
+                            .text_center()
+                            .whitespace_nowrap()
+                            .child(count),
+                    )
+                    .child(
+                        button("learn-find-previous")
+                            .icon("arrow-up")
+                            .disabled(n == 0)
+                            .tooltip_with(ui::Tip::new("Previous match").shortcut("⇧↵"))
+                            .on_click(cx.listener(|this, _, window, cx| this.step_explainer_find(false, window, cx))),
+                    )
+                    .child(
+                        button("learn-find-next")
+                            .icon("arrow-down")
+                            .disabled(n == 0)
+                            .tooltip_with(ui::Tip::new("Next match").shortcut("↵"))
+                            .on_click(cx.listener(|this, _, window, cx| this.step_explainer_find(true, window, cx))),
+                    )
+                    .child(
+                        button("learn-find-close")
+                            .icon("x")
+                            .tooltip_with(ui::Tip::new("Close").shortcut("Esc"))
+                            .on_click(cx.listener(|this, _, window, cx| this.close_explainer_find(window, cx))),
+                    ),
             )
             .into_any_element(),
         )

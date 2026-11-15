@@ -77,7 +77,6 @@ fn edits_to_one_shape_merge_by_field_and_converge() {
     assert!(label.as_deref() == Some("mine") || label.as_deref() == Some("theirs"), "{one}");
 }
 
-
 /// Reading a drawing into records and writing them back gives what the
 /// applet itself would save, for every drawing of the Electron corpus: the
 /// merge never changes what it didn't merge.
@@ -95,7 +94,12 @@ fn records_write_back_as_the_applet_saves_over_the_electron_corpus() {
         let save = |text: &str| {
             let parsed = parse_drawing(text).ok()?;
             let shapes: Vec<Arc<Shape>> = parsed.shapes.iter().cloned().map(Arc::new).collect();
-            Some(drawing::format::serialize_drawing(parsed.kept(), &shapes, &parsed.pages, &drawing::preview::save_extras(&shapes, &parsed.pages)))
+            Some(drawing::format::serialize_drawing(
+                parsed.kept(),
+                &shapes,
+                &parsed.pages,
+                &drawing::preview::save_extras(&shapes, &parsed.pages),
+            ))
         };
         // A drawing as the applet has saved it once (a first save packs ink
         // points, which moves their bounds by a fraction).
@@ -114,7 +118,21 @@ fn records_write_back_as_the_applet_saves_over_the_electron_corpus() {
 #[test]
 #[ignore]
 fn measure_a_large_merge() {
-    let shapes = |moved: usize, x: f64| (0..2000).map(|i| rect(&format!("s{i}"), &format!("a{i}"), if i == moved { x } else { (i % 50) as f64 * 120. }, (i / 50) as f64 * 80., 100., 50., "")).collect::<Vec<_>>();
+    let shapes = |moved: usize, x: f64| {
+        (0..2000)
+            .map(|i| {
+                rect(
+                    &format!("s{i}"),
+                    &format!("a{i}"),
+                    if i == moved { x } else { (i % 50) as f64 * 120. },
+                    (i / 50) as f64 * 80.,
+                    100.,
+                    50.,
+                    "",
+                )
+            })
+            .collect::<Vec<_>>()
+    };
     let base = note(&shapes(usize::MAX, 0.));
     let ours = note(&shapes(10, -900.));
     let theirs = note(&shapes(1990, 9000.));
@@ -124,5 +142,9 @@ fn measure_a_large_merge() {
         let merged = merge3(&base, &ours, &theirs);
         assert!(merged.contains("-900") && merged.contains("9000"));
     }
-    println!("record merge of a {} KB drawing with 2,000 shapes: {:.1} ms", base.len() / 1000, started.elapsed().as_secs_f64() * 1000. / rounds as f64);
+    println!(
+        "record merge of a {} KB drawing with 2,000 shapes: {:.1} ms",
+        base.len() / 1000,
+        started.elapsed().as_secs_f64() * 1000. / rounds as f64
+    );
 }

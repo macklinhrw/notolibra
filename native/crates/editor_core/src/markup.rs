@@ -12,10 +12,7 @@ use crate::change::ChangeSpec;
 use crate::doc::Line;
 use crate::selection::EditorSelection;
 use crate::state::{EditorState, RangeChange, Transaction};
-use crate::text::{
-    blanks_end, char_at, char_before, count_column, floor_boundary, is_blank, js_slice, js_space,
-    leading_space,
-};
+use crate::text::{blanks_end, char_at, char_before, count_column, floor_boundary, is_blank, js_slice, js_space, leading_space};
 
 fn from(node: Node<'_>) -> usize {
     node.from() as usize
@@ -55,10 +52,7 @@ impl Context<'_> {
             }
             return result;
         }
-        let pad = self.to as isize
-            - self.from as isize
-            - result.len() as isize
-            - self.space_after.len() as isize;
+        let pad = self.to as isize - self.from as isize - result.len() as isize - self.space_after.len() as isize;
         for _ in 0..pad.max(0) {
             result.push(' ');
         }
@@ -70,17 +64,11 @@ impl Context<'_> {
 
     fn marker(&self, text: &str, add: i64) -> String {
         let number = if self.node.is(NodeKind::OrderedList) {
-            self.item
-                .and_then(|item| item_number(item, text))
-                .map(|(_, _, n)| (n + add).to_string())
-                .unwrap_or_default()
+            self.item.and_then(|item| item_number(item, text)).map(|(_, _, n)| (n + add).to_string()).unwrap_or_default()
         } else {
             String::new()
         };
-        format!(
-            "{}{number}{}{}",
-            self.space_before, self.ty, self.space_after
-        )
+        format!("{}{number}{}{}", self.space_before, self.ty, self.space_after)
     }
 }
 
@@ -90,10 +78,7 @@ fn item_number(item: Node<'_>, text: &str) -> Option<(usize, usize, i64)> {
     let start = from(item);
     let slice = &text[start..floor_boundary(text, start + 10)];
     let space = leading_space(slice);
-    let digits = slice[space..]
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .count();
+    let digits = slice[space..].bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 || !matches!(slice.as_bytes().get(space + digits), Some(b'.' | b')')) {
         return None;
     }
@@ -139,16 +124,10 @@ fn get_context<'t>(node: Node<'t>, state: &EditorState) -> Vec<Context<'t>> {
         } else if let Some(list) = parent.filter(|p| p.is(NodeKind::OrderedList)) {
             // /^( *)\d+([.)])( *)/
             let spaces = bytes.iter().take_while(|&&b| b == b' ').count();
-            let digits = bytes[spaces..]
-                .iter()
-                .take_while(|b| b.is_ascii_digit())
-                .count();
+            let digits = bytes[spaces..].iter().take_while(|b| b.is_ascii_digit()).count();
             if digits > 0 && matches!(bytes.get(spaces + digits), Some(b'.' | b')')) {
                 let delim = spaces + digits;
-                let after_len = bytes[delim + 1..]
-                    .iter()
-                    .take_while(|&&b| b == b' ')
-                    .count();
+                let after_len = bytes[delim + 1..].iter().take_while(|&&b| b == b' ').count();
                 let (mut after, mut len) = (after_len, delim + 1 + after_len);
                 if after >= 4 {
                     after -= 4;
@@ -170,14 +149,9 @@ fn get_context<'t>(node: Node<'t>, state: &EditorState) -> Vec<Context<'t>> {
             if matches!(bytes.get(spaces), Some(b'-' | b'+' | b'*')) {
                 let mark = spaces + 1;
                 let pad = bytes[mark..].iter().take_while(|&&b| b == b' ').count();
-                let task_end = (1..=4).contains(&pad)
-                    && crate::text::checkbox_at(text, mark + pad)
-                    && bytes.get(mark + pad + 3) == Some(&b' ');
-                let (task, rest) = if task_end {
-                    (Some(&text[mark..mark + pad + 3]), mark + pad + 3)
-                } else {
-                    (None, mark)
-                };
+                let task_end =
+                    (1..=4).contains(&pad) && crate::text::checkbox_at(text, mark + pad) && bytes.get(mark + pad + 3) == Some(&b' ');
+                let (task, rest) = if task_end { (Some(&text[mark..mark + pad + 3]), mark + pad + 3) } else { (None, mark) };
                 let after_len = bytes[rest..].iter().take_while(|&&b| b == b' ').count();
                 if after_len > 0 {
                     let (mut after, mut len) = (after_len, rest + after_len);
@@ -219,11 +193,7 @@ fn renumber_list(after: Node<'_>, text: &str, changes: &mut Vec<ChangeSpec>, off
                 if number != prev + 1 {
                     return;
                 }
-                changes.push(ChangeSpec::replace(
-                    from(node) + space,
-                    from(node) + end,
-                    (prev + 2 + offset).to_string(),
-                ));
+                changes.push(ChangeSpec::replace(from(node) + space, from(node) + end, (prev + 2 + offset).to_string()));
             }
             prev = number;
         }
@@ -281,8 +251,7 @@ fn blank_line(context: &[Context<'_>], state: &EditorState, line: Line) -> Strin
     let e = context.len() as isize - 2;
     for i in 0..(e + 1).max(0) as usize {
         let width = (i as isize) < e;
-        let max = width
-            .then(|| count_column(text, 4, context[i + 1].from) as isize - insert.len() as isize);
+        let max = width.then(|| count_column(text, 4, context[i + 1].from) as isize - insert.len() as isize);
         insert += &context[i].blank(max, width);
     }
     normalize_indent(insert, state)
@@ -292,13 +261,11 @@ fn blank_line(context: &[Context<'_>], state: &EditorState, line: Line) -> Strin
 /// command: `None` when any cursor is outside list or quote markup.
 pub fn continue_markup(state: &EditorState, non_tight_lists: bool) -> Option<Transaction> {
     let mut dont = false;
-    let tr = state.change_by_range(|state, range| {
-        match continue_markup_range(state, range, non_tight_lists) {
-            Some(change) => change,
-            None => {
-                dont = true;
-                RangeChange::keep(state, range)
-            }
+    let tr = state.change_by_range(|state, range| match continue_markup_range(state, range, non_tight_lists) {
+        Some(change) => change,
+        None => {
+            dont = true;
+            RangeChange::keep(state, range)
         }
     });
     if dont {
@@ -307,11 +274,7 @@ pub fn continue_markup(state: &EditorState, non_tight_lists: bool) -> Option<Tra
     Some(tr.scroll().user_event("input"))
 }
 
-fn continue_markup_range(
-    state: &EditorState,
-    range: crate::SelectionRange,
-    non_tight_lists: bool,
-) -> Option<RangeChange> {
+fn continue_markup_range(state: &EditorState, range: crate::SelectionRange, non_tight_lists: bool) -> Option<RangeChange> {
     if !range.is_empty() {
         return None;
     }
@@ -330,8 +293,7 @@ fn continue_markup_range(
         return None;
     }
     // CodeMirror compares the absolute position with a line column here.
-    let empty_line = pos >= inner.to - inner.space_after.len()
-        && is_blank(js_slice(line_text, inner.to, line_text.len()));
+    let empty_line = pos >= inner.to - inner.space_after.len() && is_blank(js_slice(line_text, inner.to, line_text.len()));
 
     // Empty line in list
     if let Some(item) = inner.item
@@ -382,20 +344,14 @@ fn continue_markup_range(
         let prev_line = state.line_at(line.from - 1);
         let prev_text = state.line_text(prev_line);
         // />\s*$/
-        let quoted = prev_text
-            .rfind('>')
-            .filter(|&i| is_blank(&prev_text[i + 1..]));
+        let quoted = prev_text.rfind('>').filter(|&i| is_blank(&prev_text[i + 1..]));
         // Two aligned empty quoted lines in a row.
         if quoted == Some(inner.from) {
             let changes = state.changes([
                 ChangeSpec::delete(prev_line.from + inner.from, prev_line.to),
                 ChangeSpec::delete(line.from + inner.from, line.to),
             ]);
-            return Some(RangeChange {
-                range: range.map(&changes, -1),
-                changes,
-                effects: vec![],
-            });
+            return Some(RangeChange { range: range.map(&changes, -1), changes, effects: vec![] });
         }
     }
 
@@ -408,20 +364,15 @@ fn continue_markup_range(
     let continued = inner.item.is_some_and(|item| from(item) < line.from);
     let mut insert = String::new();
     // If not dedented
-    let markup_len = line_text
-        .chars()
-        .take_while(|&c| js_space(c) || c.is_ascii_digit() || ".)-+*>".contains(c))
-        .map(char::len_utf8)
-        .sum::<usize>();
+    let markup_len =
+        line_text.chars().take_while(|&c| js_space(c) || c.is_ascii_digit() || ".)-+*>".contains(c)).map(char::len_utf8).sum::<usize>();
     if !continued || markup_len >= inner.to {
         let e = context.len() - 1;
         for i in 0..=e {
             let part = if i == e && !continued {
                 context[i].marker(text, 1)
             } else {
-                let max = (i < e).then(|| {
-                    count_column(line_text, 4, context[i + 1].from) as isize - insert.len() as isize
-                });
+                let max = (i < e).then(|| count_column(line_text, 4, context[i + 1].from) as isize - insert.len() as isize);
                 context[i].blank(max, true)
             };
             insert += &part;
@@ -439,11 +390,7 @@ fn continue_markup_range(
         insert = format!("{}\n{insert}", blank_line(&context, state, line));
     }
     changes.push(ChangeSpec::replace(start, pos, format!("\n{insert}")));
-    Some(RangeChange {
-        changes: state.changes(changes),
-        range: EditorSelection::cursor(start + insert.len() + 1, 0),
-        effects: vec![],
-    })
+    Some(RangeChange { changes: state.changes(changes), range: EditorSelection::cursor(start + insert.len() + 1, 0), effects: vec![] })
 }
 
 fn is_mark(node: Node<'_>) -> bool {
@@ -452,9 +399,7 @@ fn is_mark(node: Node<'_>) -> bool {
 
 /// Lezer's `childBefore(pos)`: the last child starting before `pos`.
 fn child_before(node: Node<'_>, pos: usize) -> Option<Node<'_>> {
-    node.children()
-        .take_while(|child| from(*child) < pos)
-        .last()
+    node.children().take_while(|child| from(*child) < pos).last()
 }
 
 /// `contextNodeForDelete`.
@@ -530,8 +475,7 @@ fn delete_markup_range(state: &EditorState, range: crate::SelectionRange) -> Opt
             && from(inner.node) < from(item)
             && !is_blank(js_slice(line_text, inner.from, inner.to))
         {
-            let width = count_column(line_text, 4, inner.to) as isize
-                - count_column(line_text, 4, inner.from) as isize;
+            let width = count_column(line_text, 4, inner.to) as isize - count_column(line_text, 4, inner.from) as isize;
             let mut insert = inner.blank(Some(width), true);
             if start == line.from {
                 insert = normalize_indent(insert, state);
@@ -631,24 +575,20 @@ pub fn insert_newline_and_indent(state: &EditorState, at_eof: bool) -> Option<Tr
         // slice there would split `日`).
         let explode = !at_eof && from_pos == to_pos && from_pos > 0 && {
             let bytes = text.as_bytes();
-            matches!((bytes.get(from_pos - 1), bytes.get(from_pos)), (Some(b'('), Some(b')')) | (Some(b'['), Some(b']')) | (Some(b'{'), Some(b'}')))
+            matches!(
+                (bytes.get(from_pos - 1), bytes.get(from_pos)),
+                (Some(b'('), Some(b')')) | (Some(b'['), Some(b']')) | (Some(b'{'), Some(b'}'))
+            )
         };
         if at_eof {
-            let end = if to_pos <= line.to {
-                line.to
-            } else {
-                state.line_at(to_pos).to
-            };
+            let end = if to_pos <= line.to { line.to } else { state.line_at(to_pos).to };
             from_pos = end;
             to_pos = end;
         }
         let line_text = state.line_text(line);
         let at_line = state.line_at(from_pos);
-        let indent = count_column(
-            &state.line_text(at_line)[..leading_space(state.line_text(at_line))],
-            state.config().tab_size,
-            usize::MAX,
-        );
+        let indent =
+            count_column(&state.line_text(at_line)[..leading_space(state.line_text(at_line))], state.config().tab_size, usize::MAX);
         while to_pos < line.to
             && let Some(c) = char_at(text, to_pos)
             && js_space(c)

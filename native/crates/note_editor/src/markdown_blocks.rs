@@ -44,7 +44,14 @@ impl Snippets {
 /// their lines hidden (`NoteEditor::apply_blocks` with nothing selected or
 /// focused). `text` is the parsed part, which starts at `offset` in the
 /// message; `lines` are its lines. Returns the blocks' local ranges.
-pub fn apply_blocks(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], split: &mut [LineDecorations], offset: u32, snippets: &mut Snippets) -> Vec<(u32, u32)> {
+pub fn apply_blocks(
+    text: &str,
+    tree: &markdown::Tree,
+    lines: &[Range<u32>],
+    split: &mut [LineDecorations],
+    offset: u32,
+    snippets: &mut Snippets,
+) -> Vec<(u32, u32)> {
     let mut specs: Vec<BlockSpec> = Vec::new();
     for model in note_model::table::table_models(text, tree) {
         let mut rows = Vec::new();
@@ -157,7 +164,14 @@ pub struct Formula {
 
 /// The formulas per line (`NoteEditor::apply_math`, unfocused): a `$$`
 /// block hides the lines after its first; tables and callouts own theirs.
-pub fn formulas(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], split: &mut [LineDecorations], offset: u32, owners: &[(u32, u32)]) -> Vec<Vec<Formula>> {
+pub fn formulas(
+    text: &str,
+    tree: &markdown::Tree,
+    lines: &[Range<u32>],
+    split: &mut [LineDecorations],
+    offset: u32,
+    owners: &[(u32, u32)],
+) -> Vec<Vec<Formula>> {
     let mut result: Vec<Vec<Formula>> = vec![Vec::new(); lines.len()];
     for region in live_preview::math_regions(text, tree) {
         if owners.iter().any(|&(from, to)| region.from >= from && region.to <= to) {
@@ -184,14 +198,27 @@ pub fn formulas(text: &str, tree: &markdown::Tree, lines: &[Range<u32>], split: 
             });
         } else if region.to <= line.end {
             // A formula across lines stays source.
-            result[first].push(Formula { from: region.from - line.start, to: region.to - line.start, source: region.source, display: region.display, block: None });
+            result[first].push(Formula {
+                from: region.from - line.start,
+                to: region.to - line.start,
+                source: region.source,
+                display: region.display,
+                block: None,
+            });
         }
     }
     result
 }
 
 /// A line's decorations with its formulas typeset, `width` wide.
-pub fn with_formulas(decorations: &LineDecorations, formulas: &[Formula], width: Pixels, theme: &Theme, metrics: Metrics, window: &mut Window) -> LineDecorations {
+pub fn with_formulas(
+    decorations: &LineDecorations,
+    formulas: &[Formula],
+    width: Pixels,
+    theme: &Theme,
+    metrics: Metrics,
+    window: &mut Window,
+) -> LineDecorations {
     let mut decorations = decorations.clone();
     // `.note-math .katex { font-size: 1.1em }` of the line's text: body size or a heading's.
     let scale = match decorations.style.heading {
@@ -219,7 +246,14 @@ pub fn with_formulas(decorations: &LineDecorations, formulas: &[Formula], width:
             decorations.replacements.retain(|r| r.to <= from || r.from >= to);
             decorations.marks.retain(|m| m.to <= from || m.from >= to);
             let at = decorations.replacements.partition_point(|r| r.from < from);
-            decorations.replacements.insert(at, live_preview::Replacement { from, to, widget: Some(Widget::Math { source: formula.source.clone(), display: formula.display }) });
+            decorations.replacements.insert(
+                at,
+                live_preview::Replacement {
+                    from,
+                    to,
+                    widget: Some(Widget::Math { source: formula.source.clone(), display: formula.display }),
+                },
+            );
             decorations.math.push((from, layout));
         }
     });

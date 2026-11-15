@@ -30,7 +30,8 @@ pub struct Watch {
 }
 
 /// Chats waiting for you, by vault (the Dock badge sums them).
-static BADGES: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+static BADGES: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, usize>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
 
 /// Whether `thread` shows in a visible pane of the active window.
 fn on_screen(thread: &str, cx: &App) -> bool {
@@ -81,7 +82,13 @@ impl ChatHub {
                 error: record.meta.status == ThreadStatus::Error || last.is_some_and(|t| t.state == TurnState::Failed),
                 // A reply you stopped isn't news (T3: `latestRunStopRequested`),
                 // nor a compaction the app ran by itself (T3 0345e852e; a failed one still tells).
-                completed_at: record.turns.iter().rev().find(|t| !t.kind.is_some_and(TurnKind::is_automatic)).filter(|t| t.state == TurnState::Completed).and_then(|t| t.completed_at),
+                completed_at: record
+                    .turns
+                    .iter()
+                    .rev()
+                    .find(|t| !t.kind.is_some_and(TurnKind::is_automatic))
+                    .filter(|t| t.state == TurnState::Completed)
+                    .and_then(|t| t.completed_at),
             };
             let before = self.watch.seen.insert(id.clone(), now);
             let Some(before) = before else { continue };

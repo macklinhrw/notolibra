@@ -124,7 +124,8 @@ mod tests {
     // identities and standalone structured-block IDs'.
     #[test]
     fn nested_list_items_and_standalone_ids() {
-        let text = "Paragraph ^para\n\n- parent ^parent\n  - child ^child\n\n> Quoted\n\n^quote\n\n```\nignored ^code\n```\n\nEscaped \\^literal";
+        let text =
+            "Paragraph ^para\n\n- parent ^parent\n  - child ^child\n\n> Quoted\n\n^quote\n\n```\nignored ^code\n```\n\nEscaped \\^literal";
         assert_eq!(anchor_position(text, "^child"), text.find("- child"));
         assert_eq!(anchor_position(text, "^parent"), text.find("- parent"));
         assert_eq!(anchor_position(text, "^quote"), text.find("> Quoted"));

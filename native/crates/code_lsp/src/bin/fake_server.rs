@@ -56,7 +56,9 @@ fn main() {
                 "initialize" => send(reply(id, json!({ "capabilities": config.get("capabilities").cloned().unwrap_or(json!({})) }))),
                 "initialized" => {
                     if config.get("askClient").and_then(Value::as_bool) == Some(true) {
-                        send(json!({ "jsonrpc": "2.0", "id": 9001, "method": "workspace/configuration", "params": { "items": [{ "section": "python" }, { "section": "python.analysis" }] } }));
+                        send(
+                            json!({ "jsonrpc": "2.0", "id": 9001, "method": "workspace/configuration", "params": { "items": [{ "section": "python" }, { "section": "python.analysis" }] } }),
+                        );
                         send(json!({ "jsonrpc": "2.0", "id": 9002, "method": "bogus/request", "params": {} }));
                         send(json!({ "jsonrpc": "2.0", "method": "window/logMessage", "params": { "type": 3, "message": "hi" } }));
                     }
@@ -66,10 +68,14 @@ fn main() {
                 "textDocument/didOpen" => {
                     if let Some(push) = config.get("push") {
                         let document = &params["textDocument"];
-                        send(json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": document["uri"], "version": document["version"], "diagnostics": push } }));
+                        send(
+                            json!({ "jsonrpc": "2.0", "method": "textDocument/publishDiagnostics", "params": { "uri": document["uri"], "version": document["version"], "diagnostics": push } }),
+                        );
                     }
                 }
-                "textDocument/diagnostic" => send(reply(id, json!({ "kind": "full", "items": config.get("pull").cloned().unwrap_or(json!([])) }))),
+                "textDocument/diagnostic" => {
+                    send(reply(id, json!({ "kind": "full", "items": config.get("pull").cloned().unwrap_or(json!([])) })))
+                }
                 "textDocument/hover" => {
                     if let Some(marker) = config.get("crashOnHover").and_then(Value::as_str)
                         && !std::path::Path::new(marker).exists()

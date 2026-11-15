@@ -111,7 +111,8 @@ pub fn analyse(path: &str, text: &str, stamp: Stamp) -> Analysis {
         _ => String::new(),
     };
     // `readNote`: drawings, artboards and libraries hold no reminders.
-    let reminders = if text.contains("@reminder") && note_model::rename::applet_kind(text).is_none() { extract_reminders(text) } else { Vec::new() };
+    let reminders =
+        if text.contains("@reminder") && note_model::rename::applet_kind(text).is_none() { extract_reminders(text) } else { Vec::new() };
     let search = SearchIndex::prepare(&title, text, &aliases);
     let body_start = inspect_frontmatter(&knowledge).body_start().unwrap_or(0).min(knowledge.len());
     let (words, word_total) = note_model::suggest::note_words(&title, knowledge.get(body_start..).unwrap_or(""));
@@ -210,7 +211,19 @@ impl Codec for Bloom {
 pub const VERSION: u64 = 6;
 
 fields!(MentionRange { from, to });
-fields!(MentionExcerpt { from, to, snippet, preview, block_from, context, highlights, preview_start, preview_lead, preview_tail, preview_scope });
+fields!(MentionExcerpt {
+    from,
+    to,
+    snippet,
+    preview,
+    block_from,
+    context,
+    highlights,
+    preview_start,
+    preview_lead,
+    preview_tail,
+    preview_scope
+});
 fields!(NoteReference { target, excerpt });
 fields!(TextSpan { at, length, from, to });
 fields!(MentionText { text, spans });
@@ -331,4 +344,3 @@ pub fn decode(path: &str, bytes: &[u8]) -> Option<Analysis> {
     };
     Some(Analysis { record, search: PreparedPage::from_parts(search_revision, search_title, names, search_blocks) })
 }
-

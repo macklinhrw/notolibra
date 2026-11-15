@@ -44,7 +44,9 @@ pub fn body_markdown(content: Option<&str>, link: Option<&str>, summary: &str) -
 /// Whether the sanitized content shows anything (else the reader shows the
 /// summary and "Read on …", as Electron's does for an empty `content`).
 pub fn has_content(content: Option<&str>, link: Option<&str>) -> bool {
-    content.filter(|c| !c.is_empty()).is_some_and(|content| crate::sanitize::sanitize(content, link).nodes[crate::dom::Dom::ROOT].first.is_some())
+    content
+        .filter(|c| !c.is_empty())
+        .is_some_and(|content| crate::sanitize::sanitize(content, link).nodes[crate::dom::Dom::ROOT].first.is_some())
 }
 
 /// The local day of a time, `YYYY-MM-DD` (`day` in article.ts).
@@ -72,7 +74,8 @@ pub fn article_note(article: &ArticleText<'_>, feed_title: &str) -> String {
     let media = article.media.map(|m| format!("\n\n[Listen to the episode]({})", m.url)).unwrap_or_default();
     let heading = match article.link.filter(|l| !l.is_empty()) {
         Some(link) => {
-            let escaped: String = article.title.chars().flat_map(|c| if matches!(c, '[' | ']') { vec!['\\', c] } else { vec![c] }).collect();
+            let escaped: String =
+                article.title.chars().flat_map(|c| if matches!(c, '[' | ']') { vec!['\\', c] } else { vec![c] }).collect();
             format!("# [{escaped}]({link})")
         }
         None => format!("# {}", article.title),
@@ -83,7 +86,16 @@ pub fn article_note(article: &ArticleText<'_>, feed_title: &str) -> String {
 /// `articleName`: a web title as a file name: filename punctuation becomes
 /// spaces, and titles past 120 characters are shortened at a word.
 pub fn article_name(value: &str) -> String {
-    let replaced: String = value.chars().map(|c| if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 { ' ' } else { c }).collect();
+    let replaced: String = value
+        .chars()
+        .map(|c| {
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
     let collapsed = js::collapse_spaces(&replaced);
     let trimmed = js::trim(&collapsed);
     let name = js::trim(trimmed.trim_matches('.')).to_owned();
@@ -141,7 +153,9 @@ mod tests {
                 link: Some("https://example.com/posts/1"),
                 author: Some("Ada \"A\""),
                 published: Some(local_noon(2026, 9, 26)),
-                content: Some("<p>First <strong>bold</strong> with <a href=\"/about\">a link</a>.</p><script>x</script><img src=\"/img.png\" alt=\"Pixel\">"),
+                content: Some(
+                    "<p>First <strong>bold</strong> with <a href=\"/about\">a link</a>.</p><script>x</script><img src=\"/img.png\" alt=\"Pixel\">",
+                ),
                 summary: "Summary",
                 media: Some(&media),
             },
@@ -153,7 +167,10 @@ mod tests {
         );
         let bare = article_note(&ArticleText { title: "Untitled", summary: "Only a summary", ..Default::default() }, "Feed");
         assert_eq!(bare, "---\nfeed: \"Feed\"\n---\n# Untitled\n\nOnly a summary\n");
-        assert_eq!(reader_markdown(&ArticleText { title: "x", content: Some("<script>x</script>"), summary: "*Short*", ..Default::default() }), "\\*Short\\*");
+        assert_eq!(
+            reader_markdown(&ArticleText { title: "x", content: Some("<script>x</script>"), summary: "*Short*", ..Default::default() }),
+            "\\*Short\\*"
+        );
     }
 
     fn local_noon(y: i32, m: u32, d: u32) -> i64 {

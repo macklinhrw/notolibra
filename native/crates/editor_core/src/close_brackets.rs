@@ -17,9 +17,11 @@ const BEFORE: &str = ")]}:;>";
 /// `closing(ch)`.
 fn closing(open: char) -> char {
     const DEFINED: [(char, char); 8] = [('(', ')'), ('[', ']'), ('{', '}'), ('<', '>'), ('«', '»'), ('»', '«'), ('［', '］'), ('｛', '｝')];
-    DEFINED.iter().find(|(o, _)| *o == open).map(|(_, c)| *c).unwrap_or_else(|| {
-        if (open as u32) < 128 { open } else { char::from_u32(open as u32 + 1).unwrap_or(open) }
-    })
+    DEFINED
+        .iter()
+        .find(|(o, _)| *o == open)
+        .map(|(_, c)| *c)
+        .unwrap_or_else(|| if (open as u32) < 128 { open } else { char::from_u32(open as u32 + 1).unwrap_or(open) })
 }
 
 fn next_char(state: &EditorState, pos: usize) -> Option<char> {

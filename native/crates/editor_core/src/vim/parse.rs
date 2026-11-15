@@ -135,11 +135,19 @@ pub(crate) enum Act {
     Operate(Op, Target),
     /// `/` or `?` with an optional operator: the host's prompt supplies
     /// the pattern.
-    Prompt { forward: bool, op: Option<Op> },
+    Prompt {
+        forward: bool,
+        op: Option<Op>,
+    },
     /// `x` `X` `s` `S` `D` `C` `Y`: shorthands for operators.
     Short(char),
-    Put { before: bool, cursor_after: bool },
-    Join { spaces: bool },
+    Put {
+        before: bool,
+        cursor_after: bool,
+    },
+    Join {
+        spaces: bool,
+    },
     /// `~`
     ToggleChar,
     /// `r{char}`
@@ -165,12 +173,16 @@ pub(crate) enum Act {
     /// `&`
     RepeatSubstitute,
     /// `ZZ` (`save: true`), `ZQ`.
-    Quit { save: bool },
+    Quit {
+        save: bool,
+    },
     /// `⌃A` `⌃X`.
     Increment(i64),
     // Visual mode only.
     /// `o`, or `O` in block mode (`horizontal`).
-    SwapEnds { horizontal: bool },
+    SwapEnds {
+        horizontal: bool,
+    },
     /// `U`: the last changed line as it was.
     LineUndo,
     /// `g;` (-1, older) and `g,` (+1) through the change list.
@@ -180,9 +192,13 @@ pub(crate) enum Act {
     /// `q:` `q/` `q?`: the history window.
     HistoryWindow(char),
     /// `I` and `A` in visual mode.
-    VisualInsert { append: bool },
+    VisualInsert {
+        append: bool,
+    },
     /// Visual `p` and `P`.
-    VisualPut { keep_register: bool },
+    VisualPut {
+        keep_register: bool,
+    },
     /// `iw`, `a(` and the rest in visual mode.
     SelectObject(Object, bool),
     Escape,

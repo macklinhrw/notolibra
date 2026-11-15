@@ -36,14 +36,14 @@ use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-#[path = "notebook_widgets.rs"]
-mod widgets;
+#[path = "notebook_keys.rs"]
+mod keys;
 #[path = "notebook_lsp.rs"]
 mod lsp;
 #[path = "notebook_ops.rs"]
 pub(super) mod ops;
-#[path = "notebook_keys.rs"]
-mod keys;
+#[path = "notebook_widgets.rs"]
+mod widgets;
 use keys::NotebookStatus;
 
 /// The MIME type of a widget's view in an output.
@@ -292,7 +292,11 @@ impl Focusable for NotebookView {
         if self.command {
             return self.focus_handle.clone();
         }
-        self.active.as_ref().and_then(|id| self.cell_view(id)).map(|c| c.editor.read(cx).focus_handle(cx)).unwrap_or_else(|| self.focus_handle.clone())
+        self.active
+            .as_ref()
+            .and_then(|id| self.cell_view(id))
+            .map(|c| c.editor.read(cx).focus_handle(cx))
+            .unwrap_or_else(|| self.focus_handle.clone())
     }
 }
 
@@ -450,7 +454,8 @@ impl NotebookView {
     /// names, else the first in its language.
     fn choose_spec(&self, found: &[KernelSpec]) -> Option<KernelSpec> {
         let language = self.notebook.language();
-        let remembered = remembered_kernels().get(&self.absolute().to_string_lossy().into_owned()).and_then(Value::as_str).map(str::to_owned);
+        let remembered =
+            remembered_kernels().get(&self.absolute().to_string_lossy().into_owned()).and_then(Value::as_str).map(str::to_owned);
         let named = self.notebook.kernel_name().map(str::to_owned);
         remembered
             .and_then(|name| found.iter().find(|s| s.name == name))
@@ -503,7 +508,9 @@ impl NotebookView {
                 }
                 EditorEvent::LeaveCell { down, column } => this.leave_cell(&used, *down, *column, window, cx),
                 EditorEvent::Notice(text) => cx.emit(CodePaneEvent::Notice(text.clone())),
-                EditorEvent::OpenLocation { path, line, character } => cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: Some((*line, *character)) }),
+                EditorEvent::OpenLocation { path, line, character } => {
+                    cx.emit(CodePaneEvent::OpenFile { path: path.clone(), location: Some((*line, *character)) })
+                }
                 EditorEvent::OpenWeb(url) => cx.emit(CodePaneEvent::OpenWeb(url.clone())),
                 // The footer shows the cell's Vim mode and pending keys.
                 EditorEvent::Selection => this.status.update(cx, |_, cx| cx.notify()),
@@ -576,7 +583,11 @@ impl NotebookView {
 
     /// Chooses the first kernel whose name has `part` (checks pick one with ipywidgets).
     pub fn choose_kernel_for_test(&mut self, part: &str, cx: &mut Context<Self>) -> bool {
-        let Some(spec) = self.kernels.as_ref().and_then(|k| k.iter().find(|s| s.name.contains(part) || s.display_name.contains(part)).cloned()) else { return false };
+        let Some(spec) =
+            self.kernels.as_ref().and_then(|k| k.iter().find(|s| s.name.contains(part) || s.display_name.contains(part)).cloned())
+        else {
+            return false;
+        };
         self.choose_kernel(spec, cx);
         true
     }
@@ -619,7 +630,18 @@ impl NotebookView {
     /// A cell's Delete, Move up or down, or Make code/Markdown, as its menu does them.
     /// A cell's stream outputs' text, and how many cells there are, for checks.
     pub fn stream_text_for_test(&self, index: usize) -> (String, usize) {
-        let text = self.notebook.cells.get(index).map(|cell| cell.outputs.iter().filter(|o| o.get("output_type").and_then(Value::as_str) == Some("stream")).filter_map(|o| o.get("text").and_then(Value::as_str)).collect::<String>()).unwrap_or_default();
+        let text = self
+            .notebook
+            .cells
+            .get(index)
+            .map(|cell| {
+                cell.outputs
+                    .iter()
+                    .filter(|o| o.get("output_type").and_then(Value::as_str) == Some("stream"))
+                    .filter_map(|o| o.get("text").and_then(Value::as_str))
+                    .collect::<String>()
+            })
+            .unwrap_or_default();
         (text, self.notebook.cells.len())
     }
 
@@ -665,7 +687,8 @@ impl NotebookView {
     /// The joined file takes the cells' order and kinds now.
     fn lsp_cells_changed(&mut self) {
         let Some(joined) = &self.joined else { return };
-        let sources: Vec<(String, String)> = self.notebook.cells.iter().filter(|c| c.kind == CellKind::Code).map(|c| (c.id.clone(), c.source.clone())).collect();
+        let sources: Vec<(String, String)> =
+            self.notebook.cells.iter().filter(|c| c.kind == CellKind::Code).map(|c| (c.id.clone(), c.source.clone())).collect();
         let mut joined = joined.borrow_mut();
         if joined.sources != sources {
             joined.sources = sources;
@@ -709,14 +732,24 @@ impl NotebookView {
         }
         let name = self.path.rsplit('/').next().unwrap_or("notebook").to_owned();
         let sources = self.notebook.cells.iter().filter(|c| c.kind == CellKind::Code).map(|c| (c.id.clone(), c.source.clone())).collect();
-        let mut joined = lsp::Joined { languages: Some(languages), path, absolute: self.folder.join(format!("{name}.py")), sources, text: String::new(), spans: Vec::new(), version: 0, navigate };
+        let mut joined = lsp::Joined {
+            languages: Some(languages),
+            path,
+            absolute: self.folder.join(format!("{name}.py")),
+            sources,
+            text: String::new(),
+            spans: Vec::new(),
+            version: 0,
+            navigate,
+        };
         joined.open();
         let joined = Rc::new(RefCell::new(joined));
         self.joined = Some(joined.clone());
         cx.notify();
         for (cell, view) in self.notebook.cells.iter().zip(&self.cells) {
             if cell.kind == CellKind::Code {
-                let bridge: Rc<dyn super::document::LanguageBridge> = Rc::new(lsp::CellBridge { id: cell.id.clone(), joined: joined.clone() });
+                let bridge: Rc<dyn super::document::LanguageBridge> =
+                    Rc::new(lsp::CellBridge { id: cell.id.clone(), joined: joined.clone() });
                 view.document.update(cx, |d, cx| d.set_bridge(Some(bridge), cx));
             }
         }
@@ -731,7 +764,10 @@ impl NotebookView {
         for view in &self.cells {
             view.document.update(cx, |d, cx| {
                 d.set_bridge(None, cx);
-                d.set_server(code_lsp::ServerState { language_id: "python".into(), server: None, status: code_lsp::Status::None, message: None }, cx);
+                d.set_server(
+                    code_lsp::ServerState { language_id: "python".into(), server: None, status: code_lsp::Status::None, message: None },
+                    cx,
+                );
             });
         }
         cx.notify();
@@ -751,7 +787,10 @@ impl NotebookView {
                     if lsp::is_notebook_noise(&diagnostic.message) {
                         continue;
                     }
-                    let Some(span) = joined.spans.iter().find(|s| diagnostic.start >= s.start && diagnostic.start <= s.start + s.len) else { continue };
+                    let Some(span) = joined.spans.iter().find(|s| diagnostic.start >= s.start && diagnostic.start <= s.start + s.len)
+                    else {
+                        continue;
+                    };
                     let mut local = diagnostic.clone();
                     local.start -= span.start;
                     local.end = local.end.saturating_sub(span.start).min(span.len).max(local.start);
@@ -1009,7 +1048,11 @@ impl NotebookView {
                     (UndoEntry::Cells(steps), shown)
                 }
             };
-            if redo { self.undo.push(entry) } else { self.redo.push(entry) }
+            if redo {
+                self.undo.push(entry)
+            } else {
+                self.redo.push(entry)
+            }
             if let Some(id) = shown {
                 self.show_cell(&id, window, cx);
             }
@@ -1138,7 +1181,10 @@ impl NotebookView {
         let Some(spec) = self.spec.clone() else {
             self.problem = Some(match &self.kernels {
                 None => "Still looking for Jupyter kernels…".into(),
-                Some(_) => "No Jupyter kernel found. Install one with `pip install ipykernel` in the Python you use, then reopen the notebook.".into(),
+                Some(_) => {
+                    "No Jupyter kernel found. Install one with `pip install ipykernel` in the Python you use, then reopen the notebook."
+                        .into()
+                }
             });
             cx.notify();
             return None;
@@ -1261,7 +1307,8 @@ impl NotebookView {
 
     /// Runs the code cells from `from` (inclusive) to `to` (exclusive).
     fn run_range(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        let ids: Vec<String> = self.notebook.cells.iter().take(to).skip(from).filter(|c| c.kind == CellKind::Code).map(|c| c.id.clone()).collect();
+        let ids: Vec<String> =
+            self.notebook.cells.iter().take(to).skip(from).filter(|c| c.kind == CellKind::Code).map(|c| c.id.clone()).collect();
         for id in ids {
             self.run(&id, cx);
         }
@@ -1269,7 +1316,12 @@ impl NotebookView {
 
     /// Whether a cell's outputs are folded away (`metadata.jupyter.outputs_hidden`, as JupyterLab stores it).
     fn outputs_hidden(&self, id: &str) -> bool {
-        self.notebook.cell(id).and_then(|c| c.metadata.get("jupyter")).and_then(|j| j.get("outputs_hidden")).and_then(Value::as_bool).unwrap_or(false)
+        self.notebook
+            .cell(id)
+            .and_then(|c| c.metadata.get("jupyter"))
+            .and_then(|j| j.get("outputs_hidden"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 
     fn set_outputs_hidden(&mut self, id: &str, hidden: bool, cx: &mut Context<Self>) {
@@ -1442,7 +1494,8 @@ impl NotebookView {
             KernelEvent::UpdateDisplay { display_id, output } => {
                 for cell in &mut self.notebook.cells {
                     for existing in &mut cell.outputs {
-                        if existing.get("transient").and_then(|t| t.get("display_id")).and_then(Value::as_str) == Some(display_id.as_str()) {
+                        if existing.get("transient").and_then(|t| t.get("display_id")).and_then(Value::as_str) == Some(display_id.as_str())
+                        {
                             for key in ["data", "metadata"] {
                                 if let Some(value) = output.get(key) {
                                     existing[key] = value.clone();
@@ -1487,7 +1540,11 @@ impl NotebookView {
             }
             KernelEvent::Problem(message) => {
                 let many = self.kernels.as_ref().is_some_and(|k| k.len() > 1);
-                self.problem = Some(if many { format!("{message}\n\nChoose another kernel in the toolbar; the notebook remembers it.") } else { message });
+                self.problem = Some(if many {
+                    format!("{message}\n\nChoose another kernel in the toolbar; the notebook remembers it.")
+                } else {
+                    message
+                });
             }
         }
         cx.notify();
@@ -1535,7 +1592,10 @@ fn web_document(mime: &str, value: &Value, prelude: &str, foreground: &str, back
             "<script src=\"https://cdn.jsdelivr.net/npm/vega@5\"></script><script src=\"https://cdn.jsdelivr.net/npm/vega-lite@5\"></script><script src=\"https://cdn.jsdelivr.net/npm/vega-embed@6\"></script><div id=\"vis\"></div><script>vegaEmbed('#vis', {}, {{actions: false}});</script>",
             json(value)
         ),
-        "application/javascript" => format!("<div id=\"output\"></div><script>(function (element) {{ {} }})(document.getElementById('output'));</script>", value.as_str().unwrap_or("").replace("</script", "<\\/script")),
+        "application/javascript" => format!(
+            "<div id=\"output\"></div><script>(function (element) {{ {} }})(document.getElementById('output'));</script>",
+            value.as_str().unwrap_or("").replace("</script", "<\\/script")
+        ),
         _ => value.as_str().unwrap_or("").to_owned(),
     };
     // RequireJS, as classic Jupyter has it, only for outputs that may use it:
@@ -1590,7 +1650,13 @@ fn ansi_color(color: notebook::AnsiColor, c: &::ui::Colors) -> Hsla {
         notebook::AnsiColor::Indexed(2 | 10) => c.success,
         notebook::AnsiColor::Indexed(3 | 11) => c.warning,
         notebook::AnsiColor::Indexed(4 | 12) => c.accent,
-        notebook::AnsiColor::Indexed(index @ (0 | 8)) => if index == 0 { c.muted_foreground } else { c.muted_foreground },
+        notebook::AnsiColor::Indexed(index @ (0 | 8)) => {
+            if index == 0 {
+                c.muted_foreground
+            } else {
+                c.muted_foreground
+            }
+        }
         notebook::AnsiColor::Indexed(7 | 15) => c.foreground,
         notebook::AnsiColor::Indexed(index) => {
             let (r, g, b) = notebook::indexed_rgb(index);
@@ -1615,7 +1681,15 @@ impl NotebookView {
     }
 
     /// A live page for an output that runs JavaScript, sized to its content.
-    fn web_output(&self, cell: &str, index: usize, data: &serde_json::Map<String, Value>, width: Pixels, c: &::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn web_output(
+        &self,
+        cell: &str,
+        index: usize,
+        data: &serde_json::Map<String, Value>,
+        width: Pixels,
+        c: &::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let (mime, value) = SCRIPTED.iter().find_map(|mime| {
             let value = data.get(*mime)?;
             // HTML only when it has scripts (else the HTML engine draws it).
@@ -1642,11 +1716,23 @@ impl NotebookView {
                 let _ = std::fs::create_dir_all(&folder);
                 let file = folder.join(format!("{}.html", key.replace(':', "-")));
                 if let Err(error) = std::fs::write(&file, html) {
-                    return Some(div().text_size(px(12.)).text_color(c.muted_foreground).child(format!("This output couldn’t be shown ({error}).")).into_any_element());
+                    return Some(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(c.muted_foreground)
+                            .child(format!("This output couldn’t be shown ({error})."))
+                            .into_any_element(),
+                    );
                 }
                 let url = format!("file://{}", file.display());
                 let Some(view) = crate::web_views::open(url, cx) else {
-                    return Some(div().text_size(px(12.)).text_color(c.muted_foreground).child("Interactive outputs need the browser, which this build doesn’t have.").into_any_element());
+                    return Some(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(c.muted_foreground)
+                            .child("Interactive outputs need the browser, which this build doesn’t have.")
+                            .into_any_element(),
+                    );
                 };
                 self.web_outputs.borrow_mut().insert(key, view.clone());
                 view
@@ -1661,7 +1747,17 @@ impl NotebookView {
                 .rounded(px(4.))
                 .overflow_hidden()
                 .child(view.view())
-                .when(!ready, |d| d.child(div().absolute().top(px(8.)).left(px(8.)).text_size(px(12.)).text_color(c.muted_foreground).child("Loading the interactive output…")))
+                .when(!ready, |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(8.))
+                            .left(px(8.))
+                            .text_size(px(12.))
+                            .text_color(c.muted_foreground)
+                            .child("Loading the interactive output…"),
+                    )
+                })
                 .into_any_element(),
         )
     }
@@ -1710,9 +1806,15 @@ impl NotebookView {
                 .flex_col()
                 .gap(px(4.))
                 .child(img(ImageSource::Render(image)).w(px(width)).h(px(height)))
-                .when(truncated, |d| d.child(div().text_size(px(11.5)).text_color(c.muted_foreground).child("Cut short here: the output is very tall.")))
+                .when(truncated, |d| {
+                    d.child(div().text_size(px(11.5)).text_color(c.muted_foreground).child("Cut short here: the output is very tall."))
+                })
                 .into_any_element(),
-            Some(Snippet::Failed(error)) => div().text_size(px(12.)).text_color(c.muted_foreground).child(format!("This output couldn’t be drawn ({error}).")).into_any_element(),
+            Some(Snippet::Failed(error)) => div()
+                .text_size(px(12.))
+                .text_color(c.muted_foreground)
+                .child(format!("This output couldn’t be drawn ({error})."))
+                .into_any_element(),
             other => {
                 if other.is_none() {
                     self.snippets.borrow_mut().insert(cache_key.clone(), Snippet::Drawing);
@@ -1726,17 +1828,33 @@ impl NotebookView {
                     let style = epub_engine::snippet::SnippetStyle { css: theme, width: w.max(80.), scale: 2., max_height: 6000. };
                     let source = source.to_owned();
                     let task = cx.background_spawn(async move {
-                        if svg { epub_engine::snippet::render_svg(&source, &style) } else { epub_engine::snippet::render_html(&source, &style) }
+                        if svg {
+                            epub_engine::snippet::render_svg(&source, &style)
+                        } else {
+                            epub_engine::snippet::render_html(&source, &style)
+                        }
                     });
                     cx.spawn(async move |this, cx| {
                         let result = task.await;
                         let _ = this.update(cx, |this, cx| {
                             let snippet = match result {
-                                Ok(drawn) if drawn.width > 0 && drawn.height > 0 => match image::RgbaImage::from_raw(drawn.width, drawn.height, drawn.bgra) {
-                                    Some(frame) => Snippet::Drawn { image: Arc::new(RenderImage::new(vec![image::Frame::new(frame)])), width: drawn.css_width, height: drawn.css_height, truncated: drawn.truncated },
-                                    None => Snippet::Failed("bad picture".into()),
+                                Ok(drawn) if drawn.width > 0 && drawn.height > 0 => {
+                                    match image::RgbaImage::from_raw(drawn.width, drawn.height, drawn.bgra) {
+                                        Some(frame) => Snippet::Drawn {
+                                            image: Arc::new(RenderImage::new(vec![image::Frame::new(frame)])),
+                                            width: drawn.css_width,
+                                            height: drawn.css_height,
+                                            truncated: drawn.truncated,
+                                        },
+                                        None => Snippet::Failed("bad picture".into()),
+                                    }
+                                }
+                                Ok(_) => Snippet::Drawn {
+                                    image: Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))])),
+                                    width: 1.,
+                                    height: 1.,
+                                    truncated: false,
                                 },
-                                Ok(_) => Snippet::Drawn { image: Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(1, 1))])), width: 1., height: 1., truncated: false },
                                 Err(error) => Snippet::Failed(error),
                             };
                             this.snippets.borrow_mut().insert(cache_key, snippet);
@@ -1745,7 +1863,11 @@ impl NotebookView {
                     })
                     .detach();
                 }
-                div().text_size(px(12.)).text_color(c.muted_foreground).child(if svg { "Drawing…".to_owned() } else { strip_tags(source).chars().take(400).collect() }).into_any_element()
+                div()
+                    .text_size(px(12.))
+                    .text_color(c.muted_foreground)
+                    .child(if svg { "Drawing…".to_owned() } else { strip_tags(source).chars().take(400).collect() })
+                    .into_any_element()
             }
         }
     }
@@ -1791,37 +1913,77 @@ impl NotebookView {
             .flex()
             .flex_col()
             .gap(px(4.))
-            .child(div().font_family(SharedString::from(crate::code::MONO)).text_size(px(12.5)).line_height(px(18.)).whitespace_normal().child(StyledText::new(SharedString::from(plain)).with_highlights(highlights)))
+            .child(
+                div()
+                    .font_family(SharedString::from(crate::code::MONO))
+                    .text_size(px(12.5))
+                    .line_height(px(18.))
+                    .whitespace_normal()
+                    .child(StyledText::new(SharedString::from(plain)).with_highlights(highlights)),
+            )
             .when(lines > limit, |this| {
                 let expanded = !long;
-                this.child(div().flex().child(Button::new(SharedString::from(format!("nb-more-{cell}"))).label(if expanded { "Show less".to_owned() } else { format!("Show all {lines} lines") }).link().small().on_click(cx.listener(move |this, _, _, cx| {
-                    if expanded {
-                        this.expanded.remove(&cell_id);
-                    } else {
-                        this.expanded.insert(cell_id.clone());
-                    }
-                    cx.notify();
-                }))))
+                this.child(
+                    div().flex().child(
+                        Button::new(SharedString::from(format!("nb-more-{cell}")))
+                            .label(if expanded { "Show less".to_owned() } else { format!("Show all {lines} lines") })
+                            .link()
+                            .small()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if expanded {
+                                    this.expanded.remove(&cell_id);
+                                } else {
+                                    this.expanded.insert(cell_id.clone());
+                                }
+                                cx.notify();
+                            })),
+                    ),
+                )
             })
             .into_any_element()
     }
 
-    fn output_element(&self, cell: &str, index: usize, output: &Value, width: Pixels, c: &::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn output_element(
+        &self,
+        cell: &str,
+        index: usize,
+        output: &Value,
+        width: Pixels,
+        c: &::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let kind = output.get("output_type").and_then(Value::as_str).unwrap_or("");
         match kind {
             "stream" => {
                 let text = output.get("text").and_then(Value::as_str).unwrap_or("");
                 let stderr = output.get("name").and_then(Value::as_str) == Some("stderr");
-                div().when(stderr, |d| d.bg(c.danger.opacity(0.08)).rounded(px(4.)).px(px(6.)).py(px(2.))).child(self.ansi_text(cell, text, c, cx)).into_any_element()
+                div()
+                    .when(stderr, |d| d.bg(c.danger.opacity(0.08)).rounded(px(4.)).px(px(6.)).py(px(2.)))
+                    .child(self.ansi_text(cell, text, c, cx))
+                    .into_any_element()
             }
             "error" => {
-                let traceback: Vec<&str> = output.get("traceback").and_then(Value::as_array).map(|t| t.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+                let traceback: Vec<&str> = output
+                    .get("traceback")
+                    .and_then(Value::as_array)
+                    .map(|t| t.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
                 let text = if traceback.is_empty() {
-                    format!("{}: {}", output.get("ename").and_then(Value::as_str).unwrap_or("Error"), output.get("evalue").and_then(Value::as_str).unwrap_or(""))
+                    format!(
+                        "{}: {}",
+                        output.get("ename").and_then(Value::as_str).unwrap_or("Error"),
+                        output.get("evalue").and_then(Value::as_str).unwrap_or("")
+                    )
                 } else {
                     traceback.join("\n")
                 };
-                div().bg(c.danger.opacity(0.08)).rounded(px(4.)).px(px(6.)).py(px(4.)).child(self.ansi_text(cell, &text, c, cx)).into_any_element()
+                div()
+                    .bg(c.danger.opacity(0.08))
+                    .rounded(px(4.))
+                    .px(px(6.))
+                    .py(px(4.))
+                    .child(self.ansi_text(cell, &text, c, cx))
+                    .into_any_element()
             }
             "display_data" | "execute_result" => {
                 let empty = serde_json::Map::new();
@@ -1853,24 +2015,36 @@ impl NotebookView {
                             // The kernel's size (retina figures say half their pixels), else the pixels'.
                             let meta = metadata.get(mime);
                             let w = meta.and_then(|m| m.get("width")).and_then(Value::as_f64).unwrap_or(size.width.0 as f64) as f32;
-                            let h = meta.and_then(|m| m.get("height")).and_then(Value::as_f64).unwrap_or(w as f64 * size.height.0 as f64 / size.width.0.max(1) as f64) as f32;
+                            let h = meta
+                                .and_then(|m| m.get("height"))
+                                .and_then(Value::as_f64)
+                                .unwrap_or(w as f64 * size.height.0 as f64 / size.width.0.max(1) as f64)
+                                as f32;
                             let scale = (f32::from(width) / w).min(1.);
                             return div().child(img(ImageSource::Render(image)).w(px(w * scale)).h(px(h * scale))).into_any_element();
                         }
                     }
                 }
                 if let Some(markdown) = data.get("text/markdown").and_then(Value::as_str) {
-                    return div().child(self.markdown_element(format!("out:{cell}:{index}:{}", markdown.len()), markdown, width, cx)).into_any_element();
+                    return div()
+                        .child(self.markdown_element(format!("out:{cell}:{index}:{}", markdown.len()), markdown, width, cx))
+                        .into_any_element();
                 }
                 if let Some(latex) = data.get("text/latex").and_then(Value::as_str) {
-                    return div().child(self.markdown_element(format!("tex:{cell}:{index}:{}", latex.len()), latex, width, cx)).into_any_element();
+                    return div()
+                        .child(self.markdown_element(format!("tex:{cell}:{index}:{}", latex.len()), latex, width, cx))
+                        .into_any_element();
                 }
                 let plain = data.get("text/plain").and_then(Value::as_str);
                 match plain {
                     Some(text) => self.ansi_text(cell, text, c, cx),
                     None => {
                         let kinds: Vec<&str> = data.keys().map(String::as_str).collect();
-                        div().text_size(px(12.)).text_color(c.muted_foreground).child(format!("Output in {} isn’t shown here yet.", kinds.join(", "))).into_any_element()
+                        div()
+                            .text_size(px(12.))
+                            .text_color(c.muted_foreground)
+                            .child(format!("Output in {} isn’t shown here yet.", kinds.join(", ")))
+                            .into_any_element()
                     }
                 }
             }
@@ -1887,7 +2061,13 @@ impl NotebookView {
         let this = cx.entity().downgrade();
         let running = !self.queued.is_empty();
         let done = self.batch.1.saturating_sub(self.queued.len());
-        let progress = (running && self.batch.1 > 1).then(|| if narrow { format!("{}/{}", done + 1, self.batch.1) } else { format!("Running {} of {}", (done + 1).min(self.batch.1), self.batch.1) });
+        let progress = (running && self.batch.1 > 1).then(|| {
+            if narrow {
+                format!("{}/{}", done + 1, self.batch.1)
+            } else {
+                format!("Running {} of {}", (done + 1).min(self.batch.1), self.batch.1)
+            }
+        });
         let weak = this.clone();
         let act = move |f: fn(&mut NotebookView, &mut Window, &mut Context<NotebookView>)| {
             let this = weak.clone();
@@ -1948,7 +2128,11 @@ impl NotebookView {
             (Some(_), None) => "No kernel".to_owned(),
             // Narrow: the environment's name alone (`Python 3.11 (llm)` → `llm`).
             (Some(_), Some(spec)) if narrow => {
-                let short = spec.display_name.rsplit_once('(').map(|(_, rest)| rest.trim_end_matches(')').to_owned()).unwrap_or_else(|| spec.display_name.clone());
+                let short = spec
+                    .display_name
+                    .rsplit_once('(')
+                    .map(|(_, rest)| rest.trim_end_matches(')').to_owned())
+                    .unwrap_or_else(|| spec.display_name.clone());
                 if short.chars().count() > 16 { format!("{}…", short.chars().take(15).collect::<String>()) } else { short }
             }
             (Some(_), Some(spec)) => spec.display_name.clone(),
@@ -1966,9 +2150,13 @@ impl NotebookView {
                     for spec in &kernels {
                         let pick = spec.clone();
                         let this = this.clone();
-                        menu = menu.item(MenuItem::new(spec.display_name.clone()).checked(chosen.as_deref() == Some(spec.name.as_str())).on_click(move |_, _, cx| {
-                            let _ = this.update(cx, |v, cx| v.choose_kernel(pick.clone(), cx));
-                        }));
+                        menu = menu.item(
+                            MenuItem::new(spec.display_name.clone()).checked(chosen.as_deref() == Some(spec.name.as_str())).on_click(
+                                move |_, _, cx| {
+                                    let _ = this.update(cx, |v, cx| v.choose_kernel(pick.clone(), cx));
+                                },
+                            ),
+                        );
                     }
                     menu.separator()
                         .item(MenuItem::new("Interrupt").on_click(act(|v, _, _| v.interrupt())))
@@ -1995,23 +2183,32 @@ impl NotebookView {
                     _ => "Language server".to_owned(),
                 }
             };
-            let trouble = super::service::enabled(cx) && self.server.as_ref().is_some_and(|s| matches!(s.status, code_lsp::Status::Missing | code_lsp::Status::Failed));
+            let trouble = super::service::enabled(cx)
+                && self.server.as_ref().is_some_and(|s| matches!(s.status, code_lsp::Status::Missing | code_lsp::Status::Failed));
             let view = this.clone();
             let settings: std::rc::Rc<dyn Fn(&mut Window, &mut App)> = std::rc::Rc::new(move |_, cx| {
                 let _ = view.update(cx, |_, cx| cx.emit(CodePaneEvent::OpenSettings));
             });
             super::service::language_menu("nb-language", label, trouble, false, settings, cx)
         };
-        let all_hidden = self.notebook.cells.iter().filter(|c| c.kind == CellKind::Code && !c.outputs.is_empty()).all(|c| self.outputs_hidden(&c.id));
+        let all_hidden =
+            self.notebook.cells.iter().filter(|c| c.kind == CellKind::Code && !c.outputs.is_empty()).all(|c| self.outputs_hidden(&c.id));
         let more = Button::new("nb-more").icon("ellipsis").ghost().small().tooltip("More").dropdown_menu({
             let act = act.clone();
             move |menu, _, _| {
                 menu.item(MenuItem::new("Save").on_click(act(|v, _, cx| v.save(cx))))
                     .separator()
                     .item(MenuItem::new("Clear all outputs").on_click(act(|v, _, cx| v.clear_outputs(cx))))
-                    .item(MenuItem::new(if all_hidden { "Show all outputs" } else { "Hide all outputs" }).on_click(if all_hidden { act(|v, _, cx| v.set_all_outputs_hidden(false, cx)) } else { act(|v, _, cx| v.set_all_outputs_hidden(true, cx)) }))
+                    .item(MenuItem::new(if all_hidden { "Show all outputs" } else { "Hide all outputs" }).on_click(if all_hidden {
+                        act(|v, _, cx| v.set_all_outputs_hidden(false, cx))
+                    } else {
+                        act(|v, _, cx| v.set_all_outputs_hidden(true, cx))
+                    }))
                     .separator()
-                    .item(MenuItem::new("Terminal in this folder").on_click(act(|v, _, cx| cx.emit(CodePaneEvent::OpenTerminal(v.folder.clone())))))
+                    .item(
+                        MenuItem::new("Terminal in this folder")
+                            .on_click(act(|v, _, cx| cx.emit(CodePaneEvent::OpenTerminal(v.folder.clone())))),
+                    )
             }
         });
         div()
@@ -2028,7 +2225,15 @@ impl NotebookView {
             .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(c.border))
             .child(run_all)
             .when(running, |d| {
-                d.child(Button::new("nb-stop").icon("square").ghost().small().text_color(c.danger).tooltip("Stop").on_click(act(|v, _, _| v.interrupt())))
+                d.child(
+                    Button::new("nb-stop")
+                        .icon("square")
+                        .ghost()
+                        .small()
+                        .text_color(c.danger)
+                        .tooltip("Stop")
+                        .on_click(act(|v, _, _| v.interrupt())),
+                )
             })
             .children(progress.map(|p| div().px(px(4.)).text_size(px(11.5)).text_color(c.accent).whitespace_nowrap().child(p)))
             .child(div().w(px(1.)).h(px(16.)).mx(px(4.)).bg(c.border))
@@ -2085,7 +2290,17 @@ impl NotebookView {
             .relative()
             .h(px(16.))
             .w_full()
-            .child(div().absolute().left(px(12.)).right(px(12.)).top(px(8.)).h(px(1.)).bg(c.accent.opacity(0.5)).invisible().group_hover("nb-ins", |s| s.visible()))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(12.))
+                    .right(px(12.))
+                    .top(px(8.))
+                    .h(px(1.))
+                    .bg(c.accent.opacity(0.5))
+                    .invisible()
+                    .group_hover("nb-ins", |s| s.visible()),
+            )
             .child(
                 div()
                     .absolute()
@@ -2115,73 +2330,115 @@ impl NotebookView {
         let id = id.to_owned();
         let keys: Rc<HashMap<&'static str, String>> = Rc::new(
             [
-                "notebook::InsertAbove", "notebook::InsertBelow", "notebook::MoveCellsUp", "notebook::MoveCellsDown", "notebook::MakeCode", "notebook::MakeMarkdown",
-                "notebook::MakeRaw", "notebook::CutCells", "notebook::CopyCells", "notebook::PasteBelow", "notebook::MergeBelow", "notebook::RunAbove", "notebook::RunBelow",
-                "notebook::ToggleOutput", "notebook::ToggleOutputScrolling", "notebook::ToggleInput", "notebook::ClearOutputs", "notebook::DeleteCells",
+                "notebook::InsertAbove",
+                "notebook::InsertBelow",
+                "notebook::MoveCellsUp",
+                "notebook::MoveCellsDown",
+                "notebook::MakeCode",
+                "notebook::MakeMarkdown",
+                "notebook::MakeRaw",
+                "notebook::CutCells",
+                "notebook::CopyCells",
+                "notebook::PasteBelow",
+                "notebook::MergeBelow",
+                "notebook::RunAbove",
+                "notebook::RunBelow",
+                "notebook::ToggleOutput",
+                "notebook::ToggleOutputScrolling",
+                "notebook::ToggleInput",
+                "notebook::ClearOutputs",
+                "notebook::DeleteCells",
             ]
             .into_iter()
             .filter_map(|a| crate::keymap::hint(a, cx).map(|k| (a, k)))
             .collect(),
         );
-        Button::new(SharedString::from(format!("nb-menu-{id}"))).icon("ellipsis").quiet().xsmall().tooltip("More").dropdown_menu(move |menu, _, _| {
-            // Each item makes this cell the only one selected, then acts.
-            let item = |label: &str, key: &'static str, f: Rc<dyn Fn(&mut NotebookView, &str, &mut Window, &mut Context<NotebookView>)>| {
-                let (this, id) = (this.clone(), id.clone());
-                let row = match keys.get(key).cloned() {
-                    Some(shortcut) => {
-                        let label = SharedString::from(label.to_owned());
-                        MenuItem::element(move |_, cx| {
-                            let muted = ::ui::colors(cx).muted_foreground;
-                            div().flex().w_full().gap(px(16.)).child(label.clone()).child(div().ml_auto().text_color(muted).child(shortcut.clone()))
+        Button::new(SharedString::from(format!("nb-menu-{id}")))
+            .icon("ellipsis")
+            .quiet()
+            .xsmall()
+            .tooltip("More")
+            .dropdown_menu(move |menu, _, _| {
+                // Each item makes this cell the only one selected, then acts.
+                let item =
+                    |label: &str, key: &'static str, f: Rc<dyn Fn(&mut NotebookView, &str, &mut Window, &mut Context<NotebookView>)>| {
+                        let (this, id) = (this.clone(), id.clone());
+                        let row = match keys.get(key).cloned() {
+                            Some(shortcut) => {
+                                let label = SharedString::from(label.to_owned());
+                                MenuItem::element(move |_, cx| {
+                                    let muted = ::ui::colors(cx).muted_foreground;
+                                    div()
+                                        .flex()
+                                        .w_full()
+                                        .gap(px(16.))
+                                        .child(label.clone())
+                                        .child(div().ml_auto().text_color(muted).child(shortcut.clone()))
+                                })
+                            }
+                            None => MenuItem::new(label.to_owned()),
+                        };
+                        row.on_click(move |_, window, cx| {
+                            let _ = this.update(cx, |v, cx| {
+                                v.active = Some(id.clone());
+                                v.anchor = None;
+                                f(v, &id, window, cx);
+                                cx.notify();
+                            });
                         })
-                    }
-                    None => MenuItem::new(label.to_owned()),
+                    };
+                let dispatch = |name: &'static str| -> Rc<dyn Fn(&mut NotebookView, &str, &mut Window, &mut Context<NotebookView>)> {
+                    Rc::new(move |_, _, window, cx| {
+                        let _ = crate::vim_mode::dispatch(name, window, cx);
+                    })
                 };
-                row.on_click(move |_, window, cx| {
-                    let _ = this.update(cx, |v, cx| {
-                        v.active = Some(id.clone());
-                        v.anchor = None;
-                        f(v, &id, window, cx);
-                        cx.notify();
-                    });
-                })
-            };
-            let dispatch = |name: &'static str| -> Rc<dyn Fn(&mut NotebookView, &str, &mut Window, &mut Context<NotebookView>)> {
-                Rc::new(move |_, _, window, cx| {
-                    let _ = crate::vim_mode::dispatch(name, window, cx);
-                })
-            };
-            let mut menu = menu
-                .item(item("Insert cell above", "notebook::InsertAbove", dispatch("notebook::InsertAbove")))
-                .item(item("Insert cell below", "notebook::InsertBelow", dispatch("notebook::InsertBelow")))
-                .separator()
-                .item(item("Move up", "notebook::MoveCellsUp", Rc::new(|v, id, window, cx| v.move_cell(id, -1, window, cx))))
-                .item(item("Move down", "notebook::MoveCellsDown", Rc::new(|v, id, window, cx| v.move_cell(id, 1, window, cx))));
-            for (label, key, to) in [("Make code", "notebook::MakeCode", CellKind::Code), ("Make Markdown", "notebook::MakeMarkdown", CellKind::Markdown), ("Make raw", "notebook::MakeRaw", CellKind::Raw)] {
-                if to != kind {
-                    menu = menu.item(item(label, key, Rc::new(move |v, id, window, cx| v.set_kind(id, to.clone(), window, cx))));
+                let mut menu = menu
+                    .item(item("Insert cell above", "notebook::InsertAbove", dispatch("notebook::InsertAbove")))
+                    .item(item("Insert cell below", "notebook::InsertBelow", dispatch("notebook::InsertBelow")))
+                    .separator()
+                    .item(item("Move up", "notebook::MoveCellsUp", Rc::new(|v, id, window, cx| v.move_cell(id, -1, window, cx))))
+                    .item(item("Move down", "notebook::MoveCellsDown", Rc::new(|v, id, window, cx| v.move_cell(id, 1, window, cx))));
+                for (label, key, to) in [
+                    ("Make code", "notebook::MakeCode", CellKind::Code),
+                    ("Make Markdown", "notebook::MakeMarkdown", CellKind::Markdown),
+                    ("Make raw", "notebook::MakeRaw", CellKind::Raw),
+                ] {
+                    if to != kind {
+                        menu = menu.item(item(label, key, Rc::new(move |v, id, window, cx| v.set_kind(id, to.clone(), window, cx))));
+                    }
                 }
-            }
-            menu = menu
-                .separator()
-                .item(item("Cut cell", "notebook::CutCells", dispatch("notebook::CutCells")))
-                .item(item("Copy cell", "notebook::CopyCells", dispatch("notebook::CopyCells")))
-                .item(item("Paste cells below", "notebook::PasteBelow", dispatch("notebook::PasteBelow")))
-                .item(item("Merge with the cell below", "notebook::MergeBelow", dispatch("notebook::MergeBelow")))
-                .item(item(if input_hidden { "Show input" } else { "Hide input" }, "notebook::ToggleInput", Rc::new(move |v, id, _, cx| v.set_source_hidden(id, !input_hidden, cx))));
-            if is_code {
                 menu = menu
                     .separator()
-                    .item(item("Run cells above", "notebook::RunAbove", dispatch("notebook::RunAbove")))
-                    .item(item("Run this cell and below", "notebook::RunBelow", dispatch("notebook::RunBelow")))
-                    .separator()
-                    .item(item(if hidden { "Show outputs" } else { "Hide outputs" }, "notebook::ToggleOutput", Rc::new(move |v, id, _, cx| v.set_outputs_hidden(id, !hidden, cx))))
-                    .item(item(if scrolled { "Show outputs in full" } else { "Scroll long outputs" }, "notebook::ToggleOutputScrolling", Rc::new(move |v, id, _, cx| v.set_output_scrolled(id, !scrolled, cx))))
-                    .item(item("Clear outputs", "notebook::ClearOutputs", Rc::new(|v, id, _, cx| v.clear_cell_outputs(id, cx))));
-            }
-            menu.separator().item(item("Delete", "notebook::DeleteCells", Rc::new(|v, id, window, cx| v.delete_cell(id, window, cx))))
-        })
-        .into_any_element()
+                    .item(item("Cut cell", "notebook::CutCells", dispatch("notebook::CutCells")))
+                    .item(item("Copy cell", "notebook::CopyCells", dispatch("notebook::CopyCells")))
+                    .item(item("Paste cells below", "notebook::PasteBelow", dispatch("notebook::PasteBelow")))
+                    .item(item("Merge with the cell below", "notebook::MergeBelow", dispatch("notebook::MergeBelow")))
+                    .item(item(
+                        if input_hidden { "Show input" } else { "Hide input" },
+                        "notebook::ToggleInput",
+                        Rc::new(move |v, id, _, cx| v.set_source_hidden(id, !input_hidden, cx)),
+                    ));
+                if is_code {
+                    menu = menu
+                        .separator()
+                        .item(item("Run cells above", "notebook::RunAbove", dispatch("notebook::RunAbove")))
+                        .item(item("Run this cell and below", "notebook::RunBelow", dispatch("notebook::RunBelow")))
+                        .separator()
+                        .item(item(
+                            if hidden { "Show outputs" } else { "Hide outputs" },
+                            "notebook::ToggleOutput",
+                            Rc::new(move |v, id, _, cx| v.set_outputs_hidden(id, !hidden, cx)),
+                        ))
+                        .item(item(
+                            if scrolled { "Show outputs in full" } else { "Scroll long outputs" },
+                            "notebook::ToggleOutputScrolling",
+                            Rc::new(move |v, id, _, cx| v.set_output_scrolled(id, !scrolled, cx)),
+                        ))
+                        .item(item("Clear outputs", "notebook::ClearOutputs", Rc::new(|v, id, _, cx| v.clear_cell_outputs(id, cx))));
+                }
+                menu.separator().item(item("Delete", "notebook::DeleteCells", Rc::new(|v, id, window, cx| v.delete_cell(id, window, cx))))
+            })
+            .into_any_element()
     }
 
     /// A cell (round 1 design B): Markdown shows rendered, without a frame;
@@ -2207,7 +2464,8 @@ impl NotebookView {
         // makes it active; from command mode or another cell's editor it
         // selects it in command mode, as JupyterLab's prompt area does.
         let on_select = cx.listener(move |this, _: &MouseDownEvent, window, cx| {
-            let elsewhere = this.focus_handle.is_focused(window) || this.cells.iter().any(|v| v.id != select && v.editor.read(cx).focus_handle(cx).is_focused(window));
+            let elsewhere = this.focus_handle.is_focused(window)
+                || this.cells.iter().any(|v| v.id != select && v.editor.read(cx).focus_handle(cx).is_focused(window));
             if elsewhere {
                 if let Some(index) = this.index_of(&select) {
                     this.anchor = None;
@@ -2219,7 +2477,8 @@ impl NotebookView {
                 cx.notify();
             }
         });
-        let edge = |d: Stateful<Div>| d.relative().when(marked, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(mark)));
+        let edge =
+            |d: Stateful<Div>| d.relative().when(marked, |d| d.child(div().absolute().left_0().top_0().bottom_0().w(px(3.)).bg(mark)));
         // Markdown, rendered: no frame; a double-click edits it.
         if kind == CellKind::Markdown && !self.editing.contains(&id) && !cell.source.trim().is_empty() {
             let edit = id.clone();
@@ -2230,7 +2489,13 @@ impl NotebookView {
                     .py(px(2.))
                     .rounded(px(8.))
                     .border_1()
-                    .border_color(if marked { mark } else if active { c.ring.opacity(0.35) } else { transparent_black() })
+                    .border_color(if marked {
+                        mark
+                    } else if active {
+                        c.ring.opacity(0.35)
+                    } else {
+                        transparent_black()
+                    })
                     .overflow_hidden()
                     .cursor_text()
                     .on_mouse_down(MouseButton::Left, on_select)
@@ -2260,7 +2525,13 @@ impl NotebookView {
         } else if self.aborted.contains(&id) {
             div().text_color(c.warning).child("Not run").into_any_element()
         } else if let Some(Timing { took: Some(took), failed, .. }) = timing {
-            div().flex().gap(px(4.)).text_color(if failed { c.danger } else { c.success }).child(if failed { "✗" } else { "✓" }).child(div().text_color(c.muted_foreground).child(took_text(took))).into_any_element()
+            div()
+                .flex()
+                .gap(px(4.))
+                .text_color(if failed { c.danger } else { c.success })
+                .child(if failed { "✗" } else { "✓" })
+                .child(div().text_color(c.muted_foreground).child(took_text(took)))
+                .into_any_element()
         } else {
             div().into_any_element()
         };
@@ -2271,7 +2542,14 @@ impl NotebookView {
         };
         let run_id = id.clone();
         let play = if running {
-            Button::new(SharedString::from(format!("nb-stop-{id}"))).icon("square").quiet().xsmall().text_color(c.danger).tooltip("Stop").on_click(cx.listener(|this, _, _, _| this.interrupt())).into_any_element()
+            Button::new(SharedString::from(format!("nb-stop-{id}")))
+                .icon("square")
+                .quiet()
+                .xsmall()
+                .text_color(c.danger)
+                .tooltip("Stop")
+                .on_click(cx.listener(|this, _, _, _| this.interrupt()))
+                .into_any_element()
         } else if is_code {
             Button::new(SharedString::from(format!("nb-run-{id}")))
                 .icon("play")
@@ -2286,10 +2564,16 @@ impl NotebookView {
                 .into_any_element()
         } else if kind == CellKind::Markdown {
             let done = id.clone();
-            Button::new(SharedString::from(format!("nb-done-{id}"))).icon("check").quiet().xsmall().tooltip_with(Tip::new("Show rendered").shortcut("⇧↵")).on_click(cx.listener(move |this, _, _, cx| {
-                this.editing.remove(&done);
-                cx.notify();
-            })).into_any_element()
+            Button::new(SharedString::from(format!("nb-done-{id}")))
+                .icon("check")
+                .quiet()
+                .xsmall()
+                .tooltip_with(Tip::new("Show rendered").shortcut("⇧↵"))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.editing.remove(&done);
+                    cx.notify();
+                }))
+                .into_any_element()
         } else {
             div().w(px(4.)).into_any_element()
         };
@@ -2303,12 +2587,44 @@ impl NotebookView {
             .when(active, |d| d.visible())
             .group_hover("nb-cell", |s| s.visible())
             .when(!narrow, |d| {
-                d.child(Button::new(SharedString::from(format!("nb-up-{id}"))).icon("arrow-up").quiet().xsmall().tooltip_with(keymap_tip("Move up", "notebook::MoveCellsUp", cx)).on_click(cx.listener(move |this, _, window, cx| this.move_cell(&up.clone(), -1, window, cx))))
-                    .child(Button::new(SharedString::from(format!("nb-down-{id}"))).icon("arrow-down").quiet().xsmall().tooltip_with(keymap_tip("Move down", "notebook::MoveCellsDown", cx)).on_click(cx.listener(move |this, _, window, cx| this.move_cell(&down.clone(), 1, window, cx))))
-                    .child(Button::new(SharedString::from(format!("nb-kind-{id}"))).icon(if is_code { "pilcrow" } else { "code" }).quiet().xsmall().tooltip_with(if is_code { keymap_tip("Make Markdown", "notebook::MakeMarkdown", cx) } else { keymap_tip("Make code", "notebook::MakeCode", cx) }).on_click(cx.listener(move |this, _, window, cx| {
-                        this.set_kind(&kind_id.clone(), if is_code { CellKind::Markdown } else { CellKind::Code }, window, cx)
-                    })))
-                    .child(Button::new(SharedString::from(format!("nb-delete-{id}"))).icon("trash").quiet().xsmall().tooltip_with(keymap_tip("Delete cell", "notebook::DeleteCells", cx)).on_click(cx.listener(move |this, _, window, cx| this.delete_cell(&delete.clone(), window, cx))))
+                d.child(
+                    Button::new(SharedString::from(format!("nb-up-{id}")))
+                        .icon("arrow-up")
+                        .quiet()
+                        .xsmall()
+                        .tooltip_with(keymap_tip("Move up", "notebook::MoveCellsUp", cx))
+                        .on_click(cx.listener(move |this, _, window, cx| this.move_cell(&up.clone(), -1, window, cx))),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("nb-down-{id}")))
+                        .icon("arrow-down")
+                        .quiet()
+                        .xsmall()
+                        .tooltip_with(keymap_tip("Move down", "notebook::MoveCellsDown", cx))
+                        .on_click(cx.listener(move |this, _, window, cx| this.move_cell(&down.clone(), 1, window, cx))),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("nb-kind-{id}")))
+                        .icon(if is_code { "pilcrow" } else { "code" })
+                        .quiet()
+                        .xsmall()
+                        .tooltip_with(if is_code {
+                            keymap_tip("Make Markdown", "notebook::MakeMarkdown", cx)
+                        } else {
+                            keymap_tip("Make code", "notebook::MakeCode", cx)
+                        })
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.set_kind(&kind_id.clone(), if is_code { CellKind::Markdown } else { CellKind::Code }, window, cx)
+                        })),
+                )
+                .child(
+                    Button::new(SharedString::from(format!("nb-delete-{id}")))
+                        .icon("trash")
+                        .quiet()
+                        .xsmall()
+                        .tooltip_with(keymap_tip("Delete cell", "notebook::DeleteCells", cx))
+                        .on_click(cx.listener(move |this, _, window, cx| this.delete_cell(&delete.clone(), window, cx))),
+                )
             })
             .child(self.cell_menu(&id, kind.clone(), cx));
         let header = div()
@@ -2339,7 +2655,13 @@ impl NotebookView {
                 .text_size(px(11.5))
                 .text_color(c.muted_foreground)
                 .child(format!("{} lines hidden", cell.source.split('\n').count()))
-                .child(Button::new(SharedString::from(format!("nb-show-input-{show}"))).label("Show").link().small().on_click(cx.listener(move |this, _, _, cx| this.set_source_hidden(&show.clone(), false, cx))))
+                .child(
+                    Button::new(SharedString::from(format!("nb-show-input-{show}")))
+                        .label("Show")
+                        .link()
+                        .small()
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_source_hidden(&show.clone(), false, cx))),
+                )
                 .into_any_element()
         } else {
             div().py(px(2.)).child(view.editor.clone()).into_any_element()
@@ -2380,7 +2702,18 @@ impl NotebookView {
                 .child(body)
                 .children(prompt)
                 .when(hidden && !cell.outputs.is_empty(), |d| {
-                    d.child(div().flex().child(Button::new(SharedString::from(format!("nb-show-{show}"))).label(format!("{} hidden · Show", if cell.outputs.len() == 1 { "1 output".to_owned() } else { format!("{} outputs", cell.outputs.len()) })).link().small().on_click(cx.listener(move |this, _, _, cx| this.set_outputs_hidden(&show.clone(), false, cx)))))
+                    d.child(
+                        div().flex().child(
+                            Button::new(SharedString::from(format!("nb-show-{show}")))
+                                .label(format!(
+                                    "{} hidden · Show",
+                                    if cell.outputs.len() == 1 { "1 output".to_owned() } else { format!("{} outputs", cell.outputs.len()) }
+                                ))
+                                .link()
+                                .small()
+                                .on_click(cx.listener(move |this, _, _, cx| this.set_outputs_hidden(&show.clone(), false, cx))),
+                        ),
+                    )
                 })
         });
         edge(
@@ -2391,7 +2724,13 @@ impl NotebookView {
                 .flex_col()
                 .rounded(px(9.))
                 .border_1()
-                .border_color(if marked { mark } else if active { c.ring.opacity(0.55) } else { c.border })
+                .border_color(if marked {
+                    mark
+                } else if active {
+                    c.ring.opacity(0.55)
+                } else {
+                    c.border
+                })
                 .overflow_hidden()
                 .on_mouse_down(MouseButton::Left, on_select)
                 .child(header)
@@ -2406,7 +2745,14 @@ impl NotebookView {
     /// they grow: scrolling up lets go, back at the end it follows again
     /// (`ops::Follow`, T3 Code's chat). It does nothing while nothing
     /// changes: the end is set only when the outputs did.
-    fn scrolled_outputs(&self, id: &str, outputs: &[Value], children: Vec<AnyElement>, width: Pixels, cx: &mut Context<Self>) -> AnyElement {
+    fn scrolled_outputs(
+        &self,
+        id: &str,
+        outputs: &[Value],
+        children: Vec<AnyElement>,
+        width: Pixels,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let c = *::ui::colors(cx);
         let (handle, following) = {
             let mut areas = self.out_scroll.borrow_mut();
@@ -2438,7 +2784,14 @@ impl NotebookView {
                     cx.notify();
                 }
             }))
-            .child(div().id(SharedString::from(format!("nb-outs-scroll-{id}"))).max_h(px(SCROLLED_HEIGHT)).overflow_y_scroll().track_scroll(&handle).child(div().flex().flex_col().gap(px(6.)).pr(px(8.)).children(children)))
+            .child(
+                div()
+                    .id(SharedString::from(format!("nb-outs-scroll-{id}")))
+                    .max_h(px(SCROLLED_HEIGHT))
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .child(div().flex().flex_col().gap(px(6.)).pr(px(8.)).children(children)),
+            )
             .vertical_scrollbar(&handle)
             .when(!following, |d| {
                 d.child(
@@ -2465,7 +2818,15 @@ impl NotebookView {
 
     /// An output with its tools on hover: copy its text, hide the cell's
     /// outputs, clear them.
-    fn output_with_tools(&self, cell: &str, index: usize, output: &Value, width: Pixels, c: &::ui::Colors, cx: &mut Context<Self>) -> AnyElement {
+    fn output_with_tools(
+        &self,
+        cell: &str,
+        index: usize,
+        output: &Value,
+        width: Pixels,
+        c: &::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let text = output_text(output);
         let (hide, clear) = (cell.to_owned(), cell.to_owned());
         let group = SharedString::from(format!("nb-out-{cell}-{index}"));
@@ -2483,13 +2844,29 @@ impl NotebookView {
             .invisible()
             .group_hover(group.clone(), |s| s.visible())
             .children(text.map(|text| {
-                Button::new(SharedString::from(format!("nb-copy-{cell}-{index}"))).icon("copy").quiet().xsmall().tooltip("Copy").on_click(cx.listener(move |_, _, _, cx| {
-                    super::service::copy(text.clone(), cx);
-                    cx.emit(CodePaneEvent::Notice("Copied the output.".into()));
-                }))
+                Button::new(SharedString::from(format!("nb-copy-{cell}-{index}"))).icon("copy").quiet().xsmall().tooltip("Copy").on_click(
+                    cx.listener(move |_, _, _, cx| {
+                        super::service::copy(text.clone(), cx);
+                        cx.emit(CodePaneEvent::Notice("Copied the output.".into()));
+                    }),
+                )
             }))
-            .child(Button::new(SharedString::from(format!("nb-hide-{cell}-{index}"))).icon("chevron-up").quiet().xsmall().tooltip("Hide outputs").on_click(cx.listener(move |this, _, _, cx| this.set_outputs_hidden(&hide.clone(), true, cx))))
-            .child(Button::new(SharedString::from(format!("nb-clear-{cell}-{index}"))).icon("x").quiet().xsmall().tooltip("Clear outputs").on_click(cx.listener(move |this, _, _, cx| this.clear_cell_outputs(&clear.clone(), cx))));
+            .child(
+                Button::new(SharedString::from(format!("nb-hide-{cell}-{index}")))
+                    .icon("chevron-up")
+                    .quiet()
+                    .xsmall()
+                    .tooltip("Hide outputs")
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_outputs_hidden(&hide.clone(), true, cx))),
+            )
+            .child(
+                Button::new(SharedString::from(format!("nb-clear-{cell}-{index}")))
+                    .icon("x")
+                    .quiet()
+                    .xsmall()
+                    .tooltip("Clear outputs")
+                    .on_click(cx.listener(move |this, _, _, cx| this.clear_cell_outputs(&clear.clone(), cx))),
+            );
         div().group(group).relative().child(self.output_element(cell, index, output, width, c, cx)).child(tools).into_any_element()
     }
 
@@ -2545,7 +2922,12 @@ impl Render for NotebookView {
         let mut items: Vec<AnyElement> = vec![div().h(px(10.)).into_any_element()];
         let mut first_cell = 0;
         if let Some(error) = &self.unreadable {
-            items.push(div().w(column).child(Callout::new(error.clone()).title("This notebook can’t be read.").tone(Tone::Warning)).into_any_element());
+            items.push(
+                div()
+                    .w(column)
+                    .child(Callout::new(error.clone()).title("This notebook can’t be read.").tone(Tone::Warning))
+                    .into_any_element(),
+            );
         } else {
             if let Some(problem) = &self.problem {
                 items.push(div().w(column).child(Callout::new(problem.clone()).title("Kernel").tone(Tone::Warning)).into_any_element());
@@ -2554,7 +2936,15 @@ impl Render for NotebookView {
             // Each cell with the line after it (hovered, it adds a cell there).
             for index in 0..self.notebook.cells.len() {
                 let line = self.insert_line(Some(index), cx);
-                items.push(div().w(column).flex().flex_col().child(self.cell_element(index, column, narrow, command, cx)).child(line).into_any_element());
+                items.push(
+                    div()
+                        .w(column)
+                        .flex()
+                        .flex_col()
+                        .child(self.cell_element(index, column, narrow, command, cx))
+                        .child(line)
+                        .into_any_element(),
+                );
             }
             items.push(
                 div()
@@ -2563,12 +2953,16 @@ impl Render for NotebookView {
                     .flex()
                     .gap(px(8.))
                     .pt(px(6.))
-                    .child(Button::new("nb-end-code").icon("plus").label("Code").outline().small().on_click(cx.listener(|this, _, window, cx| {
-                        this.insert_cell(None, CellKind::Code, window, cx);
-                    })))
-                    .child(Button::new("nb-end-markdown").icon("plus").label("Markdown").outline().small().on_click(cx.listener(|this, _, window, cx| {
-                        this.insert_cell(None, CellKind::Markdown, window, cx);
-                    })))
+                    .child(Button::new("nb-end-code").icon("plus").label("Code").outline().small().on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.insert_cell(None, CellKind::Code, window, cx);
+                        },
+                    )))
+                    .child(Button::new("nb-end-markdown").icon("plus").label("Markdown").outline().small().on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.insert_cell(None, CellKind::Markdown, window, cx);
+                        },
+                    )))
                     .into_any_element(),
             );
         }
@@ -2612,7 +3006,17 @@ impl Render for NotebookView {
                     .flex_1()
                     .min_h_0()
                     .child(canvas(move |b, _, _| width_cell.set(b.size.width), |_, _, _, _| {}).absolute().size_full())
-                    .child(div().id("nb-scroll").size_full().overflow_y_scroll().track_scroll(&self.scroll).flex().flex_col().items_center().children(items)),
+                    .child(
+                        div()
+                            .id("nb-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .children(items),
+                    ),
             )
             .child(self.status.clone())
     }

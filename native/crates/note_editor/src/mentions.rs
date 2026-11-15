@@ -14,14 +14,12 @@ use std::cell::{OnceCell, RefCell};
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use gpui_kit::component::input::{
-    Backspace, Delete, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp,
-};
 use ::ui::menu::{DropdownMenu as _, PopupMenuItem};
-use ui::StyledExt as _;
+use gpui_kit::component::input::{Backspace, Delete, Enter, Escape, InputEvent, InputState, MoveDown, MoveUp};
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::mentions::{MentionGroup, NoteDates, PreviewRun, SORT_OPTIONS, SortOrder, preview_runs, sort_mention_groups};
 use note_model::references::{MentionExcerpt, merge_mention_previews};
+use ui::StyledExt as _;
 
 use crate::reference_index::Linked;
 use note_model::palette::Var;
@@ -186,8 +184,9 @@ impl Section {
             .iter()
             .enumerate()
             .filter_map(|(index, group)| {
-                let rows: Vec<usize> =
-                    (0..group.rows.len()).filter(|&row| self.terms.iter().all(|term| group.rows[row].haystack.contains(term.as_str()))).collect();
+                let rows: Vec<usize> = (0..group.rows.len())
+                    .filter(|&row| self.terms.iter().all(|term| group.rows[row].haystack.contains(term.as_str())))
+                    .collect();
                 (!rows.is_empty()).then_some((index, rows))
             })
             .collect()
@@ -308,7 +307,11 @@ impl MentionsView {
     /// stale; the editor knows where the footer is now).
     pub fn rows_for_test(&self) -> Vec<(String, usize, Bounds<Pixels>)> {
         let root = self.root.get().origin;
-        self.rows.borrow().iter().map(|(path, at, b)| (path.clone(), *at, Bounds::new(point(b.origin.x - root.x, b.origin.y - root.y), b.size))).collect()
+        self.rows
+            .borrow()
+            .iter()
+            .map(|(path, at, b)| (path.clone(), *at, Bounds::new(point(b.origin.x - root.x, b.origin.y - root.y), b.size)))
+            .collect()
     }
 
     /// Expands or collapses the Unlinked section, for verification runs.
@@ -384,7 +387,13 @@ impl MentionsView {
                     cx.notify();
                 }))
         });
-        let toolbar = div().flex().items_center().gap(px(4.)).child(div().flex_1().min_w_0().child(heading)).children(sort_button).children(fold_button);
+        let toolbar = div()
+            .flex()
+            .items_center()
+            .gap(px(4.))
+            .child(div().flex_1().min_w_0().child(heading))
+            .children(sort_button)
+            .children(fold_button);
         let mut body: Vec<AnyElement> = Vec::new();
         if !collapsed {
             body = self.render_body(kind, window, cx);
@@ -412,7 +421,9 @@ impl MentionsView {
         let empty = |text: SharedString| div().mx(px(24.)).mt(px(14.)).text_color(pal.muted).child(text).into_any_element();
         if section.count > 0 {
             // `.mentions-search`.
-            out.push(div().mt(px(16.)).child(::ui::TextField::new(&section.query).leading_icon("search").cleanable().large()).into_any_element());
+            out.push(
+                div().mt(px(16.)).child(::ui::TextField::new(&section.query).leading_icon("search").cleanable().large()).into_any_element(),
+            );
         }
         if let Some(error) = &section.error {
             out.push(empty(error.clone()));
@@ -471,7 +482,16 @@ impl MentionsView {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn render_group(&self, kind: Kind, group: &Group, folded: bool, shown: &[usize], first: bool, mono: &SharedString, cx: &mut Context<Self>) -> AnyElement {
+    fn render_group(
+        &self,
+        kind: Kind,
+        group: &Group,
+        folded: bool,
+        shown: &[usize],
+        first: bool,
+        mono: &SharedString,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let pal = self.pal;
         let path = group.path.clone();
         let fold_path = path.clone();
@@ -512,19 +532,25 @@ impl MentionsView {
                     })),
             )
             .child(div().text_style(::ui::Type::Small).text_color(pal.muted).child(group.rows.len().to_string()));
-        let folder = group.folder.clone().map(|folder| {
-            div().ml(px(26.)).mt(px(1.)).text_style(::ui::Type::Caption).text_color(pal.muted).child(folder)
-        });
+        let folder = group
+            .folder
+            .clone()
+            .map(|folder| div().ml(px(26.)).mt(px(1.)).text_style(::ui::Type::Caption).text_color(pal.muted).child(folder));
         let blocks = (!folded).then(|| {
-            let rows: Vec<AnyElement> = shown
-                .iter()
-                .enumerate()
-                .map(|(position, &row)| self.render_row(kind, group, row, position > 0, mono, cx))
-                .collect();
+            let rows: Vec<AnyElement> =
+                shown.iter().enumerate().map(|(position, &row)| self.render_row(kind, group, row, position > 0, mono, cx)).collect();
             // `.mention-blocks`: the guide on the left, 8px below the source.
             div().mt(px(8.)).ml(px(9.)).pl(px(2.)).border_l_1().border_color(pal.guide).flex().flex_col().children(rows)
         });
-        div().mt(px(20.)).when(first, |this| this.mt(px(20.))).flex().flex_col().child(source).children(folder).children(blocks).into_any_element()
+        div()
+            .mt(px(20.))
+            .when(first, |this| this.mt(px(20.)))
+            .flex()
+            .flex_col()
+            .child(source)
+            .children(folder)
+            .children(blocks)
+            .into_any_element()
     }
 
     fn render_row(&self, kind: Kind, group: &Group, index: usize, after: bool, mono: &SharedString, cx: &mut Context<Self>) -> AnyElement {
@@ -637,7 +663,14 @@ fn styled_runs(runs: &[PreviewRun], mono: &SharedString, body: &SharedString, pa
     }
     if text.is_empty() {
         text.push(' ');
-        out.push(TextRun { len: 1, font: gpui_kit::font(body.clone()), color: pal.text, background_color: None, underline: None, strikethrough: None });
+        out.push(TextRun {
+            len: 1,
+            font: gpui_kit::font(body.clone()),
+            color: pal.text,
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        });
     }
     (text.into(), out)
 }
@@ -703,7 +736,12 @@ struct Found {
 }
 
 impl MentionsFeed {
-    pub fn new<T: 'static>(vault: std::path::PathBuf, window: &mut Window, cx: &mut Context<T>, feed: fn(&mut T) -> &mut MentionsFeed) -> MentionsFeed {
+    pub fn new<T: 'static>(
+        vault: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        feed: fn(&mut T) -> &mut MentionsFeed,
+    ) -> MentionsFeed {
         let service = crate::index::IndexService::of(&vault, cx);
         let changes = cx.subscribe(&service, move |this, _, change: &std::sync::Arc<vault_index::Change>, cx| {
             let me = feed(this);
@@ -713,11 +751,24 @@ impl MentionsFeed {
                 me.request(cx, feed);
             }
         });
-        MentionsFeed { view: cx.new(|cx| MentionsView::new(window, cx)), service, target: None, running: false, pending: false, _changes: changes }
+        MentionsFeed {
+            view: cx.new(|cx| MentionsView::new(window, cx)),
+            service,
+            target: None,
+            running: false,
+            pending: false,
+            _changes: changes,
+        }
     }
 
     /// Shows `target`'s mentions (a vault-relative path), refreshing them.
-    pub fn open<T: 'static>(&mut self, target: Option<String>, window: &mut Window, cx: &mut Context<T>, feed: fn(&mut T) -> &mut MentionsFeed) {
+    pub fn open<T: 'static>(
+        &mut self,
+        target: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<T>,
+        feed: fn(&mut T) -> &mut MentionsFeed,
+    ) {
         if self.target != target {
             self.target = target.clone();
             self.view.update(cx, |view, cx| view.set_target(target, window, cx));

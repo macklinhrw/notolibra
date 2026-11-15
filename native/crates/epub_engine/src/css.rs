@@ -95,16 +95,30 @@ fn captured(name: &str, value: &str) -> Option<(&'static str, &'static str)> {
     let word = value.split_whitespace().next().unwrap_or("");
     let side = |name: &str| if name.ends_with("before") { "--sb-break-before" } else { "--sb-break-after" };
     match name.as_str() {
-        "hyphens" | "-webkit-hyphens" => Some(("--sb-hyphens", match word {
-            "auto" => "auto",
-            "none" => "none",
-            _ => "manual",
-        })),
+        "hyphens" | "-webkit-hyphens" => Some((
+            "--sb-hyphens",
+            match word {
+                "auto" => "auto",
+                "none" => "none",
+                _ => "manual",
+            },
+        )),
         "break-before" | "break-after" => Some((side(&name), if word == "column" { "column" } else { "auto" })),
-        "-webkit-column-break-before" | "-webkit-column-break-after" => Some((side(&name), if word == "always" { "column" } else { "auto" })),
+        "-webkit-column-break-before" | "-webkit-column-break-after" => {
+            Some((side(&name), if word == "always" { "column" } else { "auto" }))
+        }
         "page-break-before" | "page-break-after" => Some((side(&name), "auto")),
         // `text-wrap` (the shorthand) and `text-wrap-style`: only the style.
-        "text-wrap" | "text-wrap-style" => Some(("--sb-text-wrap", if value.contains("pretty") { "pretty" } else if value.contains("balance") { "balance" } else { "auto" })),
+        "text-wrap" | "text-wrap-style" => Some((
+            "--sb-text-wrap",
+            if value.contains("pretty") {
+                "pretty"
+            } else if value.contains("balance") {
+                "balance"
+            } else {
+                "auto"
+            },
+        )),
         _ => None,
     }
 }
@@ -254,7 +268,10 @@ mod tests {
 
     #[test]
     fn foliate_rewrites_page_breaks_as_column_breaks() {
-        assert_eq!(foliate("h1 { page-break-before: always; -epub-hyphens: auto }"), "h1 { -webkit-column-break-before: always; hyphens: auto }");
+        assert_eq!(
+            foliate("h1 { page-break-before: always; -epub-hyphens: auto }"),
+            "h1 { -webkit-column-break-before: always; hyphens: auto }"
+        );
         assert_eq!(foliate("p{break-after:avoid-page}"), "p{break-after: avoid-column}");
         assert_eq!(foliate(".x { break-inside :page; }"), ".x { break-inside: column; }");
         // Not inside other names.
@@ -265,18 +282,25 @@ mod tests {
     fn captures_hyphens_and_breaks() {
         assert_eq!(capture("p { hyphens: auto; color: red }"), "p { --sb-hyphens: auto; hyphens: auto; color: red }");
         assert_eq!(capture("p{-webkit-hyphens:none !important}"), "p{--sb-hyphens: none !important; -webkit-hyphens:none !important}");
-        assert_eq!(capture("h2 { -webkit-column-break-before: always }"), "h2 { --sb-break-before: column; -webkit-column-break-before: always }");
+        assert_eq!(
+            capture("h2 { -webkit-column-break-before: always }"),
+            "h2 { --sb-break-before: column; -webkit-column-break-before: always }"
+        );
         assert_eq!(capture("h2 { page-break-after: always }"), "h2 { --sb-break-after: auto; page-break-after: always }");
         assert_eq!(capture("break-before: column"), "--sb-break-before: column; break-before: column");
         assert_eq!(capture("p { text-wrap: pretty; }"), "p { --sb-text-wrap: pretty; text-wrap: pretty; }");
         // Selectors, strings and comments are left alone.
-        assert_eq!(capture("a[title='hyphens: auto'] { color: red } /* hyphens: auto */"), "a[title='hyphens: auto'] { color: red } /* hyphens: auto */");
+        assert_eq!(
+            capture("a[title='hyphens: auto'] { color: red } /* hyphens: auto */"),
+            "a[title='hyphens: auto'] { color: red } /* hyphens: auto */"
+        );
         assert!(matches!(capture("p { color: red }"), Cow::Borrowed(_)));
     }
 
     #[test]
     fn rewrites_style_elements_only() {
-        let html = "<p style=\"x\">hyphens: auto</p><style type=\"text/css\">p { hyphens: auto }</style><STYLE>h1{break-before:column}</STYLE>";
+        let html =
+            "<p style=\"x\">hyphens: auto</p><style type=\"text/css\">p { hyphens: auto }</style><STYLE>h1{break-before:column}</STYLE>";
         assert_eq!(
             capture_style_elements(html),
             "<p style=\"x\">hyphens: auto</p><style type=\"text/css\">p { --sb-hyphens: auto; hyphens: auto }</style><STYLE>h1{--sb-break-before: column; break-before:column}</STYLE>"

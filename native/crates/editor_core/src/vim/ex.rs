@@ -167,7 +167,9 @@ impl Vim {
             let numbered = !name.starts_with('p');
             let printed: Vec<String> = {
                 let st = run.state();
-                (first..=last).map(|n| if numbered { format!("{n:>3} {}", st.line_text(st.line(n))) } else { st.line_text(st.line(n)).to_string() }).collect()
+                (first..=last)
+                    .map(|n| if numbered { format!("{n:>3} {}", st.line_text(st.line(n))) } else { st.line_text(st.line(n)).to_string() })
+                    .collect()
             };
             if self.global_busy {
                 self.printed.extend(printed);
@@ -253,7 +255,11 @@ impl Vim {
             while rest.starts_with(['/', '?']) || rest.starts_with("\\/") || rest.starts_with("\\?") || rest.starts_with("\\&") {
                 let (pattern, forward, after) = if let Some(r) = rest.strip_prefix('\\') {
                     let kind = r.chars().next().expect("checked");
-                    let pattern = if kind == '&' { self.last_sub.as_ref().map(|s| s.pattern.clone()) } else { self.last_search.as_ref().map(|s| s.0.clone()) };
+                    let pattern = if kind == '&' {
+                        self.last_sub.as_ref().map(|s| s.pattern.clone())
+                    } else {
+                        self.last_search.as_ref().map(|s| s.0.clone())
+                    };
                     let Some(pattern) = pattern else { return Err("E35: No previous regular expression".into()) };
                     (pattern, kind != '?', &r[1..])
                 } else {
@@ -301,7 +307,8 @@ impl Vim {
         let ctx = self.match_ctx(buf);
         let line = buf.line(from.max(1));
         let pos = if forward { line.to } else { line.from };
-        let hit = super::search::search(&compiled, &ctx, pos, forward, false).ok_or_else(|| format!("E486: Pattern not found: {pattern}"))?;
+        let hit =
+            super::search::search(&compiled, &ctx, pos, forward, false).ok_or_else(|| format!("E486: Pattern not found: {pattern}"))?;
         Ok(buf.line_at(hit.start).number)
     }
 
@@ -373,7 +380,11 @@ impl Vim {
                 self.error("E35: No previous regular expression");
                 return;
             };
-            let flags = if keep_flags || args.starts_with('&') { format!("{}{}", if last_sub.global { "g" } else { "" }, args.trim_start_matches('&')) } else { args.to_string() };
+            let flags = if keep_flags || args.starts_with('&') {
+                format!("{}{}", if last_sub.global { "g" } else { "" }, args.trim_start_matches('&'))
+            } else {
+                args.to_string()
+            };
             (last_sub.pattern, last_sub.replacement, flags)
         } else {
             let delimiter = args.chars().next().expect("non-empty");
@@ -396,7 +407,8 @@ impl Vim {
             } else {
                 pattern
             };
-            let replacement = if replacement == "~" { self.last_sub.as_ref().map(|s| s.replacement.clone()).unwrap_or_default() } else { replacement };
+            let replacement =
+                if replacement == "~" { self.last_sub.as_ref().map(|s| s.replacement.clone()).unwrap_or_default() } else { replacement };
             (pattern, replacement, flags)
         };
         let flags = flags.trim();
@@ -466,13 +478,22 @@ impl Vim {
             return;
         };
         if flags.contains('n') {
-            self.info(format!("{count} match{} on {lines_changed} line{}", if count == 1 { "" } else { "es" }, if lines_changed == 1 { "" } else { "s" }));
+            self.info(format!(
+                "{count} match{} on {lines_changed} line{}",
+                if count == 1 { "" } else { "es" },
+                if lines_changed == 1 { "" } else { "s" }
+            ));
             return;
         }
         if confirm {
             self.begin_change();
             let shown = replacement.clone();
-            self.prompt = Some(Prompt::Confirm(Box::new(Confirm { matches: found.into_iter().map(|(a, b, r, _)| (a, b, r)).collect(), index: 0, shown, done: vec![] })));
+            self.prompt = Some(Prompt::Confirm(Box::new(Confirm {
+                matches: found.into_iter().map(|(a, b, r, _)| (a, b, r)).collect(),
+                index: 0,
+                shown,
+                done: vec![],
+            })));
             self.confirm_show(run);
             return;
         }
@@ -904,9 +925,10 @@ impl Vim {
                 let text = buf.line_text(line);
                 let key = match &compiled {
                     None => Some(text),
-                    Some(p) => p.find_at(buf.text, line.from, &ctx).filter(|f| f.start <= line.to).map(|f| {
-                        if by_match { &buf.text[f.start..f.end.min(line.to)] } else { &buf.text[f.end.min(line.to)..line.to] }
-                    }),
+                    Some(p) => p
+                        .find_at(buf.text, line.from, &ctx)
+                        .filter(|f| f.start <= line.to)
+                        .map(|f| if by_match { &buf.text[f.start..f.end.min(line.to)] } else { &buf.text[f.end.min(line.to)..line.to] }),
                 };
                 let Some(key) = key else {
                     unmatched.push(text);
@@ -927,7 +949,8 @@ impl Vim {
                 matched.dedup_by(|b, a| a.0 == b.0);
             }
             let sorted = matched.into_iter().map(|(_, t)| t);
-            let out: Vec<&str> = if reverse { sorted.chain(unmatched.into_iter().rev()).collect() } else { unmatched.into_iter().chain(sorted).collect() };
+            let out: Vec<&str> =
+                if reverse { sorted.chain(unmatched.into_iter().rev()).collect() } else { unmatched.into_iter().chain(sorted).collect() };
             let (from, to) = (buf.line(first).from, buf.line(last).to);
             st.update([ChangeSpec::replace(from, to, out.join("\n"))]).with_cursor(from).user_event("input")
         };

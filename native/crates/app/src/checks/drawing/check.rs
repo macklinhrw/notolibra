@@ -19,9 +19,9 @@
 //!   ink latency while drawing over them, note-open time with 50 embeds cold
 //!   and warm, memory.
 
+use crate::capture::mac;
 use crate::drawing::DrawingView;
 use crate::drawing::canvas::DrawingCanvas;
-use crate::capture::mac;
 use crate::workspace::PaneWorkspace;
 use canvas_core::geom::Point as PagePoint;
 use drawing::editor::Tool;
@@ -32,11 +32,30 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 pub fn scratch_dir() -> PathBuf {
-    std::env::var_os("NOTOLIBRA_DRAWING_DIR").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-drawing-test-{}", std::process::id())))
+    std::env::var_os("NOTOLIBRA_DRAWING_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("notolibra-drawing-test-{}", std::process::id())))
 }
 
 fn base(id: &str, index: &str, x: f64, y: f64, kind: ShapeKind) -> Shape {
-    Shape { id: id.into(), index: index.into(), x, y, rotation: 0.0, opacity: 1.0, color: DrawColor::Black, size: DrawSize::M, fill: DrawFill::None, dash: DrawDash::Draw, locked: false, groups: Vec::new(), frame: None, page: None, link: None, kind }
+    Shape {
+        id: id.into(),
+        index: index.into(),
+        x,
+        y,
+        rotation: 0.0,
+        opacity: 1.0,
+        color: DrawColor::Black,
+        size: DrawSize::M,
+        fill: DrawFill::None,
+        dash: DrawDash::Draw,
+        locked: false,
+        groups: Vec::new(),
+        frame: None,
+        page: None,
+        link: None,
+        kind,
+    }
 }
 
 fn stroke(seed: u64, points: usize) -> Vec<f64> {
@@ -64,15 +83,77 @@ fn round(v: f64) -> f64 {
 /// Every kind of shape, with a frame named `Frame 1`.
 fn sketch(offset: f64) -> Vec<Arc<Shape>> {
     let keys = canvas_core::fractional::generate_n_keys_between(None, None, 9).expect("keys");
-    let geo = |w: f64, h: f64, geo, label: &str| ShapeKind::Geo { geo, w, h, label: label.into(), font: drawing::model::DrawFont::Draw, align: drawing::model::TextAlign::Middle, vertical_align: drawing::model::TextAlign::Middle };
+    let geo = |w: f64, h: f64, geo, label: &str| ShapeKind::Geo {
+        geo,
+        w,
+        h,
+        label: label.into(),
+        font: drawing::model::DrawFont::Draw,
+        align: drawing::model::TextAlign::Middle,
+        vertical_align: drawing::model::TextAlign::Middle,
+    };
     let mut shapes = vec![
-        Shape { color: DrawColor::Blue, fill: DrawFill::Semi, ..base("rect", &keys[0], offset, 0.0, geo(200.0, 120.0, drawing::model::GeoKind::Rectangle, "**Bold** label")) },
-        Shape { color: DrawColor::Red, fill: DrawFill::Pattern, ..base("oval", &keys[1], offset + 260.0, 0.0, geo(160.0, 120.0, drawing::model::GeoKind::Ellipse, "")) },
-        Shape { color: DrawColor::Violet, size: DrawSize::L, ..base("ink", &keys[2], offset, 200.0, ShapeKind::Draw { points: stroke(7, 60), pen: false, closed: false }) },
-        base("text", &keys[3], offset + 220.0, 200.0, ShapeKind::Text { text: "# Heading\n- [ ] task\n`code` and [[Welcome]] #tag $x^2$".into(), w: 300.0, h: 100.0, font: drawing::model::DrawFont::Draw, align: drawing::model::TextAlign::Start, auto_size: true, scale: 1.0 }),
-        Shape { color: DrawColor::Yellow, ..base("note", &keys[4], offset + 560.0, 0.0, ShapeKind::Note { text: "Sticky".into(), w: 200.0, h: 200.0, font: drawing::model::DrawFont::Draw, align: drawing::model::TextAlign::Middle, vertical_align: drawing::model::TextAlign::Middle, scale: 1.0 }) },
+        Shape {
+            color: DrawColor::Blue,
+            fill: DrawFill::Semi,
+            ..base("rect", &keys[0], offset, 0.0, geo(200.0, 120.0, drawing::model::GeoKind::Rectangle, "**Bold** label"))
+        },
+        Shape {
+            color: DrawColor::Red,
+            fill: DrawFill::Pattern,
+            ..base("oval", &keys[1], offset + 260.0, 0.0, geo(160.0, 120.0, drawing::model::GeoKind::Ellipse, ""))
+        },
+        Shape {
+            color: DrawColor::Violet,
+            size: DrawSize::L,
+            ..base("ink", &keys[2], offset, 200.0, ShapeKind::Draw { points: stroke(7, 60), pen: false, closed: false })
+        },
+        base(
+            "text",
+            &keys[3],
+            offset + 220.0,
+            200.0,
+            ShapeKind::Text {
+                text: "# Heading\n- [ ] task\n`code` and [[Welcome]] #tag $x^2$".into(),
+                w: 300.0,
+                h: 100.0,
+                font: drawing::model::DrawFont::Draw,
+                align: drawing::model::TextAlign::Start,
+                auto_size: true,
+                scale: 1.0,
+            },
+        ),
+        Shape {
+            color: DrawColor::Yellow,
+            ..base(
+                "note",
+                &keys[4],
+                offset + 560.0,
+                0.0,
+                ShapeKind::Note {
+                    text: "Sticky".into(),
+                    w: 200.0,
+                    h: 200.0,
+                    font: drawing::model::DrawFont::Draw,
+                    align: drawing::model::TextAlign::Middle,
+                    vertical_align: drawing::model::TextAlign::Middle,
+                    scale: 1.0,
+                },
+            )
+        },
         base("frame", &keys[5], offset - 20.0, 360.0, ShapeKind::Frame { w: 420.0, h: 200.0, name: "Frame 1".into() }),
-        Shape { color: DrawColor::Orange, dash: DrawDash::Dotted, frame: Some("frame".into()), ..base("line", &keys[6], offset, 400.0, ShapeKind::Line { points: vec![0.0, 0.0, 100.0, 80.0, 200.0, 0.0, 300.0, 90.0], spline: drawing::model::Spline::Cubic }) },
+        Shape {
+            color: DrawColor::Orange,
+            dash: DrawDash::Dotted,
+            frame: Some("frame".into()),
+            ..base(
+                "line",
+                &keys[6],
+                offset,
+                400.0,
+                ShapeKind::Line { points: vec![0.0, 0.0, 100.0, 80.0, 200.0, 0.0, 300.0, 90.0], spline: drawing::model::Spline::Cubic },
+            )
+        },
     ];
     for shape in &mut shapes {
         if let Some(fitted) = drawing::geometry::fit_shape(shape) {
@@ -89,7 +170,16 @@ fn big() -> Vec<Arc<Shape>> {
     (0..5000)
         .map(|i| {
             let (col, row) = ((i % 100) as f64, (i / 100) as f64);
-            Arc::new(Shape { color: colors[i % colors.len()], ..base(&format!("s{i}"), &keys[i], col * 70.0, row * 70.0, ShapeKind::Draw { points: stroke(i as u64 + 1, 40), pen: false, closed: false }) })
+            Arc::new(Shape {
+                color: colors[i % colors.len()],
+                ..base(
+                    &format!("s{i}"),
+                    &keys[i],
+                    col * 70.0,
+                    row * 70.0,
+                    ShapeKind::Draw { points: stroke(i as u64 + 1, 40), pen: false, closed: false },
+                )
+            })
         })
         .collect()
 }
@@ -205,7 +295,10 @@ impl Run {
     }
     fn open(&self, cx: &mut AsyncApp, path: &str) -> Option<String> {
         let full = self.vault.join(path);
-        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
+        self.act(cx, |ws, window, cx| {
+            ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten()
     }
     fn view(&self, cx: &mut AsyncApp, pane: &str) -> Option<Entity<DrawingView>> {
         let note = self.act(cx, |ws, _, _| ws.note_view(pane)).flatten()?;
@@ -226,7 +319,12 @@ impl Board {
     fn read<R>(&self, cx: &mut AsyncApp, f: impl FnOnce(&DrawingCanvas) -> R) -> R {
         cx.update(|cx| f(self.canvas.read(cx)))
     }
-    fn edit<R>(&self, run: &Run, cx: &mut AsyncApp, f: impl FnOnce(&mut DrawingCanvas, &mut Window, &mut Context<DrawingCanvas>) -> R) -> R {
+    fn edit<R>(
+        &self,
+        run: &Run,
+        cx: &mut AsyncApp,
+        f: impl FnOnce(&mut DrawingCanvas, &mut Window, &mut Context<DrawingCanvas>) -> R,
+    ) -> R {
         let canvas = self.canvas.clone();
         let result = run.window.update(cx, |_, window, cx| canvas.update(cx, |c, cx| f(c, window, cx))).expect("window");
         run.draw();
@@ -254,7 +352,10 @@ impl Board {
     fn key(&self, run: &Run, cx: &mut AsyncApp, key: &str) {
         self.focus(run, cx);
         let keystroke = Keystroke::parse(key).expect("keystroke");
-        run.dispatch(cx, PlatformInput::KeyDown(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false }));
+        run.dispatch(
+            cx,
+            PlatformInput::KeyDown(KeyDownEvent { keystroke: keystroke.clone(), is_held: false, prefer_character_input: false }),
+        );
         run.dispatch(cx, PlatformInput::KeyUp(KeyUpEvent { keystroke }));
     }
     fn type_text(&self, run: &Run, cx: &mut AsyncApp, text: &str) {
@@ -265,7 +366,16 @@ impl Board {
     }
     fn press(&self, run: &Run, cx: &mut AsyncApp, at: gpui_kit::Point<Pixels>, modifiers: Modifiers, clicks: usize) {
         run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers }));
-        run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers, click_count: clicks, first_mouse: false }));
+        run.dispatch(
+            cx,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: clicks,
+                first_mouse: false,
+            }),
+        );
     }
     fn release(&self, run: &Run, cx: &mut AsyncApp, at: gpui_kit::Point<Pixels>, modifiers: Modifiers, clicks: usize) {
         run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: clicks }));
@@ -280,7 +390,15 @@ impl Board {
         self.release(run, cx, at, Modifiers::default(), 2);
     }
     /// A drag in `steps` moves, a frame each.
-    fn drag(&self, run: &Run, cx: &mut AsyncApp, from: gpui_kit::Point<Pixels>, to: gpui_kit::Point<Pixels>, steps: usize, modifiers: Modifiers) {
+    fn drag(
+        &self,
+        run: &Run,
+        cx: &mut AsyncApp,
+        from: gpui_kit::Point<Pixels>,
+        to: gpui_kit::Point<Pixels>,
+        steps: usize,
+        modifiers: Modifiers,
+    ) {
         self.press(run, cx, from, modifiers, 1);
         for i in 1..=steps {
             let t = i as f32 / steps as f32;
@@ -293,7 +411,14 @@ impl Board {
         self.press(run, cx, from, Modifiers::default(), 1);
         for i in 1..=steps {
             let t = i as f32 / steps as f32;
-            run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }));
+            run.dispatch(
+                cx,
+                PlatformInput::MouseMove(MouseMoveEvent {
+                    position: point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t),
+                    pressed_button: Some(MouseButton::Left),
+                    modifiers: Modifiers::default(),
+                }),
+            );
         }
         self.release(run, cx, to, Modifiers::default(), 1);
     }
@@ -330,7 +455,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     if std::env::var_os("NOTOLIBRA_DRAWING_DIR").is_none() {
         let _ = std::fs::remove_dir_all(scratch_dir());
     }
-    log::info!("drawing: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+    log::info!(
+        "drawing: {} passed, {} failed{}",
+        check.passed,
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) }
+    );
 }
 
 async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
@@ -369,7 +499,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (a, b) = (board.page(cx, 900.0, 250.0), board.page(cx, 1020.0, 330.0));
     board.straight(run, cx, a, b, 8);
     let geo = board.count(cx, "geo");
-    check.ok("R drags a rectangle and returns to select", geo == 3 && board.tool(cx) == Tool::Select, format!("{geo} geo, {:?}", board.tool(cx)));
+    check.ok(
+        "R drags a rectangle and returns to select",
+        geo == 3 && board.tool(cx) == Tool::Select,
+        format!("{geo} geo, {:?}", board.tool(cx)),
+    );
     board.key(run, cx, "o");
     let (a, b) = (board.page(cx, 1100.0, 250.0), board.page(cx, 1200.0, 330.0));
     board.straight(run, cx, a, b, 8);
@@ -397,12 +531,20 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     board.click(run, cx, at, Modifiers::default());
     board.type_text(run, cx, "- [ ] buy ink");
     board.key(run, cx, "escape");
-    check.ok("N places a sticky note", board.shapes(cx).iter().any(|s| matches!(&s.kind, ShapeKind::Note { text, .. } if text == "- [ ] buy ink")), "no note");
+    check.ok(
+        "N places a sticky note",
+        board.shapes(cx).iter().any(|s| matches!(&s.kind, ShapeKind::Note { text, .. } if text == "- [ ] buy ink")),
+        "no note",
+    );
     board.key(run, cx, "f");
     let (a, b) = (board.page(cx, 880.0, 380.0), board.page(cx, 1140.0, 460.0));
     board.straight(run, cx, a, b, 6);
     let adopted = board.shapes(cx).iter().filter(|s| s.frame.is_some()).count();
-    check.ok("F drags a frame that adopts what it encloses", board.count(cx, "frame") == 2 && adopted >= 2, format!("{} frames, {adopted} children", board.count(cx, "frame")));
+    check.ok(
+        "F drags a frame that adopts what it encloses",
+        board.count(cx, "frame") == 2 && adopted >= 2,
+        format!("{} frames, {adopted} children", board.count(cx, "frame")),
+    );
     board.key(run, cx, "e");
     let (a, b) = (board.page(cx, 980.0, -10.0), board.page(cx, 980.0, 120.0));
     board.straight(run, cx, a, b, 10);
@@ -411,8 +553,14 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (a, b) = (board.page(cx, 1300.0, 300.0), board.page(cx, 1380.0, 340.0));
     let before = board.shapes(cx).len();
     board.press(run, cx, a, Modifiers::default(), 1);
-    run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: b, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }));
-    let trail = board.edit(run, cx, |c, _, _| { let now = c.clock(); c.editor.laser(now).len() });
+    run.dispatch(
+        cx,
+        PlatformInput::MouseMove(MouseMoveEvent { position: b, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }),
+    );
+    let trail = board.edit(run, cx, |c, _, _| {
+        let now = c.clock();
+        c.editor.laser(now).len()
+    });
     board.release(run, cx, b, Modifiers::default(), 1);
     check.ok("the laser leaves a trail and no shape", trail > 0 && board.shapes(cx).len() == before, format!("trail {trail}"));
     run.frames(600, cx).await;
@@ -434,7 +582,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     board.straight(run, cx, center, to, 10);
     let moved = rect(cx);
     let z = board.read(cx, |c| c.editor.camera().z);
-    check.ok("a drag moves the shape", (moved.x - start.x - 80.0 / z).abs() < 1.0 && (moved.y - start.y - 40.0 / z).abs() < 1.0, format!("{} {}", moved.x - start.x, moved.y - start.y));
+    check.ok(
+        "a drag moves the shape",
+        (moved.x - start.x - 80.0 / z).abs() < 1.0 && (moved.y - start.y - 40.0 / z).abs() < 1.0,
+        format!("{} {}", moved.x - start.x, moved.y - start.y),
+    );
     let handles = board.read(cx, |c| c.editor.handles());
     let corner = handles.iter().find(|(h, _)| *h == drawing::editor::Handle::Corner(drawing::editor::Corner::Se)).map(|(_, p)| *p);
     if let Some(corner) = corner {
@@ -442,7 +594,10 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         board.straight(run, cx, from, point(from.x + px(60.), from.y + px(30.)), 8);
     }
     let resized = rect(cx);
-    let (w0, w1) = match (&moved.kind, &resized.kind) { (ShapeKind::Geo { w: a, .. }, ShapeKind::Geo { w: b, .. }) => (*a, *b), _ => (0.0, 0.0) };
+    let (w0, w1) = match (&moved.kind, &resized.kind) {
+        (ShapeKind::Geo { w: a, .. }, ShapeKind::Geo { w: b, .. }) => (*a, *b),
+        _ => (0.0, 0.0),
+    };
     check.ok("the corner handle resizes", w1 > w0 + 20.0, format!("{w0} → {w1}"));
     let handles = board.read(cx, |c| c.editor.handles());
     if let Some((_, rotate)) = handles.iter().find(|(h, _)| *h == drawing::editor::Handle::Rotate) {
@@ -472,10 +627,21 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     board.type_text(run, cx, "- [ ] **task** [[Welcome]]");
     run.shot("label-field", cx).await;
     board.key(run, cx, "escape");
-    let label = match &rect(cx).kind { ShapeKind::Geo { label, .. } => label.clone(), _ => String::new() };
-    check.ok("Enter edits the label as Markdown", editing.as_deref() == Some("rect") && label == "- [ ] **task** [[Welcome]]", format!("{editing:?} {label:?}"));
+    let label = match &rect(cx).kind {
+        ShapeKind::Geo { label, .. } => label.clone(),
+        _ => String::new(),
+    };
+    check.ok(
+        "Enter edits the label as Markdown",
+        editing.as_deref() == Some("rect") && label == "- [ ] **task** [[Welcome]]",
+        format!("{editing:?} {label:?}"),
+    );
     let spots = board.read(cx, |c| c.editor.text_spots("rect"));
-    check.ok("the label's checkbox and link are click targets", spots.iter().any(|s| s.task.is_some()) && spots.iter().any(|s| s.target.as_deref() == Some("brain-note:Welcome")), format!("{spots:?}"));
+    check.ok(
+        "the label's checkbox and link are click targets",
+        spots.iter().any(|s| s.task.is_some()) && spots.iter().any(|s| s.target.as_deref() == Some("brain-note:Welcome")),
+        format!("{spots:?}"),
+    );
     if let Some(task) = spots.iter().find(|s| s.task.is_some()) {
         let shape = rect(cx);
         let page = drawing::geometry::to_page(&shape, task.x + task.w / 2.0, task.y + task.h / 2.0);
@@ -493,7 +659,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let opened = board.read(cx, |c| c.field.is_some());
     board.type_text(run, cx, "*twice*");
     board.key(run, cx, "escape");
-    check.ok("double-clicking empty canvas adds text", opened && board.count(cx, "text") == texts + 1, format!("field {opened}, {} texts", board.count(cx, "text")));
+    check.ok(
+        "double-clicking empty canvas adds text",
+        opened && board.count(cx, "text") == texts + 1,
+        format!("field {opened}, {} texts", board.count(cx, "text")),
+    );
 
     // ── An image ──
     // SAFETY: verification runs set these before any thread reads them in this step.
@@ -503,7 +673,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     cx.update(|cx| view.update(cx, |view, cx| view.insert_image(cx)));
     let placed = run.until(5000, cx, |_, cx| board.count(cx, "image") == 1).await;
-    let src = board.shapes(cx).iter().find_map(|s| if let ShapeKind::Image { src, .. } = &s.kind { Some(src.clone()) } else { None }).unwrap_or_default();
+    let src = board
+        .shapes(cx)
+        .iter()
+        .find_map(|s| if let ShapeKind::Image { src, .. } = &s.kind { Some(src.clone()) } else { None })
+        .unwrap_or_default();
     check.ok("Insert image saves an attachment and places it", placed && run.vault.join(&src).is_file(), format!("{placed} {src}"));
     run.frames(500, cx).await;
     run.shot("image", cx).await;
@@ -515,17 +689,32 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let disk = std::fs::read_to_string(run.vault.join("Sketch.md")).unwrap_or_default();
     let memory: Vec<String> = board.shapes(cx).iter().map(|s| drawing::model::shape_json(s)).collect();
     let parsed = drawing::format::parse_drawing(&disk).map(|p| p.shapes.iter().map(drawing::model::shape_json).collect::<Vec<_>>());
-    check.ok("saving writes every shape", flushed == Some(Ok(())) && parsed.as_ref().is_ok_and(|p| *p == memory), format!("{flushed:?} {}", parsed.as_ref().map_or(0, |p| p.len())));
+    check.ok(
+        "saving writes every shape",
+        flushed == Some(Ok(())) && parsed.as_ref().is_ok_and(|p| *p == memory),
+        format!("{flushed:?} {}", parsed.as_ref().map_or(0, |p| p.len())),
+    );
     let reserialized = drawing::format::parse_drawing(&disk).map(|p| {
         let shapes: Vec<Arc<Shape>> = p.shapes.iter().cloned().map(Arc::new).collect();
-        drawing::format::serialize_drawing_cached(p.kept(), &shapes, &p.pages, &drawing::format::SerializeExtras { bounds: p.bounds, frames: drawing::format::drawing_summary(&disk, None).map(|_| Vec::new()).unwrap_or_default() }, &mut Default::default())
+        drawing::format::serialize_drawing_cached(
+            p.kept(),
+            &shapes,
+            &p.pages,
+            &drawing::format::SerializeExtras {
+                bounds: p.bounds,
+                frames: drawing::format::drawing_summary(&disk, None).map(|_| Vec::new()).unwrap_or_default(),
+            },
+            &mut Default::default(),
+        )
     });
     let _ = reserialized;
     run.act(cx, |ws, window, cx| ws.close(&pane, window, cx));
     run.frames(200, cx).await;
     let reopened = run.open(cx, "Sketch.md").and_then(|pane| run.view(cx, &pane));
     let again = match reopened {
-        Some(view) => Board::new(view, cx).map(|b| b.shapes(cx).iter().map(|s| drawing::model::shape_json(s)).collect::<Vec<_>>()).unwrap_or_default(),
+        Some(view) => {
+            Board::new(view, cx).map(|b| b.shapes(cx).iter().map(|s| drawing::model::shape_json(s)).collect::<Vec<_>>()).unwrap_or_default()
+        }
         None => Vec::new(),
     };
     check.ok("reopening shows the same drawing", again == memory, format!("{} vs {}", again.len(), memory.len()));
@@ -533,7 +722,8 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     check.ok("reopening leaves the file byte for byte", disk_after == disk, "the file changed");
 
     // ── Export ──
-    let reopened = run.act(cx, |ws, _, _| ws.active_pane()).flatten().and_then(|pane| run.act(cx, |ws, _, _| ws.note_view(&pane)).flatten());
+    let reopened =
+        run.act(cx, |ws, _, _| ws.active_pane()).flatten().and_then(|pane| run.act(cx, |ws, _, _| ws.note_view(&pane)).flatten());
     let view = reopened.and_then(|note| cx.update(|cx| note.read(cx).applet_view())).and_then(|v| v.downcast::<DrawingView>().ok());
     if let Some(view) = view {
         for kind in [crate::drawing::Export::SavePng, crate::drawing::Export::SaveSvg, crate::drawing::Export::CopyPng] {
@@ -543,8 +733,15 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     }
     let png = std::fs::read(scratch_dir().join("Sketch.png")).unwrap_or_default();
     let svg = std::fs::read_to_string(scratch_dir().join("Sketch.svg")).unwrap_or_default();
-    let copied = crate::drawing::clipboard::TEST.lock().map(|c| c.as_ref().is_some_and(|(_, png)| png.as_ref().is_some_and(|b| b.starts_with(b"\x89PNG")))).unwrap_or(false);
-    check.ok("Export as PNG and SVG, and Copy as PNG", png.starts_with(b"\x89PNG") && svg.starts_with("<svg") && svg.contains("<image href=\"data:image/png;base64,") && copied, format!("png {} svg {} copied {copied}", png.len(), svg.len()));
+    let copied = crate::drawing::clipboard::TEST
+        .lock()
+        .map(|c| c.as_ref().is_some_and(|(_, png)| png.as_ref().is_some_and(|b| b.starts_with(b"\x89PNG"))))
+        .unwrap_or(false);
+    check.ok(
+        "Export as PNG and SVG, and Copy as PNG",
+        png.starts_with(b"\x89PNG") && svg.starts_with("<svg") && svg.contains("<image href=\"data:image/png;base64,") && copied,
+        format!("png {} svg {} copied {copied}", png.len(), svg.len()),
+    );
     // ── The launcher's Drawing applet: a new, empty drawing in the inbox, ready to draw ──
     let before = run.act(cx, |ws, _, _| ws.active_pane()).flatten();
     run.act(cx, |ws, window, cx| ws.new_drawing_for_test(None, window, cx));
@@ -556,7 +753,11 @@ async fn functional(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         std::fs::read_dir(dir).map(|d| d.flatten().any(|e| { let name = e.file_name().to_string_lossy().into_owned(); name.len() > 13 && name.starts_with("Drawing ") && name.as_bytes()[8..12].iter().all(u8::is_ascii_digit) && name.as_bytes()[12] == b'-' } || (e.path().is_dir() && find(&e.path())))).unwrap_or(false)
     }
     let named = find(&run.vault);
-    check.ok("the Drawing applet creates an empty drawing ready to draw", created && ready && named, format!("created {created}, ready {ready}, file {named}"));
+    check.ok(
+        "the Drawing applet creates an empty drawing ready to draw",
+        created && ready && named,
+        format!("created {created}, ready {ready}, file {named}"),
+    );
     run.shot("new", cx).await;
     check.ok("nothing showed on screen", watch.finish(Duration::from_millis(300), cx).await.is_ok(), "a window showed");
 }
@@ -582,27 +783,39 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         return;
     };
     // Embeds near the view render cold; they show once rendered.
-    let ready = run.until(20_000, cx, |run, cx| {
-        let (count, shown, _) = embed_state(run, cx, &pane);
-        count >= 1 && shown == count
-    }).await;
+    let ready = run
+        .until(20_000, cx, |run, cx| {
+            let (count, shown, _) = embed_state(run, cx, &pane);
+            count >= 1 && shown == count
+        })
+        .await;
     let cold = opened.elapsed();
     let (count, shown, targets) = embed_state(run, cx, &pane);
     check.ok("embeds near the view render on a cache miss", ready, format!("{shown} of {count} in {cold:?}"));
-    log::info!("drawing measure: gallery open to visible previews, cold cache: {:.0} ms ({count} embeds drawn)", cold.as_secs_f64() * 1000.);
+    log::info!(
+        "drawing measure: gallery open to visible previews, cold cache: {:.0} ms ({count} embeds drawn)",
+        cold.as_secs_f64() * 1000.
+    );
     run.shot("gallery", cx).await;
     // Scroll the whole note at 120 Hz, measuring frames; then every embed has rendered.
     let note = run.act(cx, |ws, _, _| ws.note_view(&pane)).flatten().expect("note");
     let position = targets.first().map(|t| t.center()).unwrap_or(point(px(700.), px(400.)));
     let scrolled = driven(run, 600, cx, |tick, run, cx| {
         let delta = if tick < 500 { -80. } else { 400. };
-        let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position, delta: ScrollDelta::Pixels(point(px(0.), px(delta))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+        let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position,
+            delta: ScrollDelta::Pixels(point(px(0.), px(delta))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
     })
     .await;
     let (_, p95, max) = report("gallery scroll (cold)", &scrolled);
     check.ok("scrolling 50 embeds keeps frames under a refresh", p95 < 8.33, format!("p95 {p95:.2} max {max:.2} ms"));
-    let rendered = std::fs::read_dir(&cache).map(|d| d.flatten().map(|f| std::fs::read_dir(f.path()).map_or(0, |e| e.count())).sum::<usize>()).unwrap_or(0);
+    let rendered = std::fs::read_dir(&cache)
+        .map(|d| d.flatten().map(|f| std::fs::read_dir(f.path()).map_or(0, |e| e.count())).sum::<usize>())
+        .unwrap_or(0);
     check.ok("every embed scrolled past has a cached preview", rendered >= 50, format!("{rendered} pictures"));
     let _ = note;
     // Warm: close and open again; pictures come from the cache.
@@ -610,10 +823,12 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.frames(200, cx).await;
     let opened = Instant::now();
     let Some(pane) = run.open(cx, "Gallery.md") else { return };
-    let ready = run.until(10_000, cx, |run, cx| {
-        let (count, shown, _) = embed_state(run, cx, &pane);
-        count >= 1 && shown == count
-    }).await;
+    let ready = run
+        .until(10_000, cx, |run, cx| {
+            let (count, shown, _) = embed_state(run, cx, &pane);
+            count >= 1 && shown == count
+        })
+        .await;
     let warm = opened.elapsed();
     check.ok("a warm cache shows the previews at once", ready && warm < Duration::from_millis(1500), format!("{warm:?}"));
     log::info!("drawing measure: gallery open to visible previews, warm cache: {:.0} ms", warm.as_secs_f64() * 1000.);
@@ -622,12 +837,32 @@ async fn embeds(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     if let Some(target) = targets.first() {
         let at = target.center();
         run.dispatch(cx, PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }));
-        run.dispatch(cx, PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }));
-        run.dispatch(cx, PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }));
+        run.dispatch(
+            cx,
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+        );
+        run.dispatch(
+            cx,
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+        );
         run.frames(600, cx).await;
     }
     let active = run.act(cx, |ws, _, _| ws.active_pane()).flatten();
-    let kind = active.as_deref().and_then(|p| run.act(cx, |ws, _, _| ws.note_view(p)).flatten()).and_then(|note| cx.update(|cx| note.read(cx).applet_kind()));
+    let kind = active
+        .as_deref()
+        .and_then(|p| run.act(cx, |ws, _, _| ws.note_view(p)).flatten())
+        .and_then(|note| cx.update(|cx| note.read(cx).applet_kind()));
     check.ok("clicking a preview opens the drawing", kind == Some("drawing"), format!("{kind:?}"));
     run.shot("opened-from-embed", cx).await;
 }
@@ -649,7 +884,15 @@ fn report(name: &str, frames: &[Frame]) -> (f64, f64, f64) {
     let interval = percentiles(&mut intervals);
     let mut work: Vec<f64> = frames.iter().map(|f| ms(f.work)).collect();
     let work = percentiles(&mut work);
-    log::info!("drawing measure {name}: frame work p50 {:.2} p95 {:.2} max {:.2} ms; interval p50 {:.2} p95 {:.2} max {:.2} ms; {long} intervals over 17 ms", work.0, work.1, work.2, interval.0, interval.1, interval.2);
+    log::info!(
+        "drawing measure {name}: frame work p50 {:.2} p95 {:.2} max {:.2} ms; interval p50 {:.2} p95 {:.2} max {:.2} ms; {long} intervals over 17 ms",
+        work.0,
+        work.1,
+        work.2,
+        interval.0,
+        interval.1,
+        interval.2
+    );
     work
 }
 
@@ -715,11 +958,20 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     });
     let settled = Instant::now();
     let ready = run.until(15_000, cx, |_, cx| board.read(cx, |c| c.tiles_ready())).await;
-    log::info!("drawing measure: every tile of the fitted view (5,000 strokes) rendered in {:.0} ms ({ready})", settled.elapsed().as_secs_f64() * 1000.);
+    log::info!(
+        "drawing measure: every tile of the fitted view (5,000 strokes) rendered in {:.0} ms ({ready})",
+        settled.elapsed().as_secs_f64() * 1000.
+    );
     run.frames(300, cx).await;
     run.shot("big", cx).await;
     let (heap1, foot1) = memory();
-    log::info!("drawing measure: memory with Big.md open: heap {:.0} MB (+{:.0}), footprint {:.0} MB (+{:.0})", heap1, heap1 - heap0, foot1, foot1 - foot0);
+    log::info!(
+        "drawing measure: memory with Big.md open: heap {:.0} MB (+{:.0}), footprint {:.0} MB (+{:.0})",
+        heap1,
+        heap1 - heap0,
+        foot1,
+        foot1 - foot0
+    );
     let size = board.read(cx, |c| c.bounds.size);
     let center = board.at(cx, f64::from(size.width) / 2.0, f64::from(size.height) / 2.0);
     log::info!("drawing measure: canvas {:.0} × {:.0} points", f64::from(size.width), f64::from(size.height));
@@ -727,14 +979,25 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     board.edit(run, cx, |c, _, _| c.paint_times.clear());
     let frames = driven(run, 240, cx, |tick, run, cx| {
         let dx = if (tick / 60) % 2 == 0 { -12. } else { 12. };
-        let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: center, delta: ScrollDelta::Pixels(point(px(dx), px(dx * 0.5))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved });
+        let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+            position: center,
+            delta: ScrollDelta::Pixels(point(px(dx), px(dx * 0.5))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
     })
     .await;
     let (_, pan95, _) = report("pan 5,000 strokes", &frames);
     let mut paints: Vec<f64> = board.edit(run, cx, |c, _, _| c.paint_times.drain(..).map(f64::from).collect());
     let paint = percentiles(&mut paints);
-    log::info!("drawing measure: canvas paint while panning p50 {:.2} p95 {:.2} max {:.2} ms ({} paints)", paint.0, paint.1, paint.2, paints.len());
+    log::info!(
+        "drawing measure: canvas paint while panning p50 {:.2} p95 {:.2} max {:.2} ms ({} paints)",
+        paint.0,
+        paint.1,
+        paint.2,
+        paints.len()
+    );
     check.ok("panning 5,000 shapes stays within a 120 Hz frame", pan95 < 8.33, format!("p95 {pan95:.2} ms"));
     // Zoom: pinches in and out about the centre.
     let frames = driven(run, 240, cx, |tick, run, cx| {
@@ -746,7 +1009,13 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let (_, zoom95, _) = report("zoom 5,000 strokes", &frames);
     let mut paints: Vec<f64> = board.edit(run, cx, |c, _, _| c.paint_times.drain(..).map(f64::from).collect());
     let paint = percentiles(&mut paints);
-    log::info!("drawing measure: canvas paint while zooming p50 {:.2} p95 {:.2} max {:.2} ms ({} paints)", paint.0, paint.1, paint.2, paints.len());
+    log::info!(
+        "drawing measure: canvas paint while zooming p50 {:.2} p95 {:.2} max {:.2} ms ({} paints)",
+        paint.0,
+        paint.1,
+        paint.2,
+        paints.len()
+    );
     check.ok("zooming 5,000 shapes stays within a 120 Hz frame", zoom95 < 8.33, format!("p95 {zoom95:.2} ms"));
     run.frames(1500, cx).await;
     // Ink latency: from the pointer move to the frame showing it, drawing over the 5,000.
@@ -757,14 +1026,26 @@ async fn perf(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     for i in 1..=120 {
         let at = point(from.x + px(i as f32 * 3.5), from.y + px((i as f32 / 6.).sin() * 40.));
         let started = Instant::now();
-        let event = PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() });
+        let event = PlatformInput::MouseMove(MouseMoveEvent {
+            position: at,
+            pressed_button: Some(MouseButton::Left),
+            modifiers: Modifiers::default(),
+        });
         let _ = run.window.update(cx, |_, window, cx| window.dispatch_event(event, cx));
         run.draw();
         latencies.push(started.elapsed().as_secs_f64() * 1000.);
         run.wait(8, cx).await;
     }
     board.release(run, cx, point(from.x + px(420.), from.y), Modifiers::default(), 1);
-    log::info!("drawing measure: the stroke over 5,000 has {} points", board.shapes(cx).iter().filter(|s| s.id.len() > 8).map(|s| if let ShapeKind::Draw { points, .. } = &s.kind { points.len() / 3 } else { 0 }).sum::<usize>());
+    log::info!(
+        "drawing measure: the stroke over 5,000 has {} points",
+        board
+            .shapes(cx)
+            .iter()
+            .filter(|s| s.id.len() > 8)
+            .map(|s| if let ShapeKind::Draw { points, .. } = &s.kind { points.len() / 3 } else { 0 })
+            .sum::<usize>()
+    );
     let ink = percentiles(&mut latencies);
     log::info!("drawing measure: ink, pointer move to drawn frame p50 {:.2} p95 {:.2} max {:.2} ms", ink.0, ink.1, ink.2);
     check.ok("ink reaches the screen within a frame", ink.1 < 8.33, format!("p95 {:.2} ms", ink.1));

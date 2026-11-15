@@ -50,7 +50,16 @@ pub enum Variant {
 }
 
 impl Variant {
-    pub const ALL: [Variant; 8] = [Variant::Primary, Variant::Secondary, Variant::Outline, Variant::Ghost, Variant::Quiet, Variant::Danger, Variant::DangerOutline, Variant::Link];
+    pub const ALL: [Variant; 8] = [
+        Variant::Primary,
+        Variant::Secondary,
+        Variant::Outline,
+        Variant::Ghost,
+        Variant::Quiet,
+        Variant::Danger,
+        Variant::DangerOutline,
+        Variant::Link,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -97,14 +106,29 @@ impl Depth {
         match self {
             Depth::Flat => Vec::new(),
             Depth::Soft => vec![Elevation::rim(c.foreground, crate::tint::alpha(c, 0.5, 0.05))],
-            Depth::Filled => vec![Elevation::rim(gpui_kit::white(), 0.16), BoxShadow { color: hsla(0., 0., 0., 0.24), offset: point(px(0.), px(1.)), blur_radius: px(1.), spread_radius: px(0.), inset: false }],
+            Depth::Filled => vec![
+                Elevation::rim(gpui_kit::white(), 0.16),
+                BoxShadow {
+                    color: hsla(0., 0., 0., 0.24),
+                    offset: point(px(0.), px(1.)),
+                    blur_radius: px(1.),
+                    spread_radius: px(0.),
+                    inset: false,
+                },
+            ],
         }
     }
 
     pub(crate) fn pressed(self) -> Vec<BoxShadow> {
         match self {
             Depth::Flat => Vec::new(),
-            Depth::Soft | Depth::Filled => vec![BoxShadow { color: hsla(0., 0., 0., 0.14), offset: point(px(0.), px(1.)), blur_radius: px(0.), spread_radius: px(0.), inset: true }],
+            Depth::Soft | Depth::Filled => vec![BoxShadow {
+                color: hsla(0., 0., 0., 0.14),
+                offset: point(px(0.), px(1.)),
+                blur_radius: px(0.),
+                spread_radius: px(0.),
+                inset: true,
+            }],
         }
     }
 }
@@ -123,31 +147,103 @@ fn base_look(variant: Variant, selected: bool, c: &Colors) -> Look {
     let clear = gpui_kit::transparent_black();
     if selected && variant == Variant::DangerOutline {
         // Selected keeps the danger hue: a danger tint, not the accent's.
-        return Look { bg: c.danger_soft(), fg: c.danger, border: c.danger.opacity(0.4), hover_bg: c.danger.opacity(0.2), hover_fg: c.danger, pressed_bg: c.danger.opacity(0.24), depth: Depth::Flat };
+        return Look {
+            bg: c.danger_soft(),
+            fg: c.danger,
+            border: c.danger.opacity(0.4),
+            hover_bg: c.danger.opacity(0.2),
+            hover_fg: c.danger,
+            pressed_bg: c.danger.opacity(0.24),
+            depth: Depth::Flat,
+        };
     }
     if selected && variant != Variant::Primary && variant != Variant::Danger {
-        return Look { bg: c.selected, fg: c.selected_foreground, border: clear, hover_bg: c.selected, hover_fg: c.selected_foreground, pressed_bg: mix(c.selected, c.foreground, 0.06), depth: Depth::Flat };
+        return Look {
+            bg: c.selected,
+            fg: c.selected_foreground,
+            border: clear,
+            hover_bg: c.selected,
+            hover_fg: c.selected_foreground,
+            pressed_bg: mix(c.selected, c.foreground, 0.06),
+            depth: Depth::Flat,
+        };
     }
     // A faint fill under outlined buttons, as T3 Code's outline (white 3.5%
     // in dark themes), so the edge frames a surface rather than air.
     let veil = c.foreground.opacity(crate::tint::alpha(c, 0.02, 0.035));
     match variant {
-        Variant::Primary => Look { bg: c.primary, fg: c.primary_foreground, border: clear, hover_bg: c.primary_hover, hover_fg: c.primary_foreground, pressed_bg: mix(c.primary, c.background, 0.15), depth: Depth::Filled },
+        Variant::Primary => Look {
+            bg: c.primary,
+            fg: c.primary_foreground,
+            border: clear,
+            hover_bg: c.primary_hover,
+            hover_fg: c.primary_foreground,
+            pressed_bg: mix(c.primary, c.background, 0.15),
+            depth: Depth::Filled,
+        },
         Variant::Secondary => {
             let bg = c.foreground.opacity(0.08);
-            Look { bg, fg: c.foreground, border: clear, hover_bg: c.foreground.opacity(0.12), hover_fg: c.foreground, pressed_bg: c.foreground.opacity(0.16), depth: Depth::Soft }
+            Look {
+                bg,
+                fg: c.foreground,
+                border: clear,
+                hover_bg: c.foreground.opacity(0.12),
+                hover_fg: c.foreground,
+                pressed_bg: c.foreground.opacity(0.16),
+                depth: Depth::Soft,
+            }
         }
-        Variant::Outline => Look { bg: veil, fg: c.foreground, border: c.input, hover_bg: c.hover, hover_fg: c.hover_foreground, pressed_bg: c.pressed(), depth: Depth::Soft },
-        Variant::Ghost => Look { bg: clear, fg: c.foreground, border: clear, hover_bg: c.hover, hover_fg: c.hover_foreground, pressed_bg: c.pressed(), depth: Depth::Flat },
-        Variant::Quiet => Look { bg: clear, fg: c.muted_foreground, border: clear, hover_bg: c.hover, hover_fg: c.hover_foreground, pressed_bg: c.pressed(), depth: Depth::Flat },
+        Variant::Outline => Look {
+            bg: veil,
+            fg: c.foreground,
+            border: c.input,
+            hover_bg: c.hover,
+            hover_fg: c.hover_foreground,
+            pressed_bg: c.pressed(),
+            depth: Depth::Soft,
+        },
+        Variant::Ghost => Look {
+            bg: clear,
+            fg: c.foreground,
+            border: clear,
+            hover_bg: c.hover,
+            hover_fg: c.hover_foreground,
+            pressed_bg: c.pressed(),
+            depth: Depth::Flat,
+        },
+        Variant::Quiet => Look {
+            bg: clear,
+            fg: c.muted_foreground,
+            border: clear,
+            hover_bg: c.hover,
+            hover_fg: c.hover_foreground,
+            pressed_bg: c.pressed(),
+            depth: Depth::Flat,
+        },
         Variant::Danger => {
             let ink = crate::tint::best_ink(c.danger, &[c.background, gpui_kit::white()]);
-            Look { bg: c.danger, fg: ink, border: clear, hover_bg: mix(c.danger, c.foreground, 0.15), hover_fg: ink, pressed_bg: mix(c.danger, c.background, 0.15), depth: Depth::Filled }
+            Look {
+                bg: c.danger,
+                fg: ink,
+                border: clear,
+                hover_bg: mix(c.danger, c.foreground, 0.15),
+                hover_fg: ink,
+                pressed_bg: mix(c.danger, c.background, 0.15),
+                depth: Depth::Filled,
+            }
         }
-        Variant::DangerOutline => {
-            Look { bg: veil, fg: c.danger, border: c.input, hover_bg: c.danger.opacity(0.12), hover_fg: c.danger, pressed_bg: c.danger.opacity(0.18), depth: Depth::Soft }
+        Variant::DangerOutline => Look {
+            bg: veil,
+            fg: c.danger,
+            border: c.input,
+            hover_bg: c.danger.opacity(0.12),
+            hover_fg: c.danger,
+            pressed_bg: c.danger.opacity(0.18),
+            depth: Depth::Soft,
+        },
+        Variant::Link => {
+            Look { bg: clear, fg: c.link, border: clear, hover_bg: clear, hover_fg: c.accent_hover, pressed_bg: clear, depth: Depth::Flat }
         }
-        Variant::Link => Look { bg: clear, fg: c.link, border: clear, hover_bg: clear, hover_fg: c.accent_hover, pressed_bg: clear, depth: Depth::Flat },
     }
 }
 
@@ -257,7 +353,6 @@ impl Button {
     pub fn link(self) -> Button {
         self.variant(Variant::Link)
     }
-
 
     /// The Lucide icon `name` before the label (alone, the button is square).
     pub fn icon(mut self, name: &str) -> Button {
@@ -416,7 +511,15 @@ impl RenderOnce for Button {
         let colors = *crate::colors(cx);
         let focus = self.focus_handle.clone().unwrap_or_else(|| crate::components::focus::keyed(&self.id, window, cx));
         let look = match self.colors {
-            Some((fill, ink)) => Look { bg: fill, fg: ink, border: gpui_kit::transparent_black(), hover_bg: mix(fill, colors.foreground, 0.12), hover_fg: ink, pressed_bg: mix(fill, colors.background, 0.15), depth: Depth::Filled },
+            Some((fill, ink)) => Look {
+                bg: fill,
+                fg: ink,
+                border: gpui_kit::transparent_black(),
+                hover_bg: mix(fill, colors.foreground, 0.12),
+                hover_fg: ink,
+                pressed_bg: mix(fill, colors.background, 0.15),
+                depth: Depth::Filled,
+            },
             None => look(self.variant, self.selected || self.open, &colors),
         };
         let size = self.size;
@@ -424,7 +527,8 @@ impl RenderOnce for Button {
         let link = self.variant == Variant::Link;
         let inert = self.disabled || self.loading;
         let icon_size = size.icon();
-        let accessible = self.accessibility_label.clone().or_else(|| self.tooltip.as_ref().map(|tip| tip.text.clone())).or_else(|| self.label.clone());
+        let accessible =
+            self.accessibility_label.clone().or_else(|| self.tooltip.as_ref().map(|tip| tip.text.clone())).or_else(|| self.label.clone());
 
         let (bg, fg) = match self.force {
             Some(Interaction::Hover) if !inert => (look.hover_bg, look.hover_fg),
@@ -435,7 +539,9 @@ impl RenderOnce for Button {
         let depth = if self.disabled || link { Depth::Flat } else { look.depth };
         let shadows = if self.force == Some(Interaction::Pressed) && !inert { depth.pressed() } else { depth.rest(&colors) };
         let pressed_shadows = depth.pressed();
-        let paint_icon = |icon: Icon| if inert { icon.size(icon_size).color(fg) } else { icon.size(icon_size).color(fg).group_hover(GROUP, look.hover_fg) };
+        let paint_icon = |icon: Icon| {
+            if inert { icon.size(icon_size).color(fg) } else { icon.size(icon_size).color(fg).group_hover(GROUP, look.hover_fg) }
+        };
 
         let mut button = self
             .base
@@ -467,7 +573,10 @@ impl RenderOnce for Button {
                     .active(move |s| s.bg(look.pressed_bg).shadow(pressed_shadows))
                     .when(link, |b| b.hover(move |s| s.text_color(look.hover_fg).underline()))
             })
-            .when(!link && (self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window))), |b| b.border_color(colors.ring))
+            .when(
+                !link && (self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window))),
+                |b| b.border_color(colors.ring),
+            )
             .when(self.force == Some(Interaction::FocusVisible) || (!inert && crate::components::focus::visible(&focus, window)), |b| {
                 // Links have no box to hold an inner ring: theirs sits outside.
                 let ring = if link {

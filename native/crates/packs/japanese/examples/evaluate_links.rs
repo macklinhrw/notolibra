@@ -76,9 +76,7 @@ fn load_remlang(dir: &std::path::Path) -> Vec<RemlangRow> {
             for r in json["list"].as_array().into_iter().flatten() {
                 let s = |k: &str| r[k].as_str().unwrap_or("").to_string();
                 let link = &r["dictionaryLink"];
-                let entry = link["entryId"]
-                    .as_str()
-                    .map(|e| e.trim_start_matches("ja:jmdict:").to_string());
+                let entry = link["entryId"].as_str().map(|e| e.trim_start_matches("ja:jmdict:").to_string());
                 let senses = link["senseIds"]
                     .as_array()
                     .into_iter()
@@ -86,11 +84,7 @@ fn load_remlang(dir: &std::path::Path) -> Vec<RemlangRow> {
                     .filter_map(|s| s.as_str()?.rsplit(':').next()?.parse().ok())
                     .collect();
                 out.push(RemlangRow {
-                    word: if s("kanji").is_empty() {
-                        s("kana")
-                    } else {
-                        s("kanji")
-                    },
+                    word: if s("kanji").is_empty() { s("kana") } else { s("kanji") },
                     kana: s("kana"),
                     english: s("english"),
                     tag: s("sourceTag"),
@@ -126,17 +120,10 @@ impl Agreement {
             self.theirs_all_senses += 1;
         }
         let (id, senses, sure) = match ours {
-            Decision::Sure { id, senses, .. } => (
-                Some(id.clone()),
-                senses.iter().copied().collect::<BTreeSet<_>>(),
-                true,
-            ),
+            Decision::Sure { id, senses, .. } => (Some(id.clone()), senses.iter().copied().collect::<BTreeSet<_>>(), true),
             Decision::Uncertain { candidates, .. } => (
                 candidates.first().map(|c| c.id.clone()),
-                candidates
-                    .first()
-                    .map(|c| c.matched.iter().copied().collect())
-                    .unwrap_or_default(),
+                candidates.first().map(|c| c.matched.iter().copied().collect()).unwrap_or_default(),
                 false,
             ),
             Decision::NoMatch => (None, BTreeSet::new(), false),
@@ -171,11 +158,7 @@ impl Agreement {
 
     fn print(&self, label: &str) {
         let pct = |a: usize, b: usize| {
-            if b == 0 {
-                0.0
-            } else {
-                100.0 * a as f64 / b as f64
-            }
+            if b == 0 { 0.0 } else { 100.0 * a as f64 / b as f64 }
         };
         println!(
             "  remlang agreement ({label}): {} rows overlap ({} linked by remlang to all senses)",
@@ -208,23 +191,11 @@ impl Agreement {
 
 fn describe(pack: &Pack, row: &ListRow, d: &Decision) -> String {
     match d {
-        Decision::Sure {
-            id,
-            senses,
-            candidate,
-        } => {
+        Decision::Sure { id, senses, candidate } => {
             let e = pack.entry(id);
             let glosses: Vec<String> = senses
                 .iter()
-                .map(|&s| {
-                    format!(
-                        "[{s}] {}",
-                        e.as_ref()
-                            .and_then(|e| e.sense.get(s))
-                            .map(|s| s.gloss_text())
-                            .unwrap_or_default()
-                    )
-                })
+                .map(|&s| format!("[{s}] {}", e.as_ref().and_then(|e| e.sense.get(s)).map(|s| s.gloss_text()).unwrap_or_default()))
                 .collect();
             format!(
                 "{} {} \"{}\" → {} {}【{}】 {} (confidence {:.2})",
@@ -250,15 +221,11 @@ fn main() {
         args.drain(i..(i + 2).min(args.len()));
         v
     };
-    let pack_path = take("--pack")
-        .map(PathBuf::from)
-        .unwrap_or_else(pack_japanese::default_path);
+    let pack_path = take("--pack").map(PathBuf::from).unwrap_or_else(pack_japanese::default_path);
     let remlang = take("--remlang").map(PathBuf::from);
     let samples: usize = take("--samples").and_then(|s| s.parse().ok()).unwrap_or(20);
     let show: usize = take("--show").and_then(|s| s.parse().ok()).unwrap_or(0);
-    let disagreements: usize = take("--disagreements")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
+    let disagreements: usize = take("--disagreements").and_then(|s| s.parse().ok()).unwrap_or(0);
     let pack = Pack::open(&pack_path).unwrap_or_else(|e| {
         eprintln!("{}: {e}", pack_path.display());
         std::process::exit(1);
@@ -280,11 +247,7 @@ fn main() {
         };
         let rows = read_csv(&text);
         let Some(header) = rows.first() else { continue };
-        let col = |names: &[&str]| {
-            names
-                .iter()
-                .find_map(|n| header.iter().position(|h| h.trim() == *n))
-        };
+        let col = |names: &[&str]| names.iter().find_map(|n| header.iter().position(|h| h.trim() == *n));
         let (word_c, kanji_c, reading_c, gloss_c, pos_c) = (
             col(&["word"]),
             col(&["kanji"]),
@@ -292,32 +255,18 @@ fn main() {
             col(&["english", "meaning", "meanings", "gloss"]),
             col(&["pos", "verb_type", "part_of_speech"]),
         );
-        let name = std::path::Path::new(path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let get = |r: &Vec<String>, c: Option<usize>| {
-            c.and_then(|c| r.get(c))
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        };
+        let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let get = |r: &Vec<String>, c: Option<usize>| c.and_then(|c| r.get(c)).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
         let (mut sure, mut uncertain, mut none) = (0, 0, 0);
         let mut reasons: std::collections::BTreeMap<String, usize> = Default::default();
         let mut agreement = Agreement::default();
         let started = Instant::now();
         let mut count = 0;
         for r in rows.iter().skip(1) {
-            let word = get(r, word_c)
-                .or_else(|| get(r, kanji_c))
-                .or_else(|| get(r, reading_c));
+            let word = get(r, word_c).or_else(|| get(r, kanji_c)).or_else(|| get(r, reading_c));
             let Some(word) = word else { continue };
             count += 1;
-            let row = ListRow {
-                word,
-                reading: get(r, reading_c),
-                gloss: get(r, gloss_c),
-                part_of_speech: get(r, pos_c),
-            };
+            let row = ListRow { word, reading: get(r, reading_c), gloss: get(r, gloss_c), part_of_speech: get(r, pos_c) };
             let d = pack.link(&row);
             match &d {
                 Decision::Sure { .. } => {
@@ -327,13 +276,8 @@ fn main() {
                 Decision::Uncertain { candidates, reason } => {
                     *reasons.entry(format!("{reason:?}")).or_default() += 1;
                     if uncertain < show {
-                        let c: Vec<String> = candidates
-                            .iter()
-                            .take(3)
-                            .map(|c| {
-                                format!("{} {} {:?} {:.2}", c.id, c.form, c.matched, c.confidence)
-                            })
-                            .collect();
+                        let c: Vec<String> =
+                            candidates.iter().take(3).map(|c| format!("{} {} {:?} {:.2}", c.id, c.form, c.matched, c.confidence)).collect();
                         println!(
                             "  uncertain ({reason:?}): {} {} \"{}\" {} → {}",
                             row.word,
@@ -361,11 +305,7 @@ fn main() {
                 let reading = row.reading.clone().unwrap_or_else(|| row.word.clone());
                 let hit = word_variants(&row.word)
                     .into_iter()
-                    .flat_map(|(v, _)| {
-                        word_variants(&reading)
-                            .into_iter()
-                            .map(move |(rv, _)| (fold(&v), fold(&rv)))
-                    })
+                    .flat_map(|(v, _)| word_variants(&reading).into_iter().map(move |(rv, _)| (fold(&v), fold(&rv))))
                     .find_map(|k| by_key.get(&k).copied());
                 if let Some(i) = hit {
                     agreement.add(&d, &theirs[i]);
@@ -416,10 +356,7 @@ fn main() {
             }
             agreement.add(&d, r);
         }
-        println!(
-            "remlang's TOBIRA rows ({}): sure {sure}, uncertain {uncertain}, no match {none}",
-            theirs.len()
-        );
+        println!("remlang's TOBIRA rows ({}): sure {sure}, uncertain {uncertain}, no match {none}", theirs.len());
         agreement.print("remlang's own rows");
     }
 

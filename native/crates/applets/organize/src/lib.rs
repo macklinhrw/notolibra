@@ -14,8 +14,6 @@ use app_core::audio;
 #[allow(unused_imports)]
 use app_core::host;
 #[allow(unused_imports)]
-use note_editor::note_pane;
-#[allow(unused_imports)]
 use app_core::index;
 #[allow(unused_imports)]
 use app_core::month_page;
@@ -23,3 +21,5 @@ use app_core::month_page;
 use app_core::settings_rows;
 #[allow(unused_imports)]
 use app_core::vaults;
+#[allow(unused_imports)]
+use note_editor::note_pane;

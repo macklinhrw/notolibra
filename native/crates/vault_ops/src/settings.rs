@@ -54,7 +54,8 @@ const PERIODS: [&str; 5] = ["daily", "weekly", "monthly", "quarterly", "yearly"]
 
 /// `defaultPeriods` (`src/creation/model.ts`).
 fn default_periods() -> Vec<Period> {
-    let rule = |enabled, folder: &str, format: &str| Period { enabled, folder: folder.into(), format: format.into(), template: String::new() };
+    let rule =
+        |enabled, folder: &str, format: &str| Period { enabled, folder: folder.into(), format: format.into(), template: String::new() };
     vec![
         rule(true, "Journal", "YYYY-MM-DD"),
         rule(false, "Journal/Weekly", "gggg-[W]ww"),
@@ -153,7 +154,10 @@ fn inherited(root: &Path) -> (BTreeMap<&'static str, String>, Vec<Period>) {
     }
     values.insert("uniqueFolder", text(&unique, "folder").or_else(|| text(&app, "newFileFolderPath")).unwrap_or_default());
     values.insert("uniqueTemplate", template(text(&unique, "template")));
-    values.insert("templatesFolder", text(&templater, "templates_folder").or_else(|| text(&templates, "folder")).unwrap_or_else(|| "Templates".into()));
+    values.insert(
+        "templatesFolder",
+        text(&templater, "templates_folder").or_else(|| text(&templates, "folder")).unwrap_or_else(|| "Templates".into()),
+    );
     (values, periods)
 }
 
@@ -231,7 +235,8 @@ pub fn remap_settings(root: &Path, content: Option<&str>, moves: &[(String, Stri
     if let Some(rules) = periodic_in_note(&text[..end]) {
         periods = rules;
     }
-    let mut next = if header.is_valid() { text.to_owned() } else { format!("---\n---\n{}", if text.is_empty() { DEFAULT_BODY } else { text }) };
+    let mut next =
+        if header.is_valid() { text.to_owned() } else { format!("---\n---\n{}", if text.is_empty() { DEFAULT_BODY } else { text }) };
     let before = next.clone();
     for (key, _) in MOVED_KEYS {
         let value = &values[key];
@@ -459,7 +464,10 @@ mod tests {
         assert_eq!(next, "---\ntheme: gruvbox\ninbox: Archive/01 Inbox\n---\nBody\n");
         // Moving the default journal folder rewrites every rule under it.
         let journal = remap_settings(&root, None, &[("Journal".to_owned(), "Notes/Journal".to_owned())]).unwrap().unwrap();
-        assert!(journal.contains("  daily:\n    enabled: true\n    folder: Notes/Journal\n    format: YYYY-MM-DD\n    template: \"\"\n"), "{journal}");
+        assert!(
+            journal.contains("  daily:\n    enabled: true\n    folder: Notes/Journal\n    format: YYYY-MM-DD\n    template: \"\"\n"),
+            "{journal}"
+        );
         assert!(journal.contains("  yearly:\n    enabled: false\n    folder: Notes/Journal/Yearly\n    format: YYYY\n"), "{journal}");
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -476,7 +484,10 @@ mod tests {
         assert!(next.contains("inbox: Old/Inbox\nuniqueFolder: Old/Inbox\n"), "{next}");
         let daily = remap_settings(&root, None, &[("Templates".to_owned(), "T".to_owned())]).unwrap().unwrap();
         assert!(daily.contains("templatesFolder: T\n"), "{daily}");
-        assert!(daily.contains("  daily:\n    enabled: true\n    folder: Daily\n    format: YYYY-MM-DD\n    template: T/Day.md\n"), "{daily}");
+        assert!(
+            daily.contains("  daily:\n    enabled: true\n    folder: Daily\n    format: YYYY-MM-DD\n    template: T/Day.md\n"),
+            "{daily}"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -488,10 +499,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("vault-ops-settings-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join(".second-brain")).unwrap();
-        assert_eq!(
-            new_note_text(&root, day),
-            "---\ndate: \"2026-10-07\"\ntags: []\naliases: []\nrelated:\n  - \"[[2026-10-07]]\"\n---\n"
-        );
+        assert_eq!(new_note_text(&root, day), "---\ndate: \"2026-10-07\"\ntags: []\naliases: []\nrelated:\n  - \"[[2026-10-07]]\"\n---\n");
         // The settings schema needs every rule, as the Electron app's does.
         let mut rules = note_model::creation::Periods::default();
         rules.get_mut(note_model::creation::PeriodKind::Daily).format = "YYYY/MM/DD ddd".into();

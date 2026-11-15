@@ -12,7 +12,7 @@ use super::motion::Want;
 use super::object;
 use super::parse::{Act, Cmd, InsertAt, Op, VKind};
 use super::registers::RegisterKind;
-use super::{ModeState, Prompt, Repeatable, Run, Visual, Vim};
+use super::{ModeState, Prompt, Repeatable, Run, Vim, Visual};
 
 /// The end of an inclusive selection ending on the grapheme at `pos` (its
 /// line break, at a line end).
@@ -234,7 +234,11 @@ impl Vim {
                     let Some(t) = self.resolve(&buf, host, v.head, &m, cmd.count, None, true) else { return };
                     let line = buf.line_at(t.pos);
                     // `l` and the rest stop on the last grapheme; `$` reaches the line end.
-                    let pos = if t.want == Want::End || old_want == usize::MAX && t.want == Want::Keep { t.pos } else { t.pos.min(buf.last_char(line).max(line.from)) };
+                    let pos = if t.want == Want::End || old_want == usize::MAX && t.want == Want::Keep {
+                        t.pos
+                    } else {
+                        t.pos.min(buf.last_char(line).max(line.from))
+                    };
                     self.set_want(&buf, pos, t.want, old_want);
                     self.mode = ModeState::Visual(Visual { head: pos, ..v });
                     (t.jump || m.is_jump()).then_some(v.head)
@@ -309,7 +313,9 @@ impl Vim {
                     let ranges: Vec<(usize, usize)> = match r.span {
                         Span::Chars(a, b) => vec![(a, b)],
                         Span::Lines(f, l) => vec![(buf.line(f).from, buf.line(l).to)],
-                        Span::Block { first, last, left, right, to_end } => (first..=last).filter_map(|n| block_cols(&buf, buf.line(n), left, right, to_end)).collect(),
+                        Span::Block { first, last, left, right, to_end } => {
+                            (first..=last).filter_map(|n| block_cols(&buf, buf.line(n), left, right, to_end)).collect()
+                        }
                     };
                     let mut specs = vec![];
                     for (a, b) in ranges {
@@ -338,7 +344,11 @@ impl Vim {
                 let nv = if horizontal && v.kind == VKind::Block {
                     let buf = Buf::new(run.state());
                     let (ca, ch) = (buf.col(v.anchor), buf.col(v.head));
-                    Visual { anchor: buf.pos_at_col(buf.line_at(v.anchor), ch, false), head: buf.pos_at_col(buf.line_at(v.head), ca, false), ..v }
+                    Visual {
+                        anchor: buf.pos_at_col(buf.line_at(v.anchor), ch, false),
+                        head: buf.pos_at_col(buf.line_at(v.head), ca, false),
+                        ..v
+                    }
                 } else {
                     Visual { anchor: v.head, head: v.anchor, ..v }
                 };
@@ -360,7 +370,11 @@ impl Vim {
                 self.open_prompt(run, Prompt::Command, "'<,'>");
             }
             Act::Prompt { forward, .. } => {
-                self.open_prompt(run, Prompt::Search { forward, cmd: Cmd { act: Act::Move(super::motion::Motion::LineStart), ..cmd }, visual: true }, "");
+                self.open_prompt(
+                    run,
+                    Prompt::Search { forward, cmd: Cmd { act: Act::Move(super::motion::Motion::LineStart), ..cmd }, visual: true },
+                    "",
+                );
             }
             Act::Reselect => self.reselect(run),
             Act::Escape => self.leave_visual(run, None),
@@ -383,7 +397,11 @@ impl Vim {
     fn visual_operate(&mut self, run: &mut Run, v: &Visual, op: Op, _short: Option<()>, reg: Option<char>, amount: usize, cmd: Cmd) {
         // Tabs the block's edges cut become spaces first (not for a yank).
         self.begin_change();
-        let v = &if matches!(op, Op::Delete | Op::Change | Op::Toggle | Op::Lower | Op::Upper | Op::Rot13) { self.split_tabs(run, *v) } else { *v };
+        let v = &if matches!(op, Op::Delete | Op::Change | Op::Toggle | Op::Lower | Op::Upper | Op::Rot13) {
+            self.split_tabs(run, *v)
+        } else {
+            *v
+        };
         let (r, rep) = {
             let buf = Buf::new(run.state());
             let want = self.want_at(v.head);
@@ -426,12 +444,14 @@ impl Vim {
                     (vec![ChangeSpec::replace(a, b, insert)], a + 1)
                 }
                 (Span::Chars(a, b), _) => {
-                    let pos = if text.contains('\n') || text.is_empty() { a } else { a + crate::text::cluster_break(&text, text.len(), false) };
+                    let pos =
+                        if text.contains('\n') || text.is_empty() { a } else { a + crate::text::cluster_break(&text, text.len(), false) };
                     (vec![ChangeSpec::replace(a, b, text.clone())], pos)
                 }
                 (Span::Lines(f, l), kind) => {
                     let (from, to) = (buf.line(f).from, buf.line(l).to);
-                    let body = if kind == RegisterKind::Lines { text.strip_suffix('\n').unwrap_or(&text).to_string() } else { text.clone() };
+                    let body =
+                        if kind == RegisterKind::Lines { text.strip_suffix('\n').unwrap_or(&text).to_string() } else { text.clone() };
                     let indent = body.len() - body.trim_start_matches([' ', '\t']).len();
                     (vec![ChangeSpec::replace(from, to, body)], from + indent)
                 }

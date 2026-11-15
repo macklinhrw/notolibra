@@ -402,7 +402,8 @@ fn run(store: Arc<ThreadStore>, rx: Receiver<Job>, shared: &Shared) {
 
 /// A chat's new document, reusing each unchanged message's folded text.
 fn refresh(old: Option<Doc>, source: ChatSource) -> Doc {
-    let mut kept: HashMap<String, DocMessage> = old.map(|d| d.messages.into_iter().map(|m| (m.id.clone(), m)).collect()).unwrap_or_default();
+    let mut kept: HashMap<String, DocMessage> =
+        old.map(|d| d.messages.into_iter().map(|m| (m.id.clone(), m)).collect()).unwrap_or_default();
     let messages = source
         .messages
         .iter()
@@ -466,7 +467,17 @@ fn search(docs: &HashMap<String, Doc>, query: &str, limit: usize) -> SearchResul
         }
         results.messages += doc.messages.len();
         if let Some((q, _)) = best_match(&doc.folded_title, &folded) {
-            titles.push(SearchHit { thread: id.clone(), title: doc.title.clone(), message: None, role: None, snippet: String::new(), highlights: Vec::new(), hits: 0, at: doc.active_at, quality: q });
+            titles.push(SearchHit {
+                thread: id.clone(),
+                title: doc.title.clone(),
+                message: None,
+                role: None,
+                snippet: String::new(),
+                highlights: Vec::new(),
+                hits: 0,
+                at: doc.active_at,
+                quality: q,
+            });
         }
         let mut best: Option<(u8, usize, &DocMessage)> = None;
         let mut hits = 0;
@@ -488,10 +499,22 @@ fn search(docs: &HashMap<String, Doc>, query: &str, limit: usize) -> SearchResul
         }
         if let Some((q, at, message)) = best {
             let (snippet, highlights) = snippet(&message.text, at, &folded);
-            messages.push(SearchHit { thread: id.clone(), title: doc.title.clone(), message: Some(message.id.clone()), role: Some(message.role), snippet, highlights, hits, at: message.at, quality: q });
+            messages.push(SearchHit {
+                thread: id.clone(),
+                title: doc.title.clone(),
+                message: Some(message.id.clone()),
+                role: Some(message.role),
+                snippet,
+                highlights,
+                hits,
+                at: message.at,
+                quality: q,
+            });
         }
     }
-    let rank = |a: &SearchHit, b: &SearchHit| b.quality.cmp(&a.quality).then(b.hits.cmp(&a.hits)).then(b.at.cmp(&a.at)).then(a.thread.cmp(&b.thread));
+    let rank = |a: &SearchHit, b: &SearchHit| {
+        b.quality.cmp(&a.quality).then(b.hits.cmp(&a.hits)).then(b.at.cmp(&a.at)).then(a.thread.cmp(&b.thread))
+    };
     titles.sort_by(rank);
     messages.sort_by(rank);
     let shown: HashSet<String> = titles.iter().map(|t| t.thread.clone()).collect();
@@ -551,7 +574,8 @@ mod tests {
     use serde_json::json;
 
     fn record(id: &str, title: &str, messages: &[(&str, &str, &str, i64)]) -> ThreadRecord {
-        let messages: Vec<_> = messages.iter().map(|(mid, role, text, at)| json!({ "id": mid, "role": role, "text": text, "createdAt": at })).collect();
+        let messages: Vec<_> =
+            messages.iter().map(|(mid, role, text, at)| json!({ "id": mid, "role": role, "text": text, "createdAt": at })).collect();
         serde_json::from_value(json!({
             "id": id, "vault": "/v", "title": title, "createdAt": 1, "updatedAt": 2, "settings": { "mode": "full-access" }, "status": "idle",
             "messages": messages, "activities": [], "turns": []
@@ -603,7 +627,11 @@ mod tests {
     fn titles_come_first_with_their_best_message_and_agents_chats_are_left_out() {
         let mut hidden = record("agent", "Rust agent", &[("x1", "assistant", "rust", 5)]);
         hidden.meta.subagent_of = serde_json::from_value(json!({ "thread": "word", "task": "t" })).ok();
-        let d = docs(&[record("titled", "Rust notes", &[("t1", "user", "about rust", 1)]), record("word", "C", &[("c1", "user", "rust", 30)]), hidden]);
+        let d = docs(&[
+            record("titled", "Rust notes", &[("t1", "user", "about rust", 1)]),
+            record("word", "C", &[("c1", "user", "rust", 30)]),
+            hidden,
+        ]);
         let found = search(&d, "rust", 10);
         let order: Vec<(&str, Option<&str>)> = found.hits.iter().map(|h| (h.thread.as_str(), h.message.as_deref())).collect();
         assert_eq!(order, [("titled", Some("t1")), ("word", Some("c1"))]);
@@ -643,7 +671,9 @@ mod tests {
         let mut live = record("live", "Live", &[("l1", "user", "first words", 1)]);
         index.update(ChatSource::of(&live));
         assert!(index.search_blocking("apricot", 10, wait).unwrap().hits.iter().all(|h| h.thread != "live"));
-        let reply: Arc<ChatMessage> = Arc::new(serde_json::from_value(json!({ "id": "l2", "role": "assistant", "text": "an apricot tree", "createdAt": 2 })).unwrap());
+        let reply: Arc<ChatMessage> = Arc::new(
+            serde_json::from_value(json!({ "id": "l2", "role": "assistant", "text": "an apricot tree", "createdAt": 2 })).unwrap(),
+        );
         live.messages.push(reply);
         index.update(ChatSource::of(&live));
         let found = index.search_blocking("apricot", 10, wait).unwrap();
@@ -670,7 +700,12 @@ mod tests {
             let mut messages = Vec::new();
             for n in 0..turns {
                 messages.push((format!("{id}-u{n}"), "user", format!("Question {n} about the {id} orchard"), n as i64 * 2));
-                messages.push((format!("{id}-a{n}"), "assistant", format!("## Turn {n}\n\n{paragraph}\n\n- First point\n- Second point with `code`\n\n{}", paragraph.repeat(6)), n as i64 * 2 + 1));
+                messages.push((
+                    format!("{id}-a{n}"),
+                    "assistant",
+                    format!("## Turn {n}\n\n{paragraph}\n\n- First point\n- Second point with `code`\n\n{}", paragraph.repeat(6)),
+                    n as i64 * 2 + 1,
+                ));
             }
             let borrowed: Vec<(&str, &str, &str, i64)> = messages.iter().map(|(a, b, c, d)| (a.as_str(), *b, c.as_str(), *d)).collect();
             record(&id, &format!("Chat {id}"), &borrowed)
@@ -689,7 +724,13 @@ mod tests {
             std::thread::sleep(Duration::from_millis(20));
         }
         let stats = index.stats_blocking(Duration::from_secs(5)).unwrap();
-        println!("indexed {} chats, {} messages, {:.1} MB in {:.0} ms", stats.chats, stats.messages, stats.bytes as f64 / 1e6, stats.build_ms);
+        println!(
+            "indexed {} chats, {} messages, {:.1} MB in {:.0} ms",
+            stats.chats,
+            stats.messages,
+            stats.bytes as f64 / 1e6,
+            stats.build_ms
+        );
         for query in ["zebra orchard", "garden", "g", "wrap twice", "nothing like this"] {
             let found = index.search_blocking(query, RESULT_LIMIT, Duration::from_secs(10)).unwrap();
             println!("{query:?}: {} chats in {:.1} ms over {} messages", found.hits.len(), found.millis, found.messages);

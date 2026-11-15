@@ -12,8 +12,8 @@
 //! Other files (`attach`) are copied to the staging folder when attached,
 //! so a draft lists them all, kept across restarts whatever their size.
 
-use super::*;
 use super::context::ImageDraft;
+use super::*;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -91,7 +91,12 @@ fn stored_images(images: &[ImageDraft]) -> Vec<DraftImage> {
         }
         budget -= image.bytes.len();
         let ext = super::context::image_type(&image.bytes).map_or("png", |(_, ext, _)| ext);
-        kept.push(DraftImage { id: image.id.clone(), name: image.name.clone(), mime: image.mime.to_owned(), file: format!("{}.{ext}", image.id) });
+        kept.push(DraftImage {
+            id: image.id.clone(),
+            name: image.name.clone(),
+            mime: image.mime.to_owned(),
+            file: format!("{}.{ext}", image.id),
+        });
     }
     kept
 }

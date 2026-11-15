@@ -94,7 +94,7 @@ impl Organize {
     pub fn set_proposal_row(&mut self, number: usize, included: bool, cx: &mut Context<Self>) {
         if self.proposals.pending.as_mut().is_some_and(|p| p.set_included(number, included)) {
             self.revisions.proposal += 1;
-        self.save_local();
+            self.save_local();
             cx.notify();
         }
     }

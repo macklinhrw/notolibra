@@ -90,7 +90,11 @@ fn mul(a: &M4, b: &M4) -> M4 {
 fn eye(v: &M4) -> [f64; 3] {
     // The view matrix is a rotation and a translation (Three.js's cameras): eye = −Rᵀ t.
     let t = [v[12], v[13], v[14]];
-    let e = [-(v[0] * t[0] + v[1] * t[1] + v[2] * t[2]), -(v[4] * t[0] + v[5] * t[1] + v[6] * t[2]), -(v[8] * t[0] + v[9] * t[1] + v[10] * t[2])];
+    let e = [
+        -(v[0] * t[0] + v[1] * t[1] + v[2] * t[2]),
+        -(v[4] * t[0] + v[5] * t[1] + v[6] * t[2]),
+        -(v[8] * t[0] + v[9] * t[1] + v[10] * t[2]),
+    ];
     if e.iter().all(|x| x.is_finite()) { e } else { [0.0; 3] }
 }
 
@@ -100,7 +104,13 @@ fn normalize(v: [f64; 3]) -> [f64; 3] {
 }
 
 fn clamp01(v: f64) -> f64 {
-    if !(v > 0.0) { 0.0 } else if v > 1.0 { 1.0 } else { v }
+    if !(v > 0.0) {
+        0.0
+    } else if v > 1.0 {
+        1.0
+    } else {
+        v
+    }
 }
 
 /// A scene's view and projection as one matrix (world to clip space).
@@ -342,7 +352,14 @@ struct Tile {
 /// The picture, and for each of `probes` (points of the world) how much of it can be seen: the share of
 /// its taps with no surface in front of them, 0 to 1 (1 for a point off the picture or behind the camera,
 /// where nothing is drawn over it).
-pub(crate) fn render(scene: &Scene, cache: &HashMap<String, Arc<Prepared>>, width: usize, height: usize, ss: usize, probes: &[crate::Probe]) -> (Vec<u8>, Vec<f32>) {
+pub(crate) fn render(
+    scene: &Scene,
+    cache: &HashMap<String, Arc<Prepared>>,
+    width: usize,
+    height: usize,
+    ss: usize,
+    probes: &[crate::Probe],
+) -> (Vec<u8>, Vec<f32>) {
     let mut data = vec![0u8; width * height * 4];
     if width == 0 || height == 0 {
         return (data, vec![1.0; probes.len()]);
@@ -372,7 +389,12 @@ pub(crate) fn render(scene: &Scene, cache: &HashMap<String, Arc<Prepared>>, widt
         toward: normalize([scene.view[2], scene.view[6], scene.view[10]]),
         ambient: scene.ambient,
         ground: scene.ground,
-        lights: scene.lights.iter().map(|l| (normalize(l.direction), l.color)).filter(|(d, c)| d.iter().any(|&x| x != 0.0) && c.iter().all(|x| x.is_finite())).collect(),
+        lights: scene
+            .lights
+            .iter()
+            .map(|l| (normalize(l.direction), l.color))
+            .filter(|(d, c)| d.iter().any(|&x| x != 0.0) && c.iter().all(|x| x.is_finite()))
+            .collect(),
         bg,
         spu,
         units_h: if scene.h > 0.0 && scene.h.is_finite() { scene.h } else { sh as f64 / spu },
@@ -401,11 +423,23 @@ pub(crate) fn render(scene: &Scene, cache: &HashMap<String, Arc<Prepared>>, widt
         }
         let m = &o.matrix;
         let c = prep.center;
-        let w = [m[0] * c[0] + m[4] * c[1] + m[8] * c[2] + m[12], m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13], m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14]];
+        let w = [
+            m[0] * c[0] + m[4] * c[1] + m[8] * c[2] + m[12],
+            m[1] * c[0] + m[5] * c[1] + m[9] * c[2] + m[13],
+            m[2] * c[0] + m[6] * c[1] + m[10] * c[2] + m[14],
+        ];
         let row = if fr.persp { 3 } else { 2 };
         let depth = fr.vp[row] * w[0] + fr.vp[4 + row] * w[1] + fr.vp[8 + row] * w[2] + fr.vp[12 + row];
         let lines = o.kind != Kind::Mesh || o.wireframe;
-        slots.push(Slot { o, prep, blend: o.opacity < 1.0, class: lines as u8, depth: if depth.is_finite() { depth } else { 0.0 }, order: if o.order.is_finite() { o.order } else { 0.0 }, index });
+        slots.push(Slot {
+            o,
+            prep,
+            blend: o.opacity < 1.0,
+            class: lines as u8,
+            depth: if depth.is_finite() { depth } else { 0.0 },
+            order: if o.order.is_finite() { o.order } else { 0.0 },
+            index,
+        });
     }
     // (Both are finite: `partial_cmp` orders them, with −0 equal to 0 as the browser's comparison has it.)
     let cmp = |a: f64, b: f64| a.partial_cmp(&b).unwrap_or(std::cmp::Ordering::Equal);
@@ -460,49 +494,64 @@ pub(crate) fn render(scene: &Scene, cache: &HashMap<String, Arc<Prepared>>, widt
     let tile_px = TILE / ss;
     let clear = bg[3] > 0.0;
     // (Per band of tiles: the probes whose taps were covered there.)
-    let covered: Vec<Vec<u32>> = data.par_chunks_mut(width * 4 * tile_px).enumerate().map(|(ty, band)| {
-        let tiles: Vec<(Option<Vec<u8>>, Vec<u32>)> = (0..fr.tiles_x)
-            .into_par_iter()
-            .map(|tx| {
-                let t = ty * fr.tiles_x + tx;
-                if !clear && chunks.iter().all(|c| c.offsets[t] == c.offsets[t + 1]) {
-                    return (None, Vec::new());
-                }
-                let tile = Tile { x0: (tx * TILE) as i64, y0: (ty * TILE) as i64, x1: ((tx + 1) * TILE).min(sw) as i64, y1: ((ty + 1) * TILE).min(sh) as i64 };
-                BUF.with(|b| {
-                    let buf = &mut *b.borrow_mut();
-                    for px in buf.color.chunks_exact_mut(4) {
-                        px.copy_from_slice(&fr.bg);
+    let covered: Vec<Vec<u32>> = data
+        .par_chunks_mut(width * 4 * tile_px)
+        .enumerate()
+        .map(|(ty, band)| {
+            let tiles: Vec<(Option<Vec<u8>>, Vec<u32>)> = (0..fr.tiles_x)
+                .into_par_iter()
+                .map(|tx| {
+                    let t = ty * fr.tiles_x + tx;
+                    if !clear && chunks.iter().all(|c| c.offsets[t] == c.offsets[t + 1]) {
+                        return (None, Vec::new());
                     }
-                    buf.depth.fill(1.0);
-                    buf.owner.fill(NOBODY);
-                    for c in &chunks {
-                        let d = &drawn[c.obj];
-                        for &p in &c.items[c.offsets[t] as usize..c.offsets[t + 1] as usize] {
-                            match &c.prims {
-                                Prims::Tris(v) => raster_tri(&fr, d, c, &v[p as usize], &tile, buf),
-                                Prims::Lines(v) => raster_line(d, &v[p as usize], &tile, buf),
-                                Prims::Points(v) => raster_point(d, &v[p as usize], &tile, buf),
+                    let tile = Tile {
+                        x0: (tx * TILE) as i64,
+                        y0: (ty * TILE) as i64,
+                        x1: ((tx + 1) * TILE).min(sw) as i64,
+                        y1: ((ty + 1) * TILE).min(sh) as i64,
+                    };
+                    BUF.with(|b| {
+                        let buf = &mut *b.borrow_mut();
+                        for px in buf.color.chunks_exact_mut(4) {
+                            px.copy_from_slice(&fr.bg);
+                        }
+                        buf.depth.fill(1.0);
+                        buf.owner.fill(NOBODY);
+                        for c in &chunks {
+                            let d = &drawn[c.obj];
+                            for &p in &c.items[c.offsets[t] as usize..c.offsets[t + 1] as usize] {
+                                match &c.prims {
+                                    Prims::Tris(v) => raster_tri(&fr, d, c, &v[p as usize], &tile, buf),
+                                    Prims::Lines(v) => raster_line(d, &v[p as usize], &tile, buf),
+                                    Prims::Points(v) => raster_point(d, &v[p as usize], &tile, buf),
+                                }
                             }
                         }
-                    }
-                    // A tap is covered where a surface is nearer than the probe, unless it is of an object the probe is inside.
-                    let hidden: Vec<u32> = taps_of(t).iter().filter(|tap| !(tap.3 <= buf.depth[tap.1 as usize]) && !probes[tap.2 as usize].inside.contains(&buf.owner[tap.1 as usize])).map(|tap| tap.2).collect();
-                    (Some(resolve(&fr, &tile, buf)), hidden)
+                        // A tap is covered where a surface is nearer than the probe, unless it is of an object the probe is inside.
+                        let hidden: Vec<u32> = taps_of(t)
+                            .iter()
+                            .filter(|tap| {
+                                !(tap.3 <= buf.depth[tap.1 as usize]) && !probes[tap.2 as usize].inside.contains(&buf.owner[tap.1 as usize])
+                            })
+                            .map(|tap| tap.2)
+                            .collect();
+                        (Some(resolve(&fr, &tile, buf)), hidden)
+                    })
                 })
-            })
-            .collect();
-        let mut hidden = Vec::new();
-        for (tx, (px, covered)) in tiles.iter().enumerate() {
-            hidden.extend_from_slice(covered);
-            let Some(px) = px else { continue };
-            let w = px.len() / 4 / (band.len() / (width * 4));
-            for (row, line) in band.chunks_exact_mut(width * 4).enumerate() {
-                line[tx * tile_px * 4..tx * tile_px * 4 + w * 4].copy_from_slice(&px[row * w * 4..(row + 1) * w * 4]);
+                .collect();
+            let mut hidden = Vec::new();
+            for (tx, (px, covered)) in tiles.iter().enumerate() {
+                hidden.extend_from_slice(covered);
+                let Some(px) = px else { continue };
+                let w = px.len() / 4 / (band.len() / (width * 4));
+                for (row, line) in band.chunks_exact_mut(width * 4).enumerate() {
+                    line[tx * tile_px * 4..tx * tile_px * 4 + w * 4].copy_from_slice(&px[row * w * 4..(row + 1) * w * 4]);
+                }
             }
-        }
-        hidden
-    }).collect();
+            hidden
+        })
+        .collect();
     let mut seen = vec![TAPS.len() as f32; probes.len()];
     for n in covered.iter().flatten() {
         seen[*n as usize] -= 1.0;
@@ -519,13 +568,31 @@ fn draw_object<'a>(fr: &Frame, o: &'a Object, prep: &'a Prepared, index: u32) ->
     let m = o.matrix;
     let wire = o.kind == Kind::Mesh && o.wireframe;
     let mesh = o.kind == Kind::Mesh && !o.wireframe;
-    let mode = if !mesh { Mode::Unlit } else if o.normal_colors { Mode::Normal } else if o.lit { Mode::Lit } else { Mode::Unlit };
+    let mode = if !mesh {
+        Mode::Unlit
+    } else if o.normal_colors {
+        Mode::Normal
+    } else if o.lit {
+        Mode::Lit
+    } else {
+        Mode::Unlit
+    };
     let flat = mesh && o.flat;
     let colors = if o.vertex_colors { prep.colors.as_deref() } else { None };
     let normals = if mode != Mode::Unlit && !flat { Some(prep.normals()) } else { None };
     // Normals turn by the inverse transpose: the cofactors, signed by the determinant.
     let (a, b, c, d, e, f, g, h, i) = (m[0], m[4], m[8], m[1], m[5], m[9], m[2], m[6], m[10]);
-    let mut nm = [e * i - f * h, f * g - d * i, d * h - e * g, c * h - b * i, a * i - c * g, b * g - a * h, b * f - c * e, c * d - a * f, a * e - b * d];
+    let mut nm = [
+        e * i - f * h,
+        f * g - d * i,
+        d * h - e * g,
+        c * h - b * i,
+        a * i - c * g,
+        b * g - a * h,
+        b * f - c * e,
+        c * d - a * f,
+        a * e - b * d,
+    ];
     let det = a * nm[0] + b * nm[1] + c * nm[2];
     if det < 0.0 {
         for v in &mut nm {
@@ -554,10 +621,14 @@ fn draw_object<'a>(fr: &Frame, o: &'a Object, prep: &'a Prepared, index: u32) ->
         v
     };
     let n = prep.pos.len();
-    let verts: Vec<Vert> = if n > VERTS * 2 { (0..n).into_par_iter().with_min_len(VERTS).map(one).collect() } else { (0..n).map(one).collect() };
+    let verts: Vec<Vert> =
+        if n > VERTS * 2 { (0..n).into_par_iter().with_min_len(VERTS).map(one).collect() } else { (0..n).map(one).collect() };
 
     let blend = o.opacity < 1.0;
-    let dash = o.dash.filter(|d| !mesh && d[0] > 0.0 && d[1] >= 0.0 && d[0].is_finite() && d[1].is_finite() && d[0] + d[1] > 0.0).map(|d| (d[0], d[1]));
+    let dash = o
+        .dash
+        .filter(|d| !mesh && d[0] > 0.0 && d[1] >= 0.0 && d[0].is_finite() && d[1].is_finite() && d[0] + d[1] > 0.0)
+        .map(|d| (d[0], d[1]));
     let src = match o.kind {
         Kind::Mesh if wire => Source::Segs(prep.edges(), None),
         Kind::Mesh => {
@@ -573,7 +644,9 @@ fn draw_object<'a>(fr: &Frame, o: &'a Object, prep: &'a Prepared, index: u32) ->
                     })
                     .collect();
                 let mut order: Vec<u32> = (0..tris.len() as u32).collect();
-                order.par_sort_unstable_by(|&i, &j| key[j as usize].partial_cmp(&key[i as usize]).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j)));
+                order.par_sort_unstable_by(|&i, &j| {
+                    key[j as usize].partial_cmp(&key[i as usize]).unwrap_or(std::cmp::Ordering::Equal).then(i.cmp(&j))
+                });
                 order
             });
             Source::Tris(tris, order)
@@ -586,7 +659,10 @@ fn draw_object<'a>(fr: &Frame, o: &'a Object, prep: &'a Prepared, index: u32) ->
                 out.push(0.0);
                 for s in segs {
                     if let (Some(a), Some(b)) = (verts.get(s[0] as usize), verts.get(s[1] as usize)) {
-                        let l = ((b.w[0] - a.w[0]) * (b.w[0] - a.w[0]) + (b.w[1] - a.w[1]) * (b.w[1] - a.w[1]) + (b.w[2] - a.w[2]) * (b.w[2] - a.w[2])).sqrt();
+                        let l = ((b.w[0] - a.w[0]) * (b.w[0] - a.w[0])
+                            + (b.w[1] - a.w[1]) * (b.w[1] - a.w[1])
+                            + (b.w[2] - a.w[2]) * (b.w[2] - a.w[2]))
+                            .sqrt();
                         if l.is_finite() {
                             at += l;
                         }
@@ -712,11 +788,22 @@ fn chunk(fr: &Frame, d: &Drawn, obj: usize, range: Range<usize>) -> Chunk {
                 }
                 let (da, db) = match dist {
                     Some(v) => (v[k], v[k + 1]),
-                    None if d.dash.is_some() => (0.0, ((b.w[0] - a.w[0]) * (b.w[0] - a.w[0]) + (b.w[1] - a.w[1]) * (b.w[1] - a.w[1]) + (b.w[2] - a.w[2]) * (b.w[2] - a.w[2])).sqrt()),
+                    None if d.dash.is_some() => (
+                        0.0,
+                        ((b.w[0] - a.w[0]) * (b.w[0] - a.w[0])
+                            + (b.w[1] - a.w[1]) * (b.w[1] - a.w[1])
+                            + (b.w[2] - a.w[2]) * (b.w[2] - a.w[2]))
+                            .sqrt(),
+                    ),
                     None => (0.0, 0.0),
                 };
                 let end = |t: f64| -> Option<(f64, f64, f64, f64, f64, [f64; 3])> {
-                    let c = [a.c[0] + (b.c[0] - a.c[0]) * t, a.c[1] + (b.c[1] - a.c[1]) * t, a.c[2] + (b.c[2] - a.c[2]) * t, a.c[3] + (b.c[3] - a.c[3]) * t];
+                    let c = [
+                        a.c[0] + (b.c[0] - a.c[0]) * t,
+                        a.c[1] + (b.c[1] - a.c[1]) * t,
+                        a.c[2] + (b.c[2] - a.c[2]) * t,
+                        a.c[3] + (b.c[3] - a.c[3]) * t,
+                    ];
                     if !(c[3] > 0.0) {
                         return None;
                     }
@@ -724,13 +811,26 @@ fn chunk(fr: &Frame, d: &Drawn, obj: usize, range: Range<usize>) -> Chunk {
                     let x = (c[0] * iw * 0.5 + 0.5) * fr.sw as f64;
                     let y = (0.5 - c[1] * iw * 0.5) * fr.sh as f64;
                     let z = (c[2] * iw + lift * if fr.persp { fr.proj[14] * iw } else { fr.proj[10] }).max(-1.0);
-                    let col = if d.vcol { [d.base[0] * (a.col[0] + (b.col[0] - a.col[0]) * t), d.base[1] * (a.col[1] + (b.col[1] - a.col[1]) * t), d.base[2] * (a.col[2] + (b.col[2] - a.col[2]) * t)] } else { d.base };
+                    let col = if d.vcol {
+                        [
+                            d.base[0] * (a.col[0] + (b.col[0] - a.col[0]) * t),
+                            d.base[1] * (a.col[1] + (b.col[1] - a.col[1]) * t),
+                            d.base[2] * (a.col[2] + (b.col[2] - a.col[2]) * t),
+                        ]
+                    } else {
+                        d.base
+                    };
                     (x.is_finite() && y.is_finite() && z.is_finite()).then_some((x, y, z, iw, da + (db - da) * t, col))
                 };
                 let (Some(p), Some(q)) = (end(t0), end(t1)) else { continue };
-                let line = Line { x0: p.0, y0: p.1, z0: p.2, iw0: p.3, d0: p.4, c0: p.5, x1: q.0, y1: q.1, z1: q.2, iw1: q.3, d1: q.4, c1: q.5 };
+                let line =
+                    Line { x0: p.0, y0: p.1, z0: p.2, iw0: p.3, d0: p.4, c0: p.5, x1: q.0, y1: q.1, z1: q.2, iw1: q.3, d1: q.4, c1: q.5 };
                 // Its tiles: those of its box whose middle is near enough to the segment.
-                let Some((tx0, tx1, ty0, ty1)) = tile_span(fr, line.x0.min(line.x1) - r, line.x0.max(line.x1) + r, line.y0.min(line.y1) - r, line.y0.max(line.y1) + r) else { continue };
+                let Some((tx0, tx1, ty0, ty1)) =
+                    tile_span(fr, line.x0.min(line.x1) - r, line.x0.max(line.x1) + r, line.y0.min(line.y1) - r, line.y0.max(line.y1) + r)
+                else {
+                    continue;
+                };
                 let reach = r + TILE as f64 * 0.7072;
                 let (dx, dy) = (line.x1 - line.x0, line.y1 - line.y0);
                 let len2 = dx * dx + dy * dy;
@@ -771,7 +871,13 @@ fn chunk(fr: &Frame, d: &Drawn, obj: usize, range: Range<usize>) -> Chunk {
                         pairs.push(((ty * fr.tiles_x + tx) as u32, out.len() as u32));
                     }
                 }
-                out.push(Point { x, y, z, r, c: if d.vcol { [d.base[0] * v.col[0], d.base[1] * v.col[1], d.base[2] * v.col[2]] } else { d.base } });
+                out.push(Point {
+                    x,
+                    y,
+                    z,
+                    r,
+                    c: if d.vcol { [d.base[0] * v.col[0], d.base[1] * v.col[1], d.base[2] * v.col[2]] } else { d.base },
+                });
             }
             Prims::Points(out)
         }
@@ -922,7 +1028,8 @@ fn raster_tri(fr: &Frame, d: &Drawn, ch: &Chunk, t: &Tri, tile: &Tile, buf: &mut
     }
     let inv = 1.0 / area;
     // How close another object's depth must be to count as this surface (`TIE`).
-    let tie = (TIE + TIE_SNAP * (((a0 * v0.z + a1 * v1.z + a2 * v2.z) * inv).abs() + ((b0 * v0.z + b1 * v1.z + b2 * v2.z) * inv).abs())) as f32;
+    let tie =
+        (TIE + TIE_SNAP * (((a0 * v0.z + a1 * v1.z + a2 * v2.z) * inv).abs() + ((b0 * v0.z + b1 * v1.z + b2 * v2.z) * inv).abs())) as f32;
     let tie = if tie.is_finite() { tie } else { TIE as f32 };
     let (s0, s1, s2) = (a0 * SUB, a1 * SUB, a2 * SUB);
     let sign = if t.back { -1.0 } else { 1.0 };
@@ -971,12 +1078,20 @@ fn raster_tri(fr: &Frame, d: &Drawn, ch: &Chunk, t: &Tri, tile: &Tile, buf: &mut
                 let nrm = if d.flat {
                     face
                 } else {
-                    let n = normalize([w0 * v0.n[0] + w1 * v1.n[0] + w2 * v2.n[0], w0 * v0.n[1] + w1 * v1.n[1] + w2 * v2.n[1], w0 * v0.n[2] + w1 * v1.n[2] + w2 * v2.n[2]]);
+                    let n = normalize([
+                        w0 * v0.n[0] + w1 * v1.n[0] + w2 * v2.n[0],
+                        w0 * v0.n[1] + w1 * v1.n[1] + w2 * v2.n[1],
+                        w0 * v0.n[2] + w1 * v1.n[2] + w2 * v2.n[2],
+                    ]);
                     [n[0] * sign, n[1] * sign, n[2] * sign]
                 };
                 if d.mode == Mode::Normal {
                     // Three.js's MeshNormalMaterial: the view-space normal, packed to 0–1, as the display's colour.
-                    let nv = [view[0] * nrm[0] + view[4] * nrm[1] + view[8] * nrm[2], view[1] * nrm[0] + view[5] * nrm[1] + view[9] * nrm[2], view[2] * nrm[0] + view[6] * nrm[1] + view[10] * nrm[2]];
+                    let nv = [
+                        view[0] * nrm[0] + view[4] * nrm[1] + view[8] * nrm[2],
+                        view[1] * nrm[0] + view[5] * nrm[1] + view[9] * nrm[2],
+                        view[2] * nrm[0] + view[6] * nrm[1] + view[10] * nrm[2],
+                    ];
                     let lin = |v: f64| fr.decode[(clamp01(v * 0.5 + 0.5) * DECODE_STEPS as f64 + 0.5) as usize];
                     [lin(nv[0]), lin(nv[1]), lin(nv[2])]
                 } else {
@@ -1047,7 +1162,15 @@ fn raster_line(d: &Drawn, l: &Line, tile: &Tile, buf: &mut TileBuf) {
                     continue;
                 }
             }
-            let c = if d.vcol { [clamp01(l.c0[0] + tp * (l.c1[0] - l.c0[0])), clamp01(l.c0[1] + tp * (l.c1[1] - l.c0[1])), clamp01(l.c0[2] + tp * (l.c1[2] - l.c0[2]))] } else { l.c0 };
+            let c = if d.vcol {
+                [
+                    clamp01(l.c0[0] + tp * (l.c1[0] - l.c0[0])),
+                    clamp01(l.c0[1] + tp * (l.c1[1] - l.c0[1])),
+                    clamp01(l.c0[2] + tp * (l.c1[2] - l.c0[2])),
+                ]
+            } else {
+                l.c0
+            };
             put(buf, i, c, if cov < 1.0 { cov * d.opacity } else { d.opacity });
             if d.depth_write && cov >= 0.5 {
                 buf.depth[i] = z as f32;

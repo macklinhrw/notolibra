@@ -28,8 +28,8 @@
 //! and `\s`/`trim` (JavaScript's whitespace set, see [`js_space`]).
 
 use crate::model::{
-    by_index, js_space, js_trim, js_trim_start, parse_shape, round, shape_json, shape_text, utf16_len, utf16_slice, valid_id,
-    valid_index, PageRecord, Shape, ShapeKind,
+    PageRecord, Shape, ShapeKind, by_index, js_space, js_trim, js_trim_start, parse_shape, round, shape_json, shape_text, utf16_len,
+    utf16_slice, valid_id, valid_index,
 };
 use crate::references::reference_ranges;
 use canvas_core::json::{self, Map, Value};
@@ -47,9 +47,11 @@ pub type Bounds = [f64; 4];
 
 static FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)").expect("frontmatter pattern"));
 static BLOCK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|\n)%%[ \t]*\n(?:## Drawing text\n[\s\S]*?)?```drawing[ \t]*\n([\s\S]*?)\n```[ \t]*\n%%[ \t]*(?:\n|$)").expect("block pattern")
+    Regex::new(r"(?:^|\n)%%[ \t]*\n(?:## Drawing text\n[\s\S]*?)?```drawing[ \t]*\n([\s\S]*?)\n```[ \t]*\n%%[ \t]*(?:\n|$)")
+        .expect("block pattern")
 });
-static FENCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\n)```drawing[ \t]*\n([\s\S]*?)\n```[ \t]*(?:\n|$)").expect("fence pattern"));
+static FENCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:^|\n)```drawing[ \t]*\n([\s\S]*?)\n```[ \t]*(?:\n|$)").expect("fence pattern"));
 
 /// `/^drawing:[ \t]*v1[ \t]*$/m`. With the `m` flag JavaScript's `^` and `$` also meet `\r`,
 /// U+2028 and U+2029, so `drawing: v1\r\n` is marked.
@@ -134,7 +136,13 @@ fn locate(content: &str) -> Located<'_> {
     let frontmatter = FRONTMATTER.find(content).map_or("", |m| m.as_str());
     let body = &content[frontmatter.len()..];
     let group = |pattern: &Regex, span: Range<usize>, comment: bool| {
-        data_group(body, span.clone(), comment).unwrap_or_else(|| pattern.captures(&body[span.start..]).and_then(|c| c.get(1)).map(|m| span.start + m.start()..span.start + m.end()).expect("data group"))
+        data_group(body, span.clone(), comment).unwrap_or_else(|| {
+            pattern
+                .captures(&body[span.start..])
+                .and_then(|c| c.get(1))
+                .map(|m| span.start + m.start()..span.start + m.end())
+                .expect("data group")
+        })
     };
     let found = BLOCK
         .find(body)
@@ -208,7 +216,11 @@ fn pages_value(value: Option<&Value>) -> Vec<PageRecord> {
         };
         if valid_id(id) && valid_index(index) && !pages.iter().any(|page| page.id == id) {
             let name = utf16_slice(name, 200);
-            pages.push(PageRecord { id: id.into(), index: index.into(), name: if name.is_empty() { "Page".into() } else { name.into_owned() } });
+            pages.push(PageRecord {
+                id: id.into(),
+                index: index.into(),
+                name: if name.is_empty() { "Page".into() } else { name.into_owned() },
+            });
         }
     }
     if pages.is_empty() { vec![PageRecord::default_page()] } else { pages }
@@ -220,7 +232,14 @@ fn pages_value(value: Option<&Value>) -> Vec<PageRecord> {
 pub fn parse_drawing(content: &str) -> Result<ParsedDrawing, FormatError> {
     let Located { frontmatter, body, found } = locate(content);
     let Some((whole, data)) = found else {
-        return Ok(ParsedDrawing { frontmatter: frontmatter.into(), notes: body.into(), shapes: Vec::new(), pages: vec![PageRecord::default_page()], bounds: None, unknown: Vec::new() });
+        return Ok(ParsedDrawing {
+            frontmatter: frontmatter.into(),
+            notes: body.into(),
+            shapes: Vec::new(),
+            pages: vec![PageRecord::default_page()],
+            bounds: None,
+            unknown: Vec::new(),
+        });
     };
     let data = json::parse(&body[data]).map_err(|_| FormatError::InvalidJson)?;
     let Some(record) = data.as_object() else { return Err(FormatError::NoShapeList) };
@@ -380,7 +399,13 @@ pub fn serialize_drawing<S: AsRef<Shape>>(previous: Kept<'_>, shapes: &[S], page
 
 /// [`serialize_drawing`] reusing `cache`'s records for shapes that haven't changed since the
 /// last save.
-pub fn serialize_drawing_cached(previous: Kept<'_>, shapes: &[Arc<Shape>], pages: &[PageRecord], extras: &SerializeExtras, cache: &mut RecordCache) -> String {
+pub fn serialize_drawing_cached(
+    previous: Kept<'_>,
+    shapes: &[Arc<Shape>],
+    pages: &[PageRecord],
+    extras: &SerializeExtras,
+    cache: &mut RecordCache,
+) -> String {
     let mut sorted: Vec<&Arc<Shape>> = shapes.iter().collect();
     sorted.sort_by(|a, b| by_index(a, b));
     let mut next = HashMap::with_capacity(sorted.len());
@@ -413,7 +438,8 @@ fn write_drawing(previous: Kept<'_>, records: &[&ShapeRecord], pages: &[PageReco
         match CLOSE.captures(previous.frontmatter) {
             Some(found) => {
                 let whole = found.get(0).unwrap();
-                format!("{}\ndrawing: v1\n---{}{}", &previous.frontmatter[..whole.start()], &found[1], &previous.frontmatter[whole.end()..]).into()
+                format!("{}\ndrawing: v1\n---{}{}", &previous.frontmatter[..whole.start()], &found[1], &previous.frontmatter[whole.end()..])
+                    .into()
             }
             None => previous.frontmatter.into(),
         }
@@ -562,7 +588,8 @@ pub fn drawing_summary(content: &str, measure: Option<&Measure<'_>>) -> Option<D
                     for shape in parsed.shapes.iter().rev() {
                         if let ShapeKind::Frame { name, .. } = &shape.kind {
                             let [_, _, w, h] = (measure.geometry_bounds)(shape);
-                            frames.insert(if name.is_empty() { "Frame" } else { name }, Value::Array(vec![round(w).into(), round(h).into()]));
+                            frames
+                                .insert(if name.is_empty() { "Frame" } else { name }, Value::Array(vec![round(w).into(), round(h).into()]));
                         }
                     }
                 }
@@ -611,7 +638,10 @@ pub fn knowledge_text(content: &str) -> Cow<'_, str> {
     let Some((whole, _)) = found else { return content.into() };
     // `/## Drawing text\n([\s\S]*?)```drawing/`: from the first heading to the next data fence.
     let block = &body[whole.clone()];
-    let text = block.find("## Drawing text\n").and_then(|at| block[at + 16..].find("```drawing").map(|end| &block[at + 16..at + 16 + end])).unwrap_or("");
+    let text = block
+        .find("## Drawing text\n")
+        .and_then(|at| block[at + 16..].find("```drawing").map(|end| &block[at + 16..at + 16 + end]))
+        .unwrap_or("");
     format!("{frontmatter}{}\n{text}{}", &body[..whole.start], &body[whole.end..]).into()
 }
 
@@ -629,7 +659,13 @@ mod tests {
                 for text in ["", "## Drawing text\n", "## Drawing text\nline\n```drawing x\n``\n", "## Drawing text\n```drawingx\n"] {
                     for header in ["```drawing\n", "```drawing \t\n"] {
                         for inner in [data, "", "a\n```\nb", "x\n```\n%%"] {
-                            for close in ["\n```\n%%", "\n``` \n%%\t", "\n```\n%%\n", "\n```\t\n%% \nafter", "\n```\n%%\n%%\n```drawing\n{}\n```\n%%\n"] {
+                            for close in [
+                                "\n```\n%%",
+                                "\n``` \n%%\t",
+                                "\n```\n%%\n",
+                                "\n```\t\n%% \nafter",
+                                "\n```\n%%\n%%\n```drawing\n{}\n```\n%%\n",
+                            ] {
                                 bodies.push(format!("{lead}{comment}{text}{header}{inner}{close}"));
                             }
                             bodies.push(format!("{lead}{header}{inner}\n```"));
@@ -641,7 +677,8 @@ mod tests {
         }
         let mut matched = 0;
         for body in &bodies {
-            let expected = BLOCK.captures(body).or_else(|| FENCE.captures(body)).map(|c| (c.get(0).unwrap().range(), c.get(1).unwrap().range()));
+            let expected =
+                BLOCK.captures(body).or_else(|| FENCE.captures(body)).map(|c| (c.get(0).unwrap().range(), c.get(1).unwrap().range()));
             let content = format!("---\ndrawing: v1\n---\n{body}");
             assert_eq!(locate(&content).found, expected, "{body:?}");
             // Read off the span, not by the fallback.

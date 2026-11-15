@@ -93,7 +93,10 @@ impl BoardCanvas {
         let (local, point) = self.field_local(&item, &shape, position);
         let card = local_box(&item);
         let slack = 4. / (self.editor.camera.z * item.scale).max(1e-6);
-        let over = local.x >= card.x - slack && local.x <= card.x + card.w + slack && local.y >= card.y - slack && local.y <= card.y + card.h + slack;
+        let over = local.x >= card.x - slack
+            && local.x <= card.x + card.w + slack
+            && local.y >= card.y - slack
+            && local.y <= card.y + card.h + slack;
         (over || !inside).then(|| geometry.offset_at(point))
     }
 
@@ -107,7 +110,9 @@ impl BoardCanvas {
         match event.click_count {
             2 => {
                 let text = field.text();
-                let start = text[..offset].rfind(|c: char| !c.is_alphanumeric()).map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
+                let start = text[..offset]
+                    .rfind(|c: char| !c.is_alphanumeric())
+                    .map_or(0, |i| i + text[i..].chars().next().map_or(1, char::len_utf8));
                 let end = text[offset..].find(|c: char| !c.is_alphanumeric()).map_or(text.len(), |i| offset + i);
                 field.set_selection(start, end);
             }
@@ -260,7 +265,13 @@ pub(super) fn paint_field(board: &mut BoardCanvas, view: &View, dpr: f64, accent
     let mut tint = accent;
     tint.a = 0.3;
     for rect in geometry.selection_rects(range.0, range.1) {
-        let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(to_window);
+        let quad = [
+            Point { x: rect.x, y: rect.y },
+            Point { x: rect.x + rect.w, y: rect.y },
+            Point { x: rect.x + rect.w, y: rect.y + rect.h },
+            Point { x: rect.x, y: rect.y + rect.h },
+        ]
+        .map(to_window);
         if let Some(path) = polygon(&quad, None, None) {
             window.paint_path(path, tint);
         }
@@ -294,7 +305,8 @@ pub(super) fn paint_field(board: &mut BoardCanvas, view: &View, dpr: f64, accent
             drawing::render::render_paint(&mut raster, &text, base, &none, if empty { 0.45 } else { 1. }, false);
         });
         let pixmap = raster.finish();
-        if let Some(buffer) = image::RgbaImage::from_raw(pixmap.width() as u32, pixmap.height() as u32, canvas_core::raster::bgra(&pixmap)) {
+        if let Some(buffer) = image::RgbaImage::from_raw(pixmap.width() as u32, pixmap.height() as u32, canvas_core::raster::bgra(&pixmap))
+        {
             let image = Arc::new(RenderImage::new(vec![image::Frame::new(buffer)]));
             let covered = [area[0], area[1], w / scale, h / scale];
             if let Some((_, old, _)) = field.picture.replace((key, image, covered)) {
@@ -332,13 +344,19 @@ pub(super) fn paint_field(board: &mut BoardCanvas, view: &View, dpr: f64, accent
             }
         }
         for rect in rects {
-            let quad = [Point { x: rect.x, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y }, Point { x: rect.x + rect.w, y: rect.y + rect.h }, Point { x: rect.x, y: rect.y + rect.h }].map(to_window);
+            let quad = [
+                Point { x: rect.x, y: rect.y },
+                Point { x: rect.x + rect.w, y: rect.y },
+                Point { x: rect.x + rect.w, y: rect.y + rect.h },
+                Point { x: rect.x, y: rect.y + rect.h },
+            ]
+            .map(to_window);
             if let Some(path) = polygon(&quad, None, None) {
                 window.paint_path(path, block);
             }
         }
     } else if range.0 == range.1 && (field.text.moved.elapsed().as_millis() / 530) % 2 == 0 {
-    // The caret blinks as the textarea's does.
+        // The caret blinks as the textarea's does.
         let (top, height) = geometry.caret(field.text.selection().1);
         let (a, b) = (to_window(top), to_window(Point { x: top.x, y: top.y + height }));
         let width = (1.5 * item.scale * view.camera.2).clamp(1., 3.) as f32;
@@ -351,7 +369,13 @@ pub(super) fn paint_field(board: &mut BoardCanvas, view: &View, dpr: f64, accent
 }
 
 impl EntityInputHandler for BoardCanvas {
-    fn text_for_range(&mut self, range: std::ops::Range<usize>, adjusted: &mut Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        adjusted: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         let field = &self.field.as_ref()?.text;
         let (from, to) = (field.from_utf16(range.start), field.from_utf16(range.end));
         *adjusted = Some(field.to_utf16(from)..field.to_utf16(to));
@@ -390,7 +414,14 @@ impl EntityInputHandler for BoardCanvas {
         }
     }
 
-    fn replace_and_mark_text_in_range(&mut self, range: Option<std::ops::Range<usize>>, text: &str, selected: Option<std::ops::Range<usize>>, _: &mut Window, cx: &mut Context<Self>) {
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        range: Option<std::ops::Range<usize>>,
+        text: &str,
+        selected: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(field) = self.field.as_mut().map(|f| &mut f.text).filter(|f| f.takes_text()) else { return };
         let range = match (field.marked.clone(), range) {
             (Some(marked), _) => marked,
@@ -415,7 +446,13 @@ impl EntityInputHandler for BoardCanvas {
         }
     }
 
-    fn bounds_for_range(&mut self, range: std::ops::Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        range: std::ops::Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let offset = self.field.as_ref()?.text.from_utf16(range.start);
         self.caret_bounds(offset)
     }

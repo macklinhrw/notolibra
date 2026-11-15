@@ -230,7 +230,16 @@ pub struct Response {
 impl Response {
     /// A multiple-choice answer: graded by the app at once.
     pub fn choice(chosen: usize, correct: bool, seconds: u32, thoughts: String) -> Response {
-        Response { answered: None, chosen: Some(chosen), correct, seconds, grade: Some(if correct { 1. } else { 0. }), graded: Some(Grader::App), thoughts, ..Default::default() }
+        Response {
+            answered: None,
+            chosen: Some(chosen),
+            correct,
+            seconds,
+            grade: Some(if correct { 1. } else { 0. }),
+            graded: Some(Grader::App),
+            thoughts,
+            ..Default::default()
+        }
     }
 
     /// "I don't know", on any type: graded 0 by the app at once.
@@ -328,10 +337,16 @@ impl Question {
             return Some(format!("{h}: `time: {time}` isn't a time like 90s, 5m or 1h 10m."));
         }
         match &self.kind {
-            Kind::MultipleChoice { options, .. } if options.len() < 3 => Some(format!("{h}: a multiple-choice question needs at least three options.")),
+            Kind::MultipleChoice { options, .. } if options.len() < 3 => {
+                Some(format!("{h}: a multiple-choice question needs at least three options."))
+            }
             Kind::MultipleChoice { .. } => None,
-            Kind::FreeResponse if self.answer.trim().is_empty() => Some(format!("{h}: a free-response question needs `### Answer`, the reference answer the grader compares with.")),
-            Kind::FreeResponse if self.rubric.trim().is_empty() => Some(format!("{h}: a free-response question needs `### Rubric`, what full credit needs (a list with weights).")),
+            Kind::FreeResponse if self.answer.trim().is_empty() => {
+                Some(format!("{h}: a free-response question needs `### Answer`, the reference answer the grader compares with."))
+            }
+            Kind::FreeResponse if self.rubric.trim().is_empty() => {
+                Some(format!("{h}: a free-response question needs `### Rubric`, what full credit needs (a list with weights)."))
+            }
             Kind::FreeResponse => None,
             Kind::Code { language, file, starter, .. } => {
                 if language.trim().is_empty() {
@@ -356,7 +371,11 @@ impl Question {
 /// A path inside a folder: relative, with no `..`, no empty parts.
 pub fn is_relative_file(path: &str) -> bool {
     let path = path.trim();
-    !path.is_empty() && !path.starts_with('/') && !path.starts_with('~') && !path.contains('\\') && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.starts_with('~')
+        && !path.contains('\\')
+        && path.split('/').all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 /// A time to spend: `90s`, `5m`, `1h 10m`, `1h10m`, `2 min`, in seconds.
@@ -539,7 +558,8 @@ fn field(line: &str) -> Option<(String, String)> {
     }
     let (key, value) = rest.split_once(':')?;
     let key = key.trim();
-    (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')).then(|| (key.to_lowercase(), value.trim().to_owned()))
+    (!key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .then(|| (key.to_lowercase(), value.trim().to_owned()))
 }
 
 /// An option: whether it is the correct one, its text, and the misconception
@@ -596,7 +616,9 @@ fn parse(section: &str) -> Option<Question> {
     let mut fences = Fences::default();
     for line in &main {
         let fenced = fences.step(line);
-        if !fenced && prompt.iter().all(|l| l.trim().is_empty()) && options.is_empty()
+        if !fenced
+            && prompt.iter().all(|l| l.trim().is_empty())
+            && options.is_empty()
             && let Some(f) = field(line)
         {
             fields.push(f);
@@ -631,7 +653,9 @@ fn parse(section: &str) -> Option<Question> {
         heading,
         objective: get("objective").map(link_name).unwrap_or_default(),
         bloom: get("bloom").and_then(Bloom::parse),
-        difficulty: get("difficulty").and_then(|d| d.parse().ok()).map_or(DEFAULT_DIFFICULTY, |d: u8| d.clamp(*DIFFICULTY.start(), *DIFFICULTY.end())),
+        difficulty: get("difficulty")
+            .and_then(|d| d.parse().ok())
+            .map_or(DEFAULT_DIFFICULTY, |d: u8| d.clamp(*DIFFICULTY.start(), *DIFFICULTY.end())),
         time: get("time").and_then(parse_time),
         prompt: prompt.join("\n").trim().to_owned(),
         explanation: sub("explanation"),
@@ -662,7 +686,14 @@ pub fn links(value: &str) -> Vec<String> {
         rest = &rest[start + end + 2..];
     }
     if out.is_empty() {
-        out = value.trim().trim_start_matches('[').trim_end_matches(']').split(',').map(|n| link_name(n.trim().trim_matches('"'))).filter(|n| !n.is_empty()).collect();
+        out = value
+            .trim()
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .split(',')
+            .map(|n| link_name(n.trim().trim_matches('"')))
+            .filter(|n| !n.is_empty())
+            .collect();
     }
     out
 }
@@ -757,7 +788,10 @@ pub fn response_section(response: &Response, kind: &Kind) -> String {
         out.push_str(&format!("- check: {}\n", check.field()));
     }
     // Multiple choice's grade is `correct`; "I don't know" is its own.
-    if !choice && !response.dont_know && let Some(grade) = response.grade {
+    if !choice
+        && !response.dont_know
+        && let Some(grade) = response.grade
+    {
         out.push_str(&format!("- grade: {}\n", grade_text(grade)));
         if let Some(by) = response.graded {
             out.push_str(&format!("- graded: {}\n", by.id()));
@@ -916,7 +950,10 @@ mod tests {
         assert_eq!(found.len(), 2);
         let q = &found[0].question;
         assert_eq!(q.heading, "Question 1");
-        assert_eq!(q.kind, Kind::MultipleChoice { options: vec!["$\\cos(x^2)$".into(), "$2x\\cos(x^2)$".into(), "$2x\\sin(x^2)$".into()], correct: 1 });
+        assert_eq!(
+            q.kind,
+            Kind::MultipleChoice { options: vec!["$\\cos(x^2)$".into(), "$2x\\cos(x^2)$".into(), "$2x\\sin(x^2)$".into()], correct: 1 }
+        );
         assert_eq!((q.objective.as_str(), q.bloom, q.difficulty, q.time), ("Apply the chain rule", Some(Bloom::Apply), 4, None));
         assert_eq!(q.prompt, "What is the derivative of $\\sin(x^2)$?");
         assert_eq!(q.explanation, "Outer times inner.");
@@ -969,7 +1006,10 @@ mod tests {
         assert_eq!(parse_time("90"), None);
         assert_eq!(parse_time("soon"), None);
         assert_eq!(parse_time(""), None);
-        assert_eq!((clock(65), clock(3725), time_text(4200), time_text(90)), ("1:05".into(), "1:02:05".into(), "1h 10m".into(), "1m 30s".into()));
+        assert_eq!(
+            (clock(65), clock(3725), time_text(4200), time_text(90)),
+            ("1:05".into(), "1:02:05".into(), "1h 10m".into(), "1m 30s".into())
+        );
     }
 
     #[test]
@@ -998,14 +1038,26 @@ mod tests {
 
     #[test]
     fn reads_old_thoughts_as_plain_text() {
-        let old = BODY.replace("Outer times inner.\n\n## Question 2", "Outer times inner.\n\n### Response\n\n- chosen: 2\n- correct: yes\n- seconds: 12\n\ntwo plus two is four\n\n## Question 2");
+        let old = BODY.replace(
+            "Outer times inner.\n\n## Question 2",
+            "Outer times inner.\n\n### Response\n\n- chosen: 2\n- correct: yes\n- seconds: 12\n\ntwo plus two is four\n\n## Question 2",
+        );
         let r = sections(&old)[0].question.response.clone().unwrap();
-        assert_eq!((r.chosen, r.correct, r.seconds, r.thoughts.as_str(), r.grade, r.graded), (Some(1), true, 12, "two plus two is four", Some(1.), Some(Grader::App)));
+        assert_eq!(
+            (r.chosen, r.correct, r.seconds, r.thoughts.as_str(), r.grade, r.graded),
+            (Some(1), true, 12, "two plus two is four", Some(1.), Some(Grader::App))
+        );
     }
 
     #[test]
     fn free_response_and_code_answers_round_trip_and_are_graded() {
-        let free = Response { seconds: 372, over: 72, answer: "The chain rule.\n\n## Not a heading\n\n$$x^2$$".into(), thoughts: "### step one\nthen two".into(), ..Default::default() };
+        let free = Response {
+            seconds: 372,
+            over: 72,
+            answer: "The chain rule.\n\n## Not a heading\n\n$$x^2$$".into(),
+            thoughts: "### step one\nthen two".into(),
+            ..Default::default()
+        };
         let body = with_response(MIXED, 0, &free).unwrap();
         let q = sections(&body).remove(0).question;
         let r = q.response.clone().unwrap();
@@ -1064,7 +1116,8 @@ mod tests {
     #[test]
     fn a_dispute_is_kept_with_its_reason() {
         let body = "## Question 1\n\n- type: free-response\n\nWhy?\n\n### Answer\n\nBecause.\n\n### Rubric\n\n- Because (1).\n";
-        let answered = with_response(body, 0, &Response { answered: None, answer: "Since.".into(), seconds: 9, ..Default::default() }).unwrap();
+        let answered =
+            with_response(body, 0, &Response { answered: None, answer: "Since.".into(), seconds: 9, ..Default::default() }).unwrap();
         assert!(with_dispute(&answered, 0, "fair").is_err(), "not graded yet");
         let graded = with_grade(&answered, 0, 0., Grader::Tutor, "Not it.").unwrap();
         assert!(with_dispute(&graded, 0, "  ").is_err());
@@ -1088,7 +1141,10 @@ mod tests {
         assert!(body.contains("- dont_know: yes\n"));
         for q in sections(&body).into_iter().map(|s| s.question) {
             let r = q.response.clone().unwrap();
-            assert!(q.is_answered() && !q.waits_for_grade() && r.dont_know && r.grade == Some(0.) && r.graded == Some(Grader::App), "{q:?}");
+            assert!(
+                q.is_answered() && !q.waits_for_grade() && r.dont_know && r.grade == Some(0.) && r.graded == Some(Grader::App),
+                "{q:?}"
+            );
         }
         assert!(!body.contains("- grade:"), "its grade is the app's, not written");
         // The tutor diagnoses: lucky, then a gap naming a prerequisite.

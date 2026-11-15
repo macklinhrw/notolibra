@@ -21,8 +21,35 @@ use std::collections::HashMap;
 pub use blitz_dom::FontContext as Fonts;
 
 const BLOCKS: &[&str] = &[
-    "address", "article", "aside", "blockquote", "dd", "div", "dl", "dt", "figcaption", "figure", "footer", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "li", "main", "nav",
-    "ol", "p", "pre", "section", "table", "tr", "ul",
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "dd",
+    "div",
+    "dl",
+    "dt",
+    "figcaption",
+    "figure",
+    "footer",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hr",
+    "li",
+    "main",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "section",
+    "table",
+    "tr",
+    "ul",
 ];
 const SKIPPED: &[&str] = &["script", "style", "head", "title", "svg", "img", "noscript"];
 
@@ -89,19 +116,32 @@ impl SectionText {
     /// Parses and sanitizes section `href`'s source, as the reader does,
     /// and reads its text. Nothing it links to is loaded.
     pub fn parse(href: &str, source: &[u8], fonts: &Fonts) -> SectionText {
-        let mut doc = BaseDocument::new(DocumentConfig { base_url: Some(crate::net::book_url(href)), font_ctx: Some(fonts.clone()), ..Default::default() });
+        let mut doc = BaseDocument::new(DocumentConfig {
+            base_url: Some(crate::net::book_url(href)),
+            font_ctx: Some(fonts.clone()),
+            ..Default::default()
+        });
         {
             let mut mutator = doc.mutate();
             let sink = DocumentHtmlParser::new(&mut mutator);
             let opts = html5ever::ParseOpts {
-                tree_builder: html5ever::tree_builder::TreeBuilderOpts { scripting_enabled: false, drop_doctype: true, ..Default::default() },
+                tree_builder: html5ever::tree_builder::TreeBuilderOpts {
+                    scripting_enabled: false,
+                    drop_doctype: true,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             html5ever::parse_document(sink, opts).from_utf8().read_from(&mut crate::chapter::decode(source).as_bytes()).ok();
         }
         crate::sanitize::sanitize(&mut doc);
         let root = doc.root_element().id;
-        let body = doc.tree()[root].children.iter().copied().find(|&id| matches!(&doc.tree()[id].data, NodeData::Element(e) if &*e.name.local == "body")).unwrap_or(root);
+        let body = doc.tree()[root]
+            .children
+            .iter()
+            .copied()
+            .find(|&id| matches!(&doc.tree()[id].data, NodeData::Element(e) if &*e.name.local == "body"))
+            .unwrap_or(root);
         let mut out = Builder::default();
         let mut offsets = HashMap::new();
         let mut stack = vec![Step::Enter(body, false)];
@@ -118,7 +158,8 @@ impl SectionText {
             let name = match &node.data {
                 NodeData::Text(text) => {
                     let value = if pre { text.content.clone() } else { collapse(&text.content) };
-                    let value = if out.text.is_empty() || out.text.ends_with('\n') { value.strip_prefix(' ').unwrap_or(&value) } else { &value };
+                    let value =
+                        if out.text.is_empty() || out.text.ends_with('\n') { value.strip_prefix(' ').unwrap_or(&value) } else { &value };
                     out.push(value);
                     continue;
                 }
@@ -191,7 +232,9 @@ mod tests {
     #[test]
     fn blocks_lists_and_whitespace_read_as_electron_reads_them() {
         // As in Electron, a line's first space goes, even in <pre>.
-        let section = text("<html><head><title>T</title><link rel='stylesheet' href='style.css'/><style>p{}</style></head><body><h1>Title</h1><p>One\n   two <em>three</em></p><ul><li>First</li><li>Second</li></ul><script>x()</script><p>a<br/>b</p><pre>  kept\n  as is</pre></body></html>");
+        let section = text(
+            "<html><head><title>T</title><link rel='stylesheet' href='style.css'/><style>p{}</style></head><body><h1>Title</h1><p>One\n   two <em>three</em></p><ul><li>First</li><li>Second</li></ul><script>x()</script><p>a<br/>b</p><pre>  kept\n  as is</pre></body></html>",
+        );
         assert_eq!(section.text, "Title\n\nOne two three\n\n- First\n- Second\n\na\nb\n\n kept\n  as is\n\n");
     }
 

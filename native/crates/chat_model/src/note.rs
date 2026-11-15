@@ -23,7 +23,8 @@ pub struct NoteAssets {
 /// A reply's pictures shown from absolute paths (`![alt](</path/x.png>)`,
 /// as the app tools give them): each path, and the whole image's span.
 pub fn reply_pictures(text: &str) -> Vec<(String, std::ops::Range<usize>)> {
-    static PICTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)!\[[^\]\n]*\]\(<?(/[^)>\n]+?\.(?:png|jpe?g|gif|webp))>?\)").unwrap());
+    static PICTURE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)!\[[^\]\n]*\]\(<?(/[^)>\n]+?\.(?:png|jpe?g|gif|webp))>?\)").unwrap());
     PICTURE.captures_iter(text).map(|c| (c[1].to_owned(), c.get(0).unwrap().range())).collect()
 }
 
@@ -48,7 +49,13 @@ pub fn local_time(time: Millis) -> String {
 pub fn conversation_file_name(title: &str, created: Millis) -> String {
     let replaced: String = title
         .chars()
-        .map(|c| if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 { ' ' } else { c })
+        .map(|c| {
+            if matches!(c, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|' | '#' | '^' | '[' | ']') || (c as u32) < 0x20 {
+                ' '
+            } else {
+                c
+            }
+        })
         .collect();
     let collapsed = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = collapsed.trim_matches(|c: char| c == '.' || c.is_whitespace());
@@ -111,7 +118,10 @@ fn source(record: &ContextRecord) -> String {
         // Another chat: its conversation note, else a link the app opens.
         "chat" => match record.text("note").filter(|n| !n.is_empty()) {
             Some(note) => wiki(note, record.text("title").unwrap_or("")),
-            None => crate::links::markdown_link(record.text("title").unwrap_or(""), &crate::links::chat_href(record.text("thread").unwrap_or(""))),
+            None => crate::links::markdown_link(
+                record.text("title").unwrap_or(""),
+                &crate::links::chat_href(record.text("thread").unwrap_or("")),
+            ),
         },
         // A citation: a link back to the passage in its chat.
         "chat-quote" => crate::links::markdown_link(record.text("title").unwrap_or(""), &quote_href(record)),
@@ -164,21 +174,32 @@ fn user_section(message: &ChatMessage, assets: &NoteAssets) -> String {
             blocks.push(embedded.iter().map(|i| vault_link(&assets.images[&i.id], true)).collect::<Vec<_>>().join("\n"));
         }
         if !named.is_empty() {
-            let names: Vec<String> = named.iter().map(|i| i.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
+            let names: Vec<String> =
+                named.iter().map(|i| i.name.chars().map(|c| if matches!(c, '*' | '_' | '[' | ']') { ' ' } else { c }).collect()).collect();
             let head = if named.len() == 1 { "Attached an image".to_owned() } else { format!("Attached {} images", named.len()) };
             blocks.push(format!("*{head}: {}*", names.join(", ")));
         }
     }
     if let Some(files) = message.files.as_ref().filter(|f| !f.is_empty()) {
         blocks.push(format!("*{}*", crate::attachments::summary(files)));
-        let links: Vec<String> = files.iter().filter_map(|f| assets.files.get(&f.id)).map(|path| format!("- {}", vault_link(path, false))).collect();
+        let links: Vec<String> =
+            files.iter().filter_map(|f| assets.files.get(&f.id)).map(|path| format!("- {}", vault_link(path, false))).collect();
         if !links.is_empty() {
             blocks.push(links.join("\n"));
         }
     }
     for record in records {
         let kind = record.kind.as_str();
-        if !matches!(kind, "note-selection" | "pdf-selection" | "epub-selection" | "terminal-selection" | "code-selection" | "reply-selection" | "chat-quote") {
+        if !matches!(
+            kind,
+            "note-selection"
+                | "pdf-selection"
+                | "epub-selection"
+                | "terminal-selection"
+                | "code-selection"
+                | "reply-selection"
+                | "chat-quote"
+        ) {
             continue;
         }
         let body = if kind == "terminal-selection" || kind == "code-selection" {
@@ -187,7 +208,12 @@ fn user_section(message: &ChatMessage, assets: &NoteAssets) -> String {
         } else {
             record.text("text").unwrap_or("").to_owned()
         };
-        let comment = record.text("comment").map(str::trim).filter(|c| !c.is_empty() && kind == "chat-quote").map(|c| format!("\n>\n{}", quoted(&format!("*Comment:* {c}")))).unwrap_or_default();
+        let comment = record
+            .text("comment")
+            .map(str::trim)
+            .filter(|c| !c.is_empty() && kind == "chat-quote")
+            .map(|c| format!("\n>\n{}", quoted(&format!("*Comment:* {c}"))))
+            .unwrap_or_default();
         blocks.push(format!("> [!quote] {}{}\n{}{comment}", source(record), scope(record), quoted(&body)));
     }
     blocks.into_iter().filter(|b| !b.is_empty()).collect::<Vec<_>>().join("\n\n")
@@ -217,7 +243,11 @@ fn work_summary(activities: &[&ChatActivity], root: &str, agent: &str) -> String
                     .iter()
                     .map(|file| {
                         let prefix = format!("{root}/");
-                        let path = if !root.is_empty() && file.path.starts_with(&prefix) { &file.path[prefix.len()..] } else { file.path.as_str() };
+                        let path = if !root.is_empty() && file.path.starts_with(&prefix) {
+                            &file.path[prefix.len()..]
+                        } else {
+                            file.path.as_str()
+                        };
                         if MD.is_match(path) && !path.starts_with('/') {
                             let name = path.rsplit('/').next().unwrap_or(path);
                             wiki(path, &MD.replace(name, ""))
@@ -276,12 +306,23 @@ pub fn conversation_turns(messages: &[&ChatMessage], activities: &[&ChatActivity
 
 /// [`conversation_turns`], embedding the images and linking the files
 /// `assets` has placed in the vault.
-pub fn conversation_turns_with(messages: &[&ChatMessage], activities: &[&ChatActivity], root: &str, created_at: Millis, agent: &str, assets: &NoteAssets) -> String {
+pub fn conversation_turns_with(
+    messages: &[&ChatMessage],
+    activities: &[&ChatActivity],
+    root: &str,
+    created_at: Millis,
+    agent: &str,
+    assets: &NoteAssets,
+) -> String {
     enum Item<'a> {
         Message(&'a ChatMessage),
         Activity(&'a ChatActivity),
     }
-    let mut items: Vec<(Millis, Item)> = messages.iter().map(|m| (m.created_at, Item::Message(m))).chain(activities.iter().map(|a| (a.created_at, Item::Activity(a)))).collect();
+    let mut items: Vec<(Millis, Item)> = messages
+        .iter()
+        .map(|m| (m.created_at, Item::Message(m)))
+        .chain(activities.iter().map(|a| (a.created_at, Item::Activity(a))))
+        .collect();
     // A stable sort, as Array.prototype.sort is: messages before activities at equal times.
     items.sort_by_key(|(at, _)| *at);
     let day = local_date(created_at);
@@ -384,11 +425,19 @@ mod tests {
                 { "kind": "note-selection", "id": "note-selection_c3", "path": "Welcome.md", "title": "Welcome", "text": "Unreferenced chips are still quoted.", "range": { "from": 1, "to": 9, "lineStart": 3, "lineEnd": 3 } }
             ] }));
         let work = [
-            activity(json!({ "id": "a1", "turnId": "t1", "kind": "command", "status": "completed", "title": "Read Garden.md", "detail": "/bin/zsh -lc 'cat Ideas/Garden.md'", "createdAt": at(14, 3, 26), "updatedAt": at(14, 3, 26) })),
-            activity(json!({ "id": "a2", "turnId": "t1", "kind": "reasoning", "status": "completed", "title": "Thought", "detail": "hidden", "createdAt": at(14, 3, 26), "updatedAt": at(14, 3, 26) })),
-            activity(json!({ "id": "a3", "turnId": "t1", "kind": "file-change", "status": "declined", "title": "Proposed edit to Garden.md", "files": [{ "path": "/vault/Ideas/Garden.md", "kind": "update" }], "createdAt": at(14, 4, 26), "updatedAt": at(14, 4, 26) })),
+            activity(
+                json!({ "id": "a1", "turnId": "t1", "kind": "command", "status": "completed", "title": "Read Garden.md", "detail": "/bin/zsh -lc 'cat Ideas/Garden.md'", "createdAt": at(14, 3, 26), "updatedAt": at(14, 3, 26) }),
+            ),
+            activity(
+                json!({ "id": "a2", "turnId": "t1", "kind": "reasoning", "status": "completed", "title": "Thought", "detail": "hidden", "createdAt": at(14, 3, 26), "updatedAt": at(14, 3, 26) }),
+            ),
+            activity(
+                json!({ "id": "a3", "turnId": "t1", "kind": "file-change", "status": "declined", "title": "Proposed edit to Garden.md", "files": [{ "path": "/vault/Ideas/Garden.md", "kind": "update" }], "createdAt": at(14, 4, 26), "updatedAt": at(14, 4, 26) }),
+            ),
         ];
-        let reply = message(json!({ "id": "assistant:m1", "role": "assistant", "createdAt": at(14, 5, 26), "turnId": "t1", "text": "See [Garden](/vault/Ideas/Garden.md:12) for the details." }));
+        let reply = message(
+            json!({ "id": "assistant:m1", "role": "assistant", "createdAt": at(14, 5, 26), "turnId": "t1", "text": "See [Garden](/vault/Ideas/Garden.md:12) for the details." }),
+        );
         let markdown = conversation_turns(&[&reply, &user], &work.iter().collect::<Vec<_>>(), "/vault", at(14, 2, 26), "Codex");
         assert_eq!(
             markdown,
@@ -409,12 +458,18 @@ mod tests {
     fn dates_turns_on_later_days_and_skips_empty_replies() {
         let later = message(json!({ "id": "u2", "role": "user", "createdAt": at(9, 30, 27), "text": "Next morning" }));
         let empty = message(json!({ "id": "assistant:x", "role": "assistant", "createdAt": at(9, 31, 27), "text": "  " }));
-        assert_eq!(conversation_turns(&[&later, &empty], &[], "/vault", at(14, 0, 26), "Codex"), "## You · 2026-09-27 09:30\n\nNext morning");
+        assert_eq!(
+            conversation_turns(&[&later, &empty], &[], "/vault", at(14, 0, 26), "Codex"),
+            "## You · 2026-09-27 09:30\n\nNext morning"
+        );
     }
 
     #[test]
     fn keeps_links_outside_the_vault_untouched() {
-        assert_eq!(vault_relative_links("[a](/other/a.md) [b](</vault/B note.md>) [c](https://x.y)", "/vault"), "[a](/other/a.md) [b](<B note.md>) [c](https://x.y)");
+        assert_eq!(
+            vault_relative_links("[a](/other/a.md) [b](</vault/B note.md>) [c](https://x.y)", "/vault"),
+            "[a](/other/a.md) [b](<B note.md>) [c](https://x.y)"
+        );
     }
 
     #[test]

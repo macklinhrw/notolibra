@@ -68,7 +68,17 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 9] = [Category::Edit, Category::Select, Category::Create, Category::Image, Category::Arrange, Category::Align, Category::Normalize, Category::View, Category::Window];
+    pub const ALL: [Category; 9] = [
+        Category::Edit,
+        Category::Select,
+        Category::Create,
+        Category::Image,
+        Category::Arrange,
+        Category::Align,
+        Category::Normalize,
+        Category::View,
+        Category::Window,
+    ];
     pub fn as_str(self) -> &'static str {
         match self {
             Category::Edit => "Edit",
@@ -124,7 +134,18 @@ macro_rules! action {
     };
 }
 
-const BASE: Action = Action { id: "", label: "", category: Category::Edit, description: None, keys: &[], modes: BOARD_DRAW, edits: false, enabled: None, checked: None, run: |_| {} };
+const BASE: Action = Action {
+    id: "",
+    label: "",
+    category: Category::Edit,
+    description: None,
+    keys: &[],
+    modes: BOARD_DRAW,
+    edits: false,
+    enabled: None,
+    checked: None,
+    run: |_| {},
+};
 
 /// `boardActions`, in Electron's order.
 pub static ACTIONS: &[Action] = &[
@@ -259,7 +280,21 @@ impl KeyInput {
     }
     /// Whether this is a modifier key itself (`event.key` Shift, Alt, Meta, Control).
     pub fn is_modifier(&self) -> bool {
-        matches!(self.code.as_str(), "ShiftLeft" | "ShiftRight" | "AltLeft" | "AltRight" | "MetaLeft" | "MetaRight" | "ControlLeft" | "ControlRight" | "Shift" | "Alt" | "Meta" | "Control")
+        matches!(
+            self.code.as_str(),
+            "ShiftLeft"
+                | "ShiftRight"
+                | "AltLeft"
+                | "AltRight"
+                | "MetaLeft"
+                | "MetaRight"
+                | "ControlLeft"
+                | "ControlRight"
+                | "Shift"
+                | "Alt"
+                | "Meta"
+                | "Control"
+        )
     }
 }
 
@@ -322,7 +357,9 @@ pub fn format_binding(binding: &str, mac: bool) -> String {
     if code == "Slash" && has("Shift") {
         return "?".into();
     }
-    let key = key_name(code).map(str::to_owned).unwrap_or_else(|| code.strip_prefix("Key").or_else(|| code.strip_prefix("Digit")).unwrap_or(code).to_owned());
+    let key = key_name(code)
+        .map(str::to_owned)
+        .unwrap_or_else(|| code.strip_prefix("Key").or_else(|| code.strip_prefix("Digit")).unwrap_or(code).to_owned());
     let mods = if mac {
         [("Ctrl", "⌃"), ("Alt", "⌥"), ("Shift", "⇧"), ("Mod", "⌘")].iter().filter(|(p, _)| has(p)).map(|(_, s)| *s).collect::<String>()
     } else {

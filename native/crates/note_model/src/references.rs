@@ -299,8 +299,8 @@ pub fn merge_mention_previews(mentions: &[MentionExcerpt]) -> Vec<MentionExcerpt
         // TypeScript keeps ranges within 0..preview.length in UTF-16 units:
         // in source terms, from one character before the text (under the
         // leading ellipsis) to one after it (under the trailing one).
-        let shift = (mention.preview_start as isize - mention.preview_lead as isize)
-            - (first.preview_start as isize - first.preview_lead as isize);
+        let shift =
+            (mention.preview_start as isize - mention.preview_lead as isize) - (first.preview_start as isize - first.preview_lead as isize);
         let lead = first.preview_lead as isize;
         let value_end = (first.preview.len() - first.preview_tail) as isize;
         let lowest = if lead > 0 { lead - 1 } else { 0 };
@@ -434,7 +434,10 @@ impl Definitions {
             }
             let children = &raw[index + 1..node.end as usize];
             let Some(label) = children.iter().find(|n| n.kind == NodeKind::LinkLabel) else { continue };
-            let url = children.iter().find(|n| n.kind == NodeKind::URL).map_or(String::new(), |n| destination(&text[n.from as usize..n.to as usize]));
+            let url = children
+                .iter()
+                .find(|n| n.kind == NodeKind::URL)
+                .map_or(String::new(), |n| destination(&text[n.from as usize..n.to as usize]));
             let label = &text[label.from as usize + 1..(label.to as usize).saturating_sub(1).max(label.from as usize + 1)];
             map.entry(label_key(label)).or_insert(url);
         }
@@ -554,11 +557,9 @@ pub(crate) fn inline_pieces(tree: &Tree, index: u32, text: &str, definitions: &D
             let piece = match node.kind {
                 NodeKind::EmphasisMark | NodeKind::HeaderMark => Some(Piece::Mark(from, to)),
                 NodeKind::HTMLTag if !is_html_tag(&text[from..to]) => None,
-                NodeKind::InlineCode
-                | NodeKind::HTMLTag
-                | NodeKind::Comment
-                | NodeKind::ProcessingInstruction
-                | NodeKind::HardBreak => Some(Piece::Node(from, to, None)),
+                NodeKind::InlineCode | NodeKind::HTMLTag | NodeKind::Comment | NodeKind::ProcessingInstruction | NodeKind::HardBreak => {
+                    Some(Piece::Node(from, to, None))
+                }
                 NodeKind::Autolink => Some(Piece::Node(from, to, Some(at as u32))),
                 NodeKind::Link | NodeKind::Image if link_url(tree, at as u32, text, definitions).is_some() => {
                     Some(Piece::Node(from, to, Some(at as u32)))
@@ -689,7 +690,6 @@ pub fn note_references(content: &str) -> Vec<NoteReference> {
     references.sort_by_key(|reference| reference.excerpt.from);
     references
 }
-
 
 /// `/(?<!#)!?\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]/g` over `raw`: each match's
 /// range and target.
@@ -914,15 +914,18 @@ mod tests {
     fn occurrences_with_positions() {
         let text = "---\naliases: [\"[[No]]\"]\n---\n# Heading\n\n- Parent\n  - See [[Target#Section|label]] and [other](Target.md).\n    Continued context.\n\n![[Target#^block]] [named][id] [id][] [id]\n\n[id]: Target.md\n\n<file:///vault/Target.md>\n\n`[[No]]` \\[[No]]\n\n```md\n[[No]]\n```\n\n    [[No]]\n\n<!-- [[No]] -->\n";
         let refs = note_references(text);
-        assert_eq!(slices(text, &refs), [
-            "[[Target#Section|label]]",
-            "[other](Target.md)",
-            "![[Target#^block]]",
-            "[named][id]",
-            "[id][]",
-            "[id]",
-            "<file:///vault/Target.md>"
-        ]);
+        assert_eq!(
+            slices(text, &refs),
+            [
+                "[[Target#Section|label]]",
+                "[other](Target.md)",
+                "![[Target#^block]]",
+                "[named][id]",
+                "[id][]",
+                "[id]",
+                "<file:///vault/Target.md>"
+            ]
+        );
         assert_eq!(refs[0].excerpt.context, ["Heading", "Parent"]);
         assert!(refs[0].excerpt.snippet.contains("Continued context."));
         assert!(refs[0].excerpt.snippet.contains("label"));

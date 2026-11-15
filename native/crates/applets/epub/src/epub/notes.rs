@@ -75,7 +75,12 @@ pub fn scan(root: &Path, book: &str) -> BookNotes {
         scans.push(annotations::scan(&note.path, &note.title, &note.references, book, &resolve));
     }
     let selected = annotations::select(&scans);
-    BookNotes { highlights: selected.highlights, bookmarks: selected.bookmarks, book_note: selected.book_note, bookmark_note: selected.bookmark_note }
+    BookNotes {
+        highlights: selected.highlights,
+        bookmarks: selected.bookmarks,
+        book_note: selected.book_note,
+        bookmark_note: selected.bookmark_note,
+    }
 }
 
 /// Which of the book's two notes an edit goes to.
@@ -124,7 +129,11 @@ pub fn apply(root: &Path, edit: Edit) -> Result<Option<Edited>, String> {
             return Ok(Some(Edited { path: target.clone(), created: false }));
         }
     }
-    let name = if edit.title.trim().is_empty() { edit.book.rsplit('/').next().unwrap_or(&edit.book).trim_end_matches(".epub").to_owned() } else { edit.title.clone() };
+    let name = if edit.title.trim().is_empty() {
+        edit.book.rsplit('/').next().unwrap_or(&edit.book).trim_end_matches(".epub").to_owned()
+    } else {
+        edit.title.clone()
+    };
     let folder = epub::book_note::book_note_title(&name);
     let books = epub::notes_folder::reading_notes_folder(root).trim_matches('/').to_owned();
     // A note created when its sibling already sits in a book folder joins it.
@@ -137,7 +146,9 @@ pub fn apply(root: &Path, edit: Edit) -> Result<Option<Edited>, String> {
         .unwrap_or_else(|| folder.clone());
     let (title, template) = match edit.which {
         Which::Highlights => (folder.clone(), epub::book_note::book_note_template(&edit.book, &edit.author)),
-        Which::Bookmarks => (epub::book_note::bookmark_note_title(&name), epub::book_note::bookmark_note_template(&edit.book, &edit.author)),
+        Which::Bookmarks => {
+            (epub::book_note::bookmark_note_title(&name), epub::book_note::bookmark_note_template(&edit.book, &edit.author))
+        }
     };
     let content = (edit.change)(&template);
     let now = chrono::Local::now().naive_local();

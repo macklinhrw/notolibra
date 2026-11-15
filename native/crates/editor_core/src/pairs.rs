@@ -18,11 +18,7 @@ pub struct MarkdownPair {
 
 impl MarkdownPair {
     pub fn new(from: usize, close: usize, marker: impl Into<String>) -> Self {
-        MarkdownPair {
-            from,
-            close,
-            marker: marker.into(),
-        }
+        MarkdownPair { from, close, marker: marker.into() }
     }
 }
 
@@ -40,14 +36,7 @@ pub struct PairEdit {
 
 impl PairEdit {
     fn new(from: usize, to: usize, insert: impl Into<String>, anchor: usize) -> PairEdit {
-        PairEdit {
-            from,
-            to,
-            insert: insert.into(),
-            anchor,
-            head: None,
-            pair: None,
-        }
+        PairEdit { from, to, insert: insert.into(), anchor, head: None, pair: None }
     }
 
     fn with_pair(mut self, pair: MarkdownPair) -> PairEdit {
@@ -81,11 +70,7 @@ pub fn valid_pairs(pairs: &[MarkdownPair], text: &str) -> Vec<MarkdownPair> {
     let at = |pos: usize, marker: &str| text.get(pos..pos + marker.len()) == Some(marker);
     pairs
         .iter()
-        .filter(|pair| {
-            at(pair.from, &pair.marker)
-                && at(pair.close, &pair.marker)
-                && pair.close >= pair.from + pair.marker.len()
-        })
+        .filter(|pair| at(pair.from, &pair.marker) && at(pair.close, &pair.marker) && pair.close >= pair.from + pair.marker.len())
         .cloned()
         .collect()
 }
@@ -94,15 +79,7 @@ pub fn valid_pairs(pairs: &[MarkdownPair], text: &str) -> Vec<MarkdownPair> {
 /// `"Backspace"`. `literal` keeps formatting characters literal (code,
 /// metadata). `fences`: a fence typed on its own line closes on the next one
 /// (the editor sets it; table cells stay one line).
-pub fn pair_edit(
-    text: &str,
-    from: usize,
-    to: usize,
-    typed: &str,
-    pairs: &[MarkdownPair],
-    literal: bool,
-    fences: bool,
-) -> Option<PairEdit> {
+pub fn pair_edit(text: &str, from: usize, to: usize, typed: &str, pairs: &[MarkdownPair], literal: bool, fences: bool) -> Option<PairEdit> {
     let typed_char = {
         let mut chars = typed.chars();
         match (chars.next(), chars.next()) {
@@ -110,9 +87,7 @@ pub fn pair_edit(
             _ => None,
         }
     };
-    let empty = pairs
-        .iter()
-        .find(|pair| from == to && from == pair.close && from == pair.from + pair.marker.len());
+    let empty = pairs.iter().find(|pair| from == to && from == pair.close && from == pair.from + pair.marker.len());
     // A generated fence whose closing line still directly follows the opening one.
     let empty_fence = pairs.iter().find(|pair| {
         from == to && fence_marker(&pair.marker) && from == pair.from + pair.marker.len() && {
@@ -122,12 +97,7 @@ pub fn pair_edit(
     });
     if typed == "Backspace" {
         if let Some(pair) = empty.or(empty_fence) {
-            return Some(PairEdit::new(
-                pair.from,
-                pair.close + pair.marker.len(),
-                "",
-                pair.from,
-            ));
+            return Some(PairEdit::new(pair.from, pair.close + pair.marker.len(), "", pair.from));
         }
         return None;
     }
@@ -139,36 +109,19 @@ pub fn pair_edit(
         let marker = format!("{}`", fence.marker);
         let between = js_slice(text, from, fence.close);
         return Some(
-            PairEdit::new(
-                fence.from,
-                fence.close + fence.marker.len(),
-                format!("{marker}{between}{marker}"),
-                fence.from + marker.len(),
-            )
-            .with_pair(MarkdownPair::new(
-                fence.from,
-                fence.from + marker.len() + between.len(),
-                marker,
-            )),
+            PairEdit::new(fence.from, fence.close + fence.marker.len(), format!("{marker}{between}{marker}"), fence.from + marker.len())
+                .with_pair(MarkdownPair::new(fence.from, fence.from + marker.len() + between.len(), marker)),
         );
     }
     let fence = pairs.iter().find(|pair| {
-        from == to
-            && from == pair.close
-            && pair.marker == "```"
-            && !js_slice(text, pair.from + 3, from).contains(['`', '\n'])
+        from == to && from == pair.close && pair.marker == "```" && !js_slice(text, pair.from + 3, from).contains(['`', '\n'])
     });
     if let Some(fence) = fence
         && typed == "\n"
     {
         let indent = &text[line_start(text, fence.from)..fence.from];
         if small_indent(indent) {
-            return Some(PairEdit::new(
-                from,
-                to,
-                format!("\n{indent}\n{indent}"),
-                from + 1 + indent.len(),
-            ));
+            return Some(PairEdit::new(from, to, format!("\n{indent}\n{indent}"), from + 1 + indent.len()));
         }
     }
     // A leading star followed by a space is a list marker, not an empty italic span.
@@ -198,13 +151,7 @@ pub fn pair_edit(
         let own_line = fences && small_indent(indent) && line_to == pair.close + pair.marker.len();
         if own_line && marker == "```" {
             return Some(
-                PairEdit::new(
-                    pair.from,
-                    line_to,
-                    format!("{marker}\n{indent}{marker}"),
-                    pair.from + 3,
-                )
-                .with_pair(MarkdownPair::new(
+                PairEdit::new(pair.from, line_to, format!("{marker}\n{indent}{marker}"), pair.from + 3).with_pair(MarkdownPair::new(
                     pair.from,
                     pair.from + 4 + indent.len(),
                     marker,
@@ -218,17 +165,8 @@ pub fn pair_edit(
             return Some(PairEdit::new(pair.from, line_to, marker, pair.from + 2));
         }
         return Some(
-            PairEdit::new(
-                pair.from,
-                pair.close + pair.marker.len(),
-                format!("{marker}{marker}"),
-                pair.from + marker.len(),
-            )
-            .with_pair(MarkdownPair::new(
-                pair.from,
-                pair.from + marker.len(),
-                marker,
-            )),
+            PairEdit::new(pair.from, pair.close + pair.marker.len(), format!("{marker}{marker}"), pair.from + marker.len())
+                .with_pair(MarkdownPair::new(pair.from, pair.from + marker.len(), marker)),
         );
     }
     // The third backtick after two unpaired ones on their own line: the
@@ -242,19 +180,16 @@ pub fn pair_edit(
             && line_to == from
         {
             let start = from - 2;
-            return Some(
-                PairEdit::new(start, from, format!("```\n{indent}```"), start + 3)
-                    .with_pair(MarkdownPair::new(start, start + 4 + indent.len(), "```")),
-            );
+            return Some(PairEdit::new(start, from, format!("```\n{indent}```"), start + 3).with_pair(MarkdownPair::new(
+                start,
+                start + 4 + indent.len(),
+                "```",
+            )));
         }
     }
     if from == to
         && typed_char.is_some()
-        && pairs.iter().any(|pair| {
-            from >= pair.close
-                && from < pair.close + pair.marker.len()
-                && char_at(text, from) == typed_char
-        })
+        && pairs.iter().any(|pair| from >= pair.close && from < pair.close + pair.marker.len() && char_at(text, from) == typed_char)
     {
         return Some(PairEdit::new(from, to, "", from + typed.len()));
     }
@@ -276,25 +211,20 @@ pub fn pair_edit(
     let mut start = from;
     let mut marker = typed.to_string();
     if typed == "~" || typed == "=" {
-        if char_before(text, from) != Some(typed_char)
-            || escaped(text, from - 1)
-            || char_before(text, from - 1) == Some(typed_char)
-        {
+        if char_before(text, from) != Some(typed_char) || escaped(text, from - 1) || char_before(text, from - 1) == Some(typed_char) {
             return None;
         }
         start -= 1;
         marker = typed.repeat(2);
     }
-    if word(char_before(text, start))
-        || word(char_at(text, to))
-        || char_at(text, to) == Some(typed_char)
-    {
+    if word(char_before(text, start)) || word(char_at(text, to)) || char_at(text, to) == Some(typed_char) {
         return None;
     }
-    Some(
-        PairEdit::new(start, to, format!("{marker}{marker}"), start + marker.len())
-            .with_pair(MarkdownPair::new(start, start + marker.len(), marker)),
-    )
+    Some(PairEdit::new(start, to, format!("{marker}{marker}"), start + marker.len()).with_pair(MarkdownPair::new(
+        start,
+        start + marker.len(),
+        marker,
+    )))
 }
 
 #[cfg(test)]
@@ -306,19 +236,10 @@ mod tests {
         let edit = pair_edit("", 0, 0, "*", &[], false, true).unwrap();
         assert_eq!((edit.insert.as_str(), edit.anchor), ("**", 1));
         assert_eq!(edit.pair, Some(MarkdownPair::new(0, 1, "*")));
-        assert!(
-            pair_edit("a", 1, 1, "*", &[], false, true).is_none(),
-            "no pair after a word"
-        );
-        assert!(
-            pair_edit("", 0, 0, "*", &[], true, true).is_none(),
-            "literal context"
-        );
+        assert!(pair_edit("a", 1, 1, "*", &[], false, true).is_none(), "no pair after a word");
+        assert!(pair_edit("", 0, 0, "*", &[], true, true).is_none(), "literal context");
         let pairs = [MarkdownPair::new(0, 1, "*")];
-        assert_eq!(
-            pair_edit("**", 1, 1, "Backspace", &pairs, false, true).map(|e| (e.from, e.to)),
-            Some((0, 2))
-        );
+        assert_eq!(pair_edit("**", 1, 1, "Backspace", &pairs, false, true).map(|e| (e.from, e.to)), Some((0, 2)));
         assert_eq!(valid_pairs(&pairs, "*x"), vec![]);
         assert_eq!(valid_pairs(&pairs, "**"), pairs.to_vec());
     }

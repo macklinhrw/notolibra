@@ -126,7 +126,10 @@ impl Run {
 
     fn open(&self, cx: &mut AsyncApp, path: &str) -> Option<String> {
         let full = self.vault.join(path);
-        self.act(cx, |ws, window, cx| ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)).flatten()
+        self.act(cx, |ws, window, cx| {
+            ws.open_note(&full, None, crate::host::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+        })
+        .flatten()
     }
 
     /// Clicks `target` in the active note, as the editor's link click does.
@@ -163,7 +166,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, _pat
     live(&run, &mut check, cx).await;
     idle(&run, &mut check, cx).await;
     let _ = std::fs::remove_dir_all(scratch_dir());
-    log::info!("index: {} passed, {} failed{}", check.passed, check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) });
+    log::info!(
+        "index: {} passed, {} failed{}",
+        check.passed,
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(": {}", check.failed.join("; ")) }
+    );
 }
 
 /// Opens `from`, clicks `target`, and waits for the active tab to show
@@ -185,7 +193,11 @@ async fn click(run: &Run, cx: &mut AsyncApp, from: &str, target: &str, expect: (
 async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let from = "Course/sub/日本語.md";
     let got = click(run, cx, from, "brain-note:Lesson%20one", ("note", "Course/Lesson one.md")).await;
-    check.ok("a short link prefers the nearest folder (pageResolver)", got.1.as_deref() == Some("Course/Lesson one.md"), format!("{got:?}"));
+    check.ok(
+        "a short link prefers the nearest folder (pageResolver)",
+        got.1.as_deref() == Some("Course/Lesson one.md"),
+        format!("{got:?}"),
+    );
     let got = click(run, cx, from, "brain-note:notes%2Flearning", ("note", "Learning.md")).await;
     check.ok("an alias names its note, over a folder of that name", got.1.as_deref() == Some("Learning.md"), format!("{got:?}"));
     let got = click(run, cx, from, "brain-note:Guide.pdf%23page%3D2", ("pdf", "assets/Guide.pdf")).await;
@@ -207,14 +219,27 @@ async fn links(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     // A missing page is created in the inbox, once.
     let got = click(run, cx, "Course/Home.md", "brain-note:Brand%20new%20page", ("note", "Inbox/Brand new page.md")).await;
     let text = std::fs::read_to_string(inbox.join("Brand new page.md")).unwrap_or_default();
-    check.ok("a missing page is created in the inbox and opened", got.1.as_deref() == Some("Inbox/Brand new page.md") && text.contains("# Brand new page"), format!("{got:?}, {text:?}"));
+    check.ok(
+        "a missing page is created in the inbox and opened",
+        got.1.as_deref() == Some("Inbox/Brand new page.md") && text.contains("# Brand new page"),
+        format!("{got:?}, {text:?}"),
+    );
     let again = click(run, cx, "Course/Home.md", "brain-note:Brand%20new%20page", ("note", "Inbox/Brand new page.md")).await;
     let pages = std::fs::read_dir(&inbox).map(|d| d.count()).unwrap_or(0);
-    check.ok("following it again opens it, creating nothing", again.1.as_deref() == Some("Inbox/Brand new page.md") && pages == 1, format!("{again:?}, {pages} files in the inbox"));
+    check.ok(
+        "following it again opens it, creating nothing",
+        again.1.as_deref() == Some("Inbox/Brand new page.md") && pages == 1,
+        format!("{again:?}, {pages} files in the inbox"),
+    );
     // The index answers as the Electron cases do, for a few more.
     let index = run.index();
     let resolve = |from: &str, raw: &str| index.link(from, raw).ok().and_then(|d| d.vault_path().map(str::to_owned));
-    check.ok("unique suffixes and case-insensitive names", resolve("Linker.md", "brain-note:sub%2F日本語").as_deref() == Some("Course/sub/日本語.md") && resolve("Linker.md", "brain-note:learning").as_deref() == Some("Learning.md"), "suffix/case");
+    check.ok(
+        "unique suffixes and case-insensitive names",
+        resolve("Linker.md", "brain-note:sub%2F日本語").as_deref() == Some("Course/sub/日本語.md")
+            && resolve("Linker.md", "brain-note:learning").as_deref() == Some("Learning.md"),
+        "suffix/case",
+    );
     check.ok("explicit paths don't fall back", index.link("Course/Home.md", "brain-note:.%2FTarget").is_err(), "./Target resolved");
 }
 
@@ -258,9 +283,14 @@ async fn live(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let _ = std::fs::write(run.vault.join("Dropped/Deep/One.md"), "[[Target]]\n");
     let _ = std::fs::write(run.vault.join("Dropped/Two.md"), "two\n");
     let joined = run.until(4000, cx, |_| index.note("Dropped/Deep/One.md").is_some() && index.note("Dropped/Two.md").is_some()).await;
-    check.ok("a folder of notes made outside joins", joined.is_some() && index.catalog().is_folder("Dropped/Deep"), format!("{:?}", index.catalog().contains("Dropped")));
+    check.ok(
+        "a folder of notes made outside joins",
+        joined.is_some() && index.catalog().is_folder("Dropped/Deep"),
+        format!("{:?}", index.catalog().contains("Dropped")),
+    );
     // The settings note, edited by hand.
-    let _ = std::fs::write(run.vault.join(".second-brain/settings.md"), "---\ninbox: Inbox\ndefaultMode: read\n---\n\n# Workspace settings\n");
+    let _ =
+        std::fs::write(run.vault.join(".second-brain/settings.md"), "---\ninbox: Inbox\ndefaultMode: read\n---\n\n# Workspace settings\n");
     let applied = run
         .until(4000, cx, |cx| cx.update(|cx| crate::appearance::settings(cx).default_mode == note_model::settings::DefaultMode::Read))
         .await;

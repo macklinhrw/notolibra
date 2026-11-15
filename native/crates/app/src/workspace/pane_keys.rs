@@ -65,30 +65,72 @@ pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) ->
         .on_action(cx.listener(|this, _: &FocusRight, window, cx| this.focus_toward(Edge::Right, window, cx)))
         .on_action(cx.listener(|this, _: &FocusUp, window, cx| this.focus_toward(Edge::Top, window, cx)))
         .on_action(cx.listener(|this, _: &FocusDown, window, cx| this.focus_toward(Edge::Bottom, window, cx)))
-        .on_action(cx.listener(|this, _: &SwapLeft, window, cx| this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Left, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &SwapRight, window, cx| this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Right, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &SwapUp, window, cx| this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Top, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &SwapDown, window, cx| this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Bottom, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MovePaneLeft, window, cx| this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Left, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MovePaneRight, window, cx| this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Right, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MovePaneUp, window, cx| this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Top, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MovePaneDown, window, cx| this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Bottom, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &Wider, window, cx| this.with_group(|this, g, window, cx| this.resize_pane(&g, true, STEP, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &Narrower, window, cx| this.with_group(|this, g, window, cx| this.resize_pane(&g, true, -STEP, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &Taller, window, cx| this.with_group(|this, g, window, cx| this.resize_pane(&g, false, STEP, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &Shorter, window, cx| this.with_group(|this, g, window, cx| this.resize_pane(&g, false, -STEP, window, cx), window, cx)))
+        .on_action(cx.listener(|this, _: &SwapLeft, window, cx| {
+            this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Left, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &SwapRight, window, cx| {
+            this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Right, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &SwapUp, window, cx| {
+            this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Top, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &SwapDown, window, cx| {
+            this.with_group(|this, g, window, cx| this.swap_pane(&g, Edge::Bottom, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MovePaneLeft, window, cx| {
+            this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Left, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MovePaneRight, window, cx| {
+            this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Right, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MovePaneUp, window, cx| {
+            this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Top, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MovePaneDown, window, cx| {
+            this.with_group(|this, g, window, cx| this.move_pane(&g, Edge::Bottom, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Wider, window, cx| {
+            this.with_group(|this, g, window, cx| this.resize_pane(&g, true, STEP, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Narrower, window, cx| {
+            this.with_group(|this, g, window, cx| this.resize_pane(&g, true, -STEP, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Taller, window, cx| {
+            this.with_group(|this, g, window, cx| this.resize_pane(&g, false, STEP, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &Shorter, window, cx| {
+            this.with_group(|this, g, window, cx| this.resize_pane(&g, false, -STEP, window, cx), window, cx)
+        }))
         .on_action(cx.listener(|this, _: &Equalize, window, cx| this.equalize(window, cx)))
         .on_action(cx.listener(|this, _: &ClosePane, window, cx| this.close_active_pane(window, cx)))
-        .on_action(cx.listener(|this, _: &FloatPane, window, cx| this.with_group(|this, g, window, cx| this.float_pane(&g, window, cx), window, cx)))
+        .on_action(
+            cx.listener(|this, _: &FloatPane, window, cx| {
+                this.with_group(|this, g, window, cx| this.float_pane(&g, window, cx), window, cx)
+            }),
+        )
         .on_action(cx.listener(|this, _: &EditLayout, window, cx| this.start_layout_editor(window, cx)))
         .on_action(cx.listener(|this, _: &ResetLayout, window, cx| this.reset_layout(window, cx)))
-        .on_action(cx.listener(|this, _: &MoveTabToSplitRight, window, cx| this.with_tab(|this, id, window, cx| this.split(&id, Edge::Right, false, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MoveTabToSplitDown, window, cx| this.with_tab(|this, id, window, cx| this.split(&id, Edge::Bottom, false, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MoveTabLeft, window, cx| this.with_tab(|this, id, window, cx| this.reorder(&id, -1, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MoveTabRight, window, cx| this.with_tab(|this, id, window, cx| this.reorder(&id, 1, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &CloseOtherTabs, window, cx| this.with_tab(|this, id, window, cx| this.close_tabs(&id, false, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &CloseTabsToRight, window, cx| this.with_tab(|this, id, window, cx| this.close_tabs(&id, true, window, cx), window, cx)))
-        .on_action(cx.listener(|this, _: &MinimizeTab, window, cx| this.with_tab(|this, id, window, cx| this.minimize(&id, false, window, cx), window, cx)))
+        .on_action(cx.listener(|this, _: &MoveTabToSplitRight, window, cx| {
+            this.with_tab(|this, id, window, cx| this.split(&id, Edge::Right, false, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MoveTabToSplitDown, window, cx| {
+            this.with_tab(|this, id, window, cx| this.split(&id, Edge::Bottom, false, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MoveTabLeft, window, cx| {
+            this.with_tab(|this, id, window, cx| this.reorder(&id, -1, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MoveTabRight, window, cx| {
+            this.with_tab(|this, id, window, cx| this.reorder(&id, 1, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &CloseOtherTabs, window, cx| {
+            this.with_tab(|this, id, window, cx| this.close_tabs(&id, false, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &CloseTabsToRight, window, cx| {
+            this.with_tab(|this, id, window, cx| this.close_tabs(&id, true, window, cx), window, cx)
+        }))
+        .on_action(cx.listener(|this, _: &MinimizeTab, window, cx| {
+            this.with_tab(|this, id, window, cx| this.minimize(&id, false, window, cx), window, cx)
+        }))
         .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_in_history(-1, window, cx)))
         .on_action(cx.listener(|this, _: &GoForward, window, cx| this.go_in_history(1, window, cx)))
         .on_action(cx.listener(|this, _: &MoveTabToWorkspace1, window, cx| this.move_tab_to_workspace_at(Some(0), window, cx)))
@@ -123,13 +165,23 @@ impl PaneWorkspace {
             .or_else(|| self.active_group())
     }
 
-    fn with_group(&mut self, run: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>), window: &mut Window, cx: &mut Context<Self>) {
+    fn with_group(
+        &mut self,
+        run: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(group) = self.keyboard_group(window) {
             run(self, group, window, cx);
         }
     }
 
-    fn with_tab(&mut self, run: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>), window: &mut Window, cx: &mut Context<Self>) {
+    fn with_tab(
+        &mut self,
+        run: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(id) = self.active_pane() {
             run(self, id, window, cx);
         }

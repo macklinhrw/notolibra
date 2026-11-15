@@ -6,7 +6,7 @@
 
 use super::Texture;
 use image_cache::pool::{Pool, Priority};
-use image_cache::thumbs::{ThumbnailCache, tier, TIERS};
+use image_cache::thumbs::{TIERS, ThumbnailCache, tier};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -45,7 +45,11 @@ pub struct Thumbnails {
 /// What [`Thumbnails::get`] has now.
 pub enum Thumb {
     /// The tier wanted, or a smaller one standing in.
-    Ready { texture: Texture, size: (u32, u32), exact: bool },
+    Ready {
+        texture: Texture,
+        size: (u32, u32),
+        exact: bool,
+    },
     Pending,
     /// No thumbnail can be made (missing file, a format nothing previews).
     Failed,
@@ -55,7 +59,11 @@ pub fn service() -> &'static Thumbnails {
     static SERVICE: OnceLock<Thumbnails> = OnceLock::new();
     SERVICE.get_or_init(|| {
         let root = crate::vaults::support_dir().map(Path::to_path_buf).unwrap_or_else(std::env::temp_dir);
-        Thumbnails { disk: ThumbnailCache::new(root.join("library-thumbnails"), image_cache::thumbs::DEFAULT_LIMIT), pool: Pool::new("thumbnail", 3), state: Mutex::default() }
+        Thumbnails {
+            disk: ThumbnailCache::new(root.join("library-thumbnails"), image_cache::thumbs::DEFAULT_LIMIT),
+            pool: Pool::new("thumbnail", 3),
+            state: Mutex::default(),
+        }
     })
 }
 

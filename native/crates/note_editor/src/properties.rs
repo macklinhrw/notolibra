@@ -9,18 +9,16 @@
 use std::{cell::Cell, collections::HashMap, rc::Rc};
 
 use gpui_kit::component::input::{
-    Backspace, Delete, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp,
-    MoveUp, OutdentInline, Textarea, TextareaState,
+    Backspace, Delete, Enter, Escape, IndentInline, Input, InputEvent, InputState, MoveDown, MovePageDown, MovePageUp, MoveUp,
+    OutdentInline, Textarea, TextareaState,
 };
 use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::{prelude::FluentBuilder as _, *};
-use ui::StyledExt as _;
 use note_model::completion::{CompletionRanking, WikiFile, match_wiki_files, wiki_query};
-use note_model::frontmatter::{
-    Frontmatter, Property, PropertyKind, PropertyValue, add_property, inspect_frontmatter, update_property,
-};
+use note_model::frontmatter::{Frontmatter, Property, PropertyKind, PropertyValue, add_property, inspect_frontmatter, update_property};
 use note_model::rename::page_link;
 use note_model::tags::{TagOption, clean_tag, match_tags, tag_query, tag_text};
+use ui::StyledExt as _;
 
 /// What the header asks the note pane to do.
 pub enum PropertiesEvent {
@@ -493,7 +491,16 @@ impl NoteProperties {
 
     // ----- Fields ---------------------------------------------------------
 
-    fn field(&mut self, key: &str, role: Role, name: &str, value: &str, multiline: bool, window: &mut Window, cx: &mut Context<Self>) -> Editor {
+    fn field(
+        &mut self,
+        key: &str,
+        role: Role,
+        name: &str,
+        value: &str,
+        multiline: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Editor {
         if let Some(field) = self.fields.get(key)
             && matches!(field.editor, Editor::Area(_)) == multiline
         {
@@ -509,13 +516,15 @@ impl NoteProperties {
             let state = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 6).placeholder(placeholder));
             state.update(cx, |state, cx| state.set_value(value.to_owned(), window, cx));
             let key = key_owned.clone();
-            let sub = cx.subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| this.on_field_event(&key, event, window, cx));
+            let sub = cx
+                .subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| this.on_field_event(&key, event, window, cx));
             (Editor::Area(state), sub)
         } else {
             let state = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
             state.update(cx, |state, cx| state.set_value(value.to_owned(), window, cx));
             let key = key_owned.clone();
-            let sub = cx.subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| this.on_field_event(&key, event, window, cx));
+            let sub = cx
+                .subscribe_in(&state, window, move |this, _, event: &InputEvent, window, cx| this.on_field_event(&key, event, window, cx));
             (Editor::Line(state), sub)
         };
         self.fields.insert(
@@ -580,8 +589,7 @@ impl NoteProperties {
                     _ => Vec::new(),
                 };
                 let field = self.fields.get_mut(key).unwrap();
-                let chips: Vec<String> =
-                    if field.pending.is_empty() { values } else { values[..values.len().saturating_sub(1)].to_vec() };
+                let chips: Vec<String> = if field.pending.is_empty() { values } else { values[..values.len().saturating_sub(1)].to_vec() };
                 field.pending = value.clone();
                 let mut next = chips;
                 if !value.is_empty() {
@@ -668,7 +676,13 @@ impl NoteProperties {
         let choices: Vec<Choice> = match mode {
             Mode::Wiki => match_wiki_files(&self.wiki_files, &text, self.ranking().as_ref())
                 .into_iter()
-                .map(|file| Choice { name: file.name.clone(), path: Some(file.path.clone()), count: 0, target: Some(file.target.clone()), create: false })
+                .map(|file| Choice {
+                    name: file.name.clone(),
+                    path: Some(file.path.clone()),
+                    count: 0,
+                    target: Some(file.target.clone()),
+                    create: false,
+                })
                 .collect(),
             Mode::Tag => match_tags(&self.tags, &text, &[], self.ranking().as_ref()).into_iter().map(choice_of).collect(),
         };
@@ -711,7 +725,8 @@ impl NoteProperties {
             _ => Vec::new(),
         };
         let exclude: Vec<&str> = values.iter().map(String::as_str).collect();
-        let mut choices: Vec<Choice> = match_tags(&self.tags, &pending, &exclude, self.ranking().as_ref()).into_iter().map(choice_of).collect();
+        let mut choices: Vec<Choice> =
+            match_tags(&self.tags, &pending, &exclude, self.ranking().as_ref()).into_iter().map(choice_of).collect();
         let clean = clean_tag(&pending);
         let excluded = |name: &str| values.iter().any(|tag| tag.trim_start_matches('#').to_lowercase() == name.to_lowercase());
         if let Some(clean) = &clean
@@ -1004,12 +1019,7 @@ impl NoteProperties {
                     // `.note-title-field > .property-error { margin: -12px 0 20px }`,
                     // collapsing with the title's 22px margin.
                     this.child(
-                        div()
-                            .mt(px(10.))
-                            .mb(px(20.))
-                            .text_style(::ui::Type::Body)
-                            .text_color(pal.warning)
-                            .child(self.title_error.clone()),
+                        div().mt(px(10.)).mb(px(20.)).text_style(::ui::Type::Body).text_color(pal.warning).child(self.title_error.clone()),
                     )
                 }
             })
@@ -1153,9 +1163,11 @@ impl NoteProperties {
     }
 
     fn wrap_reference(&self, key: &str, element: AnyElement, cx: &mut Context<Self>) -> AnyElement {
-        let (k1, k2, k3, k4, k5, k6, k7) = (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
+        let (k1, k2, k3, k4, k5, k6, k7) =
+            (key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned(), key.to_owned());
         let entity = cx.entity();
-        let (e1, e2, e3, e4, e5, e6, e7) = (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
+        let (e1, e2, e3, e4, e5, e6, e7) =
+            (entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone(), entity.clone());
         let key_for_selection = key.to_owned();
         let selection_entity = entity.clone();
         div()
@@ -1265,7 +1277,10 @@ impl NoteProperties {
         // A web address shows as a link that opens the page, and a wiki
         // link (`[[path|alias]]`) as its alias or file name, opening it;
         // the row's empty part edits it.
-        if role == Role::Text && (web_address(&editor.value(cx)) || wiki_link(&editor.value(cx)).is_some()) && !editor.focus_handle(cx).is_focused(window) {
+        if role == Role::Text
+            && (web_address(&editor.value(cx)) || wiki_link(&editor.value(cx)).is_some())
+            && !editor.focus_handle(cx).is_focused(window)
+        {
             let address = editor.value(cx);
             return self.render_link(&key, &address, Some(editor.focus_handle(cx)), cx);
         }
@@ -1323,7 +1338,16 @@ impl NoteProperties {
                     .child(shown)
                     .child({
                         let (bounds, key) = (self.link_bounds.clone(), key.to_owned());
-                        canvas(move |b, _, _| { bounds.borrow_mut().insert(key.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full()
+                        canvas(
+                            move |b, _, _| {
+                                bounds.borrow_mut().insert(key.clone(), b);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
                     }),
             )
             .when_some(edit, |this, focus| {
@@ -1395,7 +1419,13 @@ impl NoteProperties {
 
     /// A value chip in the note's link colours; `follow` opens it,
     /// `remove` deletes it.
-    fn chip(&self, id: String, text: String, follow: Option<Box<dyn Fn(&mut Window, &mut App)>>, remove: Option<Box<dyn Fn(&mut Window, &mut App)>>) -> AnyElement {
+    fn chip(
+        &self,
+        id: String,
+        text: String,
+        follow: Option<Box<dyn Fn(&mut Window, &mut App)>>,
+        remove: Option<Box<dyn Fn(&mut Window, &mut App)>>,
+    ) -> AnyElement {
         let pal = self.pal;
         ::ui::Chip::new(SharedString::from(format!("chip-{id}")), text)
             .large()
@@ -1431,7 +1461,8 @@ impl NoteProperties {
             let (text, follow) = match wiki_link(value) {
                 Some((target, label)) => {
                     let (entity, link) = (entity.clone(), page_link(&target));
-                    let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| entity.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
+                    let follow: Box<dyn Fn(&mut Window, &mut App)> =
+                        Box::new(move |_, cx| entity.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
                     (label, Some(follow))
                 }
                 None if web_address(value) => {
@@ -1458,7 +1489,8 @@ impl NoteProperties {
             let input = self.render_input(key, &editor, (1., 5.), window, cx);
             let input = self.wrap_reference(key, input, cx);
             // `flex: 1 1 65px; width: 65px; min-width: 50px`.
-            children.push(div().flex_grow(1.).flex_shrink(1.).flex_basis(px(65.)).w(px(65.)).min_w(px(50.)).child(input).into_any_element());
+            children
+                .push(div().flex_grow(1.).flex_shrink(1.).flex_basis(px(65.)).w(px(65.)).min_w(px(50.)).child(input).into_any_element());
         } else if values.is_empty() {
             children.push(div().px(px(5.)).py(px(4.)).text_color(pal.document_secondary).child("Empty").into_any_element());
         }
@@ -1478,7 +1510,8 @@ impl NoteProperties {
             let shown = value.strip_prefix('#').unwrap_or(value).to_owned();
             let link = page_link(value);
             let follow = entity.clone();
-            let follow: Box<dyn Fn(&mut Window, &mut App)> = Box::new(move |_, cx| follow.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
+            let follow: Box<dyn Fn(&mut Window, &mut App)> =
+                Box::new(move |_, cx| follow.update(cx, |_, cx| cx.emit(PropertiesEvent::Follow(link.clone()))));
             let remove: Option<Box<dyn Fn(&mut Window, &mut App)>> = editable.then(|| {
                 let entity = entity.clone();
                 let values = values.clone();
@@ -1531,19 +1564,23 @@ impl NoteProperties {
                         });
                     }
                 })
-                .child(div().flex_1().min_w_0().px(px(6.)).py(px(2.)).child(self.wrap_reference(
-                    &key,
-                    Input::new(state)
-                        .appearance(false)
-                        .with_size(Size::Small)
-                        .w_full()
-                        .px_0()
-                        .py_0()
-                        .text_size(px(16.))
-                        .line_height(px(24.))
-                        .into_any_element(),
-                    cx,
-                )))
+                .child(
+                    div().flex_1().min_w_0().px(px(6.)).py(px(2.)).child(
+                        self.wrap_reference(
+                            &key,
+                            Input::new(state)
+                                .appearance(false)
+                                .with_size(Size::Small)
+                                .w_full()
+                                .px_0()
+                                .py_0()
+                                .text_size(px(16.))
+                                .line_height(px(24.))
+                                .into_any_element(),
+                            cx,
+                        ),
+                    ),
+                )
                 .when(!pending.is_empty(), |this| {
                     this.child(
                         // Not a tab stop: the field keeps focus.
@@ -1616,16 +1653,12 @@ impl NoteProperties {
             .gap(px(6.))
             .mt(px(12.))
             .child(div().flex_1().min_w(px(110.)).child(::ui::TextField::new(&self.add_name)))
-            .child(
-                ::ui::Select::new("property-type")
-                    .options(KINDS.map(|(label, _)| label))
-                    .selected(Some(current))
-                    .w(px(112.))
-                    .on_change(cx.listener(|this, index: &usize, _, cx| {
-                        this.add_kind = KINDS[*index].1;
-                        cx.notify();
-                    })),
-            )
+            .child(::ui::Select::new("property-type").options(KINDS.map(|(label, _)| label)).selected(Some(current)).w(px(112.)).on_change(
+                cx.listener(|this, index: &usize, _, cx| {
+                    this.add_kind = KINDS[*index].1;
+                    cx.notify();
+                }),
+            ))
             .child(
                 ::ui::Button::new("create-property")
                     .icon("check")
@@ -1633,16 +1666,10 @@ impl NoteProperties {
                     .tooltip_with(::ui::Tip::new("Add property").shortcut("↵"))
                     .on_click(cx.listener(|this, _, window, cx| this.submit_add(window, cx))),
             )
-            .child(
-                ::ui::Button::new("cancel-property")
-                    .icon("x")
-                    .quiet()
-                    .tooltip("Cancel")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.adding = false;
-                        cx.notify();
-                    })),
-            )
+            .child(::ui::Button::new("cancel-property").icon("x").quiet().tooltip("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                this.adding = false;
+                cx.notify();
+            })))
             .into_any_element()
     }
 
@@ -1661,7 +1688,12 @@ impl NoteProperties {
             let name = format!("{}{}{}", if choice.create { "Add " } else { "" }, if tags { "#" } else { "" }, choice.name);
             let detail = if choice.create { Some("New page reference".to_owned()) } else { choice.path.clone() };
             let count = (!choice.create && tags && (choice.count > 0 || choice.path.is_none())).then(|| {
-                div().flex().items_center().gap(px(4.)).child(::ui::Icon::new("tag").size(::ui::IconSize::Xs)).child(choice.count.to_string())
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .child(::ui::Icon::new("tag").size(::ui::IconSize::Xs))
+                    .child(choice.count.to_string())
             });
             // The field keeps focus (and its caret) while choosing.
             ::ui::MenuRow::new(("suggestion", index), name)
@@ -1675,11 +1707,15 @@ impl NoteProperties {
             deferred(
                 anchored().position(position).snap_to_window_with_margin(px(8.)).child(
                     div().id("tag-suggestions").occlude().child(
-                        ::ui::Panel::popover()
-                            .w(px(360.))
-                            .p(px(4.))
-                            .child(div().flex().flex_col().children(rows))
-                            .child(div().px(px(8.)).pt(px(6.)).pb(px(2.)).text_style(::ui::Type::Caption).text_color(pal.muted_foreground).child(popup.status.clone())),
+                        ::ui::Panel::popover().w(px(360.)).p(px(4.)).child(div().flex().flex_col().children(rows)).child(
+                            div()
+                                .px(px(8.))
+                                .pt(px(6.))
+                                .pb(px(2.))
+                                .text_style(::ui::Type::Caption)
+                                .text_color(pal.muted_foreground)
+                                .child(popup.status.clone()),
+                        ),
                     ),
                 ),
             )
@@ -1701,29 +1737,31 @@ impl NoteProperties {
         let monday = crate::appearance::settings(cx).calendar_monday;
         let page = crate::month_page::month_page(self.calendar_month, monday, &today, chosen.as_deref(), false);
         let keys = page.keys;
-        let grid = ::ui::MonthGrid::new("date-calendar-days").weekdays(page.weekdays).days(page.cells).cell_height(px(30.)).on_choose(cx.listener(
-            move |this, index: &usize, _, cx| {
+        let grid = ::ui::MonthGrid::new("date-calendar-days").weekdays(page.weekdays).days(page.cells).cell_height(px(30.)).on_choose(
+            cx.listener(move |this, index: &usize, _, cx| {
                 if let Some(name) = this.calendar_for.take() {
                     this.change(&name, PropertyValue::Text(keys[*index].clone()), cx);
                 }
                 cx.notify();
-            },
-        ));
+            }),
+        );
         Some(
             deferred(
                 anchored().position(point(anchor.right() - px(260.), anchor.bottom() + px(4.))).snap_to_window_with_margin(px(8.)).child(
-                    div().id("date-calendar").occlude().child(::ui::Panel::popover().w(px(260.)).p(px(12.)).child(
-                        ::ui::Calendar::new("date-calendar-month", self.calendar_month.title())
-                            .grid(grid)
-                            .on_month(cx.listener(|this, delta: &i32, _, cx| {
-                                this.calendar_month = this.calendar_month.offset(i64::from(*delta));
-                                cx.notify();
-                            }))
-                            .on_today(cx.listener(|this, _: &(), _, cx| {
-                                this.calendar_month = crate::month_page::month_of(None, &crate::clock::today());
-                                cx.notify();
-                            })),
-                    )),
+                    div().id("date-calendar").occlude().child(
+                        ::ui::Panel::popover().w(px(260.)).p(px(12.)).child(
+                            ::ui::Calendar::new("date-calendar-month", self.calendar_month.title())
+                                .grid(grid)
+                                .on_month(cx.listener(|this, delta: &i32, _, cx| {
+                                    this.calendar_month = this.calendar_month.offset(i64::from(*delta));
+                                    cx.notify();
+                                }))
+                                .on_today(cx.listener(|this, _: &(), _, cx| {
+                                    this.calendar_month = crate::month_page::month_of(None, &crate::clock::today());
+                                    cx.notify();
+                                })),
+                        ),
+                    ),
                 ),
             )
             .with_priority(1)
@@ -1829,11 +1867,14 @@ impl Render for NoteProperties {
             .on_action(|_: &Backspace, _, cx| cx.stop_propagation())
             .on_action(|_: &Delete, _, cx| cx.stop_propagation())
             // Clicking the header's background blurs its fields.
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| {
-                if !window.default_prevented() {
-                    this.blur(window, cx);
-                }
-            }));
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| {
+                    if !window.default_prevented() {
+                        this.blur(window, cx);
+                    }
+                }),
+            );
         if let Some(message) = self.warning {
             return root.child(self.render_warning(message, cx));
         }
@@ -1851,9 +1892,8 @@ impl Render for NoteProperties {
         }
         let can_add = valid.as_ref().is_none_or(|(_, can_add)| *can_add);
         let add = (!self.collapsed && self.editable && (self.adding || can_add)).then(|| self.render_add(window, cx));
-        let error = (!self.collapsed && !self.error.is_empty()).then(|| {
-            div().mt(px(13.)).text_style(::ui::Type::Body).text_color(pal.warning).child(self.error.clone())
-        });
+        let error = (!self.collapsed && !self.error.is_empty())
+            .then(|| div().mt(px(13.)).text_style(::ui::Type::Body).text_color(pal.warning).child(self.error.clone()));
         let popup = self.render_popup(cx);
         let calendar = self.render_calendar(cx);
         let heading = show_heading.then(|| self.render_heading(cx));
@@ -1908,8 +1948,15 @@ fn wiki_link(value: &str) -> Option<(String, String)> {
     let path = target.split('#').next().unwrap_or(target);
     let name = path.rsplit('/').next().unwrap_or(path);
     // `get`: a name ending in a character wider than a byte ("…ありがとう") has no byte boundary 3 from its end.
-    let name = if name.len() > 3 && name.get(name.len() - 3..).is_some_and(|ext| ext.eq_ignore_ascii_case(".md")) { &name[..name.len() - 3] } else { name };
-    let label = alias.filter(|a| !a.is_empty()).map(str::to_owned).unwrap_or_else(|| note_model::rename::decode_uri_component(name).unwrap_or_else(|| name.to_owned()));
+    let name = if name.len() > 3 && name.get(name.len() - 3..).is_some_and(|ext| ext.eq_ignore_ascii_case(".md")) {
+        &name[..name.len() - 3]
+    } else {
+        name
+    };
+    let label = alias
+        .filter(|a| !a.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| note_model::rename::decode_uri_component(name).unwrap_or_else(|| name.to_owned()));
     (!label.is_empty()).then(|| (target.to_owned(), label))
 }
 
@@ -1931,7 +1978,8 @@ mod tests {
         add_create(&mut choices, "something");
         assert_eq!(created(&choices), Some(0));
         // One starts with it: adding follows, within the rows shown.
-        let mut choices: Vec<Choice> = std::iter::once(page("Something else")).chain((0..10).map(|i| page(&format!("About something {i}")))).collect();
+        let mut choices: Vec<Choice> =
+            std::iter::once(page("Something else")).chain((0..10).map(|i| page(&format!("About something {i}")))).collect();
         add_create(&mut choices, "something");
         assert_eq!(created(&choices), Some(Popup::ROWS - 1));
         let mut choices = vec![page("Something else")];
@@ -1942,7 +1990,10 @@ mod tests {
     #[test]
     fn wiki_links_show_their_name() {
         let pdf = "[[/20-29 Projects/Teaching/papers 2026/From Knowing to Teaching.pdf]]";
-        assert_eq!(wiki_link(pdf), Some(("/20-29 Projects/Teaching/papers 2026/From Knowing to Teaching.pdf".into(), "From Knowing to Teaching.pdf".into())));
+        assert_eq!(
+            wiki_link(pdf),
+            Some(("/20-29 Projects/Teaching/papers 2026/From Knowing to Teaching.pdf".into(), "From Knowing to Teaching.pdf".into()))
+        );
         assert_eq!(wiki_link(" [[2026-10-24]] ").map(|l| l.1), Some("2026-10-24".into()));
         assert_eq!(wiki_link("[[Notes/Idea.md#Part|the idea]]").map(|l| l.1), Some("the idea".into()));
         assert_eq!(wiki_link("[[Notes/Idea#Part]]").map(|l| l.1), Some("Idea".into()));

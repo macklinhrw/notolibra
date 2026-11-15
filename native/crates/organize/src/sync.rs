@@ -42,7 +42,9 @@ pub trait Transport {
 /// after any path the address has.
 pub fn endpoint(base: &str, route: &str) -> Result<String, String> {
     let uri: ureq::http::Uri = base.trim().parse().map_err(|_| "The sync server address isn’t a valid URL.".to_owned())?;
-    let (Some(scheme), Some(authority)) = (uri.scheme_str(), uri.authority()) else { return Err("The sync server address isn’t a valid URL.".into()) };
+    let (Some(scheme), Some(authority)) = (uri.scheme_str(), uri.authority()) else {
+        return Err("The sync server address isn’t a valid URL.".into());
+    };
     let host = authority.host();
     let local = matches!(host, "localhost" | "127.0.0.1" | "[::1]" | "::1");
     if scheme != "https" && !(scheme == "http" && local) {
@@ -87,7 +89,10 @@ impl Transport for HttpTransport {
         }
         if !(200..300).contains(&status) {
             let detail: String = text.chars().take(200).collect();
-            return Err(format!("The sync server answered {status}{}.", if detail.is_empty() { String::new() } else { format!(": {detail}") }));
+            return Err(format!(
+                "The sync server answered {status}{}.",
+                if detail.is_empty() { String::new() } else { format!(": {detail}") }
+            ));
         }
         serde_json::from_str(&text).map_err(|error| format!("The sync server's answer isn't JSON ({error})."))
     }
@@ -99,7 +104,8 @@ pub fn push(transport: &dyn Transport, client_id: &str, outbox: &[Outgoing]) -> 
     for batch in outbox.chunks(500).take(200) {
         let changes: Vec<Value> = batch.iter().map(wire_change).collect();
         let result = transport.call("/sync/push", &json!({ "clientId": client_id, "changes": changes }))?;
-        let acknowledged = result.get("acknowledgedThrough").and_then(Value::as_f64).map(|v| v as i64).unwrap_or(batch.last().map_or(0, |c| c.sequence));
+        let acknowledged =
+            result.get("acknowledgedThrough").and_then(Value::as_f64).map(|v| v as i64).unwrap_or(batch.last().map_or(0, |c| c.sequence));
         through = Some(acknowledged);
     }
     Ok(through)
@@ -138,7 +144,14 @@ pub fn acknowledge(store: &mut TaskStore, through: i64) {
 /// `write`: synced rows into the task notes, parents before their
 /// sub-tasks, in the hub's order: new tasks, edits, moves and deletions.
 /// The phone's changes aren't steps to undo here.
-pub fn write_rows(store: &mut TaskStore, notes: &mut dyn Notes, index: &TaskIndex, rows: &[Row], today: &str, zone: Zone) -> Result<(), String> {
+pub fn write_rows(
+    store: &mut TaskStore,
+    notes: &mut dyn Notes,
+    index: &TaskIndex,
+    rows: &[Row],
+    today: &str,
+    zone: Zone,
+) -> Result<(), String> {
     let depth = |row: &Row| {
         let mut depth = 0;
         let mut seen = std::collections::HashSet::new();
@@ -155,7 +168,10 @@ pub fn write_rows(store: &mut TaskStore, notes: &mut dyn Notes, index: &TaskInde
     let mut ordered: Vec<&Row> = rows.iter().collect();
     ordered.sort_by(|a, b| {
         let position = |r: &Row| r.get("position").and_then(Value::as_f64).unwrap_or(0.);
-        depth(a).cmp(&depth(b)).then(position(a).partial_cmp(&position(b)).unwrap_or(std::cmp::Ordering::Equal)).then_with(|| str_field(a, "time").unwrap_or("99").cmp(str_field(b, "time").unwrap_or("99")))
+        depth(a)
+            .cmp(&depth(b))
+            .then(position(a).partial_cmp(&position(b)).unwrap_or(std::cmp::Ordering::Equal))
+            .then_with(|| str_field(a, "time").unwrap_or("99").cmp(str_field(b, "time").unwrap_or("99")))
     });
     let mut actions = Actions { store, notes, today: today.to_owned(), history: false };
     for row in ordered {
@@ -185,7 +201,8 @@ pub fn write_rows(store: &mut TaskStore, notes: &mut dyn Notes, index: &TaskInde
             actions.update(&reference, &patch, description.as_deref())?;
         }
         let parent_now = index.parent_of(task).and_then(|p| p.id.clone());
-        if task.path != path || task.section.as_deref() != str_field(row, "section") || parent_now.as_deref() != str_field(row, "parent_id") {
+        if task.path != path || task.section.as_deref() != str_field(row, "section") || parent_now.as_deref() != str_field(row, "parent_id")
+        {
             actions.move_to(&reference, &path, &placement())?;
         }
     }
@@ -204,7 +221,11 @@ impl TokenStore {
     }
 
     fn read(&self) -> serde_json::Map<String, Value> {
-        std::fs::read_to_string(&self.file).ok().and_then(|text| serde_json::from_str::<Value>(&text).ok()).and_then(|v| v.as_object().cloned()).unwrap_or_default()
+        std::fs::read_to_string(&self.file)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .and_then(|v| v.as_object().cloned())
+            .unwrap_or_default()
     }
 
     pub fn set(&self, vault: &str, token: Option<&str>) -> Result<(), String> {
@@ -349,7 +370,11 @@ mod tests {
                 };
                 let text = answer.to_string();
                 let mut stream = stream;
-                let _ = write!(stream, "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}", text.len());
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{text}",
+                    text.len()
+                );
             }
         });
         format!("http://127.0.0.1:{}", address.port())
@@ -358,7 +383,10 @@ mod tests {
     /// One whole run against the stand-in, as the app's controller runs it.
     fn run(store: &mut TaskStore, notes: &mut MemoryNotes, transport: &dyn Transport, now: &str) -> Result<(), String> {
         let zone = store.zone;
-        let index = TaskIndex::from_contents("Tasks", &notes.files.iter().filter(|(p, _)| p.starts_with("Tasks/")).map(|(p, c)| (p.clone(), c.clone())).collect::<Vec<_>>());
+        let index = TaskIndex::from_contents(
+            "Tasks",
+            &notes.files.iter().filter(|(p, _)| p.starts_with("Tasks/")).map(|(p, c)| (p.clone(), c.clone())).collect::<Vec<_>>(),
+        );
         if let Some(next) = observe_local(&store.data, &index, now, zone) {
             store.set_data(next);
         }
@@ -385,7 +413,10 @@ mod tests {
         let zone = Zone::UsRules(-480);
         let mut notes = MemoryNotes { folder: "Tasks".into(), ..MemoryNotes::default() };
         notes.files.insert("Tasks/Inbox.md".into(), "- [ ] Call bank #errands 📅 2026-10-06 🆔 bank\n".into());
-        notes.files.insert("Tasks/Weekdays.md".into(), "## Morning\n- [ ] Shower #care ⏰ 07:30 ⏱ 20m 🔁 every weekday 📅 2026-10-05 🆔 shower\n".into());
+        notes.files.insert(
+            "Tasks/Weekdays.md".into(),
+            "## Morning\n- [ ] Shower #care ⏰ 07:30 ⏱ 20m 🔁 every weekday 📅 2026-10-05 🆔 shower\n".into(),
+        );
         let data = with_completion(&TaskData::default(), "shower", "2026-10-05", "2026-10-05T14:40:00.000Z");
         let mut store = TaskStore::new("Tasks", data, zone, Arc::new(|| 1_791_186_300_000));
         // A wrong token is refused.
@@ -395,7 +426,11 @@ mod tests {
         run(&mut store, &mut notes, &transport, "2026-10-05T15:00:00.000Z").unwrap();
         {
             let hub = hub.lock().unwrap();
-            let sent: Vec<(String, String)> = hub.log.iter().map(|c| (c["entityType"].as_str().unwrap().to_owned(), c["entityId"].as_str().unwrap().to_owned())).collect();
+            let sent: Vec<(String, String)> = hub
+                .log
+                .iter()
+                .map(|c| (c["entityType"].as_str().unwrap().to_owned(), c["entityId"].as_str().unwrap().to_owned()))
+                .collect();
             assert!(sent.contains(&("task".into(), "bank".into())) && sent.contains(&("task".into(), "shower".into())));
             assert!(sent.contains(&("task_completion".into(), "completion:shower:2026-10-05".into())));
             assert!(hub.authorizations.iter().all(|a| a == "Bearer secret" || a == "Bearer nope"));
@@ -410,9 +445,24 @@ mod tests {
             retimed["field_updated_at"]["time"] = json!("2026-10-05T16:00:00.000Z");
             retimed["updated_at"] = json!("2026-10-05T16:00:00.000Z");
             let mut walk = crate::rows::row([
-                ("id", json!("walk")), ("title", json!("Walk")), ("notes", Value::Null), ("project", json!("Weekdays")), ("section", json!("Morning")), ("parent_id", Value::Null),
-                ("labels", json!(["movement"])), ("priority", json!(4)), ("date", json!("2026-10-05")), ("time", json!("09:00")), ("duration", json!(30)), ("recurrence", Value::Null),
-                ("starts_on", Value::Null), ("ends_on", Value::Null), ("completed_at", Value::Null), ("position", json!(5)), ("created_at", json!("2026-10-05T16:00:00.000Z")), ("deleted_at", Value::Null),
+                ("id", json!("walk")),
+                ("title", json!("Walk")),
+                ("notes", Value::Null),
+                ("project", json!("Weekdays")),
+                ("section", json!("Morning")),
+                ("parent_id", Value::Null),
+                ("labels", json!(["movement"])),
+                ("priority", json!(4)),
+                ("date", json!("2026-10-05")),
+                ("time", json!("09:00")),
+                ("duration", json!(30)),
+                ("recurrence", Value::Null),
+                ("starts_on", Value::Null),
+                ("ends_on", Value::Null),
+                ("completed_at", Value::Null),
+                ("position", json!(5)),
+                ("created_at", json!("2026-10-05T16:00:00.000Z")),
+                ("deleted_at", Value::Null),
             ]);
             walk = crate::rows::stamp_row(None, walk, "2026-10-05T16:00:00.000Z");
             let sequence = hub.log.len() as i64;

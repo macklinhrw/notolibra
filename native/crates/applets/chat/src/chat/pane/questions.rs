@@ -83,11 +83,23 @@ impl ChatPane {
 
     /// A question's answer, if it has one: typed text wins over choices.
     fn resolved(&self, index: usize, question: &ChatQuestion, cx: &App) -> Option<Vec<String>> {
-        let typed = if index == self.answering.index { self.typed_now(cx) } else { self.answering.typed.get(&question.id).map(|t| t.trim().to_owned()).unwrap_or_default() };
+        let typed = if index == self.answering.index {
+            self.typed_now(cx)
+        } else {
+            self.answering.typed.get(&question.id).map(|t| t.trim().to_owned()).unwrap_or_default()
+        };
         if question.other && !typed.is_empty() {
             return Some(vec![typed]);
         }
-        let picks: Vec<String> = self.answering.picks.get(&question.id).cloned().unwrap_or_default().into_iter().filter(|p| question.options.iter().any(|o| &o.label == p)).collect();
+        let picks: Vec<String> = self
+            .answering
+            .picks
+            .get(&question.id)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|p| question.options.iter().any(|o| &o.label == p))
+            .collect();
         if picks.is_empty() {
             None
         } else if question.multi_select {
@@ -184,7 +196,9 @@ impl ChatPane {
         let (Some(thread), Some(request)) = (self.thread.clone(), self.answering.request.clone()) else { return };
         self.answering.responding = true;
         self.answering.advancing = None;
-        let update = self.hub.update(cx, |hub, cx| hub.command(Command::Respond { thread, request, decision: ApprovalDecision::Accept, answers: Some(answers) }, cx));
+        let update = self.hub.update(cx, |hub, cx| {
+            hub.command(Command::Respond { thread, request, decision: ApprovalDecision::Accept, answers: Some(answers) }, cx)
+        });
         self.error = update.errors.last().cloned();
         if self.error.is_some() {
             self.answering.responding = false;
@@ -202,7 +216,13 @@ impl ChatPane {
     /// 1–9 choose an option while the composer doesn't have the keys.
     pub(super) fn question_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let modifiers = &event.keystroke.modifiers;
-        if !self.answering() || self.answering.collapsed || modifiers.platform || modifiers.control || modifiers.alt || self.composer.focus_handle(cx).is_focused(window) {
+        if !self.answering()
+            || self.answering.collapsed
+            || modifiers.platform
+            || modifiers.control
+            || modifiers.alt
+            || self.composer.focus_handle(cx).is_focused(window)
+        {
             return;
         }
         let Some(digit) = event.keystroke.key.parse::<usize>().ok().filter(|d| (1..=9).contains(d)) else { return };
@@ -232,7 +252,11 @@ impl ChatPane {
         let index = self.answering.index;
         let question = questions.get(index)?;
         let last = index + 1 >= questions.len();
-        let ready = if last { questions.iter().enumerate().all(|(i, q)| self.resolved(i, q, cx).is_some()) } else { self.resolved(index, question, cx).is_some() };
+        let ready = if last {
+            questions.iter().enumerate().all(|(i, q)| self.resolved(i, q, cx).is_some())
+        } else {
+            self.resolved(index, question, cx).is_some()
+        };
         let label = if self.answering.responding {
             "Submitting…"
         } else if !last {
@@ -248,7 +272,14 @@ impl ChatPane {
                 .items_center()
                 .gap(px(6.))
                 .when(index > 0, |d| {
-                    d.child(::ui::Button::new("chat-question-previous").label("Previous").outline().small().disabled(self.answering.responding).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.previous_question(cx))))
+                    d.child(
+                        ::ui::Button::new("chat-question-previous")
+                            .label("Previous")
+                            .outline()
+                            .small()
+                            .disabled(self.answering.responding)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.previous_question(cx))),
+                    )
                 })
                 .child(
                     ::ui::Button::new("chat-question-submit")
@@ -297,24 +328,51 @@ impl ChatPane {
             .items_center()
             .gap(px(6.))
             .min_w_0()
-            .when(!question.header.is_empty(), |d| d.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(question.header.clone())))
+            .when(!question.header.is_empty(), |d| {
+                d.child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).child(question.header.clone()))
+            })
             .when(!open || question.header.is_empty(), |d| {
-                d.child(div().flex_1().min_w_0().text_color(pal.document_secondary).whitespace_nowrap().overflow_hidden().text_ellipsis().child(question.question.clone()))
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(pal.document_secondary)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(question.question.clone()),
+                )
             });
         let body = div()
             .text_color(pal.foreground.opacity(0.85))
             .child(MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), text_width))
-            .when(question.multi_select, |d| d.child(div().mt(px(4.)).text_style(::ui::Type::Small).text_color(pal.document_secondary).child("Select one or more options.")))
+            .when(question.multi_select, |d| {
+                d.child(
+                    div().mt(px(4.)).text_style(::ui::Type::Small).text_color(pal.document_secondary).child("Select one or more options."),
+                )
+            })
             .when(!question.options.is_empty(), |d| d.child(options));
         Some(
             ::ui::Banner::new("chat-question")
                 .icon(div())
                 .content(header)
-                .when(questions.len() > 1, |b| b.action(div().text_style(::ui::Type::Caption).font_weight(FontWeight::MEDIUM).text_color(pal.muted_foreground).tabular_nums().child(format!("{}/{}", index + 1, questions.len()))))
-                .collapsible(open, cx.listener(|this, open: &bool, _, cx| {
-                    this.answering.collapsed = !*open;
-                    cx.notify();
-                }))
+                .when(questions.len() > 1, |b| {
+                    b.action(
+                        div()
+                            .text_style(::ui::Type::Caption)
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(pal.muted_foreground)
+                            .tabular_nums()
+                            .child(format!("{}/{}", index + 1, questions.len())),
+                    )
+                })
+                .collapsible(
+                    open,
+                    cx.listener(|this, open: &bool, _, cx| {
+                        this.answering.collapsed = !*open;
+                        cx.notify();
+                    }),
+                )
                 .on_dismiss("Dismiss question without answering", cx.listener(|this, _: &ClickEvent, _, cx| this.dismiss_question(cx)))
                 .body(body),
         )

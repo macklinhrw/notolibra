@@ -12,7 +12,9 @@ fn run(call: Call, cx: &mut App) -> Task<ToolResult> {
 
 /// The Planning rules entry a proposed change follows.
 fn rule() -> Value {
-    string("Optional: the Planning rules entry this change follows, as the note names it (\"Sleep anchor\"). Shown to the user with the proposal.")
+    string(
+        "Optional: the Planning rules entry this change follows, as the note names it (\"Sleep anchor\"). Shown to the user with the proposal.",
+    )
 }
 
 /// `schema` with `rule` added.
@@ -22,7 +24,6 @@ fn with_rule(mut schema: Value) -> Value {
     }
     schema
 }
-
 
 fn day() -> Value {
     string("Date, YYYY-MM-DD.")
@@ -88,7 +89,12 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Tasks,
             effect: Effect::Reads,
             description: "Find tasks by text, project or label, with their id, next date, time, length, recurrence and project. Also lists the projects.",
-            schema: || (json!({ "query": string("Words in the title or description."), "project": string("Project name, or \"Inbox\"."), "label": string("A label, without #."), "include_completed": { "type": "boolean" } }), &[]),
+            schema: || {
+                (
+                    json!({ "query": string("Words in the title or description."), "project": string("Project name, or \"Inbox\"."), "label": string("A label, without #."), "include_completed": { "type": "boolean" } }),
+                    &[],
+                )
+            },
             title: |_, running| verb(running, "Looked up tasks", "Looking up tasks"),
             run,
         },
@@ -97,8 +103,21 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Tasks,
             effect: Effect::Changes,
             description: "Add a task: an inbox to-do, a dated or timed block, or a routine (with `recurrence`). Make it atomic: one outcome. Answers with the new task's id. An undated to-do is added at once; one with a date, time or repeat is proposed, not applied: it adds a numbered row to this chat's proposal, which the user reviews and applies in Today, the calendar or the card under your reply.",
-            schema: || (with_rule(fields(json!({ "title": { "type": "string" }, "project": string("Project name; omit for the Inbox. A new name creates the project."), "section": { "type": "string" } }))), &["title"]),
-            title: |args, running| format!("{} {}", verb(running, "Added", "Adding"), args.text("title").map(|t| format!("“{t}”")).unwrap_or_else(|| "a task".into())),
+            schema: || {
+                (
+                    with_rule(fields(
+                        json!({ "title": { "type": "string" }, "project": string("Project name; omit for the Inbox. A new name creates the project."), "section": { "type": "string" } }),
+                    )),
+                    &["title"],
+                )
+            },
+            title: |args, running| {
+                format!(
+                    "{} {}",
+                    verb(running, "Added", "Adding"),
+                    args.text("title").map(|t| format!("“{t}”")).unwrap_or_else(|| "a task".into())
+                )
+            },
             run,
         },
         Tool {
@@ -116,7 +135,13 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Changes,
             description: "Record a task as done (or `done: false` to reopen). For a routine, give the occurrence `date`; the completion ledger is what counts as done.",
             schema: || (json!({ "id": id(), "date": day(), "done": { "type": "boolean" } }), &["id"]),
-            title: |args, running| if args.get("done") == Some(&Value::Bool(false)) { verb(running, "Reopened a task", "Reopening a task") } else { verb(running, "Completed a task", "Completing a task") },
+            title: |args, running| {
+                if args.get("done") == Some(&Value::Bool(false)) {
+                    verb(running, "Reopened a task", "Reopening a task")
+                } else {
+                    verb(running, "Completed a task", "Completing a task")
+                }
+            },
             run,
         },
         Tool {
@@ -127,7 +152,15 @@ pub fn tools() -> Vec<Tool> {
             schema: || (json!({ "id": id(), "date": day(), "skip": { "type": "boolean" }, "rule": rule() }), &["id", "date"]),
             title: |args, running| {
                 let restore = args.get("skip") == Some(&Value::Bool(false));
-                format!("{} a task on {}", if restore { verb(running, "Proposed restoring", "Proposing to restore") } else { verb(running, "Proposed skipping", "Proposing to skip") }, on(args, "date", "a day"))
+                format!(
+                    "{} a task on {}",
+                    if restore {
+                        verb(running, "Proposed restoring", "Proposing to restore")
+                    } else {
+                        verb(running, "Proposed skipping", "Proposing to skip")
+                    },
+                    on(args, "date", "a day")
+                )
             },
             run,
         },
@@ -136,8 +169,15 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Tasks,
             effect: Effect::Changes,
             description: "Move or retime one day's occurrence of a routine: another day (`new_date`), start `time` or `duration`. With none of them, puts that day back on its routine time. Tasks placed in that day's block stay in it. Proposed, not applied: it adds a numbered row to this chat's proposal, which the user reviews and applies in Today, the calendar or the card under your reply.",
-            schema: || (json!({ "id": id(), "date": string("The occurrence's own date."), "new_date": day(), "time": time(), "duration": duration(), "rule": rule() }), &["id", "date"]),
-            title: |args, running| format!("{} a task on {}", verb(running, "Proposed moving", "Proposing to move"), on(args, "date", "a day")),
+            schema: || {
+                (
+                    json!({ "id": id(), "date": string("The occurrence's own date."), "new_date": day(), "time": time(), "duration": duration(), "rule": rule() }),
+                    &["id", "date"],
+                )
+            },
+            title: |args, running| {
+                format!("{} a task on {}", verb(running, "Proposed moving", "Proposing to move"), on(args, "date", "a day"))
+            },
             run,
         },
         Tool {
@@ -145,8 +185,17 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Tasks,
             effect: Effect::Changes,
             description: "Change a routine from `date` on (this and following days), keeping earlier days as they were. Proposed, not applied: it adds a numbered row to this chat's proposal, which the user reviews and applies in Today, the calendar or the card under your reply.",
-            schema: || (with_rule(fields(json!({ "id": id(), "title": { "type": "string" }, "date": string("The first day the change applies to.") }))), &["id", "date"]),
-            title: |args, running| format!("{} a routine from {} on", verb(running, "Proposed changing", "Proposing to change"), on(args, "date", "a day")),
+            schema: || {
+                (
+                    with_rule(fields(
+                        json!({ "id": id(), "title": { "type": "string" }, "date": string("The first day the change applies to.") }),
+                    )),
+                    &["id", "date"],
+                )
+            },
+            title: |args, running| {
+                format!("{} a routine from {} on", verb(running, "Proposed changing", "Proposing to change"), on(args, "date", "a day"))
+            },
             run,
         },
         Tool {
@@ -155,7 +204,9 @@ pub fn tools() -> Vec<Tool> {
             effect: Effect::Changes,
             description: "Put a day back to its routines: restores skipped occurrences and undoes moves on that day. Proposed, not applied: it adds a numbered row to this chat's proposal, which the user reviews and applies in Today, the calendar or the card under your reply.",
             schema: || (json!({ "date": day(), "rule": rule() }), &["date"]),
-            title: |args, running| format!("{} {} to its routines", verb(running, "Proposed resetting", "Proposing to reset"), on(args, "date", "the day")),
+            title: |args, running| {
+                format!("{} {} to its routines", verb(running, "Proposed resetting", "Proposing to reset"), on(args, "date", "the day"))
+            },
             run,
         },
         Tool {
@@ -163,8 +214,19 @@ pub fn tools() -> Vec<Tool> {
             category: Category::Tasks,
             effect: Effect::Changes,
             description: "Place a to-do in a block: one day's occurrence of a timed routine (`block` is the routine's id, `date` the occurrence's own date, default today), or `block: null` to take it out. A one-off task placed in a block is dated that day and loses its own time. The task's `duration` is its estimate. Proposed, not applied: it adds a numbered row to this chat's proposal, which the user reviews and applies in Today, the calendar or the card under your reply.",
-            schema: || (json!({ "id": id(), "block": { "type": ["string", "null"], "description": "The routine's id (🆔), from tasks_schedule; null takes the task out of its block." }, "date": day(), "rule": rule() }), &["id", "block"]),
-            title: |args, running| format!("{} a task in a block{}", verb(running, "Proposed placing", "Proposing to place"), args.text("date").map(|d| format!(" on {d}")).unwrap_or_default()),
+            schema: || {
+                (
+                    json!({ "id": id(), "block": { "type": ["string", "null"], "description": "The routine's id (🆔), from tasks_schedule; null takes the task out of its block." }, "date": day(), "rule": rule() }),
+                    &["id", "block"],
+                )
+            },
+            title: |args, running| {
+                format!(
+                    "{} a task in a block{}",
+                    verb(running, "Proposed placing", "Proposing to place"),
+                    args.text("date").map(|d| format!(" on {d}")).unwrap_or_default()
+                )
+            },
             run,
         },
         Tool {

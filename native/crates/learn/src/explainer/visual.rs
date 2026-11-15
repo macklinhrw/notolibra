@@ -20,7 +20,12 @@ pub fn page_with_notes(html: &str, title: &str) -> (String, Vec<String>) {
 fn page_of(html: &str, title: &str) -> String {
     let content = body_of(html);
     let title = if title.trim().is_empty() { title_of(html).unwrap_or_default() } else { title.trim().to_owned() };
-    format!("<!doctype html>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<script src=\"{}\"></script>\n\n{}\n", escape(&title), super::RUNTIME_FILE, content.trim())
+    format!(
+        "<!doctype html>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<script src=\"{}\"></script>\n\n{}\n",
+        escape(&title),
+        super::RUNTIME_FILE,
+        content.trim()
+    )
 }
 
 /// A whole document's body, else the content as given; the head lines a
@@ -37,7 +42,14 @@ fn body_of(html: &str) -> String {
     let mut out = Vec::new();
     for line in inner.lines() {
         let l = line.trim().to_ascii_lowercase();
-        let head = l.starts_with("<!doctype") || l.starts_with("<meta charset") || l.starts_with("<html") || l == "</html>" || l.starts_with("<title>") || l == "<head>" || l == "</head>" || l.contains("src=\"explainer.js\"");
+        let head = l.starts_with("<!doctype")
+            || l.starts_with("<meta charset")
+            || l.starts_with("<html")
+            || l == "</html>"
+            || l.starts_with("<title>")
+            || l == "<head>"
+            || l == "</head>"
+            || l.contains("src=\"explainer.js\"");
         if !head {
             out.push(line);
         }
@@ -63,7 +75,10 @@ mod tests {
     #[test]
     fn content_alone_gets_the_head_lines() {
         let page = page("<p>Hi $x$</p>", "Growth");
-        assert!(page.starts_with("<!doctype html>\n<meta charset=\"utf-8\">\n<title>Growth</title>\n<script src=\"explainer.js\"></script>"), "{page}");
+        assert!(
+            page.starts_with("<!doctype html>\n<meta charset=\"utf-8\">\n<title>Growth</title>\n<script src=\"explainer.js\"></script>"),
+            "{page}"
+        );
         assert!(page.contains("<p>Hi $x$</p>"));
         assert!(super::super::check(&page).is_empty(), "{:?}", super::super::check(&page));
     }

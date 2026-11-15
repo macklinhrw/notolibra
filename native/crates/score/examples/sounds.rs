@@ -36,7 +36,8 @@ const DEFAULT: &str = r#"<<
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
-    let source = std::env::args().nth(1).map(|path| std::fs::read_to_string(path).expect("reading the file")).unwrap_or_else(|| DEFAULT.into());
+    let source =
+        std::env::args().nth(1).map(|path| std::fs::read_to_string(path).expect("reading the file")).unwrap_or_else(|| DEFAULT.into());
     let score = score::read_lilypond(&source).expect("reading the score");
     let castings = cast(&score);
     let library = Library { ivory: true, bbc: true, pigments: true };
@@ -91,7 +92,9 @@ fn main() {
         engine.stop(generation);
         wait(3.0);
         match onset {
-            Some(at) => println!("  {}: sounds at {:.3} s (first note {:.3} s), peak {:.3}", score::playback::name(part.sound), at, first, loudest),
+            Some(at) => {
+                println!("  {}: sounds at {:.3} s (first note {:.3} s), peak {:.3}", score::playback::name(part.sound), at, first, loudest)
+            }
             None => println!("  {}: SILENT (peak {:.5})", score::playback::name(part.sound), loudest),
         }
     }

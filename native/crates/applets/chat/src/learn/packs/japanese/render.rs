@@ -38,7 +38,16 @@ pub const WORD: f32 = 34.;
 
 /// A word with its readings over the kanji.
 pub fn ruby_word(pieces: &[Piece], size: f32, c: ui::Colors) -> AnyElement {
-    drew(format!("furigana {}", pieces.iter().map(|p| match &p.ruby { Some(r) => format!("{}[{r}]", p.text), None => p.text.clone() }).collect::<String>()));
+    drew(format!(
+        "furigana {}",
+        pieces
+            .iter()
+            .map(|p| match &p.ruby {
+                Some(r) => format!("{}[{r}]", p.text),
+                None => p.text.clone(),
+            })
+            .collect::<String>()
+    ));
     div()
         .flex()
         .items_end()
@@ -47,7 +56,13 @@ pub fn ruby_word(pieces: &[Piece], size: f32, c: ui::Colors) -> AnyElement {
                 .flex()
                 .flex_col()
                 .items_center()
-                .child(div().text_size(px(size * 0.42)).line_height(px(size * 0.55)).text_color(c.muted_foreground).child(p.ruby.clone().unwrap_or_else(|| "\u{a0}".to_owned())))
+                .child(
+                    div()
+                        .text_size(px(size * 0.42))
+                        .line_height(px(size * 0.55))
+                        .text_color(c.muted_foreground)
+                        .child(p.ruby.clone().unwrap_or_else(|| "\u{a0}".to_owned())),
+                )
                 .child(div().text_size(px(size)).line_height(px(size * 1.25)).child(p.text.clone()))
         }))
         .into_any_element()
@@ -75,7 +90,9 @@ pub fn pitch_graph(reading: &str, drop: u8, particle: &str, tone: Hsla, c: ui::C
     let graph = canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
-            let at = |i: usize| point(bounds.origin.x + px(COLUMN * (i as f32 + 0.5)), bounds.origin.y + px(if levels[i] { 6. } else { GRAPH - 6. }));
+            let at = |i: usize| {
+                point(bounds.origin.x + px(COLUMN * (i as f32 + 0.5)), bounds.origin.y + px(if levels[i] { 6. } else { GRAPH - 6. }))
+            };
             for i in 0..n {
                 let mut line = PathBuilder::stroke(px(2.));
                 line.move_to(at(i));
@@ -98,7 +115,10 @@ pub fn pitch_graph(reading: &str, drop: u8, particle: &str, tone: Hsla, c: ui::C
     )
     .w(px(width))
     .h(px(GRAPH));
-    let labels = div().flex().children(morae.iter().map(|m| div().w(px(COLUMN)).flex().justify_center().text_size(px(15.)).child(m.clone()))).child(div().w(px(COLUMN)).flex().justify_center().text_size(px(15.)).text_color(c.muted_foreground).child(particle.to_owned()));
+    let labels = div()
+        .flex()
+        .children(morae.iter().map(|m| div().w(px(COLUMN)).flex().justify_center().text_size(px(15.)).child(m.clone())))
+        .child(div().w(px(COLUMN)).flex().justify_center().text_size(px(15.)).text_color(c.muted_foreground).child(particle.to_owned()));
     div().flex().flex_col().gap_0p5().child(graph).child(labels).into_any_element()
 }
 
@@ -110,19 +130,32 @@ fn accents_view(reading: &str, accents: &[u8], c: ui::Colors) -> AnyElement {
         .flex_wrap()
         .gap_6()
         .children(accents.iter().enumerate().map(|(i, &d)| {
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .child(pitch_graph(reading, d, "が", c.foreground, c))
-                .child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!("{}{d}: {}", if i == 0 { "" } else { "also " }, learn_japanese::grade::pattern_name(d, morae))))
+            div().flex().flex_col().gap_1().child(pitch_graph(reading, d, "が", c.foreground, c)).child(
+                div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(format!(
+                    "{}{d}: {}",
+                    if i == 0 { "" } else { "also " },
+                    learn_japanese::grade::pattern_name(d, morae)
+                )),
+            )
         }))
         .into_any_element()
 }
 
 /// A field's label, as the first look writes it.
 fn labelled(label: &str, body: AnyElement, c: ui::Colors) -> AnyElement {
-    div().flex().flex_col().gap_1().child(div().text_style(ui::Type::Caption).font_weight(FontWeight::SEMIBOLD).text_color(c.muted_foreground).child(label.to_uppercase())).child(body).into_any_element()
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(
+            div()
+                .text_style(ui::Type::Caption)
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(c.muted_foreground)
+                .child(label.to_uppercase()),
+        )
+        .child(body)
+        .into_any_element()
 }
 
 /// Furigana: the word (`word`, the heading) on every side, with its reading
@@ -167,7 +200,11 @@ impl FieldRenderer for PitchGraph {
         if input.side == Side::Front {
             return None;
         }
-        let reading = input.other("reading").map(str::trim).filter(|r| !r.is_empty()).or_else(|| input.other("word").filter(|w| pack_japanese::kana::is_kana_only(w.trim())))?;
+        let reading = input
+            .other("reading")
+            .map(str::trim)
+            .filter(|r| !r.is_empty())
+            .or_else(|| input.other("word").filter(|w| pack_japanese::kana::is_kana_only(w.trim())))?;
         let accents = learn_japanese::accents(input.value?);
         if accents.is_empty() {
             return None;
@@ -200,7 +237,8 @@ impl FieldRenderer for StrokeCount {
         let counts: Vec<(char, u8)> = kanji
             .iter()
             .filter_map(|&k| {
-                let n = if kanji.len() == 1 { own } else { None }.or_else(|| pack.as_ref().and_then(|p| p.data.kanji(k)).and_then(|ch| ch.stroke_count))?;
+                let n = if kanji.len() == 1 { own } else { None }
+                    .or_else(|| pack.as_ref().and_then(|p| p.data.kanji(k)).and_then(|ch| ch.stroke_count))?;
                 Some((k, n))
             })
             .collect();
@@ -211,7 +249,14 @@ impl FieldRenderer for StrokeCount {
             drew(format!("strokes {k} {n}"));
         }
         let row = div().flex().flex_wrap().gap_3().children(counts.iter().map(|(k, n)| {
-            div().flex().items_baseline().gap_1().child(div().text_size(px(20.)).child(k.to_string())).child(div().text_style(ui::Type::Small).tabular_nums().text_color(c.muted_foreground).when(*n == 1, |d| d.child("1 stroke")).when(*n != 1, |d| d.child(format!("{n} strokes"))))
+            div().flex().items_baseline().gap_1().child(div().text_size(px(20.)).child(k.to_string())).child(
+                div()
+                    .text_style(ui::Type::Small)
+                    .tabular_nums()
+                    .text_color(c.muted_foreground)
+                    .when(*n == 1, |d| d.child("1 stroke"))
+                    .when(*n != 1, |d| d.child(format!("{n} strokes"))),
+            )
         }));
         Some(labelled("Strokes", row.into_any_element(), c))
     }

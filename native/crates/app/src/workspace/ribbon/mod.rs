@@ -157,8 +157,6 @@ enum Popup {
     Switcher(Entity<switcher::SwitcherPanel>, Bounds<Pixels>, bool),
 }
 
-
-
 pub struct Ribbon {
     workspace: WeakEntity<PaneWorkspace>,
     focus: FocusHandle,
@@ -342,7 +340,13 @@ impl Ribbon {
         self.focused = Some(id.to_owned());
         self.keyboard = false;
         window.focus(&self.focus, cx);
-        if event.modifiers.control || event.modifiers.platform || event.modifiers.alt || event.modifiers.shift || id == SPACE || self.editing_layout(cx) {
+        if event.modifiers.control
+            || event.modifiers.platform
+            || event.modifiers.alt
+            || event.modifiers.shift
+            || id == SPACE
+            || self.editing_layout(cx)
+        {
             cx.notify();
             return;
         }
@@ -531,20 +535,35 @@ impl Ribbon {
             "pomodoro" => (item.title.to_owned(), None, Some(badges::pomodoro_hint(cx))),
             "tutor-mode" => {
                 let on = crate::host::tutor_mode(cx);
-                (format!("Tutor mode: {}", if on { "on" } else { "off" }), item.shortcut, Some(if on { "Add to chat goes to the lesson’s tutor" } else { "Send Add to chat to the lesson’s tutor instead" }.to_owned()))
+                (
+                    format!("Tutor mode: {}", if on { "on" } else { "off" }),
+                    item.shortcut,
+                    Some(
+                        if on { "Add to chat goes to the lesson’s tutor" } else { "Send Add to chat to the lesson’s tutor instead" }
+                            .to_owned(),
+                    ),
+                )
             }
             "layout" if self.editing_layout(cx) => ("Finish editing layout".to_owned(), None, None),
             "notifications" => {
                 let unread = self.bell.read(cx).unread;
-                ("Control centre".to_owned(), item.shortcut, Some(if unread > 0 { format!("{unread} new") } else { "Toggles, timers, today and notifications".to_owned() }))
+                (
+                    "Control centre".to_owned(),
+                    item.shortcut,
+                    Some(if unread > 0 { format!("{unread} new") } else { "Toggles, timers, today and notifications".to_owned() }),
+                )
             }
             "audio" => {
                 let playing = self.audio.read(cx).playing;
-                (item.title.to_owned(), None, Some(match playing {
-                    0 => item.hint.unwrap_or_default().to_owned(),
-                    1 => "1 playing".to_owned(),
-                    n => format!("{n} playing"),
-                }))
+                (
+                    item.title.to_owned(),
+                    None,
+                    Some(match playing {
+                        0 => item.hint.unwrap_or_default().to_owned(),
+                        1 => "1 playing".to_owned(),
+                        n => format!("{n} playing"),
+                    }),
+                )
             }
             _ => (item.title.to_owned(), item.shortcut, item.hint.map(str::to_owned)),
         }
@@ -694,7 +713,13 @@ impl Ribbon {
 
     // Menus.
 
-    fn open_menu(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>, build: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static) {
+    fn open_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+    ) {
         self.close_popup(window, cx);
         let menu = PopupMenu::build(window, cx, build);
         window.focus(&menu.focus_handle(cx), cx);
@@ -720,7 +745,8 @@ impl Ribbon {
         log::info!("ribbon: menu");
         self.menu_kind = "ribbon";
         self.open_menu(at, window, cx, |menu, _, _| {
-            menu.min_w(px(200.)).item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx)))
+            menu.min_w(px(200.))
+                .item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx)))
         });
     }
 
@@ -730,7 +756,9 @@ impl Ribbon {
         let workspace = self.workspace.clone();
         self.menu_kind = "toggle";
         self.open_menu(at, window, cx, move |menu, window, cx| {
-            let menu = menu.item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx))).separator();
+            let menu = menu
+                .item(PopupMenuItem::new("Configure ribbon…").icon(::ui::menu::icon("settings-2")).on_click(|_, _, cx| configure(cx)))
+                .separator();
             menus::toggle_targets(workspace, Slot::Left, menu, window, cx)
         });
     }
@@ -935,7 +963,9 @@ impl Ribbon {
                 true
             }
             "f10" if m.shift => {
-                let at = index.and_then(|i| self.button_bounds(&shown[i], cx)).map_or_else(|| point(self.bounds.get().right(), px(48.)), |b| point(b.right(), b.top()));
+                let at = index
+                    .and_then(|i| self.button_bounds(&shown[i], cx))
+                    .map_or_else(|| point(self.bounds.get().right(), px(48.)), |b| point(b.right(), b.top()));
                 self.open_ribbon_menu(at, window, cx);
                 true
             }
@@ -1250,7 +1280,15 @@ impl Render for Ribbon {
                 cx.notify();
             }))
             // The titlebar's part, which moves the window.
-            .child(div().absolute().top_0().left_0().w_full().h(px(super::HEADER_HEIGHT)).on_mouse_down(MouseButton::Left, super::render::titlebar_press))
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .w_full()
+                    .h(px(super::HEADER_HEIGHT))
+                    .on_mouse_down(MouseButton::Left, super::render::titlebar_press),
+            )
             .child(div().absolute().top(px(super::HEADER_HEIGHT - 1.)).left_0().right_0().h(px(1.)).bg(pal.border))
             .child(div().absolute().top(px(super::HEADER_HEIGHT)).right_0().bottom_0().w(px(1.)).bg(pal.border));
         let bounds = self.bounds.clone();
@@ -1261,7 +1299,8 @@ impl Render for Ribbon {
             if id == SPACE {
                 // The flexible space draws nothing; dragged, it is the slot.
                 if dragging.as_deref() == Some(SPACE) {
-                    root = root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(*h)).rounded(px(4.)).bg(pal.tool_hover));
+                    root =
+                        root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(*h)).rounded(px(4.)).bg(pal.tool_hover));
                 }
                 continue;
             }
@@ -1277,8 +1316,16 @@ impl Render for Ribbon {
             let hovered = self.hovered.as_deref() == Some(id.as_str()) && enabled && dragging.is_none();
             // `.layout-mode-toggle[aria-pressed=true]`: the accent on its soft
             // fill; Tutor mode's button is pressed while the mode is on.
-            let pressed = (editing && id == "layout") || (id == "tutor-mode" && crate::host::tutor_mode(cx)) || (id == "notifications" && matches!(self.popup, Some(Popup::Bell(..))));
-            let icon_color = if pressed { pal.accent } else if hovered { pal.tool_hover_foreground } else { pal.muted_foreground };
+            let pressed = (editing && id == "layout")
+                || (id == "tutor-mode" && crate::host::tutor_mode(cx))
+                || (id == "notifications" && matches!(self.popup, Some(Popup::Bell(..))));
+            let icon_color = if pressed {
+                pal.accent
+            } else if hovered {
+                pal.tool_hover_foreground
+            } else {
+                pal.muted_foreground
+            };
             let owned = id.clone();
             let mut button = div()
                 .id(SharedString::from(format!("ribbon-{id}")))
@@ -1372,7 +1419,9 @@ impl Render for Ribbon {
             root = root.child(button);
             // `:focus-visible`: a 2px accent ring, 2px out.
             if focused && self.keyboard && self.focused.as_deref() == Some(id.as_str()) {
-                root = root.child(div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(ITEM_H)).child(ui::focus::ring(ui::radius::MD, pal.ring)));
+                root = root.child(
+                    div().absolute().left(px(LEFT)).top(px(y)).w(px(ITEM_W)).h(px(ITEM_H)).child(ui::focus::ring(ui::radius::MD, pal.ring)),
+                );
             }
         }
 
@@ -1380,20 +1429,25 @@ impl Render for Ribbon {
         if self.press.is_some() || self.drag.is_some() {
             let listener = entity.clone();
             root = root.child(
-                canvas(|_, _, _| (), move |_, _, window, _| {
-                    let moved = listener.clone();
-                    window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Capture {
-                            moved.update(cx, |this, cx| this.pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), cx));
-                        }
-                    });
-                    let released = listener.clone();
-                    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
-                            released.update(cx, |this, cx| this.released(cx));
-                        }
-                    });
-                })
+                canvas(
+                    |_, _, _| (),
+                    move |_, _, window, _| {
+                        let moved = listener.clone();
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture {
+                                moved.update(cx, |this, cx| {
+                                    this.pointer_moved(event.position, event.pressed_button == Some(MouseButton::Left), cx)
+                                });
+                            }
+                        });
+                        let released = listener.clone();
+                        window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+                            if phase == DispatchPhase::Capture && event.button == MouseButton::Left {
+                                released.update(cx, |this, cx| this.released(cx));
+                            }
+                        });
+                    },
+                )
                 .absolute()
                 .size_0(),
             );
@@ -1433,29 +1487,78 @@ impl Render for Ribbon {
             && let Some(button) = self.button_bounds(&tip, cx)
         {
             let (title, shortcut, hint) = self.tip_text(&tip, cx);
-            root = root.child(deferred(anchored().position(point(button.right() + px(6.), button.top())).child(div().h(button.size.height).flex().items_center().child(ui::floating(tooltip(title, shortcut, hint, cx), ui::radius::MD)))).with_priority(3));
+            root = root.child(
+                deferred(
+                    anchored().position(point(button.right() + px(6.), button.top())).child(
+                        div()
+                            .h(button.size.height)
+                            .flex()
+                            .items_center()
+                            .child(ui::floating(tooltip(title, shortcut, hint, cx), ui::radius::MD)),
+                    ),
+                )
+                .with_priority(3),
+            );
         }
 
         // A menu, or the bell's panel.
         match &self.popup {
             Some(Popup::Menu(menu, at, _)) => {
-                root = root.child(deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(menu.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+                root = root.child(
+                    deferred(anchored().position(*at).snap_to_window_with_margin(px(8.)).child(menu.clone()))
+                        .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                );
             }
             Some(Popup::Switcher(panel, button, _)) => {
                 // `side="right" align="end"`: beside the button, its foot level with the button's.
-                root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+                root = root.child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::BottomLeft)
+                            .position(point(button.right() + px(4.), button.bottom()))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(panel.clone()),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                );
             }
             Some(Popup::Bell(panel, button)) => {
                 // The control centre: beside the bell, its foot level with the bell's.
-                root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+                root = root.child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::BottomLeft)
+                            .position(point(button.right() + px(4.), button.bottom()))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(panel.clone()),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                );
             }
             Some(Popup::Audio(panel, button)) => {
                 // As the bell's: beside the button, its foot level with the button's.
-                root = root.child(deferred(anchored().anchor(Anchor::BottomLeft).position(point(button.right() + px(4.), button.bottom())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+                root = root.child(
+                    deferred(
+                        anchored()
+                            .anchor(Anchor::BottomLeft)
+                            .position(point(button.right() + px(4.), button.bottom()))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(panel.clone()),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                );
             }
             Some(Popup::Minimized(panel, button)) => {
                 // Beside the button, its top level with the button's.
-                root = root.child(deferred(anchored().position(point(button.right() + px(4.), button.top())).snap_to_window_with_margin(px(8.)).child(panel.clone())).with_priority(gpui_kit::base::POPUP_PRIORITY));
+                root = root.child(
+                    deferred(
+                        anchored()
+                            .position(point(button.right() + px(4.), button.top()))
+                            .snap_to_window_with_margin(px(8.))
+                            .child(panel.clone()),
+                    )
+                    .with_priority(gpui_kit::base::POPUP_PRIORITY),
+                );
             }
             None => {}
         }
@@ -1464,16 +1567,16 @@ impl Render for Ribbon {
         if let Some(error) = self.error.clone() {
             let bottom = window.viewport_size().height - px(12.);
             root = root.child(
-                deferred(
-                    anchored().anchor(Anchor::BottomLeft).position(point(px(52.), bottom)).child(
-                        div().id("ribbon-save-error").child(
-                            ui::Toast::new(error).tone(ui::Tone::Danger).action(ui::Button::new("ribbon-save-error-dismiss").label("Dismiss").ghost().small().on_click(cx.listener(|this, _, _, cx| {
+                deferred(anchored().anchor(Anchor::BottomLeft).position(point(px(52.), bottom)).child(
+                    div().id("ribbon-save-error").child(ui::Toast::new(error).tone(ui::Tone::Danger).action(
+                        ui::Button::new("ribbon-save-error-dismiss").label("Dismiss").ghost().small().on_click(cx.listener(
+                            |this, _, _, cx| {
                                 this.error = None;
                                 cx.notify();
-                            }))),
-                        ),
-                    ),
-                )
+                            },
+                        )),
+                    )),
+                ))
                 .with_priority(3),
             );
         }
@@ -1484,7 +1587,9 @@ impl Render for Ribbon {
 /// A ribbon button's tooltip: its title, shortcut and hint, in `ui`'s
 /// tooltip bubble (placed beside the button by the ribbon itself).
 fn tooltip(title: String, shortcut: Option<&'static str>, hint: Option<String>, cx: &App) -> Div {
-    let tip = ::ui::Tip::new(title).when_some(shortcut.and_then(|id| crate::keymap::hint(id, cx)), |tip, keys| tip.shortcut(keys)).when_some(hint, |tip, hint| tip.detail(hint));
+    let tip = ::ui::Tip::new(title)
+        .when_some(shortcut.and_then(|id| crate::keymap::hint(id, cx)), |tip, keys| tip.shortcut(keys))
+        .when_some(hint, |tip, hint| tip.detail(hint));
     ui::tooltip::bubble(&tip, cx).whitespace_nowrap()
 }
 

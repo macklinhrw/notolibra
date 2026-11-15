@@ -31,7 +31,9 @@ pub fn remaining(items: &[Occurrence], day: &str, now: i64) -> Vec<Occurrence> {
         .filter(|i| i.date == day && !i.done && !i.skipped && i.time.as_deref().is_some_and(|t| minutes_of(t) + length_of(i) as i64 > now))
         .cloned()
         .collect();
-    rest.sort_by(|a, b| minutes_of(a.time.as_deref().unwrap_or("")).cmp(&minutes_of(b.time.as_deref().unwrap_or(""))).then_with(|| a.key.cmp(&b.key)));
+    rest.sort_by(|a, b| {
+        minutes_of(a.time.as_deref().unwrap_or("")).cmp(&minutes_of(b.time.as_deref().unwrap_or(""))).then_with(|| a.key.cmp(&b.key))
+    });
     rest
 }
 
@@ -90,18 +92,38 @@ mod tests {
 
     fn block(key: &str, time: &str, duration: u32, done: bool) -> Occurrence {
         let task = Arc::new(parse_task_note("Tasks/A.md", &format!("- [ ] {key}")).tasks[0].as_ref().clone());
-        Occurrence { key: key.into(), task, day: "2026-10-05".into(), date: "2026-10-05".into(), time: Some(time.into()), duration: Some(duration), done, skipped: false, changed: false, recurring: true }
+        Occurrence {
+            key: key.into(),
+            task,
+            day: "2026-10-05".into(),
+            date: "2026-10-05".into(),
+            time: Some(time.into()),
+            duration: Some(duration),
+            done,
+            skipped: false,
+            changed: false,
+            recurring: true,
+        }
     }
 
     // tests/task-sync.test.ts › re-planning
     #[test]
     fn replans_the_rest_of_the_day() {
-        let day = [block("a", "09:00", 30, false), block("b", "10:00", 60, false), block("c", "12:00", 30, false), block("done", "13:00", 30, true), block("past", "07:00", 30, false)];
+        let day = [
+            block("a", "09:00", 30, false),
+            block("b", "10:00", 60, false),
+            block("c", "12:00", 30, false),
+            block("done", "13:00", 30, true),
+            block("past", "07:00", 30, false),
+        ];
         let rest = remaining(&day, "2026-10-05", 9 * 60 + 10);
         assert_eq!(rest.iter().map(|i| i.key.as_str()).collect::<Vec<_>>(), ["a", "b", "c"]);
         assert_eq!(shift(&rest, 30, 9 * 60 + 10).iter().map(|i| i.time.as_str()).collect::<Vec<_>>(), ["09:30", "10:30", "12:30"]);
         assert_eq!(pack_from_now(&rest, 9 * 60 + 12).iter().map(|i| i.time.as_str()).collect::<Vec<_>>(), ["09:20", "10:20", "12:20"]);
         let squeezed = compress(&rest, 11 * 60, 5);
-        assert_eq!(squeezed.iter().map(|i| (i.time.as_str(), i.duration)).collect::<Vec<_>>(), [("11:05", 20), ("11:25", 45), ("12:10", 20)]);
+        assert_eq!(
+            squeezed.iter().map(|i| (i.time.as_str(), i.duration)).collect::<Vec<_>>(),
+            [("11:05", 20), ("11:25", 45), ("12:10", 20)]
+        );
     }
 }

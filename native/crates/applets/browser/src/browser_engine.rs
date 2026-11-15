@@ -74,12 +74,7 @@ pub fn set_surface_color(rgb: [u8; 3]) {
     }
 }
 
-pub fn create_page(
-    window_view: *mut std::ffi::c_void,
-    url: &str,
-    page: SharedPage,
-    sink: crate::osr::SharedSink,
-) -> Option<PageHandle> {
+pub fn create_page(window_view: *mut std::ffi::c_void, url: &str, page: SharedPage, sink: crate::osr::SharedSink) -> Option<PageHandle> {
     let handle = crate::engine_notolibra::create_page(window_view, url, page.clone(), sink)?;
     PAGES.lock().unwrap().push(Arc::downgrade(&page));
     let mut state = page.lock().unwrap();
@@ -756,11 +751,7 @@ pub fn open_pages() -> Vec<PageHandle> {
         pages.retain(|page| page.strong_count() > 0);
         pages.iter().filter_map(|page| page.upgrade()).collect()
     };
-    pages
-        .iter()
-        .filter_map(|page| page.lock().unwrap().page.clone())
-        .filter(|page| page.is_valid())
-        .collect()
+    pages.iter().filter_map(|page| page.lock().unwrap().page.clone()).filter(|page| page.is_valid()).collect()
 }
 
 /// The icon an open page on `host` shows (PNG) and the icon's address, if
@@ -1300,15 +1291,10 @@ pub fn console_message(page: &SharedPage, handle: &PageHandle, message: &str, so
         // Classes and ids new to the main frame: hide those generic rules match.
         let mut lines = report.split('\n');
         let url = lines.next().unwrap_or_default();
-        let words = |line: Option<&str>| -> Vec<String> {
-            line.unwrap_or_default().split_whitespace().map(str::to_owned).collect()
-        };
+        let words = |line: Option<&str>| -> Vec<String> { line.unwrap_or_default().split_whitespace().map(str::to_owned).collect() };
         let (classes, ids) = (words(lines.next()), words(lines.next()));
         if let Some(css) = crate::ad_block::generic_css(url, &classes, &ids) {
-            let script = format!(
-                "window.__notolibraHide && window.__notolibraHide({})",
-                crate::ad_block::js_string(&css)
-            );
+            let script = format!("window.__notolibraHide && window.__notolibraHide({})", crate::ad_block::js_string(&css));
             handle.run_script(&script);
         }
         return true;
@@ -1316,7 +1302,8 @@ pub fn console_message(page: &SharedPage, handle: &PageHandle, message: &str, so
     if let Some(counts) = message.strip_prefix(AUDIO_MESSAGE) {
         let numbers: Vec<u32> = counts.split(' ').filter_map(|n| n.parse().ok()).collect();
         // Three numbers from an older script, four with the players.
-        if let (Some(&[playing, audible, held]), Some(frame)) = (numbers.get(..3).and_then(|n| <&[u32; 3]>::try_from(n).ok()), source_frame) {
+        if let (Some(&[playing, audible, held]), Some(frame)) = (numbers.get(..3).and_then(|n| <&[u32; 3]>::try_from(n).ok()), source_frame)
+        {
             let players = numbers.get(3).copied().unwrap_or(0);
             let frame = frame.to_owned();
             update(page, |state| {

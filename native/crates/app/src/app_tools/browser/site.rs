@@ -26,7 +26,9 @@ pub fn site_for(tool: &str, args: &Value) -> Option<String> {
     let args = Args::from_value(args);
     // download_file's `url` may be relative to its tab's page.
     let relative = tool == "download_file" && args.text("url").is_some_and(|u| !u.contains("://"));
-    if let Some(url) = args.text("url").filter(|_| !relative).map(|u| crate::browser_pane::normalize_url(&u)).filter(|u| browser_data::url::is_web(u)) {
+    if let Some(url) =
+        args.text("url").filter(|_| !relative).map(|u| crate::browser_pane::normalize_url(&u)).filter(|u| browser_data::url::is_web(u))
+    {
         return Some(url);
     }
     if let Some(tab) = args.text("tab").filter(|t| browser_data::url::is_web(t)) {

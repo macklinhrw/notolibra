@@ -45,7 +45,8 @@ pub fn taps_for_leader(contexts: &[KeyContext]) -> bool {
     contexts.iter().any(|c| TAP_LEADER_VIEWS.iter().any(|v| c.contains(v)))
 }
 
-pub const OWN_KEY_VIEWS: &[&str] = &["Artboard", "DrawingCanvas", "Library", "LibraryViewer", "FeedsPane", "LearnPane", "Lightbox", "ControlCentre"];
+pub const OWN_KEY_VIEWS: &[&str] =
+    &["Artboard", "DrawingCanvas", "Library", "LibraryViewer", "FeedsPane", "LearnPane", "Lightbox", "ControlCentre"];
 
 /// Contexts whose focus takes typed text: every gpui-component field
 /// (`ui::TextInput` and the palette's, Settings' and dialogs' fields), the
@@ -336,7 +337,16 @@ impl Table {
                 }
             };
             let title = p.id.and_then(|id| registry.get(id)).map(|a| a.title);
-            entries.push(Entry { tokens: tokens_of(&p.keys), action: p.action.clone(), id: p.id, title, context: p.context.clone(), predicate, order, from_user: p.from_user });
+            entries.push(Entry {
+                tokens: tokens_of(&p.keys),
+                action: p.action.clone(),
+                id: p.id,
+                title,
+                context: p.context.clone(),
+                predicate,
+                order,
+                from_user: p.from_user,
+            });
         }
         let groups = crate::keymap::defaults::vim_groups().into_iter().map(|(keys, name)| (tokens_of(keys), name)).collect();
         Table { entries, groups }
@@ -419,7 +429,12 @@ impl Table {
                 None => {
                     let mut prefix = typed.clone();
                     prefix.push(token.clone());
-                    next.push(Next { token: token.clone(), entry: completes.then_some(entry), members: 1, group: self.groups.get(&prefix).copied() });
+                    next.push(Next {
+                        token: token.clone(),
+                        entry: completes.then_some(entry),
+                        members: 1,
+                        group: self.groups.get(&prefix).copied(),
+                    });
                 }
             }
         }

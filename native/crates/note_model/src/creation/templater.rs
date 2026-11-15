@@ -67,13 +67,17 @@ static OUTPUT_BLOCK: LazyLock<regex::Regex> = LazyLock::new(|| re(r"^\s*tR\s*\+=
 static EXPRESSION: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?s)<%(.*?)%>"));
 static COMMENT: LazyLock<regex::Regex> = LazyLock::new(|| re(r"(?m)^\s*//[^\n]*"));
 static TITLE_IDIOM: LazyLock<regex::Regex> = LazyLock::new(|| {
-    re(r#"let title\s*=\s*tp\.file\.title\s*;?\s*if\s*\(title\.startsWith\(["']Untitled["']\)\)\s*\{\s*title\s*=\s*await tp\.system\.prompt\(["'][^"']*["']\)\s*\?\?\s*["']Untitled["'];\s*await tp\.file\.rename\(`\$\{title\}`\);\s*\}"#)
+    re(
+        r#"let title\s*=\s*tp\.file\.title\s*;?\s*if\s*\(title\.startsWith\(["']Untitled["']\)\)\s*\{\s*title\s*=\s*await tp\.system\.prompt\(["'][^"']*["']\)\s*\?\?\s*["']Untitled["'];\s*await tp\.file\.rename\(`\$\{title\}`\);\s*\}"#,
+    )
 });
 static TITLE_LET: LazyLock<regex::Regex> = LazyLock::new(|| re(r"let title\s*=\s*tp\.file\.title\s*;?"));
-static PROMPT: LazyLock<fancy_regex::Regex> =
-    LazyLock::new(|| fancy(r#"let ([A-Za-z0-9_]+)\s*=\s*await tp\.system\.prompt\((["'])([^\n\r]*?)\2\)\s*\?\?\s*(["'])([^\n\r]*?)\4\s*;"#));
-static SUGGESTER: LazyLock<regex::Regex> =
-    LazyLock::new(|| re(r#"let ([A-Za-z0-9_]+)\s*=\s*await tp\.system\.suggester\(\s*(\[(?s:.*?)\])\s*,\s*(\[(?s:.*?)\])\s*\)\s*\?\?\s*"([^"]*)"\s*;"#));
+static PROMPT: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+    fancy(r#"let ([A-Za-z0-9_]+)\s*=\s*await tp\.system\.prompt\((["'])([^\n\r]*?)\2\)\s*\?\?\s*(["'])([^\n\r]*?)\4\s*;"#)
+});
+static SUGGESTER: LazyLock<regex::Regex> = LazyLock::new(|| {
+    re(r#"let ([A-Za-z0-9_]+)\s*=\s*await tp\.system\.suggester\(\s*(\[(?s:.*?)\])\s*,\s*(\[(?s:.*?)\])\s*\)\s*\?\?\s*"([^"]*)"\s*;"#)
+});
 static LITERAL: LazyLock<regex::Regex> = LazyLock::new(|| re(r"let ([A-Za-z0-9_]+)\s*=\s*`([^`]*)`\s*;?"));
 static RENAME: LazyLock<regex::Regex> = LazyLock::new(|| re(r"await tp\.file\.rename\(title\)\s*;"));
 static MOVE: LazyLock<regex::Regex> = LazyLock::new(|| re(r"await tp\.file\.move\(`([^`]*)`\)\s*;"));
@@ -89,7 +93,11 @@ static MARKER: LazyLock<regex::Regex> = LazyLock::new(|| re("\u{0}CURSOR\u{0}([0
 
 /// Replaces every match of `pattern` with `f`'s text, stopping at the
 /// first error (`String.prototype.replace` with a throwing callback).
-fn replace_all(text: &str, pattern: &regex::Regex, mut f: impl FnMut(&regex::Captures) -> Result<String, String>) -> Result<String, String> {
+fn replace_all(
+    text: &str,
+    pattern: &regex::Regex,
+    mut f: impl FnMut(&regex::Captures) -> Result<String, String>,
+) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for captures in pattern.captures_iter(text) {
@@ -102,7 +110,11 @@ fn replace_all(text: &str, pattern: &regex::Regex, mut f: impl FnMut(&regex::Cap
     Ok(out)
 }
 
-fn replace_all_fancy(text: &str, pattern: &fancy_regex::Regex, mut f: impl FnMut(&fancy_regex::Captures<str>) -> Result<String, String>) -> Result<String, String> {
+fn replace_all_fancy(
+    text: &str,
+    pattern: &fancy_regex::Regex,
+    mut f: impl FnMut(&fancy_regex::Captures<str>) -> Result<String, String>,
+) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for captures in pattern.captures_iter(text) {
@@ -168,7 +180,9 @@ impl Renderer<'_> {
             let name = captures[1].to_owned();
             let options: Vec<String> = serde_json::from_str::<serde_json::Value>(&captures[3])
                 .ok()
-                .and_then(|value| value.as_array().map(|items| items.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()))
+                .and_then(|value| {
+                    value.as_array().map(|items| items.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())
+                })
                 .flatten()
                 .ok_or_else(|| "Invalid template choices.".to_owned())?;
             self.fields.push(TemplateField { name: name.clone(), label: name.clone(), options: Some(options) });
@@ -195,7 +209,12 @@ impl Renderer<'_> {
 
 /// `renderTemplate(source, context)`.
 pub fn render_template(source: &str, context: &TemplateContext) -> Result<RenderedTemplate, String> {
-    let mut renderer = Renderer { context, variables: HashMap::from([("title".to_owned(), context.title.clone())]), fields: Vec::new(), destination: None };
+    let mut renderer = Renderer {
+        context,
+        variables: HashMap::from([("title".to_owned(), context.title.clone())]),
+        fields: Vec::new(),
+        destination: None,
+    };
     const MARK: &str = "\u{0}CURSOR\u{0}";
     let mut cursor_rank = u64::MAX;
     // Execution blocks set up the supported variables before output.
@@ -262,7 +281,14 @@ mod tests {
 
     fn context() -> TemplateContext {
         let now = NaiveDate::from_ymd_opt(2026, 9, 23).unwrap().and_hms_opt(14, 35, 0).unwrap();
-        TemplateContext { title: "202609231435".into(), date: now, now, date_format: "YYYY-MM-DD".into(), time_format: "HH:mm".into(), values: HashMap::new() }
+        TemplateContext {
+            title: "202609231435".into(),
+            date: now,
+            now,
+            date_format: "YYYY-MM-DD".into(),
+            time_format: "HH:mm".into(),
+            values: HashMap::new(),
+        }
     }
 
     pub(crate) const UNIQUE: &str = "---<%*\n// Title prompt from Templater\nlet title = tp.file.title\nif (title.startsWith(\"Untitled\")) {\n    title = await tp.system.prompt(\"Title\") ?? \"Untitled\";\n    await tp.file.rename(`${title}`);\n} %>\ndate: \"<% tp.file.creation_date(\"YYYY-MM-DD\") %>\"\ntags: [unique-note]\n---\n# <% tp.date.now(\"dddd, MMMM D\", 0, tp.file.title, \"YYYY-MM-DD\") %>\n<% tp.file.cursor(1) %>";
@@ -290,7 +316,11 @@ mod tests {
     fn expands_prompts_and_static_destinations_without_evaluating_javascript() {
         let mut context = context();
         context.values.insert("link".into(), "https://example.com".into());
-        let result = render_template("<%* let link = await tp.system.prompt(\"Link\") ?? \"\"; await tp.file.move(`Media/${title}`); %>\n<%* tR += link %>", &context).unwrap();
+        let result = render_template(
+            "<%* let link = await tp.system.prompt(\"Link\") ?? \"\"; await tp.file.move(`Media/${title}`); %>\n<%* tR += link %>",
+            &context,
+        )
+        .unwrap();
         assert_eq!(result.fields, vec![TemplateField { name: "link".into(), label: "Link".into(), options: None }]);
         assert_eq!(result.destination.as_deref(), Some("Media/202609231435.md"));
         assert!(result.content.contains("https://example.com"));

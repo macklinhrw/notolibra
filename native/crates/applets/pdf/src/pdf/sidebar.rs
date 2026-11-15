@@ -58,7 +58,15 @@ impl PdfSidebar {
         }
     }
 
-    fn tab(&self, id: &'static str, icon: &'static str, label: &'static str, pressed: bool, cx: &mut Context<Self>, mode: Option<SidebarMode>) -> impl IntoElement + use<> {
+    fn tab(
+        &self,
+        id: &'static str,
+        icon: &'static str,
+        label: &'static str,
+        pressed: bool,
+        cx: &mut Context<Self>,
+        mode: Option<SidebarMode>,
+    ) -> impl IntoElement + use<> {
         let colors = *::ui::colors(cx);
         let pane = self.pane.clone();
         div()
@@ -117,7 +125,9 @@ impl PdfSidebar {
                         .when(current, |this| this.bg(colors.accent_soft).text_color(colors.accent))
                         .when(!current, |this| this.hover(|s| s.bg(colors.hover)))
                         .child(match image {
-                            Some(image) => img(ImageSource::Render(image)).w(px(super::render::PREVIEW_WIDTH as f32)).h(px(height)).into_any_element(),
+                            Some(image) => {
+                                img(ImageSource::Render(image)).w(px(super::render::PREVIEW_WIDTH as f32)).h(px(height)).into_any_element()
+                            }
                             None => div().w(px(super::render::PREVIEW_WIDTH as f32)).h(px(height)).into_any_element(),
                         })
                         .child(div().text_size(px(12.)).child((index + 1).to_string()))
@@ -144,10 +154,18 @@ impl PdfSidebar {
         let content = match outline {
             None => div().text_size(px(12.)).text_color(muted).child("Loading outline…").into_any_element(),
             Some(Err(_)) => div().text_size(px(12.)).text_color(muted).child("Could not load the PDF outline.").into_any_element(),
-            Some(Ok(items)) if items.is_empty() => div().text_size(px(12.)).text_color(muted).child("No outline in this PDF.").into_any_element(),
+            Some(Ok(items)) if items.is_empty() => {
+                div().text_size(px(12.)).text_color(muted).child("No outline in this PDF.").into_any_element()
+            }
             Some(Ok(items)) => {
                 let mut rows = Vec::new();
-                fn walk(items: &[super::model::OutlineItem], path: Vec<usize>, depth: usize, collapsed: &std::collections::HashSet<Vec<usize>>, rows: &mut Vec<(Vec<usize>, usize, super::model::OutlineItem)>) {
+                fn walk(
+                    items: &[super::model::OutlineItem],
+                    path: Vec<usize>,
+                    depth: usize,
+                    collapsed: &std::collections::HashSet<Vec<usize>>,
+                    rows: &mut Vec<(Vec<usize>, usize, super::model::OutlineItem)>,
+                ) {
                     for (index, item) in items.iter().enumerate() {
                         let mut here = path.clone();
                         here.push(index);
@@ -171,24 +189,20 @@ impl PdfSidebar {
                             .pl(px(10. * (depth as f32 + 1.)))
                             .items_start()
                             .gap(px(2.))
-                            .child(
-                                div()
-                                    .id(("pdf-outline-toggle", row))
-                                    .w(px(12.))
-                                    .flex_none()
-                                    .pt(px(5.))
-                                    .when(has_children, |this| {
-                                        this.child(::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(10.)).color(muted)).on_click(move |_, _, cx| {
-                                            let path = path.clone();
-                                            let _ = toggle_pane.update(cx, |pane, cx| {
-                                                if !pane.collapsed.remove(&path) {
-                                                    pane.collapsed.insert(path);
-                                                }
-                                                pane.sidebar_view.update(cx, |_, cx| cx.notify());
-                                            });
-                                        })
-                                    }),
-                            )
+                            .child(div().id(("pdf-outline-toggle", row)).w(px(12.)).flex_none().pt(px(5.)).when(has_children, |this| {
+                                this.child(
+                                    ::ui::Icon::new(if open { "chevron-down" } else { "chevron-right" }).size_px(px(10.)).color(muted),
+                                )
+                                .on_click(move |_, _, cx| {
+                                    let path = path.clone();
+                                    let _ = toggle_pane.update(cx, |pane, cx| {
+                                        if !pane.collapsed.remove(&path) {
+                                            pane.collapsed.insert(path);
+                                        }
+                                        pane.sidebar_view.update(cx, |_, cx| cx.notify());
+                                    });
+                                })
+                            }))
                             .child(
                                 div()
                                     .id(("pdf-outline", row))
@@ -242,24 +256,37 @@ impl PdfSidebar {
                 notes,
                 if notes == 1 { "note" } else { "notes" }
             )))
-            .when(!annotations.is_empty(), |this| this.child(div().mt(px(8.)).text_size(px(12.)).text_color(muted).child("Click a highlight on the page to recolour, copy or remove it.")));
+            .when(!annotations.is_empty(), |this| {
+                this.child(
+                    div()
+                        .mt(px(8.))
+                        .text_size(px(12.))
+                        .text_color(muted)
+                        .child("Click a highlight on the page to recolour, copy or remove it."),
+                )
+            });
         let sidebar = cx.entity();
         let select = |id: &'static str, label: &'static str, value: String, items: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)>| {
             let sidebar = sidebar.clone();
             let items = std::rc::Rc::new(items);
             let selected = items.iter().position(|(label, _)| *label == value);
             let options: Vec<String> = items.iter().map(|(label, _)| label.clone()).collect();
-            ::ui::Field::new(label).flex_1().min_w_0().control(::ui::Select::new(id).options(options).selected(selected).xsmall().w_full().on_change(move |index: &usize, _, cx| {
-                let (index, items) = (*index, items.clone());
-                sidebar.update(cx, |sidebar, cx| {
-                    (items[index].1)(sidebar);
-                    sidebar.limit = 50;
-                    cx.notify();
-                });
-            }))
+            ::ui::Field::new(label).flex_1().min_w_0().control(
+                ::ui::Select::new(id).options(options).selected(selected).xsmall().w_full().on_change(move |index: &usize, _, cx| {
+                    let (index, items) = (*index, items.clone());
+                    sidebar.update(cx, |sidebar, cx| {
+                        (items[index].1)(sidebar);
+                        sidebar.limit = 50;
+                        cx.notify();
+                    });
+                }),
+            )
         };
         let scope_label = Scope::ALL.iter().find(|(s, _)| *s == self.scope).map_or("All references", |(_, l)| l).to_owned();
-        let scopes: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)> = Scope::ALL.iter().map(|&(scope, label)| (label.to_owned(), Box::new(move |s: &mut PdfSidebar| s.scope = scope) as Box<dyn Fn(&mut PdfSidebar)>)).collect();
+        let scopes: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)> = Scope::ALL
+            .iter()
+            .map(|&(scope, label)| (label.to_owned(), Box::new(move |s: &mut PdfSidebar| s.scope = scope) as Box<dyn Fn(&mut PdfSidebar)>))
+            .collect();
         let groupings: Vec<(String, Box<dyn Fn(&mut PdfSidebar)>)> = vec![
             ("Page".to_owned(), Box::new(|s: &mut PdfSidebar| s.grouping = Grouping::Page)),
             ("Source note".to_owned(), Box::new(|s: &mut PdfSidebar| s.grouping = Grouping::Note)),
@@ -271,14 +298,23 @@ impl PdfSidebar {
             .border_b_1()
             .border_color(border)
             .child(::ui::TextField::new(&self.search).leading_icon("search").small().cleanable())
-            .child(h_flex().gap(px(8.)).mt(px(10.)).child(select("pdf-annotation-scope", "Show", scope_label, scopes)).child(select("pdf-annotation-group", "Group by", grouping_label, groupings)));
+            .child(h_flex().gap(px(8.)).mt(px(10.)).child(select("pdf-annotation-scope", "Show", scope_label, scopes)).child(select(
+                "pdf-annotation-group",
+                "Group by",
+                grouping_label,
+                groupings,
+            )));
         let results = if filtered.is_empty() {
             let empty = annotations.is_empty();
             v_flex()
                 .py(px(24.))
                 .gap(px(6.))
                 .child(::ui::Icon::new("file-text").size_px(px(22.)).color(muted))
-                .child(div().mt(px(6.)).text_size(px(13.)).text_color(text).child(if empty { "No linked annotations yet" } else { "No matching annotations" }))
+                .child(div().mt(px(6.)).text_size(px(13.)).text_color(text).child(if empty {
+                    "No linked annotations yet"
+                } else {
+                    "No matching annotations"
+                }))
                 .child(div().text_size(px(12.)).text_color(muted).child(if empty {
                     "Copy a PDF source link into a note, or select a passage and choose Annotate in note."
                 } else {
@@ -288,12 +324,18 @@ impl PdfSidebar {
         } else {
             let mut column = v_flex();
             for (group_index, (label, path, items)) in groups.into_iter().enumerate() {
-                column = column
-                    .child(v_flex().pt(px(14.)).pb(px(8.)).child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(label)).when_some(path, |this, path| this.child(div().text_size(px(11.)).text_color(muted).mt(px(3.)).child(path))));
+                column = column.child(
+                    v_flex()
+                        .pt(px(14.))
+                        .pb(px(8.))
+                        .child(div().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(muted).child(label))
+                        .when_some(path, |this, path| this.child(div().text_size(px(11.)).text_color(muted).mt(px(3.)).child(path))),
+                );
                 for (index, item) in items.into_iter().enumerate() {
                     let kind = links::annotation_kind(item);
                     let color = item.location.color.clone().unwrap_or_else(|| links::DEFAULT_COLOR.into());
-                    let dot = links::rgb(&color).map(|[r, g, b]| Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: 1. });
+                    let dot =
+                        links::rgb(&color).map(|[r, g, b]| Rgba { r: r as f32 / 255., g: g as f32 / 255., b: b as f32 / 255., a: 1. });
                     let (show, open) = (weak.clone(), weak.clone());
                     let (location, note, position) = (item.location.clone(), item.path.clone(), item.position);
                     let id = group_index * 10_000 + index;
@@ -310,7 +352,15 @@ impl PdfSidebar {
                                     .mb(px(6.))
                                     .text_size(px(12.))
                                     .text_color(muted)
-                                    .child(h_flex().gap(px(6.)).items_center().when(kind != "Page link", |this| this.when_some(dot, |this, dot| this.child(div().size(px(8.)).rounded_full().bg(dot)))).child(kind))
+                                    .child(
+                                        h_flex()
+                                            .gap(px(6.))
+                                            .items_center()
+                                            .when(kind != "Page link", |this| {
+                                                this.when_some(dot, |this, dot| this.child(div().size(px(8.)).rounded_full().bg(dot)))
+                                            })
+                                            .child(kind),
+                                    )
                                     .child(
                                         h_flex()
                                             .id(("pdf-annotation-page", id))
@@ -334,9 +384,26 @@ impl PdfSidebar {
                                     ),
                             )
                             .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(text).child(item.title.clone()))
-                            .child(div().text_size(px(11.)).text_color(muted).mt(px(3.)).overflow_hidden().whitespace_nowrap().text_ellipsis().child(item.path.clone()))
-                            .when(!item.context.is_empty(), |this| this.child(div().mt(px(8.)).text_size(px(11.)).text_color(muted).child(item.context.join(" › "))))
-                            .child(div().my(px(8.)).text_size(px(12.)).line_height(relative(1.6)).text_color(text).child(if item.preview.is_empty() { format!("{kind} on page {}", item.location.page) } else { item.preview.clone() }))
+                            .child(
+                                div()
+                                    .text_size(px(11.))
+                                    .text_color(muted)
+                                    .mt(px(3.))
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(item.path.clone()),
+                            )
+                            .when(!item.context.is_empty(), |this| {
+                                this.child(div().mt(px(8.)).text_size(px(11.)).text_color(muted).child(item.context.join(" › ")))
+                            })
+                            .child(div().my(px(8.)).text_size(px(12.)).line_height(relative(1.6)).text_color(text).child(
+                                if item.preview.is_empty() {
+                                    format!("{kind} on page {}", item.location.page)
+                                } else {
+                                    item.preview.clone()
+                                },
+                            ))
                             .child(
                                 h_flex()
                                     .id(("pdf-annotation-open", id))
@@ -405,19 +472,22 @@ impl PdfSidebar {
             .cursor(CursorStyle::ResizeLeftRight)
             .when(active, |this| this.bg(soft).border_x_1().border_color(accent))
             .hover(move |s| s.bg(soft).border_x_1().border_color(accent))
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                let Some(pane) = this.pane.upgrade() else { return };
-                window.focus(&this.handle_focus, cx);
-                if event.click_count >= 2 {
-                    this.resize = None;
-                    pane.update(cx, |pane, cx| pane.set_sidebar_width(300., cx));
-                    return;
-                }
-                let initial = pane.read(cx).prefs.sidebar_width;
-                this.resize = Some(Resize { pointer: f32::from(event.position.x), initial });
-                cx.stop_propagation();
-                cx.notify();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    let Some(pane) = this.pane.upgrade() else { return };
+                    window.focus(&this.handle_focus, cx);
+                    if event.click_count >= 2 {
+                        this.resize = None;
+                        pane.update(cx, |pane, cx| pane.set_sidebar_width(300., cx));
+                        return;
+                    }
+                    let initial = pane.read(cx).prefs.sidebar_width;
+                    this.resize = Some(Resize { pointer: f32::from(event.position.x), initial });
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
             .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
                 let Some(pane) = this.pane.upgrade() else { return };
                 let width = pane.read(cx).prefs.sidebar_width;
@@ -440,40 +510,48 @@ impl PdfSidebar {
                     cx.stop_propagation();
                 }
             }))
-            .child(canvas(|_, _, _| {}, move |_, _, window, _| {
-                // Window-level listeners while dragging, so the pointer may
-                // leave the thin edge.
-                let (move_pane, move_sidebar) = (weak.clone(), sidebar.clone());
-                window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture || event.pressed_button != Some(MouseButton::Left) {
-                        return;
-                    }
-                    let Some(resize) = move_sidebar.upgrade().and_then(|s| s.read(cx).resize) else { return };
-                    let _ = move_pane.update(cx, |pane, cx| {
-                        let max = pane.sidebar_max();
-                        let width = (resize.initial + (f32::from(event.position.x) - resize.pointer) as f64).clamp(220., max).round();
-                        pane.preview_sidebar_width(Some(width), resize.initial, cx);
-                    });
-                });
-                let (up_pane, up_sidebar) = (weak.clone(), sidebar.clone());
-                window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
-                    if phase != DispatchPhase::Capture {
-                        return;
-                    }
-                    let Some(entity) = up_sidebar.upgrade() else { return };
-                    let Some(resize) = entity.update(cx, |s, cx| {
-                        cx.notify();
-                        s.resize.take()
-                    }) else {
-                        return;
-                    };
-                    let _ = up_pane.update(cx, |pane, cx| {
-                        let width = pane.sidebar_live.unwrap_or(resize.initial);
-                        pane.sidebar_live = None;
-                        pane.set_sidebar_width(width, cx);
-                    });
-                });
-            }).absolute().size_full())
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        // Window-level listeners while dragging, so the pointer may
+                        // leave the thin edge.
+                        let (move_pane, move_sidebar) = (weak.clone(), sidebar.clone());
+                        window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture || event.pressed_button != Some(MouseButton::Left) {
+                                return;
+                            }
+                            let Some(resize) = move_sidebar.upgrade().and_then(|s| s.read(cx).resize) else { return };
+                            let _ = move_pane.update(cx, |pane, cx| {
+                                let max = pane.sidebar_max();
+                                let width =
+                                    (resize.initial + (f32::from(event.position.x) - resize.pointer) as f64).clamp(220., max).round();
+                                pane.preview_sidebar_width(Some(width), resize.initial, cx);
+                            });
+                        });
+                        let (up_pane, up_sidebar) = (weak.clone(), sidebar.clone());
+                        window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture {
+                                return;
+                            }
+                            let Some(entity) = up_sidebar.upgrade() else { return };
+                            let Some(resize) = entity.update(cx, |s, cx| {
+                                cx.notify();
+                                s.resize.take()
+                            }) else {
+                                return;
+                            };
+                            let _ = up_pane.update(cx, |pane, cx| {
+                                let width = pane.sidebar_live.unwrap_or(resize.initial);
+                                pane.sidebar_live = None;
+                                pane.set_sidebar_width(width, cx);
+                            });
+                        });
+                    },
+                )
+                .absolute()
+                .size_full(),
+            )
     }
 }
 
@@ -500,9 +578,30 @@ impl Render for PdfSidebar {
                     .p(px(8.))
                     .border_b_1()
                     .border_color(colors.border)
-                    .child(self.tab("pdf-tab-thumbnails", "panels-top-left", "Page thumbnails", mode == SidebarMode::Thumbnails, cx, Some(SidebarMode::Thumbnails)))
-                    .child(self.tab("pdf-tab-outline", "list", "Table of contents", mode == SidebarMode::Outline, cx, Some(SidebarMode::Outline)))
-                    .child(self.tab("pdf-tab-annotations", "messages-square", "Linked annotations", mode == SidebarMode::Annotations, cx, Some(SidebarMode::Annotations)))
+                    .child(self.tab(
+                        "pdf-tab-thumbnails",
+                        "panels-top-left",
+                        "Page thumbnails",
+                        mode == SidebarMode::Thumbnails,
+                        cx,
+                        Some(SidebarMode::Thumbnails),
+                    ))
+                    .child(self.tab(
+                        "pdf-tab-outline",
+                        "list",
+                        "Table of contents",
+                        mode == SidebarMode::Outline,
+                        cx,
+                        Some(SidebarMode::Outline),
+                    ))
+                    .child(self.tab(
+                        "pdf-tab-annotations",
+                        "messages-square",
+                        "Linked annotations",
+                        mode == SidebarMode::Annotations,
+                        cx,
+                        Some(SidebarMode::Annotations),
+                    ))
                     .child(div().ml_auto().child(self.tab("pdf-sidebar-close", "x", "Close PDF sidebar", false, cx, None))),
             )
             .child(div().flex_1().min_h_0().child(content))

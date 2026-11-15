@@ -72,7 +72,16 @@ impl PaneWorkspace {
     /// else a new tab's launcher or the group's clean preview turns into it,
     /// else a new tab; a fragment (`#page=…&selection=…`) is shown there.
     #[allow(clippy::too_many_arguments)]
-    pub fn open_pdf(&mut self, relative: &str, from: Option<&str>, options: LinkOptions, fragment: Option<&str>, traversing: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<String> {
+    pub fn open_pdf(
+        &mut self,
+        relative: &str,
+        from: Option<&str>,
+        options: LinkOptions,
+        fragment: Option<&str>,
+        traversing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         let keep = options.keep || options.side;
         let fragment = fragment.filter(|f| !f.is_empty());
         let group = self.document_group(from);
@@ -88,7 +97,9 @@ impl PaneWorkspace {
         // not open anywhere opens a tab (Macklin, October 24, 2026).
         let views = group.as_deref().and_then(|g| self.layout.group(g)).map(|g| g.views.clone()).unwrap_or_default();
         let shows = |id: &String| self.layout.panels.get(id).is_some_and(|p| p.kind == "pdf" && p.resource.as_deref() == Some(relative));
-        let existing = (!options.side).then(|| views.iter().find(|id| shows(id)).cloned().or_else(|| self.ordered_panes().into_iter().find(|id| shows(id)))).flatten();
+        let existing = (!options.side)
+            .then(|| views.iter().find(|id| shows(id)).cloned().or_else(|| self.ordered_panes().into_iter().find(|id| shows(id))))
+            .flatten();
         if let Some(existing) = existing {
             let group = self.layout.group_of(&existing).map(|g| g.id.clone()).or(group);
             if keep {
@@ -142,7 +153,15 @@ impl PaneWorkspace {
         }
         // The group's clean preview gives way (`remove(preview)`).
         let preview = (!options.side && !keep && !options.background)
-            .then(|| views.iter().find(|id| self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview) && !self.titles.get(*id).is_some_and(|t| t.dirty)).cloned())
+            .then(|| {
+                views
+                    .iter()
+                    .find(|id| {
+                        self.layout.panels.get(*id).is_some_and(PaneDescriptor::is_preview)
+                            && !self.titles.get(*id).is_some_and(|t| t.dirty)
+                    })
+                    .cloned()
+            })
             .flatten();
         if let Some(preview) = preview {
             self.replace_pane(&preview, pane, window, cx);
@@ -176,10 +195,14 @@ impl PaneWorkspace {
 
     /// Tells each PDF pane whether its group can go back and forward.
     pub(super) fn sync_pdf_history(&mut self, cx: &mut Context<Self>) {
-        let panes: Vec<(String, Entity<PdfPane>)> = self.contents.iter().filter_map(|(id, content)| match content {
-            PaneContent::Pdf(pdf) => Some((id.clone(), pdf.clone())),
-            _ => None,
-        }).collect();
+        let panes: Vec<(String, Entity<PdfPane>)> = self
+            .contents
+            .iter()
+            .filter_map(|(id, content)| match content {
+                PaneContent::Pdf(pdf) => Some((id.clone(), pdf.clone())),
+                _ => None,
+            })
+            .collect();
         for (id, pdf) in panes {
             let Some(group) = self.layout.group_of(&id).map(|g| g.id.clone()) else { continue };
             let (back, forward) = (self.navigation.can_go(&group, -1), self.navigation.can_go(&group, 1));

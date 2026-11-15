@@ -210,7 +210,12 @@ pub fn ids_named(text: &str) -> Vec<String> {
     let mut rest = text;
     while let Some(at) = rest.find("pack:") {
         rest = &rest[at + 5..];
-        let id = rest.split_whitespace().next().unwrap_or("").trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_').to_lowercase();
+        let id = rest
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_')
+            .to_lowercase();
         if !id.is_empty() && !out.contains(&id) {
             out.push(id);
         }
@@ -252,7 +257,9 @@ pub(crate) mod tests {
         fn link(&self, row: &Row) -> Link {
             let found: Vec<&(&str, &str, Vec<&str>)> = self.entries.iter().filter(|(h, _, _)| *h == row.heading).collect();
             let gloss = row.gloss.unwrap_or("").to_lowercase();
-            let picks = |senses: &[&str]| -> Vec<usize> { senses.iter().enumerate().filter(|(_, s)| !gloss.is_empty() && gloss.contains(&s.to_lowercase())).map(|(i, _)| i).collect() };
+            let picks = |senses: &[&str]| -> Vec<usize> {
+                senses.iter().enumerate().filter(|(_, s)| !gloss.is_empty() && gloss.contains(&s.to_lowercase())).map(|(i, _)| i).collect()
+            };
             match found.as_slice() {
                 [] => Link::NoMatch,
                 [(_, id, senses)] => {
@@ -260,9 +267,19 @@ pub(crate) mod tests {
                     if picked.is_empty() {
                         return Link::Uncertain { reason: "no gloss matched".into(), candidates: vec![candidate(id, senses, &[])] };
                     }
-                    Link::Sure(Entry { id: (*id).into(), fields: vec![("reading".into(), format!("{id}-reading"))], senses: picked.iter().map(|&i| Sense { key: i.to_string(), gloss: senses[i].into(), ..Default::default() }).collect() })
+                    Link::Sure(Entry {
+                        id: (*id).into(),
+                        fields: vec![("reading".into(), format!("{id}-reading"))],
+                        senses: picked
+                            .iter()
+                            .map(|&i| Sense { key: i.to_string(), gloss: senses[i].into(), ..Default::default() })
+                            .collect(),
+                    })
                 }
-                many => Link::Uncertain { reason: "two entries".into(), candidates: many.iter().map(|(_, id, s)| candidate(id, s, &picks(s))).collect() },
+                many => Link::Uncertain {
+                    reason: "two entries".into(),
+                    candidates: many.iter().map(|(_, id, s)| candidate(id, s, &picks(s))).collect(),
+                },
             }
         }
 
@@ -271,13 +288,26 @@ pub(crate) mod tests {
             Some(Entry {
                 id: (*id).into(),
                 fields: vec![("reading".into(), format!("{id}-reading"))],
-                senses: senses.iter().filter_map(|k| k.parse::<usize>().ok().and_then(|i| all.get(i).map(|g| Sense { key: i.to_string(), gloss: (*g).into(), ..Default::default() }))).collect(),
+                senses: senses
+                    .iter()
+                    .filter_map(|k| {
+                        k.parse::<usize>()
+                            .ok()
+                            .and_then(|i| all.get(i).map(|g| Sense { key: i.to_string(), gloss: (*g).into(), ..Default::default() }))
+                    })
+                    .collect(),
             })
         }
     }
 
     fn candidate(id: &str, senses: &[&str], matched: &[usize]) -> Candidate {
-        Candidate { id: id.into(), label: id.into(), senses: senses.iter().enumerate().map(|(i, s)| (i.to_string(), (*s).into())).collect(), matched: matched.iter().map(usize::to_string).collect(), confidence: 0.5 }
+        Candidate {
+            id: id.into(),
+            label: id.into(),
+            senses: senses.iter().enumerate().map(|(i, s)| (i.to_string(), (*s).into())).collect(),
+            matched: matched.iter().map(usize::to_string).collect(),
+            confidence: 0.5,
+        }
     }
 
     impl Pack for FakePack {

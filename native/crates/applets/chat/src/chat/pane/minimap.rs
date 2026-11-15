@@ -131,7 +131,13 @@ impl Render for Minimap {
                     Some(2) => 0.417,
                     _ => 0.333,
                 };
-                let color = if shown[index] { pal.foreground.opacity(0.9) } else if distance == Some(0) { pal.muted_foreground.opacity(0.75) } else { pal.muted_foreground.opacity(0.35) };
+                let color = if shown[index] {
+                    pal.foreground.opacity(0.9)
+                } else if distance == Some(0) {
+                    pal.muted_foreground.opacity(0.75)
+                } else {
+                    pal.muted_foreground.opacity(0.35)
+                };
                 (y, STRIP * scale, color)
             })
             .collect();
@@ -151,7 +157,13 @@ impl Render for Minimap {
         let preview = hovered.and_then(|h| self.items.get(h).cloned().map(|item| (h, item))).map(|(index, item)| {
             let y = if n > 1 { index as f32 / (n - 1) as f32 * height } else { 0. };
             // The card's top, middle or foot at the strip, as T3 places it.
-            let card_top = if index == 0 { y } else if index + 1 == n { y - 84. } else { y - 42. };
+            let card_top = if index == 0 {
+                y
+            } else if index + 1 == n {
+                y - 84.
+            } else {
+                y - 42.
+            };
             ::ui::floating_surface(&pal)
                 .absolute()
                 .left(px(32.))
@@ -161,8 +173,20 @@ impl Render for Minimap {
                 .flex()
                 .flex_col()
                 .gap(px(4.))
-                .child(div().text_style(::ui::Type::Body).font_weight(FontWeight::MEDIUM).whitespace_nowrap().overflow_hidden().text_ellipsis().child(item.user.clone()))
-                .when_some(item.reply.clone(), |d, reply| d.child(div().max_h(px(60.)).overflow_hidden().text_style(::ui::Type::Body).text_color(pal.muted_foreground).child(reply)))
+                .child(
+                    div()
+                        .text_style(::ui::Type::Body)
+                        .font_weight(FontWeight::MEDIUM)
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .child(item.user.clone()),
+                )
+                .when_some(item.reply.clone(), |d, reply| {
+                    d.child(
+                        div().max_h(px(60.)).overflow_hidden().text_style(::ui::Type::Body).text_color(pal.muted_foreground).child(reply),
+                    )
+                })
         });
         let visible = self.persistent || hovered.is_some();
         // Centred in the timeline's height, by layout (no measured height to lag behind).

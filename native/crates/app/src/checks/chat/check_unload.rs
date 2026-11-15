@@ -9,12 +9,12 @@
 //! - reopening an unloaded chat loads it back with its messages and its
 //!   unsent draft, and a chat a pane shows never unloads.
 
+use crate::chat::unload::UNLOAD_AFTER;
 use crate::checks::chat::check::*;
 #[allow(unused_imports)]
-use gpui_kit::*;
-#[allow(unused_imports)]
 use chat_model::Role;
-use crate::chat::unload::UNLOAD_AFTER;
+#[allow(unused_imports)]
+use gpui_kit::*;
 
 fn sweep(pane: &Entity<ChatPane>, at: Instant, cx: &mut AsyncApp) -> Vec<String> {
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
@@ -71,18 +71,43 @@ pub async fn unload_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
 
     // ---- a running chat stays; stopped, it leaves 5 minutes later ----
     r.send(pane, "SLOW", cx).await;
-    let streaming = r.d.until(5000, cx, |cx| r.record(pane, cx).is_some_and(|t| t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains(". . ")))).await.is_some();
+    let streaming =
+        r.d.until(5000, cx, |cx| {
+            r.record(pane, cx)
+                .is_some_and(|t| t.meta.status.busy() && t.messages.iter().any(|m| m.role == Role::Assistant && m.text.contains(". . ")))
+        })
+        .await
+        .is_some();
     let running = r.record(pane, cx).map(|t| t.meta.id).unwrap_or_default();
     new_chat(r, pane, cx).await;
     sweep(pane, minutes(6), cx);
     let swept = sweep(pane, minutes(20), cx);
-    r.d.ok("a running chat with no view stays in memory", streaming && swept.is_empty() && loaded(pane, &running, cx), format!("{swept:?}"));
+    r.d.ok(
+        "a running chat with no view stays in memory",
+        streaming && swept.is_empty() && loaded(pane, &running, cx),
+        format!("{swept:?}"),
+    );
     let hub = cx.update(|cx| pane.read(cx).hub().clone());
     hub.update(cx, |hub, cx| hub.command(Command::Interrupt { thread: running.clone() }, cx));
     let stopped = r.d.until(5000, cx, |cx| unloadable(pane, &running, cx)).await.is_some();
     let soon = sweep(pane, minutes(24), cx);
     let after = sweep(pane, minutes(25), cx);
-    r.d.ok("stopped, it leaves 5 minutes after it settled", stopped && soon.is_empty() && after.contains(&running), format!("{soon:?} {after:?} stopped {stopped} {:?}", cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&running).map(|t| (t.record.meta.status, t.approvals.len(), t.record.meta.queued.len(), t.background.len(), t.compacting, t.titling.is_some(), t.record.messages.len())))));
+    r.d.ok(
+        "stopped, it leaves 5 minutes after it settled",
+        stopped && soon.is_empty() && after.contains(&running),
+        format!(
+            "{soon:?} {after:?} stopped {stopped} {:?}",
+            cx.update(|cx| pane.read(cx).hub().read(cx).service.engine().thread(&running).map(|t| (
+                t.record.meta.status,
+                t.approvals.len(),
+                t.record.meta.queued.len(),
+                t.background.len(),
+                t.compacting,
+                t.titling.is_some(),
+                t.record.messages.len()
+            )))
+        ),
+    );
 
     // ---- reopening loads it back; a shown chat never unloads ----
     pane.update(cx, |pane, cx| pane.open_thread(Some(id.clone()), cx));
@@ -97,6 +122,10 @@ pub async fn unload_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncAp
     );
     let swept = sweep(pane, minutes(60), cx);
     let swept_again = sweep(pane, minutes(120), cx);
-    r.d.ok("a chat a pane shows stays in memory", !swept.contains(&id) && !swept_again.contains(&id) && loaded(pane, &id, cx), format!("{swept:?} {swept_again:?}"));
+    r.d.ok(
+        "a chat a pane shows stays in memory",
+        !swept.contains(&id) && !swept_again.contains(&id) && loaded(pane, &id, cx),
+        format!("{swept:?} {swept_again:?}"),
+    );
     r.d.shot("unload-reopened", r.bounds(pane, cx), cx).await;
 }

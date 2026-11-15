@@ -145,7 +145,10 @@ impl JapanesePack {
     }
 
     fn senses(entry: &pack_japanese::Entry, picked: &[usize]) -> Vec<Sense> {
-        picked.iter().filter_map(|&i| entry.sense.get(i).map(|s| Sense { key: i.to_string(), gloss: s.gloss_text(), ..Default::default() })).collect()
+        picked
+            .iter()
+            .filter_map(|&i| entry.sense.get(i).map(|s| Sense { key: i.to_string(), gloss: s.gloss_text(), ..Default::default() }))
+            .collect()
     }
 
     fn kanji_entry(&self, c: char) -> Option<Entry> {
@@ -174,7 +177,11 @@ impl Linker for JapanesePack {
         }
         match self.data.link(&Self::list_row(row)) {
             Decision::Sure { id, senses, candidate } => match self.data.entry(&id) {
-                Some(entry) => Link::Sure(Entry { id: card_id(&id), fields: self.fill(&entry, &candidate.form, row), senses: Self::senses(&entry, &senses) }),
+                Some(entry) => Link::Sure(Entry {
+                    id: card_id(&id),
+                    fields: self.fill(&entry, &candidate.form, row),
+                    senses: Self::senses(&entry, &senses),
+                }),
                 None => Link::NoMatch,
             },
             Decision::Uncertain { reason, candidates } => Link::Uncertain {
@@ -211,7 +218,8 @@ impl Linker for JapanesePack {
                 picked = senses;
             }
         }
-        let form = entry.kanji.iter().find(|k| k.text == row.heading.trim()).map_or_else(|| entry.headword().to_owned(), |k| k.text.clone());
+        let form =
+            entry.kanji.iter().find(|k| k.text == row.heading.trim()).map_or_else(|| entry.headword().to_owned(), |k| k.text.clone());
         Some(Entry { id: card_id(&entry.id), fields: self.fill(&entry, &form, row), senses: Self::senses(&entry, &picked) })
     }
 }
@@ -266,7 +274,9 @@ pub(crate) mod tests {
         }
         // No reading in the row: the entry's.
         match pack().link(&row("先生", &[], Some("teacher"))) {
-            Link::Sure(entry) => assert_eq!(entry.fields, vec![("reading".to_owned(), "せんせい".to_owned()), ("pitch".to_owned(), "3".to_owned())]),
+            Link::Sure(entry) => {
+                assert_eq!(entry.fields, vec![("reading".to_owned(), "せんせい".to_owned()), ("pitch".to_owned(), "3".to_owned())])
+            }
             other => panic!("{other:?}"),
         }
     }

@@ -9,20 +9,32 @@
 //! folder's notes as they're typed (`super::path_picker`), listed on a
 //! background thread when the form opens.
 
-use crate::appearance;
 use super::path_picker::{self, Picker};
+use crate::appearance;
 use gpui_kit::component::input::{Enter as InputEnter, Escape as InputEscape, InputEvent, InputState, MoveDown, MoveUp};
-use std::cell::RefCell;
-use std::rc::Rc;
 use gpui_kit::{prelude::FluentBuilder as _, *};
 use note_model::creation::model::{dated_path, period_date};
 use note_model::creation::{NewNoteMode, PeriodKind, moment};
 use note_model::settings::{SettingValue, Settings, set_periodic_notes, set_property};
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use ui::StyledExt as _;
 
 /// The text fields, by settings key; periods' as `daily.folder` and so on.
-const TEXT_KEYS: [&str; 11] = ["inbox", "uniqueFolder", "uniqueFormat", "uniqueTemplate", "defaultTemplate", "feedsFolder", "savedPagesFolder", "pianoFolder", "templatesFolder", "templateDateFormat", "templateTimeFormat"];
+const TEXT_KEYS: [&str; 11] = [
+    "inbox",
+    "uniqueFolder",
+    "uniqueFormat",
+    "uniqueTemplate",
+    "defaultTemplate",
+    "feedsFolder",
+    "savedPagesFolder",
+    "pianoFolder",
+    "templatesFolder",
+    "templateDateFormat",
+    "templateTimeFormat",
+];
 
 pub struct CreationSettingsForm {
     draft: Settings,
@@ -133,7 +145,8 @@ impl CreationSettingsForm {
                 let entries = list.await;
                 let _ = this.update(cx, |this, cx| {
                     this.folders = entries.iter().filter(|e| e.folder).map(|e| e.path.clone()).collect();
-                    this.notes = entries.iter().filter(|e| !e.folder && vault_ops::paths::is_markdown(&e.path)).map(|e| e.path.clone()).collect();
+                    this.notes =
+                        entries.iter().filter(|e| !e.folder && vault_ops::paths::is_markdown(&e.path)).map(|e| e.path.clone()).collect();
                     cx.notify();
                 });
             })
@@ -281,9 +294,16 @@ impl CreationSettingsForm {
         let Some(vault) = appearance::vault(cx).map(|v| v.to_owned()) else { return };
         self.pending = true;
         let task = cx.background_executor().spawn(async move {
-            let found = [".obsidian/app.json", ".obsidian/zk-prefixer.json", ".obsidian/daily-notes.json", ".obsidian/templates.json", ".obsidian/plugins/templater-obsidian/data.json", ".obsidian/plugins/periodic-notes/data.json"]
-                .iter()
-                .any(|file| vault.join(file).is_file());
+            let found = [
+                ".obsidian/app.json",
+                ".obsidian/zk-prefixer.json",
+                ".obsidian/daily-notes.json",
+                ".obsidian/templates.json",
+                ".obsidian/plugins/templater-obsidian/data.json",
+                ".obsidian/plugins/periodic-notes/data.json",
+            ]
+            .iter()
+            .any(|file| vault.join(file).is_file());
             (found, vault_ops::creation::inherited_settings(&vault))
         });
         let window = cx.windows().first().copied();
@@ -297,7 +317,9 @@ impl CreationSettingsForm {
                         let mut draft = this.draft.clone();
                         draft.new_note_mode = inherited.new_note_mode;
                         for key in TEXT_KEYS {
-                            if let (Some((_, field)), Some(value)) = (note_model::settings::TEXTS.iter().find(|(n, _)| *n == key), inherited.text(key)) {
+                            if let (Some((_, field)), Some(value)) =
+                                (note_model::settings::TEXTS.iter().find(|(n, _)| *n == key), inherited.text(key))
+                            {
                                 *field(&mut draft) = value;
                             }
                         }
@@ -317,7 +339,11 @@ impl CreationSettingsForm {
 
 impl Render for CreationSettingsForm {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let focused = self.inputs.iter().find(|(key, state)| picker_kind(key).is_some() && state.read(cx).focus_handle(cx).is_focused(window)).map(|(key, _)| key.clone());
+        let focused = self
+            .inputs
+            .iter()
+            .find(|(key, state)| picker_kind(key).is_some() && state.read(cx).focus_handle(cx).is_focused(window))
+            .map(|(key, _)| key.clone());
         if focused != self.focused {
             self.picker = focused.clone().map(|key| Picker { key, query: String::new(), active: 0 });
             self.focused = focused;
@@ -333,10 +359,18 @@ impl Render for CreationSettingsForm {
             let recorded = key.to_owned();
             let open = open_key.as_deref() == Some(key);
             let entity = this.entity.clone().expect("set at the start of render");
-            let mut field = div()
-                .relative()
-                .child(ui::TextField::new(&this.inputs[key]).large())
-                .child(canvas(move |b, _, _| { bounds.borrow_mut().insert(recorded.clone(), b); }, |_, _, _, _| {}).absolute().top_0().left_0().size_full());
+            let mut field = div().relative().child(ui::TextField::new(&this.inputs[key]).large()).child(
+                canvas(
+                    move |b, _, _| {
+                        bounds.borrow_mut().insert(recorded.clone(), b);
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
             if open {
                 // The list's keys, before the field's own (Escape closes the
                 // list, not Settings).
@@ -375,17 +409,23 @@ impl Render for CreationSettingsForm {
             }
             field
         };
-        let labelled = |caption: String, control: AnyElement, note: Option<String>| ui::Field::new(caption).control(control).when_some(note, |field, note| field.help(note));
+        let labelled = |caption: String, control: AnyElement, note: Option<String>| {
+            ui::Field::new(caption).control(control).when_some(note, |field, note| field.help(note))
+        };
         let entity = cx.entity().downgrade();
         let mode = self.draft.new_note_mode;
         let modes = [NewNoteMode::Unique, NewNoteMode::Named];
-        let mode_select = ui::Select::new("creation-mode").options(["Unique note · timestamped Zettel", "Named note · ask for a title"]).selected(modes.iter().position(|m| *m == mode)).w(px(240.)).on_change(move |index, _, cx| {
-            let _ = entity.update(cx, |this, cx| {
-                this.draft.new_note_mode = modes[*index];
-                this.message = "Unsaved note settings".into();
-                cx.notify();
+        let mode_select = ui::Select::new("creation-mode")
+            .options(["Unique note · timestamped Zettel", "Named note · ask for a title"])
+            .selected(modes.iter().position(|m| *m == mode))
+            .w(px(240.))
+            .on_change(move |index, _, cx| {
+                let _ = entity.update(cx, |this, cx| {
+                    this.draft.new_note_mode = modes[*index];
+                    this.message = "Unsaved note settings".into();
+                    cx.notify();
+                });
             });
-        });
         let mut body = div().flex().flex_col().gap(px(14.)).w_full().min_w_0();
         body = body.child(help("Existing Obsidian creation settings supply defaults until you save your own. Templates remain ordinary Markdown files in your vault."));
         body = body.child(heading("New notes"));
@@ -411,8 +451,12 @@ impl Render for CreationSettingsForm {
             div()
                 .flex()
                 .gap(px(12.))
-                .child(labelled("Template date format".into(), field(self, "templateDateFormat").into_any_element(), None).flex_1().min_w_0())
-                .child(labelled("Template time format".into(), field(self, "templateTimeFormat").into_any_element(), None).flex_1().min_w_0()),
+                .child(
+                    labelled("Template date format".into(), field(self, "templateDateFormat").into_any_element(), None).flex_1().min_w_0(),
+                )
+                .child(
+                    labelled("Template time format".into(), field(self, "templateTimeFormat").into_any_element(), None).flex_1().min_w_0(),
+                ),
         );
         body = body.child(help("Templater compatibility supports {{title}}, {{date}}, {{time}}, Moment date formats, and common Templater title/date/cursor expressions, prompts, and static moves. Unsupported scripts are reported before writing; arbitrary JavaScript is not executed."));
         body = body.child(heading("Daily notes & reviews"));
@@ -420,23 +464,33 @@ impl Render for CreationSettingsForm {
             let rule = self.draft.periodic_notes.get(kind).clone();
             let open = self.open[index];
             let name = kind.id();
-            let summary = ui::Disclosure::new(SharedString::from(format!("creation-period-{name}")), format!("{} notes", kind.label())).detail(if rule.enabled { "Enabled" } else { "Disabled" }).open(open).on_toggle(cx.listener(move |this, open: &bool, _, cx| {
-                this.open[index] = *open;
-                cx.notify();
-            }));
-            let mut section = div().flex().flex_col().gap(px(14.)).border_t_1().border_color(c.border).pt(px(10.)).child(summary);
-            if open {
-                let check = ui::Checkbox::new(SharedString::from(format!("creation-enable-{name}"))).label(format!("Enable {name} notes")).checked(rule.enabled).on_change(cx.listener(move |this, _: &bool, _, cx| {
-                    let rule = this.draft.periodic_notes.get_mut(kind);
-                    rule.enabled = !rule.enabled;
-                    this.message = "Unsaved note settings".into();
+            let summary = ui::Disclosure::new(SharedString::from(format!("creation-period-{name}")), format!("{} notes", kind.label()))
+                .detail(if rule.enabled { "Enabled" } else { "Disabled" })
+                .open(open)
+                .on_toggle(cx.listener(move |this, open: &bool, _, cx| {
+                    this.open[index] = *open;
                     cx.notify();
                 }));
+            let mut section = div().flex().flex_col().gap(px(14.)).border_t_1().border_color(c.border).pt(px(10.)).child(summary);
+            if open {
+                let check = ui::Checkbox::new(SharedString::from(format!("creation-enable-{name}")))
+                    .label(format!("Enable {name} notes"))
+                    .checked(rule.enabled)
+                    .on_change(cx.listener(move |this, _: &bool, _, cx| {
+                        let rule = this.draft.periodic_notes.get_mut(kind);
+                        rule.enabled = !rule.enabled;
+                        this.message = "Unsaved note settings".into();
+                        cx.notify();
+                    }));
                 let path = dated_path(&rule, period_date(kind, now.date()));
                 section = section
                     .child(check)
                     .child(labelled(format!("{name} folder"), field(self, &format!("{name}.folder")).into_any_element(), None))
-                    .child(labelled(format!("{name} filename format"), field(self, &format!("{name}.format")).into_any_element(), Some(path)))
+                    .child(labelled(
+                        format!("{name} filename format"),
+                        field(self, &format!("{name}.format")).into_any_element(),
+                        Some(path),
+                    ))
                     .child(labelled(format!("{name} template"), field(self, &format!("{name}.template")).into_any_element(), None));
             }
             body = body.child(section);
@@ -448,8 +502,20 @@ impl Render for CreationSettingsForm {
                 .justify_between()
                 .gap(px(12.))
                 .mt(px(6.))
-                .child(ui::Button::new("creation-load-obsidian").label("Load Obsidian settings").icon("download").outline().on_click(cx.listener(|this, _, _, cx| this.load_obsidian(cx))))
-                .child(ui::Button::new("creation-save").label("Save note settings").primary().loading(self.pending).on_click(cx.listener(|this, _, _, cx| this.save(cx)))),
+                .child(
+                    ui::Button::new("creation-load-obsidian")
+                        .label("Load Obsidian settings")
+                        .icon("download")
+                        .outline()
+                        .on_click(cx.listener(|this, _, _, cx| this.load_obsidian(cx))),
+                )
+                .child(
+                    ui::Button::new("creation-save")
+                        .label("Save note settings")
+                        .primary()
+                        .loading(self.pending)
+                        .on_click(cx.listener(|this, _, _, cx| this.save(cx))),
+                ),
         );
         if let Some(error) = &self.error {
             body = body.child(ui::Callout::new(error.clone()).tone(ui::Tone::Warning));
@@ -482,7 +548,11 @@ impl Render for CreationSettingsForm {
                 cx,
             ))
         });
-        body.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(if self.pending { "Saving…".to_owned() } else { self.message.clone() }))
-            .children(list)
+        body.child(div().text_style(ui::Type::Small).text_color(c.muted_foreground).child(if self.pending {
+            "Saving…".to_owned()
+        } else {
+            self.message.clone()
+        }))
+        .children(list)
     }
 }

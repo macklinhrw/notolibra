@@ -77,7 +77,13 @@ struct Channel {
 }
 
 impl Channel {
-    fn start(stdin: ChildStdin, stdout: ChildStdout, handle: impl Fn(Value) + Send + 'static, ended: impl FnOnce(&str) + Send + 'static, describe_end: impl FnOnce() -> String + Send + 'static) -> Channel {
+    fn start(
+        stdin: ChildStdin,
+        stdout: ChildStdout,
+        handle: impl Fn(Value) + Send + 'static,
+        ended: impl FnOnce(&str) + Send + 'static,
+        describe_end: impl FnOnce() -> String + Send + 'static,
+    ) -> Channel {
         let shared = Arc::new(Shared { pending: Mutex::new(HashMap::new()), closed: AtomicBool::new(false), reason: Mutex::new(None) });
         let (writer, lines): (Sender<Option<Vec<u8>>>, Receiver<Option<Vec<u8>>>) = mpsc::channel();
         std::thread::Builder::new()
@@ -121,7 +127,9 @@ impl Channel {
                         let Some(id) = response.get("request_id").and_then(Value::as_str) else { continue };
                         let Some(waiter) = reader_shared.pending.lock().unwrap().remove(id) else { continue };
                         let result = match response.get("subtype").and_then(Value::as_str) {
-                            Some("error") => Err(response.get("error").and_then(Value::as_str).unwrap_or("Claude Code reported an error.").to_owned()),
+                            Some("error") => {
+                                Err(response.get("error").and_then(Value::as_str).unwrap_or("Claude Code reported an error.").to_owned())
+                            }
                             _ => Ok(response.get("response").cloned().unwrap_or_else(|| json!({}))),
                         };
                         let _ = waiter.send(result);
@@ -233,9 +241,13 @@ fn version_parts(version: &str) -> Option<(u32, u32, u32)> {
 pub fn version_notice(version: &str) -> Option<String> {
     let (found, tested) = (version_parts(version)?, version_parts(TESTED)?);
     if found < tested {
-        Some(format!("Claude Code {version} is older than the version this chat was tested with ({TESTED}). Update it with `claude update` if something doesn’t work."))
+        Some(format!(
+            "Claude Code {version} is older than the version this chat was tested with ({TESTED}). Update it with `claude update` if something doesn’t work."
+        ))
     } else if (found.0, found.1) != (tested.0, tested.1) {
-        Some(format!("Claude Code {version} is newer than the version this chat was tested with ({TESTED}). It should work; if something doesn’t, this app may need an update."))
+        Some(format!(
+            "Claude Code {version} is newer than the version this chat was tested with ({TESTED}). It should work; if something doesn’t, this app may need an update."
+        ))
     } else {
         None
     }
@@ -260,37 +272,82 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
             out
         }
         "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
-            let lines = |s: Option<String>, sign: char| s.unwrap_or_default().split('\n').map(|l| format!("{sign}{l}")).collect::<Vec<_>>().join("\n");
+            let lines = |s: Option<String>, sign: char| {
+                s.unwrap_or_default().split('\n').map(|l| format!("{sign}{l}")).collect::<Vec<_>>().join("\n")
+            };
             let diff = if name == "Write" {
                 text(input, "content").map(|c| lines(Some(c), '+'))
             } else {
                 let edits: Vec<&Value> = if name == "MultiEdit" { list(input, "edits").iter().collect() } else { vec![input] };
-                Some(edits.iter().map(|e| format!("{}\n{}", lines(text(e, "old_string"), '-'), lines(text(e, "new_string"), '+'))).collect::<Vec<_>>().join("\n"))
+                Some(
+                    edits
+                        .iter()
+                        .map(|e| format!("{}\n{}", lines(text(e, "old_string"), '-'), lines(text(e, "new_string"), '+')))
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                )
             };
-            let files = file.clone().map(|path| vec![FileChange { path, kind: if name == "Write" { FileChangeKind::Add } else { FileChangeKind::Update }, moved_to: None, diff: clip(diff.filter(|d| !d.is_empty()), 8000) }]).unwrap_or_default();
-            let verb = if running { "Editing" } else if name == "Write" { "Wrote" } else { "Edited" };
-            let mut out = item(ActivityKind::FileChange, format!("{verb} {}", file.as_deref().map(basename).unwrap_or_else(|| "a file".into())));
+            let files = file
+                .clone()
+                .map(|path| {
+                    vec![FileChange {
+                        path,
+                        kind: if name == "Write" { FileChangeKind::Add } else { FileChangeKind::Update },
+                        moved_to: None,
+                        diff: clip(diff.filter(|d| !d.is_empty()), 8000),
+                    }]
+                })
+                .unwrap_or_default();
+            let verb = if running {
+                "Editing"
+            } else if name == "Write" {
+                "Wrote"
+            } else {
+                "Edited"
+            };
+            let mut out =
+                item(ActivityKind::FileChange, format!("{verb} {}", file.as_deref().map(basename).unwrap_or_else(|| "a file".into())));
             out.files = Some(files);
             out
         }
         "Read" | "NotebookRead" => {
-            let mut out = item(ActivityKind::Tool, format!("{} {}", if running { "Reading" } else { "Read" }, file.as_deref().map(basename).unwrap_or_else(|| "a file".into())));
+            let mut out = item(
+                ActivityKind::Tool,
+                format!(
+                    "{} {}",
+                    if running { "Reading" } else { "Read" },
+                    file.as_deref().map(basename).unwrap_or_else(|| "a file".into())
+                ),
+            );
             out.paths = file.map(|f| vec![f]);
             out
         }
         "Grep" => {
-            let mut out = item(ActivityKind::Tool, format!("{} “{}”", if running { "Searching for" } else { "Searched for" }, text(input, "pattern").unwrap_or_default()));
+            let mut out = item(
+                ActivityKind::Tool,
+                format!("{} “{}”", if running { "Searching for" } else { "Searched for" }, text(input, "pattern").unwrap_or_default()),
+            );
             out.detail = path.clone();
             out.paths = path.map(|p| vec![p]);
             out
         }
         "Glob" => {
-            let mut out = item(ActivityKind::Tool, format!("{} files matching {}", if running { "Finding" } else { "Found" }, text(input, "pattern").unwrap_or_default()));
+            let mut out = item(
+                ActivityKind::Tool,
+                format!("{} files matching {}", if running { "Finding" } else { "Found" }, text(input, "pattern").unwrap_or_default()),
+            );
             out.paths = path.map(|p| vec![p]);
             out
         }
         "LS" => {
-            let mut out = item(ActivityKind::Tool, format!("{} {}", if running { "Listing" } else { "Listed" }, path.as_deref().map(basename).unwrap_or_else(|| "files".into())));
+            let mut out = item(
+                ActivityKind::Tool,
+                format!(
+                    "{} {}",
+                    if running { "Listing" } else { "Listed" },
+                    path.as_deref().map(basename).unwrap_or_else(|| "files".into())
+                ),
+            );
             out.paths = path.map(|p| vec![p]);
             out
         }
@@ -301,8 +358,15 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
         }
         "WebFetch" => {
             let url = text(input, "url");
-            let host = url.as_deref().and_then(|u| u.split_once("://")).map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(rest).to_owned()).or(url.clone());
-            let mut out = item(ActivityKind::WebSearch, format!("{} {}", if running { "Reading" } else { "Read" }, host.unwrap_or_else(|| "a web page".into())));
+            let host = url
+                .as_deref()
+                .and_then(|u| u.split_once("://"))
+                .map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(rest).to_owned())
+                .or(url.clone());
+            let mut out = item(
+                ActivityKind::WebSearch,
+                format!("{} {}", if running { "Reading" } else { "Read" }, host.unwrap_or_else(|| "a web page".into())),
+            );
             out.detail = url;
             out
         }
@@ -324,7 +388,11 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
                         _ => chat_model::plan::StepStatus::Pending,
                     };
                     // The step under way reads as Claude says it ("Writing the tests").
-                    let words = if status == chat_model::plan::StepStatus::Running { text(todo, "activeForm").or_else(|| text(todo, "content")) } else { text(todo, "content") };
+                    let words = if status == chat_model::plan::StepStatus::Running {
+                        text(todo, "activeForm").or_else(|| text(todo, "content"))
+                    } else {
+                        text(todo, "content")
+                    };
                     chat_model::plan::PlanStep { text: words.unwrap_or_default(), status }
                 })
                 .collect();
@@ -333,9 +401,22 @@ pub fn describe_tool(name: &str, input: &Value, status: ActivityStatus, id: &str
             out.detail = Some(chat_model::plan::checklist(&steps, None)).filter(|d| !d.is_empty());
             out
         }
-        "Skill" => item(ActivityKind::Tool, format!("{} skill {}", if running { "Using" } else { "Used" }, text(input, "skill").or_else(|| text(input, "command")).unwrap_or_default()).trim().to_owned()),
+        "Skill" => item(
+            ActivityKind::Tool,
+            format!(
+                "{} skill {}",
+                if running { "Using" } else { "Used" },
+                text(input, "skill").or_else(|| text(input, "command")).unwrap_or_default()
+            )
+            .trim()
+            .to_owned(),
+        ),
         _ => {
-            let title = name.strip_prefix("mcp__").and_then(|rest| rest.split_once("__")).map(|(server, tool)| format!("{server} · {tool}")).unwrap_or_else(|| name.to_owned());
+            let title = name
+                .strip_prefix("mcp__")
+                .and_then(|rest| rest.split_once("__"))
+                .map(|(server, tool)| format!("{server} · {tool}"))
+                .unwrap_or_else(|| name.to_owned());
             item(ActivityKind::Tool, title)
         }
     }
@@ -356,7 +437,11 @@ pub fn mcp_reply(message: &Value, tools: &Tools) -> Option<Value> {
             let name = message.get("params").and_then(|p| text(p, "name")).unwrap_or_default();
             json!({ "content": [{ "type": "text", "text": format!("Notolibra has no tool named {name}.") }], "isError": true })
         }
-        _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {method}") } })),
+        _ => {
+            return Some(
+                json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": format!("Method not found: {method}") } }),
+            );
+        }
     };
     Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
 }
@@ -435,18 +520,27 @@ fn image_block(path: &str) -> Option<Value> {
 /// first two are hidden (not in `--help`).
 fn degraded(flag: &str) -> Option<&'static str> {
     Some(match flag {
-        "--permission-prompt-tool" => "This version of Claude Code can’t ask for approvals here, so anything that needs one is refused. Choose Full access, or update Claude Code.",
-        "--resume-session-at" => "This version of Claude Code can’t resume at an earlier reply, so this chat continues from its latest one. Update Claude Code to rewind.",
-        "--fork-session" => "This version of Claude Code can’t fork a session, so this chat starts with no history from the one it came from.",
+        "--permission-prompt-tool" => {
+            "This version of Claude Code can’t ask for approvals here, so anything that needs one is refused. Choose Full access, or update Claude Code."
+        }
+        "--resume-session-at" => {
+            "This version of Claude Code can’t resume at an earlier reply, so this chat continues from its latest one. Update Claude Code to rewind."
+        }
+        "--fork-session" => {
+            "This version of Claude Code can’t fork a session, so this chat starts with no history from the one it came from."
+        }
         "--include-partial-messages" => "This version of Claude Code doesn’t stream replies; each one appears when it’s finished.",
-        "--allow-dangerously-skip-permissions" => "This version of Claude Code can’t switch to Full access during a chat; it applies from the next start.",
+        "--allow-dangerously-skip-permissions" => {
+            "This version of Claude Code can’t switch to Full access during a chat; it applies from the next start."
+        }
         _ => return None,
     })
 }
 
 /// D3's command line for a session. `skip`: flags the CLI rejected.
 pub fn launch_args(spec: &SessionSpec, start: &Start, skip: &[String]) -> Vec<String> {
-    let mut args: Vec<String> = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(str::to_owned).to_vec();
+    let mut args: Vec<String> =
+        ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(str::to_owned).to_vec();
     let mut flag = |name: &str, value: Option<String>| {
         if skip.iter().any(|s| s == name) {
             return;
@@ -646,7 +740,8 @@ struct Launched {
 fn launch(launch: &Launch, spec: &SessionSpec, start: &Start, skip: &[String], sink: &Sink, tools: &Tools) -> Result<Launched, Failed> {
     let args = launch_args(spec, start, skip);
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let spawned = process::spawn(launch, &args, Path::new(&spec.cwd), &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0")], process::claude_stderr).map_err(Failed::Other)?;
+    let spawned = process::spawn(launch, &args, Path::new(&spec.cwd), &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0")], process::claude_stderr)
+        .map_err(Failed::Other)?;
     let state = Arc::new(Mutex::new(State {
         session: start.session().to_owned(),
         mode: spec.settings.mode,
@@ -734,7 +829,9 @@ impl ClaudeSession {
                     }
                     skip.push(flag);
                 }
-                Err(Failed::Rejected(flag)) => return Err(format!("Claude Code doesn’t accept {flag}. Update Claude Code, then try again.")),
+                Err(Failed::Rejected(flag)) => {
+                    return Err(format!("Claude Code doesn’t accept {flag}. Update Claude Code, then try again."));
+                }
                 Err(Failed::Missing) => return Err("Claude Code could not find this conversation.".into()),
                 Err(Failed::Other(message)) => return Err(message),
             }
@@ -878,7 +975,9 @@ impl ClaudeSession {
                 EffectResult::Done(self.set_mode(mode))
             }
             ProviderCall::SetModel(model) => EffectResult::Done(self.set_model(model)),
-            ProviderCall::StopTask { task } => EffectResult::Done(self.channel.request(json!({ "subtype": "stop_task", "task_id": task }), REQUEST_LIMIT).map(|_| ())),
+            ProviderCall::StopTask { task } => {
+                EffectResult::Done(self.channel.request(json!({ "subtype": "stop_task", "task_id": task }), REQUEST_LIMIT).map(|_| ()))
+            }
             // Goals are Codex's (the engine sends none to Claude).
             ProviderCall::Goal { input: Some(_), .. } => EffectResult::Turn(Err("Goals are a Codex feature.".into())),
             ProviderCall::Goal { .. } => EffectResult::Done(Err("Goals are a Codex feature.".into())),
@@ -912,7 +1011,10 @@ impl ClaudeSession {
                 if decision == ApprovalDecision::Accept {
                     // Claude reads answers by question text; several choices are comma-separated.
                     let answers = answers.unwrap_or_default();
-                    let map: Map<String, Value> = questions.iter().map(|q| (q.question.clone(), json!(answers.get(&q.id).map(|a| a.join(", ")).unwrap_or_default()))).collect();
+                    let map: Map<String, Value> = questions
+                        .iter()
+                        .map(|q| (q.question.clone(), json!(answers.get(&q.id).map(|a| a.join(", ")).unwrap_or_default())))
+                        .collect();
                     json!({ "behavior": "allow", "updatedInput": { "questions": input.get("questions").cloned().unwrap_or(Value::Null), "answers": map } })
                 } else if decision == ApprovalDecision::Decline {
                     json!({ "behavior": "deny", "message": "The user dismissed the question without answering. Go on as best you can, or ask in your reply." })
@@ -1096,18 +1198,30 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                     let mut guard = state.lock().unwrap();
                     let message_id = guard.message.clone();
                     match block.get("type").and_then(Value::as_str) {
-                        Some("text") => guard.streamed.entry(message_id.clone()).or_default().push(Streamed { item: format!("{message_id}:{index}"), text: String::new(), done: false }),
+                        Some("text") => guard.streamed.entry(message_id.clone()).or_default().push(Streamed {
+                            item: format!("{message_id}:{index}"),
+                            text: String::new(),
+                            done: false,
+                        }),
                         Some("thinking") => {
                             let item = format!("{message_id}:{index}:thinking");
                             guard.thinking.insert(index, (item.clone(), String::new()));
                             drop(guard);
-                            sink(RuntimeEvent::Item { phase: Phase::Started, turn, item: RuntimeItem::new(item, Some(ActivityKind::Reasoning), ActivityStatus::Running, "Thinking") });
+                            sink(RuntimeEvent::Item {
+                                phase: Phase::Started,
+                                turn,
+                                item: RuntimeItem::new(item, Some(ActivityKind::Reasoning), ActivityStatus::Running, "Thinking"),
+                            });
                         }
                         _ if is_tool_block(&block) => {
                             let (Some(id), Some(name)) = (text(&block, "id"), text(&block, "name")) else { return };
                             guard.tools.insert(id.clone(), OpenTool { name: name.clone(), input: json!({}), turn: turn.clone() });
                             drop(guard);
-                            sink(RuntimeEvent::Item { phase: Phase::Started, turn, item: describe_tool(&name, &json!({}), ActivityStatus::Running, &id) });
+                            sink(RuntimeEvent::Item {
+                                phase: Phase::Started,
+                                turn,
+                                item: describe_tool(&name, &json!({}), ActivityStatus::Running, &id),
+                            });
                         }
                         _ => {}
                     }
@@ -1121,7 +1235,8 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                                 let mut state = state.lock().unwrap();
                                 let message_id = state.message.clone();
                                 let item = format!("{message_id}:{index}");
-                                if let Some(open) = state.streamed.get_mut(&message_id).and_then(|l| l.iter_mut().find(|s| s.item == item)) {
+                                if let Some(open) = state.streamed.get_mut(&message_id).and_then(|l| l.iter_mut().find(|s| s.item == item))
+                                {
                                     open.text.push_str(&words);
                                 }
                                 item
@@ -1167,7 +1282,11 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                             let mut state = state.lock().unwrap();
                             let blocks = state.streamed.entry(message_id.clone()).or_default();
                             let same = |s: &Streamed| s.text.trim() == full.trim();
-                            let found = blocks.iter().position(|s| !s.done && same(s)).or_else(|| blocks.iter().position(same)).or_else(|| blocks.iter().position(|s| !s.done));
+                            let found = blocks
+                                .iter()
+                                .position(|s| !s.done && same(s))
+                                .or_else(|| blocks.iter().position(same))
+                                .or_else(|| blocks.iter().position(|s| !s.done));
                             match found {
                                 Some(at) => {
                                     blocks[at].done = true;
@@ -1183,8 +1302,16 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                     _ if is_tool_block(block) => {
                         let (Some(id), Some(name)) = (text(block, "id"), text(block, "name")) else { continue };
                         let input = block.get("input").cloned().filter(Value::is_object).unwrap_or(json!({}));
-                        state.lock().unwrap().tools.insert(id.clone(), OpenTool { name: name.clone(), input: input.clone(), turn: turn.clone() });
-                        sink(RuntimeEvent::Item { phase: Phase::Started, turn: turn.clone(), item: describe_tool(&name, &input, ActivityStatus::Running, &id) });
+                        state
+                            .lock()
+                            .unwrap()
+                            .tools
+                            .insert(id.clone(), OpenTool { name: name.clone(), input: input.clone(), turn: turn.clone() });
+                        sink(RuntimeEvent::Item {
+                            phase: Phase::Started,
+                            turn: turn.clone(),
+                            item: describe_tool(&name, &input, ActivityStatus::Running, &id),
+                        });
                     }
                     _ => {}
                 }
@@ -1193,9 +1320,15 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                 Some("rate_limit") => {
                     // The blocked reply repeats the limit (undeclared `api_error_params`, as T3 reads it).
                     let info = message.get("api_error_params").and_then(|p| p.get("rate_limit_info")).cloned().unwrap_or(Value::Null);
-                    sink(RuntimeEvent::LimitReached { resets_at: crate::limits::claude_resets_at(&info), message: crate::limits::claude_message(&info, crate::limits::now_ms()) });
+                    sink(RuntimeEvent::LimitReached {
+                        resets_at: crate::limits::claude_resets_at(&info),
+                        message: crate::limits::claude_message(&info, crate::limits::now_ms()),
+                    });
                 }
-                Some("authentication_failed") => sink(RuntimeEvent::Error { message: "Claude is not signed in. Run `claude` in a terminal and sign in, then try again.".into(), will_retry: false }),
+                Some("authentication_failed") => sink(RuntimeEvent::Error {
+                    message: "Claude is not signed in. Run `claude` in a terminal and sign in, then try again.".into(),
+                    will_retry: false,
+                }),
                 _ => {}
             }
         }
@@ -1213,7 +1346,8 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                     _ => String::new(),
                 };
                 let failed = block.get("is_error") == Some(&Value::Bool(true));
-                let mut item = describe_tool(&open.name, &open.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
+                let mut item =
+                    describe_tool(&open.name, &open.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
                 if !output.is_empty() && item.kind != Some(ActivityKind::Plan) {
                     item.output = clip(Some(output), 4000);
                 }
@@ -1224,7 +1358,10 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
         // Claude retries a failed API request by itself: shown while it waits (T3's provider retry).
         "system" if subtype == Some("api_retry") => {
             let number = |key: &str| message.get(key).and_then(Value::as_i64);
-            let why = text(&message, "error").filter(|e| !e.trim().is_empty()).or_else(|| number("error_status").map(|s| format!("the API answered {s}"))).unwrap_or_else(|| "the API request failed".into());
+            let why = text(&message, "error")
+                .filter(|e| !e.trim().is_empty())
+                .or_else(|| number("error_status").map(|s| format!("the API answered {s}")))
+                .unwrap_or_else(|| "the API request failed".into());
             let attempt = match (number("attempt"), number("max_retries")) {
                 (Some(a), Some(m)) => format!(" (attempt {} of {})", a.max(1), m.max(1)),
                 _ => String::new(),
@@ -1233,7 +1370,10 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             sink(RuntimeEvent::Error { message: format!("{why}{attempt}{delay}"), will_retry: true });
         }
         // Claude switched model after a refusal, or says something worth seeing (T3's system notices).
-        "system" if subtype == Some("model_refusal_fallback") || (subtype == Some("informational") && text(&message, "level").as_deref() != Some("info")) => {
+        "system"
+            if subtype == Some("model_refusal_fallback")
+                || (subtype == Some("informational") && text(&message, "level").as_deref() != Some("info")) =>
+        {
             if let Some(content) = text(&message, "content").filter(|c| !c.trim().is_empty()) {
                 sink(RuntimeEvent::Warning { message: content });
             }
@@ -1251,7 +1391,11 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
                     state.compacting = Some(id.clone());
                     id
                 };
-                sink(RuntimeEvent::Item { phase: Phase::Started, turn, item: RuntimeItem::new(id, Some(ActivityKind::Compaction), ActivityStatus::Running, "Compacting context") });
+                sink(RuntimeEvent::Item {
+                    phase: Phase::Started,
+                    turn,
+                    item: RuntimeItem::new(id, Some(ActivityKind::Compaction), ActivityStatus::Running, "Compacting context"),
+                });
             } else if subtype == Some("status") && text(&message, "compact_result").as_deref() == Some("failed") {
                 let id = state.lock().unwrap().compacting.take().unwrap_or_else(|| format!("compact:{}", new_id()));
                 let mut item = RuntimeItem::new(id, Some(ActivityKind::Compaction), ActivityStatus::Failed, "Context compaction failed");
@@ -1278,7 +1422,10 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             let info = message.get("rate_limit_info").cloned().unwrap_or(Value::Null);
             sink(RuntimeEvent::Limits(crate::limits::claude_report(&info)));
             if crate::limits::claude_blocked(&info) && state.lock().unwrap().active_turn.is_some() {
-                sink(RuntimeEvent::LimitReached { resets_at: crate::limits::claude_resets_at(&info), message: crate::limits::claude_message(&info, crate::limits::now_ms()) });
+                sink(RuntimeEvent::LimitReached {
+                    resets_at: crate::limits::claude_resets_at(&info),
+                    message: crate::limits::claude_message(&info, crate::limits::now_ms()),
+                });
             }
         }
         "result" => {
@@ -1293,16 +1440,30 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             // Context in use after the turn: the latest response's input, cache and output.
             let usage = usage.or_else(|| message.get("usage").and_then(Value::as_object).cloned()).unwrap_or_default();
             let number = |key: &str| usage.get(key).and_then(Value::as_i64).unwrap_or(0);
-            let used = number("input_tokens") + number("cache_creation_input_tokens") + number("cache_read_input_tokens") + number("output_tokens");
-            let max = message.get("modelUsage").and_then(Value::as_object).map(|m| m.values().filter_map(|v| v.get("contextWindow").and_then(Value::as_i64)).max().unwrap_or(0)).unwrap_or(0);
+            let used = number("input_tokens")
+                + number("cache_creation_input_tokens")
+                + number("cache_read_input_tokens")
+                + number("output_tokens");
+            let max = message
+                .get("modelUsage")
+                .and_then(Value::as_object)
+                .map(|m| m.values().filter_map(|v| v.get("contextWindow").and_then(Value::as_i64)).max().unwrap_or(0))
+                .unwrap_or(0);
             if used > 0 {
                 sink(RuntimeEvent::Usage { used, max: (max > 0).then_some(max), total: None });
             }
             // How long the last request's cache lives, for idle compaction (T3's `claudePromptCacheTtlMs`).
             sink(RuntimeEvent::PromptCache { ttl_ms: prompt_cache_ttl(&usage) });
-            let mut errors: Vec<String> = list(&message, "errors").iter().filter_map(|e| e.as_str().map(str::to_owned)).filter(|e| !e.starts_with("[ede_diagnostic]")).collect();
+            let mut errors: Vec<String> = list(&message, "errors")
+                .iter()
+                .filter_map(|e| e.as_str().map(str::to_owned))
+                .filter(|e| !e.starts_with("[ede_diagnostic]"))
+                .collect();
             if text(&message, "terminal_reason").as_deref() == Some("rapid_refill_breaker") {
-                errors.insert(0, "Claude stopped: the context filled up again right after compacting. Start a new chat, or attach less.".into());
+                errors.insert(
+                    0,
+                    "Claude stopped: the context filled up again right after compacting. Start a new chat, or attach less.".into(),
+                );
             }
             // The meter from Claude's own count (`get_context_usage`, answered
             // locally); the usage above shows until it answers.
@@ -1323,7 +1484,10 @@ fn handle(message: Value, state: &Mutex<State>, sink: &Sink, channel: &Channel) 
             } else if interrupted || errors.iter().any(|e| e.to_lowercase().contains("interrupt") || e.to_lowercase().contains("abort")) {
                 finish_turn(state, sink, TurnState::Interrupted, None);
             } else {
-                let error = Some(errors.join(" ")).filter(|e| !e.is_empty()).or_else(|| text(&message, "result").filter(|r| !r.is_empty())).unwrap_or_else(|| "Claude could not finish this reply.".into());
+                let error = Some(errors.join(" "))
+                    .filter(|e| !e.is_empty())
+                    .or_else(|| text(&message, "result").filter(|r| !r.is_empty()))
+                    .unwrap_or_else(|| "Claude could not finish this reply.".into());
                 // An API 429: a usage limit too (T3), its reset from "(reset after …)" when given.
                 if message.get("api_error_status").and_then(Value::as_i64) == Some(429) {
                     let resets_at = crate::limits::reset_after(&error, crate::limits::now_ms());
@@ -1370,7 +1534,10 @@ fn task_message(message: &Value, sink: &Sink) -> bool {
     match subtype {
         "task_started" => {
             let kind = task_kind(text(message, "task_type").as_deref());
-            let title = text(message, "workflow_name").filter(|_| kind == TaskKind::Workflow).or_else(|| text(message, "description")).unwrap_or_default();
+            let title = text(message, "workflow_name")
+                .filter(|_| kind == TaskKind::Workflow)
+                .or_else(|| text(message, "description"))
+                .unwrap_or_default();
             sink(RuntimeEvent::Task(TaskEvent::Started {
                 task: task(),
                 tool_use: text(message, "tool_use_id"),
@@ -1411,7 +1578,13 @@ fn task_message(message: &Value, sink: &Sink) -> bool {
             let tasks = list(message, "tasks")
                 .iter()
                 .filter(|t| t.get("ambient") != Some(&Value::Bool(true)))
-                .filter_map(|t| Some(BackgroundTask { id: text(t, "task_id")?, kind: task_kind(text(t, "task_type").as_deref()), description: text(t, "description").unwrap_or_default() }))
+                .filter_map(|t| {
+                    Some(BackgroundTask {
+                        id: text(t, "task_id")?,
+                        kind: task_kind(text(t, "task_type").as_deref()),
+                        description: text(t, "description").unwrap_or_default(),
+                    })
+                })
                 .collect();
             sink(RuntimeEvent::Background(tasks));
         }
@@ -1432,15 +1605,23 @@ fn child_message(message: &Value, parent: &str, state: &Mutex<State>, sink: &Sin
                 match block.get("type").and_then(Value::as_str) {
                     Some("text") => {
                         let Some(full) = text(block, "text").filter(|t| !t.trim().is_empty()) else { continue };
-                        let mut reply = RuntimeItem::new(format!("{message_id}:{index}"), None, ActivityStatus::Completed, "Assistant message");
+                        let mut reply =
+                            RuntimeItem::new(format!("{message_id}:{index}"), None, ActivityStatus::Completed, "Assistant message");
                         reply.text = Some(full);
                         sink(child(RuntimeEvent::Item { phase: Phase::Completed, turn: String::new(), item: reply }));
                     }
                     _ if is_tool_block(block) => {
                         let (Some(id), Some(name)) = (text(block, "id"), text(block, "name")) else { continue };
                         let input = block.get("input").cloned().filter(Value::is_object).unwrap_or(json!({}));
-                        state.lock().unwrap().child_tools.insert(id.clone(), (parent.to_owned(), OpenTool { name: name.clone(), input: input.clone(), turn: String::new() }));
-                        sink(child(RuntimeEvent::Item { phase: Phase::Started, turn: String::new(), item: describe_tool(&name, &input, ActivityStatus::Running, &id) }));
+                        state.lock().unwrap().child_tools.insert(
+                            id.clone(),
+                            (parent.to_owned(), OpenTool { name: name.clone(), input: input.clone(), turn: String::new() }),
+                        );
+                        sink(child(RuntimeEvent::Item {
+                            phase: Phase::Started,
+                            turn: String::new(),
+                            item: describe_tool(&name, &input, ActivityStatus::Running, &id),
+                        }));
                     }
                     _ => {}
                 }
@@ -1459,7 +1640,8 @@ fn child_message(message: &Value, parent: &str, state: &Mutex<State>, sink: &Sin
                     _ => String::new(),
                 };
                 let failed = block.get("is_error") == Some(&Value::Bool(true));
-                let mut item = describe_tool(&open.name, &open.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
+                let mut item =
+                    describe_tool(&open.name, &open.input, if failed { ActivityStatus::Failed } else { ActivityStatus::Completed }, &id);
                 if !output.is_empty() && item.kind != Some(ActivityKind::Plan) {
                     item.output = clip(Some(output), 4000);
                 }
@@ -1511,7 +1693,10 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
                             id: index.to_string(),
                             header: text(q, "header").unwrap_or_default(),
                             question: text(q, "question")?,
-                            options: list(q, "options").iter().filter_map(|o| Some(QuestionOption { label: text(o, "label")?, description: text(o, "description") })).collect(),
+                            options: list(q, "options")
+                                .iter()
+                                .filter_map(|o| Some(QuestionOption { label: text(o, "label")?, description: text(o, "description") }))
+                                .collect(),
                             multi_select: q.get("multiSelect") == Some(&Value::Bool(true)),
                             other: true,
                             secret: None,
@@ -1543,12 +1728,16 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
                 "Edit" | "MultiEdit" | "Write" | "NotebookEdit" => {
                     let mut pending = PendingRequest::new(new_id(), turn, ApprovalKind::FileChange);
                     let files = describe_tool(&name, &input, ActivityStatus::Running, "").files.unwrap_or_default();
-                    pending.files = Some(files).filter(|f| !f.is_empty()).or_else(|| text(&input, "file_path").map(|path| vec![FileChange { path, kind: FileChangeKind::Update, moved_to: None, diff: None }]));
+                    pending.files = Some(files).filter(|f| !f.is_empty()).or_else(|| {
+                        text(&input, "file_path")
+                            .map(|path| vec![FileChange { path, kind: FileChangeKind::Update, moved_to: None, diff: None }])
+                    });
                     pending
                 }
                 _ => {
                     let mut pending = PendingRequest::new(new_id(), turn, ApprovalKind::Tool);
-                    pending.app = Some(text(&request, "title").unwrap_or_else(|| describe_tool(&name, &input, ActivityStatus::Running, "").title));
+                    pending.app =
+                        Some(text(&request, "title").unwrap_or_else(|| describe_tool(&name, &input, ActivityStatus::Running, "").title));
                     pending.permissions = clip(serde_json::to_string_pretty(&input).ok(), 1500);
                     pending
                 }
@@ -1586,8 +1775,26 @@ fn control_request(message: &Value, state: &Mutex<State>, sink: &Sink, channel: 
 /// A short-lived process that only initializes, then asks `requests`
 /// (read-only control requests: no message is sent and no session saved).
 fn probe_process(launch: &Launch, cwd: &Path, requests: &[Value]) -> Result<(Value, Vec<Result<Value, String>>), (ProviderState, String)> {
-    let args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--settings", r#"{"disableAllHooks":true}"#];
-    let spawned = process::spawn(launch, &args, cwd, &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")], process::claude_stderr).map_err(|m| (ProviderState::Missing, m))?;
+    let args = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--strict-mcp-config",
+        "--settings",
+        r#"{"disableAllHooks":true}"#,
+    ];
+    let spawned = process::spawn(
+        launch,
+        &args,
+        cwd,
+        &[("CLAUDE_CODE_AUTO_CONNECT_IDE", "0"), ("ENABLE_CLAUDEAI_MCP_SERVERS", "false")],
+        process::claude_stderr,
+    )
+    .map_err(|m| (ProviderState::Missing, m))?;
     let process = spawned.process.clone();
     let reason_process = spawned.process.clone();
     let channel = Channel::start(spawned.stdin, spawned.stdout, |_| {}, |_| {}, move || exit_reason(&reason_process));
@@ -1613,7 +1820,8 @@ pub fn probe(launch: &Launch, cwd: &Path) -> ProviderStatus {
 pub fn limits(launch: &Launch, cwd: &Path, now: Millis) -> Result<UsageLimits, String> {
     let (_, answers) = probe_process(launch, cwd, &[json!({ "subtype": "get_usage" })]).map_err(|(_, m)| m)?;
     let usage = answers.into_iter().next().unwrap_or_else(|| Err("Claude Code did not answer.".into()))?;
-    limits_of(&usage, now).ok_or_else(|| "Claude Code reports no plan limits for this account (API keys and cloud providers have none).".into())
+    limits_of(&usage, now)
+        .ok_or_else(|| "Claude Code reports no plan limits for this account (API keys and cloud providers have none).".into())
 }
 
 pub fn limits_of(usage: &Value, now: Millis) -> Option<UsageLimits> {
@@ -1689,12 +1897,19 @@ pub fn status_of(initialized: &Value) -> ProviderStatus {
     let key = text(&account, "apiKeySource").filter(|k| k != "none");
     let token = text(&account, "tokenSource").filter(|t| t != "none");
     let signed_out = first_party && email.is_none() && key.is_none() && token.is_none();
-    let name = email.or_else(|| key.map(|_| "API key".to_owned())).or_else(|| (!first_party).then(|| text(&account, "apiProvider")).flatten()).or(token);
+    let name = email
+        .or_else(|| key.map(|_| "API key".to_owned()))
+        .or_else(|| (!first_party).then(|| text(&account, "apiProvider")).flatten())
+        .or(token);
     ProviderStatus {
         skills: Vec::new(),
         commands: commands_of(initialized),
         state: if signed_out { ProviderState::Unauthenticated } else { ProviderState::Ready },
-        message: if signed_out { Some("Claude Code is not signed in. Run `claude` in a terminal and sign in, then check again.".into()) } else { version.as_deref().and_then(version_notice) },
+        message: if signed_out {
+            Some("Claude Code is not signed in. Run `claude` in a terminal and sign in, then check again.".into())
+        } else {
+            version.as_deref().and_then(version_notice)
+        },
         version,
         account: name,
         models: chat_model::models::claude_models(list(initialized, "models")),
@@ -1717,12 +1932,30 @@ mod tests {
     }
 
     fn spec(settings: ChatSettings) -> SessionSpec {
-        SessionSpec { provider: ProviderId::Claude, cwd: "/vault".into(), settings, resume: None, fork: None, resume_at: None, instructions: "Be brief.".into(), auto_compact: Some(200_000), read_dirs: Vec::new() }
+        SessionSpec {
+            provider: ProviderId::Claude,
+            cwd: "/vault".into(),
+            settings,
+            resume: None,
+            fork: None,
+            resume_at: None,
+            instructions: "Be brief.".into(),
+            auto_compact: Some(200_000),
+            read_dirs: Vec::new(),
+        }
     }
 
     #[test]
     fn launches_with_d3s_flags() {
-        let settings = ChatSettings { provider: Some(ProviderId::Claude), mode: RuntimeMode::AutoAcceptEdits, model: Some("claude-opus-5-5".into()), effort: Some("high".into()), fast: Some(true), thinking: Some(false), ..Default::default() };
+        let settings = ChatSettings {
+            provider: Some(ProviderId::Claude),
+            mode: RuntimeMode::AutoAcceptEdits,
+            model: Some("claude-opus-5-5".into()),
+            effort: Some("high".into()),
+            fast: Some(true),
+            thinking: Some(false),
+            ..Default::default()
+        };
         let args = launch_args(&spec(settings), &Start::Resume { session: "s1".into(), at: Some("e9".into()) }, &[]);
         let joined = args.join(" ");
         for expected in [
@@ -1736,7 +1969,12 @@ mod tests {
         let value = |flag: &str| serde_json::from_str::<Value>(&args[args.iter().position(|a| a == flag).unwrap() + 1]).unwrap();
         assert_eq!(value("--settings"), json!({ "fastMode": true, "alwaysThinkingEnabled": false, "autoCompactWindow": 200_000 }));
         assert_eq!(value("--mcp-config"), json!({ "mcpServers": { "second-brain": { "type": "sdk", "name": "second-brain" } } }));
-        let fork = launch_args(&spec(ChatSettings::default()), &Start::Fork { from: "s1".into(), at: Some("e3".into()), session: "s2".into() }, &["--resume-session-at".into()]).join(" ");
+        let fork = launch_args(
+            &spec(ChatSettings::default()),
+            &Start::Fork { from: "s1".into(), at: Some("e3".into()), session: "s2".into() },
+            &["--resume-session-at".into()],
+        )
+        .join(" ");
         assert!(fork.ends_with("--resume s1 --fork-session --session-id s2"), "{fork}");
         assert!(!fork.contains("--model"), "the CLI's default model");
     }
@@ -1755,9 +1993,18 @@ mod tests {
         let _ = std::fs::create_dir_all(&dir);
         let pdf = dir.join("a.pdf");
         std::fs::write(&pdf, b"%PDF-1.4 tiny").unwrap();
-        let file = TurnFile { name: "a.pdf".into(), mime: "application/pdf".into(), path: pdf.to_string_lossy().into(), document: true, ..Default::default() };
+        let file = TurnFile {
+            name: "a.pdf".into(),
+            mime: "application/pdf".into(),
+            path: pdf.to_string_lossy().into(),
+            document: true,
+            ..Default::default()
+        };
         let block = document_block(&file).unwrap();
-        assert_eq!((block["type"].as_str(), block["source"]["media_type"].as_str(), block["source"]["data"].as_str()), (Some("document"), Some("application/pdf"), Some(base64(b"%PDF-1.4 tiny").as_str())));
+        assert_eq!(
+            (block["type"].as_str(), block["source"]["media_type"].as_str(), block["source"]["data"].as_str()),
+            (Some("document"), Some("application/pdf"), Some(base64(b"%PDF-1.4 tiny").as_str()))
+        );
         std::fs::write(&pdf, b"not a pdf").unwrap();
         assert!(document_block(&file).is_none());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1774,7 +2021,9 @@ mod tests {
     #[test]
     fn classifies_launch_failures() {
         assert!(matches!(classify(&["No conversation found with session ID: x".into()], String::new()), Failed::Missing));
-        assert!(matches!(classify(&["error: unknown option '--resume-session-at'".into()], String::new()), Failed::Rejected(flag) if flag == "--resume-session-at"));
+        assert!(
+            matches!(classify(&["error: unknown option '--resume-session-at'".into()], String::new()), Failed::Rejected(flag) if flag == "--resume-session-at")
+        );
         assert!(matches!(classify(&[], "gone".into()), Failed::Other(m) if m == "gone"));
     }
 
@@ -1792,31 +2041,51 @@ mod tests {
         let init = mcp_reply(&json!({ "jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {} }), &Tools::none()).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], MCP_SERVER);
         assert_eq!(init["result"]["protocolVersion"], MCP_PROTOCOL);
-        assert_eq!(mcp_reply(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), &Tools::none()).unwrap()["result"]["tools"], json!([]));
+        assert_eq!(
+            mcp_reply(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }), &Tools::none()).unwrap()["result"]["tools"],
+            json!([])
+        );
         assert!(mcp_reply(&json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }), &Tools::none()).is_none());
-        assert_eq!(mcp_reply(&json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }), &Tools::none()).unwrap()["error"]["code"], -32601);
+        assert_eq!(
+            mcp_reply(&json!({ "jsonrpc": "2.0", "id": 2, "method": "resources/list" }), &Tools::none()).unwrap()["error"]["code"],
+            -32601
+        );
     }
 
     #[test]
     fn describes_tools_as_electron_does() {
-        let edit = describe_tool("Edit", &json!({ "file_path": "/v/a.md", "old_string": "x", "new_string": "y" }), ActivityStatus::Completed, "t");
+        let edit =
+            describe_tool("Edit", &json!({ "file_path": "/v/a.md", "old_string": "x", "new_string": "y" }), ActivityStatus::Completed, "t");
         assert_eq!((edit.kind, edit.title.as_str()), (Some(ActivityKind::FileChange), "Edited a.md"));
         assert_eq!(edit.files.unwrap()[0].diff.as_deref(), Some("-x\n+y"));
-        assert_eq!(describe_tool("WebFetch", &json!({ "url": "https://example.com/a?b" }), ActivityStatus::Running, "w").title, "Reading example.com");
+        assert_eq!(
+            describe_tool("WebFetch", &json!({ "url": "https://example.com/a?b" }), ActivityStatus::Running, "w").title,
+            "Reading example.com"
+        );
         assert_eq!(describe_tool("mcp__zen__open", &json!({}), ActivityStatus::Running, "m").title, "zen · open");
         assert_eq!(describe_tool("Bash", &json!({ "command": "ls" }), ActivityStatus::Completed, "b").detail.as_deref(), Some("ls"));
     }
 
     #[test]
     fn reads_status_from_initialize() {
-        let signed_in = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }));
-        assert_eq!((signed_in.state, signed_in.account.as_deref(), signed_in.message.as_deref()), (ProviderState::Ready, Some("a@b.c"), None));
+        let signed_in = status_of(
+            &json!({ "claude_code_version": "2.1.318", "account": { "email": "a@b.c", "tokenSource": "claude.ai" }, "models": [{ "value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "description": "" }] }),
+        );
+        assert_eq!(
+            (signed_in.state, signed_in.account.as_deref(), signed_in.message.as_deref()),
+            (ProviderState::Ready, Some("a@b.c"), None)
+        );
         assert_eq!(signed_in.models[0].id, "claude-opus-5-5");
-        let signed_out = status_of(&json!({ "claude_code_version": "2.1.318", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }));
+        let signed_out = status_of(
+            &json!({ "claude_code_version": "2.1.318", "account": { "tokenSource": "none", "apiProvider": "firstParty" }, "models": [] }),
+        );
         assert_eq!(signed_out.state, ProviderState::Unauthenticated);
         // Its own `/` commands, for the menu (T3's provider commands).
         let commands = status_of(&json!({ "commands": [{ "name": "review", "description": "Review a pull request", "argumentHint": "" }, { "name": "", "description": "nameless" }, { "name": "init" }] })).commands;
-        assert_eq!(commands.iter().map(|c| (c.name.as_str(), c.description.as_deref())).collect::<Vec<_>>(), [("review", Some("Review a pull request")), ("init", None)]);
+        assert_eq!(
+            commands.iter().map(|c| (c.name.as_str(), c.description.as_deref())).collect::<Vec<_>>(),
+            [("review", Some("Review a pull request")), ("init", None)]
+        );
         assert_eq!(base64(b"Man"), "TWFu");
         assert_eq!(base64(b"Ma"), "TWE=");
         assert_eq!(base64(b"M"), "TQ==");

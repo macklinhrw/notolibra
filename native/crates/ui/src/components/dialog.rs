@@ -28,7 +28,6 @@ use gpui_kit::base::Dialog as BaseDialog;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-
 use crate::components::button::Button;
 use crate::styled::StyledExt as _;
 use crate::tokens::{Elevation, FONT, Size, Type, radius};
@@ -348,18 +347,24 @@ impl Dialog {
                         .flex_1()
                         .min_w_0()
                         // T3 Code's dialog titles are 20 px semibold: the question leads.
-                        .when_some(self.title.take(), |d, title| d.child(div().text_style(Type::Heading).text_color(c.foreground).child(title)))
-                        .when_some(self.description.take(), |d, description| d.child(div().text_style(Type::Body).text_color(c.muted_foreground).child(description))),
+                        .when_some(self.title.take(), |d, title| {
+                            d.child(div().text_style(Type::Heading).text_color(c.foreground).child(title))
+                        })
+                        .when_some(self.description.take(), |d, description| {
+                            d.child(div().text_style(Type::Body).text_color(c.muted_foreground).child(description))
+                        }),
                 )
                 .when(self.close_button, |d| {
-                    d.child(Button::new(close_id).icon("x").quiet().with_size(Size::Sm).tooltip("Close").mt(px(-2.)).mr(px(-6.)).on_click(move |_, window, cx| {
-                        if hosted {
-                            // The host's own close runs `on_close`.
-                            close_dialog(window, cx);
-                        } else if let Some(on_close) = &on_close {
-                            on_close(&DismissEvent, window, cx);
-                        }
-                    }))
+                    d.child(Button::new(close_id).icon("x").quiet().with_size(Size::Sm).tooltip("Close").mt(px(-2.)).mr(px(-6.)).on_click(
+                        move |_, window, cx| {
+                            if hosted {
+                                // The host's own close runs `on_close`.
+                                close_dialog(window, cx);
+                            } else if let Some(on_close) = &on_close {
+                                on_close(&DismissEvent, window, cx);
+                            }
+                        },
+                    ))
                 })
         });
         let actions = std::mem::take(&mut self.actions);
@@ -371,7 +376,14 @@ impl Dialog {
         let footer = (!actions.is_empty()).then(|| {
             let row = div().flex().items_center().justify_end().gap(px(8.)).children(actions);
             if band {
-                row.mx(-pad).mb(-pad).mt(px(4.)).px(pad).py(px(12.)).border_t_1().border_color(c.floating_edge()).bg(c.foreground.opacity(crate::tint::alpha(c, 0.035, 0.04)))
+                row.mx(-pad)
+                    .mb(-pad)
+                    .mt(px(4.))
+                    .px(pad)
+                    .py(px(12.))
+                    .border_t_1()
+                    .border_color(c.floating_edge())
+                    .bg(c.foreground.opacity(crate::tint::alpha(c, 0.035, 0.04)))
             } else {
                 row.pt(px(4.))
             }
@@ -393,13 +405,17 @@ impl Dialog {
             .w_full()
             .p(self.padding)
             .when(self.padding < px(12.), |d| d.gap(px(4.)))
-            .when(!hosted, |d| d.w(self.width).max_w_full().rounded_clip(radius::XL).border_1().border_color(c.floating_edge()).bg(c.floating()))
+            .when(!hosted, |d| {
+                d.w(self.width).max_w_full().rounded_clip(radius::XL).border_1().border_color(c.floating_edge()).bg(c.floating())
+            })
             // Hosted, the host draws the frame; the panel still clips its
             // footer band to the frame's corners.
             .when(hosted && band, |d| d.rounded_clip(radius::inside(radius::XL, px(1.))))
             // A shadow fills the panel's rectangle: a translucent modal panel
             // would show it through itself, so it has none.
-            .when(!hosted && (!self.modal_backdrop || self.opaque || dialog_opacity() >= 0.999), |d| d.shadow(crate::components::surface::lifted(Elevation::Lg, c)))
+            .when(!hosted && (!self.modal_backdrop || self.opaque || dialog_opacity() >= 0.999), |d| {
+                d.shadow(crate::components::surface::lifted(Elevation::Lg, c))
+            })
             .font_family(FONT)
             .text_style(Type::Body)
             .text_color(c.foreground)
@@ -553,7 +569,20 @@ pub struct Confirm {
 
 impl Confirm {
     pub fn new(id: impl Into<SharedString>, title: impl Into<SharedString>) -> Confirm {
-        Confirm { id: id.into(), title: title.into(), description: None, confirm: "OK".into(), cancel: "Cancel".into(), danger: false, default_cancel: false, body: None, alert: false, keep: None, on_cancel: None, on_close: None }
+        Confirm {
+            id: id.into(),
+            title: title.into(),
+            description: None,
+            confirm: "OK".into(),
+            cancel: "Cancel".into(),
+            danger: false,
+            default_cancel: false,
+            body: None,
+            alert: false,
+            keep: None,
+            on_cancel: None,
+            on_close: None,
+        }
     }
 
     pub fn title(mut self, title: impl Into<SharedString>) -> Confirm {
@@ -631,10 +660,11 @@ pub fn confirm(window: &mut Window, cx: &mut App, question: Confirm, on_confirm:
         let q = question.clone();
         let (yes, enter) = (on_confirm.clone(), on_confirm.clone());
         // Each answer runs before the dialog closes, so `on_close` comes last.
-        let confirm_button = Button::new(SharedString::from(format!("{}-confirm", q.id))).label(q.confirm.clone()).on_click(move |_, window, cx| {
-            yes(window, cx);
-            close_dialog(window, cx);
-        });
+        let confirm_button =
+            Button::new(SharedString::from(format!("{}-confirm", q.id))).label(q.confirm.clone()).on_click(move |_, window, cx| {
+                yes(window, cx);
+                close_dialog(window, cx);
+            });
         let confirm_button = match (q.danger, q.default_cancel) {
             (true, true) => confirm_button.danger_outline(),
             (true, false) => confirm_button.danger(),
@@ -642,12 +672,13 @@ pub fn confirm(window: &mut Window, cx: &mut App, question: Confirm, on_confirm:
             (false, false) => confirm_button.primary(),
         };
         let cancelled = q.on_cancel.clone();
-        let cancel_button = Button::new(SharedString::from(format!("{}-cancel", q.id))).label(q.cancel.clone()).on_click(move |_, window, cx| {
-            if let Some(cancelled) = &cancelled {
-                cancelled(window, cx);
-            }
-            close_dialog(window, cx);
-        });
+        let cancel_button =
+            Button::new(SharedString::from(format!("{}-cancel", q.id))).label(q.cancel.clone()).on_click(move |_, window, cx| {
+                if let Some(cancelled) = &cancelled {
+                    cancelled(window, cx);
+                }
+                close_dialog(window, cx);
+            });
         let cancel_button = if q.default_cancel { cancel_button.primary() } else { cancel_button.outline() };
         let default_cancel = q.default_cancel;
         let mut dialog = Dialog::new(q.id.clone()).title(q.title.clone()).width(px(420.)).without_close_button();
@@ -656,7 +687,10 @@ pub fn confirm(window: &mut Window, cx: &mut App, question: Confirm, on_confirm:
         }
         // Don't Save at the left; Cancel beside the confirming button.
         if let Some(keep) = q.keep.clone().filter(|_| !q.alert) {
-            let keep_button = Button::new(SharedString::from(format!("{}-keep", q.id))).label(keep).outline().on_click(|_, window, cx| close_dialog(window, cx));
+            let keep_button = Button::new(SharedString::from(format!("{}-keep", q.id)))
+                .label(keep)
+                .outline()
+                .on_click(|_, window, cx| close_dialog(window, cx));
             dialog = dialog.action(div().flex_1()).action(keep_button);
         }
         let mut dialog = dialog.action(confirm_button).on_confirm(move |_, window, cx| {

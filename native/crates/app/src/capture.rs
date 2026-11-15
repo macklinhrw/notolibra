@@ -4,7 +4,10 @@
 
 use crate::browser_pane::BrowserPane;
 use gpui_kit::*;
-use std::{path::{Path, PathBuf}, time::Duration};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 #[cfg(target_os = "macos")]
 pub mod screen_guard;
@@ -28,12 +31,7 @@ pub fn move_offscreen(window: &mut Window) {
 
 /// Waits for the first page load, shows a page alert (a GPUI dialog drawn
 /// over the page), then saves a picture of the window to `path`.
-pub async fn after_page_load(
-    browser: Entity<BrowserPane>,
-    window: AnyWindowHandle,
-    path: PathBuf,
-    cx: &mut AsyncApp,
-) {
+pub async fn after_page_load(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: PathBuf, cx: &mut AsyncApp) {
     if std::env::var_os("NOTOLIBRA_DARK_TEST").is_some() {
         // From the first frame: see dark_mode_check.
         crate::dark_mode_check::run(browser, window, &path, cx).await;
@@ -138,11 +136,7 @@ pub async fn after_page_load(
         resize_sequence(window, &path, cx).await;
         return;
     }
-    let _ = cx.update(|cx| {
-        browser
-            .read(cx)
-            .run_script("setTimeout(() => alert('A page dialog, drawn by GPUI over the page'), 10)")
-    });
+    let _ = cx.update(|cx| browser.read(cx).run_script("setTimeout(() => alert('A page dialog, drawn by GPUI over the page'), 10)"));
     timer(1500).await;
     let _ = window.update(cx, |_, window, _| {
         #[cfg(target_os = "macos")]
@@ -160,12 +154,7 @@ pub const INPUT_TEST_PAGE: &str = "data:text/html,<title>ready</title><input id=
 /// Clicks the test page's text field and types "hello" with events posted to
 /// the application's queue (so AppKit delivers them as real input), then
 /// checks the page received them through the title.
-async fn input_test(
-    browser: Entity<BrowserPane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+async fn input_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     // Click once the page shows (it takes input only then): in hidden runs
@@ -265,7 +254,13 @@ async fn embed_test(
         text.lines().filter(|l| l.contains("![")).map(str::to_owned).collect::<Vec<_>>()
     };
     let gpui_event = |position: Point<Pixels>, kind: u8| match kind {
-        0 => PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }),
+        0 => PlatformInput::MouseDown(MouseDownEvent {
+            button: MouseButton::Right,
+            position,
+            modifiers: Default::default(),
+            click_count: 1,
+            first_mouse: false,
+        }),
         1 => PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers: Default::default(), click_count: 1 }),
         _ => PlatformInput::MouseMove(MouseMoveEvent { position, pressed_button: None, modifiers: Default::default() }),
     };
@@ -319,9 +314,18 @@ async fn embed_test(
             save("embeds-resize-keys.png");
             timer(700).await;
             frame();
-            log::info!("embeds: after three ArrowRight and the pause: {:?} {:?}", cx.update(|cx| editor.read(cx).resize_for_test()), lines(cx));
+            log::info!(
+                "embeds: after three ArrowRight and the pause: {:?} {:?}",
+                cx.update(|cx| editor.read(cx).resize_for_test()),
+                lines(cx)
+            );
             // Drag the corner 40px right and 20px down.
-            let target = cx.update(|cx| editor.read(cx).embeds_for_test()).into_iter().find(|e| e.0.start == source.start).and_then(|e| e.2).unwrap_or(target);
+            let target = cx
+                .update(|cx| editor.read(cx).embeds_for_test())
+                .into_iter()
+                .find(|e| e.0.start == source.start)
+                .and_then(|e| e.2)
+                .unwrap_or(target);
             let (x, y) = (f64::from(f32::from(target.right())) + 1., f64::from(f32::from(target.bottom())) + 1.);
             mac::send_mouse(ns_window, mac::MouseKind::Down, x, y);
             for step in 1..=4 {
@@ -366,8 +370,8 @@ async fn embed_test(
                 settle().await;
                 repaint(cx);
                 settle().await;
-            repaint(cx);
-            settle().await;
+                repaint(cx);
+                settle().await;
                 save(&format!("embeds-hover-{index}.png"));
                 log::info!("embeds: hovering {source:?} at {at:?}: {:?}", cx.update(|cx| editor.read(cx).hovered_for_test()));
             }
@@ -385,8 +389,8 @@ async fn embed_test(
                 settle().await;
                 repaint(cx);
                 settle().await;
-            repaint(cx);
-            settle().await;
+                repaint(cx);
+                settle().await;
                 save("embeds-edit.png");
             }
         }
@@ -423,7 +427,10 @@ async fn embed_test(
             click(x, y, 2);
             let playing = cx.update(|cx| editor.read(cx).player_for_test()).map(|p| p.1);
             let ok = !editing(cx) && playing == Some(false);
-            log::info!("embeds: {} a double click on the player plays and pauses it without editing (playing {playing:?})", if ok { "PASS" } else { "FAIL" });
+            log::info!(
+                "embeds: {} a double click on the player plays and pauses it without editing (playing {playing:?})",
+                if ok { "PASS" } else { "FAIL" }
+            );
             // The cell steps need the player in a table row.
             let text = cx.update(|cx| editor.read(cx).text().to_owned());
             let row_start = text[..source.start as usize].rfind('\n').map_or(0, |i| i + 1);
@@ -440,7 +447,9 @@ async fn embed_test(
         "reload" => {
             // Replace the first embed's picture on disk (only in a scratch
             // vault under the temporary directory) and wait for the reload.
-            let vault = std::env::var_os("NOTOLIBRA_VAULT").map(std::path::PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
+            let vault = std::env::var_os("NOTOLIBRA_VAULT")
+                .map(std::path::PathBuf::from)
+                .filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
             let Some(vault) = vault else {
                 log::info!("embeds: reload needs a scratch NOTOLIBRA_VAULT under the temporary directory");
                 return;
@@ -468,17 +477,13 @@ async fn embed_test(
 
 /// The editor check's starting note: a heading, a paragraph, a list and
 /// some inline formatting.
-pub const EDITOR_TEST_NOTE: &str = "# Heading\n\nA paragraph with **bold**, *italic*, `code` and a [[Wiki link]].\n\n- first\n- second\n    - nested\n\n> quoted\n";
+pub const EDITOR_TEST_NOTE: &str =
+    "# Heading\n\nA paragraph with **bold**, *italic*, `code` and a [[Wiki link]].\n\n- first\n- second\n    - nested\n\n> quoted\n";
 
 /// Types into the note editor with real key events (through AppKit, gpui's
 /// key bindings and the platform input handler), clicks, and checks the
 /// text and caret. Logs `editor:` lines; saves a picture to `path`.
-pub async fn editor_test(
-    editor: Entity<crate::editor::NoteEditor>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+pub async fn editor_test(editor: Entity<crate::editor::NoteEditor>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     timer(500).await;
@@ -533,7 +538,17 @@ pub async fn editor_test(
         let big = format!("# Note\n\nSome text here.\n\n- one\n- two‸\n    - nested\n\nAfter.\n{}", "Paragraph line.\n\n".repeat(200));
         let (dash, space, enter, tab, bracket) = ((27u16, "-", 0usize), (49, " ", 0), (36, "\r", 0), (48, "\t", 0), (33, "[", 0));
         let shift_tab = (48u16, "\t", SHIFT);
-        let letter = |c: &'static str| (match c { "a" => 0u16, "b" => 11, _ => 8 }, c, 0usize);
+        let letter = |c: &'static str| {
+            (
+                match c {
+                    "a" => 0u16,
+                    "b" => 11,
+                    _ => 8,
+                },
+                c,
+                0usize,
+            )
+        };
         let cases: Vec<(&str, String, Option<&str>, Vec<(u16, &str, usize)>, String)> = vec![
             ("dash a", "‸".into(), None, vec![dash, letter("a")], "- a‸".into()),
             ("dash space a", "‸".into(), None, vec![dash, space, letter("a")], "- a‸".into()),
@@ -542,7 +557,13 @@ pub async fn editor_test(
             ("dash backtick", "‸".into(), None, vec![dash, (50, "`", 0)], "- `‸`".into()),
             ("leaf: enter b", "- a‸\n- c".into(), None, vec![enter, letter("b")], "- a\n- b‸\n- c".into()),
             ("parent: enter b is its first child", "- a‸\n  - c".into(), None, vec![enter, letter("b")], "- a\n  - b‸\n  - c".into()),
-            ("collapsed parent: enter b after its subtree", "- a‸\n  - c\n- d".into(), Some("a"), vec![enter, letter("b")], "- a\n  - c\n- b‸\n- d".into()),
+            (
+                "collapsed parent: enter b after its subtree",
+                "- a‸\n  - c\n- d".into(),
+                Some("a"),
+                vec![enter, letter("b")],
+                "- a\n  - c\n- b‸\n- d".into(),
+            ),
             ("split in a parent", "- ab‸c\n  - d".into(), None, vec![enter], "- ab\n  - ‸c\n  - d".into()),
             ("start of text: item above", "- ‸ab".into(), None, vec![enter], "- \n- ‸ab".into()),
             ("empty last child: enter outdents", "- a\n  - ‸".into(), None, vec![enter], "- a\n- ‸".into()),
@@ -550,9 +571,27 @@ pub async fn editor_test(
             ("empty top level: ends the list", "- a\n- ‸".into(), None, vec![enter], "- a\n\n‸".into()),
             ("tab: last child of the item above", "- a\n  - x\n- b‸".into(), None, vec![tab], "- a\n  - x\n  - b‸".into()),
             ("tab: first item stays", "- a‸\n- b".into(), None, vec![tab], "- a‸\n- b".into()),
-            ("tab into a collapsed item unfolds it", "- a\n  - x\n- b‸".into(), Some("a"), vec![tab, letter("c")], "- a\n  - x\n  - bc‸".into()),
-            ("shift-tab: following siblings become children", "- p\n  - a‸\n  - b".into(), None, vec![shift_tab], "- p\n- a‸\n  - b".into()),
-            ("enter then tab then shift-tab", "- a‸".into(), None, vec![enter, tab, letter("b"), enter, shift_tab, letter("c")], "- a\n  - b\n- c‸".into()),
+            (
+                "tab into a collapsed item unfolds it",
+                "- a\n  - x\n- b‸".into(),
+                Some("a"),
+                vec![tab, letter("c")],
+                "- a\n  - x\n  - bc‸".into(),
+            ),
+            (
+                "shift-tab: following siblings become children",
+                "- p\n  - a‸\n  - b".into(),
+                None,
+                vec![shift_tab],
+                "- p\n- a‸\n  - b".into(),
+            ),
+            (
+                "enter then tab then shift-tab",
+                "- a‸".into(),
+                None,
+                vec![enter, tab, letter("b"), enter, shift_tab, letter("c")],
+                "- a\n  - b\n- c‸".into(),
+            ),
             ("numbers: enter renumbers", "1. a‸\n2. c".into(), None, vec![enter, letter("b")], "1. a\n2. b‸\n3. c".into()),
             ("long note: parent's first child", big.clone(), None, vec![enter, letter("b")], "~- two\n    - b\n    - nested\n".into()),
         ];
@@ -638,10 +677,12 @@ pub async fn editor_test(
             for (name, doc, scroll) in [("popup-bottom", long.clone(), 100000.), ("popup-top", "- ".to_owned(), 0.)] {
                 cx.update(|cx| editor.update(cx, |editor, cx| editor.set_text(doc.clone(), cx)));
                 mac::draw_frame(w);
-                cx.update(|cx| editor.update(cx, |editor, cx| {
-                    editor.select_for_test(doc.len() as u32, doc.len() as u32, cx);
-                    editor.scroll_to_for_test(gpui::px(scroll), cx);
-                }));
+                cx.update(|cx| {
+                    editor.update(cx, |editor, cx| {
+                        editor.select_for_test(doc.len() as u32, doc.len() as u32, cx);
+                        editor.scroll_to_for_test(gpui::px(scroll), cx);
+                    })
+                });
                 for (code, text, modifiers) in [bracket, bracket, letter("a")] {
                     mac::post_key_with(w, code, text, modifiers);
                     mac::draw_frame(w);
@@ -760,11 +801,7 @@ pub async fn editor_test(
             mac::draw_frame(ns_window);
             let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-multi.png"));
             let after = cx.update(|cx| editor.read(cx).text().to_owned());
-            log::info!(
-                "editor: multiple carets typed X: {} {}",
-                after.contains("- Xfirst"),
-                after.contains("- Xsecond")
-            );
+            log::info!("editor: multiple carets typed X: {} {}", after.contains("- Xfirst"), after.contains("- Xsecond"));
             let text = after;
             let at = |cx: &mut AsyncApp, word: &str| {
                 let pos = text.find(word).unwrap_or(0) as u32;
@@ -913,8 +950,19 @@ pub async fn editor_test(
                 mac::draw_frame(ns_window);
             };
             let keys: &[(u16, &str)] = &[
-                (36, "\r"), (36, "\r"), (21, "$"), (0, "a"), (44, "/"), (11, "b"), (48, "\t"),
-                (1, "s"), (12, "q"), (7, "x"), (19, "2"), (48, "\t"), (48, "\t"),
+                (36, "\r"),
+                (36, "\r"),
+                (21, "$"),
+                (0, "a"),
+                (44, "/"),
+                (11, "b"),
+                (48, "\t"),
+                (1, "s"),
+                (12, "q"),
+                (7, "x"),
+                (19, "2"),
+                (48, "\t"),
+                (48, "\t"),
             ];
             for &(code, ch) in keys {
                 key(code, ch);
@@ -999,9 +1047,10 @@ pub async fn editor_test(
             timer(100).await;
             mac::draw_frame(ns_window);
             let hits: Vec<String> = cx.update(|cx| {
-                editor.read(cx).block_chooser().map_or(Vec::new(), |p| {
-                    p.read(cx).hits().iter().map(|h| format!("{}: {}", h.path(), h.block().text)).collect()
-                })
+                editor
+                    .read(cx)
+                    .block_chooser()
+                    .map_or(Vec::new(), |p| p.read(cx).hits().iter().map(|h| format!("{}: {}", h.path(), h.block().text)).collect())
             });
             log::info!("editor: blocks: query {query:?} gave {hits:?}");
             let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-blocks.png"));
@@ -1109,7 +1158,9 @@ pub async fn editor_test(
             // without (`editor::blocks::TableScroll`). Logs where row 1's
             // first and last cells are drawn before and after each.
             use gpui_kit::gpui::{PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase};
-            let cell_x = |cx: &mut AsyncApp, column: usize| cx.update(|cx| editor.read(cx).table_cell_points_for_test(1, column).map(|(start, _, _)| start));
+            let cell_x = |cx: &mut AsyncApp, column: usize| {
+                cx.update(|cx| editor.read(cx).table_cell_points_for_test(1, column).map(|(start, _, _)| start))
+            };
             let last = cx.update(|cx| editor.read(cx).table_columns_for_test()).unwrap_or(1).saturating_sub(1);
             let before = (cell_x(cx, 0), cell_x(cx, last));
             let Some(at) = before.0 else {
@@ -1117,7 +1168,12 @@ pub async fn editor_test(
                 return;
             };
             let wheel = |cx: &mut AsyncApp, delta: Point<Pixels>| {
-                let event = PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(delta), modifiers: Default::default(), touch_phase: TouchPhase::Moved });
+                let event = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(delta),
+                    modifiers: Default::default(),
+                    touch_phase: TouchPhase::Moved,
+                });
                 let _ = window.update(cx, |_, window, cx| {
                     window.dispatch_event(event, cx);
                 });
@@ -1129,7 +1185,13 @@ pub async fn editor_test(
             let after = (cell_x(cx, 0), cell_x(cx, last));
             let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-table-scrolled.png"));
             let moved = before.0.zip(after.0).map(|(b, a)| f32::from(b.x - a.x));
-            log::info!("editor: table scroll: first cell {:?} -> {:?}, last cell {:?} -> {:?}; moved {moved:?} px left", before.0, after.0, before.1, after.1);
+            log::info!(
+                "editor: table scroll: first cell {:?} -> {:?}, last cell {:?} -> {:?}; moved {moved:?} px left",
+                before.0,
+                after.0,
+                before.1,
+                after.1
+            );
             let ok = moved.is_some_and(|m| m > 50.) && before.0.map(|b| b.y) == after.0.map(|a| a.y);
             log::info!("editor: table scroll sideways: {}", if ok { "PASS" } else { "FAIL" });
             wheel(cx, point(px(0.), px(-200.)));
@@ -1138,7 +1200,10 @@ pub async fn editor_test(
             let _ = mac::save_window_png(ns_window, &path.with_file_name("editor-table-scrolled-down.png"));
             let down = cell_x(cx, 0);
             let page = after.0.zip(down).map(|(a, d)| f32::from(a.y - d.y));
-            log::info!("editor: table scroll vertical wheel over the table moves the page {page:?} px: {}", if page.is_some_and(|p| p > 50.) { "PASS" } else { "FAIL" });
+            log::info!(
+                "editor: table scroll vertical wheel over the table moves the page {page:?} px: {}",
+                if page.is_some_and(|p| p > 50.) { "PASS" } else { "FAIL" }
+            );
             return;
         }
         if std::env::var_os("NOTOLIBRA_EDITOR_CELL").is_some() {
@@ -1339,12 +1404,7 @@ pub async fn editor_test(
             key(code, ch);
         }
         let (text, sel) = state(cx);
-        log::info!(
-            "editor: typed at end: ends with {:?}, caret {} of {}",
-            &text[text.len().saturating_sub(12)..],
-            sel.head,
-            text.len()
-        );
+        log::info!("editor: typed at end: ends with {:?}, caret {} of {}", &text[text.len().saturating_sub(12)..], sel.head, text.len());
         // Backspace twice, then Enter and more text.
         key(51, "\u{7f}");
         key(51, "\u{7f}");
@@ -1353,11 +1413,7 @@ pub async fn editor_test(
             key(code, ch);
         }
         let (text, sel) = state(cx);
-        log::info!(
-            "editor: after backspace and enter: ends with {:?}, caret {}",
-            &text[text.len().saturating_sub(12)..],
-            sel.head
-        );
+        log::info!("editor: after backspace and enter: ends with {:?}, caret {}", &text[text.len().saturating_sub(12)..], sel.head);
         // Arrows: Up twice, Cmd-Left, then type.
         key(126, "\u{F700}");
         key(126, "\u{F700}");
@@ -1366,11 +1422,7 @@ pub async fn editor_test(
         key(7, "x");
         let (text, sel) = state(cx);
         let line_start = text[..sel.head as usize].rfind('\n').map(|i| i + 1).unwrap_or(0);
-        log::info!(
-            "editor: after up up cmd-left x: line {:?}, caret {}",
-            text[line_start..].lines().next().unwrap_or(""),
-            sel.head
-        );
+        log::info!("editor: after up up cmd-left x: line {:?}, caret {}", text[line_start..].lines().next().unwrap_or(""), sel.head);
         // Undo.
         mac::post_key_with(ns_window, 6, "z", mac::CMD);
         frame();
@@ -1445,12 +1497,7 @@ pub async fn editor_test(
         }
         frame();
         let (text, sel) = state(cx);
-        log::info!(
-            "editor: shift-selection {}..{} = {:?}",
-            sel.from(),
-            sel.to(),
-            &text[sel.from() as usize..sel.to() as usize]
-        );
+        log::info!("editor: shift-selection {}..{} = {:?}", sel.from(), sel.to(), &text[sel.from() as usize..sel.to() as usize]);
         timer(200).await;
         frame();
         let _ = mac::save_window_png(ns_window, path);
@@ -1542,9 +1589,8 @@ pub async fn properties_test(
             }
         };
         let focus = |cx: &mut AsyncApp, what: &str| {
-            let found = window
-                .update(cx, |_, window, cx| properties.update(cx, |p, cx| p.focus_for_test(what, window, cx)))
-                .unwrap_or(false);
+            let found =
+                window.update(cx, |_, window, cx| properties.update(cx, |p, cx| p.focus_for_test(what, window, cx))).unwrap_or(false);
             mac::draw_frame(ns_window);
             found
         };
@@ -1566,10 +1612,7 @@ pub async fn properties_test(
         timer(700).await;
         frame();
         let text = read_note(cx);
-        log::info!(
-            "properties: typed into source (found {found}): {:?}",
-            text.lines().find(|l| l.starts_with("source:")).unwrap_or("")
-        );
+        log::info!("properties: typed into source (found {found}): {:?}", text.lines().find(|l| l.starts_with("source:")).unwrap_or(""));
         // 2. The tags: "co" opens suggestions; Down and Enter pick one.
         let found = focus(cx, "tags:taginput");
         typed("co");
@@ -1698,7 +1741,11 @@ pub async fn properties_test(
             for entry in walk(&vault) {
                 let text = std::fs::read_to_string(&entry).unwrap_or_default();
                 if text.contains("Interview") {
-                    log::info!("properties: {} mentions it: {:?}", entry.display(), text.lines().filter(|l| l.contains("Interview")).collect::<Vec<_>>());
+                    log::info!(
+                        "properties: {} mentions it: {:?}",
+                        entry.display(),
+                        text.lines().filter(|l| l.contains("Interview")).collect::<Vec<_>>()
+                    );
                 }
             }
         }
@@ -1752,12 +1799,7 @@ fn walk(dir: &std::path::Path) -> Vec<PathBuf> {
 /// is the time from sending the key event to the end of drawing the next
 /// frame. Opens `NOTOLIBRA_EDITOR_FILE` through the note pane, so autosave
 /// writes it; checks the saved file afterwards.
-pub async fn editor_latency(
-    notes: Entity<crate::note_pane::NotePane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+pub async fn editor_latency(notes: Entity<crate::note_pane::NotePane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     let Some(file) = std::env::var_os("NOTOLIBRA_EDITOR_FILE").map(PathBuf::from) else {
@@ -1787,9 +1829,7 @@ pub async fn editor_latency(
         // Click into "Type here." and go to its end, as the Electron test does.
         let typed = " typing should always feel immediate";
         let target = original.find("Type here.").map(|i| i + "Type here.".len()).unwrap_or(0) as u32;
-        cx.update(|cx| {
-            editor.update(cx, |editor, cx| editor.place_caret_for_test(target, cx))
-        });
+        cx.update(|cx| editor.update(cx, |editor, cx| editor.place_caret_for_test(target, cx)));
         mac::draw_frame(ns_window);
         timer(500).await;
         let mut samples: Vec<f64> = Vec::new();
@@ -1870,7 +1910,10 @@ pub async fn editor_latency(
             timer(50).await;
             reloaded = cx.update(|cx| editor.read(cx).text().contains("An external line."));
         }
-        log::info!("latency: external edit with nothing unsaved reloaded: {reloaded}, after {:.0} ms", written.elapsed().as_secs_f64() * 1000.);
+        log::info!(
+            "latency: external edit with nothing unsaved reloaded: {reloaded}, after {:.0} ms",
+            written.elapsed().as_secs_f64() * 1000.
+        );
         timer(500).await;
         // With unsaved edits, an external edit merges with them in the
         // note's text CRDT (`crate::text_files`): neither side is lost, and
@@ -1900,14 +1943,62 @@ pub async fn editor_latency(
 /// against a full one (`editor::view::incremental`); the counts are logged.
 /// `NOTOLIBRA_EDITOR_FUZZ_SEED` varies the run.
 #[cfg(target_os = "macos")]
-async fn editor_fuzz(editor: Entity<crate::editor::NoteEditor>, ns_window: *mut objc2::runtime::AnyObject, steps: usize, cx: &mut AsyncApp) {
+async fn editor_fuzz(
+    editor: Entity<crate::editor::NoteEditor>,
+    ns_window: *mut objc2::runtime::AnyObject,
+    steps: usize,
+    cx: &mut AsyncApp,
+) {
     use crate::editor::ViewMode;
     use editor_core::input::EditorCommand;
     const PIECES: &[&str] = &[
-        "\n", "\n\n", "- ", "* ", "1. ", "> ", "> [!info] Title\n> body", "# ", "## ", "```", "```js\n", "~~~", "$$", "$$\n", "$x$", "|",
-        "| a | b |\n| - | - |\n| c | d |", "---", "===", "    ", "  ", "\t", "[", "]", "[[Note]]", "![[pic.png|200]]", "![[#^id]]",
-        "[a]: /url\n", "[a]", "<div>", "</div>", "`", "**", "_", "==", "~~", "\\", "[ ] ", "- [x] ", "#tag ", " ^id", "word", "text here",
-        "@reminder 2026-10-21 09:00 call", "é", "日本", "http://a.b ",
+        "\n",
+        "\n\n",
+        "- ",
+        "* ",
+        "1. ",
+        "> ",
+        "> [!info] Title\n> body",
+        "# ",
+        "## ",
+        "```",
+        "```js\n",
+        "~~~",
+        "$$",
+        "$$\n",
+        "$x$",
+        "|",
+        "| a | b |\n| - | - |\n| c | d |",
+        "---",
+        "===",
+        "    ",
+        "  ",
+        "\t",
+        "[",
+        "]",
+        "[[Note]]",
+        "![[pic.png|200]]",
+        "![[#^id]]",
+        "[a]: /url\n",
+        "[a]",
+        "<div>",
+        "</div>",
+        "`",
+        "**",
+        "_",
+        "==",
+        "~~",
+        "\\",
+        "[ ] ",
+        "- [x] ",
+        "#tag ",
+        " ^id",
+        "word",
+        "text here",
+        "@reminder 2026-10-21 09:00 call",
+        "é",
+        "日本",
+        "http://a.b ",
     ];
     let mut seed: u64 = std::env::var("NOTOLIBRA_EDITOR_FUZZ_SEED").ok().and_then(|s| s.parse().ok()).unwrap_or(1).max(1);
     let mut next = |n: usize| -> usize {
@@ -1963,7 +2054,17 @@ async fn editor_fuzz(editor: Entity<crate::editor::NoteEditor>, ns_window: *mut 
             }
             // Keys: a letter, space, Enter, Backspace, Tab, arrows.
             2 => {
-                let (code, chars) = [(7u16, "x"), (49, " "), (36, "\r"), (51, "\u{7f}"), (48, "\t"), (123, "\u{F702}"), (124, "\u{F703}"), (125, "\u{F701}"), (126, "\u{F700}")][next(9)];
+                let (code, chars) = [
+                    (7u16, "x"),
+                    (49, " "),
+                    (36, "\r"),
+                    (51, "\u{7f}"),
+                    (48, "\t"),
+                    (123, "\u{F702}"),
+                    (124, "\u{F703}"),
+                    (125, "\u{F701}"),
+                    (126, "\u{F700}"),
+                ][next(9)];
                 log::trace!("fuzz: key {code}");
                 mac::post_key(ns_window, true, code, chars);
                 mac::post_key(ns_window, false, code, chars);
@@ -2021,10 +2122,34 @@ async fn editor_fuzz(editor: Entity<crate::editor::NoteEditor>, ns_window: *mut 
 /// macOS virtual key code and characters for a typed character.
 fn key_for(ch: char) -> (u16, String) {
     let code = match ch {
-        'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8,
-        'v' => 9, 'b' => 11, 'q' => 12, 'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17,
-        'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38, 'k' => 40, 'n' => 45,
-        'm' => 46, ' ' => 49, _ => 0,
+        'a' => 0,
+        's' => 1,
+        'd' => 2,
+        'f' => 3,
+        'h' => 4,
+        'g' => 5,
+        'z' => 6,
+        'x' => 7,
+        'c' => 8,
+        'v' => 9,
+        'b' => 11,
+        'q' => 12,
+        'w' => 13,
+        'e' => 14,
+        'r' => 15,
+        'y' => 16,
+        't' => 17,
+        'o' => 31,
+        'u' => 32,
+        'i' => 34,
+        'p' => 35,
+        'l' => 37,
+        'j' => 38,
+        'k' => 40,
+        'n' => 45,
+        'm' => 46,
+        ' ' => 49,
+        _ => 0,
     };
     (code, ch.to_string())
 }
@@ -2053,11 +2178,7 @@ async fn navigation_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
             }
             timer(100).await;
         }
-        cx.update(|cx| {
-            browser.read(cx).run_script(
-                "document.title = 'gutter:' + (innerWidth - document.documentElement.clientWidth)",
-            )
-        });
+        cx.update(|cx| browser.read(cx).run_script("document.title = 'gutter:' + (innerWidth - document.documentElement.clientWidth)"));
         timer(500).await;
         let title = cx.update(|cx| browser.read(cx).page_state().lock().unwrap().title.clone());
         if title != "gutter:0" {
@@ -2065,10 +2186,7 @@ async fn navigation_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
         }
         log::info!("navigation: {url}: {title}");
     }
-    log::info!(
-        "navigation: page scrollbar shown on {shown} of {} pages",
-        pages.len()
-    );
+    log::info!("navigation: page scrollbar shown on {shown} of {} pages", pages.len());
 }
 
 /// Plays a popular YouTube video with blocking off, then on, and logs what
@@ -2078,8 +2196,7 @@ async fn navigation_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
 async fn youtube_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
-    let url = std::env::var("NOTOLIBRA_YOUTUBE_URL")
-        .unwrap_or_else(|_| "https://www.youtube.com/watch?v=dQw4w9WgXcQ".into());
+    let url = std::env::var("NOTOLIBRA_YOUTUBE_URL").unwrap_or_else(|_| "https://www.youtube.com/watch?v=dQw4w9WgXcQ".into());
     for _ in 0..1200 {
         if crate::ad_block::scriptlets_ready() {
             break;
@@ -2111,9 +2228,7 @@ async fn youtube_test(browser: Entity<BrowserPane>, cx: &mut AsyncApp) {
         // Background windows can't autoplay with sound: start it muted and
         // check the video advances.
         cx.update(|cx| {
-            browser.read(cx).run_script(
-                "(() => { const p = document.getElementById('movie_player'); p.mute(); p.playVideo(); })()",
-            )
+            browser.read(cx).run_script("(() => { const p = document.getElementById('movie_player'); p.mute(); p.playVideo(); })()")
         });
         timer(5000).await;
         cx.update(|cx| browser.read(cx).run_script(REPORT));
@@ -2161,12 +2276,7 @@ setTimeout(() => {
 /// `script:blocked` means uBlock Origin's resources weren't available. The page is loaded from
 /// `ads-test.localhost` because EasyList turns generic hiding off on
 /// `localhost` and `127.0.0.1`.
-async fn ad_block_test(
-    browser: Entity<BrowserPane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+async fn ad_block_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
@@ -2192,11 +2302,7 @@ async fn ad_block_test(
         }
         timer(100).await;
     }
-    cx.update(|cx| {
-        browser
-            .read(cx)
-            .navigate(&format!("http://ads-test.localhost:{port}/"))
-    });
+    cx.update(|cx| browser.read(cx).navigate(&format!("http://ads-test.localhost:{port}/")));
     timer(4000).await;
     let (blocked, title) = cx.update(|cx| {
         let state = browser.read(cx).page_state();
@@ -2214,9 +2320,7 @@ async fn ad_block_test(
         let state = state.lock().unwrap();
         (state.blocked, state.title.clone())
     });
-    log::info!(
-        "ad block off for the site: {blocked_off} requests blocked; page reports {title_off}"
-    );
+    log::info!("ad block off for the site: {blocked_off} requests blocked; page reports {title_off}");
     crate::ad_block::set_enabled_for(&page_url, true);
     // Drawn outside the window's update: inside one, App is borrowed and
     // gpui skips the frame.
@@ -2291,19 +2395,13 @@ async fn wheel_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
         );
     };
     let frames = perf::FRAMES.lock().unwrap().clone();
-    let gaps = |samples: &[(Instant, Duration)]| -> Vec<f64> {
-        samples.windows(2).map(|pair| ms(pair[1].0 - pair[0].0)).collect()
-    };
+    let gaps = |samples: &[(Instant, Duration)]| -> Vec<f64> { samples.windows(2).map(|pair| ms(pair[1].0 - pair[0].0)).collect() };
     log::info!("wheel run {:.0} ms, {} frames ({:.1} fps)", ms(elapsed), frames.len(), frames.len() as f64 / elapsed.as_secs_f64());
     summary("frame interval", gaps(&frames));
     summary("frame show", frames.iter().map(|(_, d)| ms(*d)).collect());
     summary("wheel dispatch", dispatch.iter().map(|d| ms(*d)).collect());
-    let long: Vec<String> = gaps(&frames)
-        .iter()
-        .enumerate()
-        .filter(|(_, gap)| **gap > 20.)
-        .map(|(index, gap)| format!("#{index} {gap:.1}"))
-        .collect();
+    let long: Vec<String> =
+        gaps(&frames).iter().enumerate().filter(|(_, gap)| **gap > 20.).map(|(index, gap)| format!("#{index} {gap:.1}")).collect();
     log::info!("frame gaps over 20 ms: {}", long.join(", "));
 }
 
@@ -2319,7 +2417,9 @@ async fn pinch_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
     };
     let at = point(px(x + 200.), px(y + 200.));
     let read = async |cx: &mut AsyncApp| {
-        let task = cx.update(|cx| browser.read(cx).evaluate("JSON.stringify([visualViewport.scale, Number(document.title) || 0])", Duration::from_secs(3), cx));
+        let task = cx.update(|cx| {
+            browser.read(cx).evaluate("JSON.stringify([visualViewport.scale, Number(document.title) || 0])", Duration::from_secs(3), cx)
+        });
         task.await.unwrap_or_else(|error| format!("error {error}"))
     };
     cx.update(|cx| browser.read(cx).run_script("document.title = '0'; addEventListener('wheel', e => { if (e.ctrlKey) document.title = String(Number(document.title) + 1) }, { passive: true })"));
@@ -2339,7 +2439,9 @@ async fn pinch_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
                     TouchPhase::Moved => 2,
                     TouchPhase::Ended | TouchPhase::Cancelled => 4,
                 };
-                let kind = mac::ns_window_of(window, cx).map(|ns| mac::send_magnify(ns, f64::from(f32::from(at.x)), f64::from(f32::from(at.y)), f64::from(delta), appkit_phase));
+                let kind = mac::ns_window_of(window, cx).map(|ns| {
+                    mac::send_magnify(ns, f64::from(f32::from(at.x)), f64::from(f32::from(at.y)), f64::from(delta), appkit_phase)
+                });
                 if index == 0 {
                     log::info!("pinch: AppKit made event type {kind:?}");
                 }
@@ -2364,24 +2466,13 @@ async fn pinch_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, cx: &
     log::info!("pinch: {} pinching closed zooms it back out", pass((scale(&back) - 1.).abs() < 0.01));
 }
 
-async fn scroll_test(
-    browser: Entity<BrowserPane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+async fn scroll_test(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
-    log::info!(
-        "scroll before: {:?}",
-        cx.update(|cx| browser.read(cx).scroll_metrics())
-    );
+    log::info!("scroll before: {:?}", cx.update(|cx| browser.read(cx).scroll_metrics()));
     cx.update(|cx| browser.read(cx).run_script("window.scrollTo(0, 2000)"));
     timer(800).await;
-    log::info!(
-        "scroll after script: {:?}",
-        cx.update(|cx| browser.read(cx).scroll_metrics())
-    );
+    log::info!("scroll after script: {:?}", cx.update(|cx| browser.read(cx).scroll_metrics()));
     let Some((x, y)) = cx.update(|cx| browser.read(cx).thumb_center()) else {
         log::error!("no scrollbar thumb");
         return;
@@ -2404,39 +2495,18 @@ async fn scroll_test(
         // the drag has to keep following it outside the strip.
         for step in 1..=10 {
             timer(16).await;
-            mac::send_mouse(
-                ns_window,
-                mac::MouseKind::Dragged,
-                x as f64 - step as f64 * 20.,
-                y as f64 + step as f64 * 15.,
-            );
+            mac::send_mouse(ns_window, mac::MouseKind::Dragged, x as f64 - step as f64 * 20., y as f64 + step as f64 * 15.);
             mac::draw_frame(ns_window);
         }
         timer(100).await;
-        log::info!(
-            "scroll mid-drag, pointer over the page: {:?}",
-            cx.update(|cx| browser.read(cx).scroll_metrics())
-        );
-        mac::send_mouse(
-            ns_window,
-            mac::MouseKind::Up,
-            x as f64 - 200.,
-            y as f64 + 150.,
-        );
+        log::info!("scroll mid-drag, pointer over the page: {:?}", cx.update(|cx| browser.read(cx).scroll_metrics()));
+        mac::send_mouse(ns_window, mac::MouseKind::Up, x as f64 - 200., y as f64 + 150.);
         timer(100).await;
         // After release, moving the pointer must not scroll any more.
-        mac::send_mouse(
-            ns_window,
-            mac::MouseKind::Moved,
-            x as f64 - 200.,
-            y as f64 + 400.,
-        );
+        mac::send_mouse(ns_window, mac::MouseKind::Moved, x as f64 - 200., y as f64 + 400.);
     }
     timer(800).await;
-    log::info!(
-        "scroll after thumb drag: {:?}",
-        cx.update(|cx| browser.read(cx).scroll_metrics())
-    );
+    log::info!("scroll after thumb drag: {:?}", cx.update(|cx| browser.read(cx).scroll_metrics()));
     let _ = window.update(cx, |_, window, _| {
         #[cfg(target_os = "macos")]
         if let Some(ns_window) = mac::ns_window(window) {
@@ -2447,12 +2517,7 @@ async fn scroll_test(
 
 /// Drags the divider left of the browser 300 px to the right, across the page,
 /// with synthetic mouse events sent through the window, then saves a picture.
-async fn drag_divider(
-    browser: Entity<BrowserPane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+async fn drag_divider(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let Some(start_x) = cx.update(|cx| browser.read(cx).divider_x()) else {
         log::error!("the page has no layout yet");
         return;
@@ -2476,15 +2541,8 @@ async fn drag_divider(
         let ns_window = ns_window as *mut _;
         mac::send_mouse(ns_window, mac::MouseKind::Down, start_x as f64, y);
         for step in 1..=30 {
-            cx.background_executor()
-                .timer(Duration::from_millis(16))
-                .await;
-            mac::send_mouse(
-                ns_window,
-                mac::MouseKind::Dragged,
-                start_x as f64 + step as f64 * 10.,
-                y,
-            );
+            cx.background_executor().timer(Duration::from_millis(16)).await;
+            mac::send_mouse(ns_window, mac::MouseKind::Dragged, start_x as f64 + step as f64 * 10., y);
             mac::draw_frame(ns_window);
             if step == 3 {
                 let dragging = cx.update(|cx| cx.has_active_drag());
@@ -2493,76 +2551,47 @@ async fn drag_divider(
             }
             if step % 10 == 5 || std::env::var_os("NOTOLIBRA_DRAG_FRAMES").is_some() {
                 // Mid-drag: one frame after the divider moved.
-                cx.background_executor()
-                    .timer(Duration::from_millis(16))
-                    .await;
-                let file = path.with_file_name(format!(
-                    "{}-drag{step}.png",
-                    path.file_stem().unwrap_or_default().to_string_lossy()
-                ));
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let file = path.with_file_name(format!("{}-drag{step}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
                 let _ = mac::save_window_png(ns_window, &file);
             }
         }
-        cx.background_executor()
-            .timer(Duration::from_millis(16))
-            .await;
+        cx.background_executor().timer(Duration::from_millis(16)).await;
         mac::send_mouse(ns_window, mac::MouseKind::Up, start_x as f64 + 300., y);
         mac::draw_frame(ns_window);
         let divider = cx.update(|cx| browser.read(cx).divider_x());
         log::info!("after dragging 300 px right: divider {divider:?}");
     }
     // Then drag it back left (the page grows), saving a frame right after a move.
-    cx.background_executor()
-        .timer(Duration::from_millis(800))
-        .await;
+    cx.background_executor().timer(Duration::from_millis(800)).await;
     #[cfg(target_os = "macos")]
     {
         let ns_window = ns_window as *mut _;
         let from = start_x as f64 + 300.;
         mac::send_mouse(ns_window, mac::MouseKind::Down, from, y);
         for step in 1..=30 {
-            cx.background_executor()
-                .timer(Duration::from_millis(8))
-                .await;
-            mac::send_mouse(
-                ns_window,
-                mac::MouseKind::Dragged,
-                from - step as f64 * 8.,
-                y,
-            );
+            cx.background_executor().timer(Duration::from_millis(8)).await;
+            mac::send_mouse(ns_window, mac::MouseKind::Dragged, from - step as f64 * 8., y);
             mac::draw_frame(ns_window);
             if step % 10 == 0 || std::env::var_os("NOTOLIBRA_DRAG_FRAMES").is_some() {
-                cx.background_executor()
-                    .timer(Duration::from_millis(4))
-                    .await;
-                let file = path.with_file_name(format!(
-                    "{}-grow{step}.png",
-                    path.file_stem().unwrap_or_default().to_string_lossy()
-                ));
+                cx.background_executor().timer(Duration::from_millis(4)).await;
+                let file = path.with_file_name(format!("{}-grow{step}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
                 let _ = mac::save_window_png(ns_window, &file);
             }
         }
         mac::send_mouse(ns_window, mac::MouseKind::Up, from - 240., y);
         mac::draw_frame(ns_window);
     }
-    cx.background_executor()
-        .timer(Duration::from_millis(1500))
-        .await;
+    cx.background_executor().timer(Duration::from_millis(1500)).await;
     let end_x = cx.update(|cx| browser.read(cx).divider_x());
     // Expected: 300 px right, then 240 px back, ending 60 px right of the start.
-    log::info!(
-        "divider moved from x={start_x} to x={end_x:?} (expected {})",
-        start_x + 60.
-    );
+    log::info!("divider moved from x={start_x} to x={end_x:?} (expected {})", start_x + 60.);
     #[cfg(target_os = "macos")]
     match watch.finish(Duration::from_millis(300), cx).await {
         Ok(()) => log::info!("drag: PASS nothing on screen while the divider drags"),
         Err(shown) => log::error!("drag: FAIL nothing on screen while the divider drags: {shown}"),
     }
-    let file = path.with_file_name(format!(
-        "{}-dragged.png",
-        path.file_stem().unwrap_or_default().to_string_lossy()
-    ));
+    let file = path.with_file_name(format!("{}-dragged.png", path.file_stem().unwrap_or_default().to_string_lossy()));
     #[cfg(target_os = "macos")]
     match mac::save_window_png(ns_window as *mut _, &file) {
         Ok(()) => log::info!("saved {}", file.display()),
@@ -2584,10 +2613,7 @@ async fn animated_resize(window: AnyWindowHandle, path: &std::path::Path, cx: &m
         .flatten();
     let Some(ns_window) = ns_window else { return };
     let save = |name: String| {
-        let file = path.with_file_name(format!(
-            "{}-{name}.png",
-            path.file_stem().unwrap_or_default().to_string_lossy()
-        ));
+        let file = path.with_file_name(format!("{}-{name}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
         #[cfg(target_os = "macos")]
         match mac::save_window_png(ns_window as *mut _, &file) {
             Ok(()) => log::info!("saved {}", file.display()),
@@ -2601,27 +2627,17 @@ async fn animated_resize(window: AnyWindowHandle, path: &std::path::Path, cx: &m
         let (width, height) = (1400. - t * 16., 860.);
         #[cfg(target_os = "macos")]
         mac::set_content_size(ns_window as *mut _, width, height);
-        cx.background_executor()
-            .timer(Duration::from_millis(16))
-            .await;
+        cx.background_executor().timer(Duration::from_millis(16)).await;
         save(format!("frame{step}"));
     }
-    cx.background_executor()
-        .timer(Duration::from_millis(1500))
-        .await;
+    cx.background_executor().timer(Duration::from_millis(1500)).await;
     save("settled".into());
 }
 
 /// Shrinks and regrows the window, saving a picture at each size:
 /// `<path stem>-<width>x<height>.png`.
 async fn resize_sequence(window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
-    let sizes = [
-        (1400., 860.),
-        (1000., 860.),
-        (760., 700.),
-        (560., 600.),
-        (1200., 800.),
-    ];
+    let sizes = [(1400., 860.), (1000., 860.), (760., 700.), (560., 600.), (1200., 800.)];
     for (width, height) in sizes {
         // Resize outside GPUI's window update: AppKit calls back into GPUI synchronously.
         let ns_window = window
@@ -2637,13 +2653,8 @@ async fn resize_sequence(window: AnyWindowHandle, path: &std::path::Path, cx: &m
         if let Some(ns_window) = ns_window {
             mac::set_content_size(ns_window as *mut _, width, height);
         }
-        cx.background_executor()
-            .timer(Duration::from_millis(1200))
-            .await;
-        let file = path.with_file_name(format!(
-            "{}-{width}x{height}.png",
-            path.file_stem().unwrap_or_default().to_string_lossy()
-        ));
+        cx.background_executor().timer(Duration::from_millis(1200)).await;
+        let file = path.with_file_name(format!("{}-{width}x{height}.png", path.file_stem().unwrap_or_default().to_string_lossy()));
         let _ = window.update(cx, |_, window, _| {
             #[cfg(target_os = "macos")]
             if let Some(ns_window) = mac::ns_window(window) {
@@ -2670,19 +2681,17 @@ async fn resize_sequence(window: AnyWindowHandle, path: &std::path::Path, cx: &m
 /// `NOTOLIBRA_THEME_SIZE=<w>x<h>` the window size, and
 /// `NOTOLIBRA_THEME_SELECT=<text>` selects that text after the last theme
 /// (`<path stem>-selection.png`).
-pub async fn theme_test(
-    notes: Entity<crate::note_pane::NotePane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+pub async fn theme_test(notes: Entity<crate::note_pane::NotePane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     use note_model::palette::ThemeId;
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     timer(500).await;
-    let vault = std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
+    let vault =
+        std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
     let (Some(vault), Some(file)) = (vault, std::env::var_os("NOTOLIBRA_EDITOR_FILE").map(PathBuf::from)) else {
-        log::error!("theme: set NOTOLIBRA_VAULT to a scratch vault under the temporary directory and NOTOLIBRA_EDITOR_FILE to a note in it");
+        log::error!(
+            "theme: set NOTOLIBRA_VAULT to a scratch vault under the temporary directory and NOTOLIBRA_EDITOR_FILE to a note in it"
+        );
         return;
     };
     let themes: Vec<ThemeId> = match std::env::var("NOTOLIBRA_THEME_TEST").as_deref() {
@@ -2778,7 +2787,11 @@ pub async fn theme_test(
         }
         // Typography, edited by hand: the watch applies it within 1.5 s.
         let old = std::fs::read_to_string(&settings_file).unwrap_or_default();
-        let edited = old.replacen("---\n", "---\nfontSize: 20\nlineHeight: 1.8\nfontFamily: serif\nreadableWidth: false\nindentationGuides: false\n", 1);
+        let edited = old.replacen(
+            "---\n",
+            "---\nfontSize: 20\nlineHeight: 1.8\nfontFamily: serif\nreadableWidth: false\nindentationGuides: false\n",
+            1,
+        );
         let _ = std::fs::write(&settings_file, &edited);
         let started = std::time::Instant::now();
         let mut applied = false;
@@ -2811,7 +2824,6 @@ pub async fn theme_test(
         log::info!("theme: after fontSize: 40, the font size is still {}", cx.update(|cx| crate::appearance::settings(cx).font_size));
         let note = std::fs::read_to_string(&file).unwrap_or_default();
         log::info!("theme: the note is unchanged on disk: {}", note == original);
-
     }
 }
 
@@ -2826,15 +2838,24 @@ pub async fn theme_test(
 /// (`-error.png`, the footer's refusal), and closes with Escape. Logs the
 /// settings file after each save. `NOTOLIBRA_SETTINGS_SIZE=<w>x<h>` sets the
 /// window size (1400x900 matches the Electron capture).
-pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: Option<Entity<crate::browser_pane::BrowserPane>>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
+pub async fn settings_test(
+    notes: Entity<crate::note_pane::NotePane>,
+    browser: Option<Entity<crate::browser_pane::BrowserPane>>,
+    window: AnyWindowHandle,
+    path: &std::path::Path,
+    cx: &mut AsyncApp,
+) {
     use crate::settings_dialog::{Category, SettingsDialog, dialog_in};
     use note_model::settings::SettingValue;
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     timer(500).await;
-    let vault = std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
+    let vault =
+        std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
     let (Some(vault), Some(file)) = (vault, std::env::var_os("NOTOLIBRA_EDITOR_FILE").map(PathBuf::from)) else {
-        log::error!("settings: set NOTOLIBRA_VAULT to a scratch vault under the temporary directory and NOTOLIBRA_EDITOR_FILE to a note in it");
+        log::error!(
+            "settings: set NOTOLIBRA_VAULT to a scratch vault under the temporary directory and NOTOLIBRA_EDITOR_FILE to a note in it"
+        );
         return;
     };
     let _ = window.update(cx, |_, window, cx| notes.update(cx, |pane, cx| pane.open_for_test(file.clone(), window, cx)));
@@ -2885,7 +2906,9 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
             let _ = mac::save_window_png(ns_window, &path.with_file_name(format!("{stem}-{name}.png")));
         };
         let settings_file = vault.join(".second-brain").join("settings.md");
-        let file_keys = || std::fs::read_to_string(&settings_file).unwrap_or_default().lines().filter(|l| l.contains(':')).collect::<Vec<_>>().join("; ");
+        let file_keys = || {
+            std::fs::read_to_string(&settings_file).unwrap_or_default().lines().filter(|l| l.contains(':')).collect::<Vec<_>>().join("; ")
+        };
         mac::send_mouse(ns_window, mac::MouseKind::Moved, 2., 2.);
         for category in Category::ALL {
             let _ = window.update(cx, |_, window, cx| dialog.update(cx, |d, cx| d.set_category(category, window, cx)));
@@ -2893,15 +2916,41 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
                 frame();
                 timer(40).await;
             }
-            let slug: String = category.label().to_lowercase().chars().map(|c| if c.is_ascii_alphabetic() { c } else { '-' }).collect::<String>().split('-').filter(|s| !s.is_empty()).collect::<Vec<_>>().join("-");
+            let slug: String = category
+                .label()
+                .to_lowercase()
+                .chars()
+                .map(|c| if c.is_ascii_alphabetic() { c } else { '-' })
+                .collect::<String>()
+                .split('-')
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join("-");
             shot(&slug);
         }
         // A click through gpui's dispatch: the pointer moves there and is
         // drawn hovering, then presses and releases.
         let click = |at: Point<Pixels>, cx: &mut AsyncApp| {
             let _ = window.update(cx, |_, window, cx| {
-                window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
-                window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }), cx);
+                window.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: at,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                        first_mouse: false,
+                    }),
+                    cx,
+                );
+                window.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: at,
+                        modifiers: Modifiers::default(),
+                        click_count: 1,
+                    }),
+                    cx,
+                );
             });
             mac::draw_frame(ns_window);
         };
@@ -2936,25 +2985,58 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
                 });
             };
             let at = |x: f64| point(px(x as f32), px(y as f32));
-            send(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at(x0), modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            send(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at(x0),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
             frame();
             log::info!("settings: track {track:?}; after the press the drag is {:?}", cx.update(|cx| dialog.read(cx).drag_for_test()));
             for step in 1..=6 {
                 let x = x0 + (x1 - x0) * step as f64 / 6.;
-                send(PlatformInput::MouseMove(MouseMoveEvent { position: at(x), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }), cx);
+                send(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: at(x),
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::default(),
+                    }),
+                    cx,
+                );
                 frame();
             }
             let during = (cx.update(|cx| crate::appearance::settings(cx).font_size), cx.update(|cx| dialog.read(cx).drag_for_test()));
-            send(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at(x1), modifiers: Modifiers::default(), click_count: 1 }), cx);
+            send(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at(x1),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
             frame();
             let after = cx.update(|cx| crate::appearance::settings(cx).font_size);
-            log::info!("settings: dragged Font size: saved {} with the draft {:?} while dragging, {after} after release; file: {}", during.0, during.1, file_keys());
+            log::info!(
+                "settings: dragged Font size: saved {} with the draft {:?} while dragging, {after} after release; file: {}",
+                during.0,
+                during.1,
+                file_keys()
+            );
             for _ in 0..2 {
                 mac::post_key(ns_window, true, 124, "\u{F703}");
                 mac::post_key(ns_window, false, 124, "\u{F703}");
                 frame();
             }
-            log::info!("settings: two Right arrows: font size {}; footer {:?}", cx.update(|cx| crate::appearance::settings(cx).font_size), cx.update(|cx| dialog.read(cx).footer_for_test()));
+            log::info!(
+                "settings: two Right arrows: font size {}; footer {:?}",
+                cx.update(|cx| crate::appearance::settings(cx).font_size),
+                cx.update(|cx| dialog.read(cx).footer_for_test())
+            );
         } else {
             log::error!("settings: no Font size track drawn");
         }
@@ -2965,7 +3047,11 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
             timer(40).await;
         }
         shot("disabled");
-        log::info!("settings: readable width off: measure {:?}; file: {}", cx.update(|cx| crate::appearance::settings(cx).measure()), file_keys());
+        log::info!(
+            "settings: readable width off: measure {:?}; file: {}",
+            cx.update(|cx| crate::appearance::settings(cx).measure()),
+            file_keys()
+        );
         let _ = cx.update(|cx| dialog.update(cx, |d, cx| d.save("readableWidth", SettingValue::Bool(true), cx)));
         // The Color theme select: open it, picture the menu, choose with the keys.
         frame();
@@ -2982,13 +3068,31 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
                 mac::post_key(ns_window, false, code, text);
                 frame();
             }
-            log::info!("settings: Color theme chosen from its menu with ↓↓ Enter: {}; file: {}", cx.update(|cx| crate::appearance::settings(cx).theme.id()), file_keys());
+            log::info!(
+                "settings: Color theme chosen from its menu with ↓↓ Enter: {}; file: {}",
+                cx.update(|cx| crate::appearance::settings(cx).theme.id()),
+                file_keys()
+            );
             for _ in 0..3 {
                 frame();
                 timer(40).await;
             }
             shot("chosen");
-            let _ = cx.update(|cx| dialog.update(cx, |d, cx| d.save("theme", SettingValue::Id(std::env::var("NOTOLIBRA_SETTINGS_THEME").ok().and_then(|t| note_model::palette::ThemeId::from_id(&t)).unwrap_or_default().id()), cx)));
+            let _ = cx.update(|cx| {
+                dialog.update(cx, |d, cx| {
+                    d.save(
+                        "theme",
+                        SettingValue::Id(
+                            std::env::var("NOTOLIBRA_SETTINGS_THEME")
+                                .ok()
+                                .and_then(|t| note_model::palette::ThemeId::from_id(&t))
+                                .unwrap_or_default()
+                                .id(),
+                        ),
+                        cx,
+                    )
+                })
+            });
         }
         // Search.
         let query = std::env::var("NOTOLIBRA_SETTINGS_SEARCH").unwrap_or_else(|_| "font".into());
@@ -3014,7 +3118,11 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
             timer(40).await;
         }
         shot("error");
-        log::info!("settings: with unreadable settings the footer says {:?}; file unchanged: {}", cx.update(|cx| dialog.read(cx).footer_for_test()), std::fs::read_to_string(&settings_file).unwrap_or_default() == "---\nfontSize: [\n---\n");
+        log::info!(
+            "settings: with unreadable settings the footer says {:?}; file unchanged: {}",
+            cx.update(|cx| dialog.read(cx).footer_for_test()),
+            std::fs::read_to_string(&settings_file).unwrap_or_default() == "---\nfontSize: [\n---\n"
+        );
         let _ = std::fs::write(&settings_file, &good);
         // Editor settings reach the editor.
         let _ = cx.update(|cx| dialog.update(cx, |d, cx| d.save("autoPair", SettingValue::Bool(false), cx)));
@@ -3033,7 +3141,10 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
             frame();
             timer(40).await;
         }
-        log::info!("settings: Escape closed the dialog: {}", window.update(cx, |_, window, cx| dialog_in(window, cx).is_none()).unwrap_or(false));
+        log::info!(
+            "settings: Escape closed the dialog: {}",
+            window.update(cx, |_, window, cx| dialog_in(window, cx).is_none()).unwrap_or(false)
+        );
         log::info!("settings: final file: {}", file_keys());
         let opened = |cx: &mut AsyncApp| window.update(cx, |_, window, cx| dialog_in(window, cx).is_some()).unwrap_or(false);
         let close = |cx: &mut AsyncApp| {
@@ -3088,12 +3199,7 @@ pub async fn settings_test(notes: Entity<crate::note_pane::NotePane>, browser: O
 /// - `NOTOLIBRA_MENTIONS_CLICK=<n>`: then clicks the nth row drawn (from 0)
 ///   and logs which note opened at which offset, with the line there, and
 ///   saves `<path>-click.png`.
-pub async fn mentions_test(
-    notes: Entity<crate::note_pane::NotePane>,
-    window: AnyWindowHandle,
-    path: &std::path::Path,
-    cx: &mut AsyncApp,
-) {
+pub async fn mentions_test(notes: Entity<crate::note_pane::NotePane>, window: AnyWindowHandle, path: &std::path::Path, cx: &mut AsyncApp) {
     let executor = cx.background_executor().clone();
     let timer = |ms| executor.timer(Duration::from_millis(ms));
     timer(500).await;
@@ -3215,10 +3321,10 @@ pub async fn mentions_test(
             frame();
             timer(50).await;
         }
-        let _ = mac::save_window_png(ns_window, &path.with_file_name(format!(
-            "{}-hover.png",
-            path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-        )));
+        let _ = mac::save_window_png(
+            ns_window,
+            &path.with_file_name(format!("{}-hover.png", path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())),
+        );
         mac::send_mouse(ns_window, mac::MouseKind::Down, f64::from(center.x), f64::from(center.y));
         mac::send_mouse(ns_window, mac::MouseKind::Up, f64::from(center.x), f64::from(center.y));
         for _ in 0..6 {
@@ -3234,11 +3340,13 @@ pub async fn mentions_test(
             let end = text[head..].find('\n').map_or(text.len(), |i| head + i);
             (head, text[start..end].to_owned(), editor.scroll_y())
         });
-        log::info!("mentions: clicked row {index} ({source} at {offset}); opened {open:?}, caret {head} on {line:?}, scrolled to {scroll:?}");
-        let _ = mac::save_window_png(ns_window, &path.with_file_name(format!(
-            "{}-click.png",
-            path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-        )));
+        log::info!(
+            "mentions: clicked row {index} ({source} at {offset}); opened {open:?}, caret {head} on {line:?}, scrolled to {scroll:?}"
+        );
+        let _ = mac::save_window_png(
+            ns_window,
+            &path.with_file_name(format!("{}-click.png", path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())),
+        );
     }
 }
 
@@ -3568,8 +3676,7 @@ pub(crate) mod mac {
     pub fn set_content_size(ns_window: *mut AnyObject, width: f64, height: f64) {
         // SAFETY: a live NSWindow, on the main thread.
         unsafe {
-            let _: () =
-                msg_send![ns_window, setContentSize: objc2_foundation::NSSize::new(width, height)];
+            let _: () = msg_send![ns_window, setContentSize: objc2_foundation::NSSize::new(width, height)];
         }
     }
 
@@ -3620,41 +3727,18 @@ pub(crate) mod mac {
 
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {
-        fn CGWindowListCreateImage(
-            rect: CGRect,
-            options: u32,
-            window: u32,
-            image: u32,
-        ) -> *mut c_void;
+        fn CGWindowListCreateImage(rect: CGRect, options: u32, window: u32, image: u32) -> *mut c_void;
     }
     #[link(name = "ImageIO", kind = "framework")]
     unsafe extern "C" {
-        fn CGImageDestinationCreateWithURL(
-            url: *const c_void,
-            kind: *const c_void,
-            count: usize,
-            options: *const c_void,
-        ) -> *mut c_void;
-        fn CGImageDestinationAddImage(
-            dest: *mut c_void,
-            image: *const c_void,
-            properties: *const c_void,
-        );
+        fn CGImageDestinationCreateWithURL(url: *const c_void, kind: *const c_void, count: usize, options: *const c_void) -> *mut c_void;
+        fn CGImageDestinationAddImage(dest: *mut c_void, image: *const c_void, properties: *const c_void);
         fn CGImageDestinationFinalize(dest: *mut c_void) -> bool;
     }
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
-        fn CFURLCreateFromFileSystemRepresentation(
-            alloc: *const c_void,
-            bytes: *const u8,
-            len: isize,
-            is_dir: bool,
-        ) -> *const c_void;
-        fn CFStringCreateWithCString(
-            alloc: *const c_void,
-            s: *const i8,
-            encoding: u32,
-        ) -> *const c_void;
+        fn CFURLCreateFromFileSystemRepresentation(alloc: *const c_void, bytes: *const u8, len: isize, is_dir: bool) -> *const c_void;
+        fn CFStringCreateWithCString(alloc: *const c_void, s: *const i8, encoding: u32) -> *const c_void;
         fn CFRelease(object: *const c_void);
     }
 
@@ -3667,26 +3751,11 @@ pub(crate) mod mac {
         // SAFETY: CoreGraphics/ImageIO calls with owned objects released below.
         unsafe {
             let number: isize = msg_send![ns_window, windowNumber];
-            let null_rect = CGRect {
-                x: f64::INFINITY,
-                y: f64::INFINITY,
-                w: 0.,
-                h: 0.,
-            };
-            let image = CGWindowListCreateImage(
-                null_rect,
-                INCLUDING_WINDOW,
-                number as u32,
-                BOUNDS_IGNORE_FRAMING,
-            );
+            let null_rect = CGRect { x: f64::INFINITY, y: f64::INFINITY, w: 0., h: 0. };
+            let image = CGWindowListCreateImage(null_rect, INCLUDING_WINDOW, number as u32, BOUNDS_IGNORE_FRAMING);
             anyhow::ensure!(!image.is_null(), "the window server returned no image");
             let bytes = path.as_os_str().as_bytes();
-            let url = CFURLCreateFromFileSystemRepresentation(
-                std::ptr::null(),
-                bytes.as_ptr(),
-                bytes.len() as isize,
-                false,
-            );
+            let url = CFURLCreateFromFileSystemRepresentation(std::ptr::null(), bytes.as_ptr(), bytes.len() as isize, false);
             let kind = CFStringCreateWithCString(std::ptr::null(), c"public.png".as_ptr(), UTF8);
             let dest = CGImageDestinationCreateWithURL(url, kind, 1, std::ptr::null());
             anyhow::ensure!(!dest.is_null(), "cannot create {}", path.display());
@@ -3734,7 +3803,8 @@ pub async fn math_test(workspace: AnyWindowHandle, path: PathBuf, cx: &mut Async
         titlebar: None,
         ..Default::default()
     };
-    let window = cx.update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| MathSheet { formulas: formulas.clone(), log: true })));
+    let window =
+        cx.update(|cx| gpui_kit::open_window(options, cx, |_, cx| cx.new(|_| MathSheet { formulas: formulas.clone(), log: true })));
     let Ok((window, _sheet)) = window else {
         log::error!("math: cannot open the sheet window");
         return;

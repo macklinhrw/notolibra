@@ -7,8 +7,8 @@
 
 use crate::geometry::{geometry_bounds, visual_bounds};
 use crate::model::{Palette, Shape, ShapeKind};
-use crate::paint::{paint_shape, Paint, PaintOp, PathOp};
-use canvas_core::geom::{overlaps, Rect};
+use crate::paint::{Paint, PaintOp, PathOp, paint_shape};
+use canvas_core::geom::{Rect, overlaps};
 use canvas_core::raster::kurbo::{Affine, BezPath, Rect as KRect};
 use canvas_core::raster::{Pixmap, Raster, Rgba, StrokeStyle};
 use std::collections::{HashMap, HashSet};
@@ -99,7 +99,11 @@ pub fn render_paint(raster: &mut Raster, paint: &Paint, base: Affine, images: Im
                     None => {
                         let placeholder = canvas_core::raster::rect_path(rect);
                         raster.fill(&placeholder, Rgba { r: 128, g: 128, b: 140, a: 31 }.with_alpha(opacity as f32));
-                        raster.stroke(&placeholder, Rgba { r: 128, g: 128, b: 140, a: 128 }.with_alpha(opacity as f32), &StrokeStyle { width: 1.0, dash: Some(vec![6.0, 4.0]) });
+                        raster.stroke(
+                            &placeholder,
+                            Rgba { r: 128, g: 128, b: 140, a: 128 }.with_alpha(opacity as f32),
+                            &StrokeStyle { width: 1.0, dash: Some(vec![6.0, 4.0]) },
+                        );
                     }
                 }
             }
@@ -117,8 +121,18 @@ pub struct SceneOptions<'a> {
 
 /// Paints shapes (all of a page, in z-order) that meet `view`. A frame's children paint right
 /// after it, clipped to it.
-pub fn render_shapes(raster: &mut Raster, shapes: &[Arc<Shape>], view: Rect, base: Affine, palette: &'static Palette, cache: &PaintCache, images: Images, options: &SceneOptions) {
-    let frames: HashMap<&str, &Arc<Shape>> = shapes.iter().filter(|s| matches!(s.kind, ShapeKind::Frame { .. })).map(|s| (s.id.as_str(), s)).collect();
+pub fn render_shapes(
+    raster: &mut Raster,
+    shapes: &[Arc<Shape>],
+    view: Rect,
+    base: Affine,
+    palette: &'static Palette,
+    cache: &PaintCache,
+    images: Images,
+    options: &SceneOptions,
+) {
+    let frames: HashMap<&str, &Arc<Shape>> =
+        shapes.iter().filter(|s| matches!(s.kind, ShapeKind::Frame { .. })).map(|s| (s.id.as_str(), s)).collect();
     let mut children: HashMap<&str, Vec<&Arc<Shape>>> = HashMap::new();
     for shape in shapes {
         if let Some(frame) = shape.frame.as_deref()
@@ -156,7 +170,18 @@ pub fn render_shapes(raster: &mut Raster, shapes: &[Arc<Shape>], view: Rect, bas
 
 /// Renders `view` (page units) into a `width` × `height` pixmap at `scale` pixels per unit.
 #[allow(clippy::too_many_arguments)]
-pub fn render_view(shapes: &[Arc<Shape>], view: Rect, scale: f64, width: u16, height: u16, background: Option<Rgba>, palette: &'static Palette, cache: &PaintCache, images: Images, options: &SceneOptions) -> Pixmap {
+pub fn render_view(
+    shapes: &[Arc<Shape>],
+    view: Rect,
+    scale: f64,
+    width: u16,
+    height: u16,
+    background: Option<Rgba>,
+    palette: &'static Palette,
+    cache: &PaintCache,
+    images: Images,
+    options: &SceneOptions,
+) -> Pixmap {
     let mut raster = Raster::new(width, height);
     if let Some(background) = background {
         raster.clear(background);

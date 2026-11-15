@@ -2,10 +2,7 @@
 //! `previewDecorations` on every case in `tests/golden/decorations.json`
 //! (written by archive/electron/scripts/native-editor/decorations.golden.test.ts).
 
-use live_preview::{
-    CodeLine, Decorations, Guide, LineStyle, ListLine, MarkStyle, PreviewInput, SelectionRange,
-    Widget,
-};
+use live_preview::{CodeLine, Decorations, Guide, LineStyle, ListLine, MarkStyle, PreviewInput, SelectionRange, Widget};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -51,11 +48,26 @@ struct JsReplacement {
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 enum JsWidget {
-    Bullet { position: u32, number: Option<String> },
-    Checkbox { from: u32, checked: bool },
-    Link { from: u32, label: String, target: String, tag: Option<String> },
+    Bullet {
+        position: u32,
+        number: Option<String>,
+    },
+    Checkbox {
+        from: u32,
+        checked: bool,
+    },
+    Link {
+        from: u32,
+        label: String,
+        target: String,
+        tag: Option<String>,
+    },
     Rule,
-    Reminder { date: String, time: String, recurrence: Option<String> },
+    Reminder {
+        date: String,
+        time: String,
+        recurrence: Option<String>,
+    },
     /// A `MediaWidget`'s spec, after `embedSpec`.
     Embed {
         target: String,
@@ -146,50 +158,30 @@ fn mark_style(mark: &JsMark) -> MarkStyle {
         "lp-highlight" => MarkStyle::Highlight,
         "lp-task-done" => MarkStyle::TaskDone,
         "lp-mono" => MarkStyle::Mono,
-        "note-tag" => MarkStyle::Tag {
-            name: mark.tag.clone().unwrap_or_default(),
-        },
+        "note-tag" => MarkStyle::Tag { name: mark.tag.clone().unwrap_or_default() },
         other => panic!("unknown mark class {other}"),
     }
 }
 
 fn widget(js: &JsWidget) -> Option<Widget> {
     Some(match js {
-        JsWidget::Bullet { position, number } => Widget::Bullet {
-            position: *position,
-            number: number.clone(),
-        },
-        JsWidget::Checkbox { from, checked } => Widget::Checkbox {
-            from: *from,
-            checked: *checked,
-        },
-        JsWidget::Link {
-            from,
-            label,
-            target,
-            tag,
-        } => Widget::Link {
-            from: *from,
-            label: label.clone(),
-            target: target.clone(),
-            tag: tag.clone(),
-        },
-        JsWidget::Rule => Widget::Rule,
-        JsWidget::Reminder { date, time, recurrence } => Widget::Reminder {
-            date: date.clone(),
-            time: time.clone(),
-            recurrence: recurrence.clone(),
-        },
-        JsWidget::Embed { target, label, width, height, wiki, reference } => {
-            embed_widget(&note_model::embeds::EmbedSpec {
-                target: target.clone(),
-                label: label.clone(),
-                width: *width,
-                height: *height,
-                wiki: *wiki,
-                reference: *reference,
-            })
+        JsWidget::Bullet { position, number } => Widget::Bullet { position: *position, number: number.clone() },
+        JsWidget::Checkbox { from, checked } => Widget::Checkbox { from: *from, checked: *checked },
+        JsWidget::Link { from, label, target, tag } => {
+            Widget::Link { from: *from, label: label.clone(), target: target.clone(), tag: tag.clone() }
         }
+        JsWidget::Rule => Widget::Rule,
+        JsWidget::Reminder { date, time, recurrence } => {
+            Widget::Reminder { date: date.clone(), time: time.clone(), recurrence: recurrence.clone() }
+        }
+        JsWidget::Embed { target, label, width, height, wiki, reference } => embed_widget(&note_model::embeds::EmbedSpec {
+            target: target.clone(),
+            label: label.clone(),
+            width: *width,
+            height: *height,
+            wiki: *wiki,
+            reference: *reference,
+        }),
         JsWidget::Other => return None,
     })
 }
@@ -197,11 +189,8 @@ fn widget(js: &JsWidget) -> Option<Widget> {
 /// The JS replacements merged as `finish` merges them (sorted by start,
 /// longest first, overlaps unioned keeping the first widget).
 fn merged_js(case: &Case) -> Vec<(u32, u32, Option<Widget>)> {
-    let mut list: Vec<(u32, u32, Option<Widget>)> = case
-        .replacements
-        .iter()
-        .map(|r| (r.from, r.to, r.widget.as_ref().and_then(widget)))
-        .collect();
+    let mut list: Vec<(u32, u32, Option<Widget>)> =
+        case.replacements.iter().map(|r| (r.from, r.to, r.widget.as_ref().and_then(widget))).collect();
     list.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.cmp(&a.1)));
     let mut merged: Vec<(u32, u32, Option<Widget>)> = Vec::new();
     for item in list {
@@ -228,12 +217,8 @@ fn compare(case: &Case, ours: &Decorations) -> Vec<String> {
     for line in &case.lines {
         js_lines.insert(line.at, line_style(line));
     }
-    let our_lines: BTreeMap<u32, LineStyle> = ours
-        .lines
-        .iter()
-        .filter(|(_, style)| **style != LineStyle::default())
-        .map(|(at, style)| (*at, style.clone()))
-        .collect();
+    let our_lines: BTreeMap<u32, LineStyle> =
+        ours.lines.iter().filter(|(_, style)| **style != LineStyle::default()).map(|(at, style)| (*at, style.clone())).collect();
     for (at, style) in &js_lines {
         match our_lines.get(at) {
             Some(our) if our == style => {}
@@ -246,16 +231,8 @@ fn compare(case: &Case, ours: &Decorations) -> Vec<String> {
         }
     }
     // Marks, as sorted multisets.
-    let mut js_marks: Vec<String> = case
-        .marks
-        .iter()
-        .map(|m| format!("{}..{} {:?}", m.from, m.to, mark_style(m)))
-        .collect();
-    let mut our_marks: Vec<String> = ours
-        .marks
-        .iter()
-        .map(|m| format!("{}..{} {:?}", m.from, m.to, m.style))
-        .collect();
+    let mut js_marks: Vec<String> = case.marks.iter().map(|m| format!("{}..{} {:?}", m.from, m.to, mark_style(m))).collect();
+    let mut our_marks: Vec<String> = ours.marks.iter().map(|m| format!("{}..{} {:?}", m.from, m.to, m.style)).collect();
     js_marks.sort();
     our_marks.sort();
     if js_marks != our_marks {
@@ -265,11 +242,8 @@ fn compare(case: &Case, ours: &Decorations) -> Vec<String> {
     }
     // Replacements.
     let js = merged_js(case);
-    let our: Vec<(u32, u32, Option<Widget>)> = ours
-        .replacements
-        .iter()
-        .map(|r| (r.from, r.to, r.widget.as_ref().map(our_widget)))
-        .collect();
+    let our: Vec<(u32, u32, Option<Widget>)> =
+        ours.replacements.iter().map(|r| (r.from, r.to, r.widget.as_ref().map(our_widget))).collect();
     if js != our {
         let missing: Vec<_> = js.iter().filter(|r| !our.contains(r)).collect();
         let extra: Vec<_> = our.iter().filter(|r| !js.contains(r)).collect();
@@ -310,10 +284,5 @@ fn matches_electron_previews() {
         }
     }
     let failed: usize = failing_fixtures.values().sum();
-    assert!(
-        failed == 0,
-        "{failed} of {} cases differ ({failing_fixtures:?}); first ones:\n{}",
-        cases.len(),
-        failures.join("\n")
-    );
+    assert!(failed == 0, "{failed} of {} cases differ ({failing_fixtures:?}); first ones:\n{}", cases.len(), failures.join("\n"));
 }

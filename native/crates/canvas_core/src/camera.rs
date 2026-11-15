@@ -74,7 +74,8 @@ impl Camera {
             return self.zoom_at(self.z * (-js_max(-40.0, js_min(40.0, dy)) * 0.012).exp(), at);
         }
         let sideways = shift && (dx == 0.0 || dx.is_nan());
-        Self { x: self.x + (if sideways { dy } else { dx }) / self.z, y: self.y + (if sideways { 0.0 } else { dy }) / self.z, z: self.z }.clamped()
+        Self { x: self.x + (if sideways { dy } else { dx }) / self.z, y: self.y + (if sideways { 0.0 } else { dy }) / self.z, z: self.z }
+            .clamped()
     }
     /// After the viewport changes from `old_w`×`old_h` to `new_w`×`new_h`, keeps the
     /// same page point at its center. A zero old width (never sized) keeps the camera.

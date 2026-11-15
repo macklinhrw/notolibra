@@ -282,9 +282,8 @@ pub fn wrong_type(expected: &str, node: Option<&ParseNode>) -> ParseError {
 
 /// `assertSymbolNodeType`.
 pub fn assert_symbol(node: &ParseNode) -> Result<&str> {
-    node.symbol_text().ok_or_else(|| {
-        ParseError::internal(format!("Expected node of symbol group type, but got node of type {}", node.type_name()))
-    })
+    node.symbol_text()
+        .ok_or_else(|| ParseError::internal(format!("Expected node of symbol group type, but got node of type {}", node.type_name())))
 }
 
 /// `assertCharacterGroup`.

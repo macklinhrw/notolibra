@@ -42,17 +42,45 @@ fn opencode_runs_a_turn_with_the_app_tools() {
     let dir = std::env::temp_dir().join(format!("notolibra-live-opencode-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let calls = Arc::new(Mutex::new(Vec::new()));
-    let spec = ToolSpec { name: "vault_clock".into(), description: "The time on the vault's clock.".into(), input_schema: json!({ "type": "object", "properties": {} }), defer: false };
+    let spec = ToolSpec {
+        name: "vault_clock".into(),
+        description: "The time on the vault's clock.".into(),
+        input_schema: json!({ "type": "object", "properties": {} }),
+        defer: false,
+    };
     let tools = Tools::new(Some(Arc::new(Clock(vec![spec], calls.clone()))), "live-chat");
     let (tx, rx) = mpsc::channel::<RuntimeEvent>();
     let tx = Mutex::new(tx);
     let sink: chat_runtime::codex::Sink = Arc::new(move |event| drop(tx.lock().unwrap().send(event)));
-    let settings = ChatSettings { provider: Some(ProviderId::OpenCode), model: Some(model.clone()), mode: RuntimeMode::FullAccess, ..Default::default() };
-    let session_spec = SessionSpec { provider: ProviderId::OpenCode, cwd: dir.to_string_lossy().into_owned(), settings, resume: None, fork: None, resume_at: None, instructions: "You are a test. Keep answers to one short sentence.".into(), auto_compact: None, read_dirs: Vec::new() };
+    let settings = ChatSettings {
+        provider: Some(ProviderId::OpenCode),
+        model: Some(model.clone()),
+        mode: RuntimeMode::FullAccess,
+        ..Default::default()
+    };
+    let session_spec = SessionSpec {
+        provider: ProviderId::OpenCode,
+        cwd: dir.to_string_lossy().into_owned(),
+        settings,
+        resume: None,
+        fork: None,
+        resume_at: None,
+        instructions: "You are a test. Keep answers to one short sentence.".into(),
+        auto_compact: None,
+        read_dirs: Vec::new(),
+    };
     let started = Instant::now();
     let session = chat_runtime::opencode::OpenCodeSession::start(&launch, &session_spec, sink, tools).expect("the session starts");
     println!("started {} in {} ms (OpenCode {:?})", session.info.provider_thread_id, started.elapsed().as_millis(), session.version);
-    let input = TurnInput { text: "Call the vault_clock tool, then tell me the time it gave.".into(), mode: RuntimeMode::FullAccess, model: Some(model), effort: None, images: Vec::new(), files: Vec::new(), client_id: None };
+    let input = TurnInput {
+        text: "Call the vault_clock tool, then tell me the time it gave.".into(),
+        mode: RuntimeMode::FullAccess,
+        model: Some(model),
+        effort: None,
+        images: Vec::new(),
+        files: Vec::new(),
+        client_id: None,
+    };
     let EffectResult::Turn(Ok(turn)) = session.call(ProviderCall::SendTurn(input)) else { panic!("the turn didn't start") };
     let mut reply = String::new();
     let end = loop {

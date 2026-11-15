@@ -160,9 +160,15 @@ impl ChatService {
         }
         let provider = summary.as_ref().map(|s| s.provider).unwrap_or_else(|| schedule.settings.provider());
         // A provider at its limit (or the chat's own stop) waits for the reset.
-        let chat_stop = summary.as_ref().and_then(|s| s.usage_limit.as_ref()).filter(|stop| stop.schedulable()).and_then(|stop| stop.resets_at).filter(|at| *at > now);
+        let chat_stop = summary
+            .as_ref()
+            .and_then(|s| s.usage_limit.as_ref())
+            .filter(|stop| stop.schedulable())
+            .and_then(|stop| stop.resets_at)
+            .filter(|at| *at > now);
         if let Some(until) = schedules::limited_until(self.engine.limits(provider), now).or(chat_stop) {
-            let message = format!("{} is at its usage limit; the run waits for its reset at {}.", provider.name(), schedules::when(until, now));
+            let message =
+                format!("{} is at its usage limit; the run waits for its reset at {}.", provider.name(), schedules::when(until, now));
             log::info!("chat: schedule “{}”: {message}", schedule.title);
             self.update_schedule(id, |s| {
                 s.next_run_at = Some(until);
@@ -182,17 +188,45 @@ impl ChatService {
             ScheduleTarget::NewChat => {
                 let chat = uuid::Uuid::new_v4().to_string();
                 let s = &schedule.settings;
-                let patch = SettingsPatch { provider: Some(s.provider()), mode: Some(s.mode), model: Some(s.model.clone()), effort: Some(s.effort.clone()), fast: Some(s.fast), context_window: Some(s.context_window), thinking: Some(s.thinking) };
+                let patch = SettingsPatch {
+                    provider: Some(s.provider()),
+                    mode: Some(s.mode),
+                    model: Some(s.model.clone()),
+                    effort: Some(s.effort.clone()),
+                    fast: Some(s.fast),
+                    context_window: Some(s.context_window),
+                    thinking: Some(s.thinking),
+                };
                 merge(self.command(Command::Create { id: chat.clone(), settings: patch }), &mut update);
                 merge(self.command(Command::SetOrigin { thread: chat.clone(), delegated: None, scheduled: mark }), &mut update);
-                merge(self.command(Command::Send { thread: chat.clone(), client_id: key, text: schedule.prompt.clone(), context: Vec::new(), workspace: None }), &mut update);
+                merge(
+                    self.command(Command::Send {
+                        thread: chat.clone(),
+                        client_id: key,
+                        text: schedule.prompt.clone(),
+                        context: Vec::new(),
+                        workspace: None,
+                    }),
+                    &mut update,
+                );
                 merge(self.command(Command::Rename { thread: chat.clone(), title: schedule.title.clone() }), &mut update);
                 chat
             }
             ScheduleTarget::Chat { id: chat } => {
                 // T3's queue: behind the reply under way, else at once; the chat's own model.
-                let item = QueuedMessage { id: key, text: schedule.prompt.clone(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false };
-                merge(self.command_loaded(chat, Command::SetOrigin { thread: chat.clone(), delegated: None, scheduled: mark }), &mut update);
+                let item = QueuedMessage {
+                    id: key,
+                    text: schedule.prompt.clone(),
+                    context: Vec::new(),
+                    workspace: None,
+                    images: Vec::new(),
+                    files: Vec::new(),
+                    compact: false,
+                };
+                merge(
+                    self.command_loaded(chat, Command::SetOrigin { thread: chat.clone(), delegated: None, scheduled: mark }),
+                    &mut update,
+                );
                 merge(self.command_loaded(chat, Command::Queue { thread: chat.clone(), item }), &mut update);
                 chat.clone()
             }

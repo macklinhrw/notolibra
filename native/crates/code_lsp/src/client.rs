@@ -56,7 +56,12 @@ pub struct ClientOptions {
 
 impl Default for ClientOptions {
     fn default() -> Self {
-        ClientOptions { env: Vec::new(), on_notification: Arc::new(|_, _| {}), on_request: Arc::new(|_, _| None), on_exit: Box::new(|_, _| {}) }
+        ClientOptions {
+            env: Vec::new(),
+            on_notification: Arc::new(|_, _| {}),
+            on_request: Arc::new(|_, _| None),
+            on_exit: Box::new(|_, _| {}),
+        }
     }
 }
 
@@ -87,7 +92,8 @@ impl LspClient {
             .stderr(Stdio::piped())
             .process_group(0)
             .spawn()?;
-        let (stdin, mut stdout, mut stderr) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
+        let (stdin, mut stdout, mut stderr) =
+            (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"), child.stderr.take().expect("piped"));
         let (tx, rx) = mpsc::channel::<Vec<u8>>();
         let inner = Arc::new(Inner {
             writer: Mutex::new(Some(tx)),
@@ -260,7 +266,9 @@ impl LspClient {
                 let params = object.get("params").cloned().unwrap_or(Value::Null);
                 let answer = match on_request(method, &params).or_else(|| default_answer(method, &params)) {
                     Some(result) => json!({ "jsonrpc": "2.0", "id": id, "result": result }),
-                    None => json!({ "jsonrpc": "2.0", "id": id, "error": { "code": METHOD_NOT_FOUND, "message": format!("Unsupported request {method}") } }),
+                    None => {
+                        json!({ "jsonrpc": "2.0", "id": id, "error": { "code": METHOD_NOT_FOUND, "message": format!("Unsupported request {method}") } })
+                    }
                 };
                 self.send(&answer);
             }
@@ -276,7 +284,10 @@ impl LspClient {
                 match object.get("error") {
                     Some(error) if !error.is_null() => sender.send(Err(LspError {
                         code: error.get("code").and_then(Value::as_i64).unwrap_or(INTERNAL_ERROR),
-                        message: error.get("message").map(|m| m.as_str().map(str::to_owned).unwrap_or_else(|| m.to_string())).unwrap_or_default(),
+                        message: error
+                            .get("message")
+                            .map(|m| m.as_str().map(str::to_owned).unwrap_or_else(|| m.to_string()))
+                            .unwrap_or_default(),
                     })),
                     _ => sender.send(Ok(object.get("result").cloned().unwrap_or(Value::Null))),
                 }

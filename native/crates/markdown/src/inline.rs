@@ -42,22 +42,15 @@ impl DelimType {
     /// `type.resolve` and `type.mark`.
     fn resolve(self) -> Option<(NodeKind, NodeKind)> {
         match self {
-            DelimType::EmphasisUnderscore | DelimType::EmphasisAsterisk => {
-                Some((NodeKind::Emphasis, NodeKind::EmphasisMark))
-            }
-            DelimType::Strikethrough => {
-                Some((NodeKind::Strikethrough, NodeKind::StrikethroughMark))
-            }
+            DelimType::EmphasisUnderscore | DelimType::EmphasisAsterisk => Some((NodeKind::Emphasis, NodeKind::EmphasisMark)),
+            DelimType::Strikethrough => Some((NodeKind::Strikethrough, NodeKind::StrikethroughMark)),
             DelimType::Highlight => Some((NodeKind::Highlight, NodeKind::HighlightMark)),
             DelimType::LinkStart | DelimType::ImageStart => None,
         }
     }
 
     fn is_emphasis(self) -> bool {
-        matches!(
-            self,
-            DelimType::EmphasisUnderscore | DelimType::EmphasisAsterisk
-        )
+        matches!(self, DelimType::EmphasisUnderscore | DelimType::EmphasisAsterisk)
     }
 
     fn is_link_start(self) -> bool {
@@ -103,13 +96,7 @@ pub(crate) struct InlineContext<'t> {
 /// alone (`@lezer/markdown`'s base `parser`); with `defined`, a reference
 /// link or image exists only if its label is defined, as in micromark.
 pub(crate) fn parse_inline_with<'t>(text: &'t [u8], offset: usize, mode: crate::Mode<'t>) -> Vec<Element> {
-    let mut cx = InlineContext {
-        text,
-        offset,
-        end: offset + text.len(),
-        parts: Vec::new(),
-        mode,
-    };
+    let mut cx = InlineContext { text, offset, end: offset + text.len(), parts: Vec::new(), mode };
     let mut pos = offset;
     while pos < cx.end {
         let next = text[pos - offset];
@@ -148,31 +135,19 @@ impl<'t> InlineContext<'t> {
     /// (the JS returns NaN before it; both compare unequal to everything).
     #[inline]
     fn char(&self, pos: usize) -> i32 {
-        if pos >= self.end || pos < self.offset {
-            -1
-        } else {
-            self.text[pos - self.offset] as i32
-        }
+        if pos >= self.end || pos < self.offset { -1 } else { self.text[pos - self.offset] as i32 }
     }
 
     /// `slice(pos, pos + 1)` as a code unit, `None` when empty.
     #[inline]
     fn unit_at(&self, pos: usize) -> Option<u32> {
-        if pos < self.offset {
-            None
-        } else {
-            unit_at(self.text, pos - self.offset)
-        }
+        if pos < self.offset { None } else { unit_at(self.text, pos - self.offset) }
     }
 
     /// `slice(pos - 1, pos)` as a code unit, `None` when empty.
     #[inline]
     fn unit_before(&self, pos: usize) -> Option<u32> {
-        if pos <= self.offset {
-            None
-        } else {
-            unit_before(self.text, pos - self.offset)
-        }
+        if pos <= self.offset { None } else { unit_before(self.text, pos - self.offset) }
     }
 
     #[inline]
@@ -199,10 +174,7 @@ impl<'t> InlineContext<'t> {
 
     /// `hasOpenLink`.
     fn has_open_link(&self) -> bool {
-        self.parts
-            .iter()
-            .rev()
-            .any(|p| matches!(p, Part::Delim(d) if d.ty.is_link_start()))
+        self.parts.iter().rev().any(|p| matches!(p, Part::Delim(d) if d.ty.is_link_start()))
     }
 
     // --- DefaultInline -------------------------------------------------
@@ -247,10 +219,7 @@ impl<'t> InlineContext<'t> {
                         NodeKind::InlineCode,
                         start,
                         pos + 1,
-                        vec![
-                            elt(NodeKind::CodeMark, start, start + size),
-                            elt(NodeKind::CodeMark, pos + 1 - size, pos + 1),
-                        ],
+                        vec![elt(NodeKind::CodeMark, start, start + size), elt(NodeKind::CodeMark, pos + 1 - size, pos + 1)],
                     )));
                 }
             } else {
@@ -279,9 +248,7 @@ impl<'t> InlineContext<'t> {
                 ],
             ),
             InlineHtml::Comment(len) => elt(NodeKind::Comment, start, start + 1 + len),
-            InlineHtml::ProcessingInstruction(len) => {
-                elt(NodeKind::ProcessingInstruction, start, start + 1 + len)
-            }
+            InlineHtml::ProcessingInstruction(len) => elt(NodeKind::ProcessingInstruction, start, start + 1 + len),
             InlineHtml::Tag(len) => elt(NodeKind::HTMLTag, start, start + 1 + len),
         };
         Some(self.append(e))
@@ -304,17 +271,8 @@ impl<'t> InlineContext<'t> {
         let right_flanking = !s_before && (!p_before || s_after || p_after);
         let can_open = left_flanking && (next == b'*' || !right_flanking || p_before);
         let can_close = right_flanking && (next == b'*' || !left_flanking || p_after);
-        let ty = if next == b'_' {
-            DelimType::EmphasisUnderscore
-        } else {
-            DelimType::EmphasisAsterisk
-        };
-        self.append_delim(
-            ty,
-            start,
-            pos,
-            (if can_open { OPEN } else { 0 }) | (if can_close { CLOSE } else { 0 }),
-        )
+        let ty = if next == b'_' { DelimType::EmphasisUnderscore } else { DelimType::EmphasisAsterisk };
+        self.append_delim(ty, start, pos, (if can_open { OPEN } else { 0 }) | (if can_close { CLOSE } else { 0 }))
     }
 
     /// `HardBreak`.
@@ -336,8 +294,7 @@ impl<'t> InlineContext<'t> {
 
     /// `Image`.
     fn image(&mut self, start: usize) -> Option<usize> {
-        (self.char(start + 1) == b'[' as i32)
-            .then(|| self.append_delim(DelimType::ImageStart, start, start + 2, OPEN))
+        (self.char(start + 1) == b'[' as i32).then(|| self.append_delim(DelimType::ImageStart, start, start + 2, OPEN))
     }
 
     /// `LinkEnd`.
@@ -362,11 +319,7 @@ impl<'t> InlineContext<'t> {
                 return None;
             }
             let content = self.take_content(i);
-            let kind = if part.ty == DelimType::LinkStart {
-                NodeKind::Link
-            } else {
-                NodeKind::Image
-            };
+            let kind = if part.ty == DelimType::LinkStart { NodeKind::Link } else { NodeKind::Image };
             let link = self.finish_link(content, kind, part.from, start + 1);
             let to = link.to;
             self.parts.push(Part::Elt(link));
@@ -418,24 +371,11 @@ impl<'t> InlineContext<'t> {
     }
 
     /// `finishLink`.
-    fn finish_link(
-        &self,
-        mut content: Vec<Element>,
-        kind: NodeKind,
-        start: usize,
-        start_pos: usize,
-    ) -> Element {
+    fn finish_link(&self, mut content: Vec<Element>, kind: NodeKind, start: usize, start_pos: usize) -> Element {
         let text = self.text;
         let next = self.char(start_pos);
         let mut end_pos = start_pos;
-        content.insert(
-            0,
-            elt(
-                NodeKind::LinkMark,
-                start,
-                start + if kind == NodeKind::Image { 2 } else { 1 },
-            ),
-        );
+        content.insert(0, elt(NodeKind::LinkMark, start, start + if kind == NodeKind::Image { 2 } else { 1 }));
         content.push(elt(NodeKind::LinkMark, start_pos - 1, start_pos));
         if next == b'(' as i32 {
             let mut pos = self.skip_space(start_pos + 1);
@@ -463,8 +403,7 @@ impl<'t> InlineContext<'t> {
                 content.push(elt(NodeKind::LinkMark, pos, end_pos));
             }
         } else if next == b'[' as i32
-            && let Parsed::Elt(label) =
-                parse_link_label(text, start_pos - self.offset, self.offset, false)
+            && let Parsed::Elt(label) = parse_link_label(text, start_pos - self.offset, self.offset, false)
         {
             end_pos = label.to;
             content.push(label);
@@ -487,12 +426,7 @@ impl<'t> InlineContext<'t> {
         let p_after = after.is_some_and(is_punctuation);
         let open = !s_after && (!p_after || s_before || p_before);
         let close = !s_before && (!p_before || s_after || p_after);
-        Some(self.append_delim(
-            DelimType::Strikethrough,
-            pos,
-            pos + 2,
-            (if open { OPEN } else { 0 }) | (if close { CLOSE } else { 0 }),
-        ))
+        Some(self.append_delim(DelimType::Strikethrough, pos, pos + 2, (if open { OPEN } else { 0 }) | (if close { CLOSE } else { 0 })))
     }
 
     /// `parseSubSuper` (extension.ts) for `~` (Subscript) and `^` (Superscript).
@@ -500,11 +434,8 @@ impl<'t> InlineContext<'t> {
         if self.char(pos + 1) == ch as i32 {
             return None;
         }
-        let (node, mark) = if ch == b'~' {
-            (NodeKind::Subscript, NodeKind::SubscriptMark)
-        } else {
-            (NodeKind::Superscript, NodeKind::SuperscriptMark)
-        };
+        let (node, mark) =
+            if ch == b'~' { (NodeKind::Subscript, NodeKind::SubscriptMark) } else { (NodeKind::Superscript, NodeKind::SuperscriptMark) };
         let mut elts = vec![elt(mark, pos, pos + 1)];
         let mut i = pos + 1;
         while i < self.end {
@@ -546,20 +477,12 @@ impl<'t> InlineContext<'t> {
 
     /// `Highlight` (src/notes/highlight-syntax.ts).
     fn highlight(&mut self, pos: usize) -> Option<usize> {
-        if self.char(pos + 1) != b'=' as i32
-            || self.char(pos.wrapping_sub(1)) == b'=' as i32
-            || self.char(pos + 2) == b'=' as i32
-        {
+        if self.char(pos + 1) != b'=' as i32 || self.char(pos.wrapping_sub(1)) == b'=' as i32 || self.char(pos + 2) == b'=' as i32 {
             return None;
         }
         let open = !self.unit_at(pos + 2).is_some_and(is_js_whitespace);
         let close = !self.unit_before(pos).is_some_and(is_js_whitespace);
-        Some(self.append_delim(
-            DelimType::Highlight,
-            pos,
-            pos + 2,
-            (if open { OPEN } else { 0 }) | (if close { CLOSE } else { 0 }),
-        ))
+        Some(self.append_delim(DelimType::Highlight, pos, pos + 2, (if open { OPEN } else { 0 }) | (if close { CLOSE } else { 0 })))
     }
 
     /// `Math` (src/math/syntax.ts): `$...$` and `$$...$$` as InlineMath.
@@ -592,9 +515,7 @@ impl<'t> InlineContext<'t> {
             if count == size
                 && end > pos + size
                 && !(size == 1
-                    && (self
-                        .unit_at(end + 1)
-                        .is_some_and(|c| (b'0' as u32..=b'9' as u32).contains(&c))
+                    && (self.unit_at(end + 1).is_some_and(|c| (b'0' as u32..=b'9' as u32).contains(&c))
                         || self.unit_before(end).is_some_and(is_js_whitespace)))
             {
                 return Some(self.append(elt(NodeKind::InlineMath, pos, end + size)));
@@ -613,11 +534,7 @@ impl<'t> InlineContext<'t> {
         }
         let end = match autolink_start(text, pos)? {
             start @ (AutolinkStart::Www | AutolinkStart::Http(_)) => {
-                let len = if let AutolinkStart::Http(n) = start {
-                    n
-                } else {
-                    4
-                };
+                let len = if let AutolinkStart::Http(n) = start { n } else { 4 };
                 let mut end = autolink_url_end(text, pos + len)?;
                 if self.has_open_link() {
                     end = pos + no_bracket_len(&text[pos..end]);
@@ -631,10 +548,7 @@ impl<'t> InlineContext<'t> {
                 if xmpp {
                     // /\/[a-zA-Z\d@.]+/y
                     if text.get(end) == Some(&b'/') {
-                        let n = text[end + 1..]
-                            .iter()
-                            .take_while(|&&b| b.is_ascii_alphanumeric() || b == b'@' || b == b'.')
-                            .count();
+                        let n = text[end + 1..].iter().take_while(|&&b| b.is_ascii_alphanumeric() || b == b'@' || b == b'.').count();
                         if n > 0 {
                             end += 1 + n;
                         }
@@ -696,11 +610,7 @@ impl<'t> InlineContext<'t> {
                 let size = 2.min(open.to - open.from).min(close_size);
                 start = open.to - size;
                 end = close.from + size;
-                kind = if size == 1 {
-                    NodeKind::Emphasis
-                } else {
-                    NodeKind::StrongEmphasis
-                };
+                kind = if size == 1 { NodeKind::Emphasis } else { NodeKind::StrongEmphasis };
             }
             let mut content = Vec::with_capacity(i - j + 1);
             content.push(elt(mark, start, open.to));
@@ -714,22 +624,12 @@ impl<'t> InlineContext<'t> {
             // If there are leftover emphasis marker characters, shrink the
             // close/open markers. Otherwise, clear them.
             self.parts[j] = if emp && open.from != start {
-                Part::Delim(Delim {
-                    ty: open.ty,
-                    from: open.from,
-                    to: start,
-                    side: open.side,
-                })
+                Part::Delim(Delim { ty: open.ty, from: open.from, to: start, side: open.side })
             } else {
                 Part::Empty
             };
             if emp && close.to != end {
-                self.parts[i] = Part::Delim(Delim {
-                    ty: close.ty,
-                    from: end,
-                    to: close.to,
-                    side: close.side,
-                });
+                self.parts[i] = Part::Delim(Delim { ty: close.ty, from: end, to: close.to, side: close.side });
                 self.parts.insert(i, Part::Elt(element));
             } else {
                 self.parts[i] = Part::Elt(element);
@@ -762,11 +662,7 @@ fn entity_body(s: &[u8], ci: bool) -> Option<usize> {
         } else if s.get(1) == Some(&b'x') || (ci && s.get(1) == Some(&b'X')) {
             let hex = s[2..]
                 .iter()
-                .take_while(|&&b| {
-                    b.is_ascii_digit()
-                        || (b'a'..=b'f').contains(&b)
-                        || (ci && (b'A'..=b'F').contains(&b))
-                })
+                .take_while(|&&b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || (ci && (b'A'..=b'F').contains(&b)))
                 .count();
             if hex == 0 {
                 return None;
@@ -862,12 +758,7 @@ pub(crate) fn parse_link_title(text: &[u8], start: usize, offset: usize) -> Pars
 }
 
 /// `parseLinkLabel`. The JS caps the scan at 999 UTF-16 code units.
-pub(crate) fn parse_link_label(
-    text: &[u8],
-    start: usize,
-    offset: usize,
-    mut require_non_ws: bool,
-) -> Parsed {
+pub(crate) fn parse_link_label(text: &[u8], start: usize, offset: usize, mut require_non_ws: bool) -> Parsed {
     let mut escaped = false;
     let mut units = 0;
     let mut pos = start + 1;
@@ -882,11 +773,7 @@ pub(crate) fn parse_link_label(
         if escaped {
             escaped = false;
         } else if ch == b']' {
-            return if require_non_ws {
-                Parsed::Fail
-            } else {
-                Parsed::Elt(elt(NodeKind::LinkLabel, start + offset, pos + 1 + offset))
-            };
+            return if require_non_ws { Parsed::Fail } else { Parsed::Elt(elt(NodeKind::LinkLabel, start + offset, pos + 1 + offset)) };
         } else {
             if require_non_ws && !space(ch as i32) {
                 require_non_ws = false;
@@ -1012,9 +899,7 @@ fn autolink_url_end(text: &[u8], from: usize) -> Option<usize> {
             break;
         }
         let last = text[end - 1];
-        if b"?!.,:*_~".contains(&last)
-            || (last == b')' && count(text, from, end, b')') > count(text, from, end, b'('))
-        {
+        if b"?!.,:*_~".contains(&last) || (last == b')' && count(text, from, end, b')') > count(text, from, end, b'(')) {
             end -= 1;
         } else if last == b';' {
             // /&(?:#\d+|#x[a-f\d]+|\w+);$/ on text.slice(from, end)

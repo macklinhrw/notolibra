@@ -163,11 +163,7 @@ pub fn plain_text(html: &str, limit: usize) -> String {
     let stripped = TAGS.replace_all(&spaced, "");
     let collapsed = js::collapse_spaces(&decode_entities(&stripped));
     let value = js::trim(&collapsed).to_owned();
-    if limit > 0 && js::len(&value) > limit {
-        format!("{}…", js::trim_end(js::slice_to(&value, limit - 1)))
-    } else {
-        value
-    }
+    if limit > 0 && js::len(&value) > limit { format!("{}…", js::trim_end(js::slice_to(&value, limit - 1))) } else { value }
 }
 
 /// `absolute(url, base)`: an http(s) address, or nothing.
@@ -205,7 +201,9 @@ pub fn parse_date(value: &str) -> Option<i64> {
         return Some(time.timestamp_millis());
     }
     // RFC 822 without the weekday's comma, or with a two-letter zone.
-    for format in ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S %z", "%a %b %d %Y %H:%M:%S GMT%z"] {
+    for format in
+        ["%Y-%m-%dT%H:%M:%S%.f%z", "%Y-%m-%dT%H:%M%z", "%Y-%m-%d %H:%M:%S%z", "%Y-%m-%d %H:%M:%S %z", "%a %b %d %Y %H:%M:%S GMT%z"]
+    {
         if let Ok(time) = DateTime::parse_from_str(&value, format) {
             return Some(time.timestamp_millis());
         }
@@ -214,7 +212,15 @@ pub fn parse_date(value: &str) -> Option<i64> {
     if let Ok(date) = NaiveDate::parse_from_str(&value, "%Y-%m-%d") {
         return Some(date.and_hms_opt(0, 0, 0)?.and_utc().timestamp_millis());
     }
-    for format in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d %H:%M:%S", "%Y/%m/%d %H:%M", "%a, %d %b %Y %H:%M:%S", "%d %b %Y %H:%M:%S"] {
+    for format in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y/%m/%d %H:%M:%S",
+        "%Y/%m/%d %H:%M",
+        "%a, %d %b %Y %H:%M:%S",
+        "%d %b %Y %H:%M:%S",
+    ] {
         if let Ok(time) = NaiveDateTime::parse_from_str(&value, format) {
             return Local.from_local_datetime(&time).earliest().map(|t| t.timestamp_millis());
         }
@@ -251,12 +257,19 @@ fn media(enclosures: &[Enclosure], item: &Element, base: Option<&str>) -> (Optio
         let kind = enclosure.kind.to_lowercase();
         if audio.is_none() && (kind.starts_with("audio/") || AUDIO_EXTENSION.is_match(&url)) {
             let length = js::to_number(&enclosure.length);
-            audio = Some(Media { url, kind: if kind.is_empty() { "audio/mpeg".into() } else { kind }, length: (length > 0.).then_some(length) });
+            audio = Some(Media {
+                url,
+                kind: if kind.is_empty() { "audio/mpeg".into() } else { kind },
+                length: (length > 0.).then_some(length),
+            });
         } else if image.is_none() && kind.starts_with("image/") {
             image = Some(url);
         }
     }
-    let thumbnail = item.all("media:thumbnail").chain(item.all("media:content").filter(|node| node.attr("medium") == "image" || node.attr("type").starts_with("image/"))).next();
+    let thumbnail = item
+        .all("media:thumbnail")
+        .chain(item.all("media:content").filter(|node| node.attr("medium") == "image" || node.attr("type").starts_with("image/")))
+        .next();
     if image.is_none()
         && let Some(thumbnail) = thumbnail
     {
@@ -301,7 +314,17 @@ fn finish(item: Draft) -> FeedItem {
         .or_else(|| item.link.clone().filter(|link| !link.is_empty()))
         .unwrap_or_else(|| format!("{title}|{}", item.published.map(|p| p.to_string()).unwrap_or_default()));
     let image = item.image.clone().or_else(|| first_image(item.content.as_deref().or(Some(item.summary.as_str())), item.link.as_deref()));
-    FeedItem { id, title, link: item.link, author: item.author, published: item.published, summary, content: item.content, image, audio: item.audio }
+    FeedItem {
+        id,
+        title,
+        link: item.link,
+        author: item.author,
+        published: item.published,
+        summary,
+        content: item.content,
+        image,
+        audio: item.audio,
+    }
 }
 
 fn rss(channel: &Element, items: Vec<&Element>, url: &str) -> ParsedFeed {
@@ -316,13 +339,21 @@ fn rss(channel: &Element, items: Vec<&Element>, url: &str) -> ParsedFeed {
             .map(|item| {
                 let guid = item.child("guid");
                 let permalink = guid.is_none_or(|guid| guid.attr("isPermaLink") != "false");
-                let raw_link = item.all("link").next().map(Element::text).filter(|t| !t.is_empty()).unwrap_or_else(|| if permalink { item.text_of("guid") } else { String::new() });
+                let raw_link = item
+                    .all("link")
+                    .next()
+                    .map(Element::text)
+                    .filter(|t| !t.is_empty())
+                    .unwrap_or_else(|| if permalink { item.text_of("guid") } else { String::new() });
                 let item_link = absolute(&raw_link, Some(link.as_deref().unwrap_or(url)));
                 let encoded = item.text_of("content:encoded");
                 let description = item.text_of("description");
                 let author = non_empty(item.text_of("dc:creator")).or_else(|| non_empty(item.text_of("author")));
                 let date = non_empty(item.text_of("pubDate")).unwrap_or_else(|| item.text_of("dc:date"));
-                let enclosures: Vec<Enclosure> = item.all("enclosure").map(|e| Enclosure { url: e.attr("url").into(), kind: e.attr("type").into(), length: e.attr("length").into() }).collect();
+                let enclosures: Vec<Enclosure> = item
+                    .all("enclosure")
+                    .map(|e| Enclosure { url: e.attr("url").into(), kind: e.attr("type").into(), length: e.attr("length").into() })
+                    .collect();
                 let base = item_link.clone().or(link.clone()).unwrap_or_else(|| url.to_owned());
                 let (image, audio) = media(&enclosures, item, Some(&base));
                 finish(Draft {
@@ -359,11 +390,16 @@ fn atom(feed: &Element, url: &str) -> ParsedFeed {
         items: feed
             .all("entry")
             .map(|entry| {
-                let item_link = alternate(entry.all("link")).and_then(|node| absolute(node.attr("href"), Some(link.as_deref().unwrap_or(url))));
+                let item_link =
+                    alternate(entry.all("link")).and_then(|node| absolute(node.attr("href"), Some(link.as_deref().unwrap_or(url))));
                 let enclosures: Vec<Enclosure> = entry
                     .all("link")
                     .filter(|node| node.attr("rel") == "enclosure")
-                    .map(|node| Enclosure { url: node.attr("href").into(), kind: node.attr("type").into(), length: node.attr("length").into() })
+                    .map(|node| Enclosure {
+                        url: node.attr("href").into(),
+                        kind: node.attr("type").into(),
+                        length: node.attr("length").into(),
+                    })
                     .collect();
                 let author = entry.child("author").or_else(|| feed.child("author")).map(|a| a.text_of("name")).filter(|n| !n.is_empty());
                 let published = parse_date(&entry.text_of("published")).or_else(|| parse_date(&entry.text_of("updated")));
@@ -402,7 +438,8 @@ fn json(feed: &serde_json::Map<String, serde_json::Value>, url: &str) -> ParsedF
         items: items
             .iter()
             .map(|item| {
-                let item_link = absolute(&string_of(field(item, "url").or_else(|| field(item, "external_url"))), Some(link.as_deref().unwrap_or(url)));
+                let item_link =
+                    absolute(&string_of(field(item, "url").or_else(|| field(item, "external_url"))), Some(link.as_deref().unwrap_or(url)));
                 let base = item_link.clone().unwrap_or_else(|| url.to_owned());
                 let authors: Vec<Value> = match item.get("authors") {
                     Some(Value::Array(list)) => list.clone(),
@@ -410,7 +447,12 @@ fn json(feed: &serde_json::Map<String, serde_json::Value>, url: &str) -> ParsedF
                 };
                 let author = authors.first().and_then(|a| a.get("name")).filter(|n| js::truthy(n)).map(js::json_string);
                 let attachment = match item.get("attachments") {
-                    Some(Value::Array(list)) => list.iter().find(|entry| entry.get("mime_type").map(js::json_string).unwrap_or_else(|| "undefined".into()).starts_with("audio/")).cloned(),
+                    Some(Value::Array(list)) => list
+                        .iter()
+                        .find(|entry| {
+                            entry.get("mime_type").map(js::json_string).unwrap_or_else(|| "undefined".into()).starts_with("audio/")
+                        })
+                        .cloned(),
                     _ => None,
                 };
                 let audio = attachment.as_ref().and_then(|attachment| {
@@ -427,7 +469,11 @@ fn json(feed: &serde_json::Map<String, serde_json::Value>, url: &str) -> ParsedF
                         format!("<p>{text}</p>")
                     })
                 });
-                let image = item.get("image").filter(|v| js::truthy(v)).or_else(|| item.get("banner_image").filter(|v| js::truthy(v))).and_then(|value| absolute(&js::json_string(value), Some(&base)));
+                let image = item
+                    .get("image")
+                    .filter(|v| js::truthy(v))
+                    .or_else(|| item.get("banner_image").filter(|v| js::truthy(v)))
+                    .and_then(|value| absolute(&js::json_string(value), Some(&base)));
                 finish(Draft {
                     id: item.get("id").map(js::json_string),
                     title: string_of(field(item, "title")),
@@ -449,7 +495,8 @@ fn json(feed: &serde_json::Map<String, serde_json::Value>, url: &str) -> ParsedF
 pub fn parse_feed(body: &str, url: &str) -> Result<ParsedFeed, FeedFormatError> {
     let trimmed = js::trim_start(body.strip_prefix('\u{feff}').unwrap_or(body));
     if trimmed.starts_with('{') {
-        let value: serde_json::Value = serde_json::from_str(trimmed).map_err(|_| FeedFormatError("This address returned invalid JSON.".into()))?;
+        let value: serde_json::Value =
+            serde_json::from_str(trimmed).map_err(|_| FeedFormatError("This address returned invalid JSON.".into()))?;
         if let Some(object) = value.as_object()
             && object.get("version").map(js::json_string).is_some_and(|v| v.contains("jsonfeed.org"))
         {
@@ -553,7 +600,8 @@ pub struct OpmlFeed {
 /// outline's title.
 pub fn parse_opml(body: &str) -> Result<Vec<OpmlFeed>, FeedFormatError> {
     let not_opml = || FeedFormatError("This file is not OPML.".into());
-    let roots = xml::parse(&escape_stray_ampersands(js::trim_start(body.strip_prefix('\u{feff}').unwrap_or(body)))).map_err(|_| not_opml())?;
+    let roots =
+        xml::parse(&escape_stray_ampersands(js::trim_start(body.strip_prefix('\u{feff}').unwrap_or(body)))).map_err(|_| not_opml())?;
     let body = roots.iter().find(|r| r.name == "opml").and_then(|opml| opml.child("body")).ok_or_else(not_opml)?;
     let mut result: Vec<OpmlFeed> = Vec::new();
     fn walk(outlines: &[&Element], folder: &str, result: &mut Vec<OpmlFeed>) {
@@ -590,7 +638,8 @@ static NAVIGATION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(home|about|about us|contact|contact us|log ?in|sign ?in|sign ?up|register|subscribe|rss|feed|atom|privacy|privacy policy|terms|terms of (use|service)|cookies?|next|previous|prev|older|newer|more|read more|continue reading|menu|search|skip to (main )?content|top|back|share|tweet|comments?)$").unwrap()
 });
 static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<!--[\s\S]*?-->").unwrap());
-static ANCHOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?i)<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)</a>"#).unwrap());
+static ANCHOR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)<a\b[^>]*?\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)</a>"#).unwrap());
 static ASSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\.(png|jpe?g|gif|webp|svg|css|js|zip|mp3|mp4)$").unwrap());
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+$").unwrap());
 
@@ -682,7 +731,10 @@ mod tests {
         let episode = &feed.items[1];
         assert_eq!(episode.id, "https://example.com/ep");
         assert_eq!(episode.title, "Episode 2026");
-        assert_eq!(episode.audio, Some(Media { url: "https://cdn.example.com/ep.mp3".into(), kind: "audio/mpeg".into(), length: Some(1234.) }));
+        assert_eq!(
+            episode.audio,
+            Some(Media { url: "https://cdn.example.com/ep.mp3".into(), kind: "audio/mpeg".into(), length: Some(1234.) })
+        );
         assert_eq!(episode.image.as_deref(), Some("https://example.com/cover.jpg"));
     }
 
@@ -698,8 +750,14 @@ mod tests {
         assert_eq!(atom.title, "Atom & Friends");
         assert_eq!(atom.link.as_deref(), Some("https://blog.example/"));
         let entry = &atom.items[0];
-        assert_eq!((entry.id.as_str(), entry.title.as_str(), entry.link.as_deref(), entry.author.as_deref()), ("tag:blog,1", "Hello", Some("https://blog.example/hello"), Some("Grace")));
-        assert_eq!((entry.published, entry.summary.as_str(), entry.content.as_deref()), (Some(utc(2026, 9, 25, 12)), "Hi there", Some("<p>Body</p>")));
+        assert_eq!(
+            (entry.id.as_str(), entry.title.as_str(), entry.link.as_deref(), entry.author.as_deref()),
+            ("tag:blog,1", "Hello", Some("https://blog.example/hello"), Some("Grace"))
+        );
+        assert_eq!(
+            (entry.published, entry.summary.as_str(), entry.content.as_deref()),
+            (Some(utc(2026, 9, 25, 12)), "Hi there", Some("<p>Body</p>"))
+        );
         let rdf = parse_feed(
             r#"<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns="http://purl.org/rss/1.0/"><channel><title>Old school</title><link>https://old.example/</link></channel>
       <item><title>Item</title><link>https://old.example/1</link><description>Words</description></item></rdf:RDF>"#,
@@ -707,14 +765,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(rdf.items.len(), 1);
-        assert_eq!((rdf.items[0].title.as_str(), rdf.items[0].link.as_deref(), rdf.items[0].summary.as_str()), ("Item", Some("https://old.example/1"), "Words"));
+        assert_eq!(
+            (rdf.items[0].title.as_str(), rdf.items[0].link.as_deref(), rdf.items[0].summary.as_str()),
+            ("Item", Some("https://old.example/1"), "Words")
+        );
         let json = parse_feed(
             r#"{"version":"https://jsonfeed.org/version/1.1","title":"JSON","home_page_url":"https://json.example/","items":[{"id":1,"url":"/one","content_text":"a < b","date_published":"2026-09-24T00:00:00Z","authors":[{"name":"Lin"}]}]}"#,
             "https://json.example/feed.json",
         )
         .unwrap();
         let item = &json.items[0];
-        assert_eq!((item.id.as_str(), item.title.as_str(), item.link.as_deref(), item.content.as_deref(), item.author.as_deref()), ("1", "a < b", Some("https://json.example/one"), Some("<p>a &lt; b</p>"), Some("Lin")));
+        assert_eq!(
+            (item.id.as_str(), item.title.as_str(), item.link.as_deref(), item.content.as_deref(), item.author.as_deref()),
+            ("1", "a < b", Some("https://json.example/one"), Some("<p>a &lt; b</p>"), Some("Lin"))
+        );
     }
 
     #[test]
@@ -723,7 +787,10 @@ mod tests {
         assert_eq!(parse_feed(r#"{"a":1}"#, "https://x.example/").unwrap_err().0, "This address is not a feed.");
         assert_eq!(parse_feed("{oops", "https://x.example/").unwrap_err().0, "This address returned invalid JSON.");
         assert_eq!(parse_feed("plain words", "https://x.example/").unwrap_err().0, "This address is not a feed.");
-        assert_eq!(parse_feed("<rss><channel><item><title>a</item></channel></rss>", "https://x.example/").unwrap_err().0, "This feed could not be read.");
+        assert_eq!(
+            parse_feed("<rss><channel><item><title>a</item></channel></rss>", "https://x.example/").unwrap_err().0,
+            "This feed could not be read."
+        );
         assert_eq!(decode_entities("It&#8217;s &amp;amp; &hellip;"), "It’s &amp; …");
         assert_eq!(plain_text("<p>One</p><p>two <b>three</b></p><script>x</script>", 9), "One two…");
     }

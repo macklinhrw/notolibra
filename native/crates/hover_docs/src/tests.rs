@@ -3,7 +3,7 @@
 //! and tests/fixtures (rust-analyzer 1.100 nightly, captured; jdtls,
 //! constructed from its converter's source: see the fixture's note).
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::*;
 
@@ -111,26 +111,41 @@ fn ty_make_moons() {
     assert_eq!(doc.signature.as_ref().unwrap().text, "Unknown");
     assert_eq!(text(&doc.summary), "Make two interleaving half circles.");
     // The :ref: role shows its title, as text.
-    assert_eq!(block_text(&doc.body), "A simple toy dataset to visualize clustering and classification algorithms. Read more in the User Guide.");
+    assert_eq!(
+        block_text(&doc.body),
+        "A simple toy dataset to visualize clustering and classification algorithms. Read more in the User Guide."
+    );
     let params = entries(&doc, SectionKind::Parameters);
-    assert_eq!(params.iter().map(|p| (p.0.as_deref().unwrap(), p.1.as_deref().unwrap())).collect::<Vec<_>>(), vec![
-        ("n_samples", "int or tuple of shape (2,), dtype=int, default=100"),
-        ("shuffle", "bool, default=True"),
-        ("noise", "float, default=None"),
-        ("random_state", "int, RandomState instance or None, default=None"),
-    ]);
+    assert_eq!(
+        params.iter().map(|p| (p.0.as_deref().unwrap(), p.1.as_deref().unwrap())).collect::<Vec<_>>(),
+        vec![
+            ("n_samples", "int or tuple of shape (2,), dtype=int, default=100"),
+            ("shuffle", "bool, default=True"),
+            ("noise", "float, default=None"),
+            ("random_state", "int, RandomState instance or None, default=None"),
+        ]
+    );
     // `**Changed in version 0.23:**` stays with the parameter it changed.
-    assert_eq!(params[0].2, "If int, the total number of points generated. If two-element tuple, number of points in each of two moons.\nChanged in version 0.23:\nAdded two-element tuple.");
+    assert_eq!(
+        params[0].2,
+        "If int, the total number of points generated. If two-element tuple, number of points in each of two moons.\nChanged in version 0.23:\nAdded two-element tuple."
+    );
     assert!(params[3].2.ends_with("See Glossary."), "{}", params[3].2);
-    assert_eq!(entries(&doc, SectionKind::Returns), vec![
-        e(Some("X"), Some("ndarray of shape (n_samples, 2)"), "The generated samples."),
-        e(Some("y"), Some("ndarray of shape (n_samples,)"), "The integer labels (0 or 1) for class membership of each sample."),
-    ]);
+    assert_eq!(
+        entries(&doc, SectionKind::Returns),
+        vec![
+            e(Some("X"), Some("ndarray of shape (n_samples, 2)"), "The generated samples."),
+            e(Some("y"), Some("ndarray of shape (n_samples,)"), "The integer labels (0 or 1) for class membership of each sample."),
+        ]
+    );
     let example = code_of(section(&doc, SectionKind::Example));
     assert_eq!(example.len(), 1);
     assert_eq!(example[0].language, "python");
     assert!(example[0].text.starts_with(">>> from sklearn.datasets import make_moons\n"));
-    assert_eq!(doc.sections.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(), vec![SectionKind::Parameters, SectionKind::Returns, SectionKind::Example]);
+    assert_eq!(
+        doc.sections.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+        vec![SectionKind::Parameters, SectionKind::Returns, SectionKind::Example]
+    );
 }
 
 #[test]
@@ -138,7 +153,10 @@ fn ty_google_and_rest() {
     let doc = hover("ty", "google");
     assert_eq!(text(&doc.summary), "Join things, Google style.");
     // ty gives no types here; the signature does.
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("a"), Some("int"), "How many times."), e(Some("b"), Some("str = \"x\""), "What to repeat.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("a"), Some("int"), "How many times."), e(Some("b"), Some("str = \"x\""), "What to repeat.")]
+    );
     assert_eq!(entries(&doc, SectionKind::Returns), vec![e(None, None, "The repeated strings.")]);
     assert_eq!(entries(&doc, SectionKind::Raises), vec![e(None, Some("ValueError"), "If a is negative.")]);
     // ty's indented doctest, dedented.
@@ -174,7 +192,10 @@ fn pyright_google() {
     let sig = doc.signature.as_ref().unwrap();
     assert!(sig.text.starts_with("def google("), "the (function) prefix goes: {}", sig.text);
     assert_eq!(text(&doc.summary), "Join things, Google style.");
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("a"), Some("int"), "How many times."), e(Some("b"), Some("str = \"x\""), "What to repeat.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("a"), Some("int"), "How many times."), e(Some("b"), Some("str = \"x\""), "What to repeat.")]
+    );
     assert_eq!(entries(&doc, SectionKind::Returns), vec![e(None, None, "The repeated strings.")]);
     assert_eq!(entries(&doc, SectionKind::Raises), vec![e(None, Some("ValueError"), "If a is negative.")]);
     let code = code_of(section(&doc, SectionKind::Example));
@@ -198,11 +219,24 @@ fn pyright_numpy() {
     let doc = hover("pyright", "make_moons");
     assert_eq!(text(&doc.summary), "Make two interleaving half circles.");
     // Pyright's `User Guide <sample_generators>` code: the role it dropped.
-    assert_eq!(block_text(&doc.body), "A simple toy dataset to visualize clustering and classification algorithms. Read more in the User Guide.");
+    assert_eq!(
+        block_text(&doc.body),
+        "A simple toy dataset to visualize clustering and classification algorithms. Read more in the User Guide."
+    );
     let params = entries(&doc, SectionKind::Parameters);
-    assert_eq!(params[0], e(Some("n_samples"), Some("int or tuple of shape (2,), dtype=int, default=100"), "If int, the total number of points generated. If two-element tuple, number of points in each of two moons."));
+    assert_eq!(
+        params[0],
+        e(
+            Some("n_samples"),
+            Some("int or tuple of shape (2,), dtype=int, default=100"),
+            "If int, the total number of points generated. If two-element tuple, number of points in each of two moons."
+        )
+    );
     assert_eq!(params.len(), 4);
-    assert_eq!(params[3].2, "Determines random number generation for dataset shuffling and noise. Pass an int for reproducible output across multiple function calls. See Glossary.");
+    assert_eq!(
+        params[3].2,
+        "Determines random number generation for dataset shuffling and noise. Pass an int for reproducible output across multiple function calls. See Glossary."
+    );
     assert_eq!(entries(&doc, SectionKind::Returns).iter().map(|r| r.0.clone().unwrap()).collect::<Vec<_>>(), ["X", "y"]);
     assert_eq!(code_of(section(&doc, SectionKind::Example))[0].language, "python");
 }
@@ -227,7 +261,10 @@ fn tsgo_add() {
     assert_eq!(text(doc.deprecated.as_ref().unwrap()), "Use sum instead.");
     assert_eq!(doc.deprecated.as_ref().unwrap()[1], Inline::Code("sum".into()));
     assert_eq!(text(&doc.summary), "Adds two numbers.");
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("a"), Some("number"), "The first number."), e(Some("b"), Some("number"), "The second number.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("a"), Some("number"), "The first number."), e(Some("b"), Some("number"), "The second number.")]
+    );
     assert_eq!(entries(&doc, SectionKind::Returns), vec![e(None, None, "The sum of a and b.")]);
     assert_eq!(entries(&doc, SectionKind::Raises), vec![e(None, Some("RangeError"), "When a result overflows.")]);
     let code = code_of(section(&doc, SectionKind::Example));
@@ -243,17 +280,30 @@ fn tsgo_add() {
     let LinkTarget::File { path, line, column } = math.target else { panic!("{math:?}") };
     assert!(path.ends_with("node_modules/@typescript/typescript-darwin-arm64/lib/lib.es5.d.ts"), "{path:?}");
     assert_eq!((line, column), (Some(731), Some(5)));
-    assert_eq!(doc.sections.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(), vec![SectionKind::Parameters, SectionKind::Returns, SectionKind::Raises, SectionKind::Example, SectionKind::SeeAlso]);
+    assert_eq!(
+        doc.sections.iter().map(|s| s.kind.clone()).collect::<Vec<_>>(),
+        vec![SectionKind::Parameters, SectionKind::Returns, SectionKind::Raises, SectionKind::Example, SectionKind::SeeAlso]
+    );
 }
 
 #[test]
 fn tsgo_methods() {
     let doc = hover("typescript", "stringify");
     assert!(doc.signature.as_ref().unwrap().text.starts_with("JSON.stringify("));
-    assert_eq!(entries(&doc, SectionKind::Parameters).iter().map(|p| p.1.clone().unwrap()).collect::<Vec<_>>(), ["any", "(this: any, key: string, value: any) => any", "string | number"]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters).iter().map(|p| p.1.clone().unwrap()).collect::<Vec<_>>(),
+        ["any", "(this: any, key: string, value: any) => any", "string | number"]
+    );
     assert_eq!(entries(&doc, SectionKind::Raises)[0].1.as_deref(), Some("TypeError"));
     let doc = hover("typescript", "map");
-    assert_eq!(entries(&doc, SectionKind::Parameters)[1], e(Some("thisArg"), Some("any"), "An object to which the this keyword can refer in the callbackfn function. If thisArg is omitted, undefined is used as the this value."));
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters)[1],
+        e(
+            Some("thisArg"),
+            Some("any"),
+            "An object to which the this keyword can refer in the callbackfn function. If thisArg is omitted, undefined is used as the this value."
+        )
+    );
 }
 
 // gopls
@@ -291,7 +341,10 @@ fn clangd_add() {
     assert_eq!(text(&doc.summary), "Adds two numbers.");
     let params = &section(&doc, SectionKind::Parameters).entries;
     assert_eq!((params[0].name.as_deref(), params[0].ty.as_deref(), params[0].tags.len()), (Some("a"), Some("int"), 0));
-    assert_eq!((params[1].name.as_deref(), params[1].ty.as_deref(), params[1].tags.clone()), (Some("b"), Some("int"), vec!["in".to_string()]));
+    assert_eq!(
+        (params[1].name.as_deref(), params[1].ty.as_deref(), params[1].tags.clone()),
+        (Some("b"), Some("int"), vec!["in".to_string()])
+    );
     assert_eq!(block_text(&params[1].description), "The second number.");
     assert_eq!(entries(&doc, SectionKind::Returns), vec![e(None, Some("int"), "The sum.")]);
     assert_eq!(block_text(&section(&doc, SectionKind::Note).blocks), "Overflow is undefined.");
@@ -321,9 +374,21 @@ fn clangd_doxygen_forms() {
     let doc = from_hover(&json!({"kind": "markdown", "value": md}), Source::Clangd, "cpp");
     assert_eq!(doc.signature.as_ref().unwrap().text, "void f(char *buf)");
     assert_eq!(text(&doc.summary), "Does f.");
-    assert_eq!(doc.body, vec![Block::Paragraph(vec![Inline::Text("See ".into()), Inline::Code("other".into()), Inline::Text(" and ".into()), Inline::Strong(vec![Inline::Text("bold".into())]), Inline::Text(".".into())])]);
+    assert_eq!(
+        doc.body,
+        vec![Block::Paragraph(vec![
+            Inline::Text("See ".into()),
+            Inline::Code("other".into()),
+            Inline::Text(" and ".into()),
+            Inline::Strong(vec![Inline::Text("bold".into())]),
+            Inline::Text(".".into())
+        ])]
+    );
     let buf = &section(&doc, SectionKind::Parameters).entries[0];
-    assert_eq!((buf.name.as_deref(), buf.ty.as_deref(), buf.tags.clone()), (Some("buf"), Some("char *"), vec!["in".to_string(), "out".to_string()]));
+    assert_eq!(
+        (buf.name.as_deref(), buf.ty.as_deref(), buf.tags.clone()),
+        (Some("buf"), Some("char *"), vec!["in".to_string(), "out".to_string()])
+    );
     assert_eq!(block_text(&buf.description), "The buffer, which continues.");
     assert_eq!(entries(&doc, SectionKind::TypeParameters), vec![e(Some("T"), None, "The type.")]);
     assert_eq!(entries(&doc, SectionKind::Returns), vec![e(Some("0"), None, "Success.")]);
@@ -346,7 +411,10 @@ fn rust_analyzer_rustdoc_sections() {
     assert_eq!(doc.provided_by.as_deref(), Some("ra_sample"));
     assert_eq!(text(&doc.summary), "Adds two numbers.");
     // `# Arguments` as a `* \`a\` - …` list.
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("a"), Some("u32"), "The first number."), e(Some("b"), Some("u32"), "The second number.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("a"), Some("u32"), "The first number."), e(Some("b"), Some("u32"), "The second number.")]
+    );
     assert_eq!(block_text(&section(&doc, SectionKind::Panics).blocks), "Panics when the sum overflows.");
     assert_eq!(code_of(section(&doc, SectionKind::Example))[0].language, "rust");
     // An intra-doc link rust-analyzer couldn't resolve stays text.
@@ -393,7 +461,10 @@ fn jdtls_javadoc_lists() {
     assert_eq!(code_of(section(&doc, SectionKind::Example)).len(), 1);
 
     let doc = jdtls("dl_form");
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("a"), Some("int"), "the first number"), e(Some("b"), Some("int"), "the second number")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("a"), Some("int"), "the first number"), e(Some("b"), Some("int"), "the second number")]
+    );
     assert_eq!(entries(&doc, SectionKind::Raises), vec![e(None, Some("ArithmeticException"), "on overflow")]);
     assert_eq!(block_text(&section(&doc, SectionKind::Other("Since".into())).blocks), "1.2");
 }
@@ -466,16 +537,19 @@ fn entities_only_in_prose() {
 fn html_subset() {
     let md = "Use <code>f()</code>, <b>bold</b> and <em>it</em><br>next line; List&lt;T&gt; and Map<K> stay; <span>kept</span> <!-- gone -->\n\n<pre>\nraw &lt;code&gt;\n</pre>\n\n<p>Para <i>html</i></p>";
     let doc = from_markup(&Markup::Markdown(md.into()), Source::Other, "java");
-    assert_eq!(doc.summary, vec![
-        Inline::Text("Use ".into()),
-        Inline::Code("f()".into()),
-        Inline::Text(", ".into()),
-        Inline::Strong(vec![Inline::Text("bold".into())]),
-        Inline::Text(" and ".into()),
-        Inline::Emphasis(vec![Inline::Text("it".into())]),
-        Inline::LineBreak,
-        Inline::Text("next line; List<T> and Map<K> stay; kept".into()),
-    ]);
+    assert_eq!(
+        doc.summary,
+        vec![
+            Inline::Text("Use ".into()),
+            Inline::Code("f()".into()),
+            Inline::Text(", ".into()),
+            Inline::Strong(vec![Inline::Text("bold".into())]),
+            Inline::Text(" and ".into()),
+            Inline::Emphasis(vec![Inline::Text("it".into())]),
+            Inline::LineBreak,
+            Inline::Text("next line; List<T> and Map<K> stay; kept".into()),
+        ]
+    );
     assert_eq!(doc.body[0], Block::Code(CodeBlock { language: "java".into(), text: "raw <code>".into() }));
     assert_eq!(block_text(&doc.body[1..]), "Para html");
 }
@@ -488,8 +562,23 @@ fn markdown_blocks() {
     let Block::List { ordered: true, items } = &doc.body[1] else { panic!() };
     assert!(matches!(&items[1][1], Block::List { ordered: false, .. }));
     assert!(matches!(&doc.body[2], Block::Quote(q) if q.len() == 1));
-    assert_eq!(doc.body[3], Block::Table { header: vec![vec![Inline::Text("a".into())], vec![Inline::Text("b".into())]], rows: vec![vec![vec![Inline::Text("1".into())], vec![Inline::Code("2".into())]]] });
-    assert_eq!(doc.body[4], Block::Paragraph(vec![Inline::Text("line one".into()), Inline::LineBreak, Inline::Text("line two".into()), Inline::LineBreak, Inline::Text("line three soft".into())]));
+    assert_eq!(
+        doc.body[3],
+        Block::Table {
+            header: vec![vec![Inline::Text("a".into())], vec![Inline::Text("b".into())]],
+            rows: vec![vec![vec![Inline::Text("1".into())], vec![Inline::Code("2".into())]]]
+        }
+    );
+    assert_eq!(
+        doc.body[4],
+        Block::Paragraph(vec![
+            Inline::Text("line one".into()),
+            Inline::LineBreak,
+            Inline::Text("line two".into()),
+            Inline::LineBreak,
+            Inline::Text("line three soft".into())
+        ])
+    );
 }
 
 #[test]
@@ -512,7 +601,10 @@ fn huge_docs_are_capped() {
 fn google_and_numpy_variants() {
     let md = "Summary.\n\nArgs:  \n&nbsp;&nbsp;&nbsp;&nbsp;x (int): The x.  \n&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;More about x.  \n&nbsp;&nbsp;&nbsp;&nbsp;\\*args: Extra.\n\nYields:  \n&nbsp;&nbsp;&nbsp;&nbsp;int: Numbers.\n\nNote:  \n&nbsp;&nbsp;&nbsp;&nbsp;Be careful.\n\nAttributes:  \n&nbsp;&nbsp;&nbsp;&nbsp;size: The size.";
     let doc = from_markup(&Markup::Markdown(md.into()), Source::Pyright, "python");
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("x"), Some("int"), "The x. More about x."), e(Some("*args"), None, "Extra.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("x"), Some("int"), "The x. More about x."), e(Some("*args"), None, "Extra.")]
+    );
     assert_eq!(entries(&doc, SectionKind::Yields), vec![e(None, Some("int"), "Numbers.")]);
     assert_eq!(block_text(&section(&doc, SectionKind::Note).blocks), "Be careful.");
     assert_eq!(entries(&doc, SectionKind::Other("Attributes".into())), vec![e(Some("size"), None, "The size.")]);
@@ -533,7 +625,11 @@ fn epytext_and_admonitions() {
     assert_eq!(entries(&doc, SectionKind::Raises), vec![e(None, Some("KeyError"), "Missing.")]);
     assert_eq!(text(doc.deprecated.as_ref().unwrap()), "Since version 1.2. Use g.");
     assert_eq!(block_text(&section(&doc, SectionKind::Warning).blocks), "Careful.");
-    let doc = from_markup(&Markup::Markdown("Summary.\n\n.. deprecated:: 2.0\n   Use h.\n\n.. versionadded:: 1.1".into()), Source::Pyright, "python");
+    let doc = from_markup(
+        &Markup::Markdown("Summary.\n\n.. deprecated:: 2.0\n   Use h.\n\n.. versionadded:: 1.1".into()),
+        Source::Pyright,
+        "python",
+    );
     assert_eq!(text(doc.deprecated.as_ref().unwrap()), "Since version 2.0. Use h.");
     assert_eq!(block_text(&section(&doc, SectionKind::Other("Added".into())).blocks), "Version 1.1.");
 }
@@ -563,7 +659,10 @@ fn public_link_helpers() {
 fn ty_note_inside_an_entry_stays_there() {
     let md = "S.\n\n## Parameters\n**x**: `int`  \nThe x.\n\n**Note:**  \nOnly positive.\n\n**y**: `str`  \nThe y.";
     let doc = from_markup(&Markup::Markdown(md.into()), Source::Ty, "python");
-    assert_eq!(entries(&doc, SectionKind::Parameters), vec![e(Some("x"), Some("int"), "The x.\nNote:\nOnly positive."), e(Some("y"), Some("str"), "The y.")]);
+    assert_eq!(
+        entries(&doc, SectionKind::Parameters),
+        vec![e(Some("x"), Some("int"), "The x.\nNote:\nOnly positive."), e(Some("y"), Some("str"), "The y.")]
+    );
     assert_eq!(doc.sections.len(), 1);
 }
 
@@ -613,9 +712,30 @@ fn no_markup_leaks_from_any_reply() {
 #[test]
 fn never_panics() {
     let mut texts: Vec<String> = vec![
-        "**".into(), "`".into(), "<".into(), "&#;".into(), "&#x110000;".into(), "[a](".into(), ":param".into(), "@param[".into(), "*@param* {".into(), "\\".into(),
-        "İstanbul For example:\n\n\tx".into(), "Args:\n  é (ü): ö".into(), "→ `".into(), "<code>unclosed <b>".into(), "</b></code>".into(), ".. ::".into(), "**:**".into(),
-        "- **Parameters:**\n  - ".into(), "```\n".into(), "~~~~\n~~~".into(), "| a |\n|---|\n".into(), "`T` = `".into(), "@code\n@endcode".into(), "\\c".into(),
+        "**".into(),
+        "`".into(),
+        "<".into(),
+        "&#;".into(),
+        "&#x110000;".into(),
+        "[a](".into(),
+        ":param".into(),
+        "@param[".into(),
+        "*@param* {".into(),
+        "\\".into(),
+        "İstanbul For example:\n\n\tx".into(),
+        "Args:\n  é (ü): ö".into(),
+        "→ `".into(),
+        "<code>unclosed <b>".into(),
+        "</b></code>".into(),
+        ".. ::".into(),
+        "**:**".into(),
+        "- **Parameters:**\n  - ".into(),
+        "```\n".into(),
+        "~~~~\n~~~".into(),
+        "| a |\n|---|\n".into(),
+        "`T` = `".into(),
+        "@code\n@endcode".into(),
+        "\\c".into(),
     ];
     let all: Value = serde_json::from_str(HOVERS).unwrap();
     for capture in all.as_object().unwrap().values() {
@@ -623,7 +743,16 @@ fn never_panics() {
             texts.push(hover["contents"]["value"].as_str().unwrap_or("").to_string());
         }
     }
-    let sources = [Source::Ty, Source::Pyright, Source::TypeScript, Source::Gopls, Source::Clangd, Source::RustAnalyzer, Source::Jdtls, Source::Other];
+    let sources = [
+        Source::Ty,
+        Source::Pyright,
+        Source::TypeScript,
+        Source::Gopls,
+        Source::Clangd,
+        Source::RustAnalyzer,
+        Source::Jdtls,
+        Source::Other,
+    ];
     for text in &texts {
         let cuts: Vec<usize> = text.char_indices().map(|(i, _)| i).step_by(5).chain([text.len()]).collect();
         for cut in cuts {
@@ -650,7 +779,13 @@ fn torch_math_and_named_links() {
     assert_eq!(maths[0], r"\text{out}_{i} \sim \mathcal{N}(0, 1)");
     assert!(maths[2].contains(r"\operatorname{Re}") && maths[2].contains('\n'));
     // Inline `:math:` spans.
-    let inline: Vec<String> = doc.body.iter().filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None }).flatten().filter_map(|i| if let Inline::Math(m) = i { Some(m.clone()) } else { None }).collect();
+    let inline: Vec<String> = doc
+        .body
+        .iter()
+        .filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None })
+        .flatten()
+        .filter_map(|i| if let Inline::Math(m) = i { Some(m.clone()) } else { None })
+        .collect();
     assert_eq!(inline, vec![r"(\operatorname{Re})", r"(\operatorname{Im})", r"\text{out}_i"]);
     // `complex normal distribution`_ links to its target, and the target line goes.
     let link = all_links(&doc).into_iter().find(|l| text(&l.text) == "complex normal distribution").expect("named link");
@@ -660,6 +795,12 @@ fn torch_math_and_named_links() {
     // Pyright drops the math blocks but keeps inline TeX in code spans.
     let doc = from_hover(&fixtures["pyright"]["hovers"]["randn"]["contents"], Source::Pyright, "python");
     assert!(text(&doc.summary).starts_with("Returns a tensor"), "{:?}", text(&doc.summary));
-    let inline = doc.body.iter().filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None }).flatten().filter(|i| matches!(i, Inline::Math(_))).count();
+    let inline = doc
+        .body
+        .iter()
+        .filter_map(|b| if let Block::Paragraph(p) = b { Some(p) } else { None })
+        .flatten()
+        .filter(|i| matches!(i, Inline::Math(_)))
+        .count();
     assert_eq!(inline, 3);
 }

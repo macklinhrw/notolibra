@@ -14,9 +14,18 @@ fn dump() {
 }
 
 const SAMPLES: &[(&str, &str)] = &[
-    ("python", "import os\n@decorator\ndef area(w, h=1):\n    \"\"\"Doc.\"\"\"\n    return w * h  # note\nclass Foo(Bar):\n    x = len('a\\n') if True else None\n"),
-    ("rust", "#[derive(Debug)]\nfn main() -> Result<(), E> {\n    let x: u32 = 5; // c\n    println!(\"{}\", x.len());\n    Some(self.a)\n}\n"),
-    ("ts", "import { a } from './a';\ninterface P { name: string }\nfunction f(a: number): void { const b = `x${a}`; console.log(/re/g, b?.c); }\n"),
+    (
+        "python",
+        "import os\n@decorator\ndef area(w, h=1):\n    \"\"\"Doc.\"\"\"\n    return w * h  # note\nclass Foo(Bar):\n    x = len('a\\n') if True else None\n",
+    ),
+    (
+        "rust",
+        "#[derive(Debug)]\nfn main() -> Result<(), E> {\n    let x: u32 = 5; // c\n    println!(\"{}\", x.len());\n    Some(self.a)\n}\n",
+    ),
+    (
+        "ts",
+        "import { a } from './a';\ninterface P { name: string }\nfunction f(a: number): void { const b = `x${a}`; console.log(/re/g, b?.c); }\n",
+    ),
     ("tsx", "const C = (p: P) => <div className=\"x\">{p.a}</div>;\n"),
     ("javascript", "class A extends B { m() { return this.x + 1; } }\nlet y = null; // c\n"),
     ("json", "{\"a\": 1, \"b\": [true, null, \"s\\n\"]}\n"),
@@ -26,10 +35,16 @@ const SAMPLES: &[(&str, &str)] = &[
     ("go", "package main\nimport \"fmt\"\nfunc main() { x := 1; fmt.Println(x) } // c\n"),
     ("java", "@Override\npublic class A { private int x = 0; void m() { System.out.println(\"s\"); } }\n"),
     ("c", "#include <stdio.h>\n#define N 10\nint main(void) { printf(\"%d\\n\", N); return 0; } /* c */\n"),
-    ("cpp", "#include <vector>\nnamespace a { template<typename T> class B { public: T x; }; }\nauto v = std::vector<int>{}; v.push_back(1);\n"),
+    (
+        "cpp",
+        "#include <vector>\nnamespace a { template<typename T> class B { public: T x; }; }\nauto v = std::vector<int>{}; v.push_back(1);\n",
+    ),
     ("yaml", "# c\nkey: value\nother: \"quoted\"\nn: 1\nlist:\n  - &a item\n"),
     ("toml", "# c\n[table]\nkey = \"v\"\na.b = 1\nflag = true\n"),
-    ("markdown", "# Heading\n\nSome *em* and `code` [link](http://x.y \"t\") \\* &amp;\n\n> quote\n\n- item\n\n```py\nx = 1\n```\n<div>html</div>\n"),
+    (
+        "markdown",
+        "# Heading\n\nSome *em* and `code` [link](http://x.y \"t\") \\* &amp;\n\n> quote\n\n- item\n\n```py\nx = 1\n```\n<div>html</div>\n",
+    ),
     ("sql", "SELECT a, COUNT(*) FROM t WHERE b = 'x' AND c > 1; -- c\n"),
     ("ruby", "require 'x'\nclass A < B\n  def m(a)\n    x = :sym\n    puts \"s #{a}\" if x # c\n  end\nend\n"),
     ("swift", "import UIKit\n@objc class A: B { func f(x: Int) -> String { let s = \"a\\(x)\"; return s } } // c\n"),
@@ -43,7 +58,6 @@ fn every_grammar_compiles() {
         .collect();
     assert!(failures.is_empty(), "{failures:#?}");
 }
-
 
 // Info strings (tests/code-highlight.test.ts, "finds the language an info string names").
 
@@ -160,10 +174,7 @@ fn the_catalog_is_language_data_6_5_2() {
         assert!(description.alias.contains(&description.name.to_lowercase().as_str()), "{}", description.name);
     }
     for language in Language::ALL {
-        assert!(
-            CATALOG.iter().any(|d| d.name == language.name() && d.language == Some(language)),
-            "{language:?}"
-        );
+        assert!(CATALOG.iter().any(|d| d.name == language.name() && d.language == Some(language)), "{language:?}");
     }
 }
 
@@ -201,10 +212,7 @@ fn class_of(info: &str, code: &str, needle: &str) -> Option<TokenClass> {
     let start = found + before.len();
     let end = start + target.len();
     let language = language_for_info(info).unwrap();
-    highlight(&language, code)
-        .into_iter()
-        .find(|(range, _)| range.start <= start && end <= range.end)
-        .map(|(_, class)| class)
+    highlight(&language, code).into_iter().find(|(range, _)| range.start <= start && end <= range.end).map(|(_, class)| class)
 }
 
 #[test]
@@ -226,65 +234,163 @@ fn colours_each_language() {
     use TokenClass::*;
     type Case = (&'static str, &'static str, &'static [(&'static str, TokenClass)]);
     let cases: &[Case] = &[
-        ("python", "import os\n@cache\ndef area(w):\n    return len(w) if True else None  # c\n", &[
-            ("import", Keyword), ("os", Name), ("@", Comment), ("cache", Name), ("area", Function),
-            ("len", Function), ("True", Number), ("None", Number), ("# c", Comment),
-        ]),
-        ("javascript", "class A extends B { m() { return this.x + 1; } }\nlet s = 'a\\n'; // c\n", &[
-            ("class", Keyword), ("A", Number), ("m", Function), ("this", Number), ("this.|x|", Name), ("+", Operator),
-            ("1", Number), ("'a", String), ("\\n", Operator), ("// c", Comment),
-        ]),
+        (
+            "python",
+            "import os\n@cache\ndef area(w):\n    return len(w) if True else None  # c\n",
+            &[
+                ("import", Keyword),
+                ("os", Name),
+                ("@", Comment),
+                ("cache", Name),
+                ("area", Function),
+                ("len", Function),
+                ("True", Number),
+                ("None", Number),
+                ("# c", Comment),
+            ],
+        ),
+        (
+            "javascript",
+            "class A extends B { m() { return this.x + 1; } }\nlet s = 'a\\n'; // c\n",
+            &[
+                ("class", Keyword),
+                ("A", Number),
+                ("m", Function),
+                ("this", Number),
+                ("this.|x|", Name),
+                ("+", Operator),
+                ("1", Number),
+                ("'a", String),
+                ("\\n", Operator),
+                ("// c", Comment),
+            ],
+        ),
         ("jsx", "const e = <div className=\"x\">{a}</div>;\n", &[("div", Number), ("className", Name), ("\"x\"", String)]),
-        ("ts", "interface P { name: string }\nconst f = (p: P): void => p.go(/re/g);\n", &[
-            ("interface", Keyword), ("P", Number), ("name", Name), ("string", Number), ("go", Function),
-            ("/re/g", Operator),
-        ]),
+        (
+            "ts",
+            "interface P { name: string }\nconst f = (p: P): void => p.go(/re/g);\n",
+            &[("interface", Keyword), ("P", Number), ("name", Name), ("string", Number), ("go", Function), ("/re/g", Operator)],
+        ),
         ("tsx", "const C = (p: P) => <b title=\"t\">{p.a}</b>;\n", &[("const", Keyword), ("P", Number), ("b", Number), ("\"t\"", String)]),
-        ("rust", "#[derive(Debug)]\nfn main() { let x: u32 = 5; println!(\"{}\", x); } // c\n", &[
-            ("#", Comment), ("fn", Keyword), ("main", Function), ("u32", Number), ("5", Number),
-            ("println!", Name), ("\"{}\"", String), ("// c", Comment),
-        ]),
+        (
+            "rust",
+            "#[derive(Debug)]\nfn main() { let x: u32 = 5; println!(\"{}\", x); } // c\n",
+            &[
+                ("#", Comment),
+                ("fn", Keyword),
+                ("main", Function),
+                ("u32", Number),
+                ("5", Number),
+                ("println!", Name),
+                ("\"{}\"", String),
+                ("// c", Comment),
+            ],
+        ),
         ("json", "{\"a\": 1, \"b\": [true, null, \"s\"]}\n", &[("\"a\"", Name), ("1", Number), ("true", Number), ("\"s\"", String)]),
         ("sh", "for f in *.md; do echo \"$f\"; done # c\n", &[("for", Keyword), ("echo", Function), ("done", Keyword), ("# c", Comment)]),
-        ("html", "<!DOCTYPE html>\n<p class=\"a\">&amp;<!-- c --></p>\n<script>let x = 1;</script>\n<style>a { color: red; }</style>\n", &[
-            ("<!DOCTYPE html", Comment), ("p", Number), ("class", Name), ("\"a\"", String), ("&amp;", Name),
-            ("<!-- c -->", Comment), ("let", Keyword), ("color", Name),
-        ]),
-        ("css", "@media screen { .a > #b:hover { color: #fff; margin: 2px !important; } }\n", &[
-            ("@media", Keyword), (".|a| ", Number), (">", Operator), ("b", Function), ("hover", Number), ("color", Name),
-            ("fff", Number), ("px", Keyword), ("!important", Keyword),
-        ]),
-        ("go", "package main\nfunc main() { x := 1; fmt.Println(x) } // c\n", &[
-            ("package", Keyword), ("func |main|", Function), ("x", Name), (":=", Operator), ("Println", Function), ("// c", Comment),
-        ]),
-        ("java", "@Override\npublic class A { void m() { System.out.println(\"s\"); } }\n", &[
-            ("Override", Number), ("public", Keyword), ("A", Number), ("void", Number), ("m", Function), ("println", Function),
-            ("\"s\"", String),
-        ]),
-        ("c", "#include <stdio.h>\nint main(void) { printf(\"%d\", 1); return 0; } /* c */\n", &[
-            ("#include", String), ("int", Number), ("main", Function), ("printf", Function), ("return", Keyword),
-            ("/* c */", Comment),
-        ]),
-        ("cpp", "namespace a { template<typename T> class B { public: T x; }; }\n", &[
-            ("namespace", Keyword), ("template", Keyword), ("T", Number), ("B", Number), ("x", Name),
-        ]),
-        ("yaml", "# c\nkey: value\nq: \"s\"\nn: 1\na: &anchor x\n", &[("# c", Comment), ("key", Name), ("\"s\"", String), ("1", Number), ("anchor", Function)]),
+        (
+            "html",
+            "<!DOCTYPE html>\n<p class=\"a\">&amp;<!-- c --></p>\n<script>let x = 1;</script>\n<style>a { color: red; }</style>\n",
+            &[
+                ("<!DOCTYPE html", Comment),
+                ("p", Number),
+                ("class", Name),
+                ("\"a\"", String),
+                ("&amp;", Name),
+                ("<!-- c -->", Comment),
+                ("let", Keyword),
+                ("color", Name),
+            ],
+        ),
+        (
+            "css",
+            "@media screen { .a > #b:hover { color: #fff; margin: 2px !important; } }\n",
+            &[
+                ("@media", Keyword),
+                (".|a| ", Number),
+                (">", Operator),
+                ("b", Function),
+                ("hover", Number),
+                ("color", Name),
+                ("fff", Number),
+                ("px", Keyword),
+                ("!important", Keyword),
+            ],
+        ),
+        (
+            "go",
+            "package main\nfunc main() { x := 1; fmt.Println(x) } // c\n",
+            &[("package", Keyword), ("func |main|", Function), ("x", Name), (":=", Operator), ("Println", Function), ("// c", Comment)],
+        ),
+        (
+            "java",
+            "@Override\npublic class A { void m() { System.out.println(\"s\"); } }\n",
+            &[
+                ("Override", Number),
+                ("public", Keyword),
+                ("A", Number),
+                ("void", Number),
+                ("m", Function),
+                ("println", Function),
+                ("\"s\"", String),
+            ],
+        ),
+        (
+            "c",
+            "#include <stdio.h>\nint main(void) { printf(\"%d\", 1); return 0; } /* c */\n",
+            &[("#include", String), ("int", Number), ("main", Function), ("printf", Function), ("return", Keyword), ("/* c */", Comment)],
+        ),
+        (
+            "cpp",
+            "namespace a { template<typename T> class B { public: T x; }; }\n",
+            &[("namespace", Keyword), ("template", Keyword), ("T", Number), ("B", Number), ("x", Name)],
+        ),
+        (
+            "yaml",
+            "# c\nkey: value\nq: \"s\"\nn: 1\na: &anchor x\n",
+            &[("# c", Comment), ("key", Name), ("\"s\"", String), ("1", Number), ("anchor", Function)],
+        ),
         ("toml", "# c\n[table]\nkey = \"v\"\nflag = true\n", &[("# c", Comment), ("key", Name), ("\"v\"", String), ("true", Number)]),
-        ("markdown", "# Title\n\n*em* `c` [t](http://x.y) \\* &amp;\n\n- item\n\n```py\nx\n```\n", &[
-            ("#", String), ("*", String), ("`", String), ("[|t|]", Operator), ("http://x.y", Operator), ("\\*", Operator),
-            ("&amp;", Name), ("- ", String), ("```", String), ("py", Function),
-        ]),
-        ("sql", "SELECT a, COUNT(*) FROM t WHERE b = 'x' AND c > 1.5; -- c\n", &[
-            ("SELECT", Keyword), ("COUNT", Function), ("'x'", String), ("AND", Keyword), ("1.5", Number), ("-- c", Comment),
-        ]),
-        ("ruby", "class A < B\n  def m(a)\n    puts \"s #{a}\" if :sym # c\n  end\nend\n", &[
-            ("class", Keyword), ("A", Number), ("def", Keyword), ("m", Function), ("\"s ", String), (":sym", Number),
-            ("# c", Comment),
-        ]),
-        ("swift", "import UIKit\nclass A: B { func f(x: Int) -> String { return \"a\" } } // c\n", &[
-            ("import", Keyword), ("class", Keyword), ("A", Number), ("func", Keyword), ("func |f|(", Function), ("Int", Number),
-            ("\"a\"", String), ("// c", Comment),
-        ]),
+        (
+            "markdown",
+            "# Title\n\n*em* `c` [t](http://x.y) \\* &amp;\n\n- item\n\n```py\nx\n```\n",
+            &[
+                ("#", String),
+                ("*", String),
+                ("`", String),
+                ("[|t|]", Operator),
+                ("http://x.y", Operator),
+                ("\\*", Operator),
+                ("&amp;", Name),
+                ("- ", String),
+                ("```", String),
+                ("py", Function),
+            ],
+        ),
+        (
+            "sql",
+            "SELECT a, COUNT(*) FROM t WHERE b = 'x' AND c > 1.5; -- c\n",
+            &[("SELECT", Keyword), ("COUNT", Function), ("'x'", String), ("AND", Keyword), ("1.5", Number), ("-- c", Comment)],
+        ),
+        (
+            "ruby",
+            "class A < B\n  def m(a)\n    puts \"s #{a}\" if :sym # c\n  end\nend\n",
+            &[("class", Keyword), ("A", Number), ("def", Keyword), ("m", Function), ("\"s ", String), (":sym", Number), ("# c", Comment)],
+        ),
+        (
+            "swift",
+            "import UIKit\nclass A: B { func f(x: Int) -> String { return \"a\" } } // c\n",
+            &[
+                ("import", Keyword),
+                ("class", Keyword),
+                ("A", Number),
+                ("func", Keyword),
+                ("func |f|(", Function),
+                ("Int", Number),
+                ("\"a\"", String),
+                ("// c", Comment),
+            ],
+        ),
     ];
     let mut failures = Vec::new();
     for (info, code, expected) in cases {

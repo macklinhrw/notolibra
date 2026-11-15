@@ -95,10 +95,11 @@ fn take_name(rest: Vec<Inline>) -> (Option<String>, Vec<Inline>) {
 fn take_braced_type(rest: Vec<Inline>) -> (Option<String>, Vec<Inline>) {
     let lead = leading_text(&rest);
     if let Some(inner) = lead.strip_prefix('{')
-        && let Some(close) = inner.find('}') {
-            let ty = inner[..close].trim().to_string();
-            return (Some(ty).filter(|t| !t.is_empty()), trim_start(drop_prefix(rest, close + 2)));
-        }
+        && let Some(close) = inner.find('}')
+    {
+        let ty = inner[..close].trim().to_string();
+        return (Some(ty).filter(|t| !t.is_empty()), trim_start(drop_prefix(rest, close + 2)));
+    }
     (None, rest)
 }
 

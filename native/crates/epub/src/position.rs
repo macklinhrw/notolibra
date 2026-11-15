@@ -61,7 +61,11 @@ impl PositionStore {
     /// Reads `file`; a missing or corrupt file is an empty store (a corrupt
     /// position must not stop a book opening).
     pub fn load(file: &Path) -> PositionStore {
-        let entries = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).and_then(|value| value.as_object().cloned()).unwrap_or_default();
+        let entries = std::fs::read(file)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
         PositionStore { file: file.to_owned(), entries }
     }
 
@@ -106,10 +110,17 @@ mod tests {
 
     #[test]
     fn sanitizes_like_read_position() {
-        assert_eq!(SavedPosition::parse(&json!({ "cfi": "epubcfi(/6/2!/4)", "fraction": 1.5 })), Some(SavedPosition { cfi: "epubcfi(/6/2!/4)".into(), fraction: 1.0, chapter: String::new(), updated: 0.0 }));
+        assert_eq!(
+            SavedPosition::parse(&json!({ "cfi": "epubcfi(/6/2!/4)", "fraction": 1.5 })),
+            Some(SavedPosition { cfi: "epubcfi(/6/2!/4)".into(), fraction: 1.0, chapter: String::new(), updated: 0.0 })
+        );
         assert_eq!(SavedPosition::parse(&json!({ "cfi": "/6/2", "fraction": 0.5 })), None);
         assert_eq!(SavedPosition::parse(&json!({ "cfi": "epubcfi(/6/2)", "fraction": "0.5" })), None);
-        assert_eq!(SavedPosition::parse(&json!({ "cfi": "epubcfi(/6/2)", "fraction": 0.25, "chapter": 3, "updated": 7 })).map(|p| (p.chapter, p.updated)), Some((String::new(), 7.0)));
+        assert_eq!(
+            SavedPosition::parse(&json!({ "cfi": "epubcfi(/6/2)", "fraction": 0.25, "chapter": 3, "updated": 7 }))
+                .map(|p| (p.chapter, p.updated)),
+            Some((String::new(), 7.0))
+        );
         assert_eq!(position_key("/vault", "Books/a \"b\".epub"), r#"["/vault","Books/a \"b\".epub"]"#);
     }
 
@@ -123,7 +134,10 @@ mod tests {
         store.set("/vault", "a.epub", "epubcfi(/6/4!/4/2/1:0)", 0.25, "One", 1000.0);
         store.save().unwrap();
         let reloaded = PositionStore::load(&file);
-        assert_eq!(reloaded.get("/vault", "a.epub"), Some(SavedPosition { cfi: "epubcfi(/6/4!/4/2/1:0)".into(), fraction: 0.25, chapter: "One".into(), updated: 1000.0 }));
+        assert_eq!(
+            reloaded.get("/vault", "a.epub"),
+            Some(SavedPosition { cfi: "epubcfi(/6/4!/4/2/1:0)".into(), fraction: 0.25, chapter: "One".into(), updated: 1000.0 })
+        );
         assert_eq!(reloaded.get("/other", "a.epub"), None);
         assert_eq!(std::fs::read_dir(file.parent().unwrap()).unwrap().count(), 1);
         std::fs::write(&file, "not json").unwrap();

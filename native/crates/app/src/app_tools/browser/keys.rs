@@ -63,10 +63,18 @@ pub(super) fn keystroke(key: &str, modifiers: &[String]) -> Result<Keystroke, St
                 held.shift = true;
             }
             let base = c.to_lowercase().to_string();
-            let typed = if held.platform || held.control { None } else if held.shift { Some(c.to_uppercase().to_string()) } else { Some(c.to_string()) };
+            let typed = if held.platform || held.control {
+                None
+            } else if held.shift {
+                Some(c.to_uppercase().to_string())
+            } else {
+                Some(c.to_string())
+            };
             Ok(Keystroke { modifiers: held, key: base, key_char: typed })
         }
-        _ => Err(format!("“{key}” isn't a key press_key knows: Enter, Escape, Tab, Space, Backspace, Delete, ArrowUp/Down/Left/Right, PageUp, PageDown, Home, End, or one character.")),
+        _ => Err(format!(
+            "“{key}” isn't a key press_key knows: Enter, Escape, Tab, Space, Backspace, Delete, ArrowUp/Down/Left/Right, PageUp, PageDown, Home, End, or one character."
+        )),
     }
 }
 
@@ -167,7 +175,9 @@ fn press_key(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(tab) => tab,
         Err(error) => return super::super::ready(Err(error)),
     };
-    let Some(key) = call.args.text("key") else { return super::super::ready(Err("Give `key`: Enter, Escape, Tab, ArrowDown, a letter…".into())) };
+    let Some(key) = call.args.text("key") else {
+        return super::super::ready(Err("Give `key`: Enter, Escape, Tab, ArrowDown, a letter…".into()));
+    };
     let modifiers: Vec<String> = match call.args.get("modifiers") {
         Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
         Some(Value::String(text)) => text.split([',', '+', ' ']).map(str::to_owned).collect(),
@@ -214,7 +224,11 @@ fn press_key(call: Call, cx: &mut App) -> Task<ToolResult> {
         }
         super::human::pause(super::human::timing().after, cx).await;
         let after = aftermath(&call, &tab, &before, &tabs_before, cx).await;
-        let focus = if cx.update(|cx| tab.pane.read(cx).pending_dialog()).is_some() { String::new() } else { focused(&tab, reference.as_ref().and_then(|r| r.frame.as_deref()), cx).await };
+        let focus = if cx.update(|cx| tab.pane.read(cx).pending_dialog()).is_some() {
+            String::new()
+        } else {
+            focused(&tab, reference.as_ref().and_then(|r| r.frame.as_deref()), cx).await
+        };
         let waited = super::wait::after(&call, &tab, cx).await;
         let count = if times > 1 { format!(" {times} times") } else { String::new() };
         ToolResult::ok(format!("Pressed {}{count}{on} (real key presses).{focus} {after}{waited}", key_label(&keystroke)))
@@ -241,7 +255,11 @@ pub(super) fn tool() -> Tool {
             )
         },
         title: |args, now| {
-            let modifiers: Vec<String> = args.get("modifiers").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect()).unwrap_or_default();
+            let modifiers: Vec<String> = args
+                .get("modifiers")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+                .unwrap_or_default();
             let key = keystroke(&args.show("key"), &modifiers).map(|k| key_label(&k)).unwrap_or_else(|_| args.show("key"));
             format!("{} {key}", if now { "Pressing" } else { "Pressed" })
         },

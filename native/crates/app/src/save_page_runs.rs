@@ -55,7 +55,14 @@ pub async fn run(browser: Entity<BrowserPane>, list: &Path, out: &Path, frame: i
                 let name = format!("{:02} {}.md", n + 1, note.title.chars().take(80).collect::<String>().replace('/', "-"));
                 let _ = std::fs::write(out.join(&name), &note.text);
                 let _ = std::fs::write(out.join(format!("{:02}.html", n + 1)), &extracted.content);
-                log::info!("save pages: {} {url}: {} ({} words, {} chars), page {page_ms:.0} ms (script {:.0} ms) -> {name}", n + 1, extracted.method, note.words, note.text.len(), extracted.parse_time);
+                log::info!(
+                    "save pages: {} {url}: {} ({} words, {} chars), page {page_ms:.0} ms (script {:.0} ms) -> {name}",
+                    n + 1,
+                    extracted.method,
+                    note.words,
+                    note.text.len(),
+                    extracted.parse_time
+                );
             }
             Err(error) => log::error!("save pages: {} {url}: {error}", n + 1),
         }

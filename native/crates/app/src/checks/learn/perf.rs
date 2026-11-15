@@ -88,7 +88,11 @@ impl Frames {
         let mut by_time: Vec<_> = self.renders.iter().collect();
         by_time.sort_by(|a, b| b.1.1.total_cmp(&a.1.1));
         for (view, (count, total)) in by_time.iter().take(6) {
-            log::info!("learn-perf: {name}: rendered {} {count}x, {total:.1} ms ({:.2} each)", view.rsplit("::").next().unwrap_or(view), total / *count as f64);
+            log::info!(
+                "learn-perf: {name}: rendered {} {count}x, {total:.1} ms ({:.2} each)",
+                view.rsplit("::").next().unwrap_or(view),
+                total / *count as f64
+            );
         }
         for (why, count) in self.reasons.iter().take(6) {
             log::info!("learn-perf: {name}: built again ({why}) {count}x");
@@ -112,7 +116,14 @@ fn notifies(name: &str) {
         *sites.entry(format!("{entity:?} {}:{}", at.file().rsplit("/src/").next().unwrap_or(at.file()), at.line())).or_default() += 1;
     }
     for (global, at) in gpui_kit::take_global_log() {
-        *sites.entry(format!("global {} {}:{}", global.rsplit("::").next().unwrap_or(global), at.file().rsplit("/src/").next().unwrap_or(at.file()), at.line())).or_default() += 1;
+        *sites
+            .entry(format!(
+                "global {} {}:{}",
+                global.rsplit("::").next().unwrap_or(global),
+                at.file().rsplit("/src/").next().unwrap_or(at.file()),
+                at.line()
+            ))
+            .or_default() += 1;
     }
     let mut sites: Vec<_> = sites.into_iter().collect();
     sites.sort_by(|a, b| b.1.cmp(&a.1));
@@ -168,7 +179,10 @@ async fn idle(d: &Driver, view: &Entity<LearnPane>, name: &str, millis: u64, cx:
     let scans = cx.update(|cx| view.read(cx).scans) - scans;
     let count = built;
     let work: f64 = frames.work.iter().sum();
-    log::info!("learn-perf: {name}: idle {millis} ms: {count} frames asked for or building a view ({work:.1} ms of frame work in {} drawn), {scans} scans, process CPU {cpu:.0}%", frames.wall.len());
+    log::info!(
+        "learn-perf: {name}: idle {millis} ms: {count} frames asked for or building a view ({work:.1} ms of frame work in {} drawn), {scans} scans, process CPU {cpu:.0}%",
+        frames.wall.len()
+    );
     frames.report(&format!("{name} idle"));
     notifies(&format!("{name} idle"));
     gpui_kit::set_hover_log(false);
@@ -188,7 +202,10 @@ async fn sweep(d: &Driver, name: &str, from: Point<Pixels>, to: Point<Pixels>, c
             let at = point(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
             let sent = Instant::now();
             d.with_window(cx, |window, cx| {
-                window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+                window.dispatch_event(
+                    PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                    cx,
+                );
             });
             dispatch.push(ms(sent.elapsed()));
             frames.draw(d, cx);
@@ -206,7 +223,10 @@ async fn wheel(d: &Driver, name: &str, at: Point<Pixels>, dy: f32, turns: usize,
     let mut frames = Frames::default();
     let mut handled = Vec::new();
     d.with_window(cx, |window, cx| {
-        window.dispatch_event(PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }), cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+            cx,
+        );
     });
     d.frames(100, cx).await;
     gpui_kit::set_hover_log(true);
@@ -215,7 +235,15 @@ async fn wheel(d: &Driver, name: &str, at: Point<Pixels>, dy: f32, turns: usize,
         let dy = if i < turns / 2 { dy } else { -dy };
         let t = Instant::now();
         d.with_window(cx, |window, cx| {
-            window.dispatch_event(PlatformInput::ScrollWheel(ScrollWheelEvent { position: at, delta: ScrollDelta::Pixels(point(px(0.), px(dy))), modifiers: Modifiers::default(), touch_phase: TouchPhase::Moved }), cx);
+            window.dispatch_event(
+                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    position: at,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(dy))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                }),
+                cx,
+            );
         });
         handled.push(ms(t.elapsed()));
         frames.draw(d, cx);
@@ -228,7 +256,13 @@ async fn wheel(d: &Driver, name: &str, at: Point<Pixels>, dy: f32, turns: usize,
 }
 
 /// A change made by `f`, then its frame: the change's own time plus the frame's.
-async fn step(d: &Driver, view: &Entity<LearnPane>, name: &str, cx: &mut AsyncApp, f: impl FnOnce(&mut LearnPane, &mut Context<LearnPane>)) -> f64 {
+async fn step(
+    d: &Driver,
+    view: &Entity<LearnPane>,
+    name: &str,
+    cx: &mut AsyncApp,
+    f: impl FnOnce(&mut LearnPane, &mut Context<LearnPane>),
+) -> f64 {
     let view2 = view.clone();
     let t = Instant::now();
     d.with_window(cx, |_, cx| view2.update(cx, |p, cx| f(p, cx)));
@@ -237,7 +271,9 @@ async fn step(d: &Driver, view: &Entity<LearnPane>, name: &str, cx: &mut AsyncAp
     let total = ms(t.elapsed());
     let work = frames.work.first().copied().unwrap_or(0.);
     let (page, parts) = cx.update(|cx| (view.read(cx).cards_for_test().map_or(0., |l| l.4), view.read(cx).course_parts_for_test()));
-    log::info!("learn-perf: {name}: {total:.1} ms to its first frame (frame work {work:.1} ms; the course page's last render {page:.1} ms, in parts {parts:?})");
+    log::info!(
+        "learn-perf: {name}: {total:.1} ms to its first frame (frame work {work:.1} ms; the course page's last render {page:.1} ms, in parts {parts:?})"
+    );
     d.frames(200, cx).await;
     total
 }
@@ -336,7 +372,15 @@ pub async fn measure(d: &Driver, view: &Entity<LearnPane>, lesson: &str, cx: &mu
     r.course_shown = step(d, view, "course page shown", cx, |p, cx| p.show_course(&lesson, cx)).await;
     d.frames(1500, cx).await;
     r.course_idle_frames = idle(d, view, "course page", 3000, cx).await.0;
-    r.course_hover_p95 = sweep(d, "course page hover", point(pane.origin.x + px(60.), pane.origin.y + px(80.)), point(pane.right() - px(60.), pane.bottom() - px(80.)), cx).await.1;
+    r.course_hover_p95 = sweep(
+        d,
+        "course page hover",
+        point(pane.origin.x + px(60.), pane.origin.y + px(80.)),
+        point(pane.right() - px(60.), pane.bottom() - px(80.)),
+        cx,
+    )
+    .await
+    .1;
     (r.course_wheel_p50, r.course_wheel_p95, _) = wheel(d, "course page wheel", middle, -120., 20, cx).await;
     for (i, tab) in crate::learn::course_page::TABS.iter().enumerate() {
         let took = step(d, view, &format!("course tab {tab}"), cx, |p, cx| p.set_course_tab_for_test(i, cx)).await;
@@ -369,10 +413,22 @@ pub async fn measure(d: &Driver, view: &Entity<LearnPane>, lesson: &str, cx: &mu
     let t = Instant::now();
     let settled = d.until(10000, cx, |cx| cx.update(|cx| !graph.read(cx).nodes_for_test().1)).await.is_some();
     r.map_settled = ms(t.elapsed());
-    log::info!("learn-perf: map settled: {settled} after {:.0} ms ({} nodes)", r.map_settled, cx.update(|cx| graph.read(cx).nodes_for_test().0.len()));
+    log::info!(
+        "learn-perf: map settled: {settled} after {:.0} ms ({} nodes)",
+        r.map_settled,
+        cx.update(|cx| graph.read(cx).nodes_for_test().0.len())
+    );
     d.frames(1000, cx).await;
     r.map_idle_frames = idle(d, view, "map", 3000, cx).await.0;
-    r.map_hover_p95 = sweep(d, "map hover", point(pane.origin.x + px(60.), pane.origin.y + px(80.)), point(pane.right() - px(60.), pane.bottom() - px(120.)), cx).await.1;
+    r.map_hover_p95 = sweep(
+        d,
+        "map hover",
+        point(pane.origin.x + px(60.), pane.origin.y + px(80.)),
+        point(pane.right() - px(60.), pane.bottom() - px(120.)),
+        cx,
+    )
+    .await
+    .1;
     r.map_wheel_p50 = wheel(d, "map wheel (zoom)", middle, -60., 20, cx).await.0;
     r.ribbon_map_p95 = sweep(d, "ribbon hover, map open", point(px(22.), px(60.)), point(px(22.), px(760.)), cx).await.1;
     r.map_idle_after = idle(d, view, "map after", 3000, cx).await.0;
@@ -387,8 +443,22 @@ pub async fn check(d: &mut Driver, view: &Entity<LearnPane>, vault: &Path, cx: &
     let scans = cx.update(|cx| view.read(cx).scans);
     let lesson = super::big_course::write(vault, title);
     crate::index::of(vault).touched([lesson.clone()]);
-    let read = d.until(20000, cx, |cx| cx.update(|cx| view.read(cx).scans > scans && view.read(cx).library_for_test().lessons.iter().any(|l| l.lesson.path == lesson && l.decks.len() == super::big_course::DECKS))).await.is_some();
-    let atoms = cx.update(|cx| view.read(cx).library_for_test().lessons.iter().find(|l| l.lesson.path == lesson).map_or(0, |l| l.atoms.len()));
+    let read = d
+        .until(20000, cx, |cx| {
+            cx.update(|cx| {
+                view.read(cx).scans > scans
+                    && view
+                        .read(cx)
+                        .library_for_test()
+                        .lessons
+                        .iter()
+                        .any(|l| l.lesson.path == lesson && l.decks.len() == super::big_course::DECKS)
+            })
+        })
+        .await
+        .is_some();
+    let atoms =
+        cx.update(|cx| view.read(cx).library_for_test().lessons.iter().find(|l| l.lesson.path == lesson).map_or(0, |l| l.atoms.len()));
     let report = measure(d, view, &lesson, cx).await;
     let over = report.over_budget();
     d.ok(
@@ -436,13 +506,25 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.key(36, "\r", 0);
     let opened = d.until(3000, cx, |cx| d.active(cx).1 == "learn").await.is_some();
     let (id, _, _) = d.active(cx);
-    let Some(view) = d.until(3000, cx, |cx| d.read(cx, |ws, _| ws.learn_view(&id)).is_some()).await.and_then(|_| d.read(cx, |ws, _| ws.learn_view(&id))) else {
+    let Some(view) =
+        d.until(3000, cx, |cx| d.read(cx, |ws, _| ws.learn_view(&id)).is_some()).await.and_then(|_| d.read(cx, |ws, _| ws.learn_view(&id)))
+    else {
         log::error!("learn-perf: FAIL Learn didn't open ({opened})");
         return;
     };
     let t = Instant::now();
-    let loaded = d.until(20000, cx, |cx| cx.update(|cx| view.read(cx).library_for_test().lessons.iter().any(|l| l.lesson.path == lesson))).await.is_some();
-    let atoms = cx.update(|cx| view.read(cx).library_for_test().lessons.iter().find(|l| l.lesson.path == lesson).map(|l| (l.atoms.len(), l.decks.len(), l.units(&Default::default(), chrono::Utc::now()).len())));
+    let loaded = d
+        .until(20000, cx, |cx| cx.update(|cx| view.read(cx).library_for_test().lessons.iter().any(|l| l.lesson.path == lesson)))
+        .await
+        .is_some();
+    let atoms = cx.update(|cx| {
+        view.read(cx)
+            .library_for_test()
+            .lessons
+            .iter()
+            .find(|l| l.lesson.path == lesson)
+            .map(|l| (l.atoms.len(), l.decks.len(), l.units(&Default::default(), chrono::Utc::now()).len()))
+    });
     log::info!("learn-perf: the library scanned with {title} in {:.0} ms ({loaded}; atoms, decks, units: {atoms:?})", ms(t.elapsed()));
     let report = measure(&d, &view, &lesson, cx).await;
     d.shot("map", None, cx).await;

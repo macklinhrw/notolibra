@@ -45,7 +45,8 @@ fn diff_reproduces_the_target_with_small_separate_edits() {
         let mut j = 0.;
         while j < changes {
             let at = (random() * (b.len() + 1) as f64) as usize;
-            let insert: Vec<char> = if random() < 0.6 { vec![chars[(random() * 6.) as usize], chars[(random() * 6.) as usize]] } else { vec![] };
+            let insert: Vec<char> =
+                if random() < 0.6 { vec![chars[(random() * 6.) as usize], chars[(random() * 6.) as usize]] } else { vec![] };
             let cut = (at + (random() * 3.) as usize).min(b.len());
             b.splice(at..cut, insert);
             j += 1.;
@@ -66,7 +67,14 @@ fn merges_keep_unsaved_edits_and_take_changes_elsewhere_in_the_file() {
     let mut file = editing(BASE);
     type_(&mut file, &BASE.replace("Closing words.", "Closing words, typed here."));
     let merged = ingest(&mut file, &BASE.replace("Intro line.", "Intro line, rewritten by the agent."));
-    assert_eq!(merged.as_deref(), Some(BASE.replace("Intro line.", "Intro line, rewritten by the agent.").replace("Closing words.", "Closing words, typed here.").as_str()));
+    assert_eq!(
+        merged.as_deref(),
+        Some(
+            BASE.replace("Intro line.", "Intro line, rewritten by the agent.")
+                .replace("Closing words.", "Closing words, typed here.")
+                .as_str()
+        )
+    );
     assert!(file.has_unsaved());
 }
 
@@ -278,7 +286,13 @@ fn random_saves_and_disk_changes_keep_the_replicas_naming_the_same() {
                     let disk = file.disk_text().to_owned();
                     let clean = file.text() == disk;
                     let mut changed = disk.clone();
-                    let at = { let mut at = next(changed.len() + 1); while !changed.is_char_boundary(at) { at -= 1; } at };
+                    let at = {
+                        let mut at = next(changed.len() + 1);
+                        while !changed.is_char_boundary(at) {
+                            at -= 1;
+                        }
+                        at
+                    };
                     changed.insert_str(at, pieces[next(pieces.len() - 1)]);
                     file.ingest(&changed);
                     assert_eq!(file.disk_text(), changed);

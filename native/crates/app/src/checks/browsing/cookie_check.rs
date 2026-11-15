@@ -78,7 +78,9 @@ const CHECK_PAGE: &str = r#"<!doctype html><meta charset=utf-8><title>checking</
 fn response(path: &str, cookie: &str) -> (&'static str, String) {
     match path {
         "/echo" | "/private/echo" => ("text/plain", cookie.to_owned()),
-        "/check" | "/private/check" => ("text/html; charset=utf-8", CHECK_PAGE.replace("BIG", &format!("{:?}", browser_data::fixtures::big_storage_value()))),
+        "/check" | "/private/check" => {
+            ("text/html; charset=utf-8", CHECK_PAGE.replace("BIG", &format!("{:?}", browser_data::fixtures::big_storage_value())))
+        }
         _ => ("text/html; charset=utf-8", "<!doctype html><title>blank</title>".into()),
     }
 }
@@ -111,7 +113,11 @@ fn serve(port: u16) -> std::io::Result<u16> {
                 }
                 let (kind, body) = response(&path, &cookie);
                 let mut writer = &stream;
-                let _ = write!(writer, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = write!(
+                    writer,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                );
                 let _ = writer.write_all(body.as_bytes());
             });
         }
@@ -133,7 +139,11 @@ pub fn scratch_vault() -> PathBuf {
     let vault = root.join("vault");
     let _ = std::fs::create_dir_all(&vault);
     let _ = std::fs::write(vault.join("Welcome.md"), "# Welcome\n");
-    let wanted = if restart() { port_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|p| p.trim().parse().ok()).unwrap_or(0) } else { 0 };
+    let wanted = if restart() {
+        port_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|p| p.trim().parse().ok()).unwrap_or(0)
+    } else {
+        0
+    };
     match serve(wanted) {
         Ok(port) => {
             let _ = PORT.set(port);
@@ -247,7 +257,11 @@ async fn look(workspace: &Entity<PaneWorkspace>, window: AnyWindowHandle, cx: &m
         cookie: cookie_map(&text("cookie")),
         echo: cookie_map(&text("echo")),
         private: cookie_map(&text("private")),
-        storage: value.get("storage").and_then(|s| s.as_object()).map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned))).collect()).unwrap_or_default(),
+        storage: value
+            .get("storage")
+            .and_then(|s| s.as_object())
+            .map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(str::to_owned))).collect())
+            .unwrap_or_default(),
         big: value.get("big").and_then(|b| b.as_bool()).unwrap_or(false),
         lone: value.get("lone").and_then(|l| l.as_array()).map(|a| a.iter().filter_map(|n| n.as_u64()).collect()).unwrap_or_default(),
         length: value.get("length").and_then(|n| n.as_u64()).unwrap_or(0),
@@ -267,7 +281,18 @@ const SCRIPT_COOKIES: &[(&str, &str)] = &[
 /// HttpOnly cookies: in requests only.
 const HTTP_ONLY_COOKIES: &[(&str, &str)] = &[("nl_http", "http-only-value"), ("nl_session", "session-value")];
 /// Never anywhere on this page.
-const ABSENT: &[&str] = &["nl_chips", "nl_chips_aba", "nl_expired", "nl_container", "nl_private", "nl_tcp", "nl_fpi", "nl_file", "nl_session_container", "nl_session_partitioned"];
+const ABSENT: &[&str] = &[
+    "nl_chips",
+    "nl_chips_aba",
+    "nl_expired",
+    "nl_container",
+    "nl_private",
+    "nl_tcp",
+    "nl_fpi",
+    "nl_file",
+    "nl_session_container",
+    "nl_session_partitioned",
+];
 
 fn expect_seen(check: &mut Check, seen: &Seen, when: &str) {
     let has = |map: &BTreeMap<String, String>, list: &[(&str, &str)]| list.iter().all(|(n, v)| map.get(*n).map(String::as_str) == Some(*v));
@@ -275,8 +300,16 @@ fn expect_seen(check: &mut Check, seen: &Seen, when: &str) {
     let http_names: Vec<&str> = HTTP_ONLY_COOKIES.iter().map(|(n, _)| *n).collect();
     check.ok(&format!("{when}: document.cookie has the imported cookies"), has(&seen.cookie, SCRIPT_COOKIES), format!("{:?}", seen.cookie));
     check.ok(&format!("{when}: document.cookie hides the HttpOnly ones"), none(&seen.cookie, &http_names), format!("{:?}", seen.cookie));
-    check.ok(&format!("{when}: requests carry them, HttpOnly included"), has(&seen.echo, SCRIPT_COOKIES) && has(&seen.echo, HTTP_ONLY_COOKIES), format!("{:?}", seen.echo));
-    check.ok(&format!("{when}: a path cookie only under its path"), !seen.echo.contains_key("nl_path") && seen.private.get("nl_path").map(String::as_str) == Some("path-value"), format!("{:?} / {:?}", seen.echo, seen.private));
+    check.ok(
+        &format!("{when}: requests carry them, HttpOnly included"),
+        has(&seen.echo, SCRIPT_COOKIES) && has(&seen.echo, HTTP_ONLY_COOKIES),
+        format!("{:?}", seen.echo),
+    );
+    check.ok(
+        &format!("{when}: a path cookie only under its path"),
+        !seen.echo.contains_key("nl_path") && seen.private.get("nl_path").map(String::as_str) == Some("path-value"),
+        format!("{:?} / {:?}", seen.echo, seen.private),
+    );
     check.ok(
         &format!("{when}: nothing from containers, private windows, partitions, isolation or expired"),
         none(&seen.cookie, ABSENT) && none(&seen.echo, ABSENT) && none(&seen.private, ABSENT),
@@ -319,7 +352,14 @@ fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 /// Imports cookies and site data through the import dialog.
-async fn import_through_dialog(workspace: &Entity<PaneWorkspace>, window: AnyWindowHandle, check: &mut Check, first: bool, picture: Option<&Path>, cx: &mut AsyncApp) -> Option<ImportReport> {
+async fn import_through_dialog(
+    workspace: &Entity<PaneWorkspace>,
+    window: AnyWindowHandle,
+    check: &mut Check,
+    first: bool,
+    picture: Option<&Path>,
+    cx: &mut AsyncApp,
+) -> Option<ImportReport> {
     // What Import from Another Browser… (the `ImportBrowserData` action) does.
     let _ = window.update(cx, |_, window, cx| crate::browser_import::open(workspace.downgrade(), window, cx));
     until(3_000, cx, |_| crate::browser_import::current().is_some()).await;
@@ -333,15 +373,18 @@ async fn import_through_dialog(workspace: &Entity<PaneWorkspace>, window: AnyWin
         let probe = |kind: DataKind| probes.iter().find(|(k, _)| *k == kind).map(|(_, p)| p.clone());
         check.ok(
             "Import from another browser offers Zen's cookies and site data",
-            probe(DataKind::Cookies) == Some(Probe::Available { detail: Some(format!("{} cookies", browser_data::fixtures::IMPORTED_COOKIES)) })
+            probe(DataKind::Cookies)
+                == Some(Probe::Available { detail: Some(format!("{} cookies", browser_data::fixtures::IMPORTED_COOKIES)) })
                 && probe(DataKind::SiteStorage) == Some(Probe::Available { detail: Some("Local storage of 2 sites".into()) }),
             format!("{probes:?}"),
         );
     }
-    cx.update(|cx| dialog.update(cx, |dialog, cx| {
-        dialog.choose_kinds_for_test(&[DataKind::Cookies, DataKind::SiteStorage]);
-        dialog.start(cx);
-    }));
+    cx.update(|cx| {
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose_kinds_for_test(&[DataKind::Cookies, DataKind::SiteStorage]);
+            dialog.start(cx);
+        })
+    });
     until(60_000, cx, |cx| cx.update(|cx| matches!(dialog.read(cx).stage, crate::browser_import::Stage::Done(_)))).await;
     if let Some(picture) = picture {
         until(200, cx, |_| false).await;
@@ -401,7 +444,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         );
         let source = std::env::var_os("NOTOLIBRA_IMPORT_HOME").map(PathBuf::from).unwrap_or_default();
         let files = snapshot(&source);
-        if let Some(report) = import_through_dialog(&workspace, window, &mut check, true, Some(&path.with_file_name(format!("{}-import-report.png", path.file_stem().and_then(|s| s.to_str()).unwrap_or("native")))), cx).await {
+        if let Some(report) = import_through_dialog(
+            &workspace,
+            window,
+            &mut check,
+            true,
+            Some(&path.with_file_name(format!("{}-import-report.png", path.file_stem().and_then(|s| s.to_str()).unwrap_or("native")))),
+            cx,
+        )
+        .await
+        {
             log::info!("cookies: report: {}", report.summary().join("; "));
             let cookies = outcome(&report, DataKind::Cookies);
             let storage = outcome(&report, DataKind::SiteStorage);
@@ -410,12 +462,17 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             }
             check.ok(
                 "the import adds 12 cookies, leaving out the expired one and 7 of other contexts",
-                cookies.as_ref().is_some_and(|o| o.added == 12 && o.updated == 0 && o.skipped == 8 && o.notes.iter().any(|n| n == "1 cookie expired, left out")),
+                cookies.as_ref().is_some_and(|o| {
+                    o.added == 12 && o.updated == 0 && o.skipped == 8 && o.notes.iter().any(|n| n == "1 cookie expired, left out")
+                }),
                 format!("{cookies:?}"),
             );
             check.ok(
                 "and 7 local storage values on 2 sites",
-                storage.as_ref().is_some_and(|o| o.added == browser_data::fixtures::IMPORTED_STORAGE_ITEMS && o.notes.iter().any(|n| n.starts_with("Local storage of 2 sites"))),
+                storage.as_ref().is_some_and(|o| {
+                    o.added == browser_data::fixtures::IMPORTED_STORAGE_ITEMS
+                        && o.notes.iter().any(|n| n.starts_with("Local storage of 2 sites"))
+                }),
                 format!("{storage:?}"),
             );
         }
@@ -430,7 +487,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
             check.ok(
                 "importing again adds and replaces nothing",
                 cookies.as_ref().is_some_and(|o| o.added == 0 && o.updated == 0 && o.notes.iter().any(|n| n == "12 cookies already here"))
-                    && storage.as_ref().is_some_and(|o| o.added == 0 && o.updated == 0 && o.skipped == browser_data::fixtures::IMPORTED_STORAGE_ITEMS),
+                    && storage
+                        .as_ref()
+                        .is_some_and(|o| o.added == 0 && o.updated == 0 && o.skipped == browser_data::fixtures::IMPORTED_STORAGE_ITEMS),
                 format!("{cookies:?} {storage:?}"),
             );
         }

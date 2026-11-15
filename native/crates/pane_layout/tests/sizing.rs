@@ -13,13 +13,22 @@ fn branch(size: f64, data: Vec<Value>) -> Value {
     json!({ "type": "branch", "size": size, "data": data })
 }
 fn make(width: f64, height: f64, orientation: &str, root: Value, panels: Value) -> Layout {
-    Layout::from_value_unchecked(&json!({ "panels": panels, "grid": { "width": width, "height": height, "orientation": orientation, "root": root } })).unwrap()
+    Layout::from_value_unchecked(
+        &json!({ "panels": panels, "grid": { "width": width, "height": height, "orientation": orientation, "root": root } }),
+    )
+    .unwrap()
 }
 fn fixture() -> Layout {
     make(1400., 800., "HORIZONTAL", branch(800., vec![leaf("a", 240.), leaf("b", 860.), leaf("c", 300.)]), json!({}))
 }
 fn nested() -> Layout {
-    make(1200., 800., "HORIZONTAL", branch(800., vec![branch(800., vec![branch(400., vec![leaf("a", 400.), leaf("b", 400.)]), leaf("c", 400.)]), leaf("d", 400.)]), json!({}))
+    make(
+        1200.,
+        800.,
+        "HORIZONTAL",
+        branch(800., vec![branch(800., vec![branch(400., vec![leaf("a", 400.), leaf("b", 400.)]), leaf("c", 400.)]), leaf("d", 400.)]),
+        json!({}),
+    )
 }
 fn toggle(layout: &Layout, id: &str, show: bool) -> Layout {
     set_sizing_visibility(layout, &[id], show).unwrap()
@@ -46,9 +55,17 @@ fn keeps_sidebar_widths_while_document_panes_share_the_space() {
     let kinds = [("files", "files"), ("one", "note"), ("two", "note"), ("outline", "outline")];
     let panels: serde_json::Map<String, Value> = kinds
         .iter()
-        .map(|(id, kind)| (id.to_string(), json!({ "id": id, "contentComponent": "pane", "params": { "pane": { "kind": kind, "state": {} } } })))
+        .map(|(id, kind)| {
+            (id.to_string(), json!({ "id": id, "contentComponent": "pane", "params": { "pane": { "kind": kind, "state": {} } } }))
+        })
         .collect();
-    let layout = make(1400., 800., "HORIZONTAL", branch(800., vec![leaf("files", 240.), leaf("one", 430.), leaf("two", 430.), leaf("outline", 300.)]), Value::Object(panels));
+    let layout = make(
+        1400.,
+        800.,
+        "HORIZONTAL",
+        branch(800., vec![leaf("files", 240.), leaf("one", 430.), leaf("two", 430.), leaf("outline", 300.)]),
+        Value::Object(panels),
+    );
     let no_outline = gb(&project(&toggle(&layout, "outline", false)));
     assert_eq!([no_outline["files"].width, no_outline["one"].width, no_outline["two"].width], [240., 580., 580.]);
     let no_files = gb(&project(&toggle(&layout, "files", false)));
@@ -154,10 +171,19 @@ fn keeps_the_opposite_boundary_fixed_across_an_intervening_perpendicular_split_u
 #[test]
 fn pushes_stacked_panes_past_a_pane_at_its_minimum_height() {
     // A row of book, note and a Calendar-over-Files column, above a full-width drawing.
-    let layout = make(1400., 1000., "VERTICAL", branch(1400., vec![
-        branch(640., vec![leaf("book", 500.), leaf("note", 500.), branch(400., vec![leaf("calendar", 500.), leaf("files", 140.)])]),
-        leaf("drawing", 360.),
-    ]), json!({}));
+    let layout = make(
+        1400.,
+        1000.,
+        "VERTICAL",
+        branch(
+            1400.,
+            vec![
+                branch(640., vec![leaf("book", 500.), leaf("note", 500.), branch(400., vec![leaf("calendar", 500.), leaf("files", 140.)])]),
+                leaf("drawing", 360.),
+            ],
+        ),
+        json!({}),
+    );
     let up = gb(&resize_group_edge(&layout, "note", Edge::Bottom, -200.).unwrap());
     assert_eq!(up["files"].height, 140.);
     assert_eq!(up["calendar"].height, 300.);

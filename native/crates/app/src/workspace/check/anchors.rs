@@ -25,7 +25,9 @@ const PRACTICE: &str = "Practice.md";
 
 fn filler(count: usize, tag: &str) -> String {
     (0..count)
-        .map(|i| format!("Filler {tag} {i}: a paragraph long enough to wrap across a line or two of the note's column, so the note scrolls.\n\n"))
+        .map(|i| {
+            format!("Filler {tag} {i}: a paragraph long enough to wrap across a line or two of the note's column, so the note scrolls.\n\n")
+        })
         .collect()
 }
 
@@ -61,9 +63,7 @@ fn source_note() -> String {
 }
 
 fn long_note() -> String {
-    (0..800)
-        .map(|i| format!("## Section {i}\n\n{}", filler(3, &format!("section {i}"))))
-        .collect()
+    (0..800).map(|i| format!("## Section {i}\n\n{}", filler(3, &format!("section {i}")))).collect()
 }
 
 /// What a frame showed of a note pane.
@@ -191,7 +191,11 @@ pub(super) async fn anchors(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let welcome = run.read(cx, |ws, _| ws.pane_titled("Welcome")[0].clone());
     let mut source = String::new();
     let path = vault.join(SOURCE);
-    run.act(cx, |ws, window, cx| source = ws.open_note(&path, Some(&welcome), super::super::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx).unwrap_or_default());
+    run.act(cx, |ws, window, cx| {
+        source = ws
+            .open_note(&path, Some(&welcome), super::super::LinkOptions { keep: true, ..Default::default() }, None, false, window, cx)
+            .unwrap_or_default()
+    });
     run.settle(20, cx).await;
     let group = run.read(cx, |ws, _| ws.layout.group_of(&source).map(|g| g.id.clone())).unwrap_or_default();
 
@@ -216,24 +220,40 @@ pub(super) async fn anchors(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let expected = find(run, cx, &target, "## Details", true);
     let (seen, _) = frames(run, cx, TARGET, expected).await;
     let last = seen.last().cloned().unwrap_or_default();
-    check.ok("a nested heading path finds the heading after its parent", Some(last.caret) == expected && steady(&seen), format!("expected {expected:?}; {}", describe(&seen)));
+    check.ok(
+        "a nested heading path finds the heading after its parent",
+        Some(last.caret) == expected && steady(&seen),
+        format!("expected {expected:?}; {}", describe(&seen)),
+    );
     let reused = run.read(cx, |ws, cx| (ws.note_entity(&target), editor(ws, &target, cx).map(|e| e.entity_id())));
     let tabs_now = run.read(cx, |ws, _| ws.layout.group(&group).map(|g| g.views.len()));
-    check.ok("an open note scrolls in place (same view and editor, no new tab)", reused == entities && tabs_now == tabs && last.pane == target, format!("{entities:?} → {reused:?}, tabs {tabs:?} → {tabs_now:?}"));
+    check.ok(
+        "an open note scrolls in place (same view and editor, no new tab)",
+        reused == entities && tabs_now == tabs && last.pane == target,
+        format!("{entities:?} → {reused:?}, tabs {tabs:?} → {tabs_now:?}"),
+    );
 
     // A duplicate heading: the first.
     click(run, cx, &source, LINKS[2], 0.).await;
     let expected = find(run, cx, &target, "## Notes", false);
     let (seen, _) = frames(run, cx, TARGET, expected).await;
     let last = seen.last().cloned().unwrap_or_default();
-    check.ok("a duplicate heading goes to the first", Some(last.caret) == expected && steady(&seen), format!("expected {expected:?}; {}", describe(&seen)));
+    check.ok(
+        "a duplicate heading goes to the first",
+        Some(last.caret) == expected && steady(&seen),
+        format!("expected {expected:?}; {}", describe(&seen)),
+    );
 
     // A block id.
     click(run, cx, &source, LINKS[3], 0.).await;
     let expected = find(run, cx, &target, "A quoted thought", false);
     let (seen, _) = frames(run, cx, TARGET, expected).await;
     let last = seen.last().cloned().unwrap_or_default();
-    check.ok("a block id goes to its block", Some(last.caret) == expected && steady(&seen), format!("expected {expected:?}; {}", describe(&seen)));
+    check.ok(
+        "a block id goes to its block",
+        Some(last.caret) == expected && steady(&seen),
+        format!("expected {expected:?}; {}", describe(&seen)),
+    );
 
     // A Markdown link's encoded fragment, inside a folded section.
     let folded = run.read(cx, |ws, cx| editor(ws, &target, cx));
@@ -298,11 +318,7 @@ pub(super) async fn anchors(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     run.key(30, "]", mac::CMD);
     run.settle(20, cx).await;
     let forward = shown(run, cx);
-    check.ok(
-        "back shows the note left where it was left",
-        back.resource == SOURCE && (back.scroll - 30.).abs() < 0.5,
-        format!("{back:?}"),
-    );
+    check.ok("back shows the note left where it was left", back.resource == SOURCE && (back.scroll - 30.).abs() < 0.5, format!("{back:?}"));
     check.ok(
         "forward shows the linked note where it was left (its viewport, as Electron), not its fragment again",
         forward.resource == TARGET && forward.scroll.abs() < 0.5 && left.scroll > 0.,
@@ -329,13 +345,21 @@ pub(super) async fn anchors(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
     let last = seen.last().cloned().unwrap_or_default();
     check.ok(
         "a missing heading in a newly opened note opens it at the start, with the error",
-        last.status == "Heading or block “Nowhere” was not found." && last.scroll == 0. && last.caret == 0 && seen.iter().all(|f| f.scroll == 0.),
+        last.status == "Heading or block “Nowhere” was not found."
+            && last.scroll == 0.
+            && last.caret == 0
+            && seen.iter().all(|f| f.scroll == 0.),
         describe(&seen),
     );
 
     // A 290 KB note in a new tab: built a frame after the swap, and on
     // the section from the first frame that draws it.
-    let previews: Vec<String> = run.read(cx, |ws, _| ws.layout.group(&group).map(|g| g.views.iter().filter(|v| ws.pane(v).is_some_and(|p| p.is_preview())).cloned().collect()).unwrap_or_default());
+    let previews: Vec<String> = run.read(cx, |ws, _| {
+        ws.layout
+            .group(&group)
+            .map(|g| g.views.iter().filter(|v| ws.pane(v).is_some_and(|p| p.is_preview())).cloned().collect())
+            .unwrap_or_default()
+    });
     for preview in previews {
         run.act(cx, |ws, window, cx| ws.close(&preview, window, cx));
     }
@@ -350,6 +374,10 @@ pub(super) async fn anchors(run: &Run, check: &mut Check, cx: &mut AsyncApp) {
         Some(last.caret) == expected && last.scroll > 10_000. && steady(&seen),
         format!("expected {expected:?}; {}", describe(&seen)),
     );
-    log::info!("panes: anchors: a {} KB note shown at its section {:.1} ms after the click", long_note().len() / 1024, at.unwrap_or(f64::NAN));
+    log::info!(
+        "panes: anchors: a {} KB note shown at its section {:.1} ms after the click",
+        long_note().len() / 1024,
+        at.unwrap_or(f64::NAN)
+    );
     run.shot("anchors-long");
 }

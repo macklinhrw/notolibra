@@ -148,9 +148,33 @@ impl Run {
     fn type_text(&self, text: &str) {
         for ch in text.chars() {
             let code: u16 = match ch {
-                'a' => 0, 's' => 1, 'd' => 2, 'f' => 3, 'h' => 4, 'g' => 5, 'z' => 6, 'x' => 7, 'c' => 8, 'v' => 9, 'b' => 11, 'q' => 12,
-                'w' => 13, 'e' => 14, 'r' => 15, 'y' => 16, 't' => 17, 'o' => 31, 'u' => 32, 'i' => 34, 'p' => 35, 'l' => 37, 'j' => 38,
-                'k' => 40, 'n' => 45, 'm' => 46, ' ' => 49,
+                'a' => 0,
+                's' => 1,
+                'd' => 2,
+                'f' => 3,
+                'h' => 4,
+                'g' => 5,
+                'z' => 6,
+                'x' => 7,
+                'c' => 8,
+                'v' => 9,
+                'b' => 11,
+                'q' => 12,
+                'w' => 13,
+                'e' => 14,
+                'r' => 15,
+                'y' => 16,
+                't' => 17,
+                'o' => 31,
+                'u' => 32,
+                'i' => 34,
+                'p' => 35,
+                'l' => 37,
+                'j' => 38,
+                'k' => 40,
+                'n' => 45,
+                'm' => 46,
+                ' ' => 49,
                 _ => continue,
             };
             mac::post_key(self.ns(), true, code, &ch.to_string());
@@ -179,7 +203,12 @@ impl Run {
             .flatten()
     }
 
-    fn launcher_act(&self, cx: &mut AsyncApp, id: &str, f: impl FnOnce(&mut launcher::LauncherPane, &mut Window, &mut Context<launcher::LauncherPane>)) {
+    fn launcher_act(
+        &self,
+        cx: &mut AsyncApp,
+        id: &str,
+        f: impl FnOnce(&mut launcher::LauncherPane, &mut Window, &mut Context<launcher::LauncherPane>),
+    ) {
         let workspace = self.workspace.clone();
         let id = id.to_owned();
         let _ = self.window.update(cx, |_, window, cx| {
@@ -212,7 +241,11 @@ impl Run {
     /// A launcher tab in the active group (what fills an emptied group).
     fn launcher_tab(&self, cx: &mut AsyncApp) -> String {
         let workspace = self.workspace.clone();
-        self.window.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_launcher_tab(None, window, cx))).ok().flatten().unwrap_or_default()
+        self.window
+            .update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.open_launcher_tab(None, window, cx)))
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     }
 
     fn group_of(&self, cx: &mut AsyncApp, pane: &str) -> Option<String> {
@@ -264,7 +297,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     mac::set_content_size(run.ns(), 1100., 900.);
     let vault = run.read(cx, |ws, _| ws.vault.clone());
     run.frames(800, cx).await;
-    let pages: Vec<String> = run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
+    let pages: Vec<String> =
+        run.read(cx, |ws, _| ws.ordered_panes().into_iter().filter(|id| ws.pane(id).is_some_and(|p| p.kind == "browser")).collect());
     for page in pages {
         run.act(cx, |ws, window, cx| ws.close(&page, window, cx));
     }
@@ -272,7 +306,8 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
 
     // A new tab opens the launcher in the same frame and writes nothing.
-    let note = run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.pane(id).is_some_and(|p| p.kind == "note"))).unwrap_or_default();
+    let note =
+        run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.pane(id).is_some_and(|p| p.kind == "note"))).unwrap_or_default();
     run.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
     run.frames(100, cx).await;
     let before = files(&vault);
@@ -284,8 +319,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let renders = launcher::perf::RENDERS.lock().unwrap().len();
     let open = run.popup_open(cx);
     let panes = run.read(cx, |ws, _| ws.layout.panels.len());
-    check.ok("⌘T opens the launcher popup and adds no tab", open && panes == panes_before && run.read(cx, |ws, _| ws.active_group()) == group_before, format!("open {open}, {panes_before} → {panes} panes"));
-    check.ok("the launcher draws in the frame that opens it", renders >= 1 && opened < Duration::from_millis(50), format!("{renders} renders, {:.1} ms", opened.as_secs_f64() * 1000.));
+    check.ok(
+        "⌘T opens the launcher popup and adds no tab",
+        open && panes == panes_before && run.read(cx, |ws, _| ws.active_group()) == group_before,
+        format!("open {open}, {panes_before} → {panes} panes"),
+    );
+    check.ok(
+        "the launcher draws in the frame that opens it",
+        renders >= 1 && opened < Duration::from_millis(50),
+        format!("{renders} renders, {:.1} ms", opened.as_secs_f64() * 1000.),
+    );
     log::info!("launcher: ⌘T to drawn frame {:.2} ms", opened.as_secs_f64() * 1000.);
     check.ok("a new tab creates no file", files(&vault) == before, format!("{:?}", files(&vault)));
     let focused = run.launcher_read(cx, &tab, |l, w, cx| l.focused(w, cx)).flatten();
@@ -298,7 +341,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut listed: Vec<&str> = launcher::applets::APPLETS.iter().map(|applet| applet.name).collect();
     listed.sort_by_key(|name| name.to_lowercase());
     let recents = run.launcher_read(cx, &tab, |l, _, cx| l.recent_row(cx)).unwrap_or_default();
-    check.ok("it lists every applet by name, with no recents row before any is used", all == listed && recents.is_empty(), format!("{all:?}, recents {recents:?}"));
+    check.ok(
+        "it lists every applet by name, with no recents row before any is used",
+        all == listed && recents.is_empty(),
+        format!("{all:?}, recents {recents:?}"),
+    );
 
     // Search, Escape, the empty state and categories.
     let started = Instant::now();
@@ -323,7 +370,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.launcher_act(cx, &tab, |l, _, cx| l.set_category(launcher::applets::Category::Notes, cx));
     run.frames(100, cx).await;
     let shown = run.launcher_read(cx, &tab, |l, _, cx| l.shown(cx)).unwrap_or_default();
-    check.ok("the Notes category filters", shown == ["Artboard", "Daily note", "Drawing", "New note", "Recent notes"], format!("{shown:?}"));
+    check.ok(
+        "the Notes category filters",
+        shown == ["Artboard", "Daily note", "Drawing", "New note", "Recent notes"],
+        format!("{shown:?}"),
+    );
     run.shot("notes");
     run.launcher_act(cx, &tab, |l, _, cx| l.set_category(launcher::applets::Category::All, cx));
 
@@ -349,18 +400,30 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     check.ok("the first applet is chosen", first == listed[0], &first);
     check.ok("Right chooses the next applet", right == listed[1], &right);
     check.ok("Down chooses the one below, Up comes back", columns > 0 && up == listed[1], format!("{down}, {up}"));
-    check.ok("Left stops at the first, and the field keeps the keys", left == listed[0] && focused.as_deref() == Some("search"), format!("{left}, {focused:?}"));
+    check.ok(
+        "Left stops at the first, and the field keeps the keys",
+        left == listed[0] && focused.as_deref() == Some("search"),
+        format!("{left}, {focused:?}"),
+    );
     run.key(48, "\t", 0);
     let category = run.launcher_read(cx, &tab, |l, _, _| l.category());
     run.key(48, "\t", mac::SHIFT);
     let back = run.launcher_read(cx, &tab, |l, _, _| l.category());
-    check.ok("Tab and Shift-Tab change the category", category == Some(launcher::applets::Category::Notes) && back == Some(launcher::applets::Category::All), format!("{category:?} {back:?}"));
+    check.ok(
+        "Tab and Shift-Tab change the category",
+        category == Some(launcher::applets::Category::Notes) && back == Some(launcher::applets::Category::All),
+        format!("{category:?} {back:?}"),
+    );
     // Escape with nothing typed closes the popup and opens nothing.
     let panes_before = run.read(cx, |ws, _| ws.layout.panels.len());
     run.key(53, "\u{1b}", 0);
     run.frames(100, cx).await;
     let closed = !run.popup_open(cx);
-    check.ok("Escape with nothing typed closes the popup", closed && run.read(cx, |ws, _| ws.layout.panels.len()) == panes_before, format!("closed {closed}"));
+    check.ok(
+        "Escape with nothing typed closes the popup",
+        closed && run.read(cx, |ws, _| ws.layout.panels.len()) == panes_before,
+        format!("closed {closed}"),
+    );
     let (tab, _) = run.new_tab(cx);
     run.frames(100, cx).await;
 
@@ -380,14 +443,22 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let created = run.until_note(cx).await;
     let (pane, kind) = run.active(cx);
     let closed = !run.popup_open(cx);
-    check.ok("Enter launches New note as a new tab in the group, closing the popup", created && closed && kind == "note" && pane != note && run.group_of(cx, &pane) == group_before, format!("{pane} {kind}, closed {closed}"));
+    check.ok(
+        "Enter launches New note as a new tab in the group, closing the popup",
+        created && closed && kind == "note" && pane != note && run.group_of(cx, &pane) == group_before,
+        format!("{pane} {kind}, closed {closed}"),
+    );
     let state = run.note_state(cx, &pane);
     let file = state.as_ref().map(|s| s.0.clone()).unwrap_or_default();
-    let name_ok = file.strip_prefix("Inbox/Zettels/").and_then(|n| n.strip_suffix(".md")).is_some_and(|n| n.len() == 12 && n.bytes().all(|b| b.is_ascii_digit()));
+    let name_ok = file
+        .strip_prefix("Inbox/Zettels/")
+        .and_then(|n| n.strip_suffix(".md"))
+        .is_some_and(|n| n.len() == 12 && n.bytes().all(|b| b.is_ascii_digit()));
     check.ok("the unique note is named by the format in the unique folder", name_ok, &file);
     let text = std::fs::read_to_string(vault.join(&file)).unwrap_or_default();
     let header = note_model::frontmatter::inspect_frontmatter(&text);
-    let props: Vec<(String, note_model::frontmatter::PropertyValue)> = header.properties().iter().map(|p| (p.name.clone(), p.value.clone())).collect();
+    let props: Vec<(String, note_model::frontmatter::PropertyValue)> =
+        header.properties().iter().map(|p| (p.name.clone(), p.value.clone())).collect();
     let expected_link = format!("[[{today}]]");
     use note_model::frontmatter::PropertyValue as V;
     let props_ok = props.iter().any(|(n, v)| n == "date" && *v == V::Text(today.clone()))
@@ -401,7 +472,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     check.ok("the caret is at the template's cursor", caret, "caret not at the end");
     let timing = *super::LAST_CREATION.lock().unwrap();
     if let Some((written, shown)) = timing {
-        log::info!("launcher: unique note written in {:.1} ms, editable in {:.1} ms", written.as_secs_f64() * 1000., shown.as_secs_f64() * 1000.);
+        log::info!(
+            "launcher: unique note written in {:.1} ms, editable in {:.1} ms",
+            written.as_secs_f64() * 1000.,
+            shown.as_secs_f64() * 1000.
+        );
     }
     let kept = run.read(cx, |ws, _| ws.pane(&pane).is_some_and(|p| !p.is_preview()));
     check.ok("the new note's tab is kept", kept, "a preview");
@@ -413,22 +488,38 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let daily = format!("Journal/{today}.md");
     let text = std::fs::read_to_string(vault.join(&daily)).unwrap_or_default();
     let day_heading = format!("# {}", chrono::Local::now().format("%A, %B %-d"));
-    check.ok("Daily note creates today's note from its template", created && text.starts_with(&day_heading) && text.contains("## Journal"), &text);
+    check.ok(
+        "Daily note creates today's note from its template",
+        created && text.starts_with(&day_heading) && text.contains("## Journal"),
+        &text,
+    );
     let daily_pane = run.active(cx).0;
-    check.ok("the daily note opens as a tab in the group", run.group_of(cx, &daily_pane) == group_before && !run.popup_open(cx), &daily_pane);
+    check.ok(
+        "the daily note opens as a tab in the group",
+        run.group_of(cx, &daily_pane) == group_before && !run.popup_open(cx),
+        &daily_pane,
+    );
     std::fs::write(vault.join(&daily), "My real entry\n").unwrap();
     run.frames(1700, cx).await;
     let (again, _) = run.new_tab(cx);
     run.launcher_act(cx, &again, |l, _, cx| l.launch_named("Daily note", cx));
     run.until_note(cx).await;
     let journal = std::fs::read_dir(vault.join("Journal")).map(|d| d.count()).unwrap_or(0);
-    check.ok("the second Daily note reopens it unchanged", journal == 1 && std::fs::read_to_string(vault.join(&daily)).unwrap_or_default() == "My real entry\n", format!("{journal} files"));
+    check.ok(
+        "the second Daily note reopens it unchanged",
+        journal == 1 && std::fs::read_to_string(vault.join(&daily)).unwrap_or_default() == "My real entry\n",
+        format!("{journal} files"),
+    );
 
     // The most recently used applets come first, and the order is saved.
     let (recent_tab, _) = run.new_tab(cx);
     let recents = run.launcher_read(cx, &recent_tab, |l, _, cx| l.recent_row(cx)).unwrap_or_default();
     let chosen = run.launcher_read(cx, &recent_tab, |l, _, cx| l.selected_name(cx)).flatten();
-    check.ok("the popup's first row is the most recently used, and the last is chosen", recents == ["Daily note", "New note"] && chosen == Some("Daily note"), format!("{recents:?}, {chosen:?}"));
+    check.ok(
+        "the popup's first row is the most recently used, and the last is chosen",
+        recents == ["Daily note", "New note"] && chosen == Some("Daily note"),
+        format!("{recents:?}, {chosen:?}"),
+    );
     run.frames(200, cx).await;
     let saved = crate::vaults::support_dir().map(crate::launcher::recent::read_in).unwrap_or_default();
     check.ok("the order is saved in the support folder", saved == ["daily-note", "new-note"], format!("{saved:?}"));
@@ -444,7 +535,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.until_note(cx).await;
     let (pane, _) = run.active(cx);
     let same_group = run.read(cx, |ws, _| ws.layout.group_of(&pane).map(|g| g.id.clone())) == group;
-    check.ok("⌘N creates a unique note in a new tab of the note's group", pane != from && same_group && files(&vault).len() == count + 1, format!("{pane} {from}"));
+    check.ok(
+        "⌘N creates a unique note in a new tab of the note's group",
+        pane != from && same_group && files(&vault).len() == count + 1,
+        format!("{pane} {from}"),
+    );
 
     // ⇧⌘N: a named note from a template.
     run.key(45, "n", mac::CMD | mac::SHIFT);
@@ -453,7 +548,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     check.ok("⇧⌘N opens New note options", dialog.is_some(), "no dialog");
     if let Some(dialog) = dialog {
         let _ = run.window.update(cx, |_, window, cx| {
-            dialog.update(cx, |d, cx| d.fill_for_test(vault_ops::creation::CreateKind::Named, "Meeting notes", Some("Templates/Meeting.md"), window, cx))
+            dialog.update(cx, |d, cx| {
+                d.fill_for_test(vault_ops::creation::CreateKind::Named, "Meeting notes", Some("Templates/Meeting.md"), window, cx)
+            })
         });
         for _ in 0..100 {
             run.frames(20, cx).await;
@@ -468,7 +565,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         run.until_note(cx).await;
         run.frames(200, cx).await;
         let text = std::fs::read_to_string(vault.join("01 Inbox/Meeting notes.md")).unwrap_or_default();
-        check.ok("the dialog creates a named note from the template", text.contains("# Meeting notes") && text.contains("Attendees: ") && text.contains("meeting"), &text);
+        check.ok(
+            "the dialog creates a named note from the template",
+            text.contains("# Meeting notes") && text.contains("Attendees: ") && text.contains("meeting"),
+            &text,
+        );
         check.ok("the dialog closed", launcher::creation_dialog::current().is_none(), "still open");
     }
 
@@ -531,7 +632,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // terminal window it just focuses the existing").
     // SAFETY: set before this run's terminals spawn; nothing reads it concurrently.
     unsafe { std::env::set_var("NOTOLIBRA_TERMINAL_SHELL", "/bin/sh") };
-    let terminals = |run: &Run, cx: &mut AsyncApp| run.read(cx, |ws, _| ws.layout.panels.iter().filter(|(_, p)| p.kind == "terminal").map(|(id, _)| id.clone()).collect::<Vec<_>>());
+    let terminals = |run: &Run, cx: &mut AsyncApp| {
+        run.read(cx, |ws, _| ws.layout.panels.iter().filter(|(_, p)| p.kind == "terminal").map(|(id, _)| id.clone()).collect::<Vec<_>>())
+    };
     let mut opened = Vec::new();
     for _ in 0..2 {
         let (tab, _) = run.new_tab(cx);
@@ -543,7 +646,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let groups: Vec<Option<String>> = opened.iter().map(|(id, _)| run.group_of(cx, id)).collect();
     check.ok(
         "Terminal from the popup opens another terminal, as a new tab in the group",
-        all.len() == 2 && opened[0].0 != opened[1].0 && opened.iter().all(|(_, kind)| kind == "terminal") && groups[0] == group && groups[1] == group,
+        all.len() == 2
+            && opened[0].0 != opened[1].0
+            && opened.iter().all(|(_, kind)| kind == "terminal")
+            && groups[0] == group
+            && groups[1] == group,
         format!("{} terminals, opened {opened:?} in {groups:?}", all.len()),
     );
     for id in all {
@@ -568,12 +675,18 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let bar = super::super::address_bar::current();
     let dialog = run.window.update(cx, |_, window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
     let panes = run.read(cx, |ws, _| ws.layout.panels.len());
-    check.ok("Web page opens the address bar in the popup's place, no tab yet", bar.is_some() && dialog && !run.popup_open(cx) && panes == panes_before, format!("bar {}, dialog {dialog}, {panes_before} → {panes}", bar.is_some()));
-    let focused = bar.as_ref().and_then(|bar| run.window.update(cx, |_, window, cx| bar.read(cx).focused_for_test(window, cx)).ok()).unwrap_or(false);
+    check.ok(
+        "Web page opens the address bar in the popup's place, no tab yet",
+        bar.is_some() && dialog && !run.popup_open(cx) && panes == panes_before,
+        format!("bar {}, dialog {dialog}, {panes_before} → {panes}", bar.is_some()),
+    );
+    let focused =
+        bar.as_ref().and_then(|bar| run.window.update(cx, |_, window, cx| bar.read(cx).focused_for_test(window, cx)).ok()).unwrap_or(false);
     check.ok("the bar's field has the keys", focused, "not focused");
     run.shot("web-page-bar");
     if let Some(bar) = &bar {
-        let _ = run.window.update(cx, |_, window, cx| bar.update(cx, |bar, cx| bar.type_for_test("example.invalid/from-applets", window, cx)));
+        let _ =
+            run.window.update(cx, |_, window, cx| bar.update(cx, |bar, cx| bar.type_for_test("example.invalid/from-applets", window, cx)));
         run.frames(200, cx).await;
         let _ = run.window.update(cx, |_, window, cx| bar.update(cx, |bar, cx| bar.enter_for_test(window, cx)));
     }
@@ -584,7 +697,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         Some(page) => run.group_of(cx, page),
         None => None,
     };
-    check.ok("the address entered opens as a new tab in the group", page.is_some() && page_group == group && panes == panes_before + 1, format!("{page:?} in {page_group:?}, {panes_before} → {panes} panes"));
+    check.ok(
+        "the address entered opens as a new tab in the group",
+        page.is_some() && page_group == group && panes == panes_before + 1,
+        format!("{page:?} in {page_group:?}, {panes_before} → {panes} panes"),
+    );
     if let Some(page) = page {
         run.act(cx, |ws, window, cx| ws.close(&page, window, cx));
     }
@@ -608,7 +725,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     run.shot("split");
     let split = run.active(cx).0;
     let split_columns = run.launcher_read(cx, &split, |l, _, _| l.columns()).unwrap_or_default();
-    check.ok("a narrow pane gets fewer columns", split_columns > 0 && split_columns < wide_columns, format!("{split_columns} vs {wide_columns} at full width"));
+    check.ok(
+        "a narrow pane gets fewer columns",
+        split_columns > 0 && split_columns < wide_columns,
+        format!("{split_columns} vs {wide_columns} at full width"),
+    );
 
     // Settings → Notes & templates: a saved folder is where ⌘N creates.
     let _ = run.window.update(cx, |_, window, cx| crate::settings_dialog::open_in(window, cx));
@@ -624,7 +745,12 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // chooses; Escape closes the list and leaves Settings open.
     let form = || {
         let window = run.window;
-        move |cx: &mut AsyncApp| window.update(cx, |_, window, cx| crate::settings_dialog::dialog_in(window, cx).and_then(|d| d.read(cx).creation_form())).ok().flatten()
+        move |cx: &mut AsyncApp| {
+            window
+                .update(cx, |_, window, cx| crate::settings_dialog::dialog_in(window, cx).and_then(|d| d.read(cx).creation_form()))
+                .ok()
+                .flatten()
+        }
     };
     if let Some(form) = form()(cx) {
         let _ = run.window.update(cx, |_, window, cx| form.update(cx, |f, cx| f.focus_for_test("uniqueTemplate", window, cx)));
@@ -633,14 +759,24 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         run.key(0, "a", mac::CMD);
         run.frames(50, cx).await;
         let opened = cx.update(|cx| form.read(cx).picker_for_test());
-        check.ok("a template field lists the templates on focus", opened.as_ref().is_some_and(|(key, found, _)| key == "uniqueTemplate" && found.len() == 3), format!("{opened:?}"));
+        check.ok(
+            "a template field lists the templates on focus",
+            opened.as_ref().is_some_and(|(key, found, _)| key == "uniqueTemplate" && found.len() == 3),
+            format!("{opened:?}"),
+        );
         run.type_text("mee");
         run.frames(100, cx).await;
         let typed = cx.update(|cx| form.read(cx).picker_for_test());
-        check.ok("typing filters the suggestions", typed.as_ref().is_some_and(|(_, found, _)| found == &["Templates/Meeting.md".to_owned()]), format!("{typed:?}"));
+        check.ok(
+            "typing filters the suggestions",
+            typed.as_ref().is_some_and(|(_, found, _)| found == &["Templates/Meeting.md".to_owned()]),
+            format!("{typed:?}"),
+        );
         run.key(36, "\r", 0);
         run.frames(100, cx).await;
-        let chosen = cx.update(|cx| (form.read(cx).picker_for_test(), crate::launcher::creation_settings::draft_text_for_test(form.read(cx), "uniqueTemplate")));
+        let chosen = cx.update(|cx| {
+            (form.read(cx).picker_for_test(), crate::launcher::creation_settings::draft_text_for_test(form.read(cx), "uniqueTemplate"))
+        });
         check.ok("Enter chooses a suggestion", chosen.0.is_none() && chosen.1 == "Templates/Meeting.md", format!("{chosen:?}"));
         let _ = run.window.update(cx, |_, window, cx| form.update(cx, |f, cx| f.focus_for_test("inbox", window, cx)));
         run.frames(150, cx).await;
@@ -652,7 +788,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         run.frames(100, cx).await;
         let closed = cx.update(|cx| form.read(cx).picker_for_test()).is_none();
         let settings_open = run.window.update(cx, |_, window, cx| crate::settings_dialog::dialog_in(window, cx).is_some()).unwrap_or(false);
-        check.ok("Down moves through folders and Escape closes only the list", moved.as_ref().is_some_and(|(key, found, active)| key == "inbox" && found.len() >= 3 && *active == 1) && closed && settings_open, format!("{moved:?} {closed} {settings_open}"));
+        check.ok(
+            "Down moves through folders and Escape closes only the list",
+            moved.as_ref().is_some_and(|(key, found, active)| key == "inbox" && found.len() >= 3 && *active == 1)
+                && closed
+                && settings_open,
+            format!("{moved:?} {closed} {settings_open}"),
+        );
     }
     let _ = run.window.update(cx, |_, window, cx| {
         let form = crate::settings_dialog::dialog_in(window, cx).and_then(|d| d.read(cx).creation_form());
@@ -664,9 +806,16 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         crate::settings_dialog::close_in(window, cx);
     });
     let saved = std::fs::read_to_string(vault.join(".second-brain/settings.md")).unwrap_or_default();
-    check.ok("Save note settings writes the creation keys", saved.contains("uniqueFolder: Captures/New\n") && saved.contains("newNoteMode: unique\n") && saved.contains("periodicNotes:\n  daily:\n    enabled: true"), &saved);
+    check.ok(
+        "Save note settings writes the creation keys",
+        saved.contains("uniqueFolder: Captures/New\n")
+            && saved.contains("newNoteMode: unique\n")
+            && saved.contains("periodicNotes:\n  daily:\n    enabled: true"),
+        &saved,
+    );
     run.frames(400, cx).await;
-    let note = run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.pane(id).is_some_and(|p| p.kind == "note"))).unwrap_or_default();
+    let note =
+        run.read(cx, |ws, _| ws.ordered_panes().into_iter().find(|id| ws.pane(id).is_some_and(|p| p.kind == "note"))).unwrap_or_default();
     run.act(cx, |ws, window, cx| ws.activate(&note, true, window, cx));
     run.frames(100, cx).await;
     run.key(45, "n", mac::CMD);
@@ -693,7 +842,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     if !renders.is_empty() {
         let mut ms: Vec<f64> = renders.iter().map(|d| d.as_secs_f64() * 1000.).collect();
         ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        log::info!("launcher: {} renders, p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms", ms.len(), ms[ms.len() / 2], ms[ms.len() * 95 / 100], ms[ms.len() - 1]);
+        log::info!(
+            "launcher: {} renders, p50 {:.2} ms, p95 {:.2} ms, max {:.2} ms",
+            ms.len(),
+            ms[ms.len() / 2],
+            ms[ms.len() * 95 / 100],
+            ms[ms.len() - 1]
+        );
     }
     let faults = corner_faults();
     check.ok("no fill past a rounded corner and no cut shadow (corner guard)", faults.is_empty(), faults.join(" | "));

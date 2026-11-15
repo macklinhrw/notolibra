@@ -29,7 +29,16 @@ pub struct Swatch {
 
 impl Swatch {
     pub fn new(id: impl Into<ElementId>, color: Hsla) -> Swatch {
-        Swatch { id: id.into(), color, selected: false, disabled: false, force: None, tooltip: None, on_click: None, style: StyleRefinement::default() }
+        Swatch {
+            id: id.into(),
+            color,
+            selected: false,
+            disabled: false,
+            force: None,
+            tooltip: None,
+            on_click: None,
+            style: StyleRefinement::default(),
+        }
     }
 
     pub fn selected(mut self, selected: bool) -> Swatch {
@@ -89,7 +98,13 @@ impl RenderOnce for Swatch {
         };
         let size = if self.force == Some(Interaction::Pressed) { 16. } else { 18. };
         let ring = crate::tint::lift_to_contrast(c.foreground, c.surface, 7.);
-        let edge = BoxShadow { color: c.foreground.opacity(0.5), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(1.), inset: true };
+        let edge = BoxShadow {
+            color: c.foreground.opacity(0.5),
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(1.),
+            inset: true,
+        };
         let reach = (26. - size) / 2.;
         let dot = div()
             .relative()
@@ -99,7 +114,19 @@ impl RenderOnce for Swatch {
             .shadow(vec![edge])
             .border_1()
             .border_color(c.foreground.opacity(0.35))
-            .when(self.selected, |d| d.child(div().absolute().top(px(-reach)).left(px(-reach)).right(px(-reach)).bottom(px(-reach)).rounded(radius::FULL).border_2().border_color(ring)));
+            .when(self.selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(-reach))
+                        .left(px(-reach))
+                        .right(px(-reach))
+                        .bottom(px(-reach))
+                        .rounded(radius::FULL)
+                        .border_2()
+                        .border_color(ring),
+                )
+            });
         let swatch = gpui_kit::base::Button::new(self.id)
             .track_focus(&focus)
             .disabled(self.disabled)
@@ -117,10 +144,24 @@ impl RenderOnce for Swatch {
             .when(self.disabled, |d| d.opacity(crate::tokens::DISABLED_OPACITY))
             // Focus: a 2 px ring 2 px outside the 28 px button (32 px across), clear
             // of the chosen ring (26 px) by a pixel of the surface.
-            .when(ringed, |d| d.child(div().absolute().top(px(-2.)).left(px(-2.)).right(px(-2.)).bottom(px(-2.)).rounded(radius::FULL).border_2().border_color(c.ring)))
+            .when(ringed, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(-2.))
+                        .left(px(-2.))
+                        .right(px(-2.))
+                        .bottom(px(-2.))
+                        .rounded(radius::FULL)
+                        .border_2()
+                        .border_color(c.ring),
+                )
+            })
             .child(dot)
             .when_some(self.tooltip, |d, name| d.tooltip(crate::components::tooltip::tip(name)))
-            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| d.on_click(move |event, window, cx| handler(event, window, cx)));
+            .when_some(self.on_click.filter(|_| !self.disabled), |d, handler| {
+                d.on_click(move |event, window, cx| handler(event, window, cx))
+            });
         gpui_kit::base::StyledExt::refine_style(swatch, &self.style)
     }
 }

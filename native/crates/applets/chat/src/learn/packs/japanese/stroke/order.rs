@@ -188,29 +188,34 @@ impl Render for StrokeOrder {
             .relative()
             .size(px(size))
             .child(
-                canvas(|_, _, _| (), move |bounds, _, window, _| {
-                    if grid {
-                        paint::grid(window, bounds, c.border, c.border.opacity(0.6));
-                    }
-                    let none = point(px(0.), px(0.));
-                    if ghost {
-                        for s in glyph.strokes.iter().skip(shown) {
-                            paint::fill(window, bounds, &s.outline, none, c.muted_foreground.opacity(0.16));
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        if grid {
+                            paint::grid(window, bounds, c.border, c.border.opacity(0.6));
                         }
-                    }
-                    for s in glyph.strokes.iter().take(shown) {
-                        paint::fill(window, bounds, &s.outline, none, c.foreground);
-                    }
-                    match (hinted, writing) {
-                        (Some(h), Some((i, _, true))) if h == i => {}
-                        (Some(h), _) if h >= shown => paint::fill(window, bounds, &glyph.strokes[h].outline, none, c.accent.opacity(0.3)),
-                        _ => {}
-                    }
-                    if let Some((i, at, hint)) = writing {
-                        let s = &glyph.strokes[i];
-                        paint::fill(window, bounds, &s.reveal(at), none, if hint { c.accent } else { c.foreground });
-                    }
-                })
+                        let none = point(px(0.), px(0.));
+                        if ghost {
+                            for s in glyph.strokes.iter().skip(shown) {
+                                paint::fill(window, bounds, &s.outline, none, c.muted_foreground.opacity(0.16));
+                            }
+                        }
+                        for s in glyph.strokes.iter().take(shown) {
+                            paint::fill(window, bounds, &s.outline, none, c.foreground);
+                        }
+                        match (hinted, writing) {
+                            (Some(h), Some((i, _, true))) if h == i => {}
+                            (Some(h), _) if h >= shown => {
+                                paint::fill(window, bounds, &glyph.strokes[h].outline, none, c.accent.opacity(0.3))
+                            }
+                            _ => {}
+                        }
+                        if let Some((i, at, hint)) = writing {
+                            let s = &glyph.strokes[i];
+                            paint::fill(window, bounds, &s.reveal(at), none, if hint { c.accent } else { c.foreground });
+                        }
+                    },
+                )
                 .absolute()
                 .size_full(),
             )
@@ -219,25 +224,26 @@ impl Render for StrokeOrder {
                 // While writing, numbers for the strokes begun.
                 let upto = if playing { writing.map_or(shown, |(i, ..)| i + 1).max(shown) } else { self.glyph.len() };
                 let badge = badge_size(size);
-                d.children(self.glyph.numbers(apart(badge, scale)).into_iter().take(upto).enumerate().map(|(k, at)| number(k, at.0, scale, badge * at.1, c)))
-            });
-        div()
-            .flex()
-            .flex_col()
-            .items_center()
-            .gap_2()
-            .child(figure)
-            .when(self.controls, |d| {
-                d.child(
-                    ui::Button::new("stroke-order-replay")
-                        .label(if playing { "Playing" } else { "Replay" })
-                        .leading(ui::Icon::new("rotate-ccw"))
-                        .ghost()
-                        .disabled(playing)
-                        .tooltip("Write the strokes again, in order")
-                        .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+                d.children(
+                    self.glyph
+                        .numbers(apart(badge, scale))
+                        .into_iter()
+                        .take(upto)
+                        .enumerate()
+                        .map(|(k, at)| number(k, at.0, scale, badge * at.1, c)),
                 )
-            })
+            });
+        div().flex().flex_col().items_center().gap_2().child(figure).when(self.controls, |d| {
+            d.child(
+                ui::Button::new("stroke-order-replay")
+                    .label(if playing { "Playing" } else { "Replay" })
+                    .leading(ui::Icon::new("rotate-ccw"))
+                    .ghost()
+                    .disabled(playing)
+                    .tooltip("Write the strokes again, in order")
+                    .on_click(cx.listener(|this, _, _, cx| this.play(cx))),
+            )
+        })
     }
 }
 
@@ -253,13 +259,16 @@ pub fn diagram(glyph: Arc<Glyph>, size: f32, c: ui::Colors) -> AnyElement {
         .relative()
         .size(px(size))
         .child(
-            canvas(|_, _, _| (), move |bounds, _, window, _| {
-                paint::grid(window, bounds, c.border, c.border.opacity(0.6));
-                let last = glyph.len().saturating_sub(1).max(1) as f32;
-                for (k, s) in glyph.strokes.iter().enumerate() {
-                    paint::fill(window, bounds, &s.outline, point(px(0.), px(0.)), order_tint(k as f32 / last, c));
-                }
-            })
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, _| {
+                    paint::grid(window, bounds, c.border, c.border.opacity(0.6));
+                    let last = glyph.len().saturating_sub(1).max(1) as f32;
+                    for (k, s) in glyph.strokes.iter().enumerate() {
+                        paint::fill(window, bounds, &s.outline, point(px(0.), px(0.)), order_tint(k as f32 / last, c));
+                    }
+                },
+            )
             .absolute()
             .size_full(),
         )
@@ -383,7 +392,14 @@ impl StrokeCard {
         Some(
             spans
                 .iter()
-                .map(|(start, tl)| if t < *start { (0, None) } else { let f = tl.at(t - start); (f.finished, f.writing) })
+                .map(|(start, tl)| {
+                    if t < *start {
+                        (0, None)
+                    } else {
+                        let f = tl.at(t - start);
+                        (f.finished, f.writing)
+                    }
+                })
                 .collect(),
         )
     }
@@ -410,71 +426,85 @@ impl Render for StrokeCard {
                 .relative()
                 .size(px(size))
                 .child(
-                    canvas(|_, _, _| (), move |bounds, _, window, _| {
-                        paint::grid(window, bounds, c.border, c.border.opacity(0.6));
-                        let none = point(px(0.), px(0.));
-                        let last = glyph.len().saturating_sub(1).max(1) as f32;
-                        let tint = |k: usize| order_tint(k as f32 / last, c);
-                        match frame {
-                            Some((finished, writing)) => {
-                                for (k, s) in glyph.strokes.iter().enumerate() {
-                                    if k < finished {
-                                        paint::fill(window, bounds, &s.outline, none, tint(k));
-                                    } else if guide {
-                                        paint::fill(window, bounds, &s.outline, none, c.muted_foreground.opacity(0.16));
+                    canvas(
+                        |_, _, _| (),
+                        move |bounds, _, window, _| {
+                            paint::grid(window, bounds, c.border, c.border.opacity(0.6));
+                            let none = point(px(0.), px(0.));
+                            let last = glyph.len().saturating_sub(1).max(1) as f32;
+                            let tint = |k: usize| order_tint(k as f32 / last, c);
+                            match frame {
+                                Some((finished, writing)) => {
+                                    for (k, s) in glyph.strokes.iter().enumerate() {
+                                        if k < finished {
+                                            paint::fill(window, bounds, &s.outline, none, tint(k));
+                                        } else if guide {
+                                            paint::fill(window, bounds, &s.outline, none, c.muted_foreground.opacity(0.16));
+                                        }
+                                    }
+                                    if let Some((k, along)) = writing {
+                                        paint::fill(window, bounds, &glyph.strokes[k].reveal(along), none, tint(k));
                                     }
                                 }
-                                if let Some((k, along)) = writing {
-                                    paint::fill(window, bounds, &glyph.strokes[k].reveal(along), none, tint(k));
+                                None if guide => {
+                                    for (k, s) in glyph.strokes.iter().enumerate() {
+                                        paint::fill(window, bounds, &s.outline, none, tint(k));
+                                    }
                                 }
+                                None => {}
                             }
-                            None if guide => {
-                                for (k, s) in glyph.strokes.iter().enumerate() {
-                                    paint::fill(window, bounds, &s.outline, none, tint(k));
-                                }
-                            }
-                            None => {}
-                        }
-                    })
+                        },
+                    )
                     .absolute()
                     .size_full(),
                 )
                 .children(at.into_iter().enumerate().map(|(k, at)| number(k, at.0, scale, badge * at.1, c)))
         });
-        let toggle = |id: &'static str, icon: &'static str, on: bool, tip: &'static str| ui::Button::new(id).icon(icon).ghost().selected(on).tooltip(tip);
-        div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().flex().flex_wrap().gap_2().children(figures))
-            .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(
-                        toggle("stroke-card-play", if playing { "square" } else { "play" }, playing, if playing { "Stop" } else { "Write the strokes in order" })
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))),
+        let toggle = |id: &'static str, icon: &'static str, on: bool, tip: &'static str| {
+            ui::Button::new(id).icon(icon).ghost().selected(on).tooltip(tip)
+        };
+        div().flex().flex_col().gap_1().child(div().flex().flex_wrap().gap_2().children(figures)).child(
+            div()
+                .flex()
+                .gap_1()
+                .child(
+                    toggle(
+                        "stroke-card-play",
+                        if playing { "square" } else { "play" },
+                        playing,
+                        if playing { "Stop" } else { "Write the strokes in order" },
                     )
-                    .child(
-                        toggle("stroke-card-guide", if guide { "eye" } else { "eye-off" }, guide, if guide { "Hide the character, to write it from memory" } else { "Show the character" })
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                set(&GUIDE, !flag(&GUIDE));
-                                cx.notify();
-                            })),
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))),
+                )
+                .child(
+                    toggle(
+                        "stroke-card-guide",
+                        if guide { "eye" } else { "eye-off" },
+                        guide,
+                        if guide { "Hide the character, to write it from memory" } else { "Show the character" },
                     )
-                    .child(
-                        toggle("stroke-card-numbers", "hash", flag(&NUMBERS) && guide, if flag(&NUMBERS) && guide { "Hide the stroke numbers" } else { "Show the stroke numbers" })
-                            .on_click(cx.listener(|_, _, _, cx| {
-                                // Numbers need the character under them.
-                                let on = !(flag(&NUMBERS) && flag(&GUIDE));
-                                set(&NUMBERS, on);
-                                if on {
-                                    set(&GUIDE, true);
-                                }
-                                cx.notify();
-                            })),
-                    ),
-            )
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        set(&GUIDE, !flag(&GUIDE));
+                        cx.notify();
+                    })),
+                )
+                .child(
+                    toggle(
+                        "stroke-card-numbers",
+                        "hash",
+                        flag(&NUMBERS) && guide,
+                        if flag(&NUMBERS) && guide { "Hide the stroke numbers" } else { "Show the stroke numbers" },
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        // Numbers need the character under them.
+                        let on = !(flag(&NUMBERS) && flag(&GUIDE));
+                        set(&NUMBERS, on);
+                        if on {
+                            set(&GUIDE, true);
+                        }
+                        cx.notify();
+                    })),
+                ),
+        )
     }
 }
-

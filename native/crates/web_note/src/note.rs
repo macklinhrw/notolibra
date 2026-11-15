@@ -45,7 +45,12 @@ pub fn make_note(extracted: &Extracted, url: &str) -> Note {
     let html = extracted.selection.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&extracted.content);
     let converted = crate::convert(html, Some(url));
     let mut properties = vec![format!("source: {}", quote(url))];
-    for (key, value) in [("author", one_line(&extracted.author)), ("published", published(&extracted.published)), ("site", one_line(&extracted.site)), ("description", one_line(&extracted.description))] {
+    for (key, value) in [
+        ("author", one_line(&extracted.author)),
+        ("published", published(&extracted.published)),
+        ("site", one_line(&extracted.site)),
+        ("description", one_line(&extracted.description)),
+    ] {
         if !value.is_empty() {
             properties.push(format!("{key}: {}", quote(&value)));
         }
@@ -109,7 +114,8 @@ pub fn file_title(title: &str, domain: &str, url: &str) -> String {
 fn published(raw: &str) -> String {
     let raw = one_line(raw);
     let bytes = raw.as_bytes();
-    let iso = bytes.len() >= 10 && bytes[..10].iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
+    let iso =
+        bytes.len() >= 10 && bytes[..10].iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() });
     if iso { raw[..10].to_owned() } else { raw }
 }
 
@@ -150,7 +156,12 @@ mod tests {
 
     #[test]
     fn a_selection_is_saved_instead_of_the_page() {
-        let extracted = Extracted { content: "<p>Whole page</p>".into(), selection: Some("<p>Just this</p>".into()), title: "T".into(), ..Default::default() };
+        let extracted = Extracted {
+            content: "<p>Whole page</p>".into(),
+            selection: Some("<p>Just this</p>".into()),
+            title: "T".into(),
+            ..Default::default()
+        };
         assert!(make_note(&extracted, "https://example.com/").text.ends_with("---\nJust this\n"));
     }
 

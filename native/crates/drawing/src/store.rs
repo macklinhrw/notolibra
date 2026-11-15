@@ -11,9 +11,9 @@
 //! reads it on nearly every operation, and re-sorting thousands of shapes on each pointer move of
 //! a stroke (as the TypeScript's lazily rebuilt `all()` does) would be the hot spot.
 
-use crate::model::{by_index, PageRecord, Shape};
-use canvas_core::history::{Record, Store};
+use crate::model::{PageRecord, Shape, by_index};
 pub use canvas_core::history::{Change, Source};
+use canvas_core::history::{Record, Store};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -207,7 +207,8 @@ impl DrawingStore {
             }
         }
         if pages {
-            self.pages = self.inner.iter().filter_map(|entry| if let Entry::Page(page) = &**entry { Some(page.clone()) } else { None }).collect();
+            self.pages =
+                self.inner.iter().filter_map(|entry| if let Entry::Page(page) = &**entry { Some(page.clone()) } else { None }).collect();
             self.pages.sort_by(|a, b| a.index.cmp(&b.index));
         }
         self.changes.extend(changes);

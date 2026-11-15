@@ -4,7 +4,9 @@
 //! focus, bullet focus, embeds and Reading view, and notes with reminders,
 //! frontmatter and link definitions.
 
-use live_preview::{Decorations, PreviewInput, SelectionRange, block_lines, doc_context, line_ranges, preview_decorations, preview_decorations_lines};
+use live_preview::{
+    Decorations, PreviewInput, SelectionRange, block_lines, doc_context, line_ranges, preview_decorations, preview_decorations_lines,
+};
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -107,10 +109,26 @@ fn golden_notes_by_lines() {
 #[test]
 fn reminders_frontmatter_and_definitions_by_lines() {
     let pieces = [
-        "---\ntitle: x\n---\n", "@reminder 2026-09-27 20:58 Check the oven", "@reminder 2026-09-27 20:58:40 x 🔁 every day", "```\n", "~~~\n", "  ```js\n",
-        "`@reminder 2026-01-01 10:00 in code`", "[a]: /url \"t\"\n", "[a] and [b][a] and ![i][a]\n", "- [ ] task @reminder 2026-10-01 09:00 go\n", "> quote [[link]] #tag\n",
-        "| a | b |\n| - | - |\n| @reminder 2026-01-01 10:00 c | ==hi== |\n", "text ^block-id\n", "$x^2$ and $$y$$\n", "\n", "\n\n", "# Head\n", "    code\n",
-        "<div>\n", "[[Note#^id]] ![[img.png|200]]\n",
+        "---\ntitle: x\n---\n",
+        "@reminder 2026-09-27 20:58 Check the oven",
+        "@reminder 2026-09-27 20:58:40 x 🔁 every day",
+        "```\n",
+        "~~~\n",
+        "  ```js\n",
+        "`@reminder 2026-01-01 10:00 in code`",
+        "[a]: /url \"t\"\n",
+        "[a] and [b][a] and ![i][a]\n",
+        "- [ ] task @reminder 2026-10-01 09:00 go\n",
+        "> quote [[link]] #tag\n",
+        "| a | b |\n| - | - |\n| @reminder 2026-01-01 10:00 c | ==hi== |\n",
+        "text ^block-id\n",
+        "$x^2$ and $$y$$\n",
+        "\n",
+        "\n\n",
+        "# Head\n",
+        "    code\n",
+        "<div>\n",
+        "[[Note#^id]] ![[img.png|200]]\n",
     ];
     let mut rng = Rng(77);
     for index in 0..1500 {
@@ -129,10 +147,7 @@ fn reminders_frontmatter_and_definitions_by_lines() {
 /// Definitions are found where the full walk finds them.
 #[test]
 fn references_match_every_node() {
-    let texts = [
-        "[a]: /1\n\n- [b]: /2\n\n> [c]: /3\n>\n> - [d]: /4\n\n[a]: /5\n",
-        "1. x\n\n   [e]: /6\n\n```\n[f]: /no\n```\n",
-    ];
+    let texts = ["[a]: /1\n\n- [b]: /2\n\n> [c]: /3\n>\n> - [d]: /4\n\n[a]: /5\n", "1. x\n\n   [e]: /6\n\n```\n[f]: /no\n```\n"];
     for text in texts {
         let tree = markdown::parse(text);
         let mut naive = std::collections::HashMap::new();
@@ -141,11 +156,13 @@ fn references_match_every_node() {
                 && let (Some(label), Some(url)) = (node.child(markdown::NodeKind::LinkLabel), node.child(markdown::NodeKind::URL))
             {
                 let label = &text[label.from() as usize + 1..label.to() as usize - 1];
-                naive.insert(label.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase(), text[url.from() as usize..url.to() as usize].to_owned());
+                naive.insert(
+                    label.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase(),
+                    text[url.from() as usize..url.to() as usize].to_owned(),
+                );
             }
         }
         assert!(!naive.is_empty());
         assert_eq!(doc_context(text, &tree).references, naive, "{text:?}");
     }
 }
-

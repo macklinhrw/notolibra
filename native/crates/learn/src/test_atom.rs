@@ -193,7 +193,12 @@ impl TestAtom {
     /// placement asks only some of its candidates and stops at its time
     /// budget ([`crate::placement::BUDGET_SECONDS`]), so it takes at most that.
     pub fn minutes(&self) -> u32 {
-        let seconds: u32 = self.questions.iter().filter(|q| q.is_supported() && !q.is_answered()).map(|q| q.time.unwrap_or(DEFAULT_QUESTION_MINUTES * 60)).sum();
+        let seconds: u32 = self
+            .questions
+            .iter()
+            .filter(|q| q.is_supported() && !q.is_answered())
+            .map(|q| q.time.unwrap_or(DEFAULT_QUESTION_MINUTES * 60))
+            .sum();
         let seconds = if self.kind == TestKind::Placement { seconds.min(crate::placement::BUDGET_SECONDS) } else { seconds };
         seconds.div_ceil(60)
     }
@@ -310,7 +315,11 @@ pub fn grade(test: &TestAtom) -> Vec<Grade> {
     skills
         .into_iter()
         .filter_map(|skill| {
-            let mine: Vec<&Question> = test.questions.iter().filter(|q| rated(q) && test.objective_of(q).is_some_and(|o| crate::props::same_name(o, &skill))).collect();
+            let mine: Vec<&Question> = test
+                .questions
+                .iter()
+                .filter(|q| rated(q) && test.objective_of(q).is_some_and(|o| crate::props::same_name(o, &skill)))
+                .collect();
             let score = weighted(mine.iter().copied())?;
             let correct = mine.iter().filter_map(|q| q.grade()).sum::<f32>();
             let mean_difficulty = mine.iter().map(|q| f32::from(q.difficulty)).sum::<f32>() / mine.len() as f32;
@@ -323,14 +332,21 @@ pub fn grade(test: &TestAtom) -> Vec<Grade> {
 /// `props::set` on a new test's note).
 pub fn recheck_properties(targets: &[String]) -> Vec<(&'static str, note_model::frontmatter::PropertyValue)> {
     use note_model::frontmatter::PropertyValue;
-    vec![("recheck", PropertyValue::Bool(true)), ("targets", PropertyValue::List(targets.iter().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect()))]
+    vec![
+        ("recheck", PropertyValue::Bool(true)),
+        ("targets", PropertyValue::List(targets.iter().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()).collect())),
+    ]
 }
 
 /// A new test's note: its questions, or one template question per skill
 /// for a test written by hand.
 pub fn new_note(kind: TestKind, title: &str, lesson: &str, skills: &[(String, Option<Bloom>)], questions: Option<&str>) -> String {
     let tests = skills.iter().map(|(s, _)| json_string(&link(s))).collect::<Vec<_>>().join(", ");
-    let mut out = format!("---\ntype: test-atom\nlesson: {}\nkind: {}\ntests: [{tests}]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n---\n# {title}\n\n", json_string(&link(lesson)), kind.id());
+    let mut out = format!(
+        "---\ntype: test-atom\nlesson: {}\nkind: {}\ntests: [{tests}]\nstatus: pending\nstarted: null\ntaken: null\nscore: null\n---\n# {title}\n\n",
+        json_string(&link(lesson)),
+        kind.id()
+    );
     match questions {
         Some(questions) => out.push_str(questions),
         None => {
@@ -376,7 +392,10 @@ mod tests {
         assert_eq!(test.next_question(), None);
         let grades = grade(&test);
         assert_eq!(grades.len(), 1);
-        assert_eq!((grades[0].skill.as_str(), grades[0].correct, grades[0].answered, grades[0].rating), ("Chain rule", 1., 2, Rating::Again));
+        assert_eq!(
+            (grades[0].skill.as_str(), grades[0].correct, grades[0].answered, grades[0].rating),
+            ("Chain rule", 1., 2, Rating::Again)
+        );
         assert!((grades[0].score - 2. / 6.).abs() < 1e-6);
         assert_eq!(test.questions[0].response.as_ref().map(|r| r.thoughts.as_str()), Some("thinking"));
     }
@@ -400,16 +419,24 @@ mod tests {
         // A lucky answer is left out of the rating: the other one decides it.
         let lucky = answer(&answer(&quiz(), 0, 1, false), 1, 1, true);
         let start = lucky.len() - body(&lucky).len();
-        let lucky = format!("{}{}", &lucky[..start], crate::question::with_diagnosis(body(&lucky), 1, Some(crate::measure::State::Lucky), None).unwrap());
+        let lucky = format!(
+            "{}{}",
+            &lucky[..start],
+            crate::question::with_diagnosis(body(&lucky), 1, Some(crate::measure::State::Lucky), None).unwrap()
+        );
         let grades = grade(&TestAtom::parse("t.md", &lucky).unwrap());
         assert_eq!((grades[0].answered, grades[0].rating), (1, Rating::Again));
     }
 
     #[test]
     fn placements_and_rechecks_read_back() {
-        let text = new_note(TestKind::Placement, "Placement", "Calculus", &[("A".into(), None)], None).replace("status: pending", "status: pending\nrecheck: true\ntargets: [\"reused nodes\", \"the sign\"]");
+        let text = new_note(TestKind::Placement, "Placement", "Calculus", &[("A".into(), None)], None)
+            .replace("status: pending", "status: pending\nrecheck: true\ntargets: [\"reused nodes\", \"the sign\"]");
         let test = TestAtom::parse("p.md", &text).unwrap();
-        assert_eq!((test.kind, test.recheck, test.targets.clone()), (TestKind::Placement, true, vec!["reused nodes".to_owned(), "the sign".to_owned()]));
+        assert_eq!(
+            (test.kind, test.recheck, test.targets.clone()),
+            (TestKind::Placement, true, vec!["reused nodes".to_owned(), "the sign".to_owned()])
+        );
         assert_eq!(TestKind::parse("diagnostic"), Some(TestKind::Diagnostic));
         assert!(!TestAtom::parse("q.md", &quiz()).unwrap().recheck);
         let written = crate::props::set(&quiz(), &recheck_properties(&["the sign".into()])).unwrap();

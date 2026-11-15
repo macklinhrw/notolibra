@@ -28,14 +28,21 @@ fn substitute(music: &Music, variables: &[(String, Music)], depth: usize) -> Res
             substitute(value, variables, depth + 1)?
         }
         Music::Sequential(items) => Music::Sequential(items.iter().map(sub).collect::<Result<_, _>>()?),
-        Music::Simultaneous { parts, voices } => Music::Simultaneous { parts: parts.iter().map(sub).collect::<Result<_, _>>()?, voices: *voices },
+        Music::Simultaneous { parts, voices } => {
+            Music::Simultaneous { parts: parts.iter().map(sub).collect::<Result<_, _>>()?, voices: *voices }
+        }
         Music::Relative { start, body } => Music::Relative { start: *start, body: Box::new(sub(body)?) },
         Music::Fixed { start, body } => Music::Fixed { start: *start, body: Box::new(sub(body)?) },
-        Music::Context { kind, name, with, body } => Music::Context { kind: *kind, name: name.clone(), with: with.clone(), body: Box::new(sub(body)?) },
-        Music::LyricsTo { voice, lyrics } => Music::LyricsTo { voice: voice.clone(), lyrics: Box::new(sub(lyrics)?) },
-        Music::Repeat { volta, times, body, alternatives } => {
-            Music::Repeat { volta: *volta, times: *times, body: Box::new(sub(body)?), alternatives: alternatives.iter().map(sub).collect::<Result<_, _>>()? }
+        Music::Context { kind, name, with, body } => {
+            Music::Context { kind: *kind, name: name.clone(), with: with.clone(), body: Box::new(sub(body)?) }
         }
+        Music::LyricsTo { voice, lyrics } => Music::LyricsTo { voice: voice.clone(), lyrics: Box::new(sub(lyrics)?) },
+        Music::Repeat { volta, times, body, alternatives } => Music::Repeat {
+            volta: *volta,
+            times: *times,
+            body: Box::new(sub(body)?),
+            alternatives: alternatives.iter().map(sub).collect::<Result<_, _>>()?,
+        },
         Music::Tuplet { num, den, body } => Music::Tuplet { num: *num, den: *den, body: Box::new(sub(body)?) },
         Music::Grace { kind, body } => Music::Grace { kind, body: Box::new(sub(body)?) },
         Music::Lyrics { music, verses } => Music::Lyrics { music: Box::new(sub(music)?), verses: verses.clone() },

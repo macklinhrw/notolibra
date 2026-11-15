@@ -25,9 +25,9 @@
 //!   lesson makes an [`EdgeKind::Across`] edge.
 
 use crate::atom::Kind;
+use crate::cards::GroupKey;
 use crate::graph::GraphItem;
 use crate::library::LessonData;
-use crate::cards::GroupKey;
 use crate::props::same_name;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,7 +94,10 @@ pub fn build(lessons: &[&LessonData]) -> Map {
             .iter()
             .map(|&i| {
                 let a = &data.atoms[i];
-                (a.title.clone(), a.requires.iter().filter(|r| data.atom_named(r).is_some_and(|j| data.atoms[j].kind == Kind::Skill)).cloned().collect())
+                (
+                    a.title.clone(),
+                    a.requires.iter().filter(|r| data.atom_named(r).is_some_and(|j| data.atoms[j].kind == Kind::Skill)).cloned().collect(),
+                )
             })
             .collect();
         let sequence: Vec<String> = data.lesson.sequence.clone();
@@ -104,7 +107,15 @@ pub fn build(lessons: &[&LessonData]) -> Map {
         for (k, &i) in skills.iter().enumerate() {
             here[i] = nodes.len();
             let place = layout.nodes[k];
-            nodes.push(MapNode { lesson: li, item: GraphItem::Atom(i), kind: MapKind::Skill, parent: None, depth: place.column, row: place.row as f32, group: None });
+            nodes.push(MapNode {
+                lesson: li,
+                item: GraphItem::Atom(i),
+                kind: MapKind::Skill,
+                parent: None,
+                depth: place.column,
+                row: place.row as f32,
+                group: None,
+            });
         }
         atom_node.push(here);
     }
@@ -195,19 +206,42 @@ pub fn build(lessons: &[&LessonData]) -> Map {
                     }
                 };
                 groups.insert(key.clone());
-                moons.push((0, usize::MAX - 1, i, MapNode { lesson: li, item: GraphItem::Atom(i), kind: MapKind::Cards, parent, depth, row, group: Some(key) }));
+                moons.push((
+                    0,
+                    usize::MAX - 1,
+                    i,
+                    MapNode { lesson: li, item: GraphItem::Atom(i), kind: MapKind::Cards, parent, depth, row, group: Some(key) },
+                ));
                 continue;
             }
             let parent = atom.requires.iter().find_map(|r| skill_in_lesson(r));
             let (depth, row) = parent.map_or((0, 0.), |p| (nodes[p].depth, nodes[p].row));
-            moons.push((0, order(li, &atom.title), i, MapNode { lesson: li, item: GraphItem::Atom(i), kind: MapKind::Memory, parent, depth, row, group: None }));
+            moons.push((
+                0,
+                order(li, &atom.title),
+                i,
+                MapNode { lesson: li, item: GraphItem::Atom(i), kind: MapKind::Memory, parent, depth, row, group: None },
+            ));
         }
         let mut hubs: Vec<(MapNode, Vec<usize>)> = Vec::new();
         for (ti, test) in data.tests.iter().enumerate() {
             let tested: Vec<usize> = dedup(test.tests.iter().filter_map(|s| skill_in_lesson(s)).collect());
             if tested.len() == 1 {
                 let p = tested[0];
-                moons.push((1, usize::MAX, ti, MapNode { lesson: li, item: GraphItem::Test(ti), kind: MapKind::Test, parent: Some(p), depth: nodes[p].depth, row: nodes[p].row, group: None }));
+                moons.push((
+                    1,
+                    usize::MAX,
+                    ti,
+                    MapNode {
+                        lesson: li,
+                        item: GraphItem::Test(ti),
+                        kind: MapKind::Test,
+                        parent: Some(p),
+                        depth: nodes[p].depth,
+                        row: nodes[p].row,
+                        group: None,
+                    },
+                ));
             } else {
                 hubs.push((hub(li, GraphItem::Test(ti), MapKind::Test, &tested, &nodes), tested));
             }
@@ -272,7 +306,8 @@ mod tests {
         );
         let map = build(&[&data]);
         let skill = |t: &str| map.nodes.iter().position(|n| n.item == GraphItem::Atom(data.atom_named(t).unwrap())).unwrap();
-        let (limits, derivatives, chain, memory) = (skill("Limits"), skill("Derivatives"), skill("Chain rule"), skill("Definition of a limit"));
+        let (limits, derivatives, chain, memory) =
+            (skill("Limits"), skill("Derivatives"), skill("Chain rule"), skill("Definition of a limit"));
         assert_eq!(map.nodes[memory].parent, Some(limits));
         assert_eq!(map.nodes[memory].kind, MapKind::Memory);
         assert_eq!(map.edges, vec![(limits, derivatives, EdgeKind::Requires), (derivatives, chain, EdgeKind::Requires)]);

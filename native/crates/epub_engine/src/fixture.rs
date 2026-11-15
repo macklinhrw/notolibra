@@ -102,7 +102,6 @@ pub fn write(path: &Path) -> std::io::Result<()> {
     std::fs::File::create(path)?.write_all(&zip(&entries))
 }
 
-
 /// The container and a package for the other generated books.
 fn book(opf: String, mut files: Vec<(String, Vec<u8>)>) -> Vec<u8> {
     let mut entries: Vec<(String, Vec<u8>)> = vec![
@@ -115,9 +114,31 @@ fn book(opf: String, mut files: Vec<(String, Vec<u8>)>) -> Vec<u8> {
     zip(&borrowed)
 }
 
-fn package(id: &str, title: &str, language: &str, meta: &str, items: &[(&str, &str, &str)], spine_attrs: &str, itemrefs: &[(&str, &str)]) -> String {
-    let manifest: String = items.iter().map(|(id, href, kind)| format!(r#"<item id="{id}" href="{href}" media-type="{kind}"{}/>"#, if *id == "nav" { r#" properties="nav""# } else { "" })).collect();
-    let spine: String = itemrefs.iter().map(|(id, properties)| if properties.is_empty() { format!(r#"<itemref idref="{id}"/>"#) } else { format!(r#"<itemref idref="{id}" properties="{properties}"/>"#) }).collect();
+fn package(
+    id: &str,
+    title: &str,
+    language: &str,
+    meta: &str,
+    items: &[(&str, &str, &str)],
+    spine_attrs: &str,
+    itemrefs: &[(&str, &str)],
+) -> String {
+    let manifest: String = items
+        .iter()
+        .map(|(id, href, kind)| {
+            format!(r#"<item id="{id}" href="{href}" media-type="{kind}"{}/>"#, if *id == "nav" { r#" properties="nav""# } else { "" })
+        })
+        .collect();
+    let spine: String = itemrefs
+        .iter()
+        .map(|(id, properties)| {
+            if properties.is_empty() {
+                format!(r#"<itemref idref="{id}"/>"#)
+            } else {
+                format!(r#"<itemref idref="{id}" properties="{properties}"/>"#)
+            }
+        })
+        .collect();
     format!(
         r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id" prefix="rendition: http://www.idpf.org/vocab/rendition/#"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">{id}</dc:identifier><dc:title>{title}</dc:title><dc:language>{language}</dc:language>{meta}</metadata><manifest>{manifest}</manifest><spine{spine_attrs}>{spine}</spine></package>"#
     )
@@ -145,10 +166,31 @@ const ARABIC: &str = "القراءة حوار مع فكرة. نتوقف، ونع
 pub fn write_kind(path: &Path, kind: &str) -> std::io::Result<()> {
     let data = match kind {
         "rtl" => {
-            let chapter = |n: usize| format!(r#"<html xmlns="http://www.w3.org/1999/xhtml" lang="ar" dir="rtl"><head><title>الفصل {n}</title></head><body><h1>الفصل {n}</h1>{}</body></html>"#, (0..30).map(|_| format!("<p>{ARABIC}</p>")).collect::<String>());
+            let chapter = |n: usize| {
+                format!(
+                    r#"<html xmlns="http://www.w3.org/1999/xhtml" lang="ar" dir="rtl"><head><title>الفصل {n}</title></head><body><h1>الفصل {n}</h1>{}</body></html>"#,
+                    (0..30).map(|_| format!("<p>{ARABIC}</p>")).collect::<String>()
+                )
+            };
             book(
-                package("rtl", "كتاب الانتباه", "ar", "", &[("nav", "nav.xhtml", "application/xhtml+xml"), ("one", "one.xhtml", "application/xhtml+xml"), ("two", "two.xhtml", "application/xhtml+xml")], r#" page-progression-direction="rtl""#, &[("one", ""), ("two", "")]),
-                vec![("OEBPS/nav.xhtml".into(), nav(&[("one.xhtml", "الفصل 1"), ("two.xhtml", "الفصل 2")])), ("OEBPS/one.xhtml".into(), chapter(1).into_bytes()), ("OEBPS/two.xhtml".into(), chapter(2).into_bytes())],
+                package(
+                    "rtl",
+                    "كتاب الانتباه",
+                    "ar",
+                    "",
+                    &[
+                        ("nav", "nav.xhtml", "application/xhtml+xml"),
+                        ("one", "one.xhtml", "application/xhtml+xml"),
+                        ("two", "two.xhtml", "application/xhtml+xml"),
+                    ],
+                    r#" page-progression-direction="rtl""#,
+                    &[("one", ""), ("two", "")],
+                ),
+                vec![
+                    ("OEBPS/nav.xhtml".into(), nav(&[("one.xhtml", "الفصل 1"), ("two.xhtml", "الفصل 2")])),
+                    ("OEBPS/one.xhtml".into(), chapter(1).into_bytes()),
+                    ("OEBPS/two.xhtml".into(), chapter(2).into_bytes()),
+                ],
             )
         }
         "fixed" | "fixed-rtl" => {
@@ -161,7 +203,8 @@ pub fn write_kind(path: &Path, kind: &str) -> std::io::Result<()> {
                 items.push((id.as_str(), href.as_str(), "application/xhtml+xml"));
             }
             // The fourth page is a centred plate.
-            let itemrefs: Vec<(&str, &str)> = ids.iter().enumerate().map(|(i, id)| (id.as_str(), if i == 3 { "rendition:page-spread-center" } else { "" })).collect();
+            let itemrefs: Vec<(&str, &str)> =
+                ids.iter().enumerate().map(|(i, id)| (id.as_str(), if i == 3 { "rendition:page-spread-center" } else { "" })).collect();
             let files = (1..=7)
                 .map(|n| {
                     let page = format!(
@@ -173,13 +216,23 @@ pub fn write_kind(path: &Path, kind: &str) -> std::io::Result<()> {
                 .chain(std::iter::once(("OEBPS/nav.xhtml".to_owned(), nav(&[("p1.xhtml", "Page 1"), ("p4.xhtml", "Plate")]))))
                 .collect();
             book(
-                package(kind, "Fixed pages", "en", r#"<meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">auto</meta>"#, &items, if rtl { r#" page-progression-direction="rtl""# } else { "" }, &itemrefs),
+                package(
+                    kind,
+                    "Fixed pages",
+                    "en",
+                    r#"<meta property="rendition:layout">pre-paginated</meta><meta property="rendition:spread">auto</meta>"#,
+                    &items,
+                    if rtl { r#" page-progression-direction="rtl""# } else { "" },
+                    &itemrefs,
+                ),
                 files,
             )
         }
         "breaks" => {
             let words = "Extraordinary circumstances notwithstanding, the consideration of understanding requires uncharacteristically conscientious collaboration.";
-            let chapter = |n: usize, attribute: &str| format!(r#"<h2{attribute}>Chapter {n}</h2>{}"#, (0..4).map(|_| format!("<p>{words} {PROSE}</p>")).collect::<String>());
+            let chapter = |n: usize, attribute: &str| {
+                format!(r#"<h2{attribute}>Chapter {n}</h2>{}"#, (0..4).map(|_| format!("<p>{words} {PROSE}</p>")).collect::<String>())
+            };
             let body = format!(
                 r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Breaks</title><link rel="stylesheet" href="style.css"/></head><body>{}{}{}</body></html>"#,
                 chapter(1, ""),
@@ -187,7 +240,19 @@ pub fn write_kind(path: &Path, kind: &str) -> std::io::Result<()> {
                 chapter(3, r#" class="inline" style="break-before: column""#)
             );
             book(
-                package("breaks", "Breaks and Hyphens", "en", "", &[("nav", "nav.xhtml", "application/xhtml+xml"), ("one", "one.xhtml", "application/xhtml+xml"), ("style", "style.css", "text/css")], "", &[("one", "")]),
+                package(
+                    "breaks",
+                    "Breaks and Hyphens",
+                    "en",
+                    "",
+                    &[
+                        ("nav", "nav.xhtml", "application/xhtml+xml"),
+                        ("one", "one.xhtml", "application/xhtml+xml"),
+                        ("style", "style.css", "text/css"),
+                    ],
+                    "",
+                    &[("one", "")],
+                ),
                 vec![
                     ("OEBPS/nav.xhtml".into(), nav(&[("one.xhtml", "Chapters")])),
                     ("OEBPS/one.xhtml".into(), body.into_bytes()),

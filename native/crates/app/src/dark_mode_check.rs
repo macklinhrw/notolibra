@@ -22,8 +22,8 @@
 //! The theme change needs `NOTOLIBRA_VAULT` to be a scratch vault under the
 //! temporary directory (it saves the vault's theme); without one it's skipped.
 
-use crate::browser_pane::BrowserPane;
 use crate::browser_engine::{PageHandle, SharedPage};
+use crate::browser_pane::BrowserPane;
 use gpui_kit::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -177,7 +177,11 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         Some((at, background)) => {
             let first = background.map(|[r, g, b]| (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.).unwrap_or(-1.);
             check.expect("first frame dark", (0. ..0.2).contains(&first), format!("shown after {at:?} with background {background:?}"));
-            check.expect("no light frame after", brightest_after < 0.2, format!("brightest background in the next 2 s: {brightest_after:.2}"));
+            check.expect(
+                "no light frame after",
+                brightest_after < 0.2,
+                format!("brightest background in the next 2 s: {brightest_after:.2}"),
+            );
         }
         None => check.expect("first page shown", false, "never shown"),
     }
@@ -203,7 +207,10 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
                     "/dark" => DARK_PAGE.to_owned(),
                     _ => LIGHT_PAGE.replace("__FRAMES__", &FRAMES.replace("__PORT__", &port.to_string())),
                 };
-                let response = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
                 let _ = stream.write_all(response.as_bytes());
             });
         }
@@ -218,7 +225,14 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
             run_in_frames(&handle, &script);
         }
         executor.timer(Duration::from_millis(400)).await;
-        let reports: Vec<Report> = page.lock().unwrap().test_reports.iter().filter_map(|r| serde_json::from_str(r).ok()).filter(|r: &Report| r.tag == tag).collect();
+        let reports: Vec<Report> = page
+            .lock()
+            .unwrap()
+            .test_reports
+            .iter()
+            .filter_map(|r| serde_json::from_str(r).ok())
+            .filter(|r: &Report| r.tag == tag)
+            .collect();
         for r in &reports {
             log::info!("dark: {tag} {} bg {} text {} dark reader {}", r.frame, r.bg, r.text, r.on);
         }
@@ -249,18 +263,29 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
         brightest
     };
     let frame = |reports: &[Report], name: &str| reports.iter().find(|r| r.frame == name).cloned();
-    let is_dark = |r: &Option<Report>| r.as_ref().is_some_and(|r| (0. ..0.25).contains(&lightness(&r.bg)) && lightness(&r.text) > 0.5 && r.on);
+    let is_dark =
+        |r: &Option<Report>| r.as_ref().is_some_and(|r| (0. ..0.25).contains(&lightness(&r.bg)) && lightness(&r.text) > 0.5 && r.on);
     let is_light = |r: &Option<Report>| r.as_ref().is_some_and(|r| lightness(&r.bg) > 0.9 && lightness(&r.text) < 0.3 && !r.on);
     let all_dark = |reports: &[Report]| ["main", "cross", "srcdoc"].iter().all(|name| is_dark(&frame(reports, name)));
     let all_light = |reports: &[Report]| ["main", "cross", "srcdoc"].iter().all(|name| is_light(&frame(reports, name)));
-    let summary = |reports: &[Report]| reports.iter().map(|r| format!("{} {} / {}{}", r.frame, r.bg, r.text, if r.on { " (dark reader)" } else { "" })).collect::<Vec<_>>().join("; ");
+    let summary = |reports: &[Report]| {
+        reports
+            .iter()
+            .map(|r| format!("{} {} / {}{}", r.frame, r.bg, r.text, if r.on { " (dark reader)" } else { "" }))
+            .collect::<Vec<_>>()
+            .join("; ")
+    };
     let theme_bg = hex_rgb(&colors.background);
 
     // 2. A light page with frames: dark in every frame, in the theme's colours.
     let brightest = navigate(&light, cx).await;
     let on = probe("on", cx).await;
     check.expect("light page dark in every frame", all_dark(&on), summary(&on));
-    check.expect("theme background", frame(&on, "main").is_some_and(|r| r.bg == theme_bg), format!("main {:?}, theme {theme_bg}", frame(&on, "main").map(|r| r.bg)));
+    check.expect(
+        "theme background",
+        frame(&on, "main").is_some_and(|r| r.bg == theme_bg),
+        format!("main {:?}, theme {theme_bg}", frame(&on, "main").map(|r| r.bg)),
+    );
     check.expect("no light frame while loading", brightest < 0.25, format!("brightest background {brightest:.2}"));
     save_picture(window, path, "dark-page-on", cx);
     popover_picture(&browser, window, path, &format!("dark-popover-{}", theme_name(cx)), cx).await;
@@ -300,14 +325,20 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     check.expect("global on, live", all_dark(&on_again), summary(&on_again));
 
     // 6. A theme change re-colours open pages.
-    let vault = std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
+    let vault =
+        std::env::var_os("NOTOLIBRA_VAULT").map(PathBuf::from).filter(|v| v.starts_with(std::env::temp_dir()) || v.starts_with("/tmp"));
     if vault.is_some() {
         let before = cx.update(|cx| crate::appearance::settings(cx).theme);
         let _ = cx.update(|cx| crate::appearance::choose_theme(note_model::palette::ThemeId::Gruvbox, cx));
         timer(1000).await;
         let gruvbox = probe("theme", cx).await;
-        let expected = hex_rgb(&crate::dark_mode::theme_colors(&crate::appearance::Colors::new(note_model::palette::ThemeId::Gruvbox)).background);
-        check.expect("theme change, live", frame(&gruvbox, "main").is_some_and(|r| r.bg == expected) && all_dark(&gruvbox), format!("expected {expected}; {}", summary(&gruvbox)));
+        let expected =
+            hex_rgb(&crate::dark_mode::theme_colors(&crate::appearance::Colors::new(note_model::palette::ThemeId::Gruvbox)).background);
+        check.expect(
+            "theme change, live",
+            frame(&gruvbox, "main").is_some_and(|r| r.bg == expected) && all_dark(&gruvbox),
+            format!("expected {expected}; {}", summary(&gruvbox)),
+        );
         save_picture(window, path, "dark-page-gruvbox", cx);
         popover_picture(&browser, window, path, "dark-popover-gruvbox", cx).await;
         let _ = cx.update(|cx| crate::appearance::choose_theme(before, cx));
@@ -327,9 +358,15 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     // Brightness 70% and sepia dim the text too (to about 0.48 lightness),
     // so these frames are dark with text well above the background rather
     // than above `is_dark`'s 0.5.
-    let dimmed_dark = |r: &Option<Report>| r.as_ref().is_some_and(|r| (0. ..0.25).contains(&lightness(&r.bg)) && lightness(&r.text) > lightness(&r.bg) + 0.3 && r.on);
+    let dimmed_dark = |r: &Option<Report>| {
+        r.as_ref().is_some_and(|r| (0. ..0.25).contains(&lightness(&r.bg)) && lightness(&r.text) > lightness(&r.bg) + 0.3 && r.on)
+    };
     let all_dimmed = ["main", "cross", "srcdoc"].iter().all(|name| dimmed_dark(&frame(&filtered, name)));
-    check.expect("filters, live", frame(&filtered, "main").is_some_and(|r| Some(&r.bg) != base.as_ref()) && all_dimmed, format!("base {base:?}; {}", summary(&filtered)));
+    check.expect(
+        "filters, live",
+        frame(&filtered, "main").is_some_and(|r| Some(&r.bg) != base.as_ref()) && all_dimmed,
+        format!("base {base:?}; {}", summary(&filtered)),
+    );
     crate::dark_mode::update(true, |settings| settings.mode = crate::dark_reader::Mode::Light);
     timer(800).await;
     let dimmed = probe("light-mode", cx).await;
@@ -362,23 +399,55 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
                     window.dispatch_event(input, cx);
                 });
             };
-            send(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position: at(0.5), modifiers: Modifiers::default(), click_count: 1, first_mouse: false }), cx);
+            send(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at(0.5),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
             frame_now(cx);
             for step in 1..=5 {
-                send(PlatformInput::MouseMove(MouseMoveEvent { position: at(0.5 - 0.05 * step as f32), pressed_button: Some(MouseButton::Left), modifiers: Modifiers::default() }), cx);
+                send(
+                    PlatformInput::MouseMove(MouseMoveEvent {
+                        position: at(0.5 - 0.05 * step as f32),
+                        pressed_button: Some(MouseButton::Left),
+                        modifiers: Modifiers::default(),
+                    }),
+                    cx,
+                );
                 frame_now(cx);
                 timer(16).await;
             }
             timer(600).await;
             let during = (crate::dark_mode::settings().brightness, frame(&probe("dragging", cx).await, "main").map(|r| r.bg));
-            send(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at(0.25), modifiers: Modifiers::default(), click_count: 1 }), cx);
+            send(
+                PlatformInput::MouseUp(MouseUpEvent {
+                    button: MouseButton::Left,
+                    position: at(0.25),
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                }),
+                cx,
+            );
             frame_now(cx);
-            let saved = std::fs::read_to_string(crate::vaults::support_dir().map(|dir| dir.join(crate::dark_mode::SETTINGS_FILE)).unwrap_or_default()).unwrap_or_default();
+            let saved = std::fs::read_to_string(
+                crate::vaults::support_dir().map(|dir| dir.join(crate::dark_mode::SETTINGS_FILE)).unwrap_or_default(),
+            )
+            .unwrap_or_default();
             let value = crate::dark_mode::settings().brightness;
             check.expect(
                 "popover slider",
                 (70..=80).contains(&value) && during.1.as_ref() != Some(&theme_bg) && saved.contains(&format!("\"brightness\": {value}")),
-                format!("brightness {value} (while dragged {} with background {:?}), saved: {}", during.0, during.1, saved.contains(&format!("\"brightness\": {value}"))),
+                format!(
+                    "brightness {value} (while dragged {} with background {:?}), saved: {}",
+                    during.0,
+                    during.1,
+                    saved.contains(&format!("\"brightness\": {value}"))
+                ),
             );
             save_picture(window, path, "dark-popover-dragged", cx);
         }
@@ -387,7 +456,12 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     cx.update(|cx| browser.update(cx, |pane, cx| pane.set_dark_popover_for_test(false, cx)));
     crate::dark_mode::update(true, |settings| settings.reset_theme());
 
-    log::info!("dark: {} passed, {} failed{}", check.passed.len(), check.failed.len(), if check.failed.is_empty() { String::new() } else { format!(" ({})", check.failed.join(", ")) });
+    log::info!(
+        "dark: {} passed, {} failed{}",
+        check.passed.len(),
+        check.failed.len(),
+        if check.failed.is_empty() { String::new() } else { format!(" ({})", check.failed.join(", ")) }
+    );
     let _ = std::fs::remove_dir_all(std::env::temp_dir().join(format!("notolibra-dark-test-{}", std::process::id())));
 }
 

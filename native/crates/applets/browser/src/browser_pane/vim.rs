@@ -33,9 +33,31 @@ use gpui_kit::*;
 
 actions!(
     browser_pane,
-    [MediaPlayPause, MediaMute, SeekBack, SeekForward, 
-        ScrollDown, ScrollUp, ScrollLeft, ScrollRight, HalfPageDown, HalfPageUp, ScrollToTop, ScrollToBottom, LinkHints, LinkHintsNewTab, CopyUrl, FocusFirstInput, Passthrough, OpenCopiedUrl,
-        CopyLinkHint, CopyMarkdownLink, OpenCopiedUrlInNewTab, NextPageLink, PreviousPageLink, UpUrl
+    [
+        MediaPlayPause,
+        MediaMute,
+        SeekBack,
+        SeekForward,
+        ScrollDown,
+        ScrollUp,
+        ScrollLeft,
+        ScrollRight,
+        HalfPageDown,
+        HalfPageUp,
+        ScrollToTop,
+        ScrollToBottom,
+        LinkHints,
+        LinkHintsNewTab,
+        CopyUrl,
+        FocusFirstInput,
+        Passthrough,
+        OpenCopiedUrl,
+        CopyLinkHint,
+        CopyMarkdownLink,
+        OpenCopiedUrlInNewTab,
+        NextPageLink,
+        PreviousPageLink,
+        UpUrl
     ]
 );
 
@@ -111,7 +133,6 @@ const MAX_HINTS: usize = 300;
 /// `j` and `k`: Vimium's `scrollStepSize`.
 const LINE: f32 = 60.;
 
-
 /// Whether `url` is on the passthrough list: an entry is a host (its
 /// subdomains too) or an address prefix without the scheme
 /// (`mail.google.com/mail`), as Vimium's excluded URLs.
@@ -121,7 +142,12 @@ pub fn passes_through(url: &str, sites: &[String]) -> bool {
     sites.iter().any(|site| {
         let site = site.trim().trim_start_matches("*.").trim_end_matches('/').to_ascii_lowercase();
         let site = site.split_once("://").map_or(site.as_str(), |(_, s)| s).to_owned();
-        !site.is_empty() && if site.contains('/') { rest.to_ascii_lowercase().starts_with(&site) } else { host == site || host.ends_with(&format!(".{site}")) }
+        !site.is_empty()
+            && if site.contains('/') {
+                rest.to_ascii_lowercase().starts_with(&site)
+            } else {
+                host == site || host.ends_with(&format!(".{site}"))
+            }
     })
 }
 
@@ -285,7 +311,11 @@ fn place_hints(frames: &[(crate::browser_engine::FrameInfo, Option<FrameHints>)]
                 }
                 let url = inner["url"].as_str().unwrap_or_default();
                 let srcdoc = inner["srcdoc"].as_bool().unwrap_or(false);
-                let child = (0..frames.len()).find(|&i| placed[i].is_none() && !frames[i].0.main && ((!url.is_empty() && frames[i].0.url == url) || (srcdoc && frames[i].0.url == "about:srcdoc")));
+                let child = (0..frames.len()).find(|&i| {
+                    placed[i].is_none()
+                        && !frames[i].0.main
+                        && ((!url.is_empty() && frames[i].0.url == url) || (srcdoc && frames[i].0.url == "about:srcdoc"))
+                });
                 let Some(child) = child else { continue };
                 place(&mut placed, parent, inner, child);
                 used.push((parent, entry));
@@ -320,7 +350,12 @@ fn place_hints(frames: &[(crate::browser_engine::FrameInfo, Option<FrameHints>)]
             if click.0 < clip[0] || click.0 > clip[2] || click.1 < clip[1] || click.1 > clip[3] {
                 continue;
             }
-            out.push(((ox + number(v, "x")).max(clip[0]), (oy + number(v, "y")).max(clip[1]), click, v["href"].as_str().map(str::to_owned)));
+            out.push((
+                (ox + number(v, "x")).max(clip[0]),
+                (oy + number(v, "y")).max(clip[1]),
+                click,
+                v["href"].as_str().map(str::to_owned),
+            ));
         }
     }
     out.sort_by(|a, b| a.1.total_cmp(&b.1).then(a.0.total_cmp(&b.0)));
@@ -566,7 +601,10 @@ impl BrowserPane {
         let tasks: Vec<_> = frames.iter().map(|frame| (frame.main, frame.id.clone())).collect();
         cx.spawn_in(window, async move |this, cx| {
             for (main, id) in tasks {
-                let Ok(task) = this.update(cx, |this, cx| this.evaluate_in_frame((!main).then_some(id.as_str()), &script, timeout, cx)) else { return };
+                let Ok(task) = this.update(cx, |this, cx| this.evaluate_in_frame((!main).then_some(id.as_str()), &script, timeout, cx))
+                else {
+                    return;
+                };
                 let rate = task.await.ok().and_then(|json| serde_json::from_str::<Option<f64>>(&json).ok()).flatten();
                 if let Some(rate) = rate {
                     let _ = this.update_in(cx, |_, window, cx| crate::vim_layer::say(&crate::audio::speed_said(rate), window, cx));
@@ -589,7 +627,10 @@ impl BrowserPane {
         // world), placed in the page by the frames that hold them.
         let frames = self.page().map(|page| page.frames()).unwrap_or_default();
         let timeout = std::time::Duration::from_secs(2);
-        let tasks: Vec<_> = frames.iter().map(|frame| self.evaluate_in_frame((!frame.main).then_some(frame.id.as_str()), HINTS_SCRIPT, timeout, cx)).collect();
+        let tasks: Vec<_> = frames
+            .iter()
+            .map(|frame| self.evaluate_in_frame((!frame.main).then_some(frame.id.as_str()), HINTS_SCRIPT, timeout, cx))
+            .collect();
         cx.spawn_in(window, async move |this, cx| {
             let answers = futures::future::join_all(tasks).await;
             let found: Vec<_> = frames
@@ -597,7 +638,10 @@ impl BrowserPane {
                 .zip(answers)
                 .map(|(frame, answer)| {
                     let value: Option<serde_json::Value> = answer.ok().and_then(|json| serde_json::from_str(&json).ok());
-                    let hints = value.map(|v| FrameHints { hints: v["hints"].as_array().cloned().unwrap_or_default(), frames: v["frames"].as_array().cloned().unwrap_or_default() });
+                    let hints = value.map(|v| FrameHints {
+                        hints: v["hints"].as_array().cloned().unwrap_or_default(),
+                        frames: v["frames"].as_array().cloned().unwrap_or_default(),
+                    });
                     (frame, hints)
                 })
                 .collect();
@@ -607,9 +651,12 @@ impl BrowserPane {
             }
             let _ = this.update(cx, |this, cx| {
                 let labels = hint_labels(placed.len());
-                let items: Vec<Hint> = placed.into_iter().zip(labels).map(|((x, y, click, href), label)| Hint { label, x, y, click, href }).collect();
+                let items: Vec<Hint> =
+                    placed.into_iter().zip(labels).map(|((x, y, click, href), label)| Hint { label, x, y, click, href }).collect();
                 if items.is_empty() {
-                    cx.emit(BrowserPaneEvent::Status(if action == HintAction::CopyLink { "No links to copy here" } else { "No links to hint here" }.into()));
+                    cx.emit(BrowserPaneEvent::Status(
+                        if action == HintAction::CopyLink { "No links to copy here" } else { "No links to hint here" }.into(),
+                    ));
                     return;
                 }
                 log::info!("browser vim: {} hints in {} frames", items.len(), found.iter().filter(|(_, h)| h.is_some()).count());
@@ -667,7 +714,8 @@ impl BrowserPane {
         let Some(page) = self.page() else { return };
         let zoom = page.zoom() as f32;
         let (x, y) = (hint.click.0 * zoom, hint.click.1 * zoom);
-        let mouse = |kind| MouseInput { kind, x, y, button: MouseButton::Left, pressed: None, click_count: 1, modifiers: Modifiers::default() };
+        let mouse =
+            |kind| MouseInput { kind, x, y, button: MouseButton::Left, pressed: None, click_count: 1, modifiers: Modifiers::default() };
         self.vim.left_field = false;
         page.send_mouse(&mouse(MouseKind::Move));
         page.send_mouse(&mouse(MouseKind::Down));
@@ -680,8 +728,24 @@ impl BrowserPane {
             (state.pointer_inside, state.pointer_at)
         };
         match at.filter(|_| inside) {
-            Some((px_, py_)) => page.send_mouse(&MouseInput { kind: MouseKind::Move, x: px_, y: py_, button: MouseButton::Left, pressed: None, click_count: 0, modifiers: Modifiers::default() }),
-            None => page.send_mouse(&MouseInput { kind: MouseKind::Leave, x: -1., y: -1., button: MouseButton::Left, pressed: None, click_count: 0, modifiers: Modifiers::default() }),
+            Some((px_, py_)) => page.send_mouse(&MouseInput {
+                kind: MouseKind::Move,
+                x: px_,
+                y: py_,
+                button: MouseButton::Left,
+                pressed: None,
+                click_count: 0,
+                modifiers: Modifiers::default(),
+            }),
+            None => page.send_mouse(&MouseInput {
+                kind: MouseKind::Leave,
+                x: -1.,
+                y: -1.,
+                button: MouseButton::Left,
+                pressed: None,
+                click_count: 0,
+                modifiers: Modifiers::default(),
+            }),
         }
     }
 
@@ -692,7 +756,9 @@ impl BrowserPane {
         cx.spawn_in(window, async move |this, cx| {
             let answer = task.await.unwrap_or_default();
             if answer == "null" || answer.is_empty() {
-                let _ = this.update(cx, |_, cx| cx.emit(BrowserPaneEvent::Status(if next { "No next page link here" } else { "No previous page link here" }.into())));
+                let _ = this.update(cx, |_, cx| {
+                    cx.emit(BrowserPaneEvent::Status(if next { "No next page link here" } else { "No previous page link here" }.into()))
+                });
             } else {
                 log::info!("browser vim: {} page: {answer}", if next { "next" } else { "previous" });
             }
@@ -805,7 +871,7 @@ impl BrowserPane {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: gpui's `test` attribute would replace the standard one.
-    use super::{hint_labels, markdown_link, passes_through, place_hints, split_sites, up_url, FrameHints};
+    use super::{FrameHints, hint_labels, markdown_link, passes_through, place_hints, split_sites, up_url};
     use crate::browser_engine::FrameInfo;
     use serde_json::json;
 
@@ -832,9 +898,21 @@ mod tests {
         let frame = |id: &str, url: &str, main: bool| FrameInfo { id: id.into(), url: url.into(), main };
         let hint = |x: f64, y: f64| json!({ "x": x, "y": y, "cx": x + 5., "cy": y + 5., "href": "https://a.com/" });
         let frames = vec![
-            (frame("0", "https://a.com/", true), Some(FrameHints { hints: vec![hint(10., 10.)], frames: vec![json!({ "url": "https://b.com/", "srcdoc": false, "x": 100., "y": 200., "w": 300., "h": 100. })] })),
+            (
+                frame("0", "https://a.com/", true),
+                Some(FrameHints {
+                    hints: vec![hint(10., 10.)],
+                    frames: vec![json!({ "url": "https://b.com/", "srcdoc": false, "x": 100., "y": 200., "w": 300., "h": 100. })],
+                }),
+            ),
             // Inside the frame: one hint in its box, one below what shows of it.
-            (frame("7", "https://b.com/", false), Some(FrameHints { hints: vec![hint(20., 30.), hint(20., 150.)], frames: vec![json!({ "url": "", "srcdoc": true, "x": 0., "y": 50., "w": 50., "h": 40. })] })),
+            (
+                frame("7", "https://b.com/", false),
+                Some(FrameHints {
+                    hints: vec![hint(20., 30.), hint(20., 150.)],
+                    frames: vec![json!({ "url": "", "srcdoc": true, "x": 0., "y": 50., "w": 50., "h": 40. })],
+                }),
+            ),
             (frame("9", "about:srcdoc", false), Some(FrameHints { hints: vec![hint(1., 1.)], frames: vec![] })),
             // A frame nothing holds in view is left out.
             (frame("8", "https://c.com/", false), Some(FrameHints { hints: vec![hint(0., 0.)], frames: vec![] })),
@@ -846,7 +924,13 @@ mod tests {
         assert_eq!(placed[1].2, (125., 235.));
         // One frame left for one place left: it is that frame (its page moved on from its `src`).
         let moved = vec![
-            (frame("0", "https://a.com/", true), Some(FrameHints { hints: vec![], frames: vec![json!({ "url": "https://b.com/", "srcdoc": false, "x": 100., "y": 200., "w": 300., "h": 100. })] })),
+            (
+                frame("0", "https://a.com/", true),
+                Some(FrameHints {
+                    hints: vec![],
+                    frames: vec![json!({ "url": "https://b.com/", "srcdoc": false, "x": 100., "y": 200., "w": 300., "h": 100. })],
+                }),
+            ),
             (frame("7", "https://b.com/next", false), Some(FrameHints { hints: vec![hint(20., 30.)], frames: vec![] })),
         ];
         assert_eq!(place_hints(&moved).iter().map(|p| (p.0, p.1)).collect::<Vec<_>>(), vec![(120., 230.)]);

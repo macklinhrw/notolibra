@@ -27,16 +27,91 @@ pub(super) const CONTEXT: &str = "CodeEditor";
 actions!(
     code_editor,
     [
-        Left, Right, Up, Down, WordLeft, WordRight, PageUp, PageDown, LineStart, LineEnd, DocumentStart, DocumentEnd,
-        SelectLeft, SelectRight, SelectUp, SelectDown, SelectWordLeft, SelectWordRight, SelectPageUp, SelectPageDown,
-        SelectLineStart, SelectLineEnd, SelectDocumentStart, SelectDocumentEnd, SelectAll, DeleteLeft, DeleteWordLeft,
-        DeleteRight, Newline, Tab, Outdent, Undo, Redo, AddCursorAbove, AddCursorBelow, AddNextOccurrence, SingleCursor,
-        Save, GoToDefinition, ToggleLineComment, MoveLinesUp, MoveLinesDown, CopyLinesUp, CopyLinesDown, DeleteLines,
-        InsertLineBelow, Find, Replace, FindNext, FindPrevious, FormatDocument, TriggerCompletion, TriggerSignatureHelp,
-        Copy, Cut, Paste, Fold, Unfold, FoldAll, UnfoldAll, ToggleWordWrap, ToggleLanguageServers, NextProblem, PreviousProblem, UndoSelection,
-        SelectAllOccurrences, IndentLines, OutdentLines, DeleteWordRight, GoToLine, JoinLines, Transpose, DeleteToLineStart,
-        DeleteToLineEnd, SubwordLeft, SubwordRight, SelectSubwordLeft, SelectSubwordRight, JumpToBracket, ExpandSelection,
-        ShrinkSelection, AddCursorsToLineEnds, SortLines, UpperCase, LowerCase
+        Left,
+        Right,
+        Up,
+        Down,
+        WordLeft,
+        WordRight,
+        PageUp,
+        PageDown,
+        LineStart,
+        LineEnd,
+        DocumentStart,
+        DocumentEnd,
+        SelectLeft,
+        SelectRight,
+        SelectUp,
+        SelectDown,
+        SelectWordLeft,
+        SelectWordRight,
+        SelectPageUp,
+        SelectPageDown,
+        SelectLineStart,
+        SelectLineEnd,
+        SelectDocumentStart,
+        SelectDocumentEnd,
+        SelectAll,
+        DeleteLeft,
+        DeleteWordLeft,
+        DeleteRight,
+        Newline,
+        Tab,
+        Outdent,
+        Undo,
+        Redo,
+        AddCursorAbove,
+        AddCursorBelow,
+        AddNextOccurrence,
+        SingleCursor,
+        Save,
+        GoToDefinition,
+        ToggleLineComment,
+        MoveLinesUp,
+        MoveLinesDown,
+        CopyLinesUp,
+        CopyLinesDown,
+        DeleteLines,
+        InsertLineBelow,
+        Find,
+        Replace,
+        FindNext,
+        FindPrevious,
+        FormatDocument,
+        TriggerCompletion,
+        TriggerSignatureHelp,
+        Copy,
+        Cut,
+        Paste,
+        Fold,
+        Unfold,
+        FoldAll,
+        UnfoldAll,
+        ToggleWordWrap,
+        ToggleLanguageServers,
+        NextProblem,
+        PreviousProblem,
+        UndoSelection,
+        SelectAllOccurrences,
+        IndentLines,
+        OutdentLines,
+        DeleteWordRight,
+        GoToLine,
+        JoinLines,
+        Transpose,
+        DeleteToLineStart,
+        DeleteToLineEnd,
+        SubwordLeft,
+        SubwordRight,
+        SelectSubwordLeft,
+        SelectSubwordRight,
+        JumpToBracket,
+        ExpandSelection,
+        ShrinkSelection,
+        AddCursorsToLineEnds,
+        SortLines,
+        UpperCase,
+        LowerCase
     ]
 );
 
@@ -377,7 +452,8 @@ impl CodeEditor {
         let selection = EditorSelection::create(ranges, main);
         self.apply_tr(self.state.select(selection));
         if self.selections() != before && self.drag.is_none() {
-            let same = |a: &[Selection], b: &[Selection]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.tail == y.tail && x.head == y.head);
+            let same =
+                |a: &[Selection], b: &[Selection]| a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.tail == y.tail && x.head == y.head);
             if !self.selection_history.last().is_some_and(|last| same(last, &before)) {
                 self.selection_history.push(before);
                 if self.selection_history.len() > 100 {
@@ -601,8 +677,12 @@ impl CodeEditor {
         let rope = self.rope().clone();
         use code_model::movement as m;
         match motion {
-            Motion::Left => self.move_by(extend, |_, head, s| (if !extend && !s.is_empty() { s.start() } else { m::char_left(&rope, head) }, None), cx),
-            Motion::Right => self.move_by(extend, |_, head, s| (if !extend && !s.is_empty() { s.end() } else { m::char_right(&rope, head) }, None), cx),
+            Motion::Left => {
+                self.move_by(extend, |_, head, s| (if !extend && !s.is_empty() { s.start() } else { m::char_left(&rope, head) }, None), cx)
+            }
+            Motion::Right => {
+                self.move_by(extend, |_, head, s| (if !extend && !s.is_empty() { s.end() } else { m::char_right(&rope, head) }, None), cx)
+            }
             Motion::WordLeft => self.move_by(extend, |_, head, _| (m::word_left(&rope, head), None), cx),
             Motion::WordRight => self.move_by(extend, |_, head, _| (m::word_right(&rope, head), None), cx),
             Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown => {
@@ -779,14 +859,21 @@ impl CodeEditor {
                     if code_model::inside_empty_pair(language, &line[..column], &line[column..]) {
                         let before = line[..column].chars().next_back().map_or(1, char::len_utf8);
                         let after = line[column..].chars().next().map_or(1, char::len_utf8);
-                        return Some(Change { start: s.head - before, end: s.head + after, text: String::new(), cursor: None, anchor: None });
+                        return Some(Change {
+                            start: s.head - before,
+                            end: s.head + after,
+                            text: String::new(),
+                            cursor: None,
+                            anchor: None,
+                        });
                     }
                     let spaces = code_model::backspace_indent(&line[..column], indent);
                     if spaces > 0 {
                         return Some(Change { start: s.head - spaces, end: s.head, text: String::new(), cursor: None, anchor: None });
                     }
                 }
-                let start = if word { code_model::movement::word_left(&rope, s.head) } else { code_model::movement::char_left(&rope, s.head) };
+                let start =
+                    if word { code_model::movement::word_left(&rope, s.head) } else { code_model::movement::char_left(&rope, s.head) };
                 Some(Change { start, end: s.head, text: String::new(), cursor: None, anchor: None })
             },
             cx,
@@ -800,7 +887,13 @@ impl CodeEditor {
                 if !s.is_empty() {
                     return Some(Change { start: s.start(), end: s.end(), text: String::new(), cursor: None, anchor: None });
                 }
-                Some(Change { start: s.head, end: code_model::movement::char_right(&rope, s.head), text: String::new(), cursor: None, anchor: None })
+                Some(Change {
+                    start: s.head,
+                    end: code_model::movement::char_right(&rope, s.head),
+                    text: String::new(),
+                    cursor: None,
+                    anchor: None,
+                })
             },
             cx,
         );
@@ -824,9 +917,19 @@ impl CodeEditor {
         self.replace_each(
             |this, s| {
                 let (before, after) = this.line_around(s);
-                let enter = code_model::enter_text(&code_model::EnterContext { language: language.id, before: &before, after: &after, indent, indent_after: language.indent_after_regex() });
+                let enter = code_model::enter_text(&code_model::EnterContext {
+                    language: language.id,
+                    before: &before,
+                    after: &after,
+                    indent,
+                    indent_after: language.indent_after_regex(),
+                });
                 // A line of only indentation left behind is emptied.
-                let start = if !before.is_empty() && before.trim().is_empty() && after.trim().is_empty() { s.start() - before.len() } else { s.start() };
+                let start = if !before.is_empty() && before.trim().is_empty() && after.trim().is_empty() {
+                    s.start() - before.len()
+                } else {
+                    s.start()
+                };
                 Some(Change { start, end: s.end(), text: enter.text, cursor: Some(enter.cursor), anchor: None })
             },
             cx,
@@ -947,7 +1050,9 @@ impl CodeEditor {
                     None => cx.emit(EditorEvent::Notice(format!("That file is outside the vault: {}:{}", path.display(), line + 1))),
                 }
             }
-            hover_docs::LinkTarget::Server(uri) => cx.emit(EditorEvent::Notice(format!("The language server’s link can’t be opened here: {uri}"))),
+            hover_docs::LinkTarget::Server(uri) => {
+                cx.emit(EditorEvent::Notice(format!("The language server’s link can’t be opened here: {uri}")))
+            }
         }
         cx.notify();
     }
@@ -984,12 +1089,13 @@ impl CodeEditor {
             let height = (viewport.height * 0.78).max(px(240.));
             let look = super::docs_view::DocLook { compact: false, signature: true, bare: false, large: true };
             ::ui::Dialog::new("code-docs-dialog").title(title.clone()).width(width).child(
-                div()
-                    .id("code-docs-dialog-body")
-                    .max_h(height)
-                    .overflow_y_scroll()
-                    .pr(px(6.))
-                    .child(super::docs_view::doc_element("code-docs-dialog-doc", &doc, look, actions.clone(), cx)),
+                div().id("code-docs-dialog-body").max_h(height).overflow_y_scroll().pr(px(6.)).child(super::docs_view::doc_element(
+                    "code-docs-dialog-doc",
+                    &doc,
+                    look,
+                    actions.clone(),
+                    cx,
+                )),
             )
         });
     }
@@ -1009,7 +1115,12 @@ impl CodeEditor {
 
     fn selected_text(&self) -> String {
         let rope = self.rope();
-        self.selections().iter().filter(|s| !s.is_empty()).map(|s| rope.byte_slice(s.start()..s.end()).to_string()).collect::<Vec<_>>().join("\n")
+        self.selections()
+            .iter()
+            .filter(|s| !s.is_empty())
+            .map(|s| rope.byte_slice(s.start()..s.end()).to_string())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// With nothing selected, copy and cut take the cursors' whole lines.
@@ -1107,8 +1218,14 @@ impl CodeEditor {
                 let relative = location.absolute.strip_prefix(&vault).ok().map(|p| p.to_string_lossy().replace('\\', "/"));
                 match relative {
                     Some(relative) if relative == path => this.reveal_position(location.line, location.character, cx),
-                    Some(relative) => cx.emit(EditorEvent::OpenLocation { path: relative, line: location.line, character: location.character }),
-                    None => cx.emit(EditorEvent::Notice(format!("The definition is outside the vault: {}:{}", location.absolute.display(), location.line + 1))),
+                    Some(relative) => {
+                        cx.emit(EditorEvent::OpenLocation { path: relative, line: location.line, character: location.character })
+                    }
+                    None => cx.emit(EditorEvent::Notice(format!(
+                        "The definition is outside the vault: {}:{}",
+                        location.absolute.display(),
+                        location.line + 1
+                    ))),
                 }
             });
         })
@@ -1148,7 +1265,11 @@ impl CodeEditor {
                 let selections = this
                     .selections()
                     .iter()
-                    .map(|s| Selection { tail: code_model::map_offset(&changes, s.tail, code_model::Bias::After), head: code_model::map_offset(&changes, s.head, code_model::Bias::After), goal: None })
+                    .map(|s| Selection {
+                        tail: code_model::map_offset(&changes, s.tail, code_model::Bias::After),
+                        head: code_model::map_offset(&changes, s.head, code_model::Bias::After),
+                        goal: None,
+                    })
                     .collect();
                 this.commit(changes, selections, true, cx);
             });
@@ -1213,7 +1334,8 @@ impl CodeEditor {
         if self.wrap_columns().is_some() {
             return point(px(0.), px(height));
         }
-        let width = (self.widest as f32 + 4.) * f32::from(metrics.char_width) + CONTENT_LEFT - (f32::from(self.bounds.size.width) - self.gutter());
+        let width =
+            (self.widest as f32 + 4.) * f32::from(metrics.char_width) + CONTENT_LEFT - (f32::from(self.bounds.size.width) - self.gutter());
         point(px(width.max(0.)), px(height))
     }
 
@@ -1274,7 +1396,8 @@ impl CodeEditor {
         let rope = self.rope();
         let origin = self.content_origin();
         let map = self.display();
-        let row = ((f32::from(position.y - origin.y) / f32::from(metrics.line_height)).floor().max(0.) as usize).min(map.row_count(rope) - 1);
+        let row =
+            ((f32::from(position.y - origin.y) / f32::from(metrics.line_height)).floor().max(0.) as usize).min(map.row_count(rope) - 1);
         let display = f32::from(position.x - origin.x) / f32::from(metrics.char_width);
         map.offset_in_row(rope, row, display.max(0.), self.tab_size(cx))
     }
@@ -1350,13 +1473,11 @@ impl CodeEditor {
         let mut folds: Vec<_> = self
             .folds
             .iter()
-            .map(|f| code_model::display::Fold { start: code_lsp::map_offset(f.start, patches, Bias::Right), end: code_lsp::map_offset(f.end, patches, Bias::Right) })
-            .filter(|f| {
-                f.start < f.end
-                    && f.end <= len
-                    && rope.byte(f.start) == b'\n'
-                    && (f.end == len || rope.byte(f.end) == b'\n')
+            .map(|f| code_model::display::Fold {
+                start: code_lsp::map_offset(f.start, patches, Bias::Right),
+                end: code_lsp::map_offset(f.end, patches, Bias::Right),
             })
+            .filter(|f| f.start < f.end && f.end <= len && rope.byte(f.start) == b'\n' && (f.end == len || rope.byte(f.end) == b'\n'))
             .collect();
         code_model::display::normalize(&mut folds);
         let _ = before;
@@ -1422,7 +1543,10 @@ impl CodeEditor {
 
     pub(super) fn fold_all(&mut self, cx: &mut Context<Self>) {
         let rope = self.rope().clone();
-        self.folds = code_model::display::all_fold_regions(&rope, self.tab_size(cx)).into_iter().map(|(h, l)| code_model::display::fold_for(&rope, h, l)).collect();
+        self.folds = code_model::display::all_fold_regions(&rope, self.tab_size(cx))
+            .into_iter()
+            .map(|(h, l)| code_model::display::fold_for(&rope, h, l))
+            .collect();
         self.folds_changed(cx);
     }
 
@@ -1644,7 +1768,11 @@ impl CodeEditor {
         let is_word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
         let mut found: Vec<Selection> = text
             .match_indices(needle.as_str())
-            .filter(|(at, _)| !whole || !(text[..*at].chars().next_back().is_some_and(is_word) || text[at + needle.len()..].chars().next().is_some_and(is_word)))
+            .filter(|(at, _)| {
+                !whole
+                    || !(text[..*at].chars().next_back().is_some_and(is_word)
+                        || text[at + needle.len()..].chars().next().is_some_and(is_word))
+            })
             .take(10_000)
             .map(|(at, _)| Selection::new(at, at + needle.len()))
             .collect();
@@ -1661,7 +1789,20 @@ impl CodeEditor {
     /// ⌃⌥←/→: by parts of a camelCase or snake_case name.
     fn subword(&mut self, forward: bool, extend: bool, cx: &mut Context<Self>) {
         let rope = self.rope().clone();
-        self.move_by(extend, |_, head, _| (if forward { code_model::movement::subword_right(&rope, head) } else { code_model::movement::subword_left(&rope, head) }, None), cx);
+        self.move_by(
+            extend,
+            |_, head, _| {
+                (
+                    if forward {
+                        code_model::movement::subword_right(&rope, head)
+                    } else {
+                        code_model::movement::subword_left(&rope, head)
+                    },
+                    None,
+                )
+            },
+            cx,
+        );
     }
 
     /// ⇧⌘\: to the matching bracket, or the end of the enclosing pair.
@@ -1696,7 +1837,9 @@ impl CodeEditor {
                 let whole_window = from == 0 && from + text.len() == rope.len_bytes();
                 match code_model::expand_selection(&text, local, language) {
                     // Past the window's edges, the whole file.
-                    Some(next) if whole_window || (next.start() > 0 && next.end() < text.len()) => Selection::new(next.start() + from, next.end() + from),
+                    Some(next) if whole_window || (next.start() > 0 && next.end() < text.len()) => {
+                        Selection::new(next.start() + from, next.end() + from)
+                    }
                     _ => Selection::new(0, rope.len_bytes()),
                 }
             })
@@ -1965,7 +2108,12 @@ impl CodeEditor {
         self.document.read(cx).carry(offset, version, bias)
     }
 
-    pub(super) fn completion_request(&self, offset: usize, trigger: Trigger, cx: &App) -> Option<impl std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>> + 'static + use<>> {
+    pub(super) fn completion_request(
+        &self,
+        offset: usize,
+        trigger: Trigger,
+        cx: &App,
+    ) -> Option<impl std::future::Future<Output = Option<code_lsp::Versioned<code_lsp::CompletionList>>> + 'static + use<>> {
         if !self.language_on() {
             return None;
         }

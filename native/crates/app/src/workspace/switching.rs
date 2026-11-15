@@ -6,7 +6,10 @@
 use super::PaneWorkspace;
 use gpui_kit::*;
 
-actions!(pane_workspace, [ShowTab1, ShowTab2, ShowTab3, ShowTab4, ShowTab5, ShowTab6, ShowTab7, ShowTab8, ShowLastTab, NextTab, PreviousTab, AlternateTab]);
+actions!(
+    pane_workspace,
+    [ShowTab1, ShowTab2, ShowTab3, ShowTab4, ShowTab5, ShowTab6, ShowTab7, ShowTab8, ShowLastTab, NextTab, PreviousTab, AlternateTab]
+);
 
 /// The workspace root's listeners for the actions above.
 pub(super) fn listeners(root: Stateful<Div>, cx: &mut Context<PaneWorkspace>) -> Stateful<Div> {
@@ -29,7 +32,14 @@ impl PaneWorkspace {
     /// `⌃^`): pressed again, it comes back.
     fn alternate_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.active_pane();
-        let Some(id) = self.ordered_panes().into_iter().filter(|id| Some(id) != current.as_ref() && self.recency.rank(id) > 0).max_by_key(|id| self.recency.rank(id)) else { return };
+        let Some(id) = self
+            .ordered_panes()
+            .into_iter()
+            .filter(|id| Some(id) != current.as_ref() && self.recency.rank(id) > 0)
+            .max_by_key(|id| self.recency.rank(id))
+        else {
+            return;
+        };
         self.switch_to_tab(&id, true, window, cx);
     }
 

@@ -37,9 +37,12 @@ impl PaneWorkspace {
     pub(super) fn open_library(&mut self, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
         let folder = applet_notes::folder_setting(&crate::appearance::settings(cx).library_folder, "Library");
         let root = self.vault.clone();
-        let notes: Vec<String> = crate::index::of(&root).catalog_now().map(|c| c.notes().map(|e| e.path.clone()).collect()).unwrap_or_default();
+        let notes: Vec<String> =
+            crate::index::of(&root).catalog_now().map(|c| c.notes().map(|e| e.path.clone()).collect()).unwrap_or_default();
         let look = folder.clone();
-        let task = cx.background_executor().spawn(async move { applet_notes::first_of_kind(&root, notes.iter().map(String::as_str), &look, "library") });
+        let task = cx
+            .background_executor()
+            .spawn(async move { applet_notes::first_of_kind(&root, notes.iter().map(String::as_str), &look, "library") });
         let from = from.map(str::to_owned);
         let window_handle = window.window_handle();
         cx.spawn(async move |this, cx| {
@@ -80,7 +83,15 @@ impl PaneWorkspace {
 
     /// Writes an applet note off the UI thread (`applet_notes::create`) and
     /// opens it as a created note opens.
-    fn create_applet_note(&mut self, folder: String, title: String, content: String, from: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    fn create_applet_note(
+        &mut self,
+        folder: String,
+        title: String,
+        content: String,
+        from: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let started = Instant::now();
         crate::launcher::set_busy(true, cx);
         let root = self.vault.clone();

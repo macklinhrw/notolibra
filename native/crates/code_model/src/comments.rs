@@ -77,8 +77,8 @@ pub fn toggle_comment<T: Text + ?Sized>(text: &T, selections: &[Selection], synt
                 let open_end = js::ceil_boundary(line, at + open.len());
                 let open_end = open_end + usize::from(space_at(line, open_end));
                 let close_start = trimmed_end.saturating_sub(close.len());
-                let close_start = close_start
-                    - usize::from(close_start > 0 && space_at(line, close_start - 1) && trimmed_end >= close.len());
+                let close_start =
+                    close_start - usize::from(close_start > 0 && space_at(line, close_start - 1) && trimmed_end >= close.len());
                 edits.push(Edit::new(start(k) + at, start(k) + open_end, ""));
                 edits.push(Edit::new(start(k) + close_start, start(k) + trimmed_end, ""));
             }

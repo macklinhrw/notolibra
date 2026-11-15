@@ -56,7 +56,16 @@ pub fn folder_control(window: &mut Window, cx: &mut App) -> AnyElement {
         .w(px(210.))
         // `PathPicker`'s label above its field.
         .child(::ui::Field::new("Code folder").control(::ui::TextField::new(&form.field).leading_icon("folder")))
-        .child(div().flex().justify_end().child(::ui::Button::new("code-folder-save").label("Save folder").outline().small().disabled(unchanged).on_click(|_, _, cx| save_folder(cx))))
+        .child(
+            div().flex().justify_end().child(
+                ::ui::Button::new("code-folder-save")
+                    .label("Save folder")
+                    .outline()
+                    .small()
+                    .disabled(unchanged)
+                    .on_click(|_, _, cx| save_folder(cx)),
+            ),
+        )
         .into_any_element()
 }
 
@@ -113,7 +122,9 @@ pub fn servers_control(cx: &mut App) -> AnyElement {
                     .flex()
                     .items_center()
                     .gap(px(10.))
-                    .child(div().flex_1().text_size(px(12.5)).text_color(c.foreground).child(format!("{language_name} {}", surface.label())))
+                    .child(
+                        div().flex_1().text_size(px(12.5)).text_color(c.foreground).child(format!("{language_name} {}", surface.label())),
+                    )
                     .child(
                         ::ui::Select::new(SharedString::from(format!("code-server-{language}{}", surface.suffix())))
                             .options(labels)
@@ -141,7 +152,17 @@ pub fn servers_control(cx: &mut App) -> AnyElement {
         } else {
             div().text_color(c.warning).child("Not installed")
         };
-        let code = |text: String| div().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(c.muted_foreground).font_family(mono.clone()).text_size(px(11.)).line_height(px(16.5)).child(text);
+        let code = |text: String| {
+            div()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_color(c.muted_foreground)
+                .font_family(mono.clone())
+                .text_size(px(11.))
+                .line_height(px(16.5))
+                .child(text)
+        };
         let mut details = div().flex_1().min_w_0().flex().flex_col().gap(px(3.)).child(found);
         if let Some(path) = &server.path {
             details = details.child(code(path.display().to_string()));
@@ -151,15 +172,18 @@ pub fn servers_control(cx: &mut App) -> AnyElement {
         {
             details = details.child(code(install.to_owned()));
         }
-        table = table.child(
-            div()
-                .flex()
-                .py(px(6.))
-                .border_t_1()
-                .border_color(c.border)
-                .child(div().w(relative(0.38)).flex_none().font_weight(FontWeight::MEDIUM).child(server.name).child(div().text_color(c.muted_foreground).font_weight(FontWeight::NORMAL).text_size(px(12.5 / 1.2)).child(languages)))
-                .child(details),
-        );
+        table =
+            table.child(
+                div()
+                    .flex()
+                    .py(px(6.))
+                    .border_t_1()
+                    .border_color(c.border)
+                    .child(div().w(relative(0.38)).flex_none().font_weight(FontWeight::MEDIUM).child(server.name).child(
+                        div().text_color(c.muted_foreground).font_weight(FontWeight::NORMAL).text_size(px(12.5 / 1.2)).child(languages),
+                    ))
+                    .child(details),
+            );
     }
     div().flex().flex_col().child(choosers).child(table).into_any_element()
 }

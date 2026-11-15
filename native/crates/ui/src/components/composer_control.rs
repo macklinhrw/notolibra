@@ -44,7 +44,21 @@ pub struct ComposerControl {
 
 impl ComposerControl {
     pub fn new(id: impl Into<ElementId>) -> ComposerControl {
-        ComposerControl { id: id.into(), size: Size::Md, leading: Vec::new(), icon: None, label: None, label_max: None, chevron: false, open: false, disabled: false, tab_stop: false, tooltip: None, on_click: None, children: Vec::new() }
+        ComposerControl {
+            id: id.into(),
+            size: Size::Md,
+            leading: Vec::new(),
+            icon: None,
+            label: None,
+            label_max: None,
+            chevron: false,
+            open: false,
+            disabled: false,
+            tab_stop: false,
+            tooltip: None,
+            on_click: None,
+            children: Vec::new(),
+        }
     }
 
     /// The Lucide icon `name` before the label (alone, the control is square).
@@ -155,9 +169,18 @@ impl RenderOnce for ComposerControl {
             .when(!icon_only, |b| b.px(pad))
             .children(self.leading)
             .when_some(self.icon, |b, name| b.child(icon(&name)))
-            .when_some(self.label, |b, label| b.child(div().min_w_0().truncate().when_some(self.label_max, |d, max| d.max_w(max)).child(label)))
+            .when_some(self.label, |b, label| {
+                b.child(div().min_w_0().truncate().when_some(self.label_max, |d, max| d.max_w(max)).child(label))
+            })
             .children(self.children)
-            .when(self.chevron, |b| b.child(Icon::new("chevron-down").size_px(if small { px(12.) } else { px(14.) }).color(c.muted_foreground).group_hover(GROUP, c.hover_foreground)));
+            .when(self.chevron, |b| {
+                b.child(
+                    Icon::new("chevron-down")
+                        .size_px(if small { px(12.) } else { px(14.) })
+                        .color(c.muted_foreground)
+                        .group_hover(GROUP, c.hover_foreground),
+                )
+            });
         if let Some(tip) = self.tooltip {
             button = button.tooltip_with(tip);
         }

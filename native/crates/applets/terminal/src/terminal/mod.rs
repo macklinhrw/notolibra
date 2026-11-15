@@ -94,7 +94,13 @@ pub fn hsla(color: Rgb) -> Hsla {
 pub fn palette(cx: &App) -> Palette {
     use note_model::palette::Var;
     let c = crate::appearance::colors(cx);
-    Palette { foreground: rgb(c[Var::NoteText]), background: rgb(c[Var::NoteSurface]), cursor: rgb(c[Var::NoteCaret]), cursor_text: rgb(c[Var::NoteSurface]), ansi: terminal_core::XTERM_ANSI }
+    Palette {
+        foreground: rgb(c[Var::NoteText]),
+        background: rgb(c[Var::NoteSurface]),
+        cursor: rgb(c[Var::NoteCaret]),
+        cursor_text: rgb(c[Var::NoteSurface]),
+        ansi: terminal_core::XTERM_ANSI,
+    }
 }
 
 /// The cell's size: Menlo 13 px ([`crate::code::MONO`]); xterm.js's width of `W`, and its height
@@ -194,7 +200,8 @@ impl TerminalPane {
         });
         let restored = id.as_deref().and_then(saved::load);
         let cwd = restored.as_ref().and_then(|saved| saved.cwd.clone()).filter(|cwd| cwd.is_dir()).unwrap_or(vault);
-        let (columns, lines) = restored.as_ref().filter(|saved| saved.columns > 1 && saved.lines > 0).map_or((80, 24), |saved| (saved.columns, saved.lines));
+        let (columns, lines) =
+            restored.as_ref().filter(|saved| saved.columns > 1 && saved.lines > 0).map_or((80, 24), |saved| (saved.columns, saved.lines));
         let replay = match &restored {
             Some(saved) if !saved.screen.trim().is_empty() => format!("{}\r\n{RESTORED}", saved.screen).into_bytes(),
             _ => Vec::new(),
@@ -379,7 +386,8 @@ impl TerminalPane {
             TerminalEvent::Exited(code) => {
                 if let Some(terminal) = &self.terminal {
                     let code = code.filter(|c| *c != 0).map(|c| format!(" with code {c}")).unwrap_or_default();
-                    terminal.inject(format!("\r\n\x1b[2m[The shell exited{code}. Press any key to start a new one.]\x1b[0m\r\n").as_bytes());
+                    terminal
+                        .inject(format!("\r\n\x1b[2m[The shell exited{code}. Press any key to start a new one.]\x1b[0m\r\n").as_bytes());
                 }
                 cx.notify();
             }
@@ -469,8 +477,24 @@ impl TerminalPane {
             command: keystroke.modifiers.platform,
         };
         let text = keystroke.key_char.as_deref();
-        let special = matches!(keystroke.key.as_str(), "enter" | "backspace" | "tab" | "escape" | "up" | "down" | "left" | "right" | "home" | "end" | "pageup" | "pagedown" | "delete" | "insert")
-            || keystroke.key.starts_with('f') && keystroke.key.len() > 1 && keystroke.key[1..].chars().all(|c| c.is_ascii_digit());
+        let special =
+            matches!(
+                keystroke.key.as_str(),
+                "enter"
+                    | "backspace"
+                    | "tab"
+                    | "escape"
+                    | "up"
+                    | "down"
+                    | "left"
+                    | "right"
+                    | "home"
+                    | "end"
+                    | "pageup"
+                    | "pagedown"
+                    | "delete"
+                    | "insert"
+            ) || keystroke.key.starts_with('f') && keystroke.key.len() > 1 && keystroke.key[1..].chars().all(|c| c.is_ascii_digit());
         let action = if event.is_held { terminal_core::input::KeyAction::Repeat } else { terminal_core::input::KeyAction::Press };
         let key = terminal_core::input::Key { key: &keystroke.key, text, modifiers, action };
         let bytes = if !special && !modifiers.control && !modifiers.command {
@@ -503,8 +527,18 @@ impl TerminalPane {
         if !self.encoded.remove(&keystroke.key) || terminal.exited().is_some() {
             return;
         }
-        let modifiers = terminal_core::input::Modifiers { shift: keystroke.modifiers.shift, alt: keystroke.modifiers.alt, control: keystroke.modifiers.control, command: keystroke.modifiers.platform };
-        let key = terminal_core::input::Key { key: &keystroke.key, text: keystroke.key_char.as_deref(), modifiers, action: terminal_core::input::KeyAction::Release };
+        let modifiers = terminal_core::input::Modifiers {
+            shift: keystroke.modifiers.shift,
+            alt: keystroke.modifiers.alt,
+            control: keystroke.modifiers.control,
+            command: keystroke.modifiers.platform,
+        };
+        let key = terminal_core::input::Key {
+            key: &keystroke.key,
+            text: keystroke.key_char.as_deref(),
+            modifiers,
+            action: terminal_core::input::KeyAction::Release,
+        };
         if let Some(bytes) = terminal.key_bytes(&key) {
             terminal.write(bytes);
         }
@@ -580,9 +614,16 @@ impl TerminalPane {
     }
 
     /// Sends a mouse report, if the program wants this one.
-    fn report_mouse(&self, action: terminal_core::input::MouseAction, button: Option<terminal_core::input::MouseButton>, position: Point<Pixels>, modifiers: Modifiers) {
+    fn report_mouse(
+        &self,
+        action: terminal_core::input::MouseAction,
+        button: Option<terminal_core::input::MouseButton>,
+        position: Point<Pixels>,
+        modifiers: Modifiers,
+    ) {
         let (Some(terminal), Some((column, row))) = (self.terminal.as_ref(), self.grid_position(position)) else { return };
-        let modifiers = terminal_core::input::Modifiers { shift: modifiers.shift, alt: modifiers.alt, control: modifiers.control, command: false };
+        let modifiers =
+            terminal_core::input::Modifiers { shift: modifiers.shift, alt: modifiers.alt, control: modifiers.control, command: false };
         if let Some(bytes) = terminal.mouse_bytes(&terminal_core::input::Mouse { action, button, column, row, modifiers }) {
             terminal.write(bytes);
         }
@@ -596,7 +637,12 @@ impl TerminalPane {
         // A program that reads the mouse gets it, unless ⇧ or ⌥ forces a selection.
         if snapshot.mouse_reporting && !event.modifiers.shift && !event.modifiers.alt {
             let modifiers = Modifiers { control: event.modifiers.control, ..Default::default() };
-            self.report_mouse(terminal_core::input::MouseAction::Press, Some(terminal_core::input::MouseButton::Left), event.position, modifiers);
+            self.report_mouse(
+                terminal_core::input::MouseAction::Press,
+                Some(terminal_core::input::MouseButton::Left),
+                event.position,
+                modifiers,
+            );
             self.reporting = true;
             return;
         }
@@ -625,7 +671,12 @@ impl TerminalPane {
         if self.reporting {
             // Drags for a program tracking buttons (Ghostty reports each
             // cell once).
-            self.report_mouse(terminal_core::input::MouseAction::Motion, Some(terminal_core::input::MouseButton::Left), position, Modifiers::default());
+            self.report_mouse(
+                terminal_core::input::MouseAction::Motion,
+                Some(terminal_core::input::MouseButton::Left),
+                position,
+                Modifiers::default(),
+            );
             return;
         }
         if !self.selecting {
@@ -646,7 +697,12 @@ impl TerminalPane {
 
     pub fn mouse_up(&mut self, event: &MouseUpEvent, _cx: &mut Context<Self>) {
         if self.reporting {
-            self.report_mouse(terminal_core::input::MouseAction::Release, Some(terminal_core::input::MouseButton::Left), event.position, event.modifiers);
+            self.report_mouse(
+                terminal_core::input::MouseAction::Release,
+                Some(terminal_core::input::MouseButton::Left),
+                event.position,
+                event.modifiers,
+            );
         }
         self.reporting = false;
         self.selecting = false;
@@ -703,16 +759,29 @@ impl TerminalPane {
         let snapshot = terminal.snapshot(false);
         let row = snapshot.rows.iter().position(|r| r.text.trim_start().starts_with(text))?;
         let column = snapshot.rows[row].text.chars().take_while(|c| c.is_whitespace()).count();
-        let at = |column: f32| point(self.bounds.left() + px(PAD_LEFT) + cell.width * column, self.bounds.top() + px(PAD_TOP) + cell.height * (row as f32 + 0.5));
+        let at = |column: f32| {
+            point(
+                self.bounds.left() + px(PAD_LEFT) + cell.width * column,
+                self.bounds.top() + px(PAD_TOP) + cell.height * (row as f32 + 0.5),
+            )
+        };
         Some((at(column as f32 + 0.2), at((column + text.chars().count()) as f32 - 0.2)))
     }
 
-    fn context_menu(pane: Entity<TerminalPane>, menu: ::ui::menu::PopupMenu, _: &mut Window, cx: &mut Context<::ui::menu::PopupMenu>) -> ::ui::menu::PopupMenu {
+    fn context_menu(
+        pane: Entity<TerminalPane>,
+        menu: ::ui::menu::PopupMenu,
+        _: &mut Window,
+        cx: &mut Context<::ui::menu::PopupMenu>,
+    ) -> ::ui::menu::PopupMenu {
         use gpui_kit::component::{Icon, menu::PopupMenuItem};
         let selected = pane.read(cx).terminal.as_ref().is_some_and(|t| t.has_selection());
         let item = |label: &'static str, icon: &'static str, disabled: bool, action: fn(&mut TerminalPane, &mut Context<TerminalPane>)| {
             let pane = pane.clone();
-            PopupMenuItem::new(label).disabled(disabled).icon(Icon::empty().path(format!("icons/{icon}.svg"))).on_click(move |_, _, cx| pane.update(cx, |pane, cx| action(pane, cx)))
+            PopupMenuItem::new(label)
+                .disabled(disabled)
+                .icon(Icon::empty().path(format!("icons/{icon}.svg")))
+                .on_click(move |_, _, cx| pane.update(cx, |pane, cx| action(pane, cx)))
         };
         // ⌘L's Add to chat, answered by the workspace from the terminal: the
         // selection with its lines, else the terminal's recent output.
@@ -752,7 +821,9 @@ impl Render for TerminalPane {
             .flex_col()
             // Which chat may act in the terminal, if any (`app_tools::tab_control`).
             .children(crate::host::agent_strip(cx.entity_id(), self.because.clone(), true, cx))
-            .child(div().relative().flex_1().min_h_0().child(div().absolute().inset_0().child(element::TerminalElement { pane: cx.entity() })))
+            .child(
+                div().relative().flex_1().min_h_0().child(div().absolute().inset_0().child(element::TerminalElement { pane: cx.entity() })),
+            )
             .children(self.error.clone().map(|error| {
                 div()
                     .absolute()
@@ -774,7 +845,13 @@ impl Render for TerminalPane {
 }
 
 impl EntityInputHandler for TerminalPane {
-    fn text_for_range(&mut self, _: std::ops::Range<usize>, _: &mut Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+    fn text_for_range(
+        &mut self,
+        _: std::ops::Range<usize>,
+        _: &mut Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<String> {
         None
     }
 
@@ -807,13 +884,30 @@ impl EntityInputHandler for TerminalPane {
     }
 
     /// A composition in progress isn't sent until it is committed.
-    fn replace_and_mark_text_in_range(&mut self, _: Option<std::ops::Range<usize>>, _: &str, _: Option<std::ops::Range<usize>>, _: &mut Window, _: &mut Context<Self>) {}
+    fn replace_and_mark_text_in_range(
+        &mut self,
+        _: Option<std::ops::Range<usize>>,
+        _: &str,
+        _: Option<std::ops::Range<usize>>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) {
+    }
 
-    fn bounds_for_range(&mut self, _: std::ops::Range<usize>, _: Bounds<Pixels>, _: &mut Window, _: &mut Context<Self>) -> Option<Bounds<Pixels>> {
+    fn bounds_for_range(
+        &mut self,
+        _: std::ops::Range<usize>,
+        _: Bounds<Pixels>,
+        _: &mut Window,
+        _: &mut Context<Self>,
+    ) -> Option<Bounds<Pixels>> {
         let (terminal, cell) = (self.terminal.as_ref()?, self.cell?);
         let cursor = terminal.snapshot(true).cursor?;
         Some(Bounds::new(
-            point(self.bounds.left() + px(PAD_LEFT) + cell.width * cursor.column as f32, self.bounds.top() + px(PAD_TOP) + cell.height * cursor.row as f32),
+            point(
+                self.bounds.left() + px(PAD_LEFT) + cell.width * cursor.column as f32,
+                self.bounds.top() + px(PAD_TOP) + cell.height * cursor.row as f32,
+            ),
             size(cell.width, cell.height),
         ))
     }

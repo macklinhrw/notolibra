@@ -121,7 +121,13 @@ pub fn layout(node: &DomNode, options: &LayoutOptions) -> MathLayout {
 
 /// [`layout`] with a measure for characters outside the KaTeX fonts.
 pub fn layout_with(node: &DomNode, options: &LayoutOptions, fallback: Option<FallbackMeasure>) -> MathLayout {
-    let mut l = Layout { out: MathLayout::default(), widths: HashMap::new(), fallback, equation: options.first_equation, dpr: options.device_pixel_ratio };
+    let mut l = Layout {
+        out: MathLayout::default(),
+        widths: HashMap::new(),
+        fallback,
+        equation: options.first_equation,
+        dpr: options.device_pixel_ratio,
+    };
     let ctx = Ctx {
         size: options.font_size,
         family: Family::Main,
@@ -374,9 +380,24 @@ fn atomic_class(classes: &[&str]) -> bool {
     classes.iter().any(|c| {
         matches!(
             *c,
-            "katex-base" | "katex-strut" | "mspace" | "nulldelimiter" | "frac-line" | "overline-line" | "underline-line" | "katex-hline"
-                | "katex-hdashline" | "katex-rule" | "vertical-separator" | "arraycolsep" | "reflectbox" | "cd-vert-arrow" | "katex-vbox"
-                | "katex-thinbox" | "katex-overlay" | "katex-stretchy"
+            "katex-base"
+                | "katex-strut"
+                | "mspace"
+                | "nulldelimiter"
+                | "frac-line"
+                | "overline-line"
+                | "underline-line"
+                | "katex-hline"
+                | "katex-hdashline"
+                | "katex-rule"
+                | "vertical-separator"
+                | "arraycolsep"
+                | "reflectbox"
+                | "cd-vert-arrow"
+                | "katex-vbox"
+                | "katex-thinbox"
+                | "katex-overlay"
+                | "katex-stretchy"
         )
     })
 }
@@ -475,15 +496,12 @@ fn edges(span: &Span, ctx: &Ctx, atomic: bool) -> Edges {
 /// Chromium snaps border widths to device pixels; layout uses CSS px, where
 /// a non-zero border is at least one device pixel. Device scale 2 assumed.
 fn snap_border(px: f64) -> f64 {
-    if px <= 0.0 {
-        0.0
-    } else {
-        ((px * 2.0).floor().max(1.0)) / 2.0
-    }
+    if px <= 0.0 { 0.0 } else { ((px * 2.0).floor().max(1.0)) / 2.0 }
 }
 
 fn border_width(span: &Span, ctx: &Ctx) -> f64 {
-    let w = em_of(span.style.get(Prop::BorderWidth)).unwrap_or(if span.has_class("fbox") || span.has_class("fcolorbox") { 0.04 } else { 0.0 });
+    let w =
+        em_of(span.style.get(Prop::BorderWidth)).unwrap_or(if span.has_class("fbox") || span.has_class("fcolorbox") { 0.04 } else { 0.0 });
     snap_border(ctx.em(w))
 }
 
@@ -610,7 +628,10 @@ impl Layout<'_> {
                 if span.has_class("vlist-t") {
                     let rows: Vec<&Span> = span.children.iter().filter_map(DomNode::as_span).collect();
                     let cell_h = |row: Option<&&Span>| {
-                        row.and_then(|r| r.children.first()).and_then(DomNode::as_span).and_then(|v| em_of(v.style.get(Prop::Height))).map_or(0.0, |h| c.em(h).max(0.0))
+                        row.and_then(|r| r.children.first())
+                            .and_then(DomNode::as_span)
+                            .and_then(|v| em_of(v.style.get(Prop::Height)))
+                            .map_or(0.0, |h| c.em(h).max(0.0))
                     };
                     let mut above = cell_h(rows.first());
                     if rows.len() == 2 {
@@ -672,7 +693,11 @@ impl Layout<'_> {
                 Some(a) => a * size,
                 None => match self.fallback {
                     Some(f) => f(&c.to_string(), face, size),
-                    None => crate::font_metrics::get_character_metrics(&c.to_string(), face.name(), crate::parse_node::Mode::Text).map_or(0.0, |m| m.width) * size,
+                    None => {
+                        crate::font_metrics::get_character_metrics(&c.to_string(), face.name(), crate::parse_node::Mode::Text)
+                            .map_or(0.0, |m| m.width)
+                            * size
+                    }
                 },
             })
             .collect()
@@ -769,7 +794,12 @@ impl Layout<'_> {
                 return avail.map(|a| a - ctx.em(em));
             }
         }
-        let percent = has("hide-tail") || has("katex-stretchy") || has("frac-line") || has("overline-line") || has("underline-line") || has("katex-hline")
+        let percent = has("hide-tail")
+            || has("katex-stretchy")
+            || has("frac-line")
+            || has("overline-line")
+            || has("underline-line")
+            || has("katex-hline")
             || has("katex-hdashline");
         if percent {
             return avail.map(|a| a - border_extra(span, ctx));
@@ -833,7 +863,16 @@ impl Layout<'_> {
         let advances = self.text_advances(&s.text, ctx.face(), ctx.size);
         let text_width: f64 = advances.iter().sum();
         if ctx.color.as_deref() != Some("transparent") && !s.text.is_empty() {
-            let glyph = Glyph { face: ctx.face(), text: s.text.clone(), size: ctx.size, x: x + ml + dx, y: y + dy, advances, color: ctx.color.clone(), synthetic: false };
+            let glyph = Glyph {
+                face: ctx.face(),
+                text: s.text.clone(),
+                size: ctx.size,
+                x: x + ml + dx,
+                y: y + dy,
+                advances,
+                color: ctx.color.clone(),
+                synthetic: false,
+            };
             if ctx.shadow {
                 // `text-shadow: 0.02em 0.01em 0.04px`.
                 let mut shadow = glyph.clone();
@@ -1076,7 +1115,13 @@ impl Layout<'_> {
             self.out.rules.push(Rule { x: x + 1.0, y: y - h, width: bw, height: h, color, dashed });
             return;
         }
-        if has("fbox") || has("fcolorbox") || has("colorbox") || has("angl") || s.get(Prop::BorderWidth).is_some() || s.get(Prop::BackgroundColor).is_some() {
+        if has("fbox")
+            || has("fcolorbox")
+            || has("colorbox")
+            || has("angl")
+            || s.get(Prop::BorderWidth).is_some()
+            || s.get(Prop::BackgroundColor).is_some()
+        {
             let h = height.unwrap_or(0.0);
             let top = y - h;
             if let Some(bg) = s.get(Prop::BackgroundColor).and_then(CssValue::raw) {
@@ -1114,7 +1159,12 @@ impl Layout<'_> {
         for wrapper in vlist.children.iter().filter_map(DomNode::as_span) {
             let mut wctx = vctx.child(&wrapper.classes, Some(&wrapper.style));
             let top = em_of(wrapper.style.get(Prop::Top)).map_or(0.0, |t| wctx.em(t));
-            let pstrut = wrapper.children.first().and_then(DomNode::as_span).and_then(|p| em_of(p.style.get(Prop::Height))).map_or(0.0, |h| wctx.em(h));
+            let pstrut = wrapper
+                .children
+                .first()
+                .and_then(DomNode::as_span)
+                .and_then(|p| em_of(p.style.get(Prop::Height)))
+                .map_or(0.0, |h| wctx.em(h));
             let baseline = y + top + pstrut;
             let ml = em_of(wrapper.style.get(Prop::MarginLeft)).map_or(0.0, |m| wctx.em(m));
             let mr = em_of(wrapper.style.get(Prop::MarginRight)).map_or(0.0, |m| wctx.em(m));
@@ -1140,7 +1190,8 @@ impl Layout<'_> {
     /// Draws an `<svg>` into viewport `r` (px), honouring `viewBox` and
     /// `preserveAspectRatio`, clipped to the viewport and `ctx.clip`.
     fn place_svg(&mut self, svg: &SvgNode, ctx: &Ctx, r: Rect, height: Option<f64>) {
-        let attr_len = |name: &str| svg.attr(name).and_then(|v| v.strip_suffix("em")).and_then(|v| v.parse::<f64>().ok()).map(|v| ctx.em(v));
+        let attr_len =
+            |name: &str| svg.attr(name).and_then(|v| v.strip_suffix("em")).and_then(|v| v.parse::<f64>().ok()).map(|v| ctx.em(v));
         let h = height.or_else(|| attr_len("height")).unwrap_or(r.h);
         let r = Rect { h, ..r };
         let (vbx, vby, vbw, vbh) = match svg.attr("viewBox") {
@@ -1227,9 +1278,21 @@ fn border_extra(span: &Span, ctx: &Ctx) -> f64 {
 
 fn is_positioned(span: &Span) -> bool {
     span.style.get(Prop::Position).is_some()
-        || ["hide-tail", "katex-stretchy", "delimcenter", "op-symbol", "accent-body", "llap", "rlap", "clap", "katex-rule", "katex-base", "cd-vert-arrow"]
-            .iter()
-            .any(|c| span.has_class(c))
+        || [
+            "hide-tail",
+            "katex-stretchy",
+            "delimcenter",
+            "op-symbol",
+            "accent-body",
+            "llap",
+            "rlap",
+            "clap",
+            "katex-rule",
+            "katex-base",
+            "cd-vert-arrow",
+        ]
+        .iter()
+        .any(|c| span.has_class(c))
 }
 
 /// `position: relative` offsets (`top`, `left`, `bottom`), px.

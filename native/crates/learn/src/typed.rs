@@ -77,10 +77,13 @@ pub fn check(typed: &str, expected: &str) -> Checked {
     let expected_text = answer_text(expected);
     let (a, b) = (normalised(typed), normalised(&expected_text));
     let parts = diff(&a, &b);
-    let distance: usize = parts.iter().map(|p| match p {
-        Part::Same(_) => 0,
-        Part::Missing(t) | Part::Extra(t) => t.chars().count(),
-    }).sum();
+    let distance: usize = parts
+        .iter()
+        .map(|p| match p {
+            Part::Same(_) => 0,
+            Part::Missing(t) | Part::Extra(t) => t.chars().count(),
+        })
+        .sum();
     let len = b.chars().count().max(1);
     let verdict = if a == b {
         Verdict::Right
@@ -109,7 +112,9 @@ fn diff(typed: &str, expected: &str) -> Vec<Part> {
     }
     let mut parts: Vec<Part> = Vec::new();
     let mut push = |part: Part| match (parts.last_mut(), &part) {
-        (Some(Part::Same(t)), Part::Same(c)) | (Some(Part::Missing(t)), Part::Missing(c)) | (Some(Part::Extra(t)), Part::Extra(c)) => t.push_str(c),
+        (Some(Part::Same(t)), Part::Same(c)) | (Some(Part::Missing(t)), Part::Missing(c)) | (Some(Part::Extra(t)), Part::Extra(c)) => {
+            t.push_str(c)
+        }
         _ => parts.push(part),
     };
     let (mut i, mut j) = (0, 0);

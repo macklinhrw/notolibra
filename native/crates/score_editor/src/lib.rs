@@ -125,7 +125,11 @@ impl InstrumentsPanel {
             let text = format!("{} {}", e.label, e.group).to_lowercase();
             words.iter().all(|w| text.contains(w.as_str()))
         };
-        std::iter::once(default).filter(|e| words.is_empty() || matches(e)).chain(self.catalog.iter().filter(|e| matches(e)).cloned()).take(RESULTS).collect()
+        std::iter::once(default)
+            .filter(|e| words.is_empty() || matches(e))
+            .chain(self.catalog.iter().filter(|e| matches(e)).cloned())
+            .take(RESULTS)
+            .collect()
     }
 }
 
@@ -315,7 +319,11 @@ impl ScoreEditor {
                 let label = staff.name.clone().or_else(|| staff.short_name.clone()).unwrap_or_else(|| format!("Staff {}", i + 1));
                 let text = match c.forced {
                     Some(forced) if available(forced, installed) => score::instruments::describe(forced, c.program),
-                    Some(forced) => format!("{} isn't installed: {}", score::instruments::describe(forced, c.program), score::instruments::describe(sound, c.program)),
+                    Some(forced) => format!(
+                        "{} isn't installed: {}",
+                        score::instruments::describe(forced, c.program),
+                        score::instruments::describe(sound, c.program)
+                    ),
                     None => format!("Default · {}", score::instruments::describe(sound, c.program)),
                 };
                 (label, text, c.forced.is_some())
@@ -435,7 +443,11 @@ impl ScoreEditor {
                         .border_1()
                         .border_color(c.ring)
                         .text_color(if panel.query.is_empty() { c.muted_foreground } else { c.foreground })
-                        .child(if panel.query.is_empty() { "Type to search: violin, pad, ivory…▏".to_string() } else { format!("{}▏", panel.query) }),
+                        .child(if panel.query.is_empty() {
+                            "Type to search: violin, pad, ivory…▏".to_string()
+                        } else {
+                            format!("{}▏", panel.query)
+                        }),
                 );
                 let results = panel.results();
                 let mut list = div().id("score-sounds").flex().flex_col().max_h(px(320.)).overflow_y_scroll().track_scroll(&panel.scroll);
@@ -733,7 +745,13 @@ impl ScoreEditor {
     /// From the selection, else the caret; from the start when that's at
     /// or past the last note (after writing, the caret is past it).
     fn play_from(&self) -> Option<Frac> {
-        let selected = self.editor.selection.iter().filter_map(|(s, v, id)| self.editor.score.staves.get(*s)?.voices.get(*v)?.iter().find(|e| &e.id == id)).map(|e| e.time).min();
+        let selected = self
+            .editor
+            .selection
+            .iter()
+            .filter_map(|(s, v, id)| self.editor.score.staves.get(*s)?.voices.get(*v)?.iter().find(|e| &e.id == id))
+            .map(|e| e.time)
+            .min();
         let from = selected.or(self.editor.caret.map(|c| c.time)).unwrap_or(Frac::ZERO);
         Some(if from >= self.music_end() { Frac::ZERO } else { from })
     }
@@ -789,7 +807,9 @@ impl ScoreEditor {
             return true;
         }
         match keys::action(keystroke, self.editor.caret.is_some()) {
-            Some(keys::Action::Command(Command::Escape)) if self.editor.caret.is_none() && self.editor.selection.is_empty() && self.popover.is_none() => {
+            Some(keys::Action::Command(Command::Escape))
+                if self.editor.caret.is_none() && self.editor.selection.is_empty() && self.popover.is_none() =>
+            {
                 cx.emit(ScoreEvent::Done);
             }
             Some(keys::Action::Command(command)) => self.apply(command, cx),
@@ -828,7 +848,9 @@ impl ScoreEditor {
         if let Some(id) = picture.geometry.hit(x, y, 9.) {
             let id = id.split("-p").next().unwrap_or(id).to_owned();
             // The event's staff and voice.
-            let found = picture.score.staves.iter().enumerate().find_map(|(s, staff)| staff.voices.iter().enumerate().find_map(|(v, voice)| voice.iter().any(|e| e.id == id).then_some((s, v))));
+            let found = picture.score.staves.iter().enumerate().find_map(|(s, staff)| {
+                staff.voices.iter().enumerate().find_map(|(v, voice)| voice.iter().any(|e| e.id == id).then_some((s, v)))
+            });
             if let Some((staff, voice)) = found {
                 self.apply(Command::Select { staff, voice, id, extend }, cx);
                 return;
@@ -853,7 +875,11 @@ impl ScoreEditor {
             Some(staff_box) => (staff_box, self.time_at(picture, staff_box.measure, staff_box.staff, x)),
             None => {
                 // Right of the music on a staff's row: the bar after the last.
-                let row = geometry.staves.iter().filter(|b| y >= b.top - b.space * 4. && y <= b.bottom() + b.space * 4. && x > b.right).max_by(|a, b| a.right.total_cmp(&b.right))?;
+                let row = geometry
+                    .staves
+                    .iter()
+                    .filter(|b| y >= b.top - b.space * 4. && y <= b.bottom() + b.space * 4. && x > b.right)
+                    .max_by(|a, b| a.right.total_cmp(&b.right))?;
                 let barlines = picture.score.barlines();
                 (*row, barlines.get(row.measure + 1).copied().unwrap_or(picture.score.end()))
             }
@@ -1021,24 +1047,27 @@ impl ScoreEditor {
                     })),
             )
             .child(
-                div().relative().child(
-                    ui::Button::new("score-instruments")
-                        .icon("sliders-horizontal")
-                        .quiet()
-                        .small()
-                        .selected(self.instruments.is_some())
-                        .tooltip("Instruments: what plays each staff")
-                        .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                            if ui::press::reopens_click("score-instruments", event) {
-                                return;
-                            }
-                            if this.instruments.take().is_none() {
-                                this.open_instruments(cx);
-                            }
-                            this.focus(window, cx);
-                            cx.notify();
-                        })),
-                ).child(ui::measure(self.instruments_button.clone())),
+                div()
+                    .relative()
+                    .child(
+                        ui::Button::new("score-instruments")
+                            .icon("sliders-horizontal")
+                            .quiet()
+                            .small()
+                            .selected(self.instruments.is_some())
+                            .tooltip("Instruments: what plays each staff")
+                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                                if ui::press::reopens_click("score-instruments", event) {
+                                    return;
+                                }
+                                if this.instruments.take().is_none() {
+                                    this.open_instruments(cx);
+                                }
+                                this.focus(window, cx);
+                                cx.notify();
+                            })),
+                    )
+                    .child(ui::measure(self.instruments_button.clone())),
             )
             .child(
                 ui::Button::new("score-source")
@@ -1064,8 +1093,12 @@ impl ScoreEditor {
             .child(toggle("score-rest", "Rest", self.editor.rests, "Rests (,)", Command::ToggleRests))
             .child(toggle("score-chord", "Chord", self.editor.chord, "Chords (Q)", Command::ToggleChord))
             .child(toggle("score-tie", "Tie", false, "Tie (T)", Command::Tie))
-            .when(input, |this| this.child(div().text_style(ui::Type::Caption).child("Click or A–G to write · ⌥⇧ above · ⌃ below · Space next · Esc done")))
-            .when(!input && self.editor.selection.is_empty(), |this| this.child(div().text_style(ui::Type::Caption).child("Click the staff or ⇧N to write notes · click a note to select")))
+            .when(input, |this| {
+                this.child(div().text_style(ui::Type::Caption).child("Click or A–G to write · ⌥⇧ above · ⌃ below · Space next · Esc done"))
+            })
+            .when(!input && self.editor.selection.is_empty(), |this| {
+                this.child(div().text_style(ui::Type::Caption).child("Click the staff or ⇧N to write notes · click a note to select"))
+            })
     }
 
     /// The caret, the selection and the playhead, over the picture.
@@ -1074,14 +1107,19 @@ impl ScoreEditor {
         let at = |x: f32, y: f32| point(origin.x + px(x * scale), origin.y + px(y * scale));
         // The selection: a tint behind each selected notehead or rest.
         for (s, v, id) in &self.editor.selection {
-            let Some(event) = picture.score.staves.get(*s).and_then(|st| st.voices.get(*v)).and_then(|voice| voice.iter().find(|e| &e.id == id)) else { continue };
+            let Some(event) =
+                picture.score.staves.get(*s).and_then(|st| st.voices.get(*v)).and_then(|voice| voice.iter().find(|e| &e.id == id))
+            else {
+                continue;
+            };
             let ids: Vec<String> = match &event.kind {
                 Kind::Note { pitches, chord: true } => (0..pitches.len()).map(|i| format!("{id}-p{i}")).collect(),
                 _ => vec![id.clone()],
             };
             for item in ids.iter().filter_map(|i| picture.geometry.items.get(i)) {
                 let space = picture.geometry.staff_box(item.measure, item.staff).map(|b| b.space).unwrap_or(7.);
-                let bounds = Bounds::new(at(item.x - space * 0.35, item.y - space * 0.8), size(px(space * 1.9 * scale), px(space * 1.6 * scale)));
+                let bounds =
+                    Bounds::new(at(item.x - space * 0.35, item.y - space * 0.8), size(px(space * 1.9 * scale), px(space * 1.6 * scale)));
                 window.paint_quad(fill(bounds, c.accent.opacity(0.35)).corner_radii(px(3.)));
             }
         }
@@ -1197,21 +1235,36 @@ impl Render for ScoreEditor {
             // Clicks are the music's (a note embedding it doesn't move its
             // caret); the wheel still scrolls what holds it.
             .block_mouse_except_scroll()
-            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, window, cx| {
-                window.focus(&this.focus, cx);
-                cx.stop_propagation();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus, cx);
+                    cx.stop_propagation();
+                }),
+            )
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 this.hovered = *hovered;
                 cx.notify();
             }))
             .when(self.preset == Preset::Embed, |this| {
                 // A frame while focused, so it's clear the keys go to the music.
-                this.rounded(px(6.)).border_1().border_color(if focused { c.ring } else if self.hovered { c.border } else { transparent_black() })
+                this.rounded(px(6.)).border_1().border_color(if focused {
+                    c.ring
+                } else if self.hovered {
+                    c.border
+                } else {
+                    transparent_black()
+                })
             })
             .when(show_toolbar, |this| this.child(self.toolbar(cx)))
             .when_some(error.filter(|_| self.source_view.is_none()), |this, error| {
-                this.child(div().p_2().text_style(ui::Type::Small).text_color(c.danger).child(format!("This music can't be read: {error}. Edit the LilyPond (</>) to fix it.")))
+                this.child(
+                    div()
+                        .p_2()
+                        .text_style(ui::Type::Small)
+                        .text_color(c.danger)
+                        .child(format!("This music can't be read: {error}. Edit the LilyPond (</>) to fix it.")),
+                )
             })
             .when_some(self.source_view.as_ref().map(|v| (v.text.clone(), v.error.clone())), |this, (text, problem)| {
                 this.child(
@@ -1228,7 +1281,9 @@ impl Render for ScoreEditor {
                                 .text_style(ui::Type::Caption)
                                 .font_family(ui::FONT)
                                 .text_color(if problem.is_some() { c.danger } else { c.muted_foreground })
-                                .child(problem.unwrap_or_else(|| "LilyPond (the subset in docs/sheet-music.md); the music follows as you type".into())),
+                                .child(problem.unwrap_or_else(|| {
+                                    "LilyPond (the subset in docs/sheet-music.md); the music follows as you type".into()
+                                })),
                         ),
                 )
             })
@@ -1237,7 +1292,10 @@ impl Render for ScoreEditor {
                     .id("score-music")
                     .w_full()
                     .cursor(if self.editor.caret.is_some() { CursorStyle::Crosshair } else { CursorStyle::Arrow })
-                    .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.mouse_down(event, window, cx)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| this.mouse_down(event, window, cx)),
+                    )
                     .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| this.mouse_move(event, cx)))
                     .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                         if !*hovered && this.shadow.take().is_some() {
@@ -1261,7 +1319,9 @@ impl Render for ScoreEditor {
                         .gap_1()
                         .child(div().text_style(ui::Type::Caption).text_color(c.muted_foreground).child(kind.label()))
                         .child(div().px_2().py_1().rounded(px(4.)).border_1().border_color(c.input).child(format!("{text}▏")))
-                        .when_some(message, |this, message| this.child(div().text_style(ui::Type::Caption).text_color(c.danger).child(message))),
+                        .when_some(message, |this, message| {
+                            this.child(div().text_style(ui::Type::Caption).text_color(c.danger).child(message))
+                        }),
                 )
             })
     }

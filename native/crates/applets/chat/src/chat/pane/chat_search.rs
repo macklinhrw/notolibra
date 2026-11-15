@@ -80,11 +80,17 @@ impl ChatPane {
 
     /// Whether "Messages" has anything to show (the list then sizes to its rows).
     pub(super) fn message_hits_shown(&self, shown: &std::collections::HashSet<String>) -> bool {
-        !self.list_search.query.is_empty() && (!self.message_hits(shown).is_empty() || self.list_search.results.as_ref().is_none_or(|r| r.indexing))
+        !self.list_search.query.is_empty()
+            && (!self.message_hits(shown).is_empty() || self.list_search.results.as_ref().is_none_or(|r| r.indexing))
     }
 
     /// "Messages": a row per chat with its best message's snippet.
-    pub(super) fn render_message_hits(&self, shown: &std::collections::HashSet<String>, pal: ::ui::Colors, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_message_hits(
+        &self,
+        shown: &std::collections::HashSet<String>,
+        pal: ::ui::Colors,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         if self.list_search.query.is_empty() {
             return None;
         }
@@ -111,7 +117,8 @@ impl ChatPane {
         );
         let fill = pal.warning.opacity(0.24);
         for hit in hits {
-            let highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> = hit.highlights.iter().map(|r| (r.clone(), HighlightStyle { background_color: Some(fill), ..Default::default() })).collect();
+            let highlights: Vec<(std::ops::Range<usize>, HighlightStyle)> =
+                hit.highlights.iter().map(|r| (r.clone(), HighlightStyle { background_color: Some(fill), ..Default::default() })).collect();
             let who = if hit.role == Some(Role::User) { "You" } else { "Reply" };
             let more = if hit.hits > 1 { format!(" · {} messages", hit.hits) } else { String::new() };
             let (rows, key) = (self.list_search.rows.clone(), hit.thread.clone());
@@ -135,11 +142,37 @@ impl ChatPane {
                             .items_center()
                             .gap(px(6.))
                             .min_w_0()
-                            .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_style(::ui::Type::Small).font_weight(FontWeight::MEDIUM).text_color(pal.foreground).child(hit.title.clone()))
-                            .child(div().flex_none().text_style(::ui::Type::Caption).tabular_nums().text_color(pal.muted_foreground).child(chat_model::lifecycle::short_time(hit.at, now))),
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .whitespace_nowrap()
+                                    .overflow_hidden()
+                                    .text_ellipsis()
+                                    .text_style(::ui::Type::Small)
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(pal.foreground)
+                                    .child(hit.title.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .text_style(::ui::Type::Caption)
+                                    .tabular_nums()
+                                    .text_color(pal.muted_foreground)
+                                    .child(chat_model::lifecycle::short_time(hit.at, now)),
+                            ),
                     )
-                    .child(div().text_style(::ui::Type::Small).text_color(pal.muted_foreground).line_clamp(2).child(StyledText::new(hit.snippet.clone()).with_highlights(highlights)))
-                    .child(div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground.opacity(0.8)).child(format!("{who}{more}")))
+                    .child(
+                        div()
+                            .text_style(::ui::Type::Small)
+                            .text_color(pal.muted_foreground)
+                            .line_clamp(2)
+                            .child(StyledText::new(hit.snippet.clone()).with_highlights(highlights)),
+                    )
+                    .child(
+                        div().text_style(::ui::Type::Caption).text_color(pal.muted_foreground.opacity(0.8)).child(format!("{who}{more}")),
+                    )
                     .child(
                         canvas(
                             move |bounds, _, _| {
@@ -169,14 +202,20 @@ impl ChatPane {
     /// The message results as the list shows them: (chat, message, snippet) (for the checks).
     pub fn message_hits_for_test(&self) -> Vec<(String, Option<String>, String)> {
         let shown: std::collections::HashSet<String> = Default::default();
-        let mut hits: Vec<(String, Option<String>, String)> = self.list_search.results.as_ref().map(|r| r.hits.iter().map(|h| (h.thread.clone(), h.message.clone(), h.snippet.clone())).collect()).unwrap_or_default();
+        let mut hits: Vec<(String, Option<String>, String)> = self
+            .list_search
+            .results
+            .as_ref()
+            .map(|r| r.hits.iter().map(|h| (h.thread.clone(), h.message.clone(), h.snippet.clone())).collect())
+            .unwrap_or_default();
         hits.retain(|(id, ..)| !shown.contains(id));
         hits
     }
 
     /// Whether the message search has answered the list's query.
     pub fn message_search_settled(&self) -> bool {
-        self.list_search.task.is_none() && self.list_search.results.as_ref().is_some_and(|r| !r.indexing && r.query == self.list_search.query)
+        self.list_search.task.is_none()
+            && self.list_search.results.as_ref().is_some_and(|r| !r.indexing && r.query == self.list_search.query)
     }
 
     /// Where result `thread` was drawn (for the checks).

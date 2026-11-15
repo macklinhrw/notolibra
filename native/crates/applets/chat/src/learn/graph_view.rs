@@ -215,7 +215,8 @@ fn targets(nodes: &[GraphNode], edges: &[(usize, usize, EdgeKind)], lessons: usi
         columns[n.lesson] = columns[n.lesson].max(n.depth + 1);
         *per_column.entry((n.lesson, n.depth)).or_default() += 1;
     }
-    let tallest: Vec<usize> = (0..lessons).map(|l| per_column.iter().filter(|((li, _), _)| *li == l).map(|(_, &k)| k).max().unwrap_or(1)).collect();
+    let tallest: Vec<usize> =
+        (0..lessons).map(|l| per_column.iter().filter(|((li, _), _)| *li == l).map(|(_, &k)| k).max().unwrap_or(1)).collect();
     // Bands one under another, the whole centred on the origin.
     let mut middle = vec![0.; lessons];
     let mut top = 0.;
@@ -322,8 +323,22 @@ impl LessonGraph {
     /// on and its current skill. The layout is rebuilt only when nodes or
     /// edges change; nodes already placed keep their places.
     #[allow(clippy::too_many_arguments)]
-    pub fn set_data(&mut self, nodes: Vec<GraphNode>, edges: Vec<(usize, usize, EdgeKind)>, lessons: Vec<MapLesson>, home: usize, current: Option<String>, selected: Option<String>, cx: &mut Context<Self>) {
-        let same_shape = nodes.len() == self.nodes.len() && nodes.iter().zip(&self.nodes).all(|(a, b)| a.path == b.path && a.kind == b.kind && a.parent == b.parent && a.lesson == b.lesson) && edges == self.edges;
+    pub fn set_data(
+        &mut self,
+        nodes: Vec<GraphNode>,
+        edges: Vec<(usize, usize, EdgeKind)>,
+        lessons: Vec<MapLesson>,
+        home: usize,
+        current: Option<String>,
+        selected: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let same_shape = nodes.len() == self.nodes.len()
+            && nodes
+                .iter()
+                .zip(&self.nodes)
+                .all(|(a, b)| a.path == b.path && a.kind == b.kind && a.parent == b.parent && a.lesson == b.lesson)
+            && edges == self.edges;
         let moved_home = home != self.home || lessons.len() != self.lessons.len();
         if same_shape && !moved_home {
             if nodes != self.nodes || selected != self.selected || current != self.current || lessons != self.lessons {
@@ -335,13 +350,22 @@ impl LessonGraph {
             }
             return;
         }
-        let old: HashMap<&str, (f64, f64)> = self.nodes.iter().enumerate().filter(|(i, _)| self.positions.len() >= i * 2 + 2).map(|(i, n)| (n.path.as_str(), (f64::from(self.positions[i * 2]), f64::from(self.positions[i * 2 + 1])))).collect();
+        let old: HashMap<&str, (f64, f64)> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.positions.len() >= i * 2 + 2)
+            .map(|(i, n)| (n.path.as_str(), (f64::from(self.positions[i * 2]), f64::from(self.positions[i * 2 + 1]))))
+            .collect();
         let links: Vec<(u32, u32)> = edges.iter().map(|&(a, b, _)| (a as u32, b as u32)).collect();
-        let params: Vec<(f64, f64)> = edges.iter().map(|e| match e.2 {
-            EdgeKind::Requires => (REQUIRES_LINK.0.max(nodes[e.1].depth.abs_diff(nodes[e.0].depth) as f64 * COLUMN), REQUIRES_LINK.1),
-            EdgeKind::Across => ACROSS_LINK,
-            EdgeKind::Tests => TESTS_LINK,
-        }).collect();
+        let params: Vec<(f64, f64)> = edges
+            .iter()
+            .map(|e| match e.2 {
+                EdgeKind::Requires => (REQUIRES_LINK.0.max(nodes[e.1].depth.abs_diff(nodes[e.0].depth) as f64 * COLUMN), REQUIRES_LINK.1),
+                EdgeKind::Across => ACROSS_LINK,
+                EdgeKind::Tests => TESTS_LINK,
+            })
+            .collect();
         let targets = targets(&nodes, &edges, lessons.len());
         let offsets = moon_offsets(&nodes);
         // New nodes start at their targets (a moon beside its skill), so a new map opens in order.
@@ -360,21 +384,34 @@ impl LessonGraph {
         let starts: Vec<(f64, f64)> = (0..nodes.len()).map(place).collect();
         let degrees = vec![0u32; nodes.len()];
         let mut sim = Simulation::new(&degrees, links, |i| Some(starts[i]));
-        sim.set_radii(nodes.iter().map(|n| match (n.kind, n.parent) {
-            (NodeKind::Cards, Some(_)) => MOON_ROOM + 3.,
-            (_, Some(_)) => MOON_ROOM,
-            (NodeKind::Skill, _) => SKILL_ROOM,
-            _ => HUB_ROOM,
-        }).collect());
-        sim.set_charges(nodes.iter().map(|n| match (n.kind, n.parent) {
-            (_, Some(_)) => 0.,
-            (NodeKind::Skill, _) => SKILL_CHARGE,
-            _ => HUB_CHARGE,
-        }).collect());
+        sim.set_radii(
+            nodes
+                .iter()
+                .map(|n| match (n.kind, n.parent) {
+                    (NodeKind::Cards, Some(_)) => MOON_ROOM + 3.,
+                    (_, Some(_)) => MOON_ROOM,
+                    (NodeKind::Skill, _) => SKILL_ROOM,
+                    _ => HUB_ROOM,
+                })
+                .collect(),
+        );
+        sim.set_charges(
+            nodes
+                .iter()
+                .map(|n| match (n.kind, n.parent) {
+                    (_, Some(_)) => 0.,
+                    (NodeKind::Skill, _) => SKILL_CHARGE,
+                    _ => HUB_CHARGE,
+                })
+                .collect(),
+        );
         sim.set_link_params(params);
         sim.set_targets(targets.clone(), HOLD.0, HOLD.1);
         sim.set_target_strengths(nodes.iter().map(|n| if n.kind == NodeKind::Skill { HOLD } else { HUB_HOLD }).collect());
-        sim.set_tethers(nodes.iter().zip(&offsets).map(|(n, o)| n.parent.zip(*o).map(|(p, (dx, dy))| (p as u32, dx, dy))).collect(), TETHER);
+        sim.set_tethers(
+            nodes.iter().zip(&offsets).map(|(n, o)| n.parent.zip(*o).map(|(p, (dx, dy))| (p as u32, dx, dy))).collect(),
+            TETHER,
+        );
         // A map that only gained or lost a node moves gently; a new one settles first.
         let kept = nodes.iter().filter(|n| old.contains_key(n.path.as_str())).count();
         if kept == 0 {
@@ -442,7 +479,10 @@ impl LessonGraph {
 
     /// The current skill's node, else the first skill of the home lesson.
     fn current_node(&self) -> Option<usize> {
-        self.current.as_ref().and_then(|c| self.nodes.iter().position(|n| &n.path == c)).or_else(|| self.nodes.iter().position(|n| n.lesson == self.home && n.kind == NodeKind::Skill))
+        self.current
+            .as_ref()
+            .and_then(|c| self.nodes.iter().position(|n| &n.path == c))
+            .or_else(|| self.nodes.iter().position(|n| n.lesson == self.home && n.kind == NodeKind::Skill))
     }
 
     /// What the camera shows near the current skill: it, what it requires,
@@ -472,7 +512,11 @@ impl LessonGraph {
             _ => Vec::new(),
         };
         let shown: Vec<usize> = if shown.is_empty() { (0..self.nodes.len()).collect() } else { shown };
-        let points: Vec<f32> = shown.iter().filter(|&&i| self.positions.len() >= i * 2 + 2).flat_map(|&i| [self.positions[i * 2], self.positions[i * 2 + 1]]).collect();
+        let points: Vec<f32> = shown
+            .iter()
+            .filter(|&&i| self.positions.len() >= i * 2 + 2)
+            .flat_map(|&i| [self.positions[i * 2], self.positions[i * 2 + 1]])
+            .collect();
         // Room at the sides for the outer nodes' labels, and below for the last row's.
         if let Some(mut camera) = Camera::fit(&points, (self.size.0 - FIT_MARGIN.0).max(120.), (self.size.1 - FIT_MARGIN.1).max(120.)) {
             if self.follow == Follow::Near {
@@ -535,7 +579,13 @@ impl LessonGraph {
 
     fn radius(&self, i: usize) -> f32 {
         // A card group keeps room for its count.
-        let floor = if self.nodes[i].kind == NodeKind::Cards { 6.5 } else if self.nodes[i].parent.is_some() { 2.5 } else { 4. };
+        let floor = if self.nodes[i].kind == NodeKind::Cards {
+            6.5
+        } else if self.nodes[i].parent.is_some() {
+            2.5
+        } else {
+            4.
+        };
         (self.nodes[i].kind.radius() * self.camera.scale).max(floor)
     }
 
@@ -564,7 +614,13 @@ impl LessonGraph {
                         if kind == EdgeKind::Tests {
                             continue;
                         }
-                        let next = if down && a == at { b } else if !down && b == at { a } else { continue };
+                        let next = if down && a == at {
+                            b
+                        } else if !down && b == at {
+                            a
+                        } else {
+                            continue;
+                        };
                         if !seen[next] {
                             seen[next] = true;
                             lit[next] = true;
@@ -595,7 +651,9 @@ impl LessonGraph {
 
     /// Whether node `i` is drawn: moons only from [`FAR`] in, unless lit.
     fn shown(&self, i: usize) -> bool {
-        self.nodes[i].parent.is_none() || self.camera.scale >= FAR || self.focus().is_some_and(|f| f == i || self.nodes[i].parent == Some(f) || self.nodes[f].parent == self.nodes[i].parent)
+        self.nodes[i].parent.is_none()
+            || self.camera.scale >= FAR
+            || self.focus().is_some_and(|f| f == i || self.nodes[i].parent == Some(f) || self.nodes[f].parent == self.nodes[i].parent)
     }
 
     fn local(&self, position: Point<Pixels>) -> (f32, f32) {
@@ -616,7 +674,8 @@ impl LessonGraph {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, cx: &mut Context<Self>) {
         let (x, y) = self.local(event.position);
-        self.gesture = Some(Gesture { start: event.position, node: self.hit(x, y), moved: false, camera: self.camera, clicks: event.click_count });
+        self.gesture =
+            Some(Gesture { start: event.position, node: self.hit(x, y), moved: false, camera: self.camera, clicks: event.click_count });
         cx.notify();
     }
 
@@ -838,20 +897,37 @@ impl LessonGraph {
                 }
                 let node = &self.nodes[i];
                 let title: SharedString = cut_label(&node.title).into();
-                let color = if focused(i) { c.foreground } else if node.parent.is_some() || node.kind != NodeKind::Skill { c.muted_foreground } else { c.foreground.opacity(0.88) };
+                let color = if focused(i) {
+                    c.foreground
+                } else if node.parent.is_some() || node.kind != NodeKind::Skill {
+                    c.muted_foreground
+                } else {
+                    c.foreground.opacity(0.88)
+                };
                 let color = if dim(i) { color.opacity(0.3) } else { color };
                 let size_px = label_size(i);
-                let key = (title.clone(), (size_px * 4.) as u32, [color.h.to_bits(), color.s.to_bits(), color.l.to_bits(), color.a.to_bits()]);
+                let key =
+                    (title.clone(), (size_px * 4.) as u32, [color.h.to_bits(), color.s.to_bits(), color.l.to_bits(), color.a.to_bits()]);
                 let line = shaped
                     .entry(key)
                     .or_insert_with(|| {
-                        let run = TextRun { len: title.len(), font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
+                        let run = TextRun {
+                            len: title.len(),
+                            font: font.clone(),
+                            color,
+                            background_color: None,
+                            underline: None,
+                            strikethrough: None,
+                        };
                         window.text_system().shape_line(title, px(size_px), &[run], None)
                     })
                     .clone();
                 let width = line.width;
                 let center = at(i);
-                let area = Bounds::new(point(center.x - width / 2. - px(3.), center.y + px(self.radius(i) + 4.)), size(width + px(6.), px(size_px * 1.4)));
+                let area = Bounds::new(
+                    point(center.x - width / 2. - px(3.), center.y + px(self.radius(i) + 4.)),
+                    size(width + px(6.), px(size_px * 1.4)),
+                );
                 Some((line, area))
             })
             .collect();
@@ -861,7 +937,14 @@ impl LessonGraph {
             let (cut, area) = labels[i].as_ref()?;
             let node = &self.nodes[i];
             let size_px = cut.font_size;
-            let run = TextRun { len: node.title.len(), font: font.clone(), color: c.foreground, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun {
+                len: node.title.len(),
+                font: font.clone(),
+                color: c.foreground,
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
             let wrap = (area.size.width - px(6.)).max(px(f32::from(size_px) * 14.));
             let lines = window.text_system().shape_text(node.title.clone().into(), size_px, &[run], Some(wrap), Some(6)).ok()?;
             let line = lines.into_iter().next()?;
@@ -877,10 +960,13 @@ impl LessonGraph {
         let mut captions: Vec<(ShapedLine, Point<Pixels>, Pixels)> = Vec::new();
         if self.lessons.len() > 1 {
             for (l, lesson) in self.lessons.iter().enumerate() {
-                let members: Vec<(f32, f32)> = (0..self.nodes.len()).filter(|&i| self.nodes[i].lesson == l && shown[i]).map(|i| {
-                    let p = at(i);
-                    (f32::from(p.x), f32::from(p.y))
-                }).collect();
+                let members: Vec<(f32, f32)> = (0..self.nodes.len())
+                    .filter(|&i| self.nodes[i].lesson == l && shown[i])
+                    .map(|i| {
+                        let p = at(i);
+                        (f32::from(p.x), f32::from(p.y))
+                    })
+                    .collect();
                 let Some(shape) = outline(&members, (REGION_PAD * scale).max(14.)) else { continue };
                 let (top, middle_x, middle_y) = {
                     let (ys, xs): (Vec<f32>, Vec<f32>) = members.iter().map(|p| (p.1, p.0)).unzip();
@@ -891,10 +977,21 @@ impl LessonGraph {
                 let caption = format!("{} · {}/{}", lesson.title, lesson.done, lesson.total);
                 let size_px = if far { 18. } else { 13. };
                 let home = l == self.home;
-                let run = TextRun { len: caption.len(), font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() }, color: if home { c.foreground } else { c.muted_foreground }, background_color: None, underline: None, strikethrough: None };
+                let run = TextRun {
+                    len: caption.len(),
+                    font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() },
+                    color: if home { c.foreground } else { c.muted_foreground },
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
                 let line = window.text_system().shape_line(caption.into(), px(size_px), &[run], None);
                 let width = line.width;
-                let origin = if far { point(px(middle_x) - width / 2., px(middle_y - size_px * 0.7)) } else { point(px(middle_x) - width / 2., px(top - size_px * 1.8)) };
+                let origin = if far {
+                    point(px(middle_x) - width / 2., px(middle_y - size_px * 0.7))
+                } else {
+                    point(px(middle_x) - width / 2., px(top - size_px * 1.8))
+                };
                 captions.push((line, origin, px(size_px * 1.3)));
                 regions.push(shape);
             }
@@ -908,7 +1005,9 @@ impl LessonGraph {
                     for piece in pieces {
                         match *piece {
                             Piece::Line(to) => path.line_to(point(px(to.0), px(to.1))),
-                            Piece::Cubic(c1, c2, to) => path.cubic_bezier_to(point(px(to.0), px(to.1)), point(px(c1.0), px(c1.1)), point(px(c2.0), px(c2.1))),
+                            Piece::Cubic(c1, c2, to) => {
+                                path.cubic_bezier_to(point(px(to.0), px(to.1)), point(px(c1.0), px(c1.1)), point(px(c2.0), px(c2.1)))
+                            }
                         }
                     }
                     path.close();
@@ -981,7 +1080,14 @@ impl LessonGraph {
                 }
                 let (bx, by) = (f32::from(base.x), f32::from(base.y));
                 let mut arrow = PathBuilder::fill();
-                arrow.add_polygon(&[tip, point(px(bx - uy * head * 0.5), px(by + ux * head * 0.5)), point(px(bx + uy * head * 0.5), px(by - ux * head * 0.5))], true);
+                arrow.add_polygon(
+                    &[
+                        tip,
+                        point(px(bx - uy * head * 0.5), px(by + ux * head * 0.5)),
+                        point(px(bx + uy * head * 0.5), px(by - ux * head * 0.5)),
+                    ],
+                    true,
+                );
                 if let Ok(path) = arrow.build() {
                     window.paint_path(path, color);
                 }
@@ -995,7 +1101,8 @@ impl LessonGraph {
                 let r = self.radius(i);
                 let kind = node.kind.color(&c);
                 let faint = if dim(i) { 0.22 } else { 1. };
-                let circle = |radius: f32| Bounds::new(point(center.x - px(radius), center.y - px(radius)), size(px(radius * 2.), px(radius * 2.)));
+                let circle =
+                    |radius: f32| Bounds::new(point(center.x - px(radius), center.y - px(radius)), size(px(radius * 2.), px(radius * 2.)));
                 if focused(i) {
                     let ring = if Some(i) == selected { c.ring } else { c.muted_foreground.opacity(0.5) };
                     window.paint_quad(quad(circle(r + 5.), px(r + 5.), transparent_black(), px(2.), ring, BorderStyle::Solid));
@@ -1022,9 +1129,22 @@ impl LessonGraph {
                 let track = r - stroke / 2.;
                 window.paint_quad(quad(circle(r), px(r), transparent_black(), px(stroke), kind.opacity(0.28 * faint), BorderStyle::Solid));
                 if let Some(n) = node.count.filter(|_| r >= 6.) {
-                    let text = if n >= 10_000 { format!("{}k", n / 1000) } else if n >= 1000 { format!("{:.1}k", n as f32 / 1000.) } else { n.to_string() };
+                    let text = if n >= 10_000 {
+                        format!("{}k", n / 1000)
+                    } else if n >= 1000 {
+                        format!("{:.1}k", n as f32 / 1000.)
+                    } else {
+                        n.to_string()
+                    };
                     let size_px = (r * 0.78).clamp(7., 13.);
-                    let run = TextRun { len: text.len(), font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() }, color: c.foreground.opacity(faint), background_color: None, underline: None, strikethrough: None };
+                    let run = TextRun {
+                        len: text.len(),
+                        font: Font { weight: FontWeight::SEMIBOLD, ..font.clone() },
+                        color: c.foreground.opacity(faint),
+                        background_color: None,
+                        underline: None,
+                        strikethrough: None,
+                    };
                     let line = window.text_system().shape_line(text.into(), px(size_px), &[run], None);
                     let origin = point(center.x - line.width / 2., center.y - px(size_px * 0.65));
                     let _ = line.paint(origin, px(size_px * 1.3), TextAlign::Left, None, window, cx);
@@ -1047,12 +1167,20 @@ impl LessonGraph {
             // Labels under the circles: focused and lit ones first, then the
             // current skill, skills, hubs and moons; one that would cover a
             // label already drawn (or a focused circle) is left out.
-            let rank = |i: usize| (!focused(i), !lit(i), Some(i) != current, self.nodes[i].parent.is_some(), self.nodes[i].kind != NodeKind::Skill);
+            let rank = |i: usize| {
+                (!focused(i), !lit(i), Some(i) != current, self.nodes[i].parent.is_some(), self.nodes[i].kind != NodeKind::Skill)
+            };
             let mut order: Vec<usize> = (0..self.nodes.len()).filter(|&i| labels[i].is_some()).collect();
             order.sort_by_key(|&i| rank(i));
             let mut taken: Vec<Bounds<Pixels>> = hovered_label.iter().map(|(_, _, area, _)| *area).collect();
             let mut drawn_labels: Vec<(usize, Bounds<Pixels>)> = Vec::new();
-            let circles: Vec<Bounds<Pixels>> = (0..self.nodes.len()).map(|i| { let c = at(i); let r = px(self.radius(i)); Bounds::new(point(c.x - r, c.y - r), size(r * 2., r * 2.)) }).collect();
+            let circles: Vec<Bounds<Pixels>> = (0..self.nodes.len())
+                .map(|i| {
+                    let c = at(i);
+                    let r = px(self.radius(i));
+                    Bounds::new(point(c.x - r, c.y - r), size(r * 2., r * 2.))
+                })
+                .collect();
             // Focused circles stay visible: labels that would cover them give way.
             for i in (0..self.nodes.len()).filter(|&i| focused(i)) {
                 let center = at(i);
@@ -1091,7 +1219,11 @@ impl LessonGraph {
 
 impl Render for LessonGraph {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().id("learn-graph-stage").size_full().cursor(if self.hovered.is_some() { CursorStyle::PointingHand } else { CursorStyle::Arrow }).child(GraphElement { graph: cx.entity().downgrade() })
+        div()
+            .id("learn-graph-stage")
+            .size_full()
+            .cursor(if self.hovered.is_some() { CursorStyle::PointingHand } else { CursorStyle::Arrow })
+            .child(GraphElement { graph: cx.entity().downgrade() })
     }
 }
 
@@ -1118,18 +1250,41 @@ impl Element for GraphElement {
         None
     }
 
-    fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
         style.size.height = relative(1.).into();
         (window.request_layout(style, [], cx), ())
     }
 
-    fn prepaint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), window: &mut Window, _: &mut App) -> Self::PrepaintState {
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        _: &mut App,
+    ) -> Self::PrepaintState {
         Some(window.insert_hitbox(bounds, HitboxBehavior::Normal))
     }
 
-    fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), state: &mut Self::PrepaintState, window: &mut Window, cx: &mut App) {
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        state: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
         let Some(hitbox) = state.take() else { return };
         let Some(graph) = self.graph.upgrade() else { return };
         graph.update(cx, |graph, cx| graph.paint(bounds, window, cx));

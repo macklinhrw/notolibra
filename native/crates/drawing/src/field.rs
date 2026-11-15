@@ -7,12 +7,12 @@
 //!
 //! Positions are byte offsets into the text and points in the shape's local frame.
 
-use crate::geometry::{label_box, FRAME_TITLE};
-use crate::layout::{family, font_pixels, layout_markdown, layout_text, Font, LINE_HEIGHT};
+use crate::geometry::{FRAME_TITLE, label_box};
+use crate::layout::{Font, LINE_HEIGHT, family, font_pixels, layout_markdown, layout_text};
 use crate::markdown::with_reveal;
 use crate::model::{DrawFont, Shape, ShapeKind, TextAlign};
 use canvas_core::geom::{Point, Rect};
-use canvas_core::text::{measure, Family};
+use canvas_core::text::{Family, measure};
 
 /// A stretch of source text on a row: `from` is its offset, `x` its left edge.
 #[derive(Clone, Debug)]
@@ -57,9 +57,36 @@ pub struct TextFrame {
 
 pub fn text_frame(shape: &Shape) -> Option<TextFrame> {
     Some(match &shape.kind {
-        ShapeKind::Text { text, w, h, font, align, auto_size, scale } => TextFrame { text: text.clone(), bounds: Rect { x: 0.0, y: 0.0, w: *w, h: *h }, font: *font, pixels: font_pixels(shape.size, *scale), align: *align, vertical: TextAlign::Start, wrap: !auto_size, plain: false },
-        ShapeKind::Geo { label, font, align, vertical_align, .. } => TextFrame { text: label.clone(), bounds: label_box(shape)?, font: *font, pixels: font_pixels(shape.size, 1.0), align: *align, vertical: *vertical_align, wrap: true, plain: false },
-        ShapeKind::Note { text, font, align, vertical_align, scale, .. } => TextFrame { text: text.clone(), bounds: label_box(shape)?, font: *font, pixels: font_pixels(shape.size, *scale), align: *align, vertical: *vertical_align, wrap: true, plain: false },
+        ShapeKind::Text { text, w, h, font, align, auto_size, scale } => TextFrame {
+            text: text.clone(),
+            bounds: Rect { x: 0.0, y: 0.0, w: *w, h: *h },
+            font: *font,
+            pixels: font_pixels(shape.size, *scale),
+            align: *align,
+            vertical: TextAlign::Start,
+            wrap: !auto_size,
+            plain: false,
+        },
+        ShapeKind::Geo { label, font, align, vertical_align, .. } => TextFrame {
+            text: label.clone(),
+            bounds: label_box(shape)?,
+            font: *font,
+            pixels: font_pixels(shape.size, 1.0),
+            align: *align,
+            vertical: *vertical_align,
+            wrap: true,
+            plain: false,
+        },
+        ShapeKind::Note { text, font, align, vertical_align, scale, .. } => TextFrame {
+            text: text.clone(),
+            bounds: label_box(shape)?,
+            font: *font,
+            pixels: font_pixels(shape.size, *scale),
+            align: *align,
+            vertical: *vertical_align,
+            wrap: true,
+            plain: false,
+        },
         ShapeKind::Arrow { label, font, .. } => {
             // An empty label edits in a box sized for a space, as the Electron field does.
             let mut probe = shape.clone();
@@ -68,9 +95,27 @@ pub fn text_frame(shape: &Shape) -> Option<TextFrame> {
             {
                 *probe_label = " ".into();
             }
-            TextFrame { text: label.clone(), bounds: label_box(&probe)?, font: *font, pixels: font_pixels(shape.size, 1.0), align: TextAlign::Middle, vertical: TextAlign::Middle, wrap: true, plain: false }
+            TextFrame {
+                text: label.clone(),
+                bounds: label_box(&probe)?,
+                font: *font,
+                pixels: font_pixels(shape.size, 1.0),
+                align: TextAlign::Middle,
+                vertical: TextAlign::Middle,
+                wrap: true,
+                plain: false,
+            }
         }
-        ShapeKind::Frame { name, .. } => TextFrame { text: name.clone(), bounds: label_box(shape)?, font: DrawFont::Sans, pixels: FRAME_TITLE, align: TextAlign::Start, vertical: TextAlign::Start, wrap: false, plain: true },
+        ShapeKind::Frame { name, .. } => TextFrame {
+            text: name.clone(),
+            bounds: label_box(shape)?,
+            font: DrawFont::Sans,
+            pixels: FRAME_TITLE,
+            align: TextAlign::Start,
+            vertical: TextAlign::Start,
+            wrap: false,
+            plain: true,
+        },
         _ => return None,
     })
 }
@@ -85,13 +130,22 @@ pub fn field_geometry(shape: &Shape, text: &str, selection: (usize, usize)) -> O
         let mut rows = Vec::new();
         let mut start = 0;
         for (i, line) in text.split('\n').enumerate() {
-            rows.push(Row { top: bounds.y + 2.0 + i as f64 * layout.line, height: layout.line, left: bounds.x + 2.0, start, end: start + line.len(), pieces: vec![Piece { from: start, text: line.to_owned(), x: bounds.x + 2.0, font }] });
+            rows.push(Row {
+                top: bounds.y + 2.0 + i as f64 * layout.line,
+                height: layout.line,
+                left: bounds.x + 2.0,
+                start,
+                end: start + line.len(),
+                pieces: vec![Piece { from: start, text: line.to_owned(), x: bounds.x + 2.0, font }],
+            });
             start += line.len() + 1;
         }
         return Some(FieldGeometry { rows, bounds });
     }
     let family = family(frame.font);
-    let layout = with_reveal(Some(selection), || layout_markdown(if text.is_empty() { "" } else { text }, family, frame.pixels, frame.wrap.then(|| bounds.w.max(1.0))));
+    let layout = with_reveal(Some(selection), || {
+        layout_markdown(if text.is_empty() { "" } else { text }, family, frame.pixels, frame.wrap.then(|| bounds.w.max(1.0)))
+    });
     let height = layout.height.max(frame.pixels * LINE_HEIGHT);
     let top = match frame.vertical {
         TextAlign::Start => bounds.y,
@@ -103,29 +157,49 @@ pub fn field_geometry(shape: &Shape, text: &str, selection: (usize, usize)) -> O
         let available = bounds.w - block.left - block.right;
         let line_end = text[block.line.from..].find('\n').map_or(text.len(), |i| block.line.from + i);
         if block.rows.is_empty() {
-            let left = bounds.x + block.left + match frame.align {
-                TextAlign::Middle => available / 2.0,
-                TextAlign::End => available,
-                TextAlign::Start => 0.0,
-            };
+            let left = bounds.x
+                + block.left
+                + match frame.align {
+                    TextAlign::Middle => available / 2.0,
+                    TextAlign::End => available,
+                    TextAlign::Start => 0.0,
+                };
             rows.push(Row { top: top + block.y, height: block.h, left, start: block.line.from, end: line_end, pieces: Vec::new() });
             continue;
         }
         let count = block.rows.len();
         for (index, row) in block.rows.iter().enumerate() {
-            let dx = bounds.x + block.left + if frame.align == TextAlign::Middle || row.display { (available - row.width) / 2.0 } else if frame.align == TextAlign::End { available - row.width } else { 0.0 };
-            let pieces: Vec<Piece> = row.pieces.iter().map(|p| Piece { from: p.from, text: if p.math.is_some() { String::new() } else { p.text.clone() }, x: dx + p.x, font: p.font }).collect();
+            let dx = bounds.x
+                + block.left
+                + if frame.align == TextAlign::Middle || row.display {
+                    (available - row.width) / 2.0
+                } else if frame.align == TextAlign::End {
+                    available - row.width
+                } else {
+                    0.0
+                };
+            let pieces: Vec<Piece> = row
+                .pieces
+                .iter()
+                .map(|p| Piece {
+                    from: p.from,
+                    text: if p.math.is_some() { String::new() } else { p.text.clone() },
+                    x: dx + p.x,
+                    font: p.font,
+                })
+                .collect();
             let start = if index == 0 { block.line.from } else { pieces.first().map_or(block.line.from, |p| p.from) };
             let end = if index + 1 == count { line_end } else { block.rows[index + 1].pieces.first().map_or(line_end, |p| p.from) };
             rows.push(Row { top: top + block.y + row.y, height: row.h, left: dx, start, end, pieces });
         }
     }
     if rows.is_empty() {
-        let left = bounds.x + match frame.align {
-            TextAlign::Middle => bounds.w / 2.0,
-            TextAlign::End => bounds.w,
-            TextAlign::Start => 0.0,
-        };
+        let left = bounds.x
+            + match frame.align {
+                TextAlign::Middle => bounds.w / 2.0,
+                TextAlign::End => bounds.w,
+                TextAlign::Start => 0.0,
+            };
         rows.push(Row { top, height: frame.pixels * LINE_HEIGHT, left, start: 0, end: 0, pieces: Vec::new() });
     }
     Some(FieldGeometry { rows, bounds })
@@ -219,9 +293,30 @@ mod tests {
 
     fn text_shape(text: &str) -> Shape {
         Shape {
-            id: "t".into(), index: "a1".into(), x: 0.0, y: 0.0, rotation: 0.0, opacity: 1.0, color: DrawColor::Black, size: DrawSize::M, fill: DrawFill::None, dash: DrawDash::Draw,
-            locked: false, groups: Vec::new(), frame: None, page: None, link: None,
-            kind: ShapeKind::Text { text: text.into(), w: 400.0, h: 100.0, font: DrawFont::Draw, align: TextAlign::Start, auto_size: true, scale: 1.0 },
+            id: "t".into(),
+            index: "a1".into(),
+            x: 0.0,
+            y: 0.0,
+            rotation: 0.0,
+            opacity: 1.0,
+            color: DrawColor::Black,
+            size: DrawSize::M,
+            fill: DrawFill::None,
+            dash: DrawDash::Draw,
+            locked: false,
+            groups: Vec::new(),
+            frame: None,
+            page: None,
+            link: None,
+            kind: ShapeKind::Text {
+                text: text.into(),
+                w: 400.0,
+                h: 100.0,
+                font: DrawFont::Draw,
+                align: TextAlign::Start,
+                auto_size: true,
+                scale: 1.0,
+            },
         }
     }
 

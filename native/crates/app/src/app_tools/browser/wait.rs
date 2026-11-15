@@ -119,7 +119,12 @@ pub(super) async fn until(tab: &WebTab, wanted: &Wanted, timeout: Duration, cx: 
     loop {
         let now = cx.update(|cx| shown(&tab.pane, cx));
         if let Some(dialog) = cx.update(|cx| tab.pane.read(cx).pending_dialog()) {
-            return Err(format!("While waiting for {}, {} opened {}; its page is paused until answer_dialog answers it.", wanted.said(), heading(&tab.id, &now), super::dialogs::describe(&dialog)));
+            return Err(format!(
+                "While waiting for {}, {} opened {}; its page is paused until answer_dialog answers it.",
+                wanted.said(),
+                heading(&tab.id, &now),
+                super::dialogs::describe(&dialog)
+            ));
         }
         let answers = match &args_script {
             Some(script) if now.has_page => Some(cx.update(|cx| evaluate_everywhere(&tab.pane, script.clone(), cx)).await),
@@ -136,7 +141,11 @@ pub(super) async fn until(tab: &WebTab, wanted: &Wanted, timeout: Duration, cx: 
             }
             if !seen.elements.is_empty() {
                 let more = if seen.elements.len() > 8 { format!(" (and {} more)", seen.elements.len() - 8) } else { String::new() };
-                parts.push(format!("elements matching “{}”{more}:\n{}", wanted.query.clone().unwrap_or_default(), seen.elements.iter().take(8).cloned().collect::<Vec<_>>().join("\n")));
+                parts.push(format!(
+                    "elements matching “{}”{more}:\n{}",
+                    wanted.query.clone().unwrap_or_default(),
+                    seen.elements.iter().take(8).cloned().collect::<Vec<_>>().join("\n")
+                ));
             }
             if let Some(url) = &wanted.url {
                 parts.push(format!("the address holds “{url}”"));
@@ -150,7 +159,12 @@ pub(super) async fn until(tab: &WebTab, wanted: &Wanted, timeout: Duration, cx: 
         if started.elapsed() >= timeout {
             let state = if now.loading { "still loading" } else { "loaded" };
             let seen_text = if seen.seen.is_empty() { String::new() } else { format!(" Its text begins: “{}”", seen.seen) };
-            return Err(format!("Waited {:.0} s for {}: it didn't happen. The tab shows {} ({state}).{seen_text}", timeout.as_secs_f64(), wanted.said(), heading(&tab.id, &now)));
+            return Err(format!(
+                "Waited {:.0} s for {}: it didn't happen. The tab shows {} ({state}).{seen_text}",
+                timeout.as_secs_f64(),
+                wanted.said(),
+                heading(&tab.id, &now)
+            ));
         }
         cx.background_executor().timer(POLL).await;
     }
@@ -176,7 +190,9 @@ pub(super) async fn after(call: &Call, tab: &WebTab, cx: &mut AsyncApp) -> Strin
 
 /// The schema of `wait_for`.
 pub(super) fn wait_for_arg() -> Value {
-    string("Then wait (up to 10 s) until this text appears on the page (ignoring case); the answer says whether it did. For pages that fill in after loading.")
+    string(
+        "Then wait (up to 10 s) until this text appears on the page (ignoring case); the answer says whether it did. For pages that fill in after loading.",
+    )
 }
 
 fn wait_for_page(call: Call, cx: &mut App) -> Task<ToolResult> {
@@ -188,7 +204,12 @@ fn wait_for_page(call: Call, cx: &mut App) -> Task<ToolResult> {
         Ok(timeout) => timeout,
         Err(error) => return super::super::ready(Err(error)),
     };
-    let wanted = Wanted { text: call.args.text("text"), query: call.args.text("query"), url: call.args.text("url"), loaded: call.args.flag("loaded") };
+    let wanted = Wanted {
+        text: call.args.text("text"),
+        query: call.args.text("query"),
+        url: call.args.text("url"),
+        loaded: call.args.flag("loaded"),
+    };
     cx.spawn(async move |cx: &mut AsyncApp| match until(&tab, &wanted, timeout, cx).await {
         Ok(found) => ToolResult::ok(found),
         Err(why) => ToolResult::failed(why),
@@ -215,7 +236,12 @@ pub(super) fn tool() -> Tool {
             )
         },
         title: |args, now| {
-            let what = args.text("text").or_else(|| args.text("query")).map(|t| format!("“{t}”")).or_else(|| args.text("url").map(|u| format!("an address with “{u}”"))).unwrap_or_else(|| "the page to load".into());
+            let what = args
+                .text("text")
+                .or_else(|| args.text("query"))
+                .map(|t| format!("“{t}”"))
+                .or_else(|| args.text("url").map(|u| format!("an address with “{u}”")))
+                .unwrap_or_else(|| "the page to load".into());
             format!("{} {what}", if now { "Waiting for" } else { "Waited for" })
         },
         run: wait_for_page,

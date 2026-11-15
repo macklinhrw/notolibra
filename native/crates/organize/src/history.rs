@@ -176,7 +176,8 @@ pub fn restore_rows(data: &TaskData, step: &Step, before: bool, at: &str) -> Tas
         }
     }
     let mut out = data.clone();
-    let (completions, exceptions) = if before { (&step.completions.before, &step.exceptions.before) } else { (&step.completions.after, &step.exceptions.after) };
+    let (completions, exceptions) =
+        if before { (&step.completions.before, &step.exceptions.before) } else { (&step.completions.after, &step.exceptions.after) };
     apply(&mut out.completions, completions, at);
     apply(&mut out.exceptions, exceptions, at);
     out
@@ -195,14 +196,25 @@ mod tests {
         history.begin("moving “Shower” on 2026-10-06", &before);
         history.record_note("Tasks/Routine.md", "old", "middle");
         history.record_note("Tasks/Routine.md", "middle", "new");
-        let after = with_exception(&without_completion(&before, "a", "2026-10-05", "2026-10-05T09:00:00.000Z"), "a", "2026-10-06", Some(Change::Skip), "2026-10-05T09:00:00.000Z");
+        let after = with_exception(
+            &without_completion(&before, "a", "2026-10-05", "2026-10-05T09:00:00.000Z"),
+            "a",
+            "2026-10-06",
+            Some(Change::Skip),
+            "2026-10-05T09:00:00.000Z",
+        );
         history.end(&after);
         assert!(history.can_undo());
         let step = history.take(Direction::Undo).unwrap();
         assert_eq!(step.notes, [NoteChange { path: "Tasks/Routine.md".into(), before: "old".into(), after: "new".into() }]);
         let undone = LedgerIndex::new(&restore_rows(&after, &step, true, "2026-10-05T10:00:00.000Z"));
         assert!(undone.is_done("a", "2026-10-05") && undone.exception("a", "2026-10-06").is_none());
-        let redone = LedgerIndex::new(&restore_rows(&restore_rows(&after, &step, true, "2026-10-05T10:00:00.000Z"), &step, false, "2026-10-05T11:00:00.000Z"));
+        let redone = LedgerIndex::new(&restore_rows(
+            &restore_rows(&after, &step, true, "2026-10-05T10:00:00.000Z"),
+            &step,
+            false,
+            "2026-10-05T11:00:00.000Z",
+        ));
         assert!(!redone.is_done("a", "2026-10-05"));
         assert_eq!(redone.exception("a", "2026-10-06").map(|e| e.kind), Some(crate::ledger::ExceptionKind::Skip));
         history.begin("nothing", &after);

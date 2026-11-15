@@ -67,7 +67,10 @@ impl DisplayMap {
         let lines = rope.len_lines();
         let mut rows = Vec::with_capacity(lines);
         let mut line_rows = Vec::with_capacity(lines);
-        let mut folds = folds.iter().map(|f| (rope.byte_to_line(f.start.min(rope.len_bytes())), rope.byte_to_line(f.end.min(rope.len_bytes())))).peekable();
+        let mut folds = folds
+            .iter()
+            .map(|f| (rope.byte_to_line(f.start.min(rope.len_bytes())), rope.byte_to_line(f.end.min(rope.len_bytes()))))
+            .peekable();
         let mut line = 0;
         while line < lines {
             line_rows.push(rows.len());
@@ -208,7 +211,9 @@ fn push_line(rope: &Rope, line: usize, wrap: Option<usize>, tab: usize, rows: &m
         }
         column += w;
         let next = chars.peek().map(|&(_, c)| c);
-        let breaks = ch == ' ' || ch == '\t' || (matches!(ch, ',' | ';' | '(' | '[' | '{' | '.' | '-' | '/' | '|' | '&' | '+' | '=') && next.is_some_and(|n| n != ' '));
+        let breaks = ch == ' '
+            || ch == '\t'
+            || (matches!(ch, ',' | ';' | '(' | '[' | '{' | '.' | '-' | '/' | '|' | '&' | '+' | '=') && next.is_some_and(|n| n != ' '));
         if breaks {
             last_break = Some((at + ch.len_utf8(), column));
         }

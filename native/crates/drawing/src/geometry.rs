@@ -2,10 +2,13 @@
 //! has its origin at x/y and is rotated by `rotation` about that origin (as in
 //! tldraw). Generic box and segment math is `canvas_core::geom`.
 
-use crate::layout::{font_pixels, layout_markdown, layout_text, measure_text_shape, LABEL_PADDING};
-use crate::model::{round, stroke_width, DrawFill, DrawSize, GeoKind, Shape, ShapeKind, Spline, NOTE_SIZE};
+use crate::layout::{LABEL_PADDING, font_pixels, layout_markdown, layout_text, measure_text_shape};
+use crate::model::{DrawFill, DrawSize, GeoKind, NOTE_SIZE, Shape, ShapeKind, Spline, round, stroke_width};
 pub use canvas_core::geom::normalize_angle;
-use canvas_core::geom::{bounds_of, box_from_points, contains, crosses, expand, js_hypot, js_max, js_min, overlaps, point_in_polygon, rotate_point, segment_distance, segments_distance, union, Point, Rect};
+use canvas_core::geom::{
+    Point, Rect, bounds_of, box_from_points, contains, crosses, expand, js_hypot, js_max, js_min, overlaps, point_in_polygon, rotate_point,
+    segment_distance, segments_distance, union,
+};
 use canvas_core::text::Family;
 use std::f64::consts::PI;
 
@@ -160,8 +163,12 @@ pub fn line_samples(points: &[f64], spline: Spline) -> Vec<f64> {
         for t in 1..=12 {
             let s = t as f64 / 12.0;
             let (s2, s3) = (s * s, s * s * s);
-            out.push(0.5 * (2.0 * x1 + (-x0 + x2) * s + (2.0 * x0 - 5.0 * x1 + 4.0 * x2 - x3) * s2 + (-x0 + 3.0 * x1 - 3.0 * x2 + x3) * s3));
-            out.push(0.5 * (2.0 * y1 + (-y0 + y2) * s + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * s2 + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * s3));
+            out.push(
+                0.5 * (2.0 * x1 + (-x0 + x2) * s + (2.0 * x0 - 5.0 * x1 + 4.0 * x2 - x3) * s2 + (-x0 + 3.0 * x1 - 3.0 * x2 + x3) * s3),
+            );
+            out.push(
+                0.5 * (2.0 * y1 + (-y0 + y2) * s + (2.0 * y0 - 5.0 * y1 + 4.0 * y2 - y3) * s2 + (-y0 + 3.0 * y1 - 3.0 * y2 + y3) * s3),
+            );
         }
         i += 2;
     }
@@ -171,7 +178,9 @@ pub fn line_samples(points: &[f64], spline: Spline) -> Vec<f64> {
 /// Where a shape's text sits, in local coordinates.
 pub fn label_box(shape: &Shape) -> Option<Rect> {
     match &shape.kind {
-        ShapeKind::Geo { w, h, .. } => Some(Rect { x: LABEL_PADDING, y: LABEL_PADDING, w: (w - LABEL_PADDING * 2.0).max(1.0), h: (h - LABEL_PADDING * 2.0).max(1.0) }),
+        ShapeKind::Geo { w, h, .. } => {
+            Some(Rect { x: LABEL_PADDING, y: LABEL_PADDING, w: (w - LABEL_PADDING * 2.0).max(1.0), h: (h - LABEL_PADDING * 2.0).max(1.0) })
+        }
         ShapeKind::Note { w, h, scale, .. } => Some(Rect { x: 16.0 * scale, y: 16.0 * scale, w: w - 32.0 * scale, h: h - 32.0 * scale }),
         ShapeKind::Text { w, h, .. } => Some(Rect { x: 0.0, y: 0.0, w: *w, h: *h }),
         ShapeKind::Arrow { label, dx, dy, bend, font, .. } => {
@@ -180,7 +189,12 @@ pub fn label_box(shape: &Shape) -> Option<Rect> {
             }
             let (_, mid) = arrow_curve(*dx, *dy, *bend);
             let layout = layout_markdown(label, crate::layout::family(*font), font_pixels(shape.size, 1.0), Some(320.0));
-            Some(Rect { x: mid.x - layout.width / 2.0 - 6.0, y: mid.y - layout.height / 2.0 - 3.0, w: layout.width + 12.0, h: layout.height + 6.0 })
+            Some(Rect {
+                x: mid.x - layout.width / 2.0 - 6.0,
+                y: mid.y - layout.height / 2.0 - 3.0,
+                w: layout.width + 12.0,
+                h: layout.height + 6.0,
+            })
         }
         ShapeKind::Frame { w, name, .. } => {
             let width = layout_text(if name.is_empty() { "Frame" } else { name }, Family::Sans, FRAME_TITLE, None).width;
@@ -202,7 +216,8 @@ pub fn label_height(shape: &Shape) -> f64 {
     }
     let label = label_box(shape).expect("geo and notes have label boxes");
     let pixels = font_pixels(shape.size, note_scale.unwrap_or(1.0));
-    layout_markdown(text, crate::layout::family(font), pixels, Some(label.w)).height + note_scale.map_or(LABEL_PADDING * 2.0, |scale| 32.0 * scale)
+    layout_markdown(text, crate::layout::family(font), pixels, Some(label.w)).height
+        + note_scale.map_or(LABEL_PADDING * 2.0, |scale| 32.0 * scale)
 }
 
 /// A text-bearing shape laid out for its text and the fonts now loaded: free text sizes to its
@@ -211,7 +226,8 @@ pub fn label_height(shape: &Shape) -> f64 {
 pub fn fit_shape(shape: &Shape) -> Option<Shape> {
     match &shape.kind {
         ShapeKind::Text { text, w, h, font, auto_size, scale, .. } => {
-            let (mw, mh) = measure_text_shape(text, crate::layout::family(*font), font_pixels(shape.size, *scale), (!auto_size).then_some(*w));
+            let (mw, mh) =
+                measure_text_shape(text, crate::layout::family(*font), font_pixels(shape.size, *scale), (!auto_size).then_some(*w));
             let (nw, nh) = (round(mw), round(mh));
             if nw == *w && nh == *h {
                 return None;
@@ -267,13 +283,17 @@ fn rect_points(w: f64, h: f64) -> Vec<f64> {
 pub fn local_polyline(shape: &Shape) -> Outline {
     let half = stroke_width(shape.size) / 2.0;
     let (points, closed, radius, filled) = match &shape.kind {
-        ShapeKind::Draw { points, closed, .. } => (point_pairs(points), *closed, ink_diameter(shape.size) / 2.0, *closed && shape.fill != DrawFill::None),
+        ShapeKind::Draw { points, closed, .. } => {
+            (point_pairs(points), *closed, ink_diameter(shape.size) / 2.0, *closed && shape.fill != DrawFill::None)
+        }
         ShapeKind::Highlight { points, .. } => (point_pairs(points), false, highlight_diameter(shape.size) / 2.0, false),
         ShapeKind::Geo { geo, w, h, .. } => (geo_polygon(*geo, *w, *h), true, half, shape.fill != DrawFill::None),
         ShapeKind::Arrow { dx, dy, bend, .. } => (arrow_curve(*dx, *dy, *bend).0, false, half, false),
         ShapeKind::Line { points, spline } => (line_samples(points, *spline), false, half, false),
         ShapeKind::Frame { w, h, .. } => (rect_points(*w, *h), true, 1.0, false),
-        ShapeKind::Text { w, h, .. } | ShapeKind::Note { w, h, .. } | ShapeKind::Image { w, h, .. } => (rect_points(*w, *h), true, 0.0, true),
+        ShapeKind::Text { w, h, .. } | ShapeKind::Note { w, h, .. } | ShapeKind::Image { w, h, .. } => {
+            (rect_points(*w, *h), true, 0.0, true)
+        }
     };
     Outline { points, closed, radius, filled }
 }
@@ -281,7 +301,11 @@ pub fn local_polyline(shape: &Shape) -> Outline {
 /// The w×h box of the shapes that have one (geo, text, notes, frames, images).
 pub fn box_size(shape: &Shape) -> Option<(f64, f64)> {
     match &shape.kind {
-        ShapeKind::Geo { w, h, .. } | ShapeKind::Text { w, h, .. } | ShapeKind::Note { w, h, .. } | ShapeKind::Frame { w, h, .. } | ShapeKind::Image { w, h, .. } => Some((*w, *h)),
+        ShapeKind::Geo { w, h, .. }
+        | ShapeKind::Text { w, h, .. }
+        | ShapeKind::Note { w, h, .. }
+        | ShapeKind::Frame { w, h, .. }
+        | ShapeKind::Image { w, h, .. } => Some((*w, *h)),
         _ => None,
     }
 }
@@ -312,7 +336,9 @@ pub fn local_bounds(shape: &Shape) -> Rect {
     match (&shape.kind, box_size(shape)) {
         (_, Some((w, h))) => Rect::new(0.0, 0.0, w, h),
         // Ink is measured from its triples directly rather than through an outline copy.
-        (ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. }, None) => bounds_iter(points.as_chunks::<3>().0.iter().map(|p| Point::new(p[0], p[1]))),
+        (ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. }, None) => {
+            bounds_iter(points.as_chunks::<3>().0.iter().map(|p| Point::new(p[0], p[1])))
+        }
         _ => bounds_of(&local_polyline(shape).points),
     }
 }
@@ -349,7 +375,10 @@ type BoundsMap = std::collections::HashMap<usize, (std::sync::Weak<Shape>, Optio
 static BOUNDS: std::sync::LazyLock<std::sync::RwLock<BoundsMap>> = std::sync::LazyLock::new(Default::default);
 
 fn costly(shape: &Shape) -> bool {
-    matches!(shape.kind, ShapeKind::Draw { .. } | ShapeKind::Highlight { .. } | ShapeKind::Line { .. } | ShapeKind::Arrow { .. } | ShapeKind::Frame { .. })
+    matches!(
+        shape.kind,
+        ShapeKind::Draw { .. } | ShapeKind::Highlight { .. } | ShapeKind::Line { .. } | ShapeKind::Arrow { .. } | ShapeKind::Frame { .. }
+    )
 }
 
 /// Files a shape held by the store so [`geometry_bounds`] and [`visual_bounds`] cache its bounds.
@@ -402,7 +431,9 @@ pub fn visual_bounds(shape: &Shape) -> Rect {
 
 fn measure_geometry(shape: &Shape) -> Rect {
     match &shape.kind {
-        ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. } => bounds_iter(points.as_chunks::<3>().0.iter().map(|p| to_page(shape, p[0], p[1]))),
+        ShapeKind::Draw { points, .. } | ShapeKind::Highlight { points, .. } => {
+            bounds_iter(points.as_chunks::<3>().0.iter().map(|p| to_page(shape, p[0], p[1])))
+        }
         ShapeKind::Arrow { .. } | ShapeKind::Line { .. } => {
             let outline = local_polyline(shape);
             bounds_iter(outline.points.as_chunks::<2>().0.iter().map(|p| to_page(shape, p[0], p[1])))
@@ -431,7 +462,9 @@ fn visual_around(shape: &Shape, geometry: Rect) -> Rect {
     };
     let painted = expand(geometry, pad);
     match (&shape.kind, label_box(shape)) {
-        (ShapeKind::Arrow { .. } | ShapeKind::Frame { .. }, Some(label)) => union([painted, corner_bounds(shape, label)]).expect("two boxes"),
+        (ShapeKind::Arrow { .. } | ShapeKind::Frame { .. }, Some(label)) => {
+            union([painted, corner_bounds(shape, label)]).expect("two boxes")
+        }
         _ => painted,
     }
 }
@@ -690,7 +723,10 @@ mod tests {
             let points = geo_polygon(*kind, 100.0, 60.0);
             assert!(points.len() >= 6 && points.len() % 2 == 0, "{kind:?}");
             let bounds = canvas_core::geom::bounds_of(&points);
-            assert!(bounds.x >= -0.01 && bounds.y >= -0.01 && bounds.x + bounds.w <= 100.01 && bounds.y + bounds.h <= 60.01, "{kind:?} {bounds:?}");
+            assert!(
+                bounds.x >= -0.01 && bounds.y >= -0.01 && bounds.x + bounds.w <= 100.01 && bounds.y + bounds.h <= 60.01,
+                "{kind:?} {bounds:?}"
+            );
         }
     }
 

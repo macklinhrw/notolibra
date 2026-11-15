@@ -49,11 +49,13 @@ pub static TEST_OPML: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// `host(url)`: the hostname without `www.`.
 pub fn host(url: Option<&str>) -> String {
-    url.and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned())).unwrap_or_default()
+    url.and_then(|u| url::Url::parse(u).ok())
+        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_owned()))
+        .unwrap_or_default()
 }
 
-pub use crate::clock::{ago, short_day};
 use crate::clock::local;
+pub use crate::clock::{ago, short_day};
 
 /// `Oct 2023`.
 pub fn month_year(time: i64) -> String {

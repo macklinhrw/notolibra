@@ -163,7 +163,8 @@ impl GpuTextures {
         }
         if self.total > GPU_BUDGET {
             let now = Instant::now();
-            let mut old: Vec<(Instant, ImageId)> = self.resident.iter().filter(|(_, r)| now.duration_since(r.drawn) > RECENT).map(|(id, r)| (r.drawn, *id)).collect();
+            let mut old: Vec<(Instant, ImageId)> =
+                self.resident.iter().filter(|(_, r)| now.duration_since(r.drawn) > RECENT).map(|(id, r)| (r.drawn, *id)).collect();
             old.sort();
             for (_, id) in old {
                 if self.total <= GPU_BUDGET / 4 * 3 {
@@ -217,7 +218,14 @@ pub struct Placement {
 /// points) and the current content mask. Tiles not yet in the atlas wait
 /// when the frame's upload budget is spent; returns `false` then, so the
 /// caller draws a coarser level under it and asks for another frame.
-pub fn paint_level(level: &MipLevel<Texture>, placement: &Placement, visible: Bounds<Pixels>, owner: u64, window: &mut Window, cx: &mut App) -> bool {
+pub fn paint_level(
+    level: &MipLevel<Texture>,
+    placement: &Placement,
+    visible: Bounds<Pixels>,
+    owner: u64,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
     let (nw, nh) = placement.natural;
     if nw <= 0. || nh <= 0. {
         return true;
@@ -258,7 +266,10 @@ pub fn paint_level(level: &MipLevel<Texture>, placement: &Placement, visible: Bo
         }
         let near = |a: f64, b: f64| (a - b).abs() < 1e-3;
         let edges = (near(rx0, lx0) as u8) | ((near(rx1, lx1) as u8) << 1) | ((near(ry0, ly0) as u8) << 2) | ((near(ry1, ly1) as u8) << 3);
-        let source = Bounds { origin: point((rx0 - tile.x as f64 + tile.inset_x as f64) as f32, (ry0 - tile.y as f64 + tile.inset_y as f64) as f32), size: gpui_kit::gpui::size((rx1 - rx0) as f32, (ry1 - ry0) as f32) };
+        let source = Bounds {
+            origin: point((rx0 - tile.x as f64 + tile.inset_x as f64) as f32, (ry0 - tile.y as f64 + tile.inset_y as f64) as f32),
+            size: gpui_kit::gpui::size((rx1 - rx0) as f32, (ry1 - ry0) as f32),
+        };
         let quad = ImageQuad {
             origin: point(px(origin.0 as f32), px(origin.1 as f32)),
             u: point(px(u.0 as f32), px(u.1 as f32)),
@@ -302,7 +313,8 @@ pub fn footprint_mb() -> (f64, f64) {
         let mut stats = MallocStatistics::default();
         malloc_zone_statistics(std::ptr::null_mut(), &mut stats);
         let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-        let result = libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t);
+        let result =
+            libc::proc_pid_rusage(std::process::id() as i32, libc::RUSAGE_INFO_V4, &mut info as *mut _ as *mut libc::rusage_info_t);
         let footprint = if result == 0 { info.ri_phys_footprint as f64 / 1_048_576. } else { 0. };
         (stats.size_in_use as f64 / 1_048_576., footprint)
     }

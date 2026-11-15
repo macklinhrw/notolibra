@@ -120,15 +120,36 @@ fn serve() -> u16 {
                 let target = request.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let path = target.split('?').next().unwrap_or("/");
                 let respond = |stream: &mut std::net::TcpStream, status: &str, kind: &str, extra: &str, body: &str| {
-                    let head = format!("HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n", body.len());
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
+                        body.len()
+                    );
                     let _ = stream.write_all(head.as_bytes());
                     let _ = stream.write_all(body.as_bytes());
                 };
                 match path {
                     "/plain" => respond(&mut stream, "200 OK", "text/html", "", &page(PLAIN, "", "")),
-                    "/light" => respond(&mut stream, "200 OK", "text/html", "", &page(LIGHT, "<style>html{background:#efe7d8;color:#2a2a2a}</style>", "")),
-                    "/dark" => respond(&mut stream, "200 OK", "text/html", "", &page(DARK, "<meta name=\"color-scheme\" content=\"dark\"><style>html{background:#16181d;color:#dddddd}</style>", "")),
-                    "/slow-css" => respond(&mut stream, "200 OK", "text/html", "", &page(SLOW_CSS, "<link rel=\"stylesheet\" href=\"/slow.css\">", "")),
+                    "/light" => respond(
+                        &mut stream,
+                        "200 OK",
+                        "text/html",
+                        "",
+                        &page(LIGHT, "<style>html{background:#efe7d8;color:#2a2a2a}</style>", ""),
+                    ),
+                    "/dark" => respond(
+                        &mut stream,
+                        "200 OK",
+                        "text/html",
+                        "",
+                        &page(
+                            DARK,
+                            "<meta name=\"color-scheme\" content=\"dark\"><style>html{background:#16181d;color:#dddddd}</style>",
+                            "",
+                        ),
+                    ),
+                    "/slow-css" => {
+                        respond(&mut stream, "200 OK", "text/html", "", &page(SLOW_CSS, "<link rel=\"stylesheet\" href=\"/slow.css\">", ""))
+                    }
                     "/slow.css" => {
                         std::thread::sleep(LATE);
                         respond(&mut stream, "200 OK", "text/css", "", "html{background:#efe7d8;color:#2a2a2a}");
@@ -137,11 +158,18 @@ fn serve() -> u16 {
                     // and the page 2.5 s later: the compositor keeps drawing
                     // while the page is held.
                     "/spinner" => {
-                        let body = page(SPINNER, "<style>@keyframes spin { to { transform: rotate(360deg) } } #spin { position: fixed; left: 50%; top: 40%; width: 24px; height: 24px; background: #8a8a8a; animation: spin .6s linear infinite }</style>", "");
+                        let body = page(
+                            SPINNER,
+                            "<style>@keyframes spin { to { transform: rotate(360deg) } } #spin { position: fixed; left: 50%; top: 40%; width: 24px; height: 24px; background: #8a8a8a; animation: spin .6s linear infinite }</style>",
+                            "",
+                        );
                         let split = body.find("<canvas").unwrap_or(0);
                         let first = format!("{}<div id=\"spin\"></div>", &body[..split]);
                         let rest = &body[split..];
-                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", first.len() + rest.len());
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            first.len() + rest.len()
+                        );
                         let _ = stream.write_all(head.as_bytes());
                         let _ = stream.write_all(first.as_bytes());
                         let _ = stream.flush();
@@ -153,7 +181,10 @@ fn serve() -> u16 {
                         // with nothing to paint.
                         let body = page(SLOW_HTML, "", "");
                         let split = body.find("</head>").unwrap_or(0);
-                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
                         let _ = stream.write_all(head.as_bytes());
                         let _ = stream.write_all(&body.as_bytes()[..split]);
                         let _ = stream.flush();
@@ -179,13 +210,24 @@ fn serve() -> u16 {
                     // engine commits an empty document of its own).
                     "/doc.pdf" => {
                         let body = crate::web_pdf_check::make_pdf(&["flash check PDF"]);
-                        let head = format!("HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                        let head = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/pdf\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        );
                         let _ = stream.write_all(head.as_bytes());
                         let _ = stream.write_all(&body);
                     }
                     // Three sites in a row.
-                    "/redirect-1" => respond(&mut stream, "302 Found", "text/plain", &format!("Location: http://flash-b.localhost:{port}/redirect-2\r\n"), ""),
-                    "/redirect-2" => respond(&mut stream, "302 Found", "text/plain", &format!("Location: http://flash-c.localhost:{port}/light\r\n"), ""),
+                    "/redirect-1" => respond(
+                        &mut stream,
+                        "302 Found",
+                        "text/plain",
+                        &format!("Location: http://flash-b.localhost:{port}/redirect-2\r\n"),
+                        "",
+                    ),
+                    "/redirect-2" => {
+                        respond(&mut stream, "302 Found", "text/plain", &format!("Location: http://flash-c.localhost:{port}/light\r\n"), "")
+                    }
                     _ => respond(&mut stream, "404 Not Found", "text/plain", "", "not found"),
                 }
             });
@@ -267,12 +309,15 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     let spec = std::env::var("NOTOLIBRA_FLASH_TEST").unwrap_or_default();
     let quick = spec == "quick";
     let modes: Vec<Mode> = match std::env::var("NOTOLIBRA_FLASH_MODES") {
-        Ok(list) => list.split(',').filter_map(|m| match m.trim() {
-            "on" => Some(Mode::On),
-            "off" => Some(Mode::Off),
-            "site-off" => Some(Mode::SiteOff),
-            _ => None,
-        }).collect(),
+        Ok(list) => list
+            .split(',')
+            .filter_map(|m| match m.trim() {
+                "on" => Some(Mode::On),
+                "off" => Some(Mode::Off),
+                "site-off" => Some(Mode::SiteOff),
+                _ => None,
+            })
+            .collect(),
         Err(_) if quick => vec![Mode::On],
         Err(_) => vec![Mode::On, Mode::Off, Mode::SiteOff],
     };
@@ -308,7 +353,8 @@ pub async fn run(browser: Entity<BrowserPane>, window: AnyWindowHandle, path: &P
     if themes.len() > 1 {
         let blank = Target { marker: None, url: "about:blank".into(), settle: None };
         step(&browser, window, &Go::Typed("about:blank".into()), &blank, cx).await;
-        let other = themes.iter().copied().find(|t| *t != cx.update(|cx| crate::appearance::settings(cx).theme)).unwrap_or(ThemeId::TokyoNight);
+        let other =
+            themes.iter().copied().find(|t| *t != cx.update(|cx| crate::appearance::settings(cx).theme)).unwrap_or(ThemeId::TokyoNight);
         let _ = cx.update(|cx| crate::appearance::choose_theme(other, cx));
         let surface = parse_hex(&cx.update(|cx| crate::dark_mode::theme_colors(crate::appearance::colors(cx)).background));
         // No navigation: the open document re-colours itself.
@@ -356,7 +402,16 @@ fn parse_hex(text: &str) -> [u8; 3] {
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn run_pass(browser: &Entity<BrowserPane>, window: AnyWindowHandle, path: &Path, pass: &str, surface: [u8; 3], live: bool, totals: &mut Totals, cx: &mut AsyncApp) {
+async fn run_pass(
+    browser: &Entity<BrowserPane>,
+    window: AnyWindowHandle,
+    path: &Path,
+    pass: &str,
+    surface: [u8; 3],
+    live: bool,
+    totals: &mut Totals,
+    cx: &mut AsyncApp,
+) {
     let error_url = format!("http://flash-a.localhost:{}/", closed_port());
     // Settle on the plain page first (not judged).
     let start = Target { marker: Some(PLAIN), url: url("a", "/plain"), settle: None };
@@ -368,25 +423,57 @@ async fn run_pass(browser: &Entity<BrowserPane>, window: AnyWindowHandle, path: 
         ("typed, same origin", Go::Typed(url("a", "/light")), Target { marker: Some(LIGHT), url: url("a", "/light"), settle: None }),
         ("typed, cross-site", Go::Typed(url("b", "/dark")), Target { marker: Some(DARK), url: url("b", "/dark"), settle: None }),
         ("link, same site", Go::Link(url("b", "/plain")), Target { marker: Some(PLAIN), url: url("b", "/plain"), settle: None }),
-        ("typed, late style sheet, cross-site", Go::Typed(url("c", "/slow-css")), Target { marker: Some(SLOW_CSS), url: url("c", "/slow-css"), settle: None }),
-        ("link, late body, cross-site", Go::Link(url("a", "/slow-html")), Target { marker: Some(SLOW_HTML), url: url("a", "/slow-html"), settle: None }),
-        ("link, page built late by its script, same site", Go::Link(url("a", "/late-script")), Target { marker: Some(LATE_SCRIPT), url: url("a", "/late-script"), settle: None }),
-        ("typed, spinner while the page arrives, cross-site", Go::Typed(url("b", "/spinner")), Target { marker: Some(SPINNER), url: url("b", "/spinner"), settle: None }),
-        ("typed, redirects across three sites", Go::Typed(url("a", "/redirect-1")), Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None }),
+        (
+            "typed, late style sheet, cross-site",
+            Go::Typed(url("c", "/slow-css")),
+            Target { marker: Some(SLOW_CSS), url: url("c", "/slow-css"), settle: None },
+        ),
+        (
+            "link, late body, cross-site",
+            Go::Link(url("a", "/slow-html")),
+            Target { marker: Some(SLOW_HTML), url: url("a", "/slow-html"), settle: None },
+        ),
+        (
+            "link, page built late by its script, same site",
+            Go::Link(url("a", "/late-script")),
+            Target { marker: Some(LATE_SCRIPT), url: url("a", "/late-script"), settle: None },
+        ),
+        (
+            "typed, spinner while the page arrives, cross-site",
+            Go::Typed(url("b", "/spinner")),
+            Target { marker: Some(SPINNER), url: url("b", "/spinner"), settle: None },
+        ),
+        (
+            "typed, redirects across three sites",
+            Go::Typed(url("a", "/redirect-1")),
+            Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None },
+        ),
         ("typed, error page", Go::Typed(error_url.clone()), Target { marker: None, url: error_url.clone(), settle: None }),
         ("back", Go::Back, Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None }),
         ("forward, error page", Go::Forward, Target { marker: None, url: error_url.clone(), settle: None }),
         ("back again", Go::Back, Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None }),
         ("reload", Go::Reload, Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None }),
-        ("renderer killed", Go::Typed("chrome://kill".into()), Target { marker: None, url: String::new(), settle: Some(Duration::from_millis(2500)) }),
+        (
+            "renderer killed",
+            Go::Typed("chrome://kill".into()),
+            Target { marker: None, url: String::new(), settle: Some(Duration::from_millis(2500)) },
+        ),
         ("reload after the kill", Go::Reload, Target { marker: Some(LIGHT), url: url("c", "/light"), settle: None }),
         ("typed, about:blank", Go::Typed("about:blank".into()), Target { marker: None, url: "about:blank".into(), settle: None }),
         ("typed, from about:blank", Go::Typed(url("b", "/plain")), Target { marker: Some(PLAIN), url: url("b", "/plain"), settle: None }),
-        ("typed, a PDF (shown in the PDF view)", Go::Typed(url("c", "/doc.pdf")), Target { marker: None, url: url("c", "/doc.pdf"), settle: Some(Duration::from_millis(2500)) }),
+        (
+            "typed, a PDF (shown in the PDF view)",
+            Go::Typed(url("c", "/doc.pdf")),
+            Target { marker: None, url: url("c", "/doc.pdf"), settle: Some(Duration::from_millis(2500)) },
+        ),
         ("back from the PDF", Go::Back, Target { marker: Some(PLAIN), url: url("b", "/plain"), settle: None }),
     ];
     if live {
-        steps.push(("typed search, live", Go::Typed("notolibra flash check".into()), Target { marker: None, url: "duckduckgo.com".into(), settle: None }));
+        steps.push((
+            "typed search, live",
+            Go::Typed("notolibra flash check".into()),
+            Target { marker: None, url: "duckduckgo.com".into(), settle: None },
+        ));
     }
     for (name, go, target) in steps {
         let (events, visible_at_start, stable) = step(browser, window, &go, &target, cx).await;
@@ -395,7 +482,9 @@ async fn run_pass(browser: &Entity<BrowserPane>, window: AnyWindowHandle, path: 
         }
         let mut verdict = judge(&events, visible_at_start, settled, &target, stable.as_ref(), surface);
         // The PDF shows in the pane's PDF view, over its hidden page.
-        if name.starts_with("typed, a PDF") && !cx.update(|cx| browser.read(cx).web_pdf_for_test().is_some() && browser.read(cx).covered_for_test()) {
+        if name.starts_with("typed, a PDF")
+            && !cx.update(|cx| browser.read(cx).web_pdf_for_test().is_some() && browser.read(cx).covered_for_test())
+        {
             verdict.problems.push("the PDF view isn't shown".into());
         }
         totals.frames_delivered += verdict.delivered;
@@ -425,10 +514,7 @@ async fn run_pass(browser: &Entity<BrowserPane>, window: AnyWindowHandle, path: 
             log::info!("flash:   timeline {}", verdict.timeline);
             totals.failed.push(label);
         }
-        settled = Settled {
-            marker: stable.as_ref().and_then(marker_of),
-            white: stable.as_ref().is_some_and(|s| s.white >= WHITE),
-        };
+        settled = Settled { marker: stable.as_ref().and_then(marker_of), white: stable.as_ref().is_some_and(|s| s.white >= WHITE) };
     }
 }
 
@@ -463,7 +549,13 @@ fn describe(sample: &Sample) -> String {
 /// Navigates and waits for the page to settle. Returns the events from the
 /// navigation's start, whether the page surface showed at the start, and
 /// the frame shown at the end.
-async fn step(browser: &Entity<BrowserPane>, window: AnyWindowHandle, go: &Go, target: &Target, cx: &mut AsyncApp) -> (Vec<(Duration, Event)>, bool, Option<Sample>) {
+async fn step(
+    browser: &Entity<BrowserPane>,
+    window: AnyWindowHandle,
+    go: &Go,
+    target: &Target,
+    cx: &mut AsyncApp,
+) -> (Vec<(Duration, Event)>, bool, Option<Sample>) {
     let executor = cx.background_executor().clone();
     let page = cx.update(|cx| browser.read(cx).page_state());
     let visible_at_start = cx.update(|cx| browser.read(cx).reveal_state_for_test().1);
@@ -517,7 +609,13 @@ async fn step(browser: &Entity<BrowserPane>, window: AnyWindowHandle, go: &Go, t
             (state.loading, state.url.clone(), state.painted)
         };
         if (loading, current.clone(), painted) != last_state {
-            states.push(format!("+{} {}{}{}", started.elapsed().as_millis(), if loading { "loading " } else { "idle " }, current, if painted { " painted" } else { "" }));
+            states.push(format!(
+                "+{} {}{}{}",
+                started.elapsed().as_millis(),
+                if loading { "loading " } else { "idle " },
+                current,
+                if painted { " painted" } else { "" }
+            ));
             last_state = (loading, current.clone(), painted);
         }
         seen_loading |= loading;
@@ -534,7 +632,8 @@ async fn step(browser: &Entity<BrowserPane>, window: AnyWindowHandle, go: &Go, t
                 _ => None,
             }) == Some(true)
         });
-        let arrived = marked && current.contains(&target.url) && !loading && (seen_loading || started.elapsed() > Duration::from_millis(1500));
+        let arrived =
+            marked && current.contains(&target.url) && !loading && (seen_loading || started.elapsed() > Duration::from_millis(1500));
         match (arrived, loaded_at) {
             (true, None) => loaded_at = Some(Instant::now()),
             (false, Some(_)) => loaded_at = None,
@@ -578,7 +677,14 @@ struct Verdict {
     timeline: String,
 }
 
-fn judge(events: &[(Duration, Event)], visible_at_start: bool, before: Settled, target: &Target, stable: Option<&Sample>, surface: [u8; 3]) -> Verdict {
+fn judge(
+    events: &[(Duration, Event)],
+    visible_at_start: bool,
+    before: Settled,
+    target: &Target,
+    stable: Option<&Sample>,
+    surface: [u8; 3],
+) -> Verdict {
     // Pages allowed to be white: those whose settled frame is white (by
     // their own design, with dark mode off for them).
     let target_white = stable.is_some_and(|s| s.white >= WHITE && target.marker.is_some_and(|m| m.shown_in(s)));
@@ -602,7 +708,8 @@ fn judge(events: &[(Duration, Event)], visible_at_start: bool, before: Settled, 
         }
         None
     };
-    let mut verdict = Verdict { delivered: 0, shown: 0, bad_delivered: Vec::new(), bad_shown: Vec::new(), problems: Vec::new(), timeline: String::new() };
+    let mut verdict =
+        Verdict { delivered: 0, shown: 0, bad_delivered: Vec::new(), bad_shown: Vec::new(), problems: Vec::new(), timeline: String::new() };
     let mut visible = visible_at_start;
     let mut timeline = Vec::new();
     for (at, event) in events {
@@ -628,7 +735,11 @@ fn judge(events: &[(Duration, Event)], visible_at_start: bool, before: Settled, 
                     timeline.push(format!("+{} {}", at.as_millis(), if *now { "surface shown" } else { "surface hidden" }));
                     // Shown again: what it shows now counts.
                     if *now
-                        && let Some(sample) = events.iter().take_while(|(t, _)| t <= at).filter_map(|(_, e)| if let Event::Shown(_, s) = e { Some(s) } else { None }).last()
+                        && let Some(sample) = events
+                            .iter()
+                            .take_while(|(t, _)| t <= at)
+                            .filter_map(|(_, e)| if let Event::Shown(_, s) = e { Some(s) } else { None })
+                            .last()
                         && let Some(problem) = bad(sample)
                     {
                         verdict.bad_shown.push(format!("+{} ms surface shown on frame {}: {problem}", at.as_millis(), sample.id));
@@ -642,7 +753,9 @@ fn judge(events: &[(Duration, Event)], visible_at_start: bool, before: Settled, 
     match (stable, target.marker) {
         (None, _) => verdict.problems.push("nothing shown".into()),
         (Some(sample), Some(marker)) if !marker.shown_in(sample) => verdict.problems.push(format!("settled without the {} page", marker.0)),
-        (Some(sample), None) if visible && target.settle.is_none() && sample.white >= WHITE => verdict.problems.push("settled on white".into()),
+        (Some(sample), None) if visible && target.settle.is_none() && sample.white >= WHITE => {
+            verdict.problems.push("settled on white".into())
+        }
         _ => {}
     }
     // A new document always draws new frames.

@@ -65,9 +65,8 @@ impl NoteEditor {
         if self.mode == ViewMode::Reading {
             // The element holding the position: its top to the end of its
             // last line (`Math.max(20, (clientHeight - rect.height) / 2)`).
-            let bottom = self
-                .caret_rect(navigation.end.max(navigation.pos))
-                .map_or(top + height, |(end, end_height)| end.y + offset + end_height);
+            let bottom =
+                self.caret_rect(navigation.end.max(navigation.pos)).map_or(top + height, |(end, end_height)| end.y + offset + end_height);
             let inset = ((viewport - (bottom - top)) / 2.).max(px(20.));
             return Some(top - inset);
         }

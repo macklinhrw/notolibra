@@ -16,7 +16,10 @@ fn is_noise(part: &str) -> bool {
     let lower = part.to_ascii_lowercase();
     let hash = lower.len() == 32 && lower.bytes().all(|b| b.is_ascii_hexdigit());
     let year = part.len() == 4 && part.bytes().all(|b| b.is_ascii_digit());
-    let libgen = lower == "libgen" || lower.strip_prefix("libgen.").is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
+    let libgen = lower == "libgen"
+        || lower
+            .strip_prefix("libgen.")
+            .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'));
     hash || year || lower == "anna’s archive" || lower == "anna's archive" || lower == "z-library" || libgen
 }
 
@@ -117,7 +120,8 @@ fn split_fields(base: &str) -> Vec<String> {
 pub fn book_name(path: &str) -> BookName {
     let file = path.rsplit('/').next().unwrap_or(path);
     let base = if file.len() >= 5 && file[file.len() - 5..].eq_ignore_ascii_case(".epub") { &file[..file.len() - 5] } else { file };
-    let segments: Vec<String> = split_fields(base).iter().map(|part| js::trim(part).to_owned()).filter(|part| !part.is_empty() && !is_noise(part)).collect();
+    let segments: Vec<String> =
+        split_fields(base).iter().map(|part| js::trim(part).to_owned()).filter(|part| !part.is_empty() && !is_noise(part)).collect();
     // Filenames can't contain ":"; these sources substitute "_".
     let title_source = segments.first().map(String::as_str).unwrap_or(base);
     let mut title = String::new();
@@ -148,7 +152,12 @@ pub fn book_name(path: &str) -> BookName {
 
 /// Whether a key is an array index, which JavaScript objects list first.
 fn is_index(key: &str) -> bool {
-    key == "0" || (!key.starts_with('0') && !key.is_empty() && key.len() <= 10 && key.bytes().all(|b| b.is_ascii_digit()) && key.parse::<u64>().is_ok_and(|n| n < u32::MAX as u64))
+    key == "0"
+        || (!key.starts_with('0')
+            && !key.is_empty()
+            && key.len() <= 10
+            && key.bytes().all(|b| b.is_ascii_digit())
+            && key.parse::<u64>().is_ok_and(|n| n < u32::MAX as u64))
 }
 
 /// JavaScript object property order: array indices ascending, then the
@@ -166,7 +175,10 @@ fn js_order<'a, T>(entries: impl Iterator<Item = (&'a str, T)>) -> Vec<(&'a str,
 pub fn localized(value: &Value) -> String {
     match value {
         Value::String(text) => text.clone(),
-        Value::Object(map) => js_order(map.iter().map(|(k, v)| (k.as_str(), v))).into_iter().find_map(|(_, v)| v.as_str().map(str::to_owned)).unwrap_or_default(),
+        Value::Object(map) => js_order(map.iter().map(|(k, v)| (k.as_str(), v)))
+            .into_iter()
+            .find_map(|(_, v)| v.as_str().map(str::to_owned))
+            .unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -223,10 +235,15 @@ mod tests {
     fn derives_readable_titles_and_authors_from_library_filenames() {
         let name = |title: &str, author: &str| BookName { title: title.into(), author: author.into() };
         assert_eq!(
-            book_name("philosophy/Letters from a Stoic (Classics) -- Seneca -- 2004 -- Penguin Books Ltd -- c9c715c777a1d07231dd57c32fd8a799 -- Anna’s Archive.epub"),
+            book_name(
+                "philosophy/Letters from a Stoic (Classics) -- Seneca -- 2004 -- Penguin Books Ltd -- c9c715c777a1d07231dd57c32fd8a799 -- Anna’s Archive.epub"
+            ),
             name("Letters from a Stoic (Classics)", "Seneca")
         );
-        assert_eq!(book_name("Tao Te Ching -- Tzu, Lao -- PENGUIN group -- c8239ceb04d7ce1571bdbb6b311a2957 -- Anna’s Archive.epub"), name("Tao Te Ching", "Lao Tzu"));
+        assert_eq!(
+            book_name("Tao Te Ching -- Tzu, Lao -- PENGUIN group -- c8239ceb04d7ce1571bdbb6b311a2957 -- Anna’s Archive.epub"),
+            name("Tao Te Ching", "Lao Tzu")
+        );
         assert_eq!(
             book_name("Man's Search For Happiness_ The Book of the Modern Beast -- Frankl, Viktor E_; Kushner, Harold S_.epub"),
             name("Man's Search For Happiness: The Book of the Modern Beast", "Viktor E. Frankl")
@@ -245,7 +262,10 @@ mod tests {
     #[test]
     fn edge_cases_follow_the_typescript() {
         assert_eq!(book_name(".epub").title, "Untitled book");
-        assert_eq!(book_name("A -- Smith, John (editor) & Jane -- libgen.rs.epub"), BookName { title: "A".into(), author: "John Smith".into() });
+        assert_eq!(
+            book_name("A -- Smith, John (editor) & Jane -- libgen.rs.epub"),
+            BookName { title: "A".into(), author: "John Smith".into() }
+        );
         assert_eq!(localized(&json!({ "b": "x", "1": "y" })), "y");
         assert_eq!(localized(&json!(3)), "");
     }

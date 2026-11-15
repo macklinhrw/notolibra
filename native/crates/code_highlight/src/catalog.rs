@@ -35,9 +35,7 @@ impl Filename {
     fn test(self, filename: &str) -> bool {
         match self {
             Filename::Exact(names) => names.contains(&filename),
-            Filename::Nginx => filename
-                .find("nginx")
-                .is_some_and(|start| filename[start + 5..].ends_with(".conf")),
+            Filename::Nginx => filename.find("nginx").is_some_and(|start| filename[start + 5..].ends_with(".conf")),
         }
     }
 }
@@ -157,7 +155,13 @@ pub static CATALOG: &[LanguageDescription] = &[
     d("R", &["rscript", "r"], &["r", "R"], None, None),
     d("RPM Changes", &["rpm changes"], &[], None, None),
     d("RPM Spec", &["rpm spec"], &["spec"], None, None),
-    d("Ruby", &["jruby", "macruby", "rake", "rb", "rbx", "ruby"], &["rb"], Some(Filename::Exact(&["Gemfile", "Rakefile"])), Some(Language::Ruby)),
+    d(
+        "Ruby",
+        &["jruby", "macruby", "rake", "rb", "rbx", "ruby"],
+        &["rb"],
+        Some(Filename::Exact(&["Gemfile", "Rakefile"])),
+        Some(Language::Ruby),
+    ),
     d("SAS", &["sas"], &["sas"], None, None),
     d("Scala", &["scala"], &["scala"], None, None),
     d("Scheme", &["scheme"], &["scm", "ss"], None, None),
@@ -204,8 +208,8 @@ pub static CATALOG: &[LanguageDescription] = &[
 fn is_js_space(c: char) -> bool {
     matches!(
         c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
-            | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
     )
 }
 

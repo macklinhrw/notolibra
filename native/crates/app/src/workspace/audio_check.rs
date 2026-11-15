@@ -106,7 +106,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
 
     // ---- baseline ----
     let base = levels(&d, &browser, cx).await;
-    d.ok("at full volume the page's element plays at its own volume", base.media.first().is_some_and(|m| near(m.0, 0.5) && near(m.1, 0.5)) && base.graphs.iter().all(|g| near(*g, 1.)), format!("{base:?}"));
+    d.ok(
+        "at full volume the page's element plays at its own volume",
+        base.media.first().is_some_and(|m| near(m.0, 0.5) && near(m.1, 0.5)) && base.graphs.iter().all(|g| near(*g, 1.)),
+        format!("{base:?}"),
+    );
 
     // ---- the pane at 50% ----
     cx.update(|cx| audio::set_volume(&pane, 50, true, cx));
@@ -117,7 +121,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         half.media.first().is_some_and(|m| near(m.0, 0.5) && near(m.1, 0.25)),
         format!("{half:?}"),
     );
-    d.ok("the pane at 50%: Web Audio's destination gain is 0.5", !half.graphs.is_empty() && half.graphs.iter().all(|g| near(*g, 0.5)), format!("{half:?}"));
+    d.ok(
+        "the pane at 50%: Web Audio's destination gain is 0.5",
+        !half.graphs.is_empty() && half.graphs.iter().all(|g| near(*g, 0.5)),
+        format!("{half:?}"),
+    );
 
     // The page's own volume control composes; a new element starts scaled.
     cx.update(|cx| browser.read(cx).run_script("window.__page.a.volume = 0.3; window.__page.more()"));
@@ -162,7 +170,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.shot("panel-master-muted", None, cx).await;
     d.ok(
         "master mute shows in the Audio panel: the master muted, the page's row muted, in its pane",
-        shown.as_ref().is_some_and(|(master, rows)| master.muted && !rows.is_empty() && rows.iter().all(|r| r.2) && rows.iter().any(|r| r.1 == PaneKey::Pane(id.clone()))),
+        shown.as_ref().is_some_and(|(master, rows)| {
+            master.muted && !rows.is_empty() && rows.iter().all(|r| r.2) && rows.iter().any(|r| r.1 == PaneKey::Pane(id.clone()))
+        }),
         format!("{shown:?}"),
     );
     cx.update(|cx| audio::set_master(Level::new(100, false), true, cx));
@@ -186,14 +196,19 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let mut store = super::store::LayoutStore::new(&dir, &vault);
     let saved = store.load();
     let level = saved.layout.as_ref().and_then(|l| l.panels.get(&id)).map(|p| Level::from_value(p.state.get(super::audio_host::STATE_KEY)));
-    d.ok("the pane's volume survives saving and reading the layout again", level == Some(Level::new(50, false)), format!("{level:?} in {}", file.display()));
+    d.ok(
+        "the pane's volume survives saving and reading the layout again",
+        level == Some(Level::new(50, false)),
+        format!("{level:?} in {}", file.display()),
+    );
     // A closed tab reopened keeps it (its saved state comes back).
     d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
     d.frames(300, cx).await;
     // Something may still hold the closed view (this check does): its page
     // is gone, so the Audio panel doesn't list it.
     let closed_owner = browser.entity_id();
-    let lingering: Vec<String> = cx.update(|cx| audio::sources(cx)).into_iter().filter(|s| s.owner == Some(closed_owner)).map(|s| s.title).collect();
+    let lingering: Vec<String> =
+        cx.update(|cx| audio::sources(cx)).into_iter().filter(|s| s.owner == Some(closed_owner)).map(|s| s.title).collect();
     d.ok("a closed tab drops out of the Audio panel", lingering.is_empty(), format!("{lingering:?}"));
     d.act(cx, |ws, window, cx| ws.reopen_closed(0, window, cx));
     d.frames(400, cx).await;
@@ -216,7 +231,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.frames(400, cx).await;
     let state = cx.update(|cx| browser.read(cx).page_state());
     let restored = levels(&d, &browser, cx).await;
-    d.ok("the reopened page starts at its pane's volume", restored.media.first().is_some_and(|m| near(m.0, 0.5) && near(m.1, 0.25)), format!("{restored:?}"));
+    d.ok(
+        "the reopened page starts at its pane's volume",
+        restored.media.first().is_some_and(|m| near(m.0, 0.5) && near(m.1, 0.25)),
+        format!("{restored:?}"),
+    );
 
     // ---- keys ----
     let level_of = |target: &Target, cx: &mut AsyncApp| cx.update(|cx| audio::level(target, cx));
@@ -228,7 +247,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     settle(&d, cx).await;
     let muted = level_of(&pane, cx);
     let said = message(&d, cx);
-    d.ok("regular mode: ⌃M on a page mutes its pane, and says so", muted.muted && said.as_deref() == Some("Muted"), format!("{muted:?} {said:?}"));
+    d.ok(
+        "regular mode: ⌃M on a page mutes its pane, and says so",
+        muted.muted && said.as_deref() == Some("Muted"),
+        format!("{muted:?} {said:?}"),
+    );
     d.key(46, "m", CTRL);
     settle(&d, cx).await;
     d.ok("⌃M again unmutes it", !level_of(&pane, cx).muted, format!("{:?}", level_of(&pane, cx)));
@@ -257,7 +280,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let m = (level_of(&pane, cx), message(&d, cx), state.lock().unwrap().audio.silenced);
     typed(&d, "M");
     settle(&d, cx).await;
-    d.ok("`M` mutes the pane (the tab is muted) and unmutes it", m.0.muted && m.1.as_deref() == Some("Muted") && m.2 && !level_of(&pane, cx).muted, format!("{m:?}"));
+    d.ok(
+        "`M` mutes the pane (the tab is muted) and unmutes it",
+        m.0.muted && m.1.as_deref() == Some("Muted") && m.2 && !level_of(&pane, cx).muted,
+        format!("{m:?}"),
+    );
     typed(&d, " uj");
     settle(&d, cx).await;
     let master_down = (level_of(&Target::Master, cx), message(&d, cx));
@@ -271,7 +298,13 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     settle(&d, cx).await;
     d.ok(
         "`Space u j` `Space u k` step the master, `Space u m` mutes everything",
-        master_down.0.volume == 90 && master_down.1.as_deref() == Some("Master volume 90%") && master_up.volume == 100 && master_muted.0.muted && master_muted.1.as_deref() == Some("All audio muted") && master_muted.2 && !level_of(&Target::Master, cx).muted,
+        master_down.0.volume == 90
+            && master_down.1.as_deref() == Some("Master volume 90%")
+            && master_up.volume == 100
+            && master_muted.0.muted
+            && master_muted.1.as_deref() == Some("All audio muted")
+            && master_muted.2
+            && !level_of(&Target::Master, cx).muted,
         format!("{master_down:?} {master_up:?} {master_muted:?}"),
     );
 
@@ -303,7 +336,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let normal = (rate(&d, &browser, cx).await, message(&d, cx));
     d.ok(
         "media mode: `l` `l` `h` step the page's speed to 1.25×, `=` back to 1×, each said, the mode staying",
-        slower.0.as_deref() == Some("1.25") && slower.1.as_deref() == Some("Speed 1.25×") && slower.2 == Some("media") && normal.0.as_deref() == Some("1") && normal.1.as_deref() == Some("Normal speed"),
+        slower.0.as_deref() == Some("1.25")
+            && slower.1.as_deref() == Some("Speed 1.25×")
+            && slower.2 == Some("media")
+            && normal.0.as_deref() == Some("1")
+            && normal.1.as_deref() == Some("Normal speed"),
         format!("{slower:?} {normal:?}"),
     );
     d.key(53, "\u{1b}", 0);
@@ -311,13 +348,21 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let left = sticky(&d, cx);
     typed(&d, "k");
     settle(&d, cx).await;
-    d.ok("Escape leaves media mode (a `k` after it is the page's again)", left.is_none() && level_of(&pane, cx).volume == 50, format!("{left:?} {:?}", level_of(&pane, cx)));
+    d.ok(
+        "Escape leaves media mode (a `k` after it is the page's again)",
+        left.is_none() && level_of(&pane, cx).volume == 50,
+        format!("{left:?} {:?}", level_of(&pane, cx)),
+    );
     typed(&d, " v");
     settle(&d, cx).await;
     typed(&d, "m");
     settle(&d, cx).await;
     let muted_out = (level_of(&pane, cx), message(&d, cx), sticky(&d, cx));
-    d.ok("`m` in media mode mutes the pane and leaves the mode", muted_out.0.muted && muted_out.1.as_deref() == Some("Muted") && muted_out.2.is_none(), format!("{muted_out:?}"));
+    d.ok(
+        "`m` in media mode mutes the pane and leaves the mode",
+        muted_out.0.muted && muted_out.1.as_deref() == Some("Muted") && muted_out.2.is_none(),
+        format!("{muted_out:?}"),
+    );
     typed(&d, "M");
     settle(&d, cx).await;
     cx.update(|cx| crate::keymap::set_mode(crate::keymap::Mode::Regular, cx));
@@ -339,7 +384,10 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let reset = (rate(&d, &browser, cx).await, message(&d, cx));
     d.ok(
         "regular mode: ⌃. ⌃. make the page's player 1.5×, ⌃, 1.25×, ⌃/ 1×, each said",
-        faster.0.as_deref() == Some("1.5") && slower.0.as_deref() == Some("1.25") && reset.0.as_deref() == Some("1") && reset.1.as_deref() == Some("Normal speed"),
+        faster.0.as_deref() == Some("1.5")
+            && slower.0.as_deref() == Some("1.25")
+            && reset.0.as_deref() == Some("1")
+            && reset.1.as_deref() == Some("Normal speed"),
         format!("{faster:?} {slower:?} {reset:?}"),
     );
     cx.update(|cx| audio::set_volume(&pane, 100, true, cx));

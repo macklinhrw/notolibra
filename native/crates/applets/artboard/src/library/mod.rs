@@ -20,8 +20,8 @@
 pub mod dialogs;
 pub mod grid;
 mod inspector;
-pub mod player;
 pub mod media_fixtures;
+pub mod player;
 mod sidebar;
 mod toolbar;
 pub mod viewer;
@@ -186,7 +186,8 @@ impl LibraryModel {
         let root = self.location.vault.clone();
         let (inside, outside): (Vec<PathBuf>, Vec<PathBuf>) = paths.into_iter().partition(|p| p.starts_with(&root));
         if !inside.is_empty() {
-            let relative: Vec<String> = inside.iter().filter_map(|p| p.strip_prefix(&root).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).collect();
+            let relative: Vec<String> =
+                inside.iter().filter_map(|p| p.strip_prefix(&root).ok()).map(|p| p.to_string_lossy().replace('\\', "/")).collect();
             self.link_vault_files(relative, cx);
         }
         if outside.is_empty() {
@@ -280,7 +281,9 @@ impl LibraryModel {
         cx.emit(ModelEvent::Status);
         let (root, folder) = (self.location.vault.clone(), self.files.clone());
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<(usize, usize)>();
-        let task = cx.background_executor().spawn(async move { library::eagle::import_eagle_library(&root, &source, &folder, |done, total| drop(tx.unbounded_send((done, total)))) });
+        let task = cx.background_executor().spawn(async move {
+            library::eagle::import_eagle_library(&root, &source, &folder, |done, total| drop(tx.unbounded_send((done, total))))
+        });
         cx.spawn(async move |this, cx| {
             use futures::StreamExt as _;
             while let Some(at) = rx.next().await {
@@ -326,21 +329,31 @@ impl LibraryModel {
             .data
             .items
             .iter()
-            .filter(|i| i.deleted.is_none() && i.palette.is_none() && file_kind(&i.ext) == FileKind::Image && !self.palettes_pending.contains(&i.id) && !self.palettes_failed.contains(&i.id))
+            .filter(|i| {
+                i.deleted.is_none()
+                    && i.palette.is_none()
+                    && file_kind(&i.ext) == FileKind::Image
+                    && !self.palettes_pending.contains(&i.id)
+                    && !self.palettes_failed.contains(&i.id)
+            })
             .take(free)
             .map(|i| (i.id.clone(), self.location.vault.join(item_path(&i.src))))
             .collect();
         for (id, path) in todo {
             self.palettes_pending.insert(id.clone());
             let task = cx.background_executor().spawn(async move {
-                image_cache::decode::decode(&path, image_cache::Size::Exact(96, 96)).ok().map(|bitmap| library::palette::extract_palette(&bitmap.to_rgba(), 8))
+                image_cache::decode::decode(&path, image_cache::Size::Exact(96, 96))
+                    .ok()
+                    .map(|bitmap| library::palette::extract_palette(&bitmap.to_rgba(), 8))
             });
             cx.spawn(async move |this, cx| {
                 let palette = task.await;
                 let _ = this.update(cx, |this, cx| {
                     this.palettes_pending.remove(&id);
                     match palette.filter(|p| !p.is_empty()) {
-                        Some(palette) => this.act(cx, |c| c.annotate(&id, &library::controller::Annotation { palette: Some(palette), ..Default::default() })),
+                        Some(palette) => this.act(cx, |c| {
+                            c.annotate(&id, &library::controller::Annotation { palette: Some(palette), ..Default::default() })
+                        }),
                         None => {
                             this.palettes_failed.insert(id);
                             this.palettes(cx);
@@ -371,7 +384,8 @@ impl LibraryModel {
         if crate::app_clipboard::is_test() {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Import".into()) });
+        let paths =
+            cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some("Import".into()) });
         cx.spawn(async move |this, cx| {
             if let Ok(Ok(Some(paths))) = paths.await
                 && let Some(source) = paths.into_iter().next()
@@ -465,7 +479,22 @@ impl LibraryView {
         let grid = cx.new(|cx| grid::LibraryGrid::new(model.clone(), this.clone(), cx));
         let inspector = cx.new(|cx| inspector::Inspector::new(model.clone(), this.clone(), cx));
         let subscriptions = vec![cx.subscribe(&model, |this, _, event: &ModelEvent, cx| this.model_event(*event, cx))];
-        LibraryView { model, sidebar, toolbar, grid, inspector, viewer: None, focus_next: None, dialog: None, parsed: None, written: None, error: None, first_dirty: None, commit_task: None, _subscriptions: subscriptions }
+        LibraryView {
+            model,
+            sidebar,
+            toolbar,
+            grid,
+            inspector,
+            viewer: None,
+            focus_next: None,
+            dialog: None,
+            parsed: None,
+            written: None,
+            error: None,
+            first_dirty: None,
+            commit_task: None,
+            _subscriptions: subscriptions,
+        }
     }
 
     fn model_event(&mut self, event: ModelEvent, cx: &mut Context<Self>) {
@@ -528,7 +557,10 @@ impl LibraryView {
     }
 
     pub fn follow(&mut self, path: &str, cx: &mut Context<Self>) {
-        cx.emit(NoteAppletEvent::Follow { target: format!("[[{path}]]"), options: crate::host::LinkOptions { keep: true, ..Default::default() } });
+        cx.emit(NoteAppletEvent::Follow {
+            target: format!("[[{path}]]"),
+            options: crate::host::LinkOptions { keep: true, ..Default::default() },
+        });
     }
 
     pub fn reveal(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -672,7 +704,9 @@ impl Render for LibraryView {
             .relative()
             .overflow_hidden()
             .child(self.toolbar.clone())
-            .child(div().flex_1().min_h_0().relative().child(AnyView::from(self.grid.clone()).cached(StyleRefinement::default().size_full())))
+            .child(
+                div().flex_1().min_h_0().relative().child(AnyView::from(self.grid.clone()).cached(StyleRefinement::default().size_full())),
+            )
             // `.library-viewer`: over the whole centre panel, its toolbar included.
             .children(self.viewer.clone().map(|v| div().absolute().inset_0().child(v)));
         div()
@@ -686,22 +720,32 @@ impl Render for LibraryView {
             .child(measure)
             // A cached view is laid out by its style alone (its contents aren't
             // rendered to measure them), so the panels' widths are given here.
-            .when(show_sidebar, |d| d.child(AnyView::from(self.sidebar.clone()).cached(StyleRefinement::default().w(px(232.)).flex_shrink_0().h_full())))
+            .when(show_sidebar, |d| {
+                d.child(AnyView::from(self.sidebar.clone()).cached(StyleRefinement::default().w(px(232.)).flex_shrink_0().h_full()))
+            })
             .child(main)
             .when(show_inspector, |d| {
-                let inspector = AnyView::from(self.inspector.clone()).cached(StyleRefinement::default().w(px(280.)).flex_shrink_0().h_full());
+                let inspector =
+                    AnyView::from(self.inspector.clone()).cached(StyleRefinement::default().w(px(280.)).flex_shrink_0().h_full());
                 // Narrow, the inspector floats over the grid's right edge.
-                if narrow { d.child(div().absolute().top_0().bottom_0().right_0().occlude().shadow_lg().child(inspector)) } else { d.child(inspector) }
+                if narrow {
+                    d.child(div().absolute().top_0().bottom_0().right_0().occlude().shadow_lg().child(inspector))
+                } else {
+                    d.child(inspector)
+                }
             })
             .children(status.map(|status| {
-                div()
-                    .absolute()
-                    .bottom(px(16.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(div().px(px(12.)).py(px(7.)).rounded(px(8.)).bg(colors.surface).border_1().border_color(colors.border).text_size(px(12.)).child(status))
+                div().absolute().bottom(px(16.)).left_0().right_0().flex().justify_center().child(
+                    div()
+                        .px(px(12.))
+                        .py(px(7.))
+                        .rounded(px(8.))
+                        .bg(colors.surface)
+                        .border_1()
+                        .border_color(colors.border)
+                        .text_size(px(12.))
+                        .child(status),
+                )
             }))
             .children(importing.map(|(done, total)| dialogs::importing(done, total, &files, &colors)))
             .children(dragging.map(|(count, at)| {
@@ -724,7 +768,14 @@ impl Render for LibraryView {
 
 /// A [`Field`](ui::TextInput) in the theme's text colour (a
 /// new field's text is transparent until its owner sets one).
-pub fn text_field(placeholder: &str, value: &str, size: f32, window: &mut Window, cx: &mut Context<ui::TextInput>, on_change: impl Fn(String, &mut Window, &mut App) + 'static) -> ui::TextInput {
+pub fn text_field(
+    placeholder: &str,
+    value: &str,
+    size: f32,
+    window: &mut Window,
+    cx: &mut Context<ui::TextInput>,
+    on_change: impl Fn(String, &mut Window, &mut App) + 'static,
+) -> ui::TextInput {
     let mut field = ui::TextInput::sized(placeholder, value, size, window, cx, on_change);
     field.set_color(::ui::colors(cx).foreground);
     field

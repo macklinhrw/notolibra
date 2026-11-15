@@ -20,8 +20,8 @@
 use super::{Args, Call, ToolResult};
 use crate::checks::code::check::Driver;
 use crate::workspace::{LinkOptions, PaneWorkspace};
-use chat_model::*;
 use chat_model::Role;
+use chat_model::*;
 use gpui_kit::*;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -40,7 +40,10 @@ pub fn scratch_vault() -> PathBuf {
     let vault = scratch_dir().join("Vault");
     let _ = std::fs::remove_dir_all(scratch_dir());
     let files = [
-        ("Ideas/Garden.md", "---\ntags:\n  - plants\naliases:\n  - Allotment\n---\n# Garden\n\nEvergreen notes are gardened, not written once.\n\n## Roots\n\nRoots go deep. See [[Seeds]].\n\n## Weeds\n\nPull them early.\n"),
+        (
+            "Ideas/Garden.md",
+            "---\ntags:\n  - plants\naliases:\n  - Allotment\n---\n# Garden\n\nEvergreen notes are gardened, not written once.\n\n## Roots\n\nRoots go deep. See [[Seeds]].\n\n## Weeds\n\nPull them early.\n",
+        ),
         ("Ideas/Seeds.md", "# Seeds\n\nEvery seed in the [[Garden]] starts small. #plants\n"),
         ("Journal/2026-10-01.md", "# Thursday\n\nWorked in the garden all morning and planted bulbs.\n"),
         ("Welcome.md", "# Welcome\n\nA vault for the tools check.\n"),
@@ -56,9 +59,21 @@ pub fn scratch_vault() -> PathBuf {
     let _ = std::fs::write(pages.join("tools.html"), TOOLS_PAGE);
     let _ = std::fs::write(pages.join("done.html"), "<!doctype html><title>Done page</title><h1>Done</h1><p>The form was sent.</p>");
     // Bot checks: one that clears after 1.5 s, one that stays.
-    let _ = std::fs::write(pages.join("check.html"), r#"<!doctype html><title>Just a moment...</title><body><p>Checking your browser before accessing the site.</p><script>setTimeout(() => { document.title = 'Real page'; document.body.innerHTML = '<h1>The real article</h1><p>The real article is here, long enough to read.</p>'; }, 1500)</script></body>"#);
-    let _ = std::fs::write(pages.join("stuck.html"), "<!doctype html><title>Just a moment...</title><body><p>Verifying you are human. This may take a few seconds.</p></body>");
-    for (name, page) in [("wait.html", WAIT_PAGE), ("keys.html", KEYS_PAGE), ("dialog.html", DIALOG_PAGE), ("frame.html", FRAME_PAGE), ("inner.html", INNER_PAGE)] {
+    let _ = std::fs::write(
+        pages.join("check.html"),
+        r#"<!doctype html><title>Just a moment...</title><body><p>Checking your browser before accessing the site.</p><script>setTimeout(() => { document.title = 'Real page'; document.body.innerHTML = '<h1>The real article</h1><p>The real article is here, long enough to read.</p>'; }, 1500)</script></body>"#,
+    );
+    let _ = std::fs::write(
+        pages.join("stuck.html"),
+        "<!doctype html><title>Just a moment...</title><body><p>Verifying you are human. This may take a few seconds.</p></body>",
+    );
+    for (name, page) in [
+        ("wait.html", WAIT_PAGE),
+        ("keys.html", KEYS_PAGE),
+        ("dialog.html", DIALOG_PAGE),
+        ("frame.html", FRAME_PAGE),
+        ("inner.html", INNER_PAGE),
+    ] {
         let _ = std::fs::write(pages.join(name), page);
     }
     match crate::checks::browsing::check::serve(pages.clone()) {
@@ -66,7 +81,10 @@ pub fn scratch_vault() -> PathBuf {
             let _ = PORT.set(port);
             // A second frame from another origin (localhost, not 127.0.0.1).
             let _ = std::fs::write(pages.join("frame.html"), FRAME_PAGE.replace("<!--other-->", &format!(r#"<iframe src="http://localhost:{port}/inner2.html" title="Other" style="width: 420px; height: 120px; border: 2px solid #888"></iframe>"#)));
-            let _ = std::fs::write(pages.join("inner2.html"), INNER_PAGE.replace("Inner button", "Other origin button").replace("Inner text waits", "Other text waits"));
+            let _ = std::fs::write(
+                pages.join("inner2.html"),
+                INNER_PAGE.replace("Inner button", "Other origin button").replace("Inner text waits", "Other text waits"),
+            );
         }
         Err(error) => log::error!("agent-tools: can't serve the pages: {error}"),
     }
@@ -170,35 +188,66 @@ fn element_ref_text(listing: &str, label: &str) -> Option<String> {
 async fn browser_more_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     // Waiting: text a page adds after it loads.
     let opened = call_drawn(d, vault, "browse", json!({ "url": page_url("wait.html"), "wait_for": "results are ready" }), None, cx).await;
-    d.ok("browse with wait_for waits for text the page adds later", opened.success && opened.text.contains("“results are ready” appeared"), &opened.text);
+    d.ok(
+        "browse with wait_for waits for text the page adds later",
+        opened.success && opened.text.contains("“results are ready” appeared"),
+        &opened.text,
+    );
     let reloaded = call_drawn(d, vault, "navigate_tab", json!({ "action": "reload" }), None, cx).await;
     let waited = call_drawn(d, vault, "wait_for_page", json!({ "text": "Results are READY", "timeout_ms": 5000 }), None, cx).await;
     let element = call_drawn(d, vault, "wait_for_page", json!({ "query": "load more" }), None, cx).await;
     d.ok(
         "wait_for_page waits for text, and for an element it lists with its ref",
-        reloaded.success && waited.success && waited.text.contains("appeared") && element.success && element.text.contains("button “Load more results”"),
+        reloaded.success
+            && waited.success
+            && waited.text.contains("appeared")
+            && element.success
+            && element.text.contains("button “Load more results”"),
         format!("{} / {} / {}", reloaded.text, waited.text, element.text),
     );
     let started = Instant::now();
     let absent = call_drawn(d, vault, "wait_for_page", json!({ "text": "Never on this page", "timeout_ms": 700 }), None, cx).await;
     let took = started.elapsed().as_millis();
-    d.ok("wait_for_page times out cleanly, saying what the page shows", !absent.success && absent.text.contains("Waited") && absent.text.contains("Results are ready") && took < 3000, format!("{} ({took} ms)", absent.text));
+    d.ok(
+        "wait_for_page times out cleanly, saying what the page shows",
+        !absent.success && absent.text.contains("Waited") && absent.text.contains("Results are ready") && took < 3000,
+        format!("{} ({took} ms)", absent.text),
+    );
 
     // Keys: real presses the page trusts.
     let keys = call_drawn(d, vault, "browse", json!({ "url": page_url("keys.html") }), None, cx).await;
     let escape = call_drawn(d, vault, "press_key", json!({ "key": "Escape" }), None, cx).await;
     let log = call_drawn(d, vault, "find_in_page", json!({ "query": "Escape closed the modal, trusted true" }), None, cx).await;
-    d.ok("press_key Escape closes the page's modal, as a trusted key event", keys.success && escape.success && escape.text.contains("Pressed Escape") && log.text.contains("1 match"), format!("{} / {}", escape.text, log.text));
+    d.ok(
+        "press_key Escape closes the page's modal, as a trusted key event",
+        keys.success && escape.success && escape.text.contains("Pressed Escape") && log.text.contains("1 match"),
+        format!("{} / {}", escape.text, log.text),
+    );
     let elements = call_drawn(d, vault, "page_elements", json!({}), None, cx).await;
     let (query, editor) = (element_ref(&elements.text, "“Query”"), element_ref(&elements.text, "“Editor”"));
-    let typed = call_drawn(d, vault, "type_on_page", json!({ "ref": query.unwrap_or(0), "text": "hello keys", "submit": true }), None, cx).await;
+    let typed =
+        call_drawn(d, vault, "type_on_page", json!({ "ref": query.unwrap_or(0), "text": "hello keys", "submit": true }), None, cx).await;
     let submitted = call_drawn(d, vault, "find_in_page", json!({ "query": "Submitted hello keys, trusted true" }), None, cx).await;
-    d.ok("type_on_page's submit is a real Enter the form gets", typed.success && typed.text.contains("real key press") && submitted.text.contains("1 match"), format!("{} / {}", typed.text, submitted.text));
-    let real = call_drawn(d, vault, "type_on_page", json!({ "ref": editor.unwrap_or(0), "text": "typed by keys", "real_keys": true }), None, cx).await;
+    d.ok(
+        "type_on_page's submit is a real Enter the form gets",
+        typed.success && typed.text.contains("real key press") && submitted.text.contains("1 match"),
+        format!("{} / {}", typed.text, submitted.text),
+    );
+    let real =
+        call_drawn(d, vault, "type_on_page", json!({ "ref": editor.unwrap_or(0), "text": "typed by keys", "real_keys": true }), None, cx)
+            .await;
     let trusted = call_drawn(d, vault, "find_in_page", json!({ "query": "Editor input trusted true" }), None, cx).await;
-    d.ok("type_on_page with real_keys types into an editor as trusted input", real.success && real.text.contains("“typed by keys”") && trusted.text.contains("1 match"), format!("{} / {}", real.text, trusted.text));
+    d.ok(
+        "type_on_page with real_keys types into an editor as trusted input",
+        real.success && real.text.contains("“typed by keys”") && trusted.text.contains("1 match"),
+        format!("{} / {}", real.text, trusted.text),
+    );
     let unknown = call_drawn(d, vault, "press_key", json!({ "key": "Hyper" }), None, cx).await;
-    d.ok("press_key refuses a key it doesn't know, saying which it does", !unknown.success && unknown.text.contains("ArrowUp"), &unknown.text);
+    d.ok(
+        "press_key refuses a key it doesn't know, saying which it does",
+        !unknown.success && unknown.text.contains("ArrowUp"),
+        &unknown.text,
+    );
     d.shot("keys", None, cx).await;
 
     // Dialogs: reported, blocking acting tools, answered.
@@ -206,17 +255,29 @@ async fn browser_more_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let elements = call_drawn(d, vault, "page_elements", json!({}), None, cx).await;
     let (delete, ask) = (element_ref(&elements.text, "“Delete item”"), element_ref(&elements.text, "“Ask name”"));
     let clicked = call_drawn(d, vault, "click_on_page", json!({ "ref": delete.unwrap_or(0) }), None, cx).await;
-    d.ok("a click that opens a confirm says a dialog is open", opened.success && clicked.success && clicked.text.contains("A dialog is open") && clicked.text.contains("“Delete the item?”"), &clicked.text);
+    d.ok(
+        "a click that opens a confirm says a dialog is open",
+        opened.success && clicked.success && clicked.text.contains("A dialog is open") && clicked.text.contains("“Delete the item?”"),
+        &clicked.text,
+    );
     let user_sees = d.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(false);
     d.shot("dialog", None, cx).await;
     let read = call_drawn(d, vault, "page_elements", json!({}), None, cx).await;
     let again = call_drawn(d, vault, "click_on_page", json!({ "ref": delete.unwrap_or(0) }), None, cx).await;
-    d.ok("while it waits, reading says the page is paused and clicking is refused", user_sees && !read.success && read.text.contains("paused by a confirm") && !again.success && again.text.contains("answer_dialog"), format!("{user_sees} / {} / {}", read.text, again.text));
+    d.ok(
+        "while it waits, reading says the page is paused and clicking is refused",
+        user_sees && !read.success && read.text.contains("paused by a confirm") && !again.success && again.text.contains("answer_dialog"),
+        format!("{user_sees} / {} / {}", read.text, again.text),
+    );
     let dismissed = call_drawn(d, vault, "answer_dialog", json!({ "accept": false }), None, cx).await;
     d.frames(100, cx).await;
     let closed = !d.with_window(cx, |window, cx| gpui_kit::component::WindowExt::has_active_dialog(window, cx)).unwrap_or(true);
     let cancelled = call_drawn(d, vault, "find_in_page", json!({ "query": "Answer: cancelled" }), None, cx).await;
-    d.ok("answer_dialog dismisses it: the page gets false and the user's dialog closes", dismissed.success && dismissed.text.contains("Dismissed a confirm") && closed && cancelled.text.contains("1 match"), format!("{} / closed {closed} / {}", dismissed.text, cancelled.text));
+    d.ok(
+        "answer_dialog dismisses it: the page gets false and the user's dialog closes",
+        dismissed.success && dismissed.text.contains("Dismissed a confirm") && closed && cancelled.text.contains("1 match"),
+        format!("{} / closed {closed} / {}", dismissed.text, cancelled.text),
+    );
     call_drawn(d, vault, "click_on_page", json!({ "ref": delete.unwrap_or(0) }), None, cx).await;
     let accepted = call_drawn(d, vault, "answer_dialog", json!({ "accept": true }), None, cx).await;
     let confirmed = call_drawn(d, vault, "find_in_page", json!({ "query": "Answer: confirmed" }), None, cx).await;
@@ -226,24 +287,50 @@ async fn browser_more_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let none = call_drawn(d, vault, "answer_dialog", json!({ "accept": true }), None, cx).await;
     d.ok(
         "answer_dialog accepts a confirm and answers a prompt with text",
-        accepted.success && confirmed.text.contains("1 match") && named.text.contains("Answered “Bo”") && name.text.contains("1 match") && !none.success,
+        accepted.success
+            && confirmed.text.contains("1 match")
+            && named.text.contains("Answered “Bo”")
+            && name.text.contains("1 match")
+            && !none.success,
         format!("{} / {} / {} / {} / {}", accepted.text, confirmed.text, named.text, name.text, none.text),
     );
 
     // Frames: an iframe's button, found and clicked.
     // The cross-origin frame loads in its own process, after the page.
     let framed = call_drawn(d, vault, "browse", json!({ "url": page_url("frame.html"), "wait_for": "other text waits" }), None, cx).await;
-    d.ok("browse's wait_for sees text in a cross-origin frame", framed.text.contains("appeared") && framed.text.contains("in a frame showing localhost"), &framed.text);
+    d.ok(
+        "browse's wait_for sees text in a cross-origin frame",
+        framed.text.contains("appeared") && framed.text.contains("in a frame showing localhost"),
+        &framed.text,
+    );
     let elements = call_drawn(d, vault, "page_elements", json!({}), None, cx).await;
     let inner = element_ref_text(&elements.text, "“Inner button”");
-    d.ok("page_elements lists a frame's elements with frame refs", inner.as_deref().is_some_and(|r| r.starts_with('f') && r.contains(':')) && elements.text.contains("In a frame showing 127.0.0.1"), &elements.text);
+    d.ok(
+        "page_elements lists a frame's elements with frame refs",
+        inner.as_deref().is_some_and(|r| r.starts_with('f') && r.contains(':')) && elements.text.contains("In a frame showing 127.0.0.1"),
+        &elements.text,
+    );
     let clicked = call_drawn(d, vault, "click_on_page", json!({ "ref": inner.clone().unwrap_or_default() }), None, cx).await;
     let pressed = call_drawn(d, vault, "find_in_page", json!({ "query": "Inner button pressed" }), None, cx).await;
-    d.ok("click_on_page clicks a button inside a frame (a real click), and find_in_page reads the frame", clicked.success && clicked.text.contains("a real click") && pressed.text.contains("1 match") && pressed.text.contains("(in a frame"), format!("{} / {}", clicked.text, pressed.text));
+    d.ok(
+        "click_on_page clicks a button inside a frame (a real click), and find_in_page reads the frame",
+        clicked.success
+            && clicked.text.contains("a real click")
+            && pressed.text.contains("1 match")
+            && pressed.text.contains("(in a frame"),
+        format!("{} / {}", clicked.text, pressed.text),
+    );
     let other = element_ref_text(&elements.text, "“Other origin button”");
     let clicked = call_drawn(d, vault, "click_on_page", json!({ "ref": other.clone().unwrap_or_default() }), None, cx).await;
     let pressed = call_drawn(d, vault, "find_in_page", json!({ "query": "Other origin button pressed" }), None, cx).await;
-    d.ok("a cross-origin frame's button is listed and clicked (a real click)", other.as_deref().is_some_and(|r| r.starts_with('f')) && clicked.success && clicked.text.contains("a real click") && pressed.text.contains("1 match"), format!("{other:?} / {} / {}", clicked.text, pressed.text));
+    d.ok(
+        "a cross-origin frame's button is listed and clicked (a real click)",
+        other.as_deref().is_some_and(|r| r.starts_with('f'))
+            && clicked.success
+            && clicked.text.contains("a real click")
+            && pressed.text.contains("1 match"),
+        format!("{other:?} / {} / {}", clicked.text, pressed.text),
+    );
     let links = call_drawn(d, vault, "wait_for_page", json!({ "text": "inner button pressed", "timeout_ms": 1000 }), None, cx).await;
     d.ok("wait_for_page sees text inside a frame", links.success && links.text.contains("in a frame"), &links.text);
     d.shot("frame", None, cx).await;
@@ -254,7 +341,11 @@ async fn browser_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let started = Instant::now();
     let browsed = call_drawn(d, vault, "browse", json!({ "url": page }), None, cx).await;
     log::info!("agent-tools: browse took {:.0} ms", started.elapsed().as_secs_f64() * 1000.);
-    d.ok("browse opens a page in a new tab and reads it as Markdown", browsed.success && browsed.text.contains("“Tools page”") && browsed.text.contains("Evergreen notes are gardened"), &browsed.text);
+    d.ok(
+        "browse opens a page in a new tab and reads it as Markdown",
+        browsed.success && browsed.text.contains("“Tools page”") && browsed.text.contains("Evergreen notes are gardened"),
+        &browsed.text,
+    );
     let tab = d.read(cx, |ws, _| ws.pane_showing_for_test(&page));
     d.ok("the page shows in a web tab", tab.is_some(), "no tab");
     let Some(tab) = tab else { return };
@@ -263,21 +354,38 @@ async fn browser_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let links = call_drawn(d, vault, "page_links", json!({}), None, cx).await;
     d.ok(
         "page_links lists each address once, with its text",
-        links.success && links.text.contains("2 links") && links.text.contains(&format!("Second page — {}", page_url("done.html"))) && links.text.contains("Elsewhere — https://example.com/elsewhere"),
+        links.success
+            && links.text.contains("2 links")
+            && links.text.contains(&format!("Second page — {}", page_url("done.html")))
+            && links.text.contains("Elsewhere — https://example.com/elsewhere"),
         &links.text,
     );
     let found = call_drawn(d, vault, "find_in_page", json!({ "query": "NEEDLE" }), None, cx).await;
-    d.ok("find_in_page finds each match with its context", found.success && found.text.contains("2 matches") && found.text.contains("A **needle** hides"), &found.text);
+    d.ok(
+        "find_in_page finds each match with its context",
+        found.success && found.text.contains("2 matches") && found.text.contains("A **needle** hides"),
+        &found.text,
+    );
 
     let elements = call_drawn(d, vault, "page_elements", json!({}), None, cx).await;
-    let (field, button, size) = (element_ref(&elements.text, "“Search words”"), element_ref(&elements.text, "“Press me”"), element_ref(&elements.text, "select"));
+    let (field, button, size) =
+        (element_ref(&elements.text, "“Search words”"), element_ref(&elements.text, "“Press me”"), element_ref(&elements.text, "select"));
     d.ok(
         "page_elements numbers the fields, buttons and menus with their labels",
-        elements.success && field.is_some() && button.is_some() && size.is_some() && elements.text.contains("placeholder “Type here”") && elements.text.contains("options: Small | Medium | Large"),
+        elements.success
+            && field.is_some()
+            && button.is_some()
+            && size.is_some()
+            && elements.text.contains("placeholder “Type here”")
+            && elements.text.contains("options: Small | Medium | Large"),
         &elements.text,
     );
     let filtered = call_drawn(d, vault, "page_elements", json!({ "query": "press" }), None, cx).await;
-    d.ok("page_elements filters by a query", filtered.success && filtered.text.starts_with("1 interactive element") && filtered.text.contains("Press me"), &filtered.text);
+    d.ok(
+        "page_elements filters by a query",
+        filtered.success && filtered.text.starts_with("1 interactive element") && filtered.text.contains("Press me"),
+        &filtered.text,
+    );
 
     let picture = call_drawn(d, vault, "view_web_page", json!({ "tab": tab }), None, cx).await;
     let size_of = picture.images.first().and_then(|i| {
@@ -285,18 +393,37 @@ async fn browser_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
         let png = base64::engine::general_purpose::STANDARD.decode(&i.data).ok()?;
         image::load_from_memory(&png).ok().map(|i| (i.width(), i.height()))
     });
-    d.ok("view_web_page gives a picture of the page", picture.success && size_of.is_some_and(|(w, h)| w > 200 && w <= 1600 && h > 100), format!("{} {size_of:?}", picture.text));
+    d.ok(
+        "view_web_page gives a picture of the page",
+        picture.success && size_of.is_some_and(|(w, h)| w > 200 && w <= 1600 && h > 100),
+        format!("{} {size_of:?}", picture.text),
+    );
 
     let clicked = call_drawn(d, vault, "click_on_page", json!({ "ref": button.unwrap_or(0) }), None, cx).await;
     let answered = call_drawn(d, vault, "find_in_page", json!({ "query": "Clicked by the agent" }), None, cx).await;
-    d.ok("click_on_page presses a button the page answers (a real click), without navigating", clicked.success && clicked.text.contains("(a real click)") && clicked.text.contains("No navigation") && answered.text.contains("1 match"), format!("{} / {}", clicked.text, answered.text));
+    d.ok(
+        "click_on_page presses a button the page answers (a real click), without navigating",
+        clicked.success
+            && clicked.text.contains("(a real click)")
+            && clicked.text.contains("No navigation")
+            && answered.text.contains("1 match"),
+        format!("{} / {}", clicked.text, answered.text),
+    );
     let chosen = call_drawn(d, vault, "type_on_page", json!({ "ref": size.unwrap_or(0), "text": "large" }), None, cx).await;
     d.ok("type_on_page chooses a select menu's option", chosen.success && chosen.text.contains("“Large”"), &chosen.text);
     let gone = call_drawn(d, vault, "click_on_page", json!({ "ref": 9999 }), None, cx).await;
     d.ok("an unknown ref fails with a hint", !gone.success && gone.text.contains("page_elements"), &gone.text);
 
-    let typed = call_drawn(d, vault, "type_on_page", json!({ "ref": field.unwrap_or(0), "text": "hello tools", "submit": true }), None, cx).await;
-    d.ok("type_on_page fills a field and submits its form", typed.success && typed.text.contains("“hello tools”") && typed.text.contains("done.html?q=hello+tools") && typed.text.contains("“Done page”"), &typed.text);
+    let typed =
+        call_drawn(d, vault, "type_on_page", json!({ "ref": field.unwrap_or(0), "text": "hello tools", "submit": true }), None, cx).await;
+    d.ok(
+        "type_on_page fills a field and submits its form",
+        typed.success
+            && typed.text.contains("“hello tools”")
+            && typed.text.contains("done.html?q=hello+tools")
+            && typed.text.contains("“Done page”"),
+        &typed.text,
+    );
 
     let back = call_drawn(d, vault, "navigate_tab", json!({ "tab": tab, "action": "back" }), None, cx).await;
     d.ok("navigate_tab goes back", back.success && back.text.contains("“Tools page”"), &back.text);
@@ -304,7 +431,15 @@ async fn browser_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let bottom = call_drawn(d, vault, "scroll_page", json!({ "to": "bottom" }), None, cx).await;
     let top = call_drawn(d, vault, "scroll_page", json!({ "to": "top" }), None, cx).await;
     let text = call_drawn(d, vault, "scroll_page", json!({ "text": "Deep text" }), None, cx).await;
-    d.ok("scroll_page goes to the bottom, the top and a text", bottom.text.contains("at the bottom") && top.text.contains("at the top") && text.success && text.text.contains("to “Deep text”") && !text.text.contains("at the top"), format!("{} / {} / {}", bottom.text, top.text, text.text));
+    d.ok(
+        "scroll_page goes to the bottom, the top and a text",
+        bottom.text.contains("at the bottom")
+            && top.text.contains("at the top")
+            && text.success
+            && text.text.contains("to “Deep text”")
+            && !text.text.contains("at the top"),
+        format!("{} / {} / {}", bottom.text, top.text, text.text),
+    );
     d.shot("browser", None, cx).await;
 
     let downloads = call_drawn(d, vault, "web_downloads", json!({}), None, cx).await;
@@ -318,15 +453,33 @@ async fn browser_steps(d: &mut Driver, vault: &Path, cx: &mut AsyncApp) {
     let bookmark = crate::browsing::notes::index().and_then(|i| i.notes_for(&page).into_iter().next());
     d.ok(
         "add_bookmark makes the page's bookmark note, then adds tags to it",
-        ready && marked.success && marked.text.contains("Bookmarked") && again.text.contains("bookmarked already") && again.text.contains("#check") && bookmark.as_ref().is_some_and(|b| b.path.starts_with("Web bookmarks/") && b.tags.contains(&"tools".to_owned()) && b.tags.contains(&"check".to_owned())),
+        ready
+            && marked.success
+            && marked.text.contains("Bookmarked")
+            && again.text.contains("bookmarked already")
+            && again.text.contains("#check")
+            && bookmark.as_ref().is_some_and(|b| {
+                b.path.starts_with("Web bookmarks/") && b.tags.contains(&"tools".to_owned()) && b.tags.contains(&"check".to_owned())
+            }),
         format!("{} / {} / {bookmark:?}", marked.text, again.text),
     );
     let other = call_drawn(d, vault, "add_bookmark", json!({ "url": page_url("done.html"), "title": "The done page" }), None, cx).await;
-    d.ok("add_bookmark bookmarks an address with a title", other.success && vault.join("Web bookmarks/The done page.md").is_file(), &other.text);
+    d.ok(
+        "add_bookmark bookmarks an address with a title",
+        other.success && vault.join("Web bookmarks/The done page.md").is_file(),
+        &other.text,
+    );
 
     let saved = call_drawn(d, vault, "save_web_page", json!({}), None, cx).await;
     let note = saved.text.split("as the note ").nth(1).and_then(|rest| rest.split(" (link").next()).map(|path| vault.join(path));
-    d.ok("save_web_page saves the page as a note", saved.success && note.as_ref().is_some_and(|n| std::fs::read_to_string(n).is_ok_and(|t| t.contains("Evergreen notes") && t.contains("needle"))), format!("{} {note:?}", saved.text));
+    d.ok(
+        "save_web_page saves the page as a note",
+        saved.success
+            && note
+                .as_ref()
+                .is_some_and(|n| std::fs::read_to_string(n).is_ok_and(|t| t.contains("Evergreen notes") && t.contains("needle"))),
+        format!("{} {note:?}", saved.text),
+    );
     browser_more_steps(d, vault, cx).await;
     human::steps(d, vault, cx).await;
 }
@@ -337,7 +490,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     };
     let Some(codex) = fake_codex() else {
-        log::error!("agent-tools: FAIL no fake-codex (build it with `cargo build -p chat_runtime --bin fake-codex`, or set NOTOLIBRA_CODEX_PATH)");
+        log::error!(
+            "agent-tools: FAIL no fake-codex (build it with `cargo build -p chat_runtime --bin fake-codex`, or set NOTOLIBRA_CODEX_PATH)"
+        );
         return;
     };
     let scratch = scratch_dir();
@@ -358,56 +513,116 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     d.act(cx, |ws, window, cx| ws.open_note(&garden, None, LinkOptions { keep: true, ..Default::default() }, None, false, window, cx));
     d.frames(500, cx).await;
     let tabs = call(&vault, "list_tabs", json!({}), None, cx).await;
-    d.ok("list_tabs lists the open note, focused", tabs.success && tabs.text.lines().any(|l| l.starts_with('✱') && l.contains("note") && l.contains("Garden")), &tabs.text);
+    d.ok(
+        "list_tabs lists the open note, focused",
+        tabs.success && tabs.text.lines().any(|l| l.starts_with('✱') && l.contains("note") && l.contains("Garden")),
+        &tabs.text,
+    );
     let tab = call(&vault, "read_tab", json!({}), None, cx).await;
-    d.ok("read_tab reads the focused note", tab.success && tab.text.contains("Ideas/Garden.md") && tab.text.contains("Evergreen notes"), &tab.text);
+    d.ok(
+        "read_tab reads the focused note",
+        tab.success && tab.text.contains("Ideas/Garden.md") && tab.text.contains("Evergreen notes"),
+        &tab.text,
+    );
 
     // Notes.
     let note = call(&vault, "read_note", json!({ "note": "[[Garden#Roots]]" }), None, cx).await;
-    d.ok("read_note reads a heading's section from a wiki link", note.success && note.text.contains("Roots go deep") && !note.text.contains("Pull them"), &note.text);
+    d.ok(
+        "read_note reads a heading's section from a wiki link",
+        note.success && note.text.contains("Roots go deep") && !note.text.contains("Pull them"),
+        &note.text,
+    );
     let alias = call(&vault, "read_note", json!({ "note": "Allotment", "from_line": 7, "to_line": 8 }), None, cx).await;
-    d.ok("read_note follows an alias and reads a line range", alias.success && alias.text.contains("lines 7–8") && alias.text.contains("Garden"), &alias.text);
+    d.ok(
+        "read_note follows an alias and reads a line range",
+        alias.success && alias.text.contains("lines 7–8") && alias.text.contains("Garden"),
+        &alias.text,
+    );
     let info = call(&vault, "note_info", json!({ "note": "Ideas/Garden.md" }), None, cx).await;
     d.ok(
         "note_info gives tags, aliases, headings with lines, links and backlinks",
-        info.success && info.text.contains("#plants") && info.text.contains("Allotment") && info.text.contains("Roots") && info.text.contains("Seeds → [[Ideas/Seeds]]") && info.text.contains("linked from 1 note"),
+        info.success
+            && info.text.contains("#plants")
+            && info.text.contains("Allotment")
+            && info.text.contains("Roots")
+            && info.text.contains("Seeds → [[Ideas/Seeds]]")
+            && info.text.contains("linked from 1 note"),
         &info.text,
     );
     let linked = call(&vault, "linked_mentions", json!({ "note": "Garden" }), None, cx).await;
-    d.ok("linked_mentions finds the note that links to it, with the text", linked.success && linked.text.contains("[[Ideas/Seeds]]") && linked.text.contains("starts small"), &linked.text);
+    d.ok(
+        "linked_mentions finds the note that links to it, with the text",
+        linked.success && linked.text.contains("[[Ideas/Seeds]]") && linked.text.contains("starts small"),
+        &linked.text,
+    );
     let unlinked = call(&vault, "unlinked_mentions", json!({ "note": "Garden" }), None, cx).await;
-    d.ok("unlinked_mentions finds the note that names it without a link", unlinked.success && unlinked.text.contains("Journal/2026-10-01") && !unlinked.text.contains("[[Ideas/Seeds]]"), &unlinked.text);
+    d.ok(
+        "unlinked_mentions finds the note that names it without a link",
+        unlinked.success && unlinked.text.contains("Journal/2026-10-01") && !unlinked.text.contains("[[Ideas/Seeds]]"),
+        &unlinked.text,
+    );
     let link = call(&vault, "resolve_link", json!({ "link": "[[Seeds]]" }), None, cx).await;
     d.ok("resolve_link follows a wiki link", link.success && link.text.contains("Ideas/Seeds.md"), &link.text);
     let missing = call(&vault, "read_note", json!({ "note": "Nowhere" }), None, cx).await;
     d.ok("a missing note fails with a hint", !missing.success && missing.text.contains("search_vault"), &missing.text);
     let listed = call(&vault, "list_notes", json!({ "folder": "Ideas", "sort": "name" }), None, cx).await;
-    d.ok("list_notes lists a folder by name", listed.success && listed.text.contains("2 items") && listed.text.find("Garden") < listed.text.find("Seeds"), &listed.text);
+    d.ok(
+        "list_notes lists a folder by name",
+        listed.success && listed.text.contains("2 items") && listed.text.find("Garden") < listed.text.find("Seeds"),
+        &listed.text,
+    );
     let tags = call(&vault, "list_tags", json!({}), None, cx).await;
     let tagged = call(&vault, "list_tags", json!({ "tag": "#plants" }), None, cx).await;
-    d.ok("list_tags counts tags and lists a tag's notes", tags.text.contains("#plants (2)") && tagged.text.contains("[[Ideas/Garden]]") && tagged.text.contains("[[Ideas/Seeds]]"), format!("{} / {}", tags.text, tagged.text));
+    d.ok(
+        "list_tags counts tags and lists a tag's notes",
+        tags.text.contains("#plants (2)") && tagged.text.contains("[[Ideas/Garden]]") && tagged.text.contains("[[Ideas/Seeds]]"),
+        format!("{} / {}", tags.text, tagged.text),
+    );
 
     // Search.
     let found = call(&vault, "search_vault", json!({ "query": "evergreen" }), None, cx).await;
     d.ok("search_vault finds the passage with its line", found.success && found.text.contains("[[Ideas/Garden]] line 9"), &found.text);
     let scoped = call(&vault, "search_vault", json!({ "query": "garden", "folder": "Journal", "kind": "blocks" }), None, cx).await;
-    d.ok("search_vault keeps to a folder", scoped.success && scoped.text.contains("Journal/2026-10-01") && !scoped.text.contains("Ideas/"), &scoped.text);
+    d.ok(
+        "search_vault keeps to a folder",
+        scoped.success && scoped.text.contains("Journal/2026-10-01") && !scoped.text.contains("Ideas/"),
+        &scoped.text,
+    );
 
     // Writing.
-    let created = call(&vault, "create_note", json!({ "title": "Compost", "folder": "Ideas", "content": "Leaves rot into soil.\n" }), None, cx).await;
+    let created =
+        call(&vault, "create_note", json!({ "title": "Compost", "folder": "Ideas", "content": "Leaves rot into soil.\n" }), None, cx).await;
     let compost = std::fs::read_to_string(vault.join("Ideas/Compost.md")).unwrap_or_default();
-    d.ok("create_note writes the note with the vault's properties", created.success && compost.starts_with("---") && compost.contains("Leaves rot into soil."), format!("{} / {compost}", created.text));
+    d.ok(
+        "create_note writes the note with the vault's properties",
+        created.success && compost.starts_with("---") && compost.contains("Leaves rot into soil."),
+        format!("{} / {compost}", created.text),
+    );
     let appended = call(&vault, "edit_note", json!({ "note": "Compost", "append": "Turn it weekly." }), None, cx).await;
-    d.ok("edit_note appends to a closed note's file", appended.success && std::fs::read_to_string(vault.join("Ideas/Compost.md")).unwrap_or_default().ends_with("Turn it weekly."), &appended.text);
-    let edited = call(&vault, "edit_note", json!({ "note": "Garden", "find": "Pull them early.", "replace": "Pull them while small." }), None, cx).await;
+    d.ok(
+        "edit_note appends to a closed note's file",
+        appended.success && std::fs::read_to_string(vault.join("Ideas/Compost.md")).unwrap_or_default().ends_with("Turn it weekly."),
+        &appended.text,
+    );
+    let edited =
+        call(&vault, "edit_note", json!({ "note": "Garden", "find": "Pull them early.", "replace": "Pull them while small." }), None, cx)
+            .await;
     let shown = d.read(cx, |ws, cx| ws.first_note().and_then(|n| n.read(cx).chat_text(cx)).map(|(t, _)| t)).unwrap_or_default();
-    d.ok("edit_note changes an open note in its editor", edited.success && edited.text.contains("open editor") && shown.contains("Pull them while small."), format!("{} / {shown}", edited.text));
+    d.ok(
+        "edit_note changes an open note in its editor",
+        edited.success && edited.text.contains("open editor") && shown.contains("Pull them while small."),
+        format!("{} / {shown}", edited.text),
+    );
     let twice = call(&vault, "edit_note", json!({ "note": "Garden", "find": "Roots", "replace": "x" }), None, cx).await;
     d.ok("edit_note refuses text that isn't there once", !twice.success && twice.text.contains("occurs 2 times"), &twice.text);
 
     // Web.
     let bookmarks = call(&vault, "browser_bookmarks", json!({ "query": "rust" }), None, cx).await;
-    d.ok("browser_bookmarks finds a bookmark note", bookmarks.success && bookmarks.text.contains("https://www.rust-lang.org/") || bookmarks.text.contains("aren't loaded"), &bookmarks.text);
+    d.ok(
+        "browser_bookmarks finds a bookmark note",
+        bookmarks.success && bookmarks.text.contains("https://www.rust-lang.org/") || bookmarks.text.contains("aren't loaded"),
+        &bookmarks.text,
+    );
     let history = call(&vault, "browser_history", json!({ "days": 7 }), None, cx).await;
     d.ok("browser_history answers", history.success, &history.text);
     browser_steps(&mut d, &vault, cx).await;
@@ -417,7 +632,9 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     // App.
     let opened = call(&vault, "open_in_app", json!({ "target": "[[Seeds]]" }), None, cx).await;
     d.frames(500, cx).await;
-    let seeds_open = d.read(cx, |ws, _| ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Ideas/Seeds.md"))));
+    let seeds_open = d.read(cx, |ws, _| {
+        ws.ordered_panes().into_iter().any(|id| ws.pane(&id).is_some_and(|p| p.resource.as_deref() == Some("Ideas/Seeds.md")))
+    });
     d.ok("open_in_app shows the note in a tab", opened.success && seeds_open, &opened.text);
     let nowhere = call(&vault, "open_in_app", json!({ "target": "[[Nowhere]]" }), None, cx).await;
     d.ok("open_in_app creates nothing for a missing note", !nowhere.success && !vault.join("Nowhere.md").exists(), &nowhere.text);
@@ -429,25 +646,81 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let ask = "a9e17001-0000-4000-8000-000000000001";
         let edit = "a9e17001-0000-4000-8000-000000000002";
         for (id, mode) in [(ask, RuntimeMode::ApprovalRequired), (edit, RuntimeMode::AutoAcceptEdits)] {
-            cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Create { id: id.into(), settings: SettingsPatch { mode: Some(mode), ..Default::default() } }, cx)));
+            cx.update(|cx| {
+                hub.update(cx, |hub, cx| {
+                    hub.command(Command::Create { id: id.into(), settings: SettingsPatch { mode: Some(mode), ..Default::default() } }, cx)
+                })
+            });
             let text = r#"TOOL edit_note {"note":"Welcome","append":"Edited by the chat."} TOOL list_tabs {}"#;
-            cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Send { thread: id.into(), client_id: format!("{id}-u1"), text: text.into(), context: Vec::new(), workspace: None }, cx)));
+            cx.update(|cx| {
+                hub.update(cx, |hub, cx| {
+                    hub.command(
+                        Command::Send {
+                            thread: id.into(),
+                            client_id: format!("{id}-u1"),
+                            text: text.into(),
+                            context: Vec::new(),
+                            workspace: None,
+                        },
+                        cx,
+                    )
+                })
+            });
         }
-        let idle = |cx: &mut AsyncApp, id: &str| cx.update(|cx| hub.read(cx).service.engine().thread(id).is_some_and(|t| !t.record.meta.status.busy() && t.record.messages.iter().filter(|m| m.role == Role::Assistant).count() >= 3));
+        let idle = |cx: &mut AsyncApp, id: &str| {
+            cx.update(|cx| {
+                hub.read(cx).service.engine().thread(id).is_some_and(|t| {
+                    !t.record.meta.status.busy() && t.record.messages.iter().filter(|m| m.role == Role::Assistant).count() >= 3
+                })
+            })
+        };
         let done = d.until(15000, cx, |cx| idle(cx, ask) && idle(cx, edit)).await.is_some();
-        let replies = |cx: &mut AsyncApp, id: &str| cx.update(|cx| hub.read(cx).service.engine().thread(id).map(|t| t.record.messages.iter().filter(|m| m.role == Role::Assistant).map(|m| m.text.clone()).collect::<Vec<_>>()).unwrap_or_default());
-        let activities = |cx: &mut AsyncApp, id: &str| cx.update(|cx| hub.read(cx).service.engine().thread(id).map(|t| t.record.activities.iter().map(|a| (a.title.clone(), a.status, a.output.clone().unwrap_or_default())).collect::<Vec<_>>()).unwrap_or_default());
+        let replies = |cx: &mut AsyncApp, id: &str| {
+            cx.update(|cx| {
+                hub.read(cx)
+                    .service
+                    .engine()
+                    .thread(id)
+                    .map(|t| t.record.messages.iter().filter(|m| m.role == Role::Assistant).map(|m| m.text.clone()).collect::<Vec<_>>())
+                    .unwrap_or_default()
+            })
+        };
+        let activities = |cx: &mut AsyncApp, id: &str| {
+            cx.update(|cx| {
+                hub.read(cx)
+                    .service
+                    .engine()
+                    .thread(id)
+                    .map(|t| {
+                        t.record
+                            .activities
+                            .iter()
+                            .map(|a| (a.title.clone(), a.status, a.output.clone().unwrap_or_default()))
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+            })
+        };
         let (ask_replies, edit_replies) = (replies(cx, ask), replies(cx, edit));
         let welcome = std::fs::read_to_string(vault.join("Welcome.md")).unwrap_or_default();
         d.ok(
             "a chat in Ask first is refused a note edit, and told why",
-            done && ask_replies.iter().any(|r| r == "Tool edit_note failed.") && activities(cx, ask).iter().any(|(_, s, out)| *s == ActivityStatus::Failed && out.contains("Ask first")),
+            done && ask_replies.iter().any(|r| r == "Tool edit_note failed.")
+                && activities(cx, ask).iter().any(|(_, s, out)| *s == ActivityStatus::Failed && out.contains("Ask first")),
             format!("{ask_replies:?} {:?}", activities(cx, ask)),
         );
-        d.ok("a chat in Edit vault makes it", edit_replies.iter().any(|r| r == "Tool edit_note answered.") && welcome.contains("Edited by the chat."), format!("{edit_replies:?} {welcome:?}"));
+        d.ok(
+            "a chat in Edit vault makes it",
+            edit_replies.iter().any(|r| r == "Tool edit_note answered.") && welcome.contains("Edited by the chat."),
+            format!("{edit_replies:?} {welcome:?}"),
+        );
         let click = call(&vault, "click_on_page", json!({ "ref": 1 }), Some(ask), cx).await;
         let look = call(&vault, "page_links", json!({}), Some(ask), cx).await;
-        d.ok("a chat in Ask first is refused a click on a page but may read it", !click.success && click.text.contains("Ask first") && look.success, format!("{} / {}", click.text, look.text));
+        d.ok(
+            "a chat in Ask first is refused a click on a page but may read it",
+            !click.success && click.text.contains("Ask first") && look.success,
+            format!("{} / {}", click.text, look.text),
+        );
         // A picture kept with the chat, and the Markdown that shows it.
         let saved = call_drawn(&d, &vault, "view_web_page", json!({ "save": true }), Some(edit), cx).await;
         let folder = cx.update(|cx| crate::chat::chat_images_dir(&vault, edit, cx));
@@ -455,23 +728,71 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         let decoded = file.as_ref().and_then(|f| image::open(f).ok()).map(|i| (i.width(), i.height()));
         d.ok(
             "view_web_page with save keeps the PNG in the chat's image folder and gives the Markdown",
-            saved.success && saved.images.len() == 1 && file.as_ref().zip(folder.as_ref()).is_some_and(|(f, dir)| f.starts_with(dir)) && decoded.is_some_and(|(w, _)| w > 200) && saved.text.contains("!["),
+            saved.success
+                && saved.images.len() == 1
+                && file.as_ref().zip(folder.as_ref()).is_some_and(|(f, dir)| f.starts_with(dir))
+                && decoded.is_some_and(|(w, _)| w > 200)
+                && saved.text.contains("!["),
             format!("{} {folder:?} {decoded:?}", saved.text),
         );
         let unsaved = call(&vault, "view_web_page", json!({ "save": true }), None, cx).await;
         d.ok("save without a chat is refused, saying why", !unsaved.success && unsaved.text.contains("chat"), &unsaved.text);
         // The work log knows the site a web tool worked on.
         let sited = "a9e17001-0000-4000-8000-000000000003";
-        cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Create { id: sited.into(), settings: SettingsPatch { mode: Some(RuntimeMode::AutoAcceptEdits), ..Default::default() } }, cx)));
+        cx.update(|cx| {
+            hub.update(cx, |hub, cx| {
+                hub.command(
+                    Command::Create {
+                        id: sited.into(),
+                        settings: SettingsPatch { mode: Some(RuntimeMode::AutoAcceptEdits), ..Default::default() },
+                    },
+                    cx,
+                )
+            })
+        });
         let text = format!(r#"TOOL page_links {{"tab":"{}"}}"#, page_url("tools.html"));
-        cx.update(|cx| hub.update(cx, |hub, cx| hub.command(Command::Send { thread: sited.into(), client_id: format!("{sited}-u1"), text, context: Vec::new(), workspace: None }, cx)));
-        d.until(15000, cx, |cx| cx.update(|cx| hub.read(cx).service.engine().thread(sited).is_some_and(|t| !t.record.meta.status.busy() && t.record.messages.iter().filter(|m| m.role == Role::Assistant).count() >= 2))).await;
-        let sites: Vec<Option<String>> = cx.update(|cx| hub.read(cx).service.engine().thread(sited).map(|t| t.record.activities.iter().map(|a| a.site.clone()).collect()).unwrap_or_default());
-        d.ok("a web tool's work-log row carries the page's address (for its icon)", sites.iter().any(|s| s.as_deref() == Some(page_url("tools.html").as_str())), format!("{sites:?}"));
+        cx.update(|cx| {
+            hub.update(cx, |hub, cx| {
+                hub.command(
+                    Command::Send { thread: sited.into(), client_id: format!("{sited}-u1"), text, context: Vec::new(), workspace: None },
+                    cx,
+                )
+            })
+        });
+        d.until(15000, cx, |cx| {
+            cx.update(|cx| {
+                hub.read(cx).service.engine().thread(sited).is_some_and(|t| {
+                    !t.record.meta.status.busy() && t.record.messages.iter().filter(|m| m.role == Role::Assistant).count() >= 2
+                })
+            })
+        })
+        .await;
+        let sites: Vec<Option<String>> = cx.update(|cx| {
+            hub.read(cx)
+                .service
+                .engine()
+                .thread(sited)
+                .map(|t| t.record.activities.iter().map(|a| a.site.clone()).collect())
+                .unwrap_or_default()
+        });
+        d.ok(
+            "a web tool's work-log row carries the page's address (for its icon)",
+            sites.iter().any(|s| s.as_deref() == Some(page_url("tools.html").as_str())),
+            format!("{sites:?}"),
+        );
         let titles: Vec<String> = activities(cx, edit).into_iter().map(|(t, _, _)| t).collect();
-        d.ok("the work log names the calls from the catalogue", titles.contains(&"Edited Welcome".to_owned()) && titles.contains(&"Checked the open tabs".to_owned()), format!("{titles:?}"));
+        d.ok(
+            "the work log names the calls from the catalogue",
+            titles.contains(&"Edited Welcome".to_owned()) && titles.contains(&"Checked the open tabs".to_owned()),
+            format!("{titles:?}"),
+        );
         let start = std::fs::read_to_string(scratch.join("codex.jsonl")).unwrap_or_default();
-        let offered = start.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).find(|e| e["method"] == "thread/start").map(|e| e["params"]["dynamicTools"][0]["tools"].as_array().map(|t| t.len()).unwrap_or(0)).unwrap_or(0);
+        let offered = start
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .find(|e| e["method"] == "thread/start")
+            .map(|e| e["params"]["dynamicTools"][0]["tools"].as_array().map(|t| t.len()).unwrap_or(0))
+            .unwrap_or(0);
         // Everything but Learn's tools, which only Learn's lesson agents get.
         let chat_tools = super::catalogue().iter().filter(|t| t.category.offered_in(false)).count();
         d.ok("Codex is offered the Chat applet's whole catalogue", offered == chat_tools, format!("{offered} of {chat_tools}"));
@@ -492,7 +813,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         cx.update(|cx| view.update(cx, |v, cx| v.run_selected(cx)));
         let answered = d.until(5000, cx, |cx| cx.update(|cx| view.read(cx).answer_for_test().is_some())).await.is_some();
         let answer = cx.update(|cx| view.read(cx).answer_for_test());
-        d.ok("its runner calls a tool through the host and shows the answer", answered && answer.as_ref().is_some_and(|(tool, ok, text)| tool == "search_vault" && *ok && text.contains("Seeds")), format!("{answer:?}"));
+        d.ok(
+            "its runner calls a tool through the host and shows the answer",
+            answered && answer.as_ref().is_some_and(|(tool, ok, text)| tool == "search_vault" && *ok && text.contains("Seeds")),
+            format!("{answer:?}"),
+        );
         d.frames(200, cx).await;
         d.shot("screen-ran", None, cx).await;
         cx.update(|cx| view.update(cx, |v, cx| v.show_calls_for_test(cx)));

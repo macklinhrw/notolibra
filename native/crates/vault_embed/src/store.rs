@@ -112,7 +112,13 @@ impl Store {
             let Ok(revision) = Hash::try_from(revision.as_slice()) else { continue };
             let passages = packed
                 .chunks_exact(24)
-                .map(|c| (Hash::try_from(&c[..16]).unwrap(), u32::from_le_bytes(c[16..20].try_into().unwrap()), u32::from_le_bytes(c[20..24].try_into().unwrap())))
+                .map(|c| {
+                    (
+                        Hash::try_from(&c[..16]).unwrap(),
+                        u32::from_le_bytes(c[16..20].try_into().unwrap()),
+                        u32::from_le_bytes(c[20..24].try_into().unwrap()),
+                    )
+                })
                 .collect();
             out.insert(path, StoredNote { revision, passages });
         }
@@ -147,7 +153,8 @@ impl Store {
             }
             let mut note = tx.prepare_cached("INSERT OR REPLACE INTO notes (path, revision, passages) VALUES (?1, ?2, ?3)")?;
             for (path, stored) in notes {
-                let packed: Vec<u8> = stored.passages.iter().flat_map(|(h, s, e)| h.iter().copied().chain(s.to_le_bytes()).chain(e.to_le_bytes())).collect();
+                let packed: Vec<u8> =
+                    stored.passages.iter().flat_map(|(h, s, e)| h.iter().copied().chain(s.to_le_bytes()).chain(e.to_le_bytes())).collect();
                 note.execute(params![path, &stored.revision[..], packed])?;
             }
             let mut gone = tx.prepare_cached("DELETE FROM notes WHERE path = ?1")?;

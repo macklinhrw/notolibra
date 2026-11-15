@@ -108,7 +108,9 @@ impl Registers {
         let shared = self.shared.lock();
         match name {
             '"' if unnamed_clipboard => match clipboard() {
-                Some(text) if shared.unnamed.as_ref().is_none_or(|r| r.text != text) && !text.is_empty() => Some(Register::from_clipboard(&text)),
+                Some(text) if shared.unnamed.as_ref().is_none_or(|r| r.text != text) && !text.is_empty() => {
+                    Some(Register::from_clipboard(&text))
+                }
                 _ => shared.unnamed.clone(),
             },
             '"' => shared.unnamed.clone(),
@@ -202,7 +204,9 @@ fn append(old: Register, new: Register) -> Register {
         (RegisterKind::Chars, RegisterKind::Chars) => Register::chars(old.text + &new.text),
         (RegisterKind::Lines, _) => Register::lines(old.text + &new.text),
         (_, RegisterKind::Lines) => Register::lines(old.text + "\n" + &new.text),
-        (_, RegisterKind::Block { width }) | (RegisterKind::Block { width }, _) => Register { text: old.text + "\n" + &new.text, kind: RegisterKind::Block { width } },
+        (_, RegisterKind::Block { width }) | (RegisterKind::Block { width }, _) => {
+            Register { text: old.text + "\n" + &new.text, kind: RegisterKind::Block { width } }
+        }
     }
 }
 

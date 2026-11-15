@@ -27,7 +27,28 @@ pub enum Face {
 }
 
 impl Face {
-    pub const ALL: [Face; 20] = [Face::AMSRegular, Face::CaligraphicBold, Face::CaligraphicRegular, Face::FrakturBold, Face::FrakturRegular, Face::MainBold, Face::MainBoldItalic, Face::MainItalic, Face::MainRegular, Face::MathBoldItalic, Face::MathItalic, Face::SansSerifBold, Face::SansSerifItalic, Face::SansSerifRegular, Face::ScriptRegular, Face::Size1Regular, Face::Size2Regular, Face::Size3Regular, Face::Size4Regular, Face::TypewriterRegular];
+    pub const ALL: [Face; 20] = [
+        Face::AMSRegular,
+        Face::CaligraphicBold,
+        Face::CaligraphicRegular,
+        Face::FrakturBold,
+        Face::FrakturRegular,
+        Face::MainBold,
+        Face::MainBoldItalic,
+        Face::MainItalic,
+        Face::MainRegular,
+        Face::MathBoldItalic,
+        Face::MathItalic,
+        Face::SansSerifBold,
+        Face::SansSerifItalic,
+        Face::SansSerifRegular,
+        Face::ScriptRegular,
+        Face::Size1Regular,
+        Face::Size2Regular,
+        Face::Size3Regular,
+        Face::Size4Regular,
+        Face::TypewriterRegular,
+    ];
 
     /// KaTeX's name for the face.
     pub fn name(self) -> &'static str {

@@ -44,7 +44,8 @@ pub fn path(setting: &str) -> String {
     format!("{}/Subscriptions.md", folder_of(setting))
 }
 
-static MARKDOWN_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*[-*+]\s+\[((?:\\.|[^\]\\])*)\]\(<?(https?://[^\s)>]+)>?\)\s*$").unwrap());
+static MARKDOWN_LINK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*[-*+]\s+\[((?:\\.|[^\]\\])*)\]\(<?(https?://[^\s)>]+)>?\)\s*$").unwrap());
 static BARE_LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^\s*[-*+]\s+<?(https?://[^\s>]+)>?\s*$").unwrap());
 static HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^##\s+(.+?)\s*#*\s*$").unwrap());
 static TOP_HEADING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^#\s").unwrap());
@@ -212,21 +213,35 @@ mod tests {
         assert!(added.contains("- [HN](https://hnrss.org/frontpage)\n- [Lobsters](https://lobste.rs/rss)\n"));
         assert_eq!(add(&added, "Again", "https://lobste.rs/rss", "News"), added);
         assert!(add(NOTE, "Top", "https://top.example/rss", "").contains("- https://bare.example/rss\n- [Top](https://top.example/rss)\n"));
-        assert!(add(NOTE, "Papers", "https://arxiv.example/rss", "Research").ends_with("```\n\n## Research\n- [Papers](https://arxiv.example/rss)\n"));
+        assert!(
+            add(NOTE, "Papers", "https://arxiv.example/rss", "Research")
+                .ends_with("```\n\n## Research\n- [Papers](https://arxiv.example/rss)\n")
+        );
         assert_eq!(add("# Subscriptions\n", "One", "https://one.example/rss", ""), "# Subscriptions\n\n- [One](https://one.example/rss)\n");
         assert!(!remove(NOTE, "https://hnrss.org/frontpage").contains("HN"));
         assert!(rename(NOTE, "https://bare.example/rss", "Bare").contains("- [Bare](https://bare.example/rss)\n"));
         // Titles are escaped and flattened; a note with folders gets new unfiled feeds above them.
         assert_eq!(line(" A [b]\n c ", "https://x.example/"), "- [A \\[b\\] c](https://x.example/)");
         let folders_only = "# Subscriptions\n\n## News\n- [HN](https://hnrss.org/frontpage)\n";
-        assert_eq!(add(folders_only, "Top", "https://top.example/rss", ""), "# Subscriptions\n\n- [Top](https://top.example/rss)\n\n## News\n- [HN](https://hnrss.org/frontpage)\n");
-        assert_eq!(add(folders_only, "Lob", "https://lobste.rs/rss", "Code"), "# Subscriptions\n\n## News\n- [HN](https://hnrss.org/frontpage)\n\n## Code\n- [Lob](https://lobste.rs/rss)\n");
+        assert_eq!(
+            add(folders_only, "Top", "https://top.example/rss", ""),
+            "# Subscriptions\n\n- [Top](https://top.example/rss)\n\n## News\n- [HN](https://hnrss.org/frontpage)\n"
+        );
+        assert_eq!(
+            add(folders_only, "Lob", "https://lobste.rs/rss", "Code"),
+            "# Subscriptions\n\n## News\n- [HN](https://hnrss.org/frontpage)\n\n## Code\n- [Lob](https://lobste.rs/rss)\n"
+        );
         // A round trip through the note keeps every feed.
         let mut note = "# Subscriptions\n".to_owned();
-        for (title, url, folder) in [("A", "https://a.example/rss", ""), ("B", "https://b.example/rss", "Tech"), ("C", "https://c.example/rss", "")] {
+        for (title, url, folder) in
+            [("A", "https://a.example/rss", ""), ("B", "https://b.example/rss", "Tech"), ("C", "https://c.example/rss", "")]
+        {
             note = add(&note, title, url, folder);
         }
         let parsed = parse(&note);
-        assert_eq!(parsed.subscriptions.iter().map(|s| (s.title.as_str(), s.folder.as_str())).collect::<Vec<_>>(), [("A", ""), ("C", ""), ("B", "Tech")]);
+        assert_eq!(
+            parsed.subscriptions.iter().map(|s| (s.title.as_str(), s.folder.as_str())).collect::<Vec<_>>(),
+            [("A", ""), ("C", ""), ("B", "Tech")]
+        );
     }
 }

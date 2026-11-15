@@ -22,22 +22,44 @@ fn search_vault(call: Call, cx: &mut App) -> Task<ToolResult> {
             Some("blocks") => ResultKind::Blocks,
             _ => ResultKind::All,
         };
-        let filters = SearchFilters { kind, case_sensitive: args.flag("case_sensitive"), whole_word: args.flag("whole_word"), exact_phrase: args.flag("exact_phrase") };
+        let filters = SearchFilters {
+            kind,
+            case_sensitive: args.flag("case_sensitive"),
+            whole_word: args.flag("whole_word"),
+            exact_phrase: args.flag("exact_phrase"),
+        };
         let folder = args.text("folder").map(|f| f.trim_matches('/').to_owned()).unwrap_or_default();
         let index = crate::index::of(&vault);
         let results = crate::index::search_with_drafts(&index, &query, &folder, limit, filters, &drafts);
         let mut out = Vec::new();
         if kind != ResultKind::Blocks {
-            out.push(format!("Notes whose title or alias matches ({}{}):", results.page_count, if results.page_count > results.pages.len() { format!(", first {}", results.pages.len()) } else { String::new() }));
+            out.push(format!(
+                "Notes whose title or alias matches ({}{}):",
+                results.page_count,
+                if results.page_count > results.pages.len() { format!(", first {}", results.pages.len()) } else { String::new() }
+            ));
             out.extend(results.pages.iter().map(|hit| format!("- [[{}]]", hit.path.strip_suffix(".md").unwrap_or(&hit.path))));
         }
         if kind != ResultKind::Pages {
-            out.push(format!("Passages ({}{}):", results.block_count, if results.block_count > results.blocks.len() { format!(", first {}", results.blocks.len()) } else { String::new() }));
+            out.push(format!(
+                "Passages ({}{}):",
+                results.block_count,
+                if results.block_count > results.blocks.len() { format!(", first {}", results.blocks.len()) } else { String::new() }
+            ));
             for hit in &results.blocks {
                 // The line, from the draft or the file, so the agent can read around it.
-                let line = drafts.iter().find(|(p, _)| *p == hit.path).map(|(_, t)| t.clone()).or_else(|| std::fs::read_to_string(vault.join(&hit.path)).ok()).map(|t| line_of(&t, hit.position));
+                let line = drafts
+                    .iter()
+                    .find(|(p, _)| *p == hit.path)
+                    .map(|(_, t)| t.clone())
+                    .or_else(|| std::fs::read_to_string(vault.join(&hit.path)).ok())
+                    .map(|t| line_of(&t, hit.position));
                 let at = line.map(|l| format!(" line {l}")).unwrap_or_default();
-                out.push(format!("- [[{}]]{at}: {}", hit.path.strip_suffix(".md").unwrap_or(&hit.path), hit.text.split_whitespace().collect::<Vec<_>>().join(" ")));
+                out.push(format!(
+                    "- [[{}]]{at}: {}",
+                    hit.path.strip_suffix(".md").unwrap_or(&hit.path),
+                    hit.text.split_whitespace().collect::<Vec<_>>().join(" ")
+                ));
             }
         }
         // Search by meaning (Settings → Search), when it runs and the query
@@ -54,7 +76,11 @@ fn search_vault(call: Call, cx: &mut App) -> Task<ToolResult> {
                 let text = std::fs::read_to_string(vault.join(&hit.path)).unwrap_or_default();
                 let passage = text.get(hit.start..hit.end).unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
                 let passage: String = passage.chars().take(240).collect();
-                out.push(format!("- [[{}]] line {}: {passage}", hit.path.strip_suffix(".md").unwrap_or(&hit.path), line_of(&text, hit.start)));
+                out.push(format!(
+                    "- [[{}]] line {}: {passage}",
+                    hit.path.strip_suffix(".md").unwrap_or(&hit.path),
+                    line_of(&text, hit.start)
+                ));
             }
         }
         if results.page_count + results.block_count + meaning == 0 {

@@ -23,11 +23,11 @@ pub mod clipboard_seam;
 mod colors;
 mod keys;
 mod notes;
+mod panel_keys;
 mod panels;
 pub mod read_aloud;
 pub mod store;
 pub mod view;
-mod panel_keys;
 mod vim;
 
 pub use books::{BooksPane, BooksPaneEvent};
@@ -443,9 +443,12 @@ impl EpubPane {
         self.opened_at = Instant::now();
         let path = self.vault.join(&self.path);
         let sender = self.events.clone();
-        let worker = Worker::spawn(move || epub_engine::open(&path), move |event| {
-            let _ = sender.unbounded_send(event);
-        });
+        let worker = Worker::spawn(
+            move || epub_engine::open(&path),
+            move |event| {
+                let _ = sender.unbounded_send(event);
+            },
+        );
         let saved = self.state.get("epubPosition").and_then(Value::as_str).map(str::to_owned);
         let position = saved.or_else(|| store::position(&self.vault, &self.path).map(|p| p.cfi));
         worker.send(Command::Open { position, layout, columns: geometry.columns });
@@ -515,7 +518,10 @@ impl EpubPane {
                 self.last_render_ms = shown.spread.render_ms;
                 self.turns_answered = self.turns_answered.max(shown.spread.turn);
                 let changed = self.shown.as_ref().map(|s| s.spread.place) != Some(shown.spread.place);
-                let before = self.shown.as_ref().map(|s| (s.spread.place, s.spread.next, s.spread.previous, s.spread.generation, s.spread.info.cfi.clone()));
+                let before = self
+                    .shown
+                    .as_ref()
+                    .map(|s| (s.spread.place, s.spread.next, s.spread.previous, s.spread.generation, s.spread.info.cfi.clone()));
                 self.vim_moved(before, (shown.spread.place, shown.spread.generation));
                 if let Some(old) = self.shown.take() {
                     old.warmed.set(true);
@@ -570,7 +576,9 @@ impl EpubPane {
                     cx.emit(EpubPaneEvent::OpenUrl(href));
                 }
             }
-            Incoming::Other(Event::Speech { request, section, sentences, next }) => self.speech_arrived(request, section, sentences, next, cx),
+            Incoming::Other(Event::Speech { request, section, sentences, next }) => {
+                self.speech_arrived(request, section, sentences, next, cx)
+            }
             Incoming::Other(Event::Found { request, section, hits, done }) => self.found(request, section, hits, done, cx),
             Incoming::Other(Event::Current(_) | Event::Neighbor(_)) => {}
         }
@@ -699,7 +707,10 @@ impl EpubPane {
             self.after_move(cx);
             cx.notify();
         } else if let Some(worker) = &self.worker {
-            log::debug!("epub: turn to {target:?} waits; holding {:?}", self.neighbors.iter().map(|n| (n.spread.place, n.spread.generation)).collect::<Vec<_>>());
+            log::debug!(
+                "epub: turn to {target:?} waits; holding {:?}",
+                self.neighbors.iter().map(|n| (n.spread.place, n.spread.generation)).collect::<Vec<_>>()
+            );
             self.turns_sent += 1;
             worker.send(Command::Turn(forward, self.turns_sent));
         }
@@ -911,7 +922,10 @@ impl EpubPane {
         if start.is_empty() {
             return Vec::new();
         }
-        self.bookmarks().into_iter().filter(|item| in_order(start, &item.cfi) != Ordering::Greater && in_order(&item.cfi, end) != Ordering::Greater).collect()
+        self.bookmarks()
+            .into_iter()
+            .filter(|item| in_order(start, &item.cfi) != Ordering::Greater && in_order(&item.cfi, end) != Ordering::Greater)
+            .collect()
     }
 
     /// The Notes tab: highlights in book order, the book note's copy first.
@@ -934,7 +948,11 @@ impl EpubPane {
     /// Comments from the book note, by CFI.
     pub fn comments(&self) -> HashMap<String, String> {
         let Some((_, text)) = &self.book_note_text else { return HashMap::new() };
-        epub::book_note::note_entries(text, &self.path).into_iter().filter(|entry| !entry.comment.is_empty()).map(|entry| (entry.cfi, entry.comment)).collect()
+        epub::book_note::note_entries(text, &self.path)
+            .into_iter()
+            .filter(|entry| !entry.comment.is_empty())
+            .map(|entry| (entry.cfi, entry.comment))
+            .collect()
     }
 
     fn load_book_note(&mut self) {
@@ -971,7 +989,9 @@ impl EpubPane {
         });
         let marks = self.notes.bookmark_note.clone().or_else(|| self.created.1.clone());
         let bookmarks = self.notes.bookmarks.clone();
-        self.pending_bookmarks.retain(|cfi, item| bookmarks.iter().any(|entry| &entry.cfi == cfi && Some(&entry.note_path) == marks.as_ref()) != item.is_some());
+        self.pending_bookmarks.retain(|cfi, item| {
+            bookmarks.iter().any(|entry| &entry.cfi == cfi && Some(&entry.note_path) == marks.as_ref()) != item.is_some()
+        });
         if self.book_note_text.is_some() || self.editing.is_some() || self.sidebar() == Some(SidebarTab::Notes) {
             self.load_book_note();
         }
@@ -1103,8 +1123,15 @@ impl EpubPane {
     pub fn edited(&self) -> Option<(HighlightColor, Option<String>, Option<ReaderHighlight>)> {
         let editing = self.editing.as_ref()?;
         let book = self.notes.book_note.clone().or_else(|| self.created.0.clone());
-        let recorded = self.notes.highlights.iter().find(|item| item.cfi == editing.cfi && Some(&item.note_path) == book.as_ref()).or_else(|| self.notes.highlights.iter().find(|item| item.cfi == editing.cfi)).cloned();
-        let color = self.pending_highlights.get(&editing.cfi).copied().flatten().or(recorded.as_ref().map(|r| r.color)).unwrap_or(self.last_color);
+        let recorded = self
+            .notes
+            .highlights
+            .iter()
+            .find(|item| item.cfi == editing.cfi && Some(&item.note_path) == book.as_ref())
+            .or_else(|| self.notes.highlights.iter().find(|item| item.cfi == editing.cfi))
+            .cloned();
+        let color =
+            self.pending_highlights.get(&editing.cfi).copied().flatten().or(recorded.as_ref().map(|r| r.color)).unwrap_or(self.last_color);
         let entry = self.book_note_text.as_ref().and_then(|(_, text)| epub::book_note::find_entry(text, &self.path, &editing.cfi));
         let editable = entry.is_some() || matches!(self.pending_highlights.get(&editing.cfi), Some(Some(_)));
         let comment = editable.then(|| entry.map(|e| e.comment).unwrap_or_default());
@@ -1179,7 +1206,14 @@ impl EpubPane {
         let (book, cfi, opening, chapter) = (self.path.clone(), info.start, info.opening, info.chapter);
         self.edit_note(
             Which::Bookmarks,
-            move |markdown| epub::book_note::add_bookmark(markdown, &book, &epub::book_note::BookBookmark { cfi, text: opening, chapter }, &epub::cfi::compare_str),
+            move |markdown| {
+                epub::book_note::add_bookmark(
+                    markdown,
+                    &book,
+                    &epub::book_note::BookBookmark { cfi, text: opening, chapter },
+                    &epub::cfi::compare_str,
+                )
+            },
             cx,
         );
         cx.notify();
@@ -1243,7 +1277,8 @@ async fn convert(spread: Spread, cx: &mut AsyncApp) -> Shown {
                 .iter()
                 .map(|page| {
                     let page = page.as_ref()?;
-                    let buffer = image::RgbaImage::from_raw(page.width, page.height, page.bgra.clone()).unwrap_or_else(|| image::RgbaImage::new(1, 1));
+                    let buffer = image::RgbaImage::from_raw(page.width, page.height, page.bgra.clone())
+                        .unwrap_or_else(|| image::RgbaImage::new(1, 1));
                     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buffer)])))
                 })
                 .collect::<Vec<_>>()
@@ -1261,4 +1296,3 @@ mod check {
     }
     pub fn record_clipboard(_: String) {}
 }
-

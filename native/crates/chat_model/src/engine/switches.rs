@@ -52,14 +52,22 @@ impl ChatEngine {
         }
         // The newest item is a divider: it carries on from where it started.
         let newest_message = state.record.messages.iter().map(|m| m.created_at).max().unwrap_or(0);
-        let last = state.record.activities.iter().max_by_key(|a| a.created_at).filter(|a| a.created_at >= newest_message).and_then(|a| Switch::of(a).map(|s| (a.id.clone(), s)));
+        let last = state
+            .record
+            .activities
+            .iter()
+            .max_by_key(|a| a.created_at)
+            .filter(|a| a.created_at >= newest_message)
+            .and_then(|a| Switch::of(a).map(|s| (a.id.clone(), s)));
         let (id, from_model, from_effort) = match last {
             Some((id, switch)) => (id, switch.from_model, switch.from_effort),
             None => (format!("{SWITCH_PREFIX}{}", self.now()), before.model.clone(), before.effort.clone()),
         };
         let switch = Switch { from_model, from_effort, to_model: after.model.clone(), to_effort: after.effort.clone() };
         let detail = switch.detail();
-        self.upsert_activity(thread, id, None, ActivityKind::Notice, ActivityStatus::Completed, "Model changed".into(), move |a| a.detail = Some(detail));
+        self.upsert_activity(thread, id, None, ActivityKind::Notice, ActivityStatus::Completed, "Model changed".into(), move |a| {
+            a.detail = Some(detail)
+        });
     }
 }
 
@@ -78,7 +86,10 @@ mod tests {
 
     fn engine() -> ChatEngine {
         let mut engine = ChatEngine::new(EngineConfig::new("/vault"), Box::new(Clock1(Arc::new(AtomicI64::new(1_000)))));
-        engine.command(Command::Create { id: "c".into(), settings: SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() } });
+        engine.command(Command::Create {
+            id: "c".into(),
+            settings: SettingsPatch { provider: Some(ProviderId::Codex), model: Some(Some("fake-model".into())), ..Default::default() },
+        });
         engine
     }
 
@@ -104,7 +115,15 @@ mod tests {
         configure(&mut e, SettingsPatch { model: Some(Some("fake-large".into())), ..Default::default() });
         configure(&mut e, SettingsPatch { effort: Some(Some("high".into())), ..Default::default() });
         let found = switches(&e);
-        assert_eq!(found, [Switch { from_model: Some("fake-model".into()), from_effort: None, to_model: Some("fake-large".into()), to_effort: Some("high".into()) }]);
+        assert_eq!(
+            found,
+            [Switch {
+                from_model: Some("fake-model".into()),
+                from_effort: None,
+                to_model: Some("fake-large".into()),
+                to_effort: Some("high".into())
+            }]
+        );
         // Permissions alone aren't a switch.
         configure(&mut e, SettingsPatch { mode: Some(RuntimeMode::FullAccess), ..Default::default() });
         assert_eq!(switches(&e).len(), 1);

@@ -15,7 +15,8 @@ pub enum PeriodKind {
 
 impl PeriodKind {
     /// `periodKinds`.
-    pub const ALL: [PeriodKind; 5] = [PeriodKind::Daily, PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Quarterly, PeriodKind::Yearly];
+    pub const ALL: [PeriodKind; 5] =
+        [PeriodKind::Daily, PeriodKind::Weekly, PeriodKind::Monthly, PeriodKind::Quarterly, PeriodKind::Yearly];
 
     pub fn id(self) -> &'static str {
         match self {
@@ -74,7 +75,12 @@ impl Periods {
 impl Default for Periods {
     /// `defaultPeriods`.
     fn default() -> Self {
-        let rule = |enabled, folder: &str, format: &str| PeriodSettings { enabled, folder: folder.into(), format: format.into(), template: String::new() };
+        let rule = |enabled, folder: &str, format: &str| PeriodSettings {
+            enabled,
+            folder: folder.into(),
+            format: format.into(),
+            template: String::new(),
+        };
         Periods([
             rule(true, "Journal", "YYYY-MM-DD"),
             rule(false, "Journal/Weekly", "gggg-[W]ww"),

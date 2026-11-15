@@ -84,7 +84,11 @@ pub fn resolve(chosen: Option<&TextModel>, preferred: ProviderId, state: impl Fn
 /// The catalog row for `id`: the same id, or for Claude the model an alias
 /// (`haiku`) names (`claude-haiku-4-5`).
 pub fn find<'a>(provider: ProviderId, id: &str, models: &'a [ModelOption]) -> Option<&'a ModelOption> {
-    models.iter().find(|m| m.id == id).or_else(|| (provider == ProviderId::Claude && !id.contains('-')).then(|| models.iter().find(|m| m.id.starts_with(&format!("claude-{id}-")))).flatten())
+    models.iter().find(|m| m.id == id).or_else(|| {
+        (provider == ProviderId::Claude && !id.contains('-'))
+            .then(|| models.iter().find(|m| m.id.starts_with(&format!("claude-{id}-"))))
+            .flatten()
+    })
 }
 
 /// The traits a one-shot run takes: effort only (thinking, the context
@@ -93,7 +97,10 @@ pub fn find<'a>(provider: ProviderId, id: &str, models: &'a [ModelOption]) -> Op
 pub fn traits(choice: &TextModel, models: &[ModelOption]) -> Vec<Trait> {
     let settings = choice.settings();
     match find(choice.provider, &choice.model, models) {
-        Some(model) => crate::models::traits(choice.provider, &settings, Some(model)).into_iter().filter(|t| t.kind == crate::models::TraitKind::Effort).collect(),
+        Some(model) => crate::models::traits(choice.provider, &settings, Some(model))
+            .into_iter()
+            .filter(|t| t.kind == crate::models::TraitKind::Effort)
+            .collect(),
         None => choice
             .effort
             .iter()
@@ -101,7 +108,11 @@ pub fn traits(choice: &TextModel, models: &[ModelOption]) -> Vec<Trait> {
                 kind: crate::models::TraitKind::Effort,
                 label: if choice.provider == ProviderId::Claude { "Effort" } else { "Reasoning" },
                 value: effort.clone(),
-                options: vec![crate::models::TraitOption { id: effort.clone(), label: crate::models::effort_label(effort), description: None }],
+                options: vec![crate::models::TraitOption {
+                    id: effort.clone(),
+                    label: crate::models::effort_label(effort),
+                    description: None,
+                }],
                 default: None,
             })
             .collect(),
@@ -124,8 +135,14 @@ mod tests {
     #[test]
     fn nothing_chosen_is_the_preferred_providers_cheap_model() {
         let ready = states(ProviderState::Ready, ProviderState::Ready);
-        assert_eq!(resolve(None, ProviderId::Claude, &ready), TextModel { provider: ProviderId::Claude, model: "haiku".into(), effort: Some("low".into()) });
-        assert_eq!(resolve(None, ProviderId::Codex, &ready), TextModel { provider: ProviderId::Codex, model: "gpt-6-luna".into(), effort: Some("low".into()) });
+        assert_eq!(
+            resolve(None, ProviderId::Claude, &ready),
+            TextModel { provider: ProviderId::Claude, model: "haiku".into(), effort: Some("low".into()) }
+        );
+        assert_eq!(
+            resolve(None, ProviderId::Codex, &ready),
+            TextModel { provider: ProviderId::Codex, model: "gpt-6-luna".into(), effort: Some("low".into()) }
+        );
     }
 
     #[test]
@@ -144,7 +161,14 @@ mod tests {
     fn aliases_find_their_catalog_row_and_only_effort_is_a_trait() {
         let models = vec![
             ModelOption { id: "claude-haiku-4-5".into(), label: "Haiku 4.5".into(), thinking: true, ..Default::default() },
-            ModelOption { id: "claude-sonnet-5-5".into(), label: "Sonnet 5.5".into(), efforts: vec!["low".into(), "high".into()], default_effort: Some("high".into()), fast_mode: true, ..Default::default() },
+            ModelOption {
+                id: "claude-sonnet-5-5".into(),
+                label: "Sonnet 5.5".into(),
+                efforts: vec!["low".into(), "high".into()],
+                default_effort: Some("high".into()),
+                fast_mode: true,
+                ..Default::default()
+            },
         ];
         let haiku = TextModel::default_for(ProviderId::Claude);
         assert_eq!(label(&haiku, &models), "Haiku 4.5");

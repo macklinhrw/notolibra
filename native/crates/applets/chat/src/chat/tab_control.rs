@@ -115,7 +115,10 @@ pub fn refusal(control: &Control, chat: &str, id: &str, title: &str, chat_title:
         return None;
     }
     Some(match &control.owner {
-        Some(owner) => format!("Tab [{id}] “{title}” belongs to another chat (“{}”); don't act in it. Read it if you need to, or open your own tab with browse.", chat_title(owner)),
+        Some(owner) => format!(
+            "Tab [{id}] “{title}” belongs to another chat (“{}”); don't act in it. Read it if you need to, or open your own tab with browse.",
+            chat_title(owner)
+        ),
         None => format!(
             "Tab [{id}] “{title}” is the user's. Reading tools work on it, but before clicking, typing, scrolling or navigating in it call request_tab (with `tab` and a one-line `reason`) and wait for the user's answer, or open your own tab with browse."
         ),
@@ -129,7 +132,10 @@ pub fn terminal_refusal(control: &Control, chat: &str, id: &str, title: &str, ch
         return None;
     }
     Some(match &control.owner {
-        Some(owner) => format!("Terminal [{id}] “{title}” belongs to another chat (“{}”); don't act in it. Read it if you need to, or open your own with open_terminal.", chat_title(owner)),
+        Some(owner) => format!(
+            "Terminal [{id}] “{title}” belongs to another chat (“{}”); don't act in it. Read it if you need to, or open your own with open_terminal.",
+            chat_title(owner)
+        ),
         None => format!(
             "Terminal [{id}] “{title}” is the user's. read_terminal works on it, but before running commands or sending keys in it call request_tab (with `tab` and a one-line `reason`) and wait for the user's answer, or open your own terminal with open_terminal."
         ),
@@ -188,7 +194,15 @@ pub struct RequestView {
 
 impl TabRequest {
     fn view(&self) -> RequestView {
-        RequestView { id: self.id, kind: self.kind, terminal: self.terminal, chat_title: self.chat_title.clone(), title: self.title.clone(), site: self.site.clone(), reason: self.reason.clone() }
+        RequestView {
+            id: self.id,
+            kind: self.kind,
+            terminal: self.terminal,
+            chat_title: self.chat_title.clone(),
+            title: self.title.clone(),
+            site: self.site.clone(),
+            reason: self.reason.clone(),
+        }
     }
 }
 
@@ -340,4 +354,3 @@ pub fn site(url: &str) -> String {
 pub fn chat_title(vault: Option<&std::path::Path>, chat: &str, cx: &App) -> String {
     vault.and_then(|vault| crate::chat::chat_title(vault, chat, cx)).unwrap_or_else(|| "A chat".into())
 }
-

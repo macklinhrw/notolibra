@@ -62,7 +62,10 @@ impl H {
         for effect in std::mem::take(&mut self.effects) {
             match effect {
                 Effect::StartSession { id, .. } => {
-                    let outcome = self.engine.completed(id, EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })));
+                    let outcome = self.engine.completed(
+                        id,
+                        EffectResult::Started(Ok(SessionInfo { provider_thread_id: "pt".into(), resumed: false, model: None })),
+                    );
                     self.take(outcome);
                     calls.extend(self.run());
                 }
@@ -144,7 +147,16 @@ fn a_claude_chat_compacts_quietly_two_minutes_before_its_hour_long_cache_expires
     let summary = state.summary();
     assert_eq!((summary.status, summary.running_since), (ThreadStatus::Idle, None));
     h.ingest(vec![
-        RuntimeEvent::Item { phase: Phase::Completed, turn: "turn-c".into(), item: { let mut i = RuntimeItem::new("c1", Some(ActivityKind::Compaction), ActivityStatus::Completed, "Context compacted"); i.tokens_before = Some(250_000); i.tokens_after = Some(9_000); i } },
+        RuntimeEvent::Item {
+            phase: Phase::Completed,
+            turn: "turn-c".into(),
+            item: {
+                let mut i = RuntimeItem::new("c1", Some(ActivityKind::Compaction), ActivityStatus::Completed, "Context compacted");
+                i.tokens_before = Some(250_000);
+                i.tokens_after = Some(9_000);
+                i
+            },
+        },
         RuntimeEvent::Usage { used: 9_000, max: Some(1_000_000), total: None },
         RuntimeEvent::TurnCompleted { turn: "turn-c".into(), state: TurnState::Completed, error: None, anchor: None },
     ]);
@@ -171,8 +183,27 @@ fn nothing_compacts_by_itself_below_200k_or_while_something_waits() {
     assert_eq!(h.engine.idle_window("t", START + 1), None);
     // A queued message, background work, a running agent, a question.
     let waits: Vec<Box<dyn Fn(&mut H)>> = vec![
-        Box::new(|h| h.command(Command::Queue { thread: "t".into(), item: QueuedMessage { id: "q".into(), text: "Later".into(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false } })),
-        Box::new(|h| h.ingest(vec![RuntimeEvent::Background(vec![BackgroundTask { id: "b1".into(), kind: TaskKind::Command, description: "npm test".into() }])])),
+        Box::new(|h| {
+            h.command(Command::Queue {
+                thread: "t".into(),
+                item: QueuedMessage {
+                    id: "q".into(),
+                    text: "Later".into(),
+                    context: Vec::new(),
+                    workspace: None,
+                    images: Vec::new(),
+                    files: Vec::new(),
+                    compact: false,
+                },
+            })
+        }),
+        Box::new(|h| {
+            h.ingest(vec![RuntimeEvent::Background(vec![BackgroundTask {
+                id: "b1".into(),
+                kind: TaskKind::Command,
+                description: "npm test".into(),
+            }])])
+        }),
         Box::new(|h| h.ingest(vec![RuntimeEvent::RequestOpened(PendingRequest::new("r1", "", ApprovalKind::Question))])),
     ];
     for wait in waits {
@@ -215,7 +246,11 @@ fn a_message_sent_during_the_quiet_compaction_stops_it_and_goes_next() {
     assert_eq!(h.compact_at(end - IDLE_LEAD_MS), [ProviderCall::Compact]);
     h.ingest(vec![
         RuntimeEvent::TurnStarted { turn: "turn-c".into() },
-        RuntimeEvent::Item { phase: Phase::Started, turn: "turn-c".into(), item: RuntimeItem::new("c1", Some(ActivityKind::Compaction), ActivityStatus::Running, "Compacting") },
+        RuntimeEvent::Item {
+            phase: Phase::Started,
+            turn: "turn-c".into(),
+            item: RuntimeItem::new("c1", Some(ActivityKind::Compaction), ActivityStatus::Running, "Compacting"),
+        },
     ]);
     let calls = h.send("u2", "Back again");
     assert_eq!(h.error, None);
@@ -266,7 +301,18 @@ fn when_you_return_after_the_cache_the_next_message_compacts_first() {
     // The pane asks to compact, then queues the message behind it.
     h.at(at + 5 * 60_000);
     h.command(Command::AutoCompact { thread: "t".into(), kind: TurnKind::ReturnCompaction, at: at + 5 * 60_000 });
-    h.command(Command::Queue { thread: "t".into(), item: QueuedMessage { id: "q".into(), text: "Back".into(), context: Vec::new(), workspace: None, images: Vec::new(), files: Vec::new(), compact: false } });
+    h.command(Command::Queue {
+        thread: "t".into(),
+        item: QueuedMessage {
+            id: "q".into(),
+            text: "Back".into(),
+            context: Vec::new(),
+            workspace: None,
+            images: Vec::new(),
+            files: Vec::new(),
+            compact: false,
+        },
+    });
     assert_eq!(h.run(), [ProviderCall::Compact]);
     h.ingest(vec![RuntimeEvent::TurnStarted { turn: "turn-c".into() }]);
     assert!(!h.state().quiet_compaction(), "you wait on it: not quiet");

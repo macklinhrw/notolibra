@@ -1,0 +1,3 @@
+# Vendored upstream crates keep upstream's formatting, so their Notolibra
+# patches stay readable as diffs against upstream (see README.md).
+disable_all_formatting = true
