@@ -1,8 +1,8 @@
 # Welcome
-This is the **native prototype** of Notolibra: a Rust app drawn by [gpui](https://github.com/zed-industries/zed), with a Chromium browser pane from CEF. ^sb-85c7cb9ffe86401f91cecfce7f831da4
 
-- Edit this note and press ⌘S to save it.
-- The browser on the right is a real Chromium page in a pane.
-- Its toolbar's **⋯** menu draws over the page.
-  - dfasdfsadf
-  - ask
+This is Notolibra, a workspace for notes, the web, PDFs, books and AI chat, all over one folder of Markdown. This folder is a small demo vault; open your own with **File → Open Vault…**.
+
+- Edit this note: it saves itself as you type, and ⌘S saves at once.
+- ⌘K searches everything; ⌘P lists every command.
+- Every tool is an applet in a tab. Drag a tab to a pane's edge to split it.
+- Notes link with `[[double brackets]]`. Try [[Links and tasks]], then [[Math and diagrams]], [[Browser]] and [[Chat]].

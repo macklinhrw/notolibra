@@ -1,7 +1,5 @@
-# Browser pane
+# Browser
 
-The browser uses stock CEF in Alloy style, with no extensions (decision 5 in `docs/cross-platform-core.md`).
+Web pages open in panes beside your notes, in Notolibra's own Chromium build, NotolibraEngine. Menus and dialogs draw over the page, and the page menu's **Save page as note** (⇧⌘S) turns what you're reading into a Markdown note.
 
-Page dialogs (`alert`, `confirm`, `prompt`) are drawn by gpui, over the page.
-
-
+The engine is a separate build ([docs/engine.md](https://github.com/macklinhrw/notolibra/blob/main/docs/engine.md)). Without it everything else works, and a browser pane says the engine isn't installed.
