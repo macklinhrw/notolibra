@@ -2,7 +2,7 @@
 
 Read-only audit of the native Chat applet's agent runtime against T3 Code `main` at **`67eebaca2`** (Nov 5, 2026). T3 range read: `3b95e7831..67eebaca2` for `apps/server` and `packages` (1,140 commits; 571 matched the fix/protocol filter; ~90 Codex/Claude/orchestration fixes read in full). Previous audit: `docs/research/chat-t3code-parity-audit.md` (Oct 28, against `125b619`).
 
-Native paths are relative to `native/crates/`. T3 paths are relative to the T3 checkout (`apps/server/src/...`, `packages/...`). Line numbers are as of this worktree (`t3/chat-applet-t3code-parity`, clean, HEAD `1371216a`).
+Native paths are relative to `native/crates/`. T3 paths are relative to the T3 checkout (`apps/server/src/...`, `packages/...`). Line numbers are as of this worktree (`t3/chat-applet-t3code-parity`, clean, HEAD `31dd3b2e`).
 
 Legend: ✅ handled · ❌ bug or missing · 🟡 partial · ⚪ not applicable.
 

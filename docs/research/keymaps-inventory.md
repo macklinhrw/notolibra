@@ -2,7 +2,7 @@
 
 > **Since November 3, 2026 the bindings live in the shortcut registry** (`native/crates/app/src/keymap/defaults.rs`; [../keymaps.md](../keymaps.md)), with the decided changes. The file:line references and tables below are the historical snapshot from before that move.
 
-2026-11-03. Appendix to [keymaps.md](keymaps.md). Read from the working tree at commit `e3f9702d` (with the uncommitted changes present that day), under `native/crates`. Nothing was changed.
+2026-11-03. Appendix to [keymaps.md](keymaps.md). Read from the working tree at commit `e2df2bf5` (with the uncommitted changes present that day), under `native/crates`. Nothing was changed.
 
 ## How this was collected
 

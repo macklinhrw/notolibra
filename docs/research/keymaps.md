@@ -14,7 +14,7 @@ Layout geometry is out of scope; [hyprland-pane-layout.md](hyprland-pane-layout.
 
 | Source | Revision (commit date) | Stars |
 |---|---|---:|
-| This repo (inventory) | `e3f9702d` + working tree of 2026-11-03 | — |
+| This repo (inventory) | `e2df2bf5` + working tree of 2026-11-03 | — |
 | i3 | [`8a97b0f`](https://github.com/i3/i3/tree/8a97b0feaf1aefc1a3a9828c29df8d540344f741) (2026-11-01) | 10.6k |
 | sway | [`1652c54`](https://github.com/swaywm/sway/tree/1652c54b73f67df17b7b4ab0b0f7048204aa8104) (2026-09-21) | 17.5k |
 | Hyprland | [`e93501d`](https://github.com/hyprwm/Hyprland/tree/e93501dd1bfeabf6206cdaebd853008d47a7dcc1) (2026-11-02) | 40.2k |

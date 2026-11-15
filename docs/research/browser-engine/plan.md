@@ -429,7 +429,7 @@ The Chromium checkout and our engine repository stay **outside this repository**
   - the Rust crates (`engine-sys`, `engine`, and the fake engine) under `native/`, when that work starts;
   - the header snapshot `ne_engine.h` that bindgen reads, with the API version;
   - `native/ENGINE_VERSION`, naming the engine build the app expects.
-- **The engine repository** (`notolibra-engine`, private) is checked out at `src/notolibra` inside a Chromium checkout, as Brave's `brave-core` sits at `src/brave`. It holds everything of ours.
+- **The engine repository** ([`notolibra-engine`](https://github.com/macklinhrw/notolibra-engine)) is checked out at `src/notolibra` inside a Chromium checkout, as Brave's `brave-core` sits at `src/brave`. It holds everything of ours.
 - **Checkouts:**
   - Mac: `~/chromium/` on the internal disk, or an external NVMe drive if space runs short ([§5.3](#53-rules-for-this-mac)).
   - Fedora: `~/chromium/`, with 391 GB free on October 17, 2026.

@@ -33,7 +33,7 @@ Status: **accepted, October 19, 2026; M0, M1, M2 and M4 done, with M3's core and
 
 | Source | Revision | Use |
 | --- | --- | --- |
-| Electron chat (`src/chat`, `electron/chat-service.ts`, `electron/codex`, `electron/claude`, `src/shared/chat-*`, tests, fakes) | `main` at 9bdca3eb | Feature reference; data format; tests to port |
+| Electron chat (`src/chat`, `electron/chat-service.ts`, `electron/codex`, `electron/claude`, `src/shared/chat-*`, tests, fakes) | `main` at a5f50465 | Feature reference; data format; tests to port |
 | T3 Code, `.repos/t3code` (MIT) | `371b52d9dad76876f84609a4cd0f80eaa757b69c`; the October 22, 2026 look-and-feel pass read `3b95e7831b11b17627dff16843bc087bfca397ec`; visuals in replies (November 1, 2026) read `d897d3f3f00f2cb534c813e637154d39c8d1cff6` | Provider adapter and runtime-event taxonomy, timeline folds, composer behaviour; composer banners, questions, the queue, the context meter, steer segments, Scroll to end, the image dialog and Cite. Ideas only: no T3 code is ported into Rust. |
 | Zed (GPL/AGPL) | `042e0406d33cfb312ea7e5796870671e0afa7383` | Agent panel architecture and performance lessons. **Ideas only; no code.** |
 | GPUI Fast `list` (vendored, Apache-2.0) | `native/vendor/gpui-fast` 0.1.9 | Same `ListState` API as Zed upstream (follow-tail, `remeasure_items`, splice), plus retained scroll layers |
