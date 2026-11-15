@@ -4,7 +4,7 @@ November 3, 2026. Macklin asked to improve vault search, then for a test set and
 
 ## The test set
 
-`scripts/search/queries.json`: 48 queries over Macklin's vault (`~/Documents/obsidian/roam`), each with the notes that should come back, graded 2 (the answer) or 1 (also good). The answers were checked against the notes' text, and the queries were written the way they'd be typed, not lifted from the notes:
+`scripts/search/queries.json`: 48 queries over Macklin's own vault (kept out of the public repository, as it names personal notes), each with the notes that should come back, graded 2 (the answer) or 1 (also good). The answers were checked against the notes' text, and the queries were written the way they'd be typed, not lifted from the notes:
 
 | Kind | Queries | Example |
 | --- | --- | --- |

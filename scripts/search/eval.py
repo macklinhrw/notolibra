@@ -54,8 +54,8 @@ def metrics(ranking, relevant, k=10):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--vault", default=str(Path.home() / "Documents/obsidian/roam"))
-    ap.add_argument("--queries", default=str(HERE / "queries.json"))
+    ap.add_argument("--vault", required=True, help="the vault the queries were written for")
+    ap.add_argument("--queries", required=True, help='JSON: {"queries": [{"q": ..., "relevant": {path: grade}}]} (docs/vault-embeddings.md)')
     ap.add_argument("--rust", action="append", default=[], help="name=file: rankings from vault_embed's eval example")
     ap.add_argument("--show", action="store_true", help="mark each query's top 10 per method (* relevant)")
     a = ap.parse_args()

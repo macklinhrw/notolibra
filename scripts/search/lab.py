@@ -155,7 +155,7 @@ def aliases_of(text):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--vault", default=str(Path.home() / "Documents/obsidian/roam"))
+    ap.add_argument("--vault", required=True, help="the vault to index and search")
     ap.add_argument("--store", default=str(Path.home() / "models/embeddings/stores/gemma.sqlite"))
     ap.add_argument("--server", default="http://127.0.0.1:8091")
     ap.add_argument("--model", default="gemma", choices=list(QUERY))
