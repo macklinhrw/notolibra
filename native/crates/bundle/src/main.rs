@@ -243,7 +243,10 @@ fn engine_out() -> anyhow::Result<PathBuf> {
     let src = PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("chromium/src");
     let (release, dev) = (src.join("out/ReleaseTest"), src.join("out/Dev"));
     let build = "`scripts/build --config release_test notolibra/engine` in the engine repository";
-    let dev_choice = format!("or set NOTOLIBRA_ENGINE_OUT={} to package the development engine, DCHECKs and all", dev.display());
+    let dev_choice = format!(
+        "set NOTOLIBRA_ENGINE_OUT to a prebuilt engine's folder or to {} (the development engine, DCHECKs and all), or package without the browser engine with `cargo run -p bundle -- --no-engine`",
+        dev.display()
+    );
     let Some(release_built) = modified(&release.join("NotolibraEngine.framework/NotolibraEngine")) else {
         anyhow::bail!("no optimized engine build in {}: build it with {build}, {dev_choice}", release.display());
     };

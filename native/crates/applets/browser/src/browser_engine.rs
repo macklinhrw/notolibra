@@ -26,7 +26,19 @@ pub struct HostOptions {
 /// application object exists, with its profile in `engine_root`. Registers
 /// its shutdown at quit.
 pub fn initialize(options: HostOptions, engine_root: &Path, cx: &mut gpui_kit::App) -> anyhow::Result<()> {
-    crate::engine_notolibra::initialize(options, engine_root, cx)
+    crate::engine_notolibra::initialize(options, engine_root, cx).inspect_err(|error| {
+        let _ = UNAVAILABLE.set(format!("{error:#}"));
+    })
+}
+
+/// Why the engine didn't start (no NotolibraEngine.framework, or one that
+/// failed to load), once [`initialize`] has failed. The app runs without
+/// it; browser panes show this instead of a page.
+static UNAVAILABLE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Why browser panes can't show pages: `Some` when the engine didn't start.
+pub fn unavailable() -> Option<&'static str> {
+    UNAVAILABLE.get().map(String::as_str)
 }
 
 /// Whether pages can be created yet.

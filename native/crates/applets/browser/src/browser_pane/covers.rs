@@ -144,6 +144,10 @@ impl BrowserPane {
     /// What covers the page, if anything: the PDF view, its download's
     /// status, or the crashed page.
     pub(super) fn render_cover(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // No engine: there is no page to cover, only the reason.
+        if let Some(reason) = browser_engine::unavailable() {
+            return Some(render_engine_missing(reason).into_any_element());
+        }
         if !self.covered {
             return None;
         }
@@ -342,4 +346,18 @@ mod tests {
         assert_eq!(save_to_vault(&vault, &file, "../a[b]|c.pdf").unwrap(), "Attachments/a b c.pdf");
         let _ = std::fs::remove_dir_all(&root);
     }
+}
+
+/// What a browser pane shows when the app runs without NotolibraEngine
+/// (a build without the engine, `cargo run -p bundle -- --no-engine`, or a
+/// framework that failed to load): what's missing and where to get it,
+/// rather than an empty pane.
+fn render_engine_missing(reason: &str) -> impl IntoElement + use<> {
+    div().id("engine-missing").size_full().flex().items_center().justify_center().child(
+        ::ui::EmptyState::new("The browser engine isn't installed")
+            .icon("globe")
+            .description(format!(
+                "Web pages need NotolibraEngine.framework, Notolibra's Chromium build. Download a prebuilt engine or build one (docs/engine.md), then restart the app. ({reason})"
+            )),
+    )
 }
