@@ -172,7 +172,7 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         return;
     };
     let saved_theme = cx.update(|cx| ui::theme(cx).name.clone());
-    d.ok("the design system's theme is the vault's", saved_theme == "Second Brain", &saved_theme);
+    d.ok("the design system's theme is the vault's", saved_theme == "Notolibra", &saved_theme);
     // The gallery alone in the window, as Macklin would review it.
     d.act(cx, |ws, window, cx| ws.maximize_active(true, window, cx));
     let mut run = Run { d, view };
@@ -351,15 +351,15 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     let setting = run.d.read(cx, |_, cx| crate::appearance::settings(cx).theme.label());
     run.page(Page::Colour, cx).await;
     run.d.shot("colour-gruvbox", None, cx).await;
-    run.d.ok("a theme preview applies without saving", previewed == "Gruvbox Dark" && setting == "Second Brain", format!("{previewed} / saved {setting}"));
+    run.d.ok("a theme preview applies without saving", previewed == "Gruvbox Dark" && setting == "Notolibra", format!("{previewed} / saved {setting}"));
     drop(view);
     // The check's own handle would keep the gallery alive.
     let Run { mut d, view } = run;
     drop(view);
     d.act(cx, |ws, window, cx| ws.close(&id, window, cx));
     // The gallery is released a few frames after its tab closes.
-    d.until(3000, cx, |cx| cx.update(|cx| ui::theme(cx).name == "Second Brain")).await;
+    d.until(3000, cx, |cx| cx.update(|cx| ui::theme(cx).name == "Notolibra")).await;
     let restored = cx.update(|cx| ui::theme(cx).name.clone());
-    d.ok("closing the gallery restores the saved theme", restored == "Second Brain", &restored);
+    d.ok("closing the gallery restores the saved theme", restored == "Notolibra", &restored);
     d.summary();
 }

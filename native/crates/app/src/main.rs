@@ -1,4 +1,4 @@
-//! Notolibra native prototype: a GPUI (Rust) window with a Markdown note pane
+//! Notolibra: a GPUI (Rust) window with a Markdown note pane
 //! and a browser pane (our own Chromium, NotolibraEngine) side by side.
 //!
 //! Environment:
@@ -482,7 +482,7 @@ fn main() -> anyhow::Result<()> {
             // `titleBarStyle: 'hiddenInset'` window does (`workspace`'s ribbon
             // and header insets make room for the controls).
             titlebar: Some(TitlebarOptions {
-                title: Some("Notolibra (native prototype)".into()),
+                title: Some("Notolibra".into()),
                 appears_transparent: std::env::var_os("NOTOLIBRA_OPAQUE_TITLEBAR").is_none(),
                 traffic_light_position: Some(point(px(workspace::TRAFFIC_LIGHTS.0), px(workspace::TRAFFIC_LIGHTS.1))),
             }),

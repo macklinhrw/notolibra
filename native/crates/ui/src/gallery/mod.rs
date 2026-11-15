@@ -440,7 +440,7 @@ impl Gallery {
             note_disabled: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…").default_value("A thought about this passage.")),
             note_empty: cx.new(|cx| gpui_kit::component::input::TextareaState::new(window, cx).placeholder("Add a note…")),
             select_menu: gpui_kit::component::menu::PopupMenu::build(window, cx, |menu, _, _| {
-                ["Second Brain", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"].into_iter().enumerate().fold(menu, |menu, (index, name)| menu.item(gpui_kit::component::menu::PopupMenuItem::new(name).checked(index == 1)))
+                ["Notolibra", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"].into_iter().enumerate().fold(menu, |menu, (index, name)| menu.item(gpui_kit::component::menu::PopupMenuItem::new(name).checked(index == 1)))
             }),
             tile: 2,
             swatch: 0,

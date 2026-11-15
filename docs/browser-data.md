@@ -6,7 +6,7 @@ The model and storage are in `native/crates/browser_data`, a crate without gpui,
 
 ## Where the data lives
 
-One SQLite database, `browser-data.sqlite`, in the app's support folder (`~/Library/Application Support/Notolibra Native Prototype/`; a verification run's temporary profile). SQLite is the bundled build (`rusqlite`'s `bundled` feature), so every platform reads the same file.
+One SQLite database, `browser-data.sqlite`, in the app's support folder (`~/Library/Application Support/Notolibra/`; a verification run's temporary profile). SQLite is the bundled build (`rusqlite`'s `bundled` feature), so every platform reads the same file.
 
 - **History is not notes.** It is high-volume (Macklin's Zen profile has tens of thousands of pages), private, and changes on every page load; as files it would flood the vault, its search index and sync, and Markdown can't answer "most frecent pages matching `rus`" in a millisecond. It stays operational data, which [product-design.md §2](product-design.md#2-markdown-authority-and-operational-state) allows ("operational storage is allowed … synchronization history").
 - **Bookmarks are notes** (decided by Macklin, October 18, 2026: "bookmarks should live as notes"; this replaced a first version that kept a bookmark tree in the store with a note export). The vault is where bookmarks live; the store keeps only a derived copy for ranking and import provenance ([Bookmarks](#bookmarks)).

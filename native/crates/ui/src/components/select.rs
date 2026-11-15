@@ -4,7 +4,7 @@
 //! on the chosen one).
 //!
 //! ```ignore
-//! Select::new("theme").options(["Second Brain", "Gruvbox"]).selected(Some(0)).on_change(|i, _, cx| ..)
+//! Select::new("theme").options(["Notolibra", "Gruvbox"]).selected(Some(0)).on_change(|i, _, cx| ..)
 //! ```
 
 use std::rc::Rc;

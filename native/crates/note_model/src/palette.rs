@@ -123,7 +123,7 @@ impl ThemeId {
     /// The chooser's label (`themes` in `src/shared/settings.ts`).
     pub fn label(self) -> &'static str {
         match self {
-            ThemeId::SecondBrain => "Second Brain",
+            ThemeId::SecondBrain => "Notolibra",
             ThemeId::TokyoNight => "Tokyo Night",
             ThemeId::Gruvbox => "Gruvbox Dark",
             ThemeId::Solarized => "Solarized Dark",

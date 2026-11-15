@@ -103,7 +103,7 @@ fn read_converted(dir: &Path, tag: String) -> anyhow::Result<UboResources> {
 fn get(url: &str) -> anyhow::Result<Vec<u8>> {
     let once = || -> anyhow::Result<Vec<u8>> {
         Ok(ureq::get(url)
-            .header("User-Agent", "Notolibra native prototype")
+            .header("User-Agent", "Notolibra")
             .call()?
             .body_mut()
             .with_config()

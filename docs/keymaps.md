@@ -438,7 +438,7 @@ Done on November 3, 2026, in the same day's second and third passes: every item 
 
 ## keymap.json
 
-The user's keymap is `keymap.json` in the app's support folder (`~/Library/Application Support/Notolibra Native Prototype/keymap.json`; verification runs keep their own). It has Zed's shape:
+The user's keymap is `keymap.json` in the app's support folder (`~/Library/Application Support/Notolibra/keymap.json`; verification runs keep their own). It has Zed's shape:
 
 ```json
 // Comments are allowed, as in Zed's keymap.json.

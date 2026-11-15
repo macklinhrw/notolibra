@@ -133,7 +133,7 @@ pub fn text_field(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
 }
 
 pub fn select(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
-    let options = ["Second Brain", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"];
+    let options = ["Notolibra", "Tokyo Night", "Gruvbox Dark", "Solarized Dark"];
     let live = Select::new("select-live").options(options).selected(gallery.demo.select).w(px(220.)).on_change(cx.listener(move |this, index: &usize, _, cx| {
         this.demo.select = Some(*index);
         this.act(options[*index], cx);
@@ -164,7 +164,7 @@ pub fn field(gallery: &mut Gallery, cx: &mut Context<Gallery>) -> Div {
         .child(Field::new("Title").required().control(TextField::new(&d.filled)))
         .child(Field::new("Email").help("Used only to sign your commits.").control(TextField::new(&d.email)))
         .child(Field::new("Folder").error(Some("A folder can't leave the vault.")).control(TextField::new(&d.invalid).invalid(true)))
-        .child(Field::new("Theme").control(Select::new("field-theme").options(["Second Brain", "Gruvbox Dark"]).selected(Some(0)).w_full()))
+        .child(Field::new("Theme").control(Select::new("field-theme").options(["Notolibra", "Gruvbox Dark"]).selected(Some(0)).w_full()))
         .child(Field::new("Vault name").help("Shown in the title bar.").control(TextField::new(&d.empty).force_state(Some(Interaction::FocusVisible))))
         .child(Field::new("Sync folder").help("Turn on sync to choose a folder.").control(TextField::new(&d.disabled_text).disabled(true)));
     let inline = specimen(cx)

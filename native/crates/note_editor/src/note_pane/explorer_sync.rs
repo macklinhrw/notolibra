@@ -13,7 +13,7 @@ use std::path::PathBuf;
 impl NotePane {
     /// Opens a file chosen in the explorer. The pane edits Markdown only;
     /// other files report that (the Electron app has PDF, EPUB and code
-    /// viewers the native prototype doesn't yet).
+    /// viewers this pane doesn't have).
     pub fn open_from_explorer(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if vault_ops::paths::is_markdown(&path.to_string_lossy()) {
             if self.open.as_ref() != Some(&path) {
@@ -22,7 +22,7 @@ impl NotePane {
             return;
         }
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        self.status = format!("{name}: only Markdown notes open in the native prototype so far").into();
+        self.status = format!("{name}: only Markdown notes open in this pane").into();
         cx.notify();
     }
 
