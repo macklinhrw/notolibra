@@ -1,0 +1,92 @@
+# Runs on macos-15 (Apple Silicon): Notolibra is macOS/aarch64-only. gpui-fast compiles its
+# Metal shaders at build time with Xcode's `metal`, and the vendored prebuilt libraries
+# (llama.cpp, libghostty-vt) are aarch64-apple-darwin only. No browser engine is needed:
+# NotolibraEngine is loaded with dlopen at run time.
+#
+# The GUI verification runs (NOTOLIBRA_*_TEST) need a window server and, for the browser,
+# the engine, so they stay manual (native/README.md, Background verification).
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  fmt:
+    name: Rust formatting
+    runs-on: macos-15
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+      - name: Toolchain
+        run: rustup show active-toolchain
+      # native/vendor/rustfmt.toml keeps the vendored upstream crates as they are.
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+
+  rust:
+    name: Rust (check + tests)
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust-toolchain.toml pins 1.98.1 (+ rustfmt, clippy); rustup on the image installs it.
+      - name: Toolchain
+        run: rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native -> target
+          # One cache per lockfile; the first run builds ~1,100 crates (about 25 min).
+          shared-key: macos-arm64
+
+      - name: Check every crate
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Test the gpui-free crates
+        # These crates don't depend on gpui, so their tests run headless.
+        run: >
+          cargo test --locked --no-fail-fast
+          -p artboard -p browser_data -p canvas_core -p chat_model -p chat_runtime -p chat_store
+          -p code_highlight -p code_languages -p code_lsp -p code_model -p code_syntax -p diagrams
+          -p drawing -p editor_core -p embed -p engine_sys -p epub -p epub_engine -p feeds
+          -p hover_docs -p image_cache -p kernel -p learn -p learn_japanese -p library
+          -p live_preview -p markdown -p math -p note_model -p notebook -p organize
+          -p pack_japanese -p pane_layout -p piano -p scene3d -p score -p terminal_core
+          -p text_crdt -p tool_protocol -p tts -p vault_embed -p vault_index -p vault_ops -p web_note
+          -- --skip the_speaker_plays_through_the_output_device
+
+  scripts:
+    name: Explainer runtime (Node)
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Node tests
+        working-directory: scripts
+        # explainer_browser.test.mjs drives Chrome through playwright-core: not run here.
+        run: >
+          node --test
+          learn/explainer_engine.test.mjs learn/explainer_charts.test.mjs
+          learn/explainer_kits.test.mjs learn/explainer_motion.test.mjs
+          learn/explainer_reference.test.mjs
