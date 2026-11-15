@@ -538,6 +538,8 @@ mod tests {
     use super::*;
 
     #[test]
+    // These are literal digit strings to format, not uses of PI or TAU.
+    #[allow(clippy::approx_constant)]
     fn numbers_print_as_javascript_does() {
         let cases: &[(f64, &str)] = &[
             (0.0, "0"),
