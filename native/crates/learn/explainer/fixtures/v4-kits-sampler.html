@@ -1,0 +1,381 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Version 4: the kits</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">Explainer format · version 4</p>
+  <h1>The kits</h1>
+  <p class="byline">Components drawn on the shapes: graphs laid out for you, numbers and space, geometry marks, data structures and machines. One figure per kit.</p>
+</header>
+
+<section id="graphs">
+<h2>Graphs laid out for you</h2>
+<p><code>f.graph</code> places nodes that have no <code>x</code> and <code>y</code>: in ranks (after dagre), as a tidy tree (after d3), round a centre, by forces run to rest, on a circle or in a grid.</p>
+
+<figure id="fig-layered">
+<script>
+figure({ width: 880, height: 330 }, f => {
+  f.graph({
+    layout: 'layered', direction: 'LR',
+    nodes: [
+      { id: 'request', label: 'request', shape: 'pill', stroke: 'blue' },
+      { id: 'auth', label: 'signed in?', shape: 'diamond' },
+      { id: 'cache', label: 'cache', shape: 'cylinder', stroke: 'cyan' },
+      { id: 'render', label: 'render', sub: 'the page' },
+      { id: 'db', label: 'database', shape: 'cylinder', stroke: 'cyan' },
+      { id: 'log', label: 'log', shape: 'note' },
+      { id: 'login', label: 'log in', shape: 'hexagon', stroke: 'orange' },
+      { id: 'response', label: 'response', shape: 'pill', stroke: 'green' },
+    ],
+    edges: [
+      ['request', 'auth'], ['auth', 'cache', { label: 'yes' }], ['auth', 'login', { label: 'no', stroke: 'orange' }], ['cache', 'render', { label: 'miss' }],
+      ['render', 'db', { arrow: 'both' }], ['render', 'response'], ['cache', 'response', { label: 'hit', stroke: 'green' }], ['login', 'response'], ['render', 'log', { 'stroke-dasharray': '4 4' }],
+    ],
+    groups: [{ id: 'server', label: 'On the server', nodes: ['render', 'db', 'log'] }],
+  });
+});
+</script>
+<figcaption>Layered, left to right: ranks by the longest path, crossings taken out, long edges bent through the ranks between. Eight shapes of node and a group.</figcaption>
+</figure>
+
+<figure id="fig-flow">
+<script>
+figure({ width: 520, height: 420 }, f => {
+  f.graph({
+    layout: 'layered', direction: 'TB', curve: 'step',
+    nodes: [
+      { id: 'start', label: 'start', shape: 'pill' }, { id: 'read', label: 'read a line' }, { id: 'more', label: 'any left?', shape: 'diamond' },
+      { id: 'parse', label: 'parse it' }, { id: 'done', label: 'done', shape: 'pill', stroke: 'green' },
+    ],
+    edges: [['start', 'read'], ['read', 'more'], ['more', 'parse', { label: 'yes' }], ['parse', 'read', { stroke: 'violet' }], ['more', 'done', { label: 'no' }]],
+  });
+});
+</script>
+<figcaption>Top to bottom with stepped edges. The loop back to “read a line” is a cycle: its edge is turned round for the ranks, and drawn the way it points.</figcaption>
+</figure>
+
+<figure id="fig-tree">
+<script>
+figure({ width: 720, height: 290 }, f => {
+  const insert = (node, v) => node == null ? { name: v, children: [] } : (v < node.name ? (node.left = insert(node.left, v)) : (node.right = insert(node.right, v)), node);
+  let root = null;
+  for (const v of [50, 30, 70, 20, 40, 60, 80, 35, 45, 65]) root = insert(root, v);
+  const path = [50, 30, 40, 45];
+  f.tree(root, {
+    children: d => [d.left, d.right].filter(Boolean),
+    node: d => path.includes(d.name) ? { stroke: 'orange', fill: 'orange-soft', width: 2.5 } : null,
+    edge: (parent, child) => path.includes(parent.name) && path.includes(child.name) ? { stroke: 'orange', 'stroke-width': 3 } : null,
+  });
+});
+</script>
+<figcaption><code>f.tree</code> takes d3-hierarchy's nested shape and draws the tidy tree. Here a binary search tree, with the path to 45.</figcaption>
+</figure>
+
+<figure id="fig-radial">
+<script>
+figure({ width: 720, height: 420 }, f => {
+  f.tree({ name: 'animals', children: [
+    { name: 'mammals', children: [{ name: 'cat' }, { name: 'whale' }, { name: 'bat' }] },
+    { name: 'birds', children: [{ name: 'owl' }, { name: 'wren' }] },
+    { name: 'reptiles', children: [{ name: 'gecko' }, { name: 'turtle' }, { name: 'cobra' }] },
+    { name: 'fish', children: [{ name: 'eel' }, { name: 'tuna' }] },
+  ] }, { layout: 'radial', shape: 'pill', node: (d, id, depth) => ({ stroke: ['ink', 'blue', 'faint'][depth], fill: depth === 1 ? 'blue-soft' : 'raised' }) });
+});
+</script>
+<figcaption>The same tidy tree turned round its root: <code>layout: 'radial'</code>.</figcaption>
+</figure>
+
+<figure id="fig-force">
+<script>
+figure({ width: 720, height: 400 }, f => {
+  const people = ['Ada', 'Bo', 'Cy', 'Di', 'Ed', 'Flo', 'Gus', 'Hal', 'Ivy', 'Jo', 'Kit'];
+  const knows = [[0, 1], [0, 2], [1, 2], [2, 3], [3, 4], [4, 5], [3, 5], [5, 6], [6, 7], [7, 8], [6, 8], [8, 9], [2, 9], [9, 10]];
+  f.graph({ layout: 'force', arrow: 'none', shape: 'circle', nodes: people.map((label, i) => ({ id: i, label, stroke: ['blue', 'violet', 'green'][i % 3] })), edges: knows });
+});
+</script>
+<figcaption><code>layout: 'force'</code>: links pull, nodes push apart, and the simulation runs to rest before the first draw, so it is still, and the same every time.</figcaption>
+</figure>
+
+<figure id="fig-circle-grid">
+<script>
+figure({ width: 720, height: 300 }, f => {
+  const ring = Array.from({ length: 8 }, (_, i) => ({ id: i, label: String(i), shape: 'circle' }));
+  f.grid({ columns: 2, gap: 24, titles: ['layout: \'circle\'', 'layout: \'grid\''] }, (cell, i) => {
+    if (i === 0) f.graph({ layout: 'circle', nodes: ring, edges: ring.map((n, k) => [k, (k * 3 + 1) % 8]), margin: 6 });
+    else f.graph({ layout: 'grid', columns: 3, nodes: ['a', 'b', 'c', 'd', 'e', 'f'].map(id => ({ id, label: id })), edges: [['a', 'b'], ['b', 'c'], ['a', 'd'], ['d', 'e'], ['e', 'f'], ['b', 'e']], margin: 6 });
+  });
+});
+</script>
+<figcaption>On a circle and in a grid, each graph in a cell of <code>f.grid</code>: a kit drawn in a view fits the view.</figcaption>
+</figure>
+
+<figure id="fig-machine">
+<script>
+figure({ width: 720, height: 250, transition: 0.3 }, f => {
+  const machine = { initial: 'idle', states: {
+    idle: { on: { FETCH: 'loading' } },
+    loading: { on: { RESOLVE: 'success', REJECT: 'failure' } },
+    failure: { on: { RETRY: 'loading' } },
+    success: { type: 'final' },
+  } };
+  const at = f.choice(['idle', 'loading', 'failure', 'success'], { label: 'current:' });
+  return () => { f.stateMachine(machine, { current: at.value }); };
+});
+</script>
+<figcaption><code>f.stateMachine</code> reads XState's config. The current state is lit, a final one has a second outline, and the dot marks where it starts.</figcaption>
+</figure>
+</section>
+
+<section id="numbers">
+<h2>Numbers and space</h2>
+
+<figure id="fig-numberline">
+<script>
+figure({ width: 720, height: 170 }, f => {
+  f.numberLine({
+    min: -4, max: 8, y: 104,
+    ranges: [{ from: 1, to: 6, open: [true, false], label: '1 < x ≤ 6', color: 'blue' }],
+    jumps: [{ from: -3, to: -1, label: '+2' }, { from: -1, to: 1, label: '+2' }],
+    points: [{ value: 7, label: 'a', color: 'orange' }],
+  });
+});
+</script>
+<figcaption>A number line: an interval open at one end, two hops, a point.</figcaption>
+</figure>
+
+<figure id="fig-matrix">
+<script>
+figure({ width: 720, height: 230 }, f => {
+  const A = [[1, 2], [3, 4], [5, 6]], B = [[7, 8, 9], [10, 11, 12]];
+  const C = A.map(r => B[0].map((_, j) => r.reduce((s, v, k) => s + v * B[k][j], 0)));
+  const step = f.stepper(9, { label: 'Entry' });
+  return () => {
+    const i = Math.floor(step.value / 3), j = step.value % 3;
+    const a = f.matrix(A, { x: 70, y: 70, label: 'A =', highlight: [{ row: i, color: 'blue' }] });
+    const b = f.matrix(B, { x: a.right + 70, y: 86, label: 'B =', highlight: [{ col: j, color: 'violet' }] });
+    f.matrix(C, { x: b.right + 84, y: 70, label: 'AB =', highlight: [{ cell: [i, j], color: 'orange' }] });
+    f.readout(`Row ${i} of A times column ${j} of B: ${A[i].map((v, k) => `${v}·${B[k][j]}`).join(' + ')} = ${C[i][j]}`);
+  };
+});
+</script>
+<figcaption><code>f.matrix</code> with a row, a column and a cell highlighted: one entry of a product at a time.</figcaption>
+</figure>
+
+<figure id="fig-tensor">
+<script>
+figure({ width: 720, height: 250, controls: 'above', transition: 0.3 }, f => {
+  const T = [[[1, 2, 3, 4], [2, 1, 1, 1], [3, 0, 1, 1]], [[3, 1, 0, 2], [4, 4, 1, 1], [6, 2, 2, 4]]];
+  const axis = f.choice([['1,2', 'axis (1, 2)'], ['0', 'axis 0'], ['2', 'axis 2']], { label: 'mean over' });
+  const pool = f.slider('pooled', { min: 0, max: 1, step: 0.05, value: 0 });
+  return () => {
+    const t = f.tensor(T, { names: ['year', 'question', 'option'], reduce: { axis: axis.value.split(',').map(Number), op: 'mean', progress: pool.value }, format: 2 });
+    f.readout(`The result has shape (${t.resultShape.join(', ')}${t.resultShape.length === 1 ? ',' : ''}).`);
+  };
+});
+</script>
+<figcaption>A 3-D array's mean along its axes, without <code>keepdims</code>.</figcaption>
+</figure>
+
+<figure id="fig-tensor-sizes">
+<script>
+figure({ width: 720, height: 570 }, f => {
+  f.tensor([3, 1, 4, 1, 5], { x: 16, y: 20, names: ['i'] });
+  f.tensor([[1, 2], [3, 4]], { x: 290, y: 6, highlight: [[1, null]] });
+  f.tensor([[0.1, 0.7, 0.2], [0.5, 0.25, 0.25], [0.05, 0.05, 0.9]], { x: 480, y: 6, colorscale: 'Blues', format: 2, names: ['from', 'to'] });
+  f.view({ x: 0, y: 205, width: 720, height: 190 }, () => f.tensor(Array.from({ length: 4 * 6 * 8 }, (_, i) => (i * 7) % 10), { shape: [4, 6, 8], names: ['batch', 'row', 'column'] }));
+  f.view({ x: 0, y: 400, width: 720, height: 170 }, () => f.tensor(Array.from({ length: 2 * 2 * 2 * 3 }, (_, i) => i), { shape: [2, 2, 2, 3], names: ['run', 'layer', 'row', 'column'], layout: 'flat' }));
+});
+</script>
+<figcaption>One, two, three and four dimensions; a highlight as NumPy indexes, and cells tinted by value.</figcaption>
+</figure>
+
+<figure id="fig-field">
+<script>
+figure({ width: 720, height: 340 }, f => {
+  const ax = f.axes({ x: [-3, 3], y: [-2, 2], box: [50, 16, 480, 300], xTicks: [-3, -2, -1, 0, 1, 2, 3], yTicks: [-2, -1, 0, 1, 2] });
+  f.vectorField((x, y) => [-y, x - 0.3 * y], ax);
+  const ax2 = f.axes({ x: [-1, 4], y: [-1, 3], box: [530, 60, 700, 240], lines: 'zero' });
+  f.vector(ax2, [3, 1], { label: 'a', stroke: 'blue' });
+  f.vector(ax2, [3, 1], [3.5, 2.6], { label: 'b', stroke: 'green' });
+  f.vector(ax2, [3.5, 2.6], { label: 'a + b', stroke: 'orange', labelAt: 'middle' });
+});
+</script>
+<figcaption>A vector field coloured by its strength, and three vectors: tip to tail.</figcaption>
+</figure>
+
+<figure id="fig-grid2d">
+<script>
+figure({ width: 720, height: 330, controls: 'above', transition: 0.25 }, f => {
+  const shear = f.slider('shear', { min: -1.5, max: 1.5, step: 0.5, value: 1 });
+  const squash = f.slider('squash', { min: 0.5, max: 1.5, step: 0.25, value: 1 });
+  return () => {
+    const ax = f.axes({ x: [-5, 5], y: [-2.5, 2.5], box: [40, 14, 680, 300], lines: false });
+    f.grid2d(ax, { stroke: 'faint', axes: false, opacity: 0.5 });
+    const g = f.grid2d(ax, { matrix: [[1, shear.value], [0, squash.value]], basis: true, key: 'moved' });
+    f.readout(`The matrix [[1, ${f.num(shear.value)}], [0, ${f.num(squash.value)}]]: determinant ${f.num(g.det)}.`);
+  };
+});
+</script>
+<figcaption><code>f.grid2d</code> moved by a matrix, over the grid it started as. Its lines are keyed, so they slide when a slider moves.</figcaption>
+</figure>
+
+<figure id="fig-contour">
+<script>
+figure({ width: 720, height: 340 }, f => {
+  const ax = f.axes({ x: [-2.2, 2.2], y: [-1.4, 1.6], box: [50, 16, 500, 300], xTicks: [-2, -1, 0, 1, 2], yTicks: [-1, 0, 1] });
+  const fn = (x, y) => (x * x + y - 1.1) ** 2 + (x + y * y - 0.7) ** 2;
+  const c = f.contour(fn, ax, [0.2, 0.6, 1.2, 2.5, 5, 9, 14], { labels: true });
+  f.circle(ax.x(0.74), ax.y(0.5), 5, { fill: 'orange', stroke: 'none' });
+  f.text(530, 60, 'levels', { fill: 'muted', 'font-size': 12 });
+  c.levels.forEach((level, i) => { f.line(530, 82 + i * 22, 556, 82 + i * 22, { stroke: c.scale(level), 'stroke-width': 3 }); f.text(566, 86 + i * 22, f.num(level), { 'font-size': 12 }); });
+});
+</script>
+<figcaption>Level lines of a function of two numbers, through a colour scale, each labelled where it is longest.</figcaption>
+</figure>
+
+<figure id="fig-area">
+<script>
+figure({ width: 720, height: 300, controls: 'above' }, f => {
+  const from = f.slider('from', { min: 0, max: 3, step: 0.1, value: 0.5 }), to = f.slider('to', { min: 0, max: 3, step: 0.1, value: 2.4 });
+  const fn = x => 0.4 * x * x * x - 1.6 * x * x + 1.6 * x + 0.6;
+  return () => {
+    const ax = f.axes({ x: [0, 3], y: [0, 2], xTicks: [0, 1, 2, 3], yTicks: [0, 1, 2] });
+    const a = Math.min(from.value, to.value), b = Math.max(from.value, to.value);
+    const shaded = f.area(fn, ax, a, b, { fill: 'violet/30' });
+    f.curve(fn, ax);
+    for (const x of [a, b]) f.line(ax.x(x), ax.y(0), ax.x(x), ax.y(fn(x)), { stroke: 'violet', 'stroke-width': 1.5, 'stroke-dasharray': '4 3' });
+    f.readout(`The area from ${f.num(a)} to ${f.num(b)} is ${f.num(shaded.value)}.`);
+  };
+});
+</script>
+<figcaption><code>f.area</code> shades the region under a curve and gives its area.</figcaption>
+</figure>
+
+<figure id="fig-curves">
+<script>
+figure({ width: 720, height: 300 }, f => {
+  f.grid({ columns: 2, gap: 30, titles: ['f.parametric: a Lissajous curve', 'f.polar: r = 1 + cos 3θ'] }, (cell, i) => {
+    if (i === 0) {
+      const ax = f.axes({ x: [-1.2, 1.2], y: [-1.2, 1.2], lines: 'zero', box: [30, 10, f.width - 30, f.height - 10] });
+      f.parametric(t => [Math.sin(3 * t + 0.5), Math.sin(2 * t)], [0, 2 * Math.PI], ax, { stroke: 'cyan' });
+    } else {
+      const p = f.polar({ max: 2, rings: 4, spokes: 12, labels: 'radians' });
+      p.curve(t => 1 + Math.cos(3 * t), { stroke: 'pink' });
+    }
+  });
+});
+</script>
+<figcaption>A parametric curve on axes, and a polar grid with its own curve.</figcaption>
+</figure>
+</section>
+
+<section id="geometry">
+<h2>Geometry marks</h2>
+
+<figure id="fig-geometry">
+<script>
+figure({ width: 720, height: 330 }, f => {
+  const A = [110, 260], B = [470, 260], C = [470, 80];
+  f.polygon([A, B, C], { fill: 'blue/10', stroke: 'ink', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  f.angle(A, B, C, { label: 'θ' });
+  f.angle(B, C, A);
+  f.angle(C, A, B, { label: '90° − θ', stroke: 'violet', r: 34 });
+  f.dimension(A, B, { label: 'adjacent', side: 'below', offset: 22 });
+  f.brace(B, C, { label: 'opposite', side: 'right' });
+  f.dimension(A, C, { label: 'hypotenuse', side: 'above', offset: 18 });
+  // Two sides of an isosceles triangle carry the same ticks; an arc with an arrow turns one into the other.
+  const P = [600, 250], Q = [680, 250], R = [640, 130];
+  f.polygon([P, Q, R], { fill: 'none', stroke: 'ink', 'stroke-width': 2, 'stroke-linejoin': 'round' });
+  f.tick(P, R, 2); f.tick(Q, R, 2); f.tick(P, Q, 1);
+  f.arc(640, 130, 46, Math.PI * 0.6, Math.PI * 0.4, { counterclockwise: true, stroke: 'orange', 'marker-end': 'arrow' });
+});
+</script>
+<figcaption>Angles (a right angle is marked with a square), a brace, two measured spans, ticks for equal sides, and the canvas's <code>arc</code>.</figcaption>
+</figure>
+</section>
+
+<section id="structures">
+<h2>Data structures and machines</h2>
+
+<figure id="fig-cells">
+<script>
+figure({ width: 720, height: 210, transition: 0.3 }, f => {
+  const values = [2, 5, 8, 12, 16, 23, 38, 56, 72, 91], target = 23, steps = [];
+  for (let lo = 0, hi = values.length - 1; lo <= hi;) { const mid = (lo + hi) >> 1; steps.push({ lo, mid, hi }); if (values[mid] === target) break; if (values[mid] < target) lo = mid + 1; else hi = mid - 1; }
+  const step = f.stepper(steps.length);
+  return () => {
+    const s = steps[step.value];
+    f.cells(values, { pointers: { lo: s.lo, mid: s.mid, hi: s.hi }, ranges: [{ from: s.lo, to: s.hi, label: 'still possible' }], highlight: { [s.mid]: values[s.mid] === target ? 'green' : 'orange' } });
+    f.readout(values[s.mid] === target ? `Found ${target} at index ${s.mid}.` : `${values[s.mid]} is ${values[s.mid] < target ? 'less' : 'more'} than ${target}: look ${values[s.mid] < target ? 'right' : 'left'}.`);
+  };
+});
+</script>
+<figcaption><code>f.cells</code>: an array with its indices, three pointers and a range, stepping through a binary search.</figcaption>
+</figure>
+
+<figure id="fig-stack-queue">
+<script>
+figure({ width: 720, height: 280, controls: 'above', transition: 0.3 }, f => {
+  let next = 4, items = [1, 2, 3].map(n => ({ value: 'job ' + n, key: n }));
+  f.button('Add', () => { if (items.length < 5) items = items.concat([{ value: 'job ' + next, key: next++ }]); });
+  f.button('Pop the stack', () => { items = items.slice(0, -1); });
+  f.button('Serve the queue', () => { items = items.slice(1); });
+  return () => {
+    f.stack(items, { x: 110, y: 28, width: 110, capacity: 5, label: 'a stack: last in, first out', key: 'stack' });
+    f.queue(items, { x: 330, y: 92, cell: [62, 38], capacity: 5, label: 'a queue: first in, first out', key: 'queue' });
+  };
+});
+</script>
+<figcaption>The same jobs as a stack and as a queue. Items are keyed, so they slide when one leaves.</figcaption>
+</figure>
+
+<figure id="fig-linked">
+<script>
+figure({ width: 720, height: 210 }, f => {
+  f.linkedList([12, 99, 37, 5], { y: 52, pointers: { head: 0, cur: 2 }, highlight: [2] });
+  f.linkedList(['a', 'b', 'c', 'd'], { y: 148, doubly: true, pointers: null });
+});
+</script>
+<figcaption>A linked list with two pointers, and a doubly linked one.</figcaption>
+</figure>
+
+<figure id="fig-table">
+<script>
+figure({ width: 720, height: 220 }, f => {
+  f.table([['push 3', '[3]', 3], ['push 4', '[3, 4]', 4], ['add', '[7]', 7], ['push 2', '[7, 2]', 2], ['mul', '[14]', 14]], { head: ['instruction', 'stack after', 'top'], width: 440, current: 2, highlight: [{ row: 2, col: 2, color: 'orange' }] });
+});
+</script>
+<figcaption>A table drawn in the picture, with a current row and a highlighted cell that other shapes can point at.</figcaption>
+</figure>
+
+<figure id="fig-timeaxis">
+<script>
+figure({ width: 720, height: 230 }, f => {
+  f.timeAxis([
+    { start: '2024-01-08', content: 'kickoff' }, { start: '2024-01-22', end: '2024-03-15', content: 'prototype' }, { start: '2024-02-12', content: 'first demo' },
+    { start: '2024-02-20', content: 'review' }, { start: '2024-03-18', end: '2024-05-10', content: 'build', color: 'green' }, { start: '2024-05-20', content: 'launch', color: 'orange' },
+  ]);
+});
+</script>
+<figcaption><code>f.timeAxis</code> reads vis-timeline's items: moments and spans on an axis of dates, labels kept clear of each other.</figcaption>
+</figure>
+
+<figure id="fig-sequence">
+<script>
+figure({ width: 720, height: 330, transition: 0.25 }, f => {
+  const talk = { participants: ['Browser', 'Server', 'Database'], messages: [
+    { from: 'Browser', to: 'Server', text: 'GET /notes' },
+    { from: 'Server', to: 'Database', text: 'SELECT * FROM notes' },
+    { note: 'rows are read from disk', over: 'Database' },
+    { from: 'Database', to: 'Server', text: '42 rows', type: 'dashed' },
+    { from: 'Server', to: 'Server', text: 'render HTML' },
+    { from: 'Server', to: 'Browser', text: '200 OK', type: 'dashed' },
+  ] };
+  const step = f.stepper(talk.messages.length, { label: 'Message' });
+  return () => { f.sequence(talk, { upTo: step.value + 1, current: step.value }); };
+});
+</script>
+<figcaption><code>f.sequence</code> in Mermaid's words: participants, messages (a reply dashed), a note, a message to itself. The stepper shows them one at a time.</figcaption>
+</figure>
+</section>

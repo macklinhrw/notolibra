@@ -1,0 +1,17 @@
+[package]
+name = "scene3d"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "A software rasterizer for the explainer format's 3D scenes (the `scene3d` frame shape of docs/learn-visuals.md): depth buffer, per-pixel lighting, supersampling; no gpui, no GPU"
+
+[dependencies]
+# The frame's `scene3d` shape and geometry buffers, read as the engine writes them.
+serde = { version = "1", features = ["derive"] }
+# Tiles are rasterized in parallel (MIT/Apache-2.0; already in the tree through fsrs).
+rayon = "1"
+
+[dev-dependencies]
+serde_json = "1"
+# The examples write PNGs to look at (MIT/Apache-2.0; already in the tree through canvas_core).
+png = "0.18"

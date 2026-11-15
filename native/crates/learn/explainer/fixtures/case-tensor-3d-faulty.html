@@ -1,0 +1,56 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Summing dims of a 3D tensor, as a block</title>
+<script src="explainer.js"></script>
+
+<figure>
+<script>
+figure({ width: 640, height: 360, controls: 'above' }, f => {
+  const T = [[[1,2,3,4],[2,1,1,1],[3,0,1,1]], [[3,1,0,2],[4,4,1,1],[6,2,2,4]]];
+  const pick = f.choice([['12', 'sum((1, 2))'], ['20', 'sum((2, 0))'], ['2', 'sum(2)']], { value: '12', label: 'keepdim=True, with' });
+  const squash = f.slider('collapse the summed dims', { min: 0, max: 1, step: 0.01, value: 0 });
+  const hues = ['blue', 'orange', 'green', 'pink', 'violet', 'cyan'];
+  const { THREE, scene, camera } = f.three({ fov: 40, position: [6.2, 3.6, 6.4], lookAt: [0, 0, 0] });
+  const mats = hues.map(h => new THREE.MeshStandardMaterial({ color: h }));
+  const geo = new THREE.BoxGeometry(0.86, 0.86, 0.86);
+  const S = 1.08, Z = 1.5;
+  const cubes = [];
+  T.forEach((yr, y) => yr.forEach((row, q) => row.forEach((v, a) => {
+    const m = new THREE.Mesh(geo, mats[0]);
+    scene.add(m);
+    cubes.push({ m, y, q, a, v, home: [(a - 1.5) * S, (1 - q) * S, (0.5 - y) * Z] });
+  })));
+  f.orbit(camera);
+  return () => {
+    const mode = pick.value, t = squash.value;
+    const gone = mode === '12' ? [0, 1] : mode === '20' ? [0, 2] : [0];   // home coordinates that collapse: x = dim 2, y = dim 1, z = dim 0
+    const group = c => mode === '12' ? c.y : mode === '20' ? c.q : c.y * 3 + c.q;
+    const totals = {}, at = {};
+    cubes.forEach(c => {
+      const g = group(c);
+      c.m.material = mats[g];
+      const p = c.home.map((h, i) => gone.includes(i) ? h * (1 - t) : h);
+      c.m.position.set(p[0], p[1], p[2]);
+      totals[g] = (totals[g] || 0) + c.v;
+      at[g] = c.home.map((h, i) => gone.includes(i) ? 0 : h);
+    });
+    f.render(scene, camera);
+    if (t < 0.5) {
+      f.label3d(new THREE.Vector3(0, -2.3, 0.5 * Z + 0.9), 'dim 2: options →', { 'font-size': 12, fill: 'muted', 'text-anchor': 'middle' });
+      f.label3d(new THREE.Vector3(-2.6, 0, 0.5 * Z + 0.5), 'dim 1: questions ↓', { 'font-size': 12, fill: 'muted', 'text-anchor': 'end' });
+      f.label3d(new THREE.Vector3(2.2, 2.1, 0.5 * Z), 'T[0]', { 'font-size': 13, fill: 'ink' });
+      f.label3d(new THREE.Vector3(2.2, 2.1, -0.5 * Z), 'T[1]', { 'font-size': 13, fill: 'ink' });
+      f.label3d(new THREE.Vector3(3.1, -1.8, 0), 'dim 0: years ↗', { 'font-size': 12, fill: 'muted' });
+    } else if (t > 0.9) {
+      Object.keys(totals).forEach(g => f.label3d(new THREE.Vector3(at[g][0], at[g][1], at[g][2]), String(totals[g]), { 'font-size': 14, fill: 'ink', 'text-anchor': 'middle', dy: 5 }));
+    }
+    const shape = mode === '12' ? '(2, 1, 1)' : mode === '20' ? '(1, 3, 1)' : '(2, 3, 1)';
+    const kept = mode === '12' ? 'one total per <b>year</b>' : mode === '20' ? 'one total per <b>question</b>, both years fused' : 'one total per <b>(year, question)</b> row';
+    f.readout(t < 0.5
+      ? `<code>T</code> has shape (2, 3, 4): two slabs of 3 rows by 4. Cubes of one colour will be added together. Slide to collapse.`
+      : `Totals of shape ${shape}: ${kept}. A summed dim is squeezed to length 1; a dim you didn't name keeps its length.`);
+  };
+});
+</script>
+<figcaption>Drag to turn the block. Pick the dims to sum, then slide: the summed dims flatten to length 1.</figcaption>
+</figure>

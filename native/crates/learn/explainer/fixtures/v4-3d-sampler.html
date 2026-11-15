@@ -1,0 +1,73 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Version 4 in 3D</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">Check</p>
+  <h1>Version 4 in 3D</h1>
+  <p class="byline">A Three.js scene and Plotly's 3D traces: the app's Learn check draws this page, turns it and zooms it.</p>
+</header>
+
+<figure id="fig-scene">
+<script>
+figure({ width: 640, height: 400 }, f => {
+  const { THREE, scene, camera } = f.three({ fov: 45, position: [4, 3, 5], lookAt: [0, 0.5, 0] });
+  // A lit mesh; a floor in a neutral, so it follows the theme; a line; points; a mesh seen through.
+  const box = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.4, 1.4), new THREE.MeshStandardMaterial({ color: 'blue' }));
+  box.position.set(0, 0.7, 0);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStandardMaterial({ color: 'raised', side: THREE.DoubleSide }));
+  floor.rotation.x = -Math.PI / 2;
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1.5, 32, 16), new THREE.MeshStandardMaterial({ color: 'orange', transparent: true, opacity: 0.35 }));
+  shell.position.set(0, 0.7, 0);
+  const turns = [], specks = [];
+  for (let i = 0; i < 60; i++) turns.push(new THREE.Vector3(Math.cos(i / 6) * 2.2, i / 30, Math.sin(i / 6) * 2.2));
+  for (let i = 0; i < 24; i++) specks.push(new THREE.Vector3(Math.cos(i * 2.4) * 2.6, 0.2 + (i % 5) * 0.4, Math.sin(i * 2.4) * 2.6));
+  const helix = new THREE.Line(new THREE.BufferGeometry().setFromPoints(turns), new THREE.LineBasicMaterial({ color: 'green', linewidth: 2 }));
+  const dots = new THREE.Points(new THREE.BufferGeometry().setFromPoints(specks), new THREE.PointsMaterial({ color: 'pink', size: 6, sizeAttenuation: false }));
+  scene.add(floor, box, shell, helix, dots, new THREE.AxesHelper(2.4));
+  const orbit = f.orbit(camera, { target: [0, 0.5, 0] });
+  let clicks = 0, over = false;
+  return () => {
+    // The scene is a shape like any other: it takes click and hover beside the orbit's drag and zoom.
+    f.render(scene, camera, { click: () => { clicks++; }, hover: x => { over = x != null; } });
+    // 2D shapes pinned to points of the scene: they turn with it.
+    f.label3d([0, 1.6, 0], 'the box');
+    f.label3d([2.4, 0, 0], '<b class="red">x</b> axis');
+    const corner = f.project([0.7, 1.4, 0.7], camera);
+    if (corner.visible) f.circle(corner.x, corner.y, 4, { fill: 'yellow', stroke: 'none' });
+    f.readout(`distance ${f.num(orbit.getDistance(), 3)} · clicks ${clicks} · over ${over ? 'yes' : 'no'}`);
+  };
+});
+</script>
+<figcaption>A scene after Three.js: drag to turn it, pinch (or ⌘-wheel) to zoom; a plain wheel scrolls the page.</figcaption>
+</figure>
+
+<figure id="fig-surface">
+<script>
+figure({ width: 640, height: 400 }, f => {
+  // Drawn once, in setup: it still turns, and still follows the theme.
+  const n = 24, x = [], y = [], z = [];
+  for (let i = 0; i < n; i++) { x.push(-2 + 4 * i / (n - 1)); y.push(-2 + 4 * i / (n - 1)); }
+  for (let j = 0; j < n; j++) z.push(x.map(v => Math.sin(v * 1.5) * Math.cos(y[j] * 1.5)));
+  f.plot([{ type: 'surface', x, y, z, colorscale: 'Viridis' }], { title: 'A surface', scene: { xaxis: { title: 'x' }, yaxis: { title: 'y' }, zaxis: { title: 'height' } } });
+});
+</script>
+<figcaption>Plotly's <code>surface</code>, in boxed axes.</figcaption>
+</figure>
+
+<figure id="fig-scatter">
+<script>
+figure({ width: 640, height: 360 }, f => {
+  const t = [...Array(40)].map((_, i) => i / 4);
+  f.plot([
+    { type: 'scatter3d', mode: 'lines', name: 'path', x: t.map(Math.cos), y: t.map(Math.sin), z: t.map(v => v / 4), line: { width: 3 } },
+    { type: 'scatter3d', mode: 'markers', name: 'samples', x: t.map(v => Math.cos(v) * 0.5), y: t.map(v => Math.sin(v) * 0.5), z: t.map(v => v / 4), marker: { size: 4 } },
+  ], { scene: { zaxis: { title: 'time' } } });
+});
+</script>
+<figcaption>Plotly's <code>scatter3d</code>: a line and markers.</figcaption>
+</figure>
+
+<p>Filler, so the page scrolls under a wheel that no scene takes.</p>
+<p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p>

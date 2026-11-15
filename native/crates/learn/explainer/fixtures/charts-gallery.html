@@ -1,0 +1,1019 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Charts gallery</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">Check</p>
+  <h1>Charts gallery</h1>
+  <p class="byline">Every trace type, layout feature and Chart.js option the format's charts read, each written as for Plotly.js or Chart.js. scripts/learn/explainer_charts.test.mjs draws every figure here and checks it.</p>
+</header>
+
+<section id="lines">
+<h2>Lines and points</h2>
+
+<figure id="fig-lines">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.plot([
+    { x: [1, 2, 3, 4, 5, 6], y: [2.3, 1.1, 0.7, 0.55, 0.5, 0.48], type: 'scatter', mode: 'lines+markers', name: 'train' },
+    { x: [1, 2, 3, 4, 5, 6], y: [2.4, 1.4, 1.0, 0.95, 0.97, 1.02], name: 'validation', line: { dash: 'dash', color: '#ff7f0e' } },
+  ], { title: { text: 'Loss by epoch' }, xaxis: { title: { text: 'epoch' } }, yaxis: { title: 'loss' } });
+});
+</script>
+<figcaption>Two lines, a title, axis titles and a legend.</figcaption>
+</figure>
+
+<figure id="fig-line-shapes">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const x = [0, 1, 2, 3, 4, 5, 6];
+  f.plot([
+    { x, y: [1, 3, 2, 4, 3, 5, 4], name: 'spline', line: { shape: 'spline', smoothing: 1.1 } },
+    { x, y: [6, 8, 7, 9, 8, 10, 9], name: 'hv', line: { shape: 'hv' }, mode: 'lines' },
+    { x, y: [11, 13, 12, 14, 13, 15, 14], name: 'vh', line: { shape: 'vh' }, mode: 'lines' },
+    { x, y: [16, 18, 17, 19, 18, 20, 19], name: 'hvh', line: { shape: 'hvh', dash: 'dot' }, mode: 'lines' },
+    { x, y: [21, 23, null, 24, 23, null, 24], name: 'gaps', mode: 'lines+markers' },
+    { x, y: [26, 28, null, 29, 28, null, 29], name: 'connectgaps', connectgaps: true },
+  ], { legend: { orientation: 'h' } });
+});
+</script>
+<figcaption>line.shape (spline, hv, vh, hvh), a line broken at missing values, and connectgaps.</figcaption>
+</figure>
+
+<figure id="fig-markers">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  const symbols = ['circle', 'square', 'diamond', 'cross', 'x', 'triangle-up', 'triangle-down', 'star', 'circle-open', 'square-open', 'diamond-open'];
+  f.plot(symbols.map((symbol, i) => ({
+    x: [1, 2, 3, 4], y: [i, i + 0.4, i + 0.1, i + 0.5], mode: 'markers', name: symbol,
+    marker: { symbol, size: 11, line: i === 0 ? { color: 'white', width: 1.5 } : undefined },
+  })), { legend: { orientation: 'v' }, yaxis: { showticklabels: false, zeroline: false }, xaxis: { dtick: 1 } });
+});
+</script>
+<figcaption>marker.symbol, marker.size and marker.line; a legend down the right.</figcaption>
+</figure>
+
+<figure id="fig-bubble">
+<script>
+figure({ width: 640, height: 320 }, f => {
+  f.plot([{
+    x: [27, 35, 42, 48, 56, 61, 68, 75], y: [58, 64, 69, 71, 74, 77, 79, 82], mode: 'markers',
+    text: ['Chad', 'Kenya', 'India', 'Egypt', 'Brazil', 'China', 'Chile', 'Japan'],
+    marker: { size: [16, 54, 1400, 110, 215, 1410, 19, 125], sizemode: 'area', sizeref: 1.2, color: [1.4, 4.2, 6.9, 11.0, 14.6, 17.6, 24.1, 41.2], colorscale: 'Viridis', showscale: true, colorbar: { title: { text: 'GDP per person' }, ticksuffix: 'k' } },
+  }], { xaxis: { title: 'urban population (%)' }, yaxis: { title: 'life expectancy' } });
+});
+</script>
+<figcaption>Bubbles: marker.size as an array with sizemode and sizeref, marker.color through a colorscale, and its colour bar.</figcaption>
+</figure>
+
+<figure id="fig-errors">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([
+    { x: [1, 2, 3, 4, 5], y: [2.1, 3.9, 6.2, 7.8, 10.1], mode: 'markers+text', name: 'measured', text: ['a', 'b', 'c', 'd', 'e'], textposition: 'top left',
+      error_y: { type: 'data', array: [0.4, 0.6, 0.5, 0.9, 0.7], arrayminus: [0.2, 0.3, 0.5, 0.4, 0.7], symmetric: false }, error_x: { type: 'percent', value: 4 } },
+    { x: [1, 2, 3, 4, 5], y: [2, 4, 6, 8, 10], mode: 'lines', name: 'model', line: { dash: 'dot' } },
+    { x: [1.5, 2.5, 3.5, 4.5], y: [1.2, 2.9, 4.6, 6.1], mode: 'markers+text', name: 'control', texttemplate: '%{y:.1f}', textposition: 'bottom center', error_y: { type: 'constant', value: 0.5 } },
+  ], { xaxis: { title: 'dose' }, yaxis: { title: 'response' } });
+});
+</script>
+<figcaption>error_x and error_y (data arrays, a percent, a constant), and text on points by textposition and texttemplate.</figcaption>
+</figure>
+
+<figure id="fig-fill">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const x = [1, 2, 3, 4, 5, 6, 7, 8];
+  f.plot([
+    { x, y: [3, 4, 3.5, 5, 4.5, 6, 5.5, 7], mode: 'lines', line: { width: 0 }, showlegend: false, name: 'low' },
+    { x, y: [5, 6.5, 6, 8, 7, 9, 8.5, 10], mode: 'lines', line: { width: 0 }, fill: 'tonexty', fillcolor: 'rgba(99, 110, 250, 0.25)', name: '90% interval' },
+    { x, y: [4, 5.2, 4.8, 6.4, 5.8, 7.5, 7, 8.6], name: 'forecast', line: { color: 'rgb(99, 110, 250)' } },
+    { x, y: [1, 1.4, 1.2, 2, 1.6, 2.4, 2.1, 2.9], name: 'baseline', fill: 'tozeroy', line: { color: 'seagreen' } },
+  ], { yaxis: { title: 'demand' } });
+});
+</script>
+<figcaption>fill: 'tonexty' (a band between two lines) and 'tozeroy'.</figcaption>
+</figure>
+
+<figure id="fig-stacked-area">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const x = ['2019', '2020', '2021', '2022', '2023', '2024'];
+  f.plot([
+    { x, y: [40, 38, 35, 30, 26, 22], name: 'coal', stackgroup: 'one' },
+    { x, y: [22, 23, 24, 24, 23, 22], name: 'gas', stackgroup: 'one' },
+    { x, y: [8, 11, 15, 20, 26, 33], name: 'solar', stackgroup: 'one' },
+    { x, y: [10, 12, 13, 15, 17, 19], name: 'wind', stackgroup: 'one' },
+  ], { yaxis: { title: 'TWh', ticksuffix: ' TWh' } });
+});
+</script>
+<figcaption>Stacked areas by stackgroup, on a category axis.</figcaption>
+</figure>
+
+<figure id="fig-toself">
+<script>
+figure({ width: 520, height: 300 }, f => {
+  f.plot([
+    { x: [1, 4, 5, 2, 1], y: [1, 1.5, 4, 4.5, 1], fill: 'toself', name: 'region A', mode: 'lines' },
+    { x: [5, 8, 7, 5], y: [2, 2.5, 5, 2], fill: 'toself', name: 'region B', mode: 'lines', fillcolor: 'rgba(239, 85, 59, 0.3)', line: { color: 'rgb(239, 85, 59)' } },
+    { x: [1.5, 2.5, 2, 3, 1], y: [5.5, 6, 6.5, 7, 7.5], fill: 'tozerox', name: 'profile', mode: 'lines' },
+  ], { xaxis: { range: [0, 9] }, yaxis: { range: [0, 8], scaleanchor: 'x' } });
+});
+</script>
+<figcaption>fill: 'toself' and 'tozerox', with equal scales (yaxis.scaleanchor).</figcaption>
+</figure>
+</section>
+
+<section id="axes">
+<h2>Axes</h2>
+
+<figure id="fig-log">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  const n = [10, 30, 100, 300, 1000, 3000, 10000, 100000, 1000000];
+  f.plot([
+    { x: n, y: n.map(v => v * Math.log2(v) * 2e-8), name: 'n log n' },
+    { x: n, y: n.map(v => v * v * 1e-9), name: 'n²' },
+  ], { xaxis: { type: 'log', title: 'input size' }, yaxis: { type: 'log', title: 'seconds' } });
+});
+</script>
+<figcaption>Log axes both ways.</figcaption>
+</figure>
+
+<figure id="fig-dates">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const days = Array.from({ length: 120 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10));
+  f.plot([
+    { x: days, y: days.map((_, i) => 100 + 12 * Math.sin(i / 9) + i * 0.3), name: 'price' },
+    { x: days, y: days.map((_, i) => 96 + i * 0.32), name: 'trend', line: { dash: 'dash' } },
+  ], { xaxis: { type: 'date' }, yaxis: { tickprefix: '$' } });
+});
+</script>
+<figcaption>A date axis from ISO strings: ticks on month starts, the year under the first.</figcaption>
+</figure>
+
+<figure id="fig-dates-hours">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  const start = Date.UTC(2024, 4, 6, 20), times = Array.from({ length: 91 }, (_, i) => start + i * 20 * 60000);
+  f.plot([{ x: times, y: times.map((_, i) => 40 + 30 * Math.sin(i / 12) ** 2), mode: 'lines', fill: 'tozeroy', name: 'requests' }],
+    { xaxis: { type: 'date', title: 'time (UTC)' }, yaxis: { title: 'requests per minute' } });
+});
+</script>
+<figcaption>A date axis from epoch milliseconds, across midnight: hours, with the day under each new one.</figcaption>
+</figure>
+
+<figure id="fig-date-format">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([{ x: ['2022-01-01', '2022-07-01', '2023-01-01', '2023-07-01', '2024-01-01', '2024-07-01'], y: [1200000, 1850000, 2400000, 2100000, 3300000, 4050000], type: 'bar', name: 'revenue' }],
+    { xaxis: { type: 'date', tickformat: '%b %Y', dtick: 'M6' }, yaxis: { tickformat: '$,.0f' }, bargap: 0.4 });
+});
+</script>
+<figcaption>tickformat: d3-time-format on a date axis ('%b %Y', with dtick: 'M6'), d3-format on a value axis ('$,.0f').</figcaption>
+</figure>
+
+<figure id="fig-tickformat">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([
+    { x: [0.05, 0.1, 0.2, 0.4, 0.6, 0.8, 0.95], y: [1234.5, 2890.1, 5400, 9120.75, 15300, 24810, 39999], mode: 'lines+markers', name: 'cost' },
+  ], { xaxis: { tickformat: '.0%', title: 'share of traffic', tick0: 0, dtick: 0.2 }, yaxis: { tickformat: '.2s', title: 'cost' } });
+});
+</script>
+<figcaption>tickformat '.0%' and '.2s', with tick0 and dtick.</figcaption>
+</figure>
+
+<figure id="fig-ticktext">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([{ x: [1, 2, 3, 4, 5, 6, 7], y: [3.1, 4.5, 2.2, 5.8, 6.1, 1.9, 0.8], type: 'bar', marker: { color: 'steelblue' } }],
+    { xaxis: { tickvals: [1, 2, 3, 4, 5, 6, 7], ticktext: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'], tickangle: -45 }, yaxis: { title: 'hours', autorange: 'reversed', zeroline: false } });
+});
+</script>
+<figcaption>tickvals with ticktext, tickangle (labels stay level: it asks for room), and a reversed axis.</figcaption>
+</figure>
+
+<figure id="fig-axis-lines">
+<script>
+figure({ width: 520, height: 260 }, f => {
+  const x = Array.from({ length: 41 }, (_, i) => -2 + i * 0.1);
+  f.plot([{ x, y: x.map(v => v ** 3 - 2 * v), mode: 'lines', name: 'x³ − 2x' }],
+    { xaxis: { showgrid: true, zeroline: true, showline: false, range: [-2, 2] }, yaxis: { showgrid: true, zeroline: true, showline: false, range: [-4, 4] } });
+});
+</script>
+<figcaption>Zero lines and a grid both ways, no axis lines, and ranges that cut the curve.</figcaption>
+</figure>
+
+<figure id="fig-categories-long">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([{ type: 'bar', x: ['Gradient descent', 'Stochastic gradient descent', 'Momentum', 'Nesterov momentum', 'Adagrad', 'RMSprop', 'Adam', 'AdamW with warm restarts'], y: [61, 74, 79, 81, 77, 84, 89, 91], text: [61, 74, 79, 81, 77, 84, 89, 91], textposition: 'auto' }],
+    { yaxis: { title: 'accuracy (%)', range: [0, 100] } });
+});
+</script>
+<figcaption>Long category names: wrapped where they fit, on two rows and cut where they don't; value text on the bars.</figcaption>
+</figure>
+
+<figure id="fig-second-axis">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  f.plot([
+    { x: months, y: [48, 41, 55, 62, 71, 38, 22, 25, 44, 68, 82, 77], type: 'bar', name: 'rainfall (mm)' },
+    { x: months, y: [4, 5, 8, 11, 15, 18, 21, 20, 17, 12, 8, 5], name: 'temperature (°C)', yaxis: 'y2', line: { color: 'tomato' } },
+  ], { yaxis: { title: 'rainfall (mm)' }, yaxis2: { title: 'temperature (°C)', overlaying: 'y', side: 'right', range: [0, 25] }, legend: { orientation: 'h', y: -0.2 } });
+});
+</script>
+<figcaption>A second y axis (yaxis2 overlaying y, on the right), and a legend along the bottom.</figcaption>
+</figure>
+</section>
+
+<section id="layout">
+<h2>Layout</h2>
+
+<figure id="fig-annotations">
+<script>
+figure({ width: 640, height: 320 }, f => {
+  const x = Array.from({ length: 25 }, (_, i) => i);
+  f.plot([{ x, y: x.map(v => 20 + 8 * Math.sin(v / 3) + (v > 15 ? (v - 15) * 3 : 0)), mode: 'lines', name: 'latency' }], {
+    yaxis: { title: 'latency (ms)', range: [0, 60] }, xaxis: { title: 'hour' },
+    shapes: [
+      { type: 'rect', xref: 'x', yref: 'paper', x0: 16, x1: 24, y0: 0, y1: 1, fillcolor: 'rgba(239, 85, 59, 0.15)', line: { width: 0 }, layer: 'below' },
+      { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 40, y1: 40, line: { color: 'red', width: 1.5, dash: 'dash' } },
+      { type: 'circle', x0: 4, x1: 6, y0: 24, y1: 32, line: { color: 'green' } },
+    ],
+    annotations: [
+      { x: 20, y: 43, text: 'deploy at 16:00<br>latency climbs', showarrow: true, ax: -70, ay: -34 },
+      { xref: 'paper', yref: 'paper', x: 1, y: 1, xanchor: 'right', yanchor: 'top', text: 'incident window', showarrow: false, font: { color: 'red' } },
+      { x: 2, y: 40, text: 'limit', showarrow: false, yanchor: 'bottom', font: { size: 11, color: 'red' } },
+    ],
+  });
+});
+</script>
+<figcaption>annotations (with an arrow, by axis and by paper) and shapes (a band below the line, a threshold line across, a circle).</figcaption>
+</figure>
+
+<figure id="fig-legend-wrap">
+<script>
+figure({ width: 520, height: 300 }, f => {
+  const names = ['Linear regression', 'Ridge', 'Lasso', 'Random forest', 'Gradient boosting', 'k nearest neighbours', 'Support vector machine', 'Neural network', 'Naive Bayes'];
+  f.plot(names.map((name, i) => ({ x: [1, 2, 3, 4, 5], y: [1, 2, 3, 4, 5].map(v => Math.log(v + 1) * (1 + i * 0.25)), name })), { xaxis: { title: 'training set size (thousands)' } });
+});
+</script>
+<figcaption>A legend that wraps onto rows, and more series than hues.</figcaption>
+</figure>
+
+<figure id="fig-legend-inside">
+<script>
+figure({ width: 520, height: 280 }, f => {
+  const x = Array.from({ length: 30 }, (_, i) => i / 3);
+  f.plot([
+    { x, y: x.map(v => Math.exp(-v / 3)), name: 'decay', mode: 'lines' },
+    { x, y: x.map(v => 1 - Math.exp(-v / 3)), name: 'growth', mode: 'lines' },
+  ], { legend: { x: 0.98, y: 0.5, xanchor: 'right' }, margin: { l: 60, r: 30, t: 20, b: 40 }, title: 'Two exponentials' });
+});
+</script>
+<figcaption>A legend inside the plot, and margins given by the page.</figcaption>
+</figure>
+
+<figure id="fig-subplots">
+<script>
+figure({ width: 760, height: 460 }, f => {
+  const x = Array.from({ length: 40 }, (_, i) => i / 4);
+  f.plot([
+    { x, y: x.map(Math.sin), name: 'sin', mode: 'lines' },
+    { x, y: x.map(v => Math.cos(v) * 100), name: 'cos × 100', mode: 'lines', xaxis: 'x2', yaxis: 'y2' },
+    { x: ['a', 'b', 'c', 'd'], y: [4, 7, 2, 5], type: 'bar', name: 'counts', xaxis: 'x3', yaxis: 'y3' },
+    { x: [1, 2, 3, 4, 5, 6], y: [1, 4, 9, 16, 25, 36], mode: 'markers', name: 'squares', xaxis: 'x4', yaxis: 'y4' },
+  ], {
+    grid: { rows: 2, columns: 2, pattern: 'independent' },
+    yaxis: { title: 'sin x' }, yaxis2: { title: 'cos x' }, xaxis3: { title: 'group' }, xaxis4: { title: 'n' }, yaxis4: { title: 'n²' },
+    annotations: [{ text: 'counts by group', xref: 'x3 domain', yref: 'y3 domain', x: 0, y: 1, xanchor: 'left', yanchor: 'bottom', showarrow: false, font: { size: 12, color: 'gray' } }],
+  });
+});
+</script>
+<figcaption>Subplots through layout.grid with pattern: 'independent': xaxis2/yaxis2…, and traces naming theirs.</figcaption>
+</figure>
+
+<figure id="fig-subplots-coupled">
+<script>
+figure({ width: 640, height: 400 }, f => {
+  const days = Array.from({ length: 60 }, (_, i) => new Date(Date.UTC(2024, 2, 1 + i)).toISOString().slice(0, 10));
+  f.plot([
+    { x: days, y: days.map((_, i) => 50 + 10 * Math.sin(i / 6) + i * 0.2), name: 'price', mode: 'lines' },
+    { x: days, y: days.map((_, i) => 900 + 600 * Math.abs(Math.sin(i / 4))), name: 'volume', type: 'bar', yaxis: 'y2' },
+  ], { grid: { rows: 2, columns: 1 }, yaxis: { title: 'price' }, yaxis2: { title: 'volume' }, showlegend: false });
+});
+</script>
+<figcaption>A grid without a pattern shares the x axis down its column: two rows, one date axis.</figcaption>
+</figure>
+
+<figure id="fig-subplots-domain">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([
+    { x: [1, 2, 3, 4], y: [10, 15, 13, 17], name: 'left' },
+    { x: [20, 30, 40, 50], y: [5, 1, 6, 3], name: 'right', xaxis: 'x2', yaxis: 'y2' },
+  ], { xaxis: { domain: [0, 0.45] }, xaxis2: { domain: [0.55, 1] }, yaxis2: { anchor: 'x2' } });
+});
+</script>
+<figcaption>Side by side through axis domains, as older Plotly code writes subplots.</figcaption>
+</figure>
+
+<figure id="fig-small">
+<script>
+figure({ width: 320, height: 200 }, f => {
+  f.plot([
+    { x: ['Q1', 'Q2', 'Q3', 'Q4'], y: [12000, 18500, 16200, 24100], type: 'bar', name: 'this year' },
+    { x: ['Q1', 'Q2', 'Q3', 'Q4'], y: [10100, 13900, 17000, 19800], type: 'bar', name: 'last year' },
+  ], { title: 'Sales', yaxis: { title: 'units' } });
+});
+</script>
+<figcaption>The smallest size the charts are made for: 320 × 200.</figcaption>
+</figure>
+
+<figure id="fig-large" class="wide">
+<script>
+figure({ width: 1200, height: 600 }, f => {
+  const x = Array.from({ length: 200 }, (_, i) => i);
+  f.plot([0, 1, 2, 3].map(k => ({ x, y: x.map(v => Math.sin(v / (8 + 3 * k)) * (1 + k) + k * 2 + wobble(v + k * 50)), name: `sensor ${k + 1}`, mode: 'lines' })),
+    { title: 'Four sensors over two hundred samples', xaxis: { title: 'sample' }, yaxis: { title: 'reading' }, hovermode: 'x unified' });
+});
+</script>
+<figcaption>The largest: 1200 × 600, with hovermode: 'x unified'.</figcaption>
+</figure>
+</section>
+
+<section id="bars">
+<h2>Bars</h2>
+
+<figure id="fig-bar-group">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const x = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  f.plot([
+    { x, y: [20, 14, 23, 25, 22], type: 'bar', name: 'walk' },
+    { x, y: [12, 18, 29, 14, 9], type: 'bar', name: 'cycle' },
+    { x, y: [5, 9, 4, 11, 16], type: 'bar', name: 'swim' },
+  ], { barmode: 'group', yaxis: { title: 'minutes' } });
+});
+</script>
+<figcaption>barmode: 'group'.</figcaption>
+</figure>
+
+<figure id="fig-bar-stack">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  const x = ['2021', '2022', '2023', '2024'];
+  f.plot([
+    { x, y: [120, 150, 170, 210], type: 'bar', name: 'subscriptions', text: [120, 150, 170, 210], textposition: 'inside' },
+    { x, y: [80, 70, 95, 100], type: 'bar', name: 'services', text: [80, 70, 95, 100], textposition: 'inside' },
+    { x, y: [30, 45, 40, 65], type: 'bar', name: 'hardware', text: [30, 45, 40, 65], textposition: 'inside' },
+  ], { barmode: 'stack', yaxis: { title: 'revenue ($k)' }, bargap: 0.35 });
+});
+</script>
+<figcaption>barmode: 'stack', with text inside each piece and bargap.</figcaption>
+</figure>
+
+<figure id="fig-bar-relative">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const x = ['Q1', 'Q2', 'Q3', 'Q4'];
+  f.plot([
+    { x, y: [30, 42, 38, 51], type: 'bar', name: 'income' },
+    { x, y: [12, 9, 15, 11], type: 'bar', name: 'grants' },
+    { x, y: [-22, -30, -27, -35], type: 'bar', name: 'costs', marker: { color: 'crimson' } },
+    { x, y: [-5, -4, -8, -6], type: 'bar', name: 'tax', marker: { color: 'orange' } },
+  ], { barmode: 'relative' });
+});
+</script>
+<figcaption>barmode: 'relative': negative values stack below zero.</figcaption>
+</figure>
+
+<figure id="fig-bar-norm">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  const y = ['Phone', 'Tablet', 'Laptop'];
+  f.plot([
+    { y, x: [62, 35, 18], type: 'bar', orientation: 'h', name: 'under 30' },
+    { y, x: [28, 40, 42], type: 'bar', orientation: 'h', name: '30 to 60' },
+    { y, x: [10, 25, 40], type: 'bar', orientation: 'h', name: 'over 60' },
+  ], { barmode: 'stack', barnorm: 'percent', xaxis: { ticksuffix: '%' } });
+});
+</script>
+<figcaption>Horizontal stacked bars, each brought to 100% by barnorm.</figcaption>
+</figure>
+
+<figure id="fig-bar-h">
+<script>
+figure({ width: 640, height: 320 }, f => {
+  f.plot([{
+    type: 'bar', orientation: 'h',
+    y: ['Parsing the request', 'Authentication', 'Database query', 'Rendering the template', 'Compression', 'Network'],
+    x: [3.2, 11.5, 48.9, 21.4, 6.3, 34.8], text: [3.2, 11.5, 48.9, 21.4, 6.3, 34.8], texttemplate: '%{x:.1f} ms', textposition: 'auto',
+    marker: { color: [3.2, 11.5, 48.9, 21.4, 6.3, 34.8], colorscale: 'Blues' },
+  }], { xaxis: { title: 'time (ms)' }, yaxis: { autorange: 'reversed' } });
+});
+</script>
+<figcaption>orientation: 'h', with value text inside the bars that have room and beside those that don't, and marker.color through a scale.</figcaption>
+</figure>
+
+<figure id="fig-bar-overlay">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([
+    { x: [1, 2, 3, 4, 5, 6], y: [5, 9, 14, 12, 7, 3], type: 'bar', name: 'before', opacity: 0.6 },
+    { x: [1, 2, 3, 4, 5, 6], y: [2, 6, 10, 15, 11, 6], type: 'bar', name: 'after', opacity: 0.6 },
+  ], { barmode: 'overlay', xaxis: { title: 'score' } });
+});
+</script>
+<figcaption>barmode: 'overlay' with opacity, on a number axis.</figcaption>
+</figure>
+
+<figure id="fig-waterfall">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([{
+    type: 'waterfall', x: ['Sales', 'Consulting', 'Net revenue', 'Purchases', 'Other expenses', 'Profit before tax'],
+    measure: ['relative', 'relative', 'total', 'relative', 'relative', 'total'], y: [60, 80, 0, -40, -20, 0],
+    text: ['+60', '+80', '', '−40', '−20', 'Total'], textposition: 'outside', connector: { line: { color: 'rgb(63, 63, 63)' } },
+  }], { title: { text: 'Profit and loss, 2024' }, yaxis: { title: '$k' } });
+});
+</script>
+<figcaption>A waterfall: relative steps and totals, with connectors.</figcaption>
+</figure>
+
+<figure id="fig-funnel">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([{ type: 'funnel', y: ['Visited the site', 'Downloaded', 'Signed up', 'Asked for a price', 'Paid'], x: [39000, 27400, 20600, 11000, 2000], textinfo: 'value+percent initial' }]);
+});
+</script>
+<figcaption>A funnel, with textinfo: 'value+percent initial'.</figcaption>
+</figure>
+
+<figure id="fig-candlestick">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  const days = Array.from({ length: 30 }, (_, i) => new Date(Date.UTC(2024, 5, 3 + i)).toISOString().slice(0, 10));
+  let p = 100;
+  const open = [], high = [], low = [], close = [];
+  days.forEach((_, i) => { const o = p, c = o + 6 * wobble(i * 3 + 1), h = Math.max(o, c) + 1 + Math.abs(wobble(i * 7 + 2)) * 3, l = Math.min(o, c) - 1 - Math.abs(wobble(i * 5 + 3)) * 3; open.push(o); close.push(c); high.push(h); low.push(l); p = c; });
+  f.plot([{ type: 'candlestick', x: days, open, high, low, close, name: 'ACME' }], { xaxis: { rangeslider: { visible: false } }, yaxis: { title: 'price' } });
+});
+</script>
+<figcaption>Candlesticks on a date axis.</figcaption>
+</figure>
+
+<figure id="fig-ohlc">
+<script>
+figure({ width: 520, height: 260 }, f => {
+  f.plot([{ type: 'ohlc', x: ['2024-03-04', '2024-03-05', '2024-03-06', '2024-03-07', '2024-03-08', '2024-03-11', '2024-03-12', '2024-03-13'],
+    open: [33, 33.3, 33.5, 33.1, 34.3, 34.6, 34.9, 34.4], high: [33.1, 33.6, 33.7, 34.2, 34.8, 35.2, 35.0, 34.9], low: [32.7, 32.9, 33.0, 33.1, 34.0, 34.4, 34.1, 33.8], close: [33, 33.4, 33.2, 34.1, 34.6, 35.0, 34.3, 34.0] }]);
+});
+</script>
+<figcaption>OHLC bars.</figcaption>
+</figure>
+</section>
+
+<section id="distributions">
+<h2>Distributions</h2>
+
+<figure id="fig-histogram">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.plot([{ x: bell(400, 1, 170, 9), type: 'histogram', nbinsx: 24, name: 'height' }], { xaxis: { title: 'height (cm)' }, yaxis: { title: 'people' } });
+});
+</script>
+<figcaption>A histogram with nbinsx.</figcaption>
+</figure>
+
+<figure id="fig-histogram-overlay">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.plot([
+    { x: bell(300, 2, 0, 1), type: 'histogram', name: 'control', opacity: 0.6, xbins: { start: -4, end: 6, size: 0.5 } },
+    { x: bell(300, 3, 1.5, 1.2), type: 'histogram', name: 'treated', opacity: 0.6, xbins: { start: -4, end: 6, size: 0.5 } },
+  ], { barmode: 'overlay', xaxis: { title: 'effect' } });
+});
+</script>
+<figcaption>Two histograms overlaid with opacity, on bins given by xbins.</figcaption>
+</figure>
+
+<figure id="fig-histogram-cumulative">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([{ x: bell(500, 4, 50, 15), type: 'histogram', histnorm: 'probability', cumulative: { enabled: true }, name: 'scores', marker: { color: 'mediumpurple' } }],
+    { xaxis: { title: 'score' }, yaxis: { title: 'share at or below', tickformat: '.0%' } });
+});
+</script>
+<figcaption>histnorm: 'probability' with cumulative.enabled.</figcaption>
+</figure>
+
+<figure id="fig-histogram2d">
+<script>
+figure({ width: 520, height: 340 }, f => {
+  const x = bell(1500, 5, 0, 1), y = bell(1500, 6, 0, 1).map((v, i) => v * 0.6 + x[i] * 0.7);
+  f.plot([{ x, y, type: 'histogram2d', nbinsx: 24, nbinsy: 24, colorscale: 'Blues', colorbar: { title: 'count' } }], { xaxis: { title: 'x' }, yaxis: { title: 'y' } });
+});
+</script>
+<figcaption>A two-way histogram.</figcaption>
+</figure>
+
+<figure id="fig-box">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.plot([
+    { y: bell(60, 7, 52, 8), type: 'box', name: 'Class A', boxpoints: 'all', jitter: 0.4, pointpos: -1.8 },
+    { y: [...bell(60, 8, 60, 6), 95, 22], type: 'box', name: 'Class B', boxmean: true },
+    { y: bell(60, 9, 48, 12), type: 'box', name: 'Class C', boxmean: 'sd', boxpoints: false },
+  ], { yaxis: { title: 'score' }, showlegend: false });
+});
+</script>
+<figcaption>Box plots: all points beside the box, outliers past the whiskers, the mean, the mean with a standard deviation.</figcaption>
+</figure>
+
+<figure id="fig-box-grouped">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  const day = [...Array(20).fill('Thu'), ...Array(20).fill('Fri'), ...Array(20).fill('Sat')];
+  f.plot([
+    { x: day, y: bell(60, 10, 18, 5), type: 'box', name: 'lunch' },
+    { x: day, y: bell(60, 11, 24, 7), type: 'box', name: 'dinner' },
+  ], { boxmode: 'group', yaxis: { title: 'bill ($)' } });
+});
+</script>
+<figcaption>Boxes grouped by x, with boxmode: 'group'.</figcaption>
+</figure>
+
+<figure id="fig-box-h">
+<script>
+figure({ width: 640, height: 240 }, f => {
+  f.plot([
+    { x: bell(80, 12, 320, 40), type: 'box', name: 'Server A' },
+    { x: bell(80, 13, 280, 70), type: 'box', name: 'Server B' },
+    { x: bell(80, 14, 400, 30), type: 'box', name: 'Server C' },
+  ], { xaxis: { title: 'response time (ms)' }, showlegend: false });
+});
+</script>
+<figcaption>Horizontal boxes (values on x).</figcaption>
+</figure>
+
+<figure id="fig-violin">
+<script>
+figure({ width: 640, height: 320 }, f => {
+  f.plot([
+    { y: bell(120, 15, 5.0, 0.35), type: 'violin', name: 'setosa', box: { visible: true }, meanline: { visible: true } },
+    { y: bell(120, 16, 5.9, 0.5), type: 'violin', name: 'versicolor', box: { visible: true }, meanline: { visible: true } },
+    { y: bell(120, 17, 6.6, 0.65), type: 'violin', name: 'virginica', box: { visible: true }, meanline: { visible: true }, points: 'all', jitter: 0.3 },
+  ], { yaxis: { title: 'sepal length (cm)' }, showlegend: false });
+});
+</script>
+<figcaption>Violins: a kernel density, with an inner box, a mean line, and all points.</figcaption>
+</figure>
+
+<figure id="fig-violin-split">
+<script>
+figure({ width: 520, height: 300 }, f => {
+  const day = [...Array(40).fill('Sat'), ...Array(40).fill('Sun')];
+  f.plot([
+    { x: day, y: bell(80, 18, 20, 6), type: 'violin', name: 'smoker', side: 'negative', meanline: { visible: true } },
+    { x: day, y: bell(80, 19, 17, 4), type: 'violin', name: 'non-smoker', side: 'positive', meanline: { visible: true } },
+  ], { violinmode: 'overlay', yaxis: { title: 'bill ($)' } });
+});
+</script>
+<figcaption>Split violins with side: 'negative' and 'positive'.</figcaption>
+</figure>
+</section>
+
+<section id="fields">
+<h2>A quantity over a plane</h2>
+
+<figure id="fig-heatmap">
+<script>
+figure({ width: 520, height: 320 }, f => {
+  f.plot([{
+    type: 'heatmap', x: ['cat', 'dog', 'bird', 'fish'], y: ['cat', 'dog', 'bird', 'fish'],
+    z: [[46, 3, 1, 0], [5, 41, 2, 2], [2, 1, 44, 3], [0, 2, 4, 44]], texttemplate: '%{z}', colorscale: 'Blues', xgap: 2, ygap: 2,
+  }], { xaxis: { title: 'predicted' }, yaxis: { title: 'actual', autorange: 'reversed' } });
+});
+</script>
+<figcaption>A small heat map: a rectangle per cell with its value, gaps, and category axes (a confusion matrix).</figcaption>
+</figure>
+
+<figure id="fig-heatmap-large">
+<script>
+figure({ width: 640, height: 340 }, f => {
+  const x = Array.from({ length: 80 }, (_, i) => -4 + i * 0.1), y = Array.from({ length: 50 }, (_, j) => -2.5 + j * 0.1);
+  f.plot([{ type: 'heatmap', x, y, z: y.map(b => x.map(a => Math.sin(a) * Math.cos(b * 1.5) + a * 0.1)), colorscale: 'RdBu', zmid: 0, colorbar: { title: { text: 'f(x, y)' } } }],
+    { xaxis: { title: 'x' }, yaxis: { title: 'y' } });
+});
+</script>
+<figcaption>A large heat map (4,000 cells) is one picture; zmid centres a diverging scale on zero.</figcaption>
+</figure>
+
+<figure id="fig-heatmap-stops">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  const hours = Array.from({ length: 24 }, (_, i) => `${i}:00`), days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  f.plot([{ type: 'heatmap', x: hours, y: days, z: days.map((_, d) => hours.map((_, h) => Math.max(0, Math.round(40 * Math.exp(-((h - (d > 4 ? 14 : 9)) ** 2) / 18) + 25 * Math.exp(-((h - 18) ** 2) / 8) * (d > 4 ? 0.4 : 1))))),
+    colorscale: [[0, 'rgb(255,255,255)'], [0.5, 'rgb(253,174,97)'], [1, 'rgb(215,25,28)']], zmin: 0, zmax: 60, showscale: true }], { yaxis: { autorange: 'reversed' } });
+});
+</script>
+<figcaption>A colour scale from stops, zmin and zmax, and tick labels thinned to fit.</figcaption>
+</figure>
+
+<figure id="fig-contour">
+<script>
+figure({ width: 560, height: 360 }, f => {
+  const x = Array.from({ length: 41 }, (_, i) => -2 + i * 0.1), y = Array.from({ length: 41 }, (_, j) => -1 + j * 0.1);
+  f.plot([{ type: 'contour', x, y, z: y.map(b => x.map(a => (1 - a) ** 2 + 10 * (b - a * a) ** 2)), colorscale: 'Viridis', contours: { start: 5, end: 100, size: 10, showlabels: true }, colorbar: { title: 'loss' } }],
+    { xaxis: { title: 'w₁' }, yaxis: { title: 'w₂' } });
+});
+</script>
+<figcaption>Filled contours with labelled levels (the Rosenbrock valley).</figcaption>
+</figure>
+
+<figure id="fig-contour-lines">
+<script>
+figure({ width: 520, height: 320 }, f => {
+  const x = Array.from({ length: 31 }, (_, i) => -3 + i * 0.2), y = Array.from({ length: 31 }, (_, j) => -3 + j * 0.2);
+  const ax = f.plot([{ type: 'contour', x, y, z: y.map(b => x.map(a => a * a + 2 * b * b)), contours: { coloring: 'lines', showlabels: true }, ncontours: 8, line: { width: 2 }, showscale: false }],
+    { xaxis: { title: 'x' }, yaxis: { title: 'y', scaleanchor: 'x' } });
+  // On top of the chart, through the axes it gives back: three steps of descent.
+  const path = [[2.4, 2.2], [1.6, 0.9], [0.9, 0.3], [0.3, 0.05]];
+  f.polyline(path.map(([a, b]) => [ax.x(a), ax.y(b)]), { stroke: 'ink', 'stroke-width': 2, 'marker-end': 'arrow' });
+  f.circle(ax.x(2.4), ax.y(2.2), 4, { fill: 'ink', stroke: 'none' });
+});
+</script>
+<figcaption>Contour lines coloured by level (contours.coloring: 'lines'), with a path drawn on the axes the chart gives back.</figcaption>
+</figure>
+
+<figure id="fig-contour-heatmap">
+<script>
+figure({ width: 520, height: 320 }, f => {
+  const x = Array.from({ length: 25 }, (_, i) => i / 4), y = Array.from({ length: 21 }, (_, j) => j / 4);
+  f.plot([{ type: 'contour', x, y, z: y.map(b => x.map(a => Math.sin(a) + Math.cos(b))), colorscale: 'Plasma', contours: { coloring: 'heatmap' }, ncontours: 10 }]);
+});
+</script>
+<figcaption>contours.coloring: 'heatmap': a smooth field under the lines.</figcaption>
+</figure>
+</section>
+
+<section id="polar">
+<h2>Polar</h2>
+
+<figure id="fig-radar">
+<script>
+figure({ width: 520, height: 360 }, f => {
+  const theta = ['Speed', 'Strength', 'Stamina', 'Technique', 'Tactics', 'Speed'];
+  f.plot([
+    { type: 'scatterpolar', r: [8, 5, 6, 9, 7, 8], theta, fill: 'toself', name: 'Ada' },
+    { type: 'scatterpolar', r: [5, 9, 8, 4, 6, 5], theta, fill: 'toself', name: 'Grace' },
+  ], { polar: { radialaxis: { visible: true, range: [0, 10] } } });
+});
+</script>
+<figcaption>A radar chart: scatterpolar with fill: 'toself' over named angles.</figcaption>
+</figure>
+
+<figure id="fig-polar-line">
+<script>
+figure({ width: 420, height: 340 }, f => {
+  const theta = Array.from({ length: 181 }, (_, i) => i * 2);
+  f.plot([{ type: 'scatterpolar', mode: 'lines', theta, r: theta.map(t => Math.abs(Math.cos(2 * t * Math.PI / 180))), name: '|cos 2θ|' }], { polar: { angularaxis: { dtick: 45 }, radialaxis: { dtick: 0.5 } } });
+});
+</script>
+<figcaption>A polar curve over degrees, with angular and radial ticks.</figcaption>
+</figure>
+
+<figure id="fig-barpolar">
+<script>
+figure({ width: 520, height: 360 }, f => {
+  const theta = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  f.plot([
+    { type: 'barpolar', theta, r: [8, 4, 3, 2, 5, 9, 12, 10], name: 'under 5 m/s' },
+    { type: 'barpolar', theta, r: [5, 2, 1, 1, 3, 6, 9, 7], name: '5 to 10 m/s' },
+    { type: 'barpolar', theta, r: [2, 1, 0, 0, 1, 3, 5, 3], name: 'over 10 m/s' },
+  ], { polar: { angularaxis: { direction: 'clockwise', rotation: 90 }, radialaxis: { ticksuffix: '%' } }, legend: { orientation: 'h' } });
+});
+</script>
+<figcaption>A wind rose: stacked barpolar, north at the top, clockwise.</figcaption>
+</figure>
+</section>
+
+<section id="parts">
+<h2>Parts, flows and single numbers</h2>
+
+<figure id="fig-pie">
+<script>
+figure({ width: 520, height: 300 }, f => {
+  f.plot([{ type: 'pie', labels: ['Rent', 'Food', 'Transport', 'Savings', 'Fun', 'Phone'], values: [1200, 450, 180, 400, 150, 45], textinfo: 'label+percent', pull: [0, 0, 0, 0.15, 0, 0], hole: 0.4 }], { title: 'A month\'s budget', showlegend: false });
+});
+</script>
+<figcaption>A pie with a hole, textinfo: 'label+percent' (inside where it fits, outside where not) and one slice pulled out.</figcaption>
+</figure>
+
+<figure id="fig-pie-order">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.plot([
+    { type: 'pie', labels: ['Yes', 'No', 'Unsure'], values: [52, 31, 17], name: 'sorted', domain: { row: 0, column: 0 }, title: { text: 'as Plotly sorts' } },
+    { type: 'pie', labels: ['Yes', 'No', 'Unsure'], values: [52, 31, 17], name: 'in order', sort: false, direction: 'clockwise', rotation: 90, domain: { row: 0, column: 1 }, textinfo: 'value', title: { text: 'sort: false, clockwise, rotation: 90' } },
+  ], { grid: { rows: 1, columns: 2 } });
+});
+</script>
+<figcaption>Two pies in a grid: Plotly's order (largest first, anticlockwise), and the page's own (sort, direction, rotation).</figcaption>
+</figure>
+
+<figure id="fig-sankey">
+<script>
+figure({ width: 640, height: 340 }, f => {
+  f.plot([{
+    type: 'sankey', node: { label: ['Coal', 'Gas', 'Solar', 'Wind', 'Electricity', 'Heat', 'Homes', 'Industry', 'Losses'], pad: 14, thickness: 16 },
+    link: { source: [0, 0, 1, 1, 2, 3, 4, 4, 4, 5, 5], target: [4, 5, 4, 5, 4, 4, 6, 7, 8, 6, 7], value: [30, 10, 20, 15, 12, 18, 35, 30, 15, 15, 10] },
+    valuesuffix: ' TWh',
+  }]);
+});
+</script>
+<figcaption>A sankey diagram: what flows in flows out.</figcaption>
+</figure>
+
+<figure id="fig-treemap">
+<script>
+figure({ width: 640, height: 340 }, f => {
+  f.plot([{
+    type: 'treemap', branchvalues: 'total', textinfo: 'label+value',
+    labels: ['Disk', 'Photos', 'Code', 'Music', '2023', '2024', 'Raw', 'node_modules', 'target', 'src', 'Lossless', 'MP3'],
+    parents: ['', 'Disk', 'Disk', 'Disk', 'Photos', 'Photos', 'Photos', 'Code', 'Code', 'Code', 'Music', 'Music'],
+    values: [500, 230, 180, 90, 60, 80, 90, 95, 70, 15, 65, 25],
+  }]);
+});
+</script>
+<figcaption>A treemap from labels and parents, with branchvalues: 'total'.</figcaption>
+</figure>
+
+<figure id="fig-sunburst">
+<script>
+figure({ width: 520, height: 380 }, f => {
+  f.plot([{
+    type: 'sunburst',
+    labels: ['Animals', 'Mammals', 'Birds', 'Fish', 'Cats', 'Dogs', 'Whales', 'Owls', 'Finches', 'Sharks', 'Rays', 'Lions', 'Tigers'],
+    parents: ['', 'Animals', 'Animals', 'Animals', 'Mammals', 'Mammals', 'Mammals', 'Birds', 'Birds', 'Fish', 'Fish', 'Cats', 'Cats'],
+    values: [0, 0, 0, 0, 4, 12, 6, 5, 9, 7, 3, 5, 6],
+  }]);
+});
+</script>
+<figcaption>A sunburst: the same hierarchy shape, in rings.</figcaption>
+</figure>
+
+<figure id="fig-indicators">
+<script>
+figure({ width: 760, height: 220 }, f => {
+  f.plot([
+    { type: 'indicator', mode: 'number+delta', value: 1284, number: { prefix: '$', valueformat: ',.0f' }, delta: { reference: 1100, relative: true }, title: { text: 'Revenue today' }, domain: { row: 0, column: 0 } },
+    { type: 'indicator', mode: 'gauge+number+delta', value: 72, delta: { reference: 65 }, title: { text: 'CPU (%)' }, domain: { row: 0, column: 1 },
+      gauge: { axis: { range: [0, 100] }, bar: { color: 'royalblue' }, steps: [{ range: [0, 60], color: 'lightgreen' }, { range: [60, 85], color: 'khaki' }, { range: [85, 100], color: 'salmon' }], threshold: { value: 90, line: { color: 'red', width: 3 } } } },
+    { type: 'indicator', mode: 'gauge+number', value: 0.37, number: { valueformat: '.0%' }, title: { text: 'Quota used' }, gauge: { axis: { range: [0, 1] } }, domain: { row: 0, column: 2 } },
+  ], { grid: { rows: 1, columns: 3 } });
+});
+</script>
+<figcaption>Indicators: a number with its change, a gauge with steps and a threshold, a plain gauge.</figcaption>
+</figure>
+
+<figure id="fig-bullet">
+<script>
+figure({ width: 640, height: 110 }, f => {
+  f.plot([{ type: 'indicator', mode: 'number+gauge+delta', value: 180, delta: { reference: 200 }, title: { text: 'Profit' },
+    gauge: { shape: 'bullet', axis: { range: [0, 300] }, threshold: { value: 230, line: { color: 'black', width: 2 } }, steps: [{ range: [0, 150], color: 'gray' }, { range: [150, 250], color: 'lightgray' }] } }]);
+});
+</script>
+<figcaption>A bullet gauge.</figcaption>
+</figure>
+
+<figure id="fig-table">
+<script>
+figure({ width: 640, height: 220 }, f => {
+  f.plot([{ type: 'table',
+    header: { values: ['Optimizer', 'Learning rate', 'Epochs', 'Accuracy'] },
+    cells: { values: [['SGD', 'Momentum', 'RMSprop', 'Adam', 'AdamW'], [0.1, 0.05, 0.001, 0.001, 0.0005], [90, 60, 45, 30, 30], [0.912, 0.934, 0.941, 0.957, 0.963]], format: ['', '', 'd', '.1%'], align: ['left', 'right', 'right', 'right'] },
+  }]);
+});
+</script>
+<figcaption>A table: header and cells (a list of columns), with cells.format.</figcaption>
+</figure>
+</section>
+
+<section id="chartjs">
+<h2>Chart.js</h2>
+
+<figure id="chart-line">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.chart({
+    type: 'line',
+    data: { labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul'], datasets: [
+      { label: 'Visitors', data: [65, 59, 80, 81, 56, 55, 72], borderColor: 'rgb(75, 192, 192)', backgroundColor: 'rgba(75, 192, 192, 0.2)', tension: 0.4, fill: true },
+      { label: 'Sign-ups', data: [28, 48, 40, 19, 46, 27, 30], borderColor: 'rgb(255, 99, 132)', borderDash: [5, 5], pointStyle: 'rectRot', pointRadius: 5 },
+    ] },
+    options: { plugins: { title: { display: true, text: 'Traffic' }, subtitle: { display: true, text: 'first half of the year' } }, scales: { y: { beginAtZero: true, title: { display: true, text: 'people' } } } },
+  });
+});
+</script>
+<figcaption>A line chart: tension, fill, borderDash, pointStyle, a title and a subtitle.</figcaption>
+</figure>
+
+<figure id="chart-bar-stacked">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.chart({
+    type: 'bar',
+    data: { labels: ['North', 'South', 'East', 'West'], datasets: [
+      { label: 'Online 2023', data: [12, 19, 8, 15], stack: '2023', backgroundColor: 'rgba(54, 162, 235, 0.9)' },
+      { label: 'Shops 2023', data: [7, 11, 5, 9], stack: '2023', backgroundColor: 'rgba(54, 162, 235, 0.45)' },
+      { label: 'Online 2024', data: [15, 22, 12, 18], stack: '2024', backgroundColor: 'rgba(255, 159, 64, 0.9)' },
+      { label: 'Shops 2024', data: [6, 9, 6, 8], stack: '2024', backgroundColor: 'rgba(255, 159, 64, 0.45)' },
+    ] },
+    options: { scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: 'orders (thousands)' } } }, plugins: { legend: { position: 'bottom' } } },
+  });
+});
+</script>
+<figcaption>Stacked bars in two stack groups, and the legend at the bottom.</figcaption>
+</figure>
+
+<figure id="chart-horizontal">
+<script>
+figure({ width: 640, height: 260 }, f => {
+  f.chart({
+    type: 'bar',
+    data: { labels: ['JavaScript', 'Python', 'TypeScript', 'Rust', 'Go'], datasets: [{ label: 'Used', data: [62, 51, 39, 13, 14] }, { label: 'Wanted', data: [34, 42, 37, 29, 21] }] },
+    options: { indexAxis: 'y', scales: { x: { title: { display: true, text: 'share of developers (%)' }, max: 70 } }, datasets: { bar: { categoryPercentage: 0.7, barPercentage: 0.9 } } },
+  });
+});
+</script>
+<figcaption>indexAxis: 'y', with categoryPercentage and barPercentage.</figcaption>
+</figure>
+
+<figure id="chart-mixed">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.chart({
+    data: { labels: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], datasets: [
+      { type: 'bar', label: 'Orders', data: [120, 135, 128, 160, 210, 260, 190], yAxisID: 'y' },
+      { type: 'line', label: 'Conversion (%)', data: [2.1, 2.4, 2.2, 2.9, 3.4, 3.1, 2.6], yAxisID: 'y1', borderColor: 'orange', tension: 0.3 },
+    ] },
+    options: { interaction: { mode: 'index' }, scales: { y: { title: { display: true, text: 'orders' } }, y1: { position: 'right', min: 0, max: 4, grid: { drawOnChartArea: false }, title: { display: true, text: 'conversion (%)' } } } },
+  });
+});
+</script>
+<figcaption>Bars and a line on a second axis (yAxisID), with interaction.mode: 'index'.</figcaption>
+</figure>
+
+<figure id="chart-scatter">
+<script>
+figure({ width: 520, height: 280 }, f => {
+  f.chart({
+    type: 'scatter',
+    data: { datasets: [
+      { label: 'Group A', data: [{ x: -10, y: 0 }, { x: 0, y: 10 }, { x: 10, y: 5 }, { x: 0.5, y: 5.5 }, { x: 4, y: 8 }], backgroundColor: 'rgb(255, 99, 132)' },
+      { label: 'Group B', data: [{ x: -6, y: 7 }, { x: -2, y: 2 }, { x: 6, y: 1 }, { x: 8, y: 9 }], backgroundColor: 'rgb(54, 162, 235)', pointStyle: 'triangle', pointRadius: 6 },
+    ] },
+    options: { scales: { x: { type: 'linear', position: 'bottom', title: { display: true, text: 'x' } }, y: { ticks: { stepSize: 2 } } } },
+  });
+});
+</script>
+<figcaption>A scatter chart with points as { x, y }, and ticks.stepSize.</figcaption>
+</figure>
+
+<figure id="chart-bubble">
+<script>
+figure({ width: 520, height: 280 }, f => {
+  f.chart({
+    type: 'bubble',
+    data: { datasets: [
+      { label: 'Stores', data: [{ x: 20, y: 30, r: 15 }, { x: 40, y: 10, r: 10 }, { x: 30, y: 22, r: 22 }, { x: 55, y: 35, r: 7 }], backgroundColor: 'rgba(255, 99, 132, 0.5)' },
+      { label: 'Kiosks', data: [{ x: 12, y: 12, r: 5 }, { x: 48, y: 26, r: 9 }, { x: 60, y: 14, r: 12 }], backgroundColor: 'rgba(54, 162, 235, 0.5)' },
+    ] },
+    options: { scales: { x: { title: { display: true, text: 'distance (km)' } }, y: { title: { display: true, text: 'staff' } } } },
+  });
+});
+</script>
+<figcaption>A bubble chart: r in pixels.</figcaption>
+</figure>
+
+<figure id="chart-radar">
+<script>
+figure({ width: 520, height: 340 }, f => {
+  f.chart({
+    type: 'radar',
+    data: { labels: ['Eating', 'Drinking', 'Sleeping', 'Designing', 'Coding', 'Cycling', 'Running'], datasets: [
+      { label: 'Weekdays', data: [65, 59, 90, 81, 56, 55, 40], backgroundColor: 'rgba(255, 99, 132, 0.2)', borderColor: 'rgb(255, 99, 132)' },
+      { label: 'Weekends', data: [28, 48, 40, 19, 96, 27, 100], backgroundColor: 'rgba(54, 162, 235, 0.2)', borderColor: 'rgb(54, 162, 235)' },
+    ] },
+    options: { scales: { r: { suggestedMin: 0, suggestedMax: 100, ticks: { stepSize: 25 } } } },
+  });
+});
+</script>
+<figcaption>A radar chart.</figcaption>
+</figure>
+
+<figure id="chart-polar-area">
+<script>
+figure({ width: 520, height: 320 }, f => {
+  f.chart({ type: 'polarArea', data: { labels: ['Red', 'Green', 'Yellow', 'Grey', 'Blue'], datasets: [{ label: 'Votes', data: [11, 16, 7, 3, 14], backgroundColor: ['rgb(255, 99, 132)', 'rgb(75, 192, 192)', 'rgb(255, 205, 86)', 'rgb(201, 203, 207)', 'rgb(54, 162, 235)'] }] }, options: { plugins: { legend: { position: 'right' } } } });
+});
+</script>
+<figcaption>A polar area chart, with the legend on the right.</figcaption>
+</figure>
+
+<figure id="chart-doughnut">
+<script>
+figure({ width: 420, height: 260 }, f => {
+  f.chart({ type: 'doughnut', data: { labels: ['Chrome', 'Safari', 'Firefox', 'Edge'], datasets: [{ data: [63, 20, 6, 5], backgroundColor: ['#4285f4', '#34a853', '#fbbc05', '#ea4335'] }] }, options: { cutout: '60%' } });
+});
+</script>
+<figcaption>A doughnut with cutout.</figcaption>
+</figure>
+
+<figure id="chart-log-time">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  f.chart({
+    type: 'line',
+    data: { datasets: [{ label: 'Cases', data: [{ x: '2020-03-01', y: 12 }, { x: '2020-03-08', y: 85 }, { x: '2020-03-15', y: 640 }, { x: '2020-03-22', y: 4100 }, { x: '2020-03-29', y: 19500 }, { x: '2020-04-05', y: 51000 }, { x: '2020-04-12', y: 84000 }], borderColor: 'crimson' }] },
+    options: { scales: { x: { type: 'time', time: { unit: 'week' } }, y: { type: 'logarithmic', title: { display: true, text: 'cases (log scale)' } } } },
+  });
+});
+</script>
+<figcaption>scales.x.type: 'time' with time.unit, and scales.y.type: 'logarithmic'.</figcaption>
+</figure>
+
+<figure id="chart-fill-between">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const labels = ['00', '03', '06', '09', '12', '15', '18', '21'];
+  f.chart({
+    type: 'line',
+    data: { labels, datasets: [
+      { label: 'Highest', data: [14, 13, 15, 19, 24, 25, 21, 16], borderColor: 'tomato', fill: '+1', backgroundColor: 'rgba(255, 99, 71, 0.2)', pointRadius: 0 },
+      { label: 'Lowest', data: [8, 7, 7, 11, 15, 16, 13, 10], borderColor: 'steelblue', pointRadius: 0 },
+      { label: 'Today', data: [11, 9, 10, 16, 21, 22, 17, 12], borderColor: 'rgb(60, 60, 60)', stepped: true, pointRadius: 0 },
+    ] },
+    options: { scales: { y: { title: { display: true, text: '°C' }, ticks: { callback: v => v + '°' } }, x: { title: { display: true, text: 'hour' } } }, plugins: { tooltip: { enabled: false } } },
+  });
+});
+</script>
+<figcaption>fill: '+1' (between this dataset and the next), stepped, a ticks.callback, and no tooltip.</figcaption>
+</figure>
+
+<figure id="chart-annotation">
+<script>
+figure({ width: 640, height: 300 }, f => {
+  f.chart({
+    type: 'line',
+    data: { labels: ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'], datasets: [{ label: 'Error rate (%)', data: [1.2, 1.4, 1.1, 3.8, 4.2, 2.0, 1.3, 1.1] }] },
+    options: { scales: { y: { min: 0, max: 5, reverse: false, ticks: { maxTicksLimit: 6 } } }, plugins: { legend: { display: false }, annotation: { annotations: {
+      limit: { type: 'line', yMin: 3, yMax: 3, borderColor: 'red', borderWidth: 2, borderDash: [6, 4], label: { display: true, content: 'alert above 3%', position: 'start' } },
+      outage: { type: 'box', xMin: 'W4', xMax: 'W5', backgroundColor: 'rgba(255, 99, 132, 0.2)', borderWidth: 0, drawTime: 'beforeDatasetsDraw' },
+      peak: { type: 'point', xValue: 'W5', yValue: 4.2, radius: 7, backgroundColor: 'rgba(255, 99, 132, 0.6)', borderColor: 'red' },
+      note: { type: 'label', xValue: 'W7', yValue: 4.3, content: ['rollback', 'in week 6'], color: 'gray' },
+    } } } },
+  });
+});
+</script>
+<figcaption>The annotation plugin: a line, a box, a point and a label; min, max and ticks.maxTicksLimit.</figcaption>
+</figure>
+</section>
+
+<section id="hover">
+<h2>Hover, and drawing again</h2>
+
+<figure id="fig-hover-redraw">
+<script>
+figure({ width: 640, height: 280 }, f => {
+  const rate = f.slider('growth rate', { min: 0.1, max: 1, step: 0.05, value: 0.4 });
+  return () => {
+    const x = Array.from({ length: 21 }, (_, i) => i / 2);
+    const ax = f.plot([
+      { x, y: x.map(v => 10 / (1 + 9 * Math.exp(-rate.value * v * 2))), name: 'logistic', mode: 'lines' },
+      { x, y: x.map(v => Math.min(10, Math.exp(rate.value * v))), name: 'exponential, capped', mode: 'lines', line: { dash: 'dash' } },
+    ], { hovermode: 'x unified', yaxis: { range: [0, 11], title: 'population' }, xaxis: { title: 'time' } });
+    f.circle(ax.x(5), ax.y(10 / (1 + 9 * Math.exp(-rate.value * 10))), 5, { fill: 'orange', stroke: 'none' });
+    f.readout(`rate = ${f.num(rate.value)}`);
+  };
+});
+</script>
+<figcaption>A chart drawn again as a slider moves, with a mark on its axes and hovermode: 'x unified'.</figcaption>
+</figure>
+</section>
+
+<script>
+// What the gallery's figures share: numbers that are the same every time (no Math.random).
+function wobble(i) { const s = Math.sin(i * 12.9898 + 78.233) * 43758.5453; return (s - Math.floor(s)) * 2 - 1; }
+// `count` values around `mean`, bell-shaped (twelve uniform numbers summed), by a seed.
+function bell(count, seed, mean, sd) {
+  return Array.from({ length: count }, (_, i) => { let s = 0; for (let k = 0; k < 12; k++) s += (wobble(seed * 1000 + i * 13 + k) + 1) / 2; return mean + (s - 6) * sd; });
+}
+</script>

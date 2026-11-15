@@ -1,0 +1,270 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Version 4: motion and layout</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">Explainer format · version 4</p>
+  <h1>Motion and layout</h1>
+  <p class="byline">Tweens and timelines after GSAP, shapes that move between draws, views inside a drawing, wide figures and grids of blocks. One figure per part.</p>
+</header>
+
+<section id="easing">
+<h2>Easing</h2>
+<p>Eases go by GSAP's names and CSS's. <code>f.ease(name)</code> gives the function, so a page can draw one.</p>
+
+<figure id="fig-eases">
+<script>
+figure({ width: 720, height: 340 }, f => {
+  const names = ['none', 'power1.out', 'power2.inOut', 'power4.in', 'sine.inOut', 'expo.out', 'circ.out', 'back.out', 'elastic.out', 'bounce.out', 'ease', 'steps(5)'];
+  f.grid({ rows: 3, columns: 4, gap: 12, titles: names }, (cell, i) => {
+    const ease = f.ease(names[i]), w = f.width, h = f.height;
+    // Room above 1 for the eases that overshoot.
+    const left = 10, right = w - 10, base = h - 10, span = (h - 20) / 1.4;
+    f.rect(0, 0, w, h, { fill: 'bg', stroke: 'line', 'stroke-width': 1, rx: 8 });
+    f.line(left, base - span, right, base - span, { stroke: 'line', 'stroke-width': 1, 'stroke-dasharray': '3 4' });
+    const points = [];
+    for (let k = 0; k <= 80; k++) points.push([left + (right - left) * k / 80, base - span * ease(k / 80)]);
+    f.polyline(points, { stroke: HUES[i % HUES.length], 'stroke-width': 2.2 });
+  });
+});
+</script>
+<figcaption>Twelve eases, each from 0 to 1 (the dashed line). <code>back</code> and <code>elastic</code> pass it and come back.</figcaption>
+</figure>
+</section>
+
+<section id="tweens">
+<h2>Tweens</h2>
+<p><code>f.to(target, vars)</code> moves the numbers and colours of a plain object, as <code>gsap.to</code> does, and the figure draws every frame while it runs.</p>
+
+<figure id="fig-tween">
+<script>
+figure({ width: 720, height: 150, controls: 'above' }, f => {
+  const dot = { x: 70, fill: 'blue' };
+  const ease = f.choice(['power2.out', 'back.out', 'elastic.out', 'bounce.out', 'steps(6)'], { label: 'ease:' });
+  let right = false, finished = 0;
+  f.button('Move', () => {
+    right = !right;
+    f.to(dot, { x: right ? 650 : 70, fill: right ? 'orange' : 'blue', duration: 1.2, ease: ease.value, onComplete: () => { finished++; } });
+  });
+  return () => {
+    f.line(70, 104, 650, 104, { stroke: 'line', 'stroke-width': 2, 'stroke-linecap': 'round' });
+    for (const x of [70, 650]) f.line(x, 96, x, 112, { stroke: 'faint', 'stroke-width': 2 });
+    f.circle(dot.x, 80, 16, { fill: dot.fill, stroke: 'none' });
+    f.readout(`x = ${f.num(dot.x, 0)} · finished ${finished}`);
+  };
+});
+</script>
+<figcaption>A tween of a position and a colour, on the ease chosen.</figcaption>
+</figure>
+</section>
+
+<section id="timelines">
+<h2>A timeline with a scrub track</h2>
+<p><code>f.timeline()</code> places tweens on one clock by GSAP's position parameter. <code>f.play(label, { timeline, scrub: true })</code> plays it and adds a track to drag through it.</p>
+
+<figure id="fig-timeline">
+<script>
+figure({ width: 720, height: 250 }, f => {
+  const heights = [60, 112, 84, 150, 96];
+  const bars = heights.map(() => ({ grow: 0, fill: 'blue' }));
+  const sweep = { x: 86, opacity: 0 }, note = { opacity: 0 };
+  const tl = f.timeline({ paused: true, defaults: { ease: 'power2.out' } });
+  tl.to(bars, { grow: 1, duration: 0.6, stagger: 0.15 })
+    .addLabel('scan', '+=0.2')
+    .to(sweep, { opacity: 1, duration: 0.2 }, 'scan')
+    .to(sweep, { x: 634, duration: 1.4, ease: 'none' }, '<')
+    .to(bars[3], { fill: 'orange', duration: 0.3 }, 'scan+=0.95')
+    .to(sweep, { opacity: 0, duration: 0.2 }, '>0.35')
+    .to(note, { opacity: 1, duration: 0.4 }, '<');
+  f.play('▶ Play', { timeline: tl, scrub: true });
+  return () => {
+    f.line(70, 210, 650, 210, { stroke: 'faint', 'stroke-width': 2 });
+    bars.forEach((bar, i) => {
+      const h = heights[i] * bar.grow, x = 110 + i * 108;
+      f.rect(x, 210 - h, 68, h, { fill: bar.fill, stroke: 'none', rx: 6 });
+      f.text(x + 34, 230, String(heights[i]), { 'text-anchor': 'middle', fill: 'muted', 'font-size': 12, opacity: bar.grow });
+    });
+    f.line(sweep.x, 34, sweep.x, 210, { stroke: 'violet', 'stroke-width': 2, 'stroke-dasharray': '5 4', opacity: sweep.opacity });
+    f.text(468, 44, 'the tallest', { 'text-anchor': 'middle', fill: 'orange', 'font-weight': 700, opacity: note.opacity });
+    f.readout(`${f.num(tl.time(), 2)} s of ${f.num(tl.duration(), 2)} s`);
+  };
+});
+</script>
+<figcaption>Bars rise one after another (a stagger), a line scans them, and the tallest is marked. Drag the track to any moment.</figcaption>
+</figure>
+</section>
+
+<section id="keys">
+<h2>Shapes that move between draws</h2>
+<p>A shape with a <code>key</code> is the same shape in the next draw; with a <code>transition</code> it moves there. The draw function just draws each state.</p>
+
+<figure id="fig-keyed">
+<script>
+figure({ width: 720, height: 230, transition: { duration: 0.35, ease: 'power2.inOut' } }, f => {
+  // A bubble sort, a state per step: the order, and the pair being compared.
+  const start = [5, 2, 8, 3, 6, 1], states = [{ order: start.slice(), pair: null, sorted: 0 }];
+  const a = start.slice();
+  for (let end = a.length - 1; end > 0; end--) for (let i = 0; i < end; i++) {
+    if (a[i] > a[i + 1]) { const t = a[i]; a[i] = a[i + 1]; a[i + 1] = t; }
+    states.push({ order: a.slice(), pair: [i, i + 1], sorted: i + 1 === end ? a.length - end : a.length - end - 1 });
+  }
+  states.push({ order: a.slice(), pair: null, sorted: a.length });
+  const step = f.stepper(states.length);
+  return () => {
+    const s = states[step.value];
+    f.line(96, 190, 624, 190, { stroke: 'faint', 'stroke-width': 2 });
+    s.order.forEach((v, slot) => {
+      const x = 120 + slot * 84, h = 18 * v, done = slot >= s.order.length - s.sorted, compared = s.pair && s.pair.includes(slot);
+      f.rect(x, 190 - h, 60, h, { key: 'bar' + v, fill: done ? 'green' : compared ? 'orange' : 'blue', stroke: 'none', rx: 6 });
+      f.text(x + 30, 210, String(v), { key: 'label' + v, 'text-anchor': 'middle', fill: compared ? 'ink' : 'muted', 'font-weight': compared ? 700 : null });
+    });
+    f.readout(s.pair ? `Comparing places ${s.pair[0]} and ${s.pair[1]}.` : step.value ? 'Sorted.' : 'Unsorted.');
+  };
+});
+</script>
+<figcaption>A keyed stepper: each bar is keyed by its value, so a swap slides the two bars past each other.</figcaption>
+</figure>
+
+<figure id="fig-enter">
+<script>
+figure({ width: 720, height: 200, transition: 0.4 }, f => {
+  const open = f.toggle('Show what is inside', false);
+  return () => {
+    const on = open.value;
+    f.group({ translate: [on ? 60 : 260, 50], key: 'box' }, () => {
+      f.rect(0, 0, 200, 100, { stroke: 'blue' });
+      f.text(100, 56, 'the model', { 'text-anchor': 'middle', 'font-weight': 700 });
+    });
+    if (on) {
+      f.arrow(270, 100, 400, 100, { key: 'out', stroke: 'violet' });
+      ['encoder', 'decoder'].forEach((name, i) => {
+        f.rect(410, 34 + i * 76, 220, 56, { key: 'part' + i, stroke: 'violet' });
+        f.text(520, 68 + i * 76, name, { key: 'name' + i, 'text-anchor': 'middle' });
+      });
+    } else f.text(360, 180, 'one box', { key: 'hint', 'text-anchor': 'middle', fill: 'muted' });
+  };
+});
+</script>
+<figcaption>A keyed group moves its children with it; new keyed shapes fade in, and the hint, gone from the draw, fades out.</figcaption>
+</figure>
+
+<figure id="fig-sixty">
+<script>
+figure({ width: 720, height: 300, transition: { duration: 0.6, ease: 'power2.inOut' } }, f => {
+  let arrangement = 0, draws = 0;
+  f.button('Rearrange', () => { arrangement = (arrangement + 1) % 3; });
+  const scale = f.scale('Viridis', [0, 59]);
+  const place = i => {
+    if (arrangement === 0) return [96 + (i % 12) * 48, 60 + Math.floor(i / 12) * 46];
+    if (arrangement === 1) { const a = i / 60 * 2 * Math.PI - Math.PI / 2; return [360 + 126 * Math.cos(a), 150 + 126 * Math.sin(a)]; }
+    const a = i * 0.42, r = 14 + i * 2;
+    return [360 + r * Math.cos(a), 150 + r * Math.sin(a)];
+  };
+  return () => {
+    draws++;
+    for (let i = 0; i < 60; i++) { const [x, y] = place(i); f.circle(x, y, arrangement === 1 ? 5 : 9, { key: 'dot' + i, fill: scale(i), stroke: 'none' }); }
+    f.readout(['A grid', 'A ring', 'A spiral'][arrangement] + ` of 60 keyed dots. Drawn ${draws} times.`);
+  };
+});
+</script>
+<figcaption>Sixty keyed shapes move at once: the draw function runs once per press, and the engine draws the frames between.</figcaption>
+</figure>
+</section>
+
+<section id="views">
+<h2>Views and small multiples</h2>
+<p><code>f.view</code> is SVG's nested <code>svg</code>: a part of the drawing with its own coordinates. <code>f.grid</code> makes a view per cell.</p>
+
+<figure id="fig-view">
+<script>
+figure({ width: 720, height: 270 }, f => {
+  let last = null;
+  return () => {
+    // A view 10 units square: its shapes, its text and its pointer are all in those units.
+    f.view({ x: 20, y: 20, width: 230, height: 230, viewBox: [0, 0, 10, 10] }, () => {
+      f.rect(0, 0, 10, 10, { rx: 0.3, 'stroke-width': 0.06, fill: 'bg', click: (x, y) => { last = [x, y]; } });
+      for (let k = 1; k < 10; k++) { f.line(k, 0, k, 10, { stroke: 'line', 'stroke-width': 0.03 }); f.line(0, k, 10, k, { stroke: 'line', 'stroke-width': 0.03 }); }
+      f.text(0.4, 0.95, '10 × 10', { 'font-size': 0.55, fill: 'muted' });
+      if (last) f.circle(last[0], last[1], 0.32, { key: 'mark', transition: 0.25, fill: 'orange', stroke: 'none' });
+    });
+    // A chart drawn in a view fits it.
+    f.view({ x: 280, y: 14, width: 420, height: 240 }, () => {
+      f.plot([{ x: [1, 2, 3, 4, 5, 6], y: [2.1, 1.3, 0.9, 0.7, 0.62, 0.6], mode: 'lines+markers', name: 'loss' }], { xaxis: { title: 'epoch' }, yaxis: { rangemode: 'tozero' } });
+    });
+    f.readout(last ? `Clicked at (${f.num(last[0], 1)}, ${f.num(last[1], 1)}) of the view.` : 'Click in the square on the left.');
+  };
+});
+</script>
+<figcaption>A view in its own units beside a chart in a view. The click's place is in the view's coordinates.</figcaption>
+</figure>
+
+<figure id="fig-multiples">
+<script>
+figure({ width: 720, height: 230 }, f => {
+  const waves = [['sin x', Math.sin, 'blue'], ['sin 2x', x => Math.sin(2 * x), 'violet'], ['sin x + ⅓ sin 3x', x => Math.sin(x) + Math.sin(3 * x) / 3, 'orange']];
+  f.grid({ columns: 3, gap: 18, titles: waves.map(w => w[0]) }, (cell, i) => {
+    const ax = f.axes({ x: [0, 2 * Math.PI], y: [-1.3, 1.3], lines: 'zero', box: [8, 8, f.width - 8, f.height - 8] });
+    f.curve(waves[i][1], ax, { stroke: waves[i][2] });
+  });
+});
+</script>
+<figcaption>Small multiples: three cells, each a view, each drawn by the same code.</figcaption>
+</figure>
+</section>
+
+<section id="page-layout">
+<h2>The page's layout</h2>
+<p>A <code>figure.wide</code> leaves the page's column for the pane's width. A <code>div.grid</code> holds equal cells of any blocks, fewer to a row on a narrow pane.</p>
+
+<figure class="wide" id="fig-wide">
+<script>
+figure({ width: 1160, height: 190 }, f => {
+  f.timeAxis([
+    { start: 1936, content: 'Turing machines' }, { start: 1945, content: 'stored programs' }, { start: 1957, content: 'Fortran' },
+    { start: 1969, end: 1983, content: 'ARPANET' }, { start: 1972, content: 'C' }, { start: 1989, content: 'the Web' },
+    { start: 1991, content: 'Linux' }, { start: 2007, content: 'smartphones' }, { start: 2017, content: 'transformers' },
+  ], { min: 1930, max: 2025 });
+});
+</script>
+<figcaption>A wide figure: 1160 units across, drawn at full size where the pane has room.</figcaption>
+</figure>
+
+<div class="grid" data-columns="3" id="grid-three">
+  <div class="card"><h4>A card</h4><p>Cells hold any blocks: a card, a figure, a list.</p></div>
+  <figure id="fig-cell">
+  <script>
+  figure({ width: 220, height: 130 }, f => {
+    f.cells([3, 1, 4, 1, 5], { cell: [36, 36], pointers: { i: 2 }, highlight: [2] });
+  });
+  </script>
+  <figcaption>A figure sized to its cell.</figcaption>
+  </figure>
+  <div class="card"><h4>Another</h4><ul><li>three to a row here</li><li>fewer on a narrow pane</li></ul></div>
+  <div class="card"><h4>A fourth</h4><p>The cells after the third start a new row.</p></div>
+</div>
+
+<div class="grid" data-columns="4" data-gap="tight" id="grid-four">
+  <figure id="fig-tile-a"><script>figure({ width: 200, height: 120 }, f => { f.rect(20, 20, 160, 80, { fill: 'blue-soft', stroke: 'blue', title: 'A tile of the grid' }); f.text(100, 66, 'tight', { 'text-anchor': 'middle' }); });</script></figure>
+  <figure id="fig-tile-b"><script>figure({ width: 200, height: 120 }, f => { f.circle(100, 60, 42, { fill: 'violet-soft', stroke: 'violet' }); });</script></figure>
+  <figure id="fig-tile-c"><script>figure({ width: 200, height: 120 }, f => { f.polygon([[100, 14], [176, 106], [24, 106]], { fill: 'green-soft', stroke: 'green' }); });</script></figure>
+  <figure id="fig-tile-d"><script>figure({ width: 200, height: 120 }, f => { f.ellipse(100, 60, 78, 40, { fill: 'orange-soft', stroke: 'orange' }); });</script></figure>
+</div>
+
+<div class="columns" data-widths="3 2" id="cols">
+  <figure id="fig-col">
+  <script>
+  figure({ width: 480, height: 170 }, f => {
+    f.numberLine({ min: 0, max: 10, jumps: [{ from: 2, to: 5, label: '+3' }, { from: 5, to: 9, label: '+4' }], points: [{ value: 9, label: '9' }] });
+  });
+  </script>
+  <figcaption>A figure in a column fits the column.</figcaption>
+  </figure>
+  <div class="card"><h4>Beside it</h4><p>Columns keep their relative widths; a grid's cells are equal.</p></div>
+</div>
+</section>
+
+<script>
+// The page's shared content: the hues, in the order the figures cycle through them.
+const HUES = ['blue', 'violet', 'green', 'orange', 'cyan', 'pink', 'red', 'yellow'];
+</script>

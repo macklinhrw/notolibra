@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learn applet: survey sheet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,400..800;1,62..125,400..600&family=JetBrains+Mono:wght@400;600&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme: dark;
+  --sheet: #14171a;
+  --ink: #e8ebe6;
+  --ink-2: #b4bab5;
+  --ink-3: #8d948f;
+  --rule: #e8ebe6;
+  --hair: #343a3d;
+  --wash: #1d2124;
+
+  /* map units: strong colour for marks and edges, tint for fills */
+  --vt: #e07a6c; --vt-t: #4a2622;
+  --md: #5a9fe0; --md-t: #1f3a56;
+  --ch: #d9a62e; --ch-t: #4a3c12;
+  --pn: #a583e0; --pn-t: #35284f;
+  --ag: #62b874; --ag-t: #1f4027;
+  --sp: #8d948f; --sp-t: #2a2f32;
+
+  --serif: "Source Serif 4", "Iowan Old Style", Charter, Georgia, serif;
+  --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
+  --rail: 236px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+body {
+  margin: 0; background: var(--sheet); color: var(--ink);
+  font: 400 17px/1.62 var(--serif);
+  font-variant-numeric: oldstyle-nums;
+  -webkit-font-smoothing: antialiased;
+}
+::selection { background: var(--ch-t); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+html { scrollbar-color: var(--ink-3) var(--wash); }
+a { color: inherit; text-decoration-color: var(--ink-3); text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { text-decoration-color: var(--ink); text-decoration-thickness: 2px; }
+
+/* the sheet: a neatline round everything */
+.sheet { max-width: 1280px; margin: 0 auto; padding: 16px; }
+.neat { border: 1px solid var(--rule); outline: 3px solid var(--rule); outline-offset: 5px; margin: 8px; }
+
+/* masthead: the sheet's title block */
+.title-block { display: grid; grid-template-columns: 1fr auto; gap: 24px; align-items: end; padding: 26px 32px 20px; border-bottom: 1px solid var(--rule); }
+.title-block h1 {
+  margin: 0; font: 800 clamp(2.4rem, 6.2vw, 4.6rem)/0.95 var(--sans);
+  font-stretch: 125%; letter-spacing: -0.02em; text-transform: uppercase; text-wrap: balance;
+}
+.title-block .sub { margin: 12px 0 0; font: 500 1.05rem/1.4 var(--sans); font-stretch: 100%; color: var(--ink-2); max-width: 60ch; }
+.collar { font: 500 0.74rem/1.5 var(--sans); font-stretch: 88%; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); text-align: right; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+.collar b { color: var(--ink); font-weight: 700; }
+
+.body { display: grid; grid-template-columns: var(--rail) minmax(0, 1fr); }
+
+/* the rail: contents, then the map's EXPLANATION */
+.rail { border-right: 1px solid var(--rule); padding: 22px 18px 28px 24px; font-family: var(--sans); }
+.rail-in { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; scrollbar-width: thin; }
+.rail h2 { font: 700 0.72rem/1 var(--sans); font-stretch: 110%; letter-spacing: 0.14em; text-transform: uppercase; margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.rail h2 + * { margin-top: 0; }
+.toc { list-style: none; margin: 0 0 26px; padding: 0; font-size: 0.86rem; line-height: 1.3; font-stretch: 92%; }
+.toc a { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: center; padding: 5px 4px; text-decoration: none; color: var(--ink-2); border-radius: 2px; }
+.toc a:hover { color: var(--ink); background: var(--wash); }
+.toc a[aria-current="true"] { color: var(--ink); font-weight: 700; background: var(--wash); }
+.legend { list-style: none; margin: 0; padding: 0; font-size: 0.8rem; line-height: 1.3; font-stretch: 92%; color: var(--ink-2); }
+.legend li { display: grid; grid-template-columns: 30px 1fr; gap: 8px; align-items: start; padding: 4px; }
+.legend b { color: var(--ink); font-weight: 650; display: block; }
+
+/* map-unit box: the legend's coloured box with its letter symbol */
+.u { display: inline-grid; place-items: center; width: 30px; height: 19px; border: 1px solid var(--ink);
+  font: 600 0.68rem/1 var(--sans); font-stretch: 88%; letter-spacing: 0.02em; color: var(--ink); font-variant-numeric: lining-nums; flex: none; }
+.u.vt { background: var(--vt-t); } .u.md { background: var(--md-t); } .u.ch { background: var(--ch-t); }
+.u.pn { background: var(--pn-t); } .u.ag { background: var(--ag-t); } .u.sp { background: var(--sp-t); }
+.u.ex { background: repeating-linear-gradient(135deg, var(--sheet) 0 3px, #4a5154 3px 4px); }
+.u.all { background: var(--sheet); }
+
+main { padding: 0 0 40px; min-width: 0; }
+section { padding: 44px 40px 8px; border-top: 1px solid var(--rule); }
+section:first-of-type { border-top: 0; padding-top: 30px; }
+.col { max-width: 68ch; }
+h2.sec { display: flex; gap: 14px; align-items: center; margin: 0 0 16px; font: 750 1.9rem/1.1 var(--sans); font-stretch: 108%; letter-spacing: -0.015em; text-wrap: balance; }
+h2.sec .u { width: 40px; height: 25px; font-size: 0.8rem; }
+h3 { font: 700 1.14rem/1.25 var(--sans); font-stretch: 100%; margin: 34px 0 8px; text-wrap: balance; }
+h4 { font: 700 0.78rem/1.2 var(--sans); font-stretch: 105%; letter-spacing: 0.1em; text-transform: uppercase; margin: 0 0 8px; }
+p { margin: 0 0 14px; }
+.lede { font-size: 1.22rem; line-height: 1.5; max-width: 60ch; }
+ul, ol { margin: 0 0 14px; padding-left: 22px; }
+li { margin-bottom: 5px; }
+li::marker { color: var(--ink-3); }
+code { font: 400 0.84em var(--mono); background: var(--wash); padding: 1px 4px; border-radius: 2px; font-variant-numeric: lining-nums; }
+pre { font: 400 0.8rem/1.55 var(--mono); background: var(--wash); border: 1px solid var(--hair); padding: 14px 16px; overflow-x: auto; margin: 0 0 16px; font-variant-numeric: lining-nums; }
+pre code { background: none; padding: 0; font-size: 1em; }
+pre .c { color: var(--ink-3); }
+blockquote { margin: 0 0 16px; padding: 0 0 0 18px; border-left: 1px solid var(--ink); font-style: italic; color: var(--ink-2); }
+blockquote footer { font: 500 0.78rem var(--sans); font-style: normal; color: var(--ink-3); margin-top: 4px; }
+.note { font: 400 0.86rem/1.5 var(--sans); font-stretch: 95%; color: var(--ink-2); border: 1px dashed var(--ink-3); padding: 10px 14px; margin: 0 0 16px; max-width: 68ch; }
+.note b { color: var(--ink); }
+
+/* figures: plates on the sheet */
+figure { margin: 26px 0 30px; }
+figure.wide { max-width: 1000px; }
+figcaption { font: 400 0.84rem/1.45 var(--sans); font-stretch: 95%; color: var(--ink-2); margin-top: 10px; max-width: 76ch; }
+figcaption b { color: var(--ink); font-weight: 700; }
+.plate { border: 1px solid var(--rule); background: var(--sheet); }
+.scroll { overflow-x: auto; scrollbar-width: thin; }
+svg { display: block; width: 100%; height: auto; }
+svg text { font-family: var(--sans); fill: var(--ink); }
+.lab { font-size: 13px; font-weight: 600; font-stretch: 95%; }
+.lab-s { font-size: 11.5px; font-weight: 400; fill: var(--ink-2); font-stretch: 92%; }
+.code-l { font-size: 12px; font-weight: 700; font-stretch: 88%; }
+
+/* tables: survey tabulations */
+.tbl { overflow-x: auto; margin: 0 0 20px; }
+table { border-collapse: collapse; width: 100%; font: 400 0.86rem/1.4 var(--sans); font-stretch: 95%; font-variant-numeric: lining-nums tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--hair); }
+thead th { font-weight: 700; font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; border-bottom: 1px solid var(--rule); border-top: 2px solid var(--rule); padding-top: 9px; white-space: nowrap; }
+tbody tr:last-child td, tbody tr:last-child th { border-bottom: 1px solid var(--rule); }
+tbody th { font-weight: 650; white-space: nowrap; }
+td.n { text-align: right; padding-right: 18px; }
+td code, th code { white-space: nowrap; }
+.cell-u { display: flex; gap: 8px; align-items: center; }
+
+/* cross-section interaction */
+.xs a { cursor: pointer; }
+.xs .stratum { stroke: var(--ink); stroke-width: 1; transition: filter .2s; }
+.xs a:hover .stratum, .xs a:focus-visible .stratum { filter: brightness(1.3) saturate(1.15); }
+.xs a:focus-visible { outline: none; }
+.xs a:focus-visible .stratum { stroke-width: 2.5; }
+.readout { display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: start; border-top: 1px solid var(--rule); padding: 12px 16px; font: 400 0.9rem/1.45 var(--sans); font-stretch: 95%; min-height: 76px; }
+.readout b { font-weight: 700; }
+.readout span { color: var(--ink-2); }
+@media (prefers-reduced-motion: no-preference) {
+  .xs .dep { animation: deposit .9s cubic-bezier(.16,1,.3,1) both; }
+  .xs .dep:nth-of-type(1) { animation-delay: .50s; } .xs .dep:nth-of-type(2) { animation-delay: .38s; }
+  .xs .dep:nth-of-type(3) { animation-delay: .26s; } .xs .dep:nth-of-type(4) { animation-delay: .14s; }
+  .xs .dep:nth-of-type(5) { animation-delay: .02s; }
+  @keyframes deposit { from { transform: translateY(26px); clip-path: inset(100% 0 0 0); } to { transform: none; clip-path: inset(0); } }
+}
+.holes { list-style: none; padding: 0; margin: 14px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; font: 400 0.84rem/1.45 var(--sans); font-stretch: 95%; color: var(--ink-2); }
+.holes li { display: grid; grid-template-columns: 24px 1fr; gap: 8px; margin: 0; }
+.holes b { color: var(--ink); display: block; }
+.dot { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 1.5px solid var(--ink); border-radius: 50%; font: 700 0.72rem/1 var(--sans); background: var(--sheet); color: var(--ink); font-variant-numeric: lining-nums; }
+
+/* folder tree */
+.tree { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); border: 1px solid var(--rule); font: 400 0.8rem/1.9 var(--mono); font-variant-numeric: lining-nums; max-width: 1000px; }
+.tree > div { padding: 0 14px; border-bottom: 1px solid var(--hair); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+.tree > div:nth-child(even) { font: 400 0.82rem/1.9 var(--sans); font-stretch: 94%; color: var(--ink-2); border-left: 1px solid var(--hair); white-space: normal; padding: 6px 14px; line-height: 1.45; }
+.tree > div:nth-last-child(-n+2) { border-bottom: 0; }
+.tree .hd { font: 700 0.72rem/2.6 var(--sans); letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); border-bottom: 1px solid var(--rule); }
+.tree .hid { background: var(--wash); }
+
+/* measurement instrument */
+.meter { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr); }
+.meter .chart { padding: 14px 10px 6px 14px; border-right: 1px solid var(--rule); min-width: 0; }
+.meter .side { padding: 16px 18px; font-family: var(--sans); font-size: 0.86rem; font-stretch: 95%; }
+.ctl { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; align-items: center; margin-bottom: 14px; }
+.ctl label { color: var(--ink-2); line-height: 1.25; }
+.step { display: inline-grid; grid-template-columns: 28px 34px 28px; border: 1px solid var(--ink); }
+.step button { all: unset; cursor: pointer; text-align: center; font: 600 1rem/26px var(--sans); height: 26px; }
+.step button:hover { background: var(--wash); } .step button:active { background: var(--hair); }
+.step button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.step button[disabled] { color: var(--hair); cursor: default; background: none; }
+.step output { text-align: center; font: 700 0.9rem/26px var(--sans); border-inline: 1px solid var(--ink); font-variant-numeric: lining-nums tabular-nums; }
+.ctl input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: var(--ink); margin: 0; }
+.verdict { border-top: 1px solid var(--rule); padding-top: 12px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 10px; font-variant-numeric: lining-nums tabular-nums; }
+.verdict dt { font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); grid-row: 1; }
+.verdict dd { margin: 0; font: 750 1.5rem/1.1 var(--sans); grid-row: 2; }
+.standing { margin: 12px 0 0; padding: 8px 10px; border: 1px solid var(--ink); font-weight: 650; line-height: 1.35; }
+.standing small { display: block; font-weight: 400; color: var(--ink-2); font-size: 0.8rem; margin-top: 2px; }
+.presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 16px; }
+.presets button { all: unset; cursor: pointer; font: 500 0.76rem/1.2 var(--sans); padding: 5px 8px; border: 1px solid var(--ink-3); color: var(--ink-2); }
+.presets button:hover { border-color: var(--ink); color: var(--ink); background: var(--wash); }
+.presets button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.ax { font-size: 11px; fill: var(--ink-2); font-variant-numeric: lining-nums tabular-nums; }
+.dl { font-size: 11.5px; font-weight: 650; }
+
+/* stacked column (queue), bars */
+.pair > figure { margin-top: 0; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; max-width: 1000px; }
+.column { border: 1px solid var(--rule); font: 400 0.86rem/1.4 var(--sans); font-stretch: 95%; }
+.column > div { display: grid; grid-template-columns: 28px 1fr; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--ink); }
+.column > div:last-child { border-bottom: 0; }
+.column b { display: block; }
+.column span { color: var(--ink-2); }
+.column .dot { margin-top: 1px; }
+.gbar { display: flex; height: 44px; border: 1px solid var(--rule); font: 650 0.78rem/1.15 var(--sans); font-stretch: 90%; font-variant-numeric: lining-nums; }
+.gbar > div { display: grid; place-content: center; text-align: center; border-right: 1px solid var(--ink); padding: 0 4px; }
+.gbar > div:last-child { border-right: 0; }
+.bars { display: grid; grid-template-columns: auto 1fr auto; gap: 7px 12px; align-items: center; font: 400 0.84rem/1.3 var(--sans); font-stretch: 95%; max-width: 760px; font-variant-numeric: lining-nums tabular-nums; }
+.bars i { display: block; height: 14px; border: 1px solid var(--ink); }
+.bars .k { color: var(--ink-2); }
+
+/* boxes for the hub figure */
+.hubs { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border: 1px solid var(--rule); font: 400 0.84rem/1.45 var(--sans); font-stretch: 95%; max-width: 1000px; }
+.hubs > div { padding: 14px 16px; }
+.hubs .hub + .hub { border-left: 1px solid var(--rule); }
+.hubs .shared { grid-column: 1 / -1; border-top: 1px solid var(--rule); background: var(--ch-t); }
+.hubs dl { margin: 8px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; }
+.hubs dt { color: var(--ink-3); } .hubs dd { margin: 0; }
+
+.cols2 { columns: 2; column-gap: 36px; max-width: 1000px; }
+.cols2 > * { break-inside: avoid; }
+.status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; border: 1px solid var(--rule); max-width: 1000px; font: 400 0.86rem/1.45 var(--sans); font-stretch: 95%; }
+.status > div { padding: 14px 16px; }
+.status > div + div { border-left: 1px solid var(--rule); }
+.status ul { padding-left: 18px; margin: 0; }
+.colophon { padding: 22px 40px 0; border-top: 1px solid var(--rule); font: 400 0.8rem/1.5 var(--sans); font-stretch: 95%; color: var(--ink-2); display: grid; grid-template-columns: 1fr auto; gap: 24px; }
+
+@media (max-width: 900px) {
+  .body { grid-template-columns: 1fr; }
+  .rail { border-right: 0; border-bottom: 1px solid var(--rule); padding: 16px 20px; }
+  .rail-in { position: static; max-height: none; }
+  .toc { columns: 2; column-gap: 16px; margin-bottom: 16px; }
+  .legend { columns: 2; column-gap: 16px; }
+  .legend li, .toc li { break-inside: avoid; }
+  section { padding: 34px 20px 4px; }
+  .title-block { grid-template-columns: 1fr; padding: 20px; }
+  .collar { text-align: left; white-space: normal; }
+  .pair, .meter, .hubs, .status { grid-template-columns: 1fr; }
+  .meter .chart { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .hubs .hub + .hub, .status > div + div { border-left: 0; border-top: 1px solid var(--rule); }
+  .holes { grid-template-columns: 1fr; gap: 10px; }
+  .cols2 { columns: 1; }
+  .minw { min-width: 760px; }
+  .tbl > table:not(.minw) { min-width: 600px; }
+  .tree { grid-template-columns: 1fr; }
+  .tree > div:nth-child(even) { border-left: 0; padding-left: 28px; }
+  .tree .hd:nth-child(2) { display: none; }
+  .colophon { grid-template-columns: 1fr; padding: 20px 20px 0; }
+  h2.sec { font-size: 1.5rem; }
+  .sheet { padding: 8px; } .neat { margin: 6px; outline-offset: 3px; outline-width: 2px; }
+}
+@media (max-width: 520px) { .toc, .legend { columns: 1; } body { font-size: 16px; } }
+@media print { .rail-in { position: static; max-height: none; } }
+</style>
+</head>
+<body>
+<div class="sheet"><div class="neat">
+
+<header class="title-block">
+  <div>
+    <h1>Learn applet</h1>
+    <p class="sub">How Notolibra's adaptive teaching system works, from the Markdown it rests on to the agents at its surface.</p>
+  </div>
+  <p class="collar">
+    <b>Notolibra · native app</b><br>
+    Compiled November 10, 2026<br>
+    From docs/learn*.md and native/crates<br>
+    Main at 9f9b005e, with uncommitted work
+  </p>
+</header>
+
+<div class="body">
+<nav class="rail" aria-label="Contents and legend"><div class="rail-in">
+  <h2>Contents</h2>
+  <ol class="toc" id="toc">
+    <li><a href="#section"><span class="u all">A</span>Cross-section</a></li>
+    <li><a href="#atoms"><span class="u md">Md</span>Lessons and atoms</a></li>
+    <li><a href="#storage"><span class="u vt">Vt</span>Storage in the vault</a></li>
+    <li><a href="#measure"><span class="u md">Md</span>Measuring a skill</a></li>
+    <li><a href="#schedule"><span class="u md">Md</span>Scheduling and the queue</a></li>
+    <li><a href="#grade"><span class="u md">Md</span>The grade and finishing</a></li>
+    <li><a href="#pipeline"><span class="u ag">Ag</span>Making a lesson</a></li>
+    <li><a href="#loop"><span class="u ag">Ag</span>The teaching loop</a></li>
+    <li><a href="#engine"><span class="u ch">Ch</span>The chat engine underneath</a></li>
+    <li><a href="#screens"><span class="u pn">Pn</span>The screens</a></li>
+    <li><a href="#explainers"><span class="u ex">Ex</span>Explainers and visuals</a></li>
+    <li><a href="#decks"><span class="u md">Md</span>Memory at scale</a></li>
+    <li><a href="#code"><span class="u all">A</span>Code map and checks</a></li>
+    <li><a href="#status"><span class="u all">A</span>Built, and not yet</a></li>
+  </ol>
+  <h2>Explanation</h2>
+  <ul class="legend">
+    <li><span class="u ag">Ag</span><span><b>Agents</b>The tutor and eleven roles, as chats</span></li>
+    <li><span class="u pn">Pn</span><span><b>Pane</b>Learn's screens, in gpui</span></li>
+    <li><span class="u ch">Ch</span><span><b>Chat engine</b>Shared with the Chat applet</span></li>
+    <li><span class="u md">Md</span><span><b>Model</b>The <code>learn</code> crate, no gpui</span></li>
+    <li><span class="u vt">Vt</span><span><b>Vault</b>Markdown under <code>Learning/</code></span></li>
+    <li><span class="u ex">Ex</span><span><b>Explainer engine</b>One JavaScript engine, two hosts</span></li>
+    <li><span class="u sp">Sp</span><span><b>App support</b>Caches and logs outside the vault</span></li>
+  </ul>
+</div></nav>
+
+<main>
+
+<!-- ───────────────────────── CROSS-SECTION ───────────────────────── -->
+<section id="section">
+  <div class="col">
+    <p class="lede">Learn turns one goal into a course. Agents plan it and write its material; a deterministic model measures what the learner knows and decides what comes next; and everything that lasts is a Markdown note in the vault.</p>
+    <p>The aim, from the design note that started it on October 28, 2026, is to enable the LLM in teaching "through deterministic systems and accurate modeling that goes beyond just the LLM's internal knowledge and judgement". That sentence is the architecture: the model on top is free to talk and write, and the layers under it hold the facts.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="plate">
+      <div class="scroll">
+      <svg class="xs minw" viewBox="0 0 1000 470" role="img" aria-labelledby="xs-t xs-d">
+        <title id="xs-t">Cross-section A to A′ through the Learn applet</title>
+        <desc id="xs-d">Five layers from the surface down: agents, pane, chat engine, model, vault. The explainer engine cuts through the model and the pane. Three boreholes show how data moves between layers.</desc>
+        <defs>
+          <pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#14171a"/><line x1="0" y1="0" x2="0" y2="7" stroke="#b4bab5" stroke-width="1.6"/></pattern>
+          <pattern id="bed" width="26" height="14" patternUnits="userSpaceOnUse"><path d="M3 4h7M16 11h7" stroke="#e07a6c" stroke-width="1" opacity=".55"/></pattern>
+          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e8ebe6"/></marker>
+        </defs>
+
+        <!-- sky labels -->
+        <text x="14" y="34" class="code-l" style="font-size:16px">A</text>
+        <text x="986" y="34" class="code-l" text-anchor="end" style="font-size:16px">A′</text>
+        <line x1="34" y1="29" x2="962" y2="29" stroke="#e8ebe6" stroke-width="1" stroke-dasharray="1 5"/>
+        <!-- the learner: a survey station at the surface -->
+        <path d="M300 88l9 16h-18z" fill="#14171a" stroke="#e8ebe6" stroke-width="1.5"/><circle cx="300" cy="99" r="1.6" fill="#e8ebe6"/>
+        <text x="316" y="92" class="lab">The learner</text>
+        <text x="316" y="106" class="lab-s">reads, answers, hands in work</text>
+
+        <!-- strata, painted from the surface down -->
+        <a href="#pipeline" data-u="ag"><path class="stratum dep" fill="#1f4027" d="M0,120 C160,100 320,128 500,112 S860,98 1000,116 L1000,470 L0,470 Z"/></a>
+        <a href="#screens" data-u="pn"><path class="stratum dep" fill="#35284f" d="M0,182 C170,166 330,190 500,176 S850,164 1000,180 L1000,470 L0,470 Z"/></a>
+        <a href="#engine" data-u="ch"><path class="stratum dep" fill="#4a3c12" d="M0,250 C180,238 340,258 500,246 S840,236 1000,250 L1000,470 L0,470 Z"/></a>
+        <a href="#measure" data-u="md"><path class="stratum dep" fill="#1f3a56" d="M0,300 C160,290 350,306 500,296 S860,288 1000,300 L1000,470 L0,470 Z"/></a>
+        <a href="#storage" data-u="vt"><g class="dep"><path class="stratum" fill="#4a2622" d="M0,378 C170,368 330,384 500,374 S850,366 1000,378 L1000,470 L0,470 Z"/><path fill="url(#bed)" pointer-events="none" d="M0,378 C170,368 330,384 500,374 S850,366 1000,378 L1000,470 L0,470 Z"/></g></a>
+
+        <!-- Sp lens, outside the vault -->
+        <a href="#storage" data-u="sp"><path class="stratum" fill="#2a2f32" d="M806,424 C838,404 930,402 968,422 C936,446 842,448 806,424 Z"/></a>
+        <text x="887" y="421" text-anchor="middle" class="code-l">Sp</text>
+        <text x="887" y="435" text-anchor="middle" class="lab-s">app support</text>
+
+        <!-- Ex dike through model and pane -->
+        <a href="#explainers" data-u="ex"><path class="stratum" fill="url(#hatch)" d="M664,372 L712,371 L764,172 L716,173 Z"/></a>
+        <rect x="722" y="262" width="28" height="18" fill="#14171a" stroke="#e8ebe6"/><text x="736" y="275" text-anchor="middle" class="code-l">Ex</text>
+
+        <!-- unit labels -->
+        <g pointer-events="none">
+          <rect x="22" y="134" width="30" height="19" fill="#1f4027" stroke="#e8ebe6"/><text x="37" y="148" text-anchor="middle" class="code-l">Ag</text>
+          <text x="62" y="143" class="lab">Agents</text><text x="62" y="158" class="lab-s">tutor, researcher, curriculum, quiz writer, explainer, reviewers …</text>
+          <rect x="22" y="200" width="30" height="19" fill="#35284f" stroke="#e8ebe6"/><text x="37" y="214" text-anchor="middle" class="code-l">Pn</text>
+          <text x="62" y="209" class="lab">Pane</text><text x="62" y="224" class="lab-s">course page, map, skill page, tests, reviews, assignments; runs the Learn tools</text>
+          <rect x="22" y="264" width="30" height="19" fill="#4a3c12" stroke="#e8ebe6"/><text x="37" y="278" text-anchor="middle" class="code-l">Ch</text>
+          <text x="62" y="273" class="lab">Chat engine</text><text x="62" y="287" class="lab-s">ChatService, Codex and Claude Code drivers, the Learn hub</text>
+          <rect x="22" y="324" width="30" height="19" fill="#1f3a56" stroke="#e8ebe6"/><text x="37" y="338" text-anchor="middle" class="code-l">Md</text>
+          <text x="62" y="333" class="lab">Model</text><text x="62" y="348" class="lab-s">measure, history, FSRS-7 schedule, queue, grade, placement, decks</text>
+          <rect x="22" y="404" width="30" height="19" fill="#4a2622" stroke="#e8ebe6"/><text x="37" y="418" text-anchor="middle" class="code-l">Vt</text>
+          <text x="62" y="413" class="lab">Vault</text><text x="62" y="428" class="lab-s">Learning/&lt;Lesson&gt;/ : lesson, atoms, decks, logs, research, as Markdown</text>
+        </g>
+
+        <!-- boreholes -->
+        <g pointer-events="none" stroke="#e8ebe6" fill="none">
+          <path d="M520,112 V436" stroke-width="1.6" marker-end="url(#ah)"/>
+          <path d="M600,150 V436" stroke-width="1.6" marker-end="url(#ah)"/>
+          <path d="M930,400 V196" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#ah)"/>
+        </g>
+        <g pointer-events="none">
+          <circle cx="520" cy="100" r="11" fill="#14171a" stroke="#e8ebe6" stroke-width="1.5"/><text x="520" y="104.5" text-anchor="middle" class="code-l">1</text>
+          <circle cx="600" cy="138" r="11" fill="#14171a" stroke="#e8ebe6" stroke-width="1.5"/><text x="600" y="142.5" text-anchor="middle" class="code-l">2</text>
+          <circle cx="930" cy="184" r="11" fill="#14171a" stroke="#e8ebe6" stroke-width="1.5"/><text x="930" y="188.5" text-anchor="middle" class="code-l">3</text>
+        </g>
+      </svg>
+      </div>
+      <div class="readout" id="readout" aria-live="polite"><span class="u all">A</span><div><b>Point at a layer.</b> <span>Each one links to the part of this sheet that covers it.</span></div></div>
+    </div>
+    <ol class="holes">
+      <li><span class="dot">1</span><span><b>A rating goes down.</b>The learner rates a card or finishes a test in the pane; the model turns it into an FSRS review and a new estimate; the note's properties and the month's review log are written off the UI thread.</span></li>
+      <li><span class="dot">2</span><span><b>A tool call goes down.</b>An agent calls a Learn tool through the chat engine. The pane runs it on the UI thread with the model's rules, refuses what breaks them, and writes notes.</span></li>
+      <li><span class="dot">3</span><span><b>A change comes back up.</b>Any note changed under <code>Learning/</code>, by a tool, the editor or another program, is reported by the vault index, and the pane scans the library again.</span></li>
+    </ol>
+    <figcaption><b>Figure 1.</b> The whole applet in section. Deeper layers know nothing about the ones above them: the vault is plain notes, the model has no interface code, and the agents can only reach the notes through tools the pane checks.</figcaption>
+  </figure>
+</section>
+
+<!-- ───────────────────────── ATOMS ───────────────────────── -->
+<section id="atoms">
+  <h2 class="sec"><span class="u md">Md</span>Lessons and atoms</h2>
+  <div class="col">
+    <p>A <strong>lesson</strong> is planned around one goal ("I want to learn calculus starting from limits") and broken into <strong>atoms</strong>. Since November 2 a lesson is shaped like a university course: units of study, a check, then an assignment, with a weighted grade.</p>
+    <p>Atoms link the atoms they build on with <code>requires</code>. That list orders the map, the queue and the suggestions, and nothing else. <strong>Nothing is locked</strong>: every explainer, quiz and assignment can be opened at any time.</p>
+  </div>
+  <div class="tbl" style="max-width:1000px">
+  <table>
+    <thead><tr><th>Atom</th><th>What it is</th><th>Learned or done by</th><th>Measured by</th><th>Lives in</th></tr></thead>
+    <tbody>
+      <tr><th>Skill</th><td>A Bloom-style learning objective: a concept or a procedure</td><td>Its <code>content</code>: readings, videos and code-alongs from the best sources first, explainers as glue. Practices sit between items.</td><td>Evidence only: test answers, assignment criteria, conversation. Never a flashcard.</td><td><code>Atoms/Skills/</code></td></tr>
+      <tr><th>Memory</th><td>A fact, rule, word or formula</td><td>A first look once it is taught, then flashcard reviews</td><td>FSRS-7 recall. Each review kind of a card has its own schedule.</td><td><code>Atoms/Decks/</code> (cards in deck notes)</td></tr>
+      <tr><th>Test</th><td>A quiz, re-check, placement, diagnostic or practice</td><td>Taken once, a question at a time, with a thoughts box. The next one has new questions.</td><td>It is the measurement. A practice never counts.</td><td><code>Atoms/Quizzes/</code></td></tr>
+      <tr><th>Assignment</th><td>Long-form work with parts, checks and a rubric</td><td>In a real workspace over hours or days; handed in, graded per criterion, revised, redone cold</td><td>Each rubric criterion is evidence for the skills it names</td><td><code>Atoms/Assignments/</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="col">
+    <p>The split between skills and memories was Macklin's correction on October 29: skill atoms "are not reviews, though we model 'mastery' and retention, they are different from regular memory atoms which can be treated like flashcards." A quiz "should not be repeated, new questions should be generated for any future quizzes", so the learner is measured on the skill and not on remembered answers.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── STORAGE ───────────────────────── -->
+<section id="storage">
+  <h2 class="sec"><span class="u vt">Vt</span>Storage in the vault</h2>
+  <div class="col">
+    <p>Everything a lesson keeps is Markdown in the vault's <code>Learning</code> folder, so lessons can be read, linked, edited and backed up as notes. The model is computed from the notes every time the library is scanned. Change a parameter of the measurement and every lesson's history is re-scored the same way, with nothing rewritten.</p>
+  </div>
+  <figure class="wide">
+    <div class="tree">
+      <div class="hd">Learning/&lt;Lesson&gt;/</div><div class="hd">What it holds, and who writes it</div>
+      <div>&lt;Lesson&gt;.md</div><div>The lesson: goal, status, stage, limits, <code>grading</code>, <code>sequence</code>, its tutor chat. Made once the goal is given.</div>
+      <div>Review log 2026-11.md</div><div>One line per review, one file a month. The app appends; FSRS can replay it.</div>
+      <div>Decisions.md</div><div>Every change the tutor made to the plan: analysis, states, moves, changes with hashes. Undoable.</div>
+      <div>Evidence.md</div><div>Evidence from conversation, and help given outside assignments.</div>
+      <div>Tutor notes.md</div><div>What a fresh tutor chat needs: the learner, agreements, work in progress, open items.</div>
+      <div>Atoms/Skills/&lt;skill&gt;.md</div><div>A skill: Bloom level, <code>requires</code>, <code>content</code>, <code>knowledge</code>, its FSRS state. Agents write, the app updates.</div>
+      <div>Atoms/Decks/&lt;deck&gt;.md</div><div>Many cards in one note, each a <code>##</code> section. Agents and the learner edit.</div>
+      <div>Atoms/Decks/&lt;deck&gt;.schedule.md</div><div>One line per review of a card. Only the app writes it, so content and schedule never conflict.</div>
+      <div>Atoms/Quizzes/&lt;test&gt;.md</div><div>A test's questions, then the learner's responses, thoughts, grades and disputes.</div>
+      <div>Atoms/Assignments/&lt;name&gt;.md</div><div>The handout, parts, rubric, and each attempt with its grades and help.</div>
+      <div>Assignments/&lt;name&gt;/</div><div>The learner's workspace, from the starter files. Attempts snapshotted in <code>.attempts/&lt;n&gt;/</code>.</div>
+      <div>Content/</div><div>Learner-facing: explainers (<code>.html</code>), <code>explainer.js</code>, <code>components.js</code>, <code>Terminology.md</code>.</div>
+      <div class="hid">Research/Sources.md, Sources/</div><div class="hid">The source pool, ratings, the short list; downloaded or transcribed sources.</div>
+      <div class="hid">Research/Content map.md, Curriculum.md</div><div class="hid">Content ranges with intents; objectives, units, sequence and plan.</div>
+      <div class="hid">Research/Questions/&lt;objective&gt;.md</div><div class="hid">The question pool: verified, sourced, each used once. Hidden from the explainer writer.</div>
+      <div class="hid">Research/Assignments/&lt;name&gt;/</div><div class="hid">Starter files, reference solution, hidden checks, exemplar.</div>
+    </div>
+    <figcaption><b>Figure 2.</b> A lesson's folder. The shaded rows are agent-facing: <code>Research/</code> is kept apart from <code>Content/</code> so the question pool stays unseen by the learner until a question is asked, and unseen by the explainer writer so explainers can't give its answers away. Atoms are found by their <code>type</code> anywhere in the lesson's folder, so a note moved by hand keeps counting.</figcaption>
+  </figure>
+  <div class="col">
+    <h3>Outside the vault</h3>
+    <p>The app's support folder holds only what can be lost or rebuilt, plus working logs:</p>
+    <ul>
+      <li><code>&lt;support&gt;/learn/chats/&lt;vault hash&gt;/</code>: the Learn hub's chats (the tutor's and its agents'). Working memory, not the record.</li>
+      <li><code>&lt;Learn store&gt;/decision-snapshots/&lt;sha256&gt;</code>: each changed file's text before and after a decision, for Undo. Only the hashes are in the vault.</li>
+      <li><code>learn-explainers.json</code>, <code>learn-reading.json</code>, <code>learn-course.json</code>: checklist ticks and reading progress, reading settings and the lesson used last, assignment disputes and when each lesson was last opened.</li>
+      <li>The card index (a cache rebuilt from deck and schedule notes) and installed packs (<code>packs/japanese/japanese.pack</code>).</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────────────────── MEASURE ───────────────────────── -->
+<section id="measure">
+  <h2 class="sec"><span class="u md">Md</span>Measuring a skill</h2>
+  <div class="col">
+    <p>A skill's <strong>proficiency</strong> is the chance the learner answers a fresh question at the skill's Bloom level correctly, unaided, apart from slips. It is held as a probability distribution, never a single score (<code>learn::measure</code>, on a grid of 2,001 points). This is knowledge space theory's response model reduced to one skill.</p>
+    <p>Start from no opinion. For each piece of evidence, the chance of a right answer is <em>q</em> = <em>c</em> + (1 − <em>c</em> − <em>s</em>)·<em>p</em>, with guess rate <em>c</em> and slip rate <em>s</em>. The <strong>estimate</strong> is the distribution's mean; the <strong>low end</strong> is its 20th percentile and the <strong>high end</strong> its 80th. Decisions use the cautious end, so a few answers can never clear a bar.</p>
+  </div>
+
+  <figure class="wide">
+    <div class="plate meter">
+      <div class="chart">
+        <svg id="post" viewBox="0 0 600 300" role="img" aria-label="The distribution of a skill's proficiency given the evidence set at the right"></svg>
+      </div>
+      <div class="side">
+        <h4>Evidence, at difficulty 3</h4>
+        <div class="presets" id="presets"></div>
+        <div class="ctl" id="ctl"></div>
+        <dl class="verdict">
+          <dt>Low end</dt><dd id="v-lo">–</dd>
+          <dt>Estimate</dt><dd id="v-est">–</dd>
+          <dt>High end</dt><dd id="v-hi">–</dd>
+        </dl>
+        <p class="standing" id="standing"></p>
+      </div>
+    </div>
+    <figcaption><b>Figure 3.</b> The measurement, computed here as the app computes it. Try two multiple-choice answers right, the case that once read as 100% mastery: it reads 0.67 with a low end of 0.46. A rubric's criteria from one assignment attempt count together for at most three answers' worth. Shown mastery is the estimate times how well it has held.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>What each piece of evidence is worth</h3>
+    <p>An answer's weight is the product of these. The grade itself runs from 0 to 1, so a half-right answer counts half right and half wrong.</p>
+  </div>
+  <div class="tbl" style="max-width:860px">
+  <table>
+    <thead><tr><th>Factor</th><th>Counts as</th></tr></thead>
+    <tbody>
+      <tr><th>Guess rate</th><td>Multiple choice with <em>k</em> options: 1/<em>k</em>. Everything else, and "I don't know": 0.</td></tr>
+      <tr><th>Slip rate</th><td>Written answers, code and rubric criteria: 0.1. Multiple choice: 0.05. A learner who has the skill still misses this share.</td></tr>
+      <tr><th>Difficulty 1 to 5</th><td>A right answer weighs <em>d</em>/3, a wrong one (6 − <em>d</em>)/3.</td></tr>
+      <tr><th>Assistance</th><td>Unaided 1, hinted 0.5, after a worked solution or a revision 0.</td></tr>
+      <tr><th>State</th><td><code>lucky</code> (right, by a guess the thoughts reveal): 0.</td></tr>
+      <tr><th>Direct or inferred</th><td>Direct 1. Credit from a harder skill's success: half per level down the graph, two levels deep.</td></tr>
+      <tr><th>One piece of work</th><td>An attempt's criteria on one skill, or questions sharing one stimulus, cap at 3 answers' worth together (a testlet).</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="col">
+    <h3>The standings</h3>
+    <ul>
+      <li><strong>Passed:</strong> the low end at 0.6 or more. Suggestions move on.</li>
+      <li><strong>Mastered:</strong> the low end at the lesson's threshold (0.8 by default) and <em>held</em>: an FSRS stability of at least seven days. The week supplies the delayed check that durable learning needs.</li>
+      <li><strong>Needs more evidence:</strong> the low end under the threshold and the high end over it. The answers so far can't tell.</li>
+      <li><strong>Not yet:</strong> the high end under the pass bar. It takes at least two wrong answers, or a gap the tutor diagnosed; one wrong answer never decides.</li>
+      <li><strong>Placed:</strong> an estimate of 0.6 or more resting mostly on credit from harder skills. Not suggested as new, still measured as work continues.</li>
+    </ul>
+    <h3>Newer evidence replaces older</h3>
+    <p>Evidence is taken newest first, by occasion, until it adds up to a <strong>full measure of 15</strong> answers' worth. Anything older is history: kept, shown, used for diagnosis, but out of the estimate. So a failed quiz stops counting once enough newer work shows the skill, and one new answer can't erase a long record.</p>
+    <p>The bar was chosen from its error rates. On a full measure of written answers, a learner who truly gets 90% right is judged mastered 82% of the time; one at 70%, 13% of the time. <code>scripts/learn/mastery_model.py</code> states the model in a few lines, and <code>cargo test -p learn</code> reproduces its tables.</p>
+    <h3>Success flows down, failure is diagnosed</h3>
+    <p>A right answer on a skill is also evidence for what it was built on: the skills a question lists in <code>uses:</code>, else its <code>requires</code>, at half weight per level. Only successes flow. A failure doesn't say which part failed, so the tutor attributes it: a <code>gap</code> state names the prerequisite, and the answer counts against that skill at full weight (<code>learn::history</code>).</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── SCHEDULE ───────────────────────── -->
+<section id="schedule">
+  <h2 class="sec"><span class="u md">Md</span>Scheduling and the queue</h2>
+  <div class="col">
+    <p>Scheduling is <strong>FSRS-7</strong> from <code>fsrs-rs</code>, pinned to a main-branch commit (the crates.io release is still FSRS-6), with its 34 default parameters at 90% desired retention. Elapsed time is fractional days, so same-day reviews need no learning steps. Intervals run from one minute to 100 years, without fuzz.</p>
+    <ul>
+      <li><strong>A memory</strong> is reviewed by recall: show the answer, then Again, Hard, Good or Easy. The review picks each card when it is reached, never from a list made at the start, and never shows one before it is due.</li>
+      <li><strong>A skill</strong> gets one FSRS review per occasion that covers it (a test, an assignment attempt), rated from its evidence-weighted grade: under 50% Again, under 75% Hard, under 100% Good, all right Easy when the questions averaged difficulty 3.5 or more. Its stability says how well it has held; a due skill needs a new quiz.</li>
+      <li><strong>A missed practice</strong> gets a schedule of its own, like a memory, and its reviews are the learner's choice.</li>
+    </ul>
+  </div>
+  <div class="pair">
+    <figure>
+      <div class="column">
+        <div><span class="dot">1</span><span><b>Memories due</b><span>Most overdue first.</span></span></div>
+        <div><span class="dot">2</span><span><b>Work in progress</b><span>A test left part-way, an assignment started, a redo due.</span></span></div>
+        <div><span class="dot">3</span><span><b>Re-checks</b><span>Queued by the tutor, and skills due by FSRS with no test waiting.</span></span></div>
+        <div><span class="dot">4</span><span><b>The next unit</b><span>Its study items (a practice after each), its check, then its assignment once each skill it tests is passed, placed or skipped.</span></span></div>
+        <div><span class="dot">5</span><span><b>New atoms</b><span>In the lesson's order: <code>sequence</code>, then the graph, prerequisites first.</span></span></div>
+      </div>
+      <figcaption><b>Figure 4.</b> The day's queue for one lesson, top first (<code>learn::library</code>). <code>LessonData::next_step</code> is its head, shown as the one next step on the course page.</figcaption>
+    </figure>
+    <div>
+      <h3 style="margin-top:0">Limits</h3>
+      <p>Each item has minutes, and the queue fills the lesson's minutes a day; atom counts stay as a cap. A new lesson's counts come from its time: one new atom per three minutes, ten reviews per new atom, else 10 and 100. Across lessons the caps are 30 new and 300 reviews a day.</p>
+      <p>Every limit is a setting with a default, kept in the lesson note or <code>Learning/Settings.md</code>, each marked <em>default</em>, <em>set by you</em> or <em>set by the tutor</em>. The tutor changes one only when asked (<code>set_limits</code>).</p>
+      <h3>When a card first appears</h3>
+      <p>A card is <em>taught</em> once the learner is past the place its <code>taught_in</code> names: a page of a PDF, an explainer section, a video's time. Taught cards start within the daily limit with a <strong>first look</strong> (every field, then Continue; not a review). A card's review kinds then arrive in stages: recognition first, production and pitch once recognition has held three days.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── GRADE ───────────────────────── -->
+<section id="grade">
+  <h2 class="sec"><span class="u md">Md</span>The grade and finishing</h2>
+  <div class="col">
+    <p>The lesson note carries a grading breakdown, written by the curriculum agent the way a syllabus is. Each part is scored by <em>current</em> mastery, so the grade moves with new evidence and with forgetting. A failed quiz a week ago is not held against a learner who has mastered its content since.</p>
+  </div>
+  <figure style="max-width:760px">
+    <div class="gbar" role="img" aria-label="An example grading breakdown: assignments 50 percent, checks 20, memory 10, capstone 20">
+      <div style="width:50%;background:var(--ag-t)">Assignments 50%<br>required</div>
+      <div style="width:20%;background:var(--md-t)">Checks 20%</div>
+      <div style="width:10%;background:var(--ch-t)">Mem. 10%</div>
+      <div style="width:20%;background:var(--pn-t)">Capstone 20%<br>required</div>
+    </div>
+    <figcaption><b>Figure 5.</b> An example breakdown; the weights are the curriculum agent's to set per lesson. Assignments: the mean score of latest graded attempts. Checks: the mean shown mastery of the skills. Memory: the mean recall of ready memories. Capstone: the score of assignments marked <code>capstone</code>. A part with nothing in it drops out and the rest scale to 1.</figcaption>
+  </figure>
+  <div class="col">
+    <p><strong>A lesson is finished</strong> when its grade reaches its threshold and every assignment in a required part has passed, from an unaided attempt or a passed redo (<code>learn::lesson_grade</code>). Finishing writes <code>status: done</code>. A finished lesson keeps its memories in the reviews and its skills in FSRS, so the grade can slip, and a re-check is suggested when it does.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── PIPELINE ───────────────────────── -->
+<section id="pipeline">
+  <h2 class="sec"><span class="u ag">Ag</span>Making a lesson</h2>
+  <div class="col">
+    <p>The applet has no New skill or New quiz buttons. "Those will all be handled by the agent." After the goal, a <strong>tutor</strong> orchestrates eleven other roles through ten stages. The lesson note's <code>stage</code> drives a strip in the tutor popup, each step's progress shown live.</p>
+  </div>
+  <figure class="wide">
+  <div class="tbl">
+  <table class="minw">
+    <thead><tr><th>Stage</th><th>Who</th><th>Ends when</th><th>Leaves in the vault</th></tr></thead>
+    <tbody>
+      <tr><th><code>goal</code></th><td>The learner</td><td>New lesson: the goal, time a day, how long. A title is generated, then the lesson and its tutor chat are made.</td><td><code>&lt;Lesson&gt;.md</code></td></tr>
+      <tr><th><code>clarify</code></th><td>Tutor and learner</td><td>The tutor can state the goal unambiguously. The gate is the learner.</td><td></td></tr>
+      <tr><th><code>research</code></th><td>Researcher</td><td>The short list exists, with each course's structure: what it assigns, its assignments, checks and grading.</td><td><code>Research/Sources.md</code></td></tr>
+      <tr><th><code>sources</code></th><td>The learner, if needed</td><td>Paid books and the learner's own lists are in the vault. Skipped when nothing is needed.</td><td></td></tr>
+      <tr><th><code>ingest</code></th><td>Librarian</td><td>The short list is downloaded, transcribed and recorded by hash.</td><td><code>Research/Sources/</code></td></tr>
+      <tr><th><code>curriculum</code></th><td>Curriculum, deck builder</td><td>Planned backwards from the deliverables: assignments, then units, then atoms, content and grading. The learner sees the plan and says yes.</td><td><code>Content map.md</code>, <code>Curriculum.md</code>, <code>Atoms/</code></td></tr>
+      <tr><th><code>questions</code></th><td>Question researcher, verifier, assignment builder</td><td>Thin verified pools for skills the placement may probe; full pools and assignments for the first two units.</td><td><code>Research/Questions/</code>, <code>Atoms/Assignments/</code></td></tr>
+      <tr><th><code>diagnostic</code></th><td>Quiz writer, then the learner</td><td>The first placement is written, then taken adaptively. It counts as evidence. The pipeline halts here for the learner.</td><td><code>Atoms/Quizzes/</code></td></tr>
+      <tr><th><code>rebuild</code></th><td>Tutor</td><td>A course adjustment from the placement: credit, add, drop and reorder, logged and undoable.</td><td><code>Decisions.md</code></td></tr>
+      <tr><th><code>teaching</code></th><td>The loop below</td><td>The lesson's grade is reached.</td><td>Everything else</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <figcaption><b>Figure 6.</b> Correlation of stages (<code>learn::pipeline::Stage</code>). Planning backwards means the deliverables come first: what the goal asks the learner to be able to do, as assignments, with the course's own homework preferred to anything generated.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>The roles</h3>
+    <p>A role is a named prompt, not text copied into a chat, so an improved prompt reaches an existing lesson's next session. Prompts are Markdown in <code>crates/learn/prompts/</code>, built by <code>scripts/learn/build_prompts.py</code> from templates and the html-explainer skill, quoted verbatim where marked, and compiled in. Only the tutor starts agents; agents start none; at most six run at once.</p>
+  </div>
+  <div class="tbl" style="max-width:1000px">
+  <table>
+    <thead><tr><th>Role</th><th>Does</th></tr></thead>
+    <tbody>
+      <tr><th><code>tutor</code></th><td>Orchestrates. Talks with the learner, keeps the stage, starts agents, grades, sets help, and makes every teaching decision with the Learn tools. Writes no content itself.</td></tr>
+      <tr><th><code>researcher</code></th><td>Builds and filters the source pool; records each course's structure and grading.</td></tr>
+      <tr><th><code>librarian</code></th><td>Downloads and converts sources: PDFs through the transcribe skill, videos through transcripts.</td></tr>
+      <tr><th><code>curriculum</code></th><td>Content ranges with six intents, objectives with Bloom levels, units, each skill's <code>knowledge</code>, <code>content</code> and <code>confusable</code>, the grading, the atoms.</td></tr>
+      <tr><th><code>question-researcher</code></th><td>Each objective's pool: human-written questions first, then adaptations, then originals. Source, key, solution, distractor misconceptions.</td></tr>
+      <tr><th><code>question-verifier</code></th><td>Solves every question cold; checks key, level, difficulty, clarity, no giveaway. Runs assignments' references and starters through their checks.</td></tr>
+      <tr><th><code>quiz-writer</code></th><td>Assembles tests from unseen pool questions: quizzes, re-checks aimed at failed parts, placements' candidate sets.</td></tr>
+      <tr><th><code>explainer</code></th><td>One skill's explainer, only where the plan or a repair calls for one. Never sees the pool. Checks its page with the explainer tools.</td></tr>
+      <tr><th><code>assignment-builder</code></th><td>Turns a source's assignment into an assignment atom: handout, parts, checks, rubric, starter, reference, exemplar.</td></tr>
+      <tr><th><code>deck-builder</code></th><td>Turns one list (CSV, table, Anki export) into decks through the app's import, never card by card.</td></tr>
+      <tr><th><code>reviewer-correctness</code></th><td>Explainer review A: correctness, consistency, explanation gaps.</td></tr>
+      <tr><th><code>reviewer-experience</code></th><td>Explainer review B: pacing, flow, visual grounding, anything outside the format.</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="col">
+    <h3>The Learn tools</h3>
+    <p>Agents keep the app tools they have in Chat (notes, search, readers, web) and gain the Learn category. The tools are the only way agents change a lesson, and each validates against the model before writing: <code>write_atoms</code> refuses a memory with no skill, <code>write_test</code> refuses a practice that breaks the practice rules, <code>record_evidence</code> refuses agreement with the tutor's own words.</p>
+  </div>
+  <div class="tbl" style="max-width:1000px">
+  <table>
+    <thead><tr><th>Group</th><th>Tools</th></tr></thead>
+    <tbody>
+      <tr><th>Read the lesson</th><td><code>lesson_status</code> <code>read_results</code> <code>find_atoms</code></td></tr>
+      <tr><th>Run the pipeline</th><td><code>set_stage</code> <code>start_agent</code> (tutor only)</td></tr>
+      <tr><th>Write the course</th><td><code>write_atoms</code> <code>write_deck</code> <code>add_pool_questions</code> <code>write_test</code> <code>write_assignment</code></td></tr>
+      <tr><th>Grade and record</th><td><code>grade_answers</code> <code>grade_assignment</code> <code>record_evidence</code> <code>record_help</code> (tutor only)</td></tr>
+      <tr><th>Adjust</th><td><code>record_decision</code> <code>set_limits</code></td></tr>
+      <tr><th>Explainers and visuals</th><td><code>check_explainer</code> <code>view_explainer</code> <code>explainer_figure</code> <code>visual_format</code> <code>html_preview</code> <code>html_render</code></td></tr>
+      <tr><th>Lists and packs</th><td><code>inspect_list</code> <code>import_deck</code> <code>resolve_links</code> <code>import_report</code> <code>lookup_word</code> (while the Japanese pack is installed)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="col">
+    <h3>The question pool</h3>
+    <p>One note per objective, each question a <code>##</code> section in the test-atom format plus pool fields: its <code>source</code>, <code>provenance</code> (textbook, exam, course, adapted, original), what was adapted, when it was <code>verified</code>, and the test that <code>used</code> it. Three types exist: multiple choice, free response, and code on a real file with a check command. A question in a quiz keeps a small source link in its corner. Questions marked <code>for: practice</code> are never spent on checks.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── LOOP ───────────────────────── -->
+<section id="loop">
+  <h2 class="sec"><span class="u ag">Ag</span>The teaching loop</h2>
+  <div class="col">
+    <p>Once a lesson is teaching, the app tells the tutor what happened as app-supplied messages (<code>&lt;learn_event&gt;</code>), never by polling. One tutor turn runs at a time; events that arrive during it are batched into the next.</p>
+  </div>
+  <figure class="wide">
+    <div class="plate"><div class="scroll">
+    <svg class="minw" viewBox="0 0 1000 380" role="img" aria-label="The teaching loop: the learner acts, the app sends an event, the tutor reads results, classifies each answer, picks a move, records a decision, and the queue changes">
+      <defs><marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#e8ebe6"/></marker></defs>
+      <g stroke="#e8ebe6" stroke-width="1" font-family="Archivo">
+        <rect x="30" y="34" width="250" height="100" fill="#35284f"/>
+        <rect x="375" y="34" width="250" height="100" fill="#4a3c12"/>
+        <rect x="720" y="34" width="250" height="100" fill="#1f4027"/>
+        <rect x="720" y="236" width="250" height="110" fill="#1f4027"/>
+        <rect x="375" y="236" width="250" height="110" fill="#4a2622"/>
+        <rect x="30" y="236" width="250" height="110" fill="#1f3a56"/>
+      </g>
+      <g fill="none" stroke="#e8ebe6" stroke-width="1.6">
+        <path d="M280,84 H372" marker-end="url(#ah2)"/><path d="M625,84 H717" marker-end="url(#ah2)"/>
+        <path d="M845,134 V233" marker-end="url(#ah2)"/><path d="M720,291 H628" marker-end="url(#ah2)"/>
+        <path d="M375,291 H283" marker-end="url(#ah2)"/><path d="M155,236 V137" marker-end="url(#ah2)"/>
+      </g>
+      <g>
+        <text x="46" y="60" class="lab">1 · The learner acts</text>
+        <text x="46" y="80" class="lab-s">finishes a test or a practice with a miss,</text><text x="46" y="96" class="lab-s">hands in an assignment, disputes a grade,</text><text x="46" y="112" class="lab-s">returns after 14 days, writes in the chat</text>
+        <text x="391" y="60" class="lab">2 · The app sends an event</text>
+        <text x="391" y="80" class="lab-s">test_finished · practice_finished</text><text x="391" y="96" class="lab-s">assignment_submitted · assignment_idle</text><text x="391" y="112" class="lab-s">grade_disputed · returned</text>
+        <text x="736" y="60" class="lab">3 · The tutor reads and grades</text>
+        <text x="736" y="80" class="lab-s">read_results: answers, thoughts, times,</text><text x="736" y="96" class="lab-s">check output, each distractor's misconception;</text><text x="736" y="112" class="lab-s">grade_answers or grade_assignment</text>
+        <text x="736" y="262" class="lab">4 · It classifies, then picks a move</text>
+        <text x="736" y="282" class="lab-s">each answer: sound, lucky, slip,</text><text x="736" y="298" class="lab-s">misconception, gap or confused;</text><text x="736" y="314" class="lab-s">then moves from a fixed menu, each</text><text x="736" y="330" class="lab-s">with a plan of 50 words or fewer</text>
+        <text x="391" y="262" class="lab">5 · record_decision</text>
+        <text x="391" y="282" class="lab-s">logs analysis, states, moves and changes</text><text x="391" y="298" class="lab-s">in Decisions.md, applies them, and keeps</text><text x="391" y="314" class="lab-s">what they replaced by hash, so Undo</text><text x="391" y="330" class="lab-s">can restore it</text>
+        <text x="46" y="262" class="lab">6 · The model recomputes</text>
+        <text x="46" y="282" class="lab-s">the notes changed, so the library is</text><text x="46" y="298" class="lab-s">scanned again: new measures, a new</text><text x="46" y="314" class="lab-s">queue, a new next step, and the open</text><text x="46" y="330" class="lab-s">page redraws</text>
+        <text x="326" y="76" text-anchor="middle" class="lab-s">Pn</text><text x="671" y="76" text-anchor="middle" class="lab-s">Ch</text>
+      </g>
+    </svg>
+    </div></div>
+    <figcaption><b>Figure 7.</b> One turn of the loop. The box colours are the layers of Figure 1: the pane, the chat engine, the agents, the vault, the model. Changes within the lesson's goal are automatic, logged and undoable; changing the goal or retiring a whole unit is asked first.</figcaption>
+  </figure>
+
+  <div class="pair">
+    <div>
+      <h3 style="margin-top:0">The move menu</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Move</th><th>What changes</th></tr></thead>
+        <tbody>
+          <tr><th><code>continue</code></th><td>Nothing; FSRS already scheduled the skill</td></tr>
+          <tr><th><code>extend_explainer</code></th><td>A new section aimed at the diagnosed gap</td></tr>
+          <tr><th><code>recommend_review</code></th><td>An earlier atom is put back in front of the learner</td></tr>
+          <tr><th><code>add_atom</code> · <code>split_atom</code></th><td>A missing prerequisite; a skill too broad to diagnose</td></tr>
+          <tr><th><code>retire_atom</code></th><td>Marked known, or dropped from the plan</td></tr>
+          <tr><th><code>requiz</code> · <code>reassess</code></th><td>A new quiz sooner; a placement queued</td></tr>
+          <tr><th><code>credit</code> · <code>reorder</code></th><td>Placement credit named; the sequence</td></tr>
+          <tr><th><code>change_content</code> · <code>assign</code> · <code>reweight</code></th><td>A skill's sources; an assignment moved or shortened; the grading</td></tr>
+        </tbody>
+      </table></div>
+    </div>
+    <div>
+      <h3 style="margin-top:0">Reassessment until mastery</h3>
+      <p>After an occasion where something on a skill failed, the tutor queues a <strong>re-check</strong>: 5 to 10 minutes of new pool questions aimed at the failed parts, mostly written and code, the same day or the next, after the repair. It repeats with new questions until the skill is mastered.</p>
+      <p>When two re-checks in a row bring <strong>no progress</strong>, the next move can't be another re-check alone. It must change what the learner studies: a repair explainer, a different source, a worked example, a split, a missing prerequisite.</p>
+      <h3>Placement</h3>
+      <p>A placement answers "where should this learner start?". It is asked one question at a time (<code>learn::placement</code>), each on the skill where an answer would settle the most: how uncertain its pass decision is, weighed by how many other undecided skills the answer would decide. It stops when every skill near the learner's edge is decided, or at 20 minutes.</p>
+    </div>
+  </div>
+
+  <div class="col">
+    <h3>Help</h3>
+    <p>Help is set by the skill's estimate, not the last answer: under the pass bar the tutor offers a worked example or explanation early; past it the learner starts with the problem. Each help is recorded with its kind (<code>record_help</code>), discounts the evidence it preceded, and is linked to the next unaided success on that skill, so Learn gathers its own evidence on which help works for this learner. An assignment with <code>help: hints-only</code> never gets a worked solution.</p>
+    <h3>The tutor is a role, not a chat</h3>
+    <p>Decided November 10: tutor chats reached 250,000 to 340,000 tokens within a day or two, so a chat is working memory, replaced when it grows long. What lasts is the record any new chat reads on its first turn: <code>lesson_status</code>, <code>Decisions.md</code>, <code>Evidence.md</code> and <code>Tutor notes.md</code>. The prompt side is built; the app starting fresh chats by itself is not.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── ENGINE ───────────────────────── -->
+<section id="engine">
+  <h2 class="sec"><span class="u ch">Ch</span>The chat engine underneath</h2>
+  <div class="col">
+    <p>Learn runs its agents on the Chat applet's engine: <code>ChatService</code>, <code>ChatEngine</code>, the Codex and Claude Code drivers, session actors, approvals, questions, subagents and the work log. "The chat applet backbone is what drives the LLM … don't share same storage." The engine is one; the hubs are two.</p>
+  </div>
+  <figure class="wide">
+    <div class="hubs">
+      <div class="hub">
+        <h4><span class="cell-u"><span class="u ch">Ch</span>Chat space</span></h4>
+        <dl>
+          <dt>Store</dt><dd><code>&lt;support&gt;/chats/</code></dd>
+          <dt>Tools</dt><dd>The catalogue without Learn</dd>
+          <dt>Instructions</dt><dd>The Chat applet's standing instructions</dd>
+          <dt>Extras</dt><dd>Search index, Electron import</dd>
+        </dl>
+      </div>
+      <div class="hub">
+        <h4><span class="cell-u"><span class="u ag">Ag</span>Learn space</span></h4>
+        <dl>
+          <dt>Store</dt><dd><code>&lt;support&gt;/learn/chats/&lt;vault hash&gt;/</code></dd>
+          <dt>Tools</dt><dd>The catalogue minus Chats, plus Learn</dd>
+          <dt>Instructions</dt><dd>Learn's own, then the chat's role (<code>ThreadMeta::role</code>)</dd>
+          <dt>Extras</dt><dd>App events, reports hidden, resume on restart</dd>
+        </dl>
+      </div>
+      <div class="shared"><b>One engine under both.</b> Hubs are kept per vault and space (<code>chat::Space</code>). A tool call carries its space, so its permission check and chat lookups use that space's hub. Neither space's chats appear in the other's list or search.</div>
+    </div>
+    <figcaption><b>Figure 8.</b> Same engine, separate store. Every subagent is a chat the tutor started (<code>delegatedFrom</code>), shown exactly as subagents are in Chat.</figcaption>
+  </figure>
+  <div class="col">
+    <ul>
+      <li><strong>The embedded pane never diverges.</strong> The tutor popup and the Tutor applet are the Chat applet's own <code>ChatPane</code> on Learn's store. Learn adds on top only: the lesson scope, the app context, hidden reports, a placeholder.</li>
+      <li><strong>Context with every message.</strong> Each message from the popup or a Tutor pane carries the lesson, its stage, its progress, what the learner is looking at, and the next step (<code>agents::lesson_context</code>). During a test it adds "never give away its answers".</li>
+      <li><strong>Agents' reports are hidden</strong> from the learner as one-line notices, since they often contain answers.</li>
+      <li><strong>Closing the app mid-work.</strong> On the next start the Learn hub wakes without a Learn pane and sends each chat that was working a <code>resumed</code> event in the same provider session.</li>
+      <li><strong>Tutor mode</strong> sends every Add to chat in the app to a lesson's tutor instead of the Chat applet.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────────────────── SCREENS ───────────────────────── -->
+<section id="screens">
+  <h2 class="sec"><span class="u pn">Pn</span>The screens</h2>
+  <div class="col">
+    <p>Learn is one pane kind (<code>learn</code>). Its state is <code>LearnPane</code>: the library scanned off the UI thread, and one <code>Page</code> at a time. A review, a test, an assignment, an explainer and a skill's page each take the whole pane with a back arrow; the lesson list is docked only on the list pages, in panes 760 pt or wider.</p>
+  </div>
+  <figure class="wide">
+    <div class="plate"><div class="scroll">
+    <svg class="minw" viewBox="0 0 1000 430" role="img" aria-label="How Learn's pages lead to each other">
+      <g stroke="#e8ebe6" stroke-width="1">
+        <rect x="24" y="30" width="170" height="372" fill="#14171a"/>
+        <rect x="236" y="30" width="250" height="250" fill="#35284f"/>
+        <rect x="236" y="306" width="250" height="96" fill="#35284f"/>
+        <rect x="536" y="30" width="200" height="74" fill="#35284f"/>
+        <rect x="536" y="118" width="200" height="74" fill="#35284f"/>
+        <rect x="536" y="206" width="200" height="74" fill="#35284f"/>
+        <rect x="536" y="306" width="200" height="96" fill="#1f4027"/>
+        <rect x="786" y="30" width="190" height="56" fill="#35284f"/>
+        <rect x="786" y="98" width="190" height="56" fill="#35284f"/>
+        <rect x="786" y="166" width="190" height="56" fill="#35284f"/>
+        <rect x="786" y="234" width="190" height="46" fill="url(#hatch)"/>
+      </g>
+      <g fill="none" stroke="#e8ebe6" stroke-width="1.4">
+        <path d="M194,120 H233" marker-end="url(#ah2)"/><path d="M194,354 H233" marker-end="url(#ah2)"/>
+        <path d="M486,67 H533" marker-end="url(#ah2)"/><path d="M486,155 H533" marker-end="url(#ah2)"/><path d="M486,243 H533" marker-end="url(#ah2)"/>
+        <path d="M736,58 H783" marker-end="url(#ah2)"/><path d="M736,140 H783" marker-end="url(#ah2)"/><path d="M736,170 C760,170 760,194 783,194" marker-end="url(#ah2)"/><path d="M736,180 C756,180 752,257 783,257" marker-end="url(#ah2)"/>
+        <path d="M486,354 H533" stroke-dasharray="5 4" marker-end="url(#ah2)"/>
+      </g>
+      <text x="38" y="54" class="lab">The lesson list</text>
+      <text x="38" y="78" class="lab-s">Today, with its count</text><text x="38" y="96" class="lab-s">Each lesson: mastered,</text><text x="38" y="112" class="lab-s">and what is due</text><text x="38" y="136" class="lab-s">New lesson</text>
+      <text x="38" y="346" class="lab-s">Today: tests to take,</text><text x="38" y="362" class="lab-s">Recall, skills to learn,</text><text x="38" y="378" class="lab-s">assignments, study</text>
+
+      <text x="250" y="54" class="lab">Course page · Page::Course</text>
+      <text x="250" y="76" class="lab-s">Header: grade against its bar, unit,</text><text x="250" y="92" class="lab-s">skills passed, study left</text>
+      <text x="250" y="118" class="lab-s" style="font-weight:650;fill:#e8ebe6">Tabs</text>
+      <text x="250" y="136" class="lab-s">Home: the one next step, this unit,</text><text x="250" y="152" class="lab-s">coming up, Today rail, latest change</text>
+      <text x="250" y="172" class="lab-s">Units · Assignments · Practice</text><text x="250" y="190" class="lab-s">Cards · Grades · Skills</text><text x="250" y="208" class="lab-s">Changes (decisions, with Undo)</text><text x="250" y="226" class="lab-s">Settings (limits, who set each)</text>
+      <text x="250" y="258" class="lab-s">A row opens what it names.</text>
+
+      <text x="250" y="330" class="lab">Review · full pane</text>
+      <text x="250" y="350" class="lab-s">First look, then flip, type, cloze, or</text><text x="250" y="366" class="lab-s">a pack's kind: reading, pitch, stroke.</text><text x="250" y="382" class="lab-s">Each card picked when it's reached.</text>
+
+      <text x="550" y="54" class="lab">Map · Page::Lesson</text><text x="550" y="74" class="lab-s">The graph, a floating bar,</text><text x="550" y="90" class="lab-s">a card beside the selected node</text>
+      <text x="550" y="142" class="lab">Skill page · Page::Skill</text><text x="550" y="162" class="lab-s">Estimate and range, Study,</text><text x="550" y="178" class="lab-s">Check, assignments, evidence</text>
+      <text x="550" y="230" class="lab">Assignment page</text><text x="550" y="250" class="lab-s">Parts, Run check, stuck points,</text><text x="550" y="266" class="lab-s">Hand in, grades, redo</text>
+      <text x="550" y="330" class="lab">Tutor</text><text x="550" y="350" class="lab-s">A popup above the map's bar,</text><text x="550" y="366" class="lab-s">enlarged, or its own pane kind</text><text x="550" y="382" class="lab-s">(tutor) beside Learn</text>
+
+      <text x="800" y="54" class="lab">Unit popup</text><text x="800" y="72" class="lab-s">this unit, its next step</text>
+      <text x="800" y="122" class="lab">Test · full pane</text><text x="800" y="140" class="lab-s">quiz, re-check, placement, practice</text>
+      <text x="800" y="190" class="lab">Source at its range</text><text x="800" y="208" class="lab-s">video, PDF, book, in the app</text>
+      <rect x="794" y="242" width="174" height="30" fill="#14171a" stroke="#e8ebe6"/><text x="804" y="262" class="lab">Explainer · Page::Explainer</text>
+    </svg>
+    </div></div>
+    <figcaption><b>Figure 9.</b> How the pages lead to each other. Violet boxes are Learn's own pages; the hatched one is drawn by the explainer engine; the green one is the embedded chat pane. Back and forward (⌘[ and ⌘]) walk the pages shown; a review or a test isn't recorded, since each starts over.</figcaption>
+  </figure>
+
+  <div class="cols2">
+    <div>
+      <h3 style="margin-top:0">The map</h3>
+      <p>One graph of every lesson's atoms (<code>learn::map</code>), seen through the open lesson, laid out by physics in the Flow layout. Skills are circles pulled toward a column by depth and a row by sequence. A memory or a single-skill quiz orbits its skill as a moon; a skill's deck cards are one moon with a count. Assignments and multi-skill tests are hubs to the right of what they test. A ring shows mastery; detail arrives with zoom.</p>
+    </div>
+    <div>
+      <h3>One step vocabulary</h3>
+      <p><code>ui::StepMark</code> everywhere: done (passed or mastered), credited (placed or skipped), now, partly (begun, due, in a check), and to do. Controls come from <code>crates/ui</code>: <code>Tabs</code>, <code>FilterTabs</code>, <code>Select</code>, <code>RangeMeter</code>, <code>ChoiceRow</code>.</p>
+    </div>
+    <div>
+      <h3>A test</h3>
+      <p>One question at a time, a strip of question numbers above it. Options, a Markdown answer box, or a code file in the Code applet's plain editor with Submit running its check. A thoughts box on every question, "I don't know" on every question, a soft clock that never locks. Answers can change until the test is finished, so correct answers show only after. A test waits for the tutor's grades before it is scored, with Grade it myself as the fallback and Disagree on any grade.</p>
+    </div>
+    <div>
+      <h3>A skill's page</h3>
+      <p>The estimate with its range against the pass and mastery marks, one primary button for the next thing to do, then Study: the content in order, a prediction box (before the source for a concept, after it for a procedure), Open, Mark done, Mark what blocks you, and a practice card after any item that completes ten minutes of study.</p>
+    </div>
+    <div>
+      <h3>Live updates</h3>
+      <p>Every screen draws from the library, and the library is rescanned when a note under <code>Learning/</code> changes. A tutor's <code>write_atoms</code> shows at once, and an open explainer whose file changes is run again in place, keeping its scroll.</p>
+    </div>
+    <div>
+      <h3>Keys</h3>
+      <p>Each page has its letters (1 to 9 answer, D "I don't know", R run check, H hand in, T the tutor). In Vim mode all of Learn works from the keyboard: <code>f</code> hints every control, <code>]]</code> and <code>[[</code> step through questions, study items or parts.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ───────────────────────── EXPLAINERS ───────────────────────── -->
+<section id="explainers">
+  <h2 class="sec"><span class="u ex">Ex</span>Explainers and visuals</h2>
+  <div class="col">
+    <p>An explainer is written in the <strong>explainer format</strong>: a strict subset of HTML, plus figure programs in plain JavaScript, plus a library of components. Agents write what they already know (HTML tags, SVG shapes, Plotly-shaped charts, Three.js-shaped scenes), every file is still a valid web page, and the vocabulary is closed, so a file can be checked before it is shown.</p>
+    <p>Explainers are glue, not the curriculum. One is written only where no source serves, as a bridge between two sources, as a repair after a check, or at the learner's request, and each ends by pointing to its quiz instead of quizzing inline.</p>
+  </div>
+  <figure class="wide">
+    <div class="plate"><div class="scroll">
+    <svg class="minw" viewBox="0 0 1000 330" role="img" aria-label="One figure engine produces frames that two hosts draw: the browser runtime and the app">
+      <g stroke="#e8ebe6" stroke-width="1">
+        <rect x="24" y="110" width="170" height="110" fill="#4a2622"/>
+        <rect x="250" y="34" width="210" height="76" fill="#1f3a56"/>
+        <rect x="250" y="190" width="210" height="110" fill="url(#hatch)"/>
+        <rect x="258" y="198" width="194" height="94" fill="#14171a"/>
+        <rect x="520" y="204" width="150" height="82" fill="#14171a"/>
+        <rect x="730" y="34" width="246" height="92" fill="#14171a"/>
+        <rect x="730" y="150" width="246" height="150" fill="#35284f"/>
+      </g>
+      <g fill="none" stroke="#e8ebe6" stroke-width="1.4">
+        <path d="M194,140 C222,140 222,72 247,72" marker-end="url(#ah2)"/>
+        <path d="M194,190 C222,190 222,245 247,245" marker-end="url(#ah2)"/>
+        <path d="M460,245 H517" marker-end="url(#ah2)"/>
+        <path d="M670,232 C700,232 700,84 727,84" marker-end="url(#ah2)"/>
+        <path d="M670,256 H727" marker-end="url(#ah2)"/>
+        <path d="M460,72 C600,72 640,170 727,180" marker-end="url(#ah2)"/>
+        <path d="M730,284 C640,318 520,318 462,290" stroke-dasharray="5 4" marker-end="url(#ah2)"/>
+      </g>
+      <text x="38" y="134" class="lab">Skill.html</text><text x="38" y="154" class="lab-s">in Content/: text, layout,</text><text x="38" y="170" class="lab-s">figure scripts, and the</text><text x="38" y="186" class="lab-s">lesson's components.js</text>
+      <text x="264" y="58" class="lab">Page model</text><text x="264" y="78" class="lab-s">learn::explainer::doc::parse</text><text x="264" y="94" class="lab-s">blocks, inlines, numbered refs</text>
+      <text x="272" y="220" class="lab">Figure engine</text><text x="272" y="240" class="lab-s">core.js, then motion, charts,</text><text x="272" y="256" class="lab-s">kits, scene3d: no browser APIs.</text><text x="272" y="272" class="lab-s">define · mount · event · tick</text>
+      <text x="534" y="228" class="lab">Frame</text><text x="534" y="248" class="lab-s">a display list as JSON:</text><text x="534" y="264" class="lab-s">shapes, controls, parts,</text><text x="534" y="280" class="lab-s">readout, problems</text>
+      <text x="744" y="58" class="lab">Browser host</text><text x="744" y="78" class="lab-s">explainer.js = engine + browser.js</text><text x="744" y="94" class="lab-s">draws frames as SVG and HTML;</text><text x="744" y="110" class="lab-s">skips 3D scenes</text>
+      <text x="744" y="174" class="lab">App host</text><text x="744" y="194" class="lab-s">engine.rs: the same files in QuickJS</text><text x="744" y="210" class="lab-s">paint.rs: gpui paths, quads, text</text><text x="744" y="226" class="lab-s">sprite.rs: gradients, shadows, clips</text><text x="744" y="242" class="lab-s">through tiny-skia, kept by content</text><text x="744" y="258" class="lab-s">scene.rs: 3D by the scene3d crate,</text><text x="744" y="274" class="lab-s">a software rasterizer</text>
+      <text x="596" y="322" text-anchor="middle" class="lab-s">events: click, choose, input, grab, drag, press, hover, wheel</text>
+    </svg>
+    </div></div>
+    <figcaption><b>Figure 10.</b> One engine, two hosts. A figure's setup and draw produce a frame with no functions and no DOM nodes, so a figure looks and behaves the same in a browser and in Learn. The app's 3D is a software rasterizer on purpose: a scene is the same on every machine and in an agent's preview.</figcaption>
+  </figure>
+  <div class="col">
+    <h3>Reading it as a book</h3>
+    <p>An explainer opens in Learn as <code>Page::Explainer</code>, drawn in the app's theme: an outline, reading settings (size, spacing, width, font), a foot with the section, percent and minutes left, and the place kept per explainer and restored in the first frame. Text selects across blocks; a selection shows <strong>Add to Tutor</strong>, which puts the passage in the tutor's composer as a quote naming its section and figure. Checklists, a stopwatch, term links to <code>Terminology.md</code> and the quiz link are the app's own components inside the page.</p>
+    <h3>How agents see their own pages</h3>
+    <ul>
+      <li><code>check_explainer</code> lists everything outside the format, and writes the runtime beside the file.</li>
+      <li><code>view_explainer</code> returns a picture of the page as Learn draws it, out of sight, with each figure's controls or error.</li>
+      <li><code>explainer_figure</code> works one figure through the engine: look, click, next, choose, set, drag, wait.</li>
+    </ul>
+    <h3>Visuals in the tutor's replies</h3>
+    <p>The same format draws small visuals inside chat replies. The tutor reads the reference by topic with <code>visual_format</code>, previews with <code>html_preview</code> (a film strip when it moves), then shows it with <code>html_render</code>. Version 4 of the format (November 9) added colour and paints, pointer handlers, motion, charts, kits and 3D.</p>
+  </div>
+</section>
+
+<!-- ───────────────────────── DECKS ───────────────────────── -->
+<section id="decks">
+  <h2 class="sec"><span class="u md">Md</span>Memory at scale</h2>
+  <div class="col">
+    <p>A Japanese course needs 20,000 to 40,000 reviews, not a few dozen hand-written cards. So since November 4 memories are <strong>deck cards</strong>: one deck note holds a unit's cards, each a <code>##</code> section with property lines and Markdown fields, and the deck declares its reviews once, as fronts and backs drawn from fields, after Anki's note types.</p>
+  </div>
+  <div class="pair">
+<pre><code><span class="c"># Atoms/Decks/Tobira L3 vocabulary.md</span>
+type: memory-deck
+pack: japanese
+fields: [word, reading, meaning, pitch]
+reviews:
+  - { name: recognition, front: [word],
+      back: [reading, meaning, audio] }
+  - { name: pitch, kind: pitch,
+      front: [word], back: [pitch] }
+
+## 食べる
+id: jmdict-1358280
+reading: たべる
+taught_in: "[[Tobira 1.pdf#page=74]]"</code></pre>
+<pre><code><span class="c"># …L3 vocabulary.schedule.md, written by the app</span>
+- jmdict-1358280 · recognition ·
+  s=12.4 d=4.1 last=… due=2026-11-20
+  reps=5 lapses=0 score=1
+- jmdict-1358280 · pitch ·
+  s=2.1 d=5.6 last=… due=2026-11-06
+  reps=2 lapses=1 score=0
+
+<span class="c"># one line per review kind of a card;</span>
+<span class="c"># a sync conflict lands here, never</span>
+<span class="c"># on the card's content</span></code></pre>
+  </div>
+  <div class="col">
+    <ul>
+      <li><strong>Review kinds.</strong> Learn's core ships <code>flip</code>, <code>type</code> and <code>cloze</code>. A <strong>pack</strong> adds more through one registry (<code>kinds.rs</code>): a <code>ReviewKind</code> draws the front, takes the answer and suggests a rating the learner can override; a <code>FieldRenderer</code> draws a field. The Japanese pack adds <code>reading</code>, <code>pitch</code>, <code>pitch-listen</code> and <code>stroke</code>, furigana, the pitch graph, and <code>lookup_word</code>. A kind whose pack is missing shows as a flip card, never an error.</li>
+      <li><strong>Senses, not entries.</strong> A dictionary card lists only the senses taught so far, each with where it was taught. A later lesson adds a sense, not a card.</li>
+      <li><strong>Shared cards.</strong> A pack id is a card's identity across the vault: a second deck references <code>## [[jmdict-1358280]]</code> instead of copying it.</li>
+      <li><strong>Lists are sources.</strong> The deck builder inspects a list, cleans a derived copy, and calls <code>import_deck</code>, which maps columns to fields as Anki's CSV import does; the app does the rows. A pack's linker matches rows to dictionary entries; uncertain rows come back for <code>resolve_links</code> or are marked <em>Needs a sense</em>. The learner sees the import report before the stage can move on.</li>
+      <li><strong>Screens that hold thousands.</strong> The Cards tab is a virtualized list with search, filters and bulk actions; the map shows a skill's cards as one moon; the tutor's <code>lesson_status</code> summarises memory and never lists cards.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────────────────── CODE ───────────────────────── -->
+<section id="code">
+  <h2 class="sec"><span class="u all">A</span>Code map and checks</h2>
+  <div class="col">
+    <p>All paths are under <code>native/crates/</code>. Since the crate split of November 3 the pane lives in the applet crate that holds Chat and Learn; <code>docs/learn.md</code> and <code>native/README.md</code> still name its old home, <code>crates/app/src/learn</code>.</p>
+  </div>
+  <figure>
+    <div class="bars" role="img" aria-label="Lines of code by area">
+      <span><span class="cell-u"><span class="u md">Md</span><code>learn/src</code></span></span><i style="width:100%;background:var(--md-t)"></i><span>23,500 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u pn">Pn</span><code>applets/chat/src/learn</code></span></span><i style="width:84%;background:var(--pn-t)"></i><span>19,800 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u ex">Ex</span><code>…/learn/explainer</code></span></span><i style="width:54%;background:repeating-linear-gradient(135deg,var(--sheet) 0 3px,#5f676a 3px 4px)"></i><span>12,700 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u ex">Ex</span><code>learn/explainer/*.js</code></span></span><i style="width:49%;background:repeating-linear-gradient(135deg,var(--sheet) 0 3px,#5f676a 3px 4px)"></i><span>11,600 <span class="k">JavaScript</span></span>
+      <span><span class="cell-u"><span class="u all">A</span><code>app/src/checks/learn</code></span></span><i style="width:36%;background:var(--wash)"></i><span>8,600 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u pn">Pn</span><code>…/learn/packs</code> + <code>packs/japanese_learn</code></span></span><i style="width:14%;background:var(--pn-t)"></i><span>3,300 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u ex">Ex</span><code>scene3d</code></span></span><i style="width:12%;background:repeating-linear-gradient(135deg,var(--sheet) 0 3px,#5f676a 3px 4px)"></i><span>2,800 <span class="k">Rust</span></span>
+      <span><span class="cell-u"><span class="u ag">Ag</span><code>learn/prompts/*.md</code></span></span><i style="width:10%;background:var(--ag-t)"></i><span>2,300 <span class="k">lines</span></span>
+    </div>
+    <figcaption><b>Figure 11.</b> Scale, in lines, counted November 10, 2026 and rounded to the hundred.</figcaption>
+  </figure>
+
+  <div class="tbl" style="max-width:1000px">
+  <table>
+    <thead><tr><th>Where</th><th>Modules</th><th>What they hold</th></tr></thead>
+    <tbody>
+      <tr><th><span class="cell-u"><span class="u md">Md</span><code>learn</code></span></th><td><code>lesson</code> <code>atom</code> <code>test_atom</code> <code>question</code> <code>assignment</code> <code>deck</code> <code>props</code> <code>log</code></td><td>The notes: parsing and writing properties and sections, so an edit replaces only a value's range</td></tr>
+      <tr><th></th><td><code>measure</code> <code>history</code> <code>evidence</code> <code>grading</code> <code>lesson_grade</code></td><td>The posterior, evidence gathering with credit and gaps, scoring a test once, the grade and the finish rule</td></tr>
+      <tr><th></th><td><code>schedule</code> <code>library</code> <code>graph</code> <code>map</code> <code>placement</code> <code>practice</code></td><td>FSRS-7, the scan, the queue and next step, layouts, the adaptive search, practice rules</td></tr>
+      <tr><th></th><td><code>cards</code> <code>taught</code> <code>settings</code> <code>typed</code> <code>audio</code> <code>list</code> <code>pack</code></td><td>Card states and listing, when a card is taught, limits, typed answers, clips, list import, the pack trait</td></tr>
+      <tr><th></th><td><code>pipeline</code> <code>pool</code> <code>decision</code> <code>code</code> <code>explainer</code></td><td>Stages and roles, question pools, decisions and Undo, code questions' files and checks, the page model and format check</td></tr>
+      <tr><th><span class="cell-u"><span class="u pn">Pn</span><code>applets/chat/src/learn</code></span></th><td><code>pane</code> <code>render</code> <code>course_page</code> <code>lesson_view</code> <code>graph_view</code> <code>skill_view</code> <code>study_view</code></td><td>The pane's state and pages</td></tr>
+      <tr><th></th><td><code>test_run</code> <code>test_view</code> <code>review_view</code> <code>assignment_view</code> <code>practice_view</code> <code>cards_view</code> <code>settings_view</code></td><td>Taking tests and reviews, assignments, the Practice, Cards and Settings tabs</td></tr>
+      <tr><th></th><td><code>agents</code> <code>learn_tools</code> <code>list_tools</code> <code>visual_tools</code> <code>tutor_pane</code> <code>course</code></td><td>The tutor and its events, the tools' handlers, the Tutor applet. <code>app/src/learn_tools_run.rs</code> runs the tools.</td></tr>
+      <tr><th></th><td><code>kinds</code> <code>packs</code> <code>card_audio</code> <code>text_select</code> <code>vim_keys</code> <code>history</code></td><td>The review-kind registry and shipped packs, clips, selectable text, keys, back and forward</td></tr>
+      <tr><th><span class="cell-u"><span class="u ex">Ex</span><code>…/learn/explainer</code></span></th><td><code>engine</code> <code>live</code> <code>figure</code> <code>paint</code> <code>sprite</code> <code>scene</code> <code>label</code> <code>view</code> <code>reading</code> <code>select</code> <code>find</code> <code>agent</code></td><td>The QuickJS host, live figures, painting, the page view, reading as a book, the agents' view</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="col">
+    <h3>Checks</h3>
+    <ul>
+      <li><strong>The hidden check</strong>, <code>NOTOLIBRA_LEARN_TEST=1</code>, drives the real app end to end on a fake Codex and a fake Claude in a scratch chat store, so no real model is called. <code>NOTOLIBRA_LEARN_ONLY=course</code> runs the course screens alone. Its windows stay hidden.</li>
+      <li><strong><code>cargo test -p learn</code></strong> covers the model without gpui, including every table of the measurement.</li>
+      <li><strong><code>lesson_tool</code></strong> (<code>cargo run -p learn --example lesson_tool</code>) reads a lesson as the app's scan does: <code>check</code> lists what the tools would refuse, <code>queue</code> prints the Next list and each skill's standing, <code>time</code> times a draw, <code>placement</code>, <code>practice</code> and <code>add-questions</code> write as the tools would.</li>
+      <li>Build the app, not one applet crate: <code>cargo build -p notolibra-native</code>.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ───────────────────────── STATUS ───────────────────────── -->
+<section id="status">
+  <h2 class="sec"><span class="u all">A</span>Built, and not yet</h2>
+  <div class="col">
+    <p>Read this the way a stratigraphic column is read: the oldest at the bottom, each layer laid on the one before.</p>
+  </div>
+  <div class="tbl" style="max-width:1000px">
+  <table>
+    <thead><tr><th>Laid down</th><th>Layer</th><th>What it added</th></tr></thead>
+    <tbody>
+      <tr><th>Nov 10</th><td>The learner model</td><td>A brainstorm draft: one model that predicts each answer and is scored on it. Nothing decided or built. Also: the prompts cleaned up, and "no chat is the tutor".</td></tr>
+      <tr><th>Nov 9</th><td>Visual library, format v4</td><td>Paints, pointer handlers, motion, charts, kits, 3D by a software rasterizer.</td></tr>
+      <tr><th>Nov 8</th><td>Tutor mode</td><td>Every Add to chat goes to a lesson's tutor.</td></tr>
+      <tr><th>Nov 4–5</th><td>Memory at scale</td><td>Decks and schedule notes, taught cards and first looks, review kinds, the Japanese pack, list import, the Cards and Settings tabs, the new map.</td></tr>
+      <tr><th>Nov 3–4</th><td>Keys, practices by hand</td><td>All of Learn from the keyboard; back and forward; one skill page.</td></tr>
+      <tr><th>Nov 2</th><td>Lessons shaped like courses</td><td>Sources-first content, assignments, the measurement, re-checks, placement, credit, decisions with Undo, the grade, the course page, practices.</td></tr>
+      <tr><th>Oct 30–Nov 1</th><td>The pipeline and its tools</td><td>The Learn hub, roles and prompts, question pools, the explainer format drawn natively, question types, the tutor beside the lesson, nothing locked.</td></tr>
+      <tr><th>Oct 29</th><td>The applet and its model</td><td>Lessons, skill, memory and test atoms as Markdown, FSRS-7, the graph, reviews and tests.</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="status">
+    <div>
+      <h4>Designed, not built</h4>
+      <ul>
+        <li>The app refreshing tutor chats by itself, with <code>tutor:</code> as a pointer to the current one</li>
+        <li>An app event for the next unit coming up (<code>skill_next</code>, <code>quiz_due</code> and <code>pool_low</code> were never sent; the tutor keeps one unit ahead itself)</li>
+        <li>Evidence shared across lessons through <code>same_as</code> (parsed only)</li>
+        <li>Tracking a video's or PDF's position, so Done isn't only the learner's</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Partly carried out</h4>
+      <ul>
+        <li>Moves that only record (<code>extend_explainer</code>, <code>requiz</code>, <code>reassess</code>, <code>recommend_review</code>, <code>credit</code>): logged, then carried out by the agents or tests they start</li>
+        <li>Choosing the lesson's model on the New lesson page</li>
+        <li>Card audio on Windows and Linux</li>
+      </ul>
+    </div>
+    <div>
+      <h4>Open</h4>
+      <ul>
+        <li>Slip rates, weights and FSRS parameters fitted to the learner instead of set by hand</li>
+        <li>What content and help actually do, measured by randomised choices</li>
+        <li>The next step chosen by expected gain per minute</li>
+        <li>Practice and habit courses, spoken work, human critique</li>
+      </ul>
+    </div>
+  </div>
+  <div class="col" style="margin-top:22px">
+    <p>The fuller record is in <code>docs/</code>: <a href="learn.md">learn.md</a> (the applet and its screens), <a href="learn-course-design.md">learn-course-design.md</a> (courses and the measurement), <a href="learn-pipeline.md">learn-pipeline.md</a> (agents, tools, the loop), <a href="learn-language-courses.md">learn-language-courses.md</a> (decks and packs), <a href="learn-explainer-format.md">learn-explainer-format.md</a> and <a href="learn-explainer-native.md">learn-explainer-native.md</a> (explainers), <a href="learn-questions.md">learn-questions.md</a>, <a href="learn-visuals.md">learn-visuals.md</a> and <a href="learn-learner-model.md">learn-learner-model.md</a>.</p>
+  </div>
+</section>
+
+<footer class="colophon">
+  <span>Compiled from the repository's Learn documents and source as they stood on November 10, 2026. Where this sheet and the code disagree, the code is right.</span>
+  <span>Sheet 1 of 1</span>
+</footer>
+
+</main>
+</div>
+</div></div>
+
+<script>
+/* cross-section readout */
+(function () {
+  var units = {
+    ag: ['Ag', 'ag', 'Agents.', 'One tutor per lesson and eleven other roles, each a chat on the chat engine with a named prompt. They change a lesson only through the Learn tools. Go to Making a lesson.'],
+    pn: ['Pn', 'pn', 'Pane.', 'LearnPane in gpui: the course page, the map, a skill’s page, tests, reviews, assignments. It also runs the agents’ Learn tools, on the UI thread. Go to The screens.'],
+    ch: ['Ch', 'ch', 'Chat engine.', 'ChatService and the Codex and Claude Code drivers, shared with the Chat applet. Learn has its own hub and store on it. Go to The chat engine underneath.'],
+    md: ['Md', 'md', 'Model.', 'The learn crate, with no interface code: every skill’s measure, FSRS-7, the queue, the grade, placement and decks, all computed from the notes. Go to Measuring a skill.'],
+    vt: ['Vt', 'vt', 'Vault.', 'Markdown under Learning/. The only record: lessons survive without their chats, and the model is recomputed from these notes on every scan. Go to Storage in the vault.'],
+    ex: ['Ex', 'ex', 'Explainer engine.', 'One JavaScript figure engine kept in the model crate and run by two hosts: a browser runtime, and the pane through QuickJS. Agents look through it too. Go to Explainers and visuals.'],
+    sp: ['Sp', 'sp', 'App support.', 'Outside the vault: the Learn hub’s chats, decision snapshots by hash, reading progress, the card index, installed packs. Losable or rebuildable. Go to Storage in the vault.']
+  };
+  var out = document.getElementById('readout'), rest = out.innerHTML;
+  function show(k) {
+    var u = units[k];
+    out.innerHTML = '<span class="u ' + u[1] + '">' + u[0] + '</span><div><b>' + u[2] + '</b> <span>' + u[3] + '</span></div>';
+  }
+  document.querySelectorAll('.xs a[data-u]').forEach(function (a) {
+    var k = a.getAttribute('data-u');
+    a.setAttribute('aria-label', units[k][2] + ' ' + units[k][3]);
+    a.addEventListener('pointerenter', function () { show(k); });
+    a.addEventListener('focus', function () { show(k); });
+    a.addEventListener('pointerleave', function () { out.innerHTML = rest; });
+    a.addEventListener('blur', function () { out.innerHTML = rest; });
+  });
+})();
+
+/* contents: mark the section in view */
+(function () {
+  var links = {}; document.querySelectorAll('#toc a').forEach(function (a) { links[a.getAttribute('href').slice(1)] = a; });
+  if (!('IntersectionObserver' in window)) return;
+  var io = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      for (var k in links) links[k].removeAttribute('aria-current');
+      if (links[e.target.id]) links[e.target.id].setAttribute('aria-current', 'true');
+    });
+  }, { rootMargin: '-10% 0px -80% 0px' });
+  document.querySelectorAll('main section[id]').forEach(function (s) { io.observe(s); });
+})();
+
+/* the measurement, as learn::measure states it (difficulty 3, unaided, direct) */
+(function () {
+  var N = 2001, PASS = 0.6, BAR = 0.8, FULL = 15;
+  var st = { wr: 2, ww: 0, mr: 0, mw: 0, ac: 0, held: 7 };
+  var fields = [
+    ['wr', 'Written or code answers, right', 15],
+    ['ww', 'Written or code answers, wrong', 15],
+    ['mr', 'Multiple choice (4 options), right', 15],
+    ['mw', 'Multiple choice, wrong', 15],
+    ['ac', 'Rubric criteria met in one assignment attempt', 8]
+  ];
+  var presets = [
+    ['Two lucky guesses', { wr: 0, ww: 0, mr: 2, mw: 0, ac: 0 }],
+    ['An assignment, all met', { wr: 0, ww: 0, mr: 0, mw: 0, ac: 4 }],
+    ['Nine of ten written', { wr: 9, ww: 1, mr: 0, mw: 0, ac: 0 }],
+    ['Assignment, redo, clean re-check', { wr: 7, ww: 0, mr: 0, mw: 0, ac: 4 }]
+  ];
+  function total() { return st.wr + st.ww + st.mr + st.mw + Math.min(st.ac, 3); }
+  function posterior() {
+    var d = new Float64Array(N), sum = 0, i, p, lw, lm;
+    var acw = Math.min(st.ac, 3);
+    for (i = 0; i < N; i++) {
+      p = i / (N - 1);
+      lw = 0.9 * p;               // written, code, criteria: guess 0, slip 0.1
+      lm = 0.25 + 0.70 * p;       // multiple choice: guess 1/4, slip 0.05
+      var l = 0;
+      l += (st.wr + acw) * Math.log(Math.max(lw, 1e-300));
+      l += st.ww * Math.log(1 - lw);
+      l += st.mr * Math.log(lm);
+      l += st.mw * Math.log(1 - lm);
+      d[i] = Math.exp(l); sum += d[i];
+    }
+    var mean = 0, c = 0, lo = null, hi = null;
+    for (i = 0; i < N; i++) {
+      d[i] /= sum; mean += d[i] * i / (N - 1); c += d[i];
+      if (lo === null && c >= 0.2) lo = i / (N - 1);
+      if (hi === null && c >= 0.8) hi = i / (N - 1);
+    }
+    return { d: d, mean: mean, lo: lo, hi: hi };
+  }
+  var svg = document.getElementById('post');
+  var W = 600, H = 300, L = 38, R = 14, T = 34, B = 40, pw = W - L - R, ph = H - T - B;
+  function x(p) { return L + p * pw; }
+  function draw() {
+    var r = posterior(), max = 0, i;
+    for (i = 0; i < N; i++) if (r.d[i] > max) max = r.d[i];
+    var none = total() === 0;
+    var pts = [], band = [];
+    for (i = 0; i < N; i += 5) {
+      var p = i / (N - 1), y = T + ph - (r.d[i] / max) * ph * (none ? 0.35 : 1);
+      pts.push(x(p).toFixed(1) + ',' + y.toFixed(1));
+      if (p >= r.lo && p <= r.hi) band.push(x(p).toFixed(1) + ',' + y.toFixed(1));
+    }
+    var base = T + ph, s = '';
+    s += '<rect x="' + x(PASS) + '" y="' + T + '" width="' + (x(BAR) - x(PASS)) + '" height="' + ph + '" fill="#1d2124"/>';
+    s += '<rect x="' + x(BAR) + '" y="' + T + '" width="' + (x(1) - x(BAR)) + '" height="' + ph + '" fill="#2a2f32"/>';
+    s += '<polygon points="' + x(0) + ',' + base + ' ' + pts.join(' ') + ' ' + x(1) + ',' + base + '" fill="#1f3a56"/>';
+    if (!none && band.length) s += '<polygon points="' + x(r.lo).toFixed(1) + ',' + base + ' ' + band.join(' ') + ' ' + x(r.hi).toFixed(1) + ',' + base + '" fill="#5a9fe0" fill-opacity=".55"/>';
+    s += '<polyline points="' + pts.join(' ') + '" fill="none" stroke="#5a9fe0" stroke-width="2" stroke-linejoin="round"/>';
+    s += '<line x1="' + L + '" y1="' + base + '" x2="' + (W - R) + '" y2="' + base + '" stroke="#e8ebe6"/>';
+    for (i = 0; i <= 10; i += 2) s += '<line x1="' + x(i / 10) + '" y1="' + base + '" x2="' + x(i / 10) + '" y2="' + (base + 5) + '" stroke="#e8ebe6"/><text class="ax" x="' + x(i / 10) + '" y="' + (base + 18) + '" text-anchor="middle">' + (i / 10).toFixed(1) + '</text>';
+    s += '<text class="ax" x="' + (L + pw / 2) + '" y="' + (H - 4) + '" text-anchor="middle">proficiency: the chance of a right answer on a fresh question, apart from slips</text>';
+    [[PASS, 'pass 0.6'], [BAR, 'mastery 0.8']].forEach(function (b) {
+      s += '<line x1="' + x(b[0]) + '" y1="' + (T - 8) + '" x2="' + x(b[0]) + '" y2="' + base + '" stroke="#e8ebe6" stroke-dasharray="4 3"/><text class="dl" x="' + (x(b[0]) + 5) + '" y="' + (T - 12) + '">' + b[1] + '</text>';
+    });
+    if (!none) {
+      s += '<line x1="' + x(r.mean) + '" y1="' + T + '" x2="' + x(r.mean) + '" y2="' + base + '" stroke="#e8ebe6" stroke-width="2"/>';
+      s += '<circle cx="' + x(r.lo) + '" cy="' + base + '" r="5" fill="#14171a" stroke="#e8ebe6" stroke-width="2"/><circle cx="' + x(r.hi) + '" cy="' + base + '" r="5" fill="#14171a" stroke="#e8ebe6" stroke-width="2"/>';
+    }
+    s += '<line id="xh" x1="0" y1="' + T + '" x2="0" y2="' + base + '" stroke="#8d948f" visibility="hidden"/><text id="xt" class="ax" y="' + (T + 12) + '" visibility="hidden"></text>';
+    s += '<rect id="hit" x="' + L + '" y="' + T + '" width="' + pw + '" height="' + ph + '" fill="transparent"/>';
+    svg.innerHTML = s;
+    var hit = svg.querySelector('#hit'), xh = svg.querySelector('#xh'), xt = svg.querySelector('#xt');
+    hit.addEventListener('pointermove', function (e) {
+      var bb = svg.getBoundingClientRect(), px = (e.clientX - bb.left) / bb.width * W, p = Math.min(1, Math.max(0, (px - L) / pw));
+      var c = 0, n = Math.round(p * (N - 1)); for (var j = 0; j <= n; j++) c += r.d[j];
+      xh.setAttribute('x1', x(p)); xh.setAttribute('x2', x(p)); xh.setAttribute('visibility', 'visible');
+      xt.textContent = Math.round((1 - c) * 100) + '% likely above ' + p.toFixed(2);
+      var right = p > 0.62; xt.setAttribute('x', x(p) + (right ? -6 : 6)); xt.setAttribute('text-anchor', right ? 'end' : 'start'); xt.setAttribute('visibility', 'visible');
+    });
+    hit.addEventListener('pointerleave', function () { xh.setAttribute('visibility', 'hidden'); xt.setAttribute('visibility', 'hidden'); });
+
+    var f = function (v) { return none ? '–' : v.toFixed(2); };
+    document.getElementById('v-lo').textContent = f(r.lo);
+    document.getElementById('v-est').textContent = f(r.mean);
+    document.getElementById('v-hi').textContent = f(r.hi);
+    var held = Math.min(1, st.held / 7), shown = Math.round(r.mean * held * 100);
+    var head, sub;
+    if (none) { head = 'Not measured yet'; sub = 'No evidence: the distribution is flat.'; }
+    else if (r.lo >= BAR && st.held >= 7) { head = 'Mastered'; sub = 'The low end is at the bar and it has held a week.'; }
+    else if (r.lo >= BAR) { head = 'Passed; mastered once held'; sub = 'The low end is at the bar. It needs an FSRS stability of 7 days.'; }
+    else if (r.lo >= PASS) { head = 'Passed'; sub = r.hi > BAR ? 'Needs more evidence for mastery: the high end is over the bar, the low end under it.' : 'Suggestions move on. The high end is under the mastery bar.'; }
+    else if (r.hi < PASS) { head = 'Not yet'; sub = 'Even the high end is under the pass bar.'; }
+    else { head = 'Needs more evidence'; sub = 'The answers so far can’t tell.'; }
+    var el = document.getElementById('standing');
+    el.innerHTML = head + '<small>' + sub + (none ? '' : ' Shown mastery ' + shown + '%.') + '</small>';
+    document.querySelectorAll('#ctl .step').forEach(function (stp) {
+      var k = stp.getAttribute('data-k'), max = +stp.getAttribute('data-max');
+      stp.querySelector('output').textContent = st[k];
+      stp.children[0].disabled = st[k] <= 0;
+      var full = k === 'ac' ? st[k] >= max : (st[k] >= max || total() >= FULL);
+      stp.children[2].disabled = full;
+    });
+    document.getElementById('held-v').textContent = st.held >= 7 ? '7 days or more' : st.held + (st.held === 1 ? ' day' : ' days');
+  }
+  var ctl = document.getElementById('ctl'), h = '';
+  fields.forEach(function (f) {
+    h += '<label id="l-' + f[0] + '">' + f[1] + '</label><span class="step" data-k="' + f[0] + '" data-max="' + f[2] + '" role="group" aria-labelledby="l-' + f[0] + '"><button type="button" aria-label="Fewer">−</button><output>0</output><button type="button" aria-label="More">+</button></span>';
+  });
+  h += '<label for="held">Held (FSRS stability)</label><span id="held-v" style="font-weight:650"></span><input id="held" type="range" min="0" max="7" step="1" value="7">';
+  ctl.innerHTML = h;
+  ctl.addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b || b.disabled) return;
+    var stp = b.parentNode, k = stp.getAttribute('data-k');
+    st[k] += b === stp.children[0] ? -1 : 1; draw();
+  });
+  document.getElementById('held').addEventListener('input', function (e) { st.held = +e.target.value; draw(); });
+  var pr = document.getElementById('presets');
+  presets.forEach(function (p) {
+    var b = document.createElement('button'); b.type = 'button'; b.textContent = p[0];
+    b.addEventListener('click', function () { for (var k in p[1]) st[k] = p[1][k]; draw(); });
+    pr.appendChild(b);
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Version 4 sampler</title>
+<script src="explainer.js"></script>
+
+<header>
+  <p class="kicker">Check</p>
+  <h1>Version 4 sampler</h1>
+  <p class="byline">Everything format version 4 added, once: the app's Learn check and scripts/learn/explainer_browser.test.mjs both draw this page.</p>
+</header>
+
+<p>Text in <b class="orange">orange</b> and <span class="yellow">yellow</span>, the two new hues.</p>
+
+<figure id="fig-paint">
+<script>
+figure({ width: 640, height: 240 }, f => {
+  // Paints: a gradient down a box (with the depth shadow), a radial one, a hatch.
+  const sky = f.linearGradient({ x1: 0, y1: 0, x2: 0, y2: 1, stops: [[0, 'blue-300'], [1, 'violet/20']] });
+  f.rect(20, 20, 160, 110, { fill: sky, stroke: 'blue-700', shadow: true });
+  f.circle(270, 75, 55, { fill: f.radialGradient({ stops: [[0, 'yellow-200'], [1, 'orange']] }), stroke: 'none' });
+  f.rect(350, 20, 150, 110, { fill: f.hatch({ angle: 45, gap: 8, stroke: 'muted' }), stroke: 'edge' });
+  // A clip: the green box shows only inside the circle, its text within the circle's box.
+  f.group({ clip: { circle: [100, 190, 30] } }, () => {
+    f.rect(40, 160, 120, 60, { fill: 'green', stroke: 'none', rx: 0 });
+    f.text(100, 195, 'clipped text', { 'text-anchor': 'middle', fill: 'bg' });
+  });
+  // A full transform: turned about a point and stretched.
+  f.group({ rotate: [20, 290, 190], scale: [1.2, 1] }, () => f.rect(210, 170, 80, 40, { fill: 'pink-soft', stroke: 'pink' }));
+  // Pixels through a colour scale, and a picture from the vault.
+  const heat = f.scale('Viridis', [0, 15]);
+  f.image(380, 160, 128, 64, { data: [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11], [12, 13, 14, 15]], scale: heat });
+  f.image(530, 160, 64, 64, 'pixel.png', { 'image-rendering': 'pixelated', title: 'A picture from the vault' });
+  // Shades of one hue, and opacity.
+  ['red-200', 'red', 'red-700', 'red/30'].forEach((c, i) => f.rect(530 + (i % 2) * 44, 20 + Math.floor(i / 2) * 44, 36, 36, { fill: c, stroke: 'none' }));
+  f.text(530, 130, 'tracked', { 'letter-spacing': 3, 'font-size': 12, fill: 'ink/60' });
+});
+</script>
+<figcaption>Gradients, a hatch, a shadow, a clip, a transform, pixels and shades.</figcaption>
+</figure>
+
+<figure id="fig-act">
+<script>
+figure({ width: 640, height: 220 }, f => {
+  let clicks = 0, over = null, zoom = 1;
+  return () => {
+    f.rect(20, 20, 140, 80, { fill: clicks % 2 ? 'blue/40' : 'raised', click: () => { clicks++; }, title: 'Press to count' });
+    f.text(90, 65, `clicks ${clicks}`, { 'text-anchor': 'middle' });
+    f.circle(260, 60, 40, { fill: over ? 'orange' : 'raised', hover: (x, y) => { over = x == null ? null : [x, y]; } });
+    f.rect(360, 20, 140, 80, { fill: 'card', wheel: dy => { zoom = Math.max(0.5, Math.min(4, zoom - dy / 100)); } });
+    f.text(430, 65, `zoom ${f.num(zoom, 2)}`, { 'text-anchor': 'middle', 'dominant-baseline': 'middle' });
+    // Markers on a line and on a path.
+    f.line(40, 150, 200, 150, { 'marker-end': 'arrow', 'marker-start': 'dot', stroke: 'cyan' });
+    f.path('M240,170 C280,110 340,190 380,140', { 'marker-end': 'arrow', stroke: 'violet', 'stroke-dasharray': '6 4', 'stroke-dashoffset': 3 });
+    // A rich label with math, boxed by the box it gives back; and wrapped plain text.
+    const box = f.label(530, 150, 'slope <b class="blue">m</b> = $\\frac{\\Delta y}{\\Delta x}$, as <code>dy/dx</code>', { width: 170, anchor: 'center' });
+    f.rect(box.x - 4, box.y - 4, box.width + 8, box.height + 8, { fill: 'none', stroke: 'line' });
+    const tall = f.textbox(40, 185, 150, 'plain text wrapped to a width', { 'font-size': 11, fill: 'muted' });
+    f.readout(`clicks ${clicks} · over ${over ? 'yes' : 'no'} · zoom ${f.num(zoom, 2)} · label ${Math.round(box.width)} wide · textbox ${tall} high`);
+  };
+});
+</script>
+<figcaption>Click, hover, the wheel, a tooltip, markers, a label and wrapped text.</figcaption>
+</figure>
+
+<p>Filler, so the page scrolls under a wheel that no shape takes.</p>
+<p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p><p>…</p>
