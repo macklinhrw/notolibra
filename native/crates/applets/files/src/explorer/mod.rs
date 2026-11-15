@@ -214,7 +214,7 @@ fn state_dirs(root: &Path) -> (Option<PathBuf>, PathBuf) {
         return (Some(dir.join(format!("{key}.json"))), journal);
     }
     let state = std::env::var_os("HOME").map(|home| {
-        PathBuf::from(home).join("Library/Application Support/Notolibra Native Prototype/explorer").join(format!("{key}.json"))
+        PathBuf::from(home).join("Library/Application Support/Notolibra/explorer").join(format!("{key}.json"))
     });
     (state, journal)
 }

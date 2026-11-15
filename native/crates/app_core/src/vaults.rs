@@ -5,7 +5,7 @@
 //!
 //! - **Remembered** in `<support>/vault.json` as `{ "version": 1, "root":
 //!   <canonical path> }`, where `<support>` is
-//!   `~/Library/Application Support/Notolibra Native Prototype/` (beside the
+//!   `~/Library/Application Support/Notolibra/` (beside the
 //!   `workspaces/` layouts and the `explorer/` state). Verification runs use
 //!   their temporary profile, or `NOTOLIBRA_SUPPORT_DIR`, never the real one.
 //! - **At launch** an explicit `NOTOLIBRA_VAULT` wins; otherwise the

@@ -177,6 +177,9 @@ fn main() -> anyhow::Result<()> {
 
     // Verification runs get their own profile, so they can run beside a copy in use.
     // One per process, so parallel runs don't collide; stale ones are removed.
+    if capture_path.is_none() {
+        migrate_support_folders();
+    }
     let cache_root = if capture_path.is_some() {
         remove_stale_test_dirs();
         std::env::temp_dir().join(format!("notolibra-native-test-profile-{}", std::process::id()))
@@ -372,7 +375,7 @@ fn main() -> anyhow::Result<()> {
     let off = |name: &str| std::env::var(name).as_deref() == Ok("off");
     if !off("NOTOLIBRA_AD_BLOCK") {
         ad_block::start(
-            home.join("Library/Caches/Notolibra Native Prototype/filter-lists"),
+            home.join("Library/Caches/Notolibra/filter-lists"),
             &support_dir,
             test_rules,
         );
@@ -983,7 +986,24 @@ fn dirs_cache_root() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("/tmp"));
     // The browser engine's profile. (CEF's, until October 18, 2026, was
     // `…/cef` beside it; it is left as it was.)
-    home.join("Library/Application Support/Notolibra Native Prototype/engine")
+    home.join("Library/Application Support/Notolibra/engine")
+}
+
+/// The support and cache folders were named "Notolibra Native Prototype"
+/// until the public release: each moves once to its new name, before
+/// anything opens it. A failed move leaves the old folder (and a fresh
+/// profile) and logs why.
+fn migrate_support_folders() {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
+    for parent in ["Library/Application Support", "Library/Caches"] {
+        let (old, new) = (home.join(parent).join("Notolibra Native Prototype"), home.join(parent).join("Notolibra"));
+        if old.is_dir() && !new.exists() {
+            match std::fs::rename(&old, &new) {
+                Ok(()) => log::info!("moved {} to {}", old.display(), new.display()),
+                Err(error) => log::warn!("couldn't move {} to {}: {error}", old.display(), new.display()),
+            }
+        }
+    }
 }
 
 /// What follows the settings as they're applied: search by meaning, and

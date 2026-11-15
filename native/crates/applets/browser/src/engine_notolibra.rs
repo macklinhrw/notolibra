@@ -237,7 +237,7 @@ fn web_pdf_dir(options: HostOptions) -> Option<PathBuf> {
             let _ = TEST_PDF_DIR.set(dir.clone());
             dir
         }
-        None => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/Notolibra Native Prototype/web-pdf"),
+        None => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/Notolibra/web-pdf"),
     };
     std::fs::create_dir_all(&dir).ok()?;
     // Only the engine's own folders (`<tab>-<pdf>`), whatever else is there.

@@ -1,4 +1,4 @@
-//! `cargo run -p bundle [-- --release] [--out <dir>] [--no-engine]`: package the prototype as
+//! `cargo run -p bundle [-- --release] [--out <dir>] [--no-engine]`: package the app as
 //! `bundle/notolibra-native.app` with the browser engine,
 //! NotolibraEngine.framework, from an engine build (`NOTOLIBRA_ENGINE_OUT`,
 //! default `~/chromium/src/out/ReleaseTest`, refused if older than `out/Dev`). Build the app first
@@ -8,8 +8,8 @@ use anyhow::Context as _;
 use std::path::{Path, PathBuf};
 
 const EXECUTABLE: &str = "notolibra-native";
-const BUNDLE_ID: &str = "com.notolibra.native-prototype";
-const DISPLAY_NAME: &str = "Notolibra Native";
+const BUNDLE_ID: &str = "com.notolibra.app";
+const DISPLAY_NAME: &str = "Notolibra";
 const VERSION: &str = "0.1.0";
 
 fn main() -> anyhow::Result<()> {
@@ -142,7 +142,8 @@ const LOCAL_IDENTITY: &str = "Notolibra Local Code Signing";
 
 /// The SHA-1 of the local signing identity, made the first time: a
 /// self-signed code signing certificate in a keychain of its own
-/// (`~/Library/Application Support/Notolibra Native Prototype/signing`),
+/// (`~/Library/Application Support/Notolibra/signing`; until the public
+/// release `…/Notolibra Native Prototype/signing`, moved here once),
 /// whose random password sits beside it, so signing never asks for one or
 /// shows a dialog. Nothing has to trust the certificate: macOS only
 /// compares later builds' signatures with it. codesign finds identities only
@@ -150,7 +151,11 @@ const LOCAL_IDENTITY: &str = "Notolibra Local Code Signing";
 #[cfg(target_os = "macos")]
 fn local_identity() -> anyhow::Result<String> {
     let home = PathBuf::from(std::env::var_os("HOME").context("no HOME")?);
-    let dir = home.join("Library/Application Support/Notolibra Native Prototype/signing");
+    let (old, support) = (home.join("Library/Application Support/Notolibra Native Prototype"), home.join("Library/Application Support/Notolibra"));
+    if old.is_dir() && !support.exists() {
+        std::fs::rename(&old, &support).with_context(|| format!("moving {} to {}", old.display(), support.display()))?;
+    }
+    let dir = support.join("signing");
     let keychain = dir.join("notolibra-signing.keychain-db");
     let password_file = dir.join("keychain-password");
     let keychain_arg = keychain.to_string_lossy().into_owned();

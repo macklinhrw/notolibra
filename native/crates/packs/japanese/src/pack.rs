@@ -21,7 +21,7 @@ pub const MAX_RESULTS: usize = 50;
 
 /// Where the app keeps the Japanese pack: `<support>/packs/japanese/japanese.pack`,
 /// the support folder being `NOTOLIBRA_SUPPORT_DIR` when set, else
-/// `~/Library/Application Support/Notolibra Native Prototype` (as the app's
+/// `~/Library/Application Support/Notolibra` (as the app's
 /// `main.rs` resolves it).
 pub fn default_path() -> PathBuf {
     support_dir().join("packs/japanese/japanese.pack")
@@ -34,7 +34,7 @@ pub fn support_dir() -> PathBuf {
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("/tmp"));
-    home.join("Library/Application Support/Notolibra Native Prototype")
+    home.join("Library/Application Support/Notolibra")
 }
 
 struct Chunks {

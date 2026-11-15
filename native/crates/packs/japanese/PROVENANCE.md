@@ -1,6 +1,6 @@
 # Japanese pack: provenance
 
-The pack is one file, `<support>/packs/japanese/japanese.pack` (`pack_japanese::default_path()`; the support folder is `NOTOLIBRA_SUPPORT_DIR`, else `~/Library/Application Support/Notolibra Native Prototype`). It is built from the files below and records each one's version and SHA-256 in its `meta` section (`Pack::meta()`), so a pack can always be traced to its inputs. Nothing at build time or run time reads remlang, Node or anything outside the files passed to the builder.
+The pack is one file, `<support>/packs/japanese/japanese.pack` (`pack_japanese::default_path()`; the support folder is `NOTOLIBRA_SUPPORT_DIR`, else `~/Library/Application Support/Notolibra`). It is built from the files below and records each one's version and SHA-256 in its `meta` section (`Pack::meta()`), so a pack can always be traced to its inputs. Nothing at build time or run time reads remlang, Node or anything outside the files passed to the builder.
 
 ## Built November 5, 2026
 
