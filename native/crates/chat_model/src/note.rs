@@ -143,7 +143,11 @@ fn scope(record: &ContextRecord) -> String {
     let n = |r: &serde_json::Map<String, serde_json::Value>, k: &str| r.get(k).and_then(|v| v.as_f64()).unwrap_or(0.) as i64;
     match record.kind.as_str() {
         "note-selection" => record.object("range").map(|r| line_scope(n(r, "lineStart"), n(r, "lineEnd"))).unwrap_or_default(),
-        "terminal-selection" | "code-selection" => line_scope(n(&record.fields, "lineStart"), n(&record.fields, "lineEnd")),
+        "terminal-selection" => line_scope(n(&record.fields, "lineStart"), n(&record.fields, "lineEnd")),
+        "code-selection" => {
+            let cell = record.fields.get("cell").and_then(|v| v.as_f64()).map(|c| format!(", cell {}", c as i64)).unwrap_or_default();
+            format!("{cell}{}", line_scope(n(&record.fields, "lineStart"), n(&record.fields, "lineEnd")))
+        }
         _ => String::new(),
     }
 }

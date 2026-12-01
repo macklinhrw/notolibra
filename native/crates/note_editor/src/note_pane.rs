@@ -174,6 +174,8 @@ impl NotePane {
                 crate::index::DraftsChanged::bump(cx);
             }
             EditorEvent::OpenLink { target, .. } => this.follow_link(target, window, cx),
+            // Notes draw no chips with buttons.
+            EditorEvent::ChipAction { .. } => {}
             EditorEvent::LinkAction { target, action } => {
                 let from = this.open.as_ref().map(|path| this.relative(path)).unwrap_or_default();
                 cx.emit(NotePaneEvent::LinkAction { from, target: target.clone(), action: *action });

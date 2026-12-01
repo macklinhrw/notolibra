@@ -53,6 +53,10 @@ pub struct EditorFeatures {
     /// Another key context beside `CodeEditor`, so the surface can bind
     /// keys of its own over the editor's (a notebook cell's ⇧↵ and ⌘↵).
     pub context: Option<&'static str>,
+    /// A right-click menu with Add to chat (⌘L: the selection with its
+    /// file and lines, or the file) and the clipboard: Code panes and
+    /// notebook cells, whose pane the workspace reads the selection from.
+    pub chat_menu: bool,
 }
 
 impl EditorFeatures {
@@ -74,6 +78,7 @@ impl EditorFeatures {
             read_only: false,
             focus_only: false,
             context: None,
+            chat_menu: true,
         }
     }
 
@@ -81,7 +86,7 @@ impl EditorFeatures {
     /// syntax colours, but no problems, completion or other language
     /// features (November 1, 2026: Macklin asked for colours here).
     pub const fn plain() -> Self {
-        EditorFeatures { language: false, indent_guides: false, ..Self::full() }
+        EditorFeatures { language: false, indent_guides: false, chat_menu: false, ..Self::full() }
     }
 
     /// A Code tab opened by Learn's Open in Code: the Code applet's editor
@@ -122,6 +127,7 @@ impl EditorFeatures {
             wrap: Some(false),
             grow: true,
             read_only: true,
+            chat_menu: false,
             ..Self::full()
         }
     }

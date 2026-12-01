@@ -104,6 +104,11 @@ Remove this vendored copy when upstream fixes it (not yet reported upstream).
   - **Effect here:** the chat's drop target keeps an invisible "Drop files to attach" pill (a `floating_surface`, which occludes) in the middle of the chat pane. Whatever was scrolled under it couldn't be hovered: in a chat visual, some cells of Macklin's matrix-product figure never took the hover while others did ("the hover is very reactive sometimes, but inconsistent").
   - **Patch:** hitboxes inserted inside a hidden element are `Normal`: they don't block. A view prepainted alone inside a hidden element (a partial redraw) doesn't see its hidden ancestors.
   - **Check:** `NOTOLIBRA_CHAT_TEST=visualhover` sweeps the pointer through the figure's 12 cells; without the patch, the three cells under the pill never take the hover.
+- **Twenty-seventh patch** (`src/style.rs`, `Style::scroll_wheel_passthrough`; `src/elements/div.rs`, `StatefulInteractiveElement::scroll_wheel_passthrough` and `paint_scroll_listener`; marked "Notolibra patch"; November 16, 2026):
+  - **Upstream:** a scroll container always takes the wheel over it (and, with the twenty-fifth patch, claims it from the containers behind).
+  - **Effect here:** a notebook's scrolled output areas caught the wheel while Macklin scrolled through the notebook (November 16, 2026: "you first have to click in to be able to scroll them, then clicking out resets it").
+  - **Patch:** a container with `scroll_wheel_passthrough` set registers no wheel listener: it neither moves nor claims the wheel, so the containers behind it scroll. Its offset stays, and its handle and scrollbar still move it.
+  - **Check:** `NOTOLIBRA_CODE_TEST=notebook-keys`, "a wheel over an output not clicked into scrolls the notebook, not the output", and the click-in and click-out steps after it.
 
 ## gpui-fast-apple 0.1.9
 

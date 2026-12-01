@@ -95,7 +95,8 @@ pub fn record_label(record: &ContextRecord) -> String {
             Some(chapter) => format!("{title} · {chapter}"),
             None => title,
         },
-        "code-selection" | "terminal-selection" => format!("{title} {}", lines(int(record, "lineStart"), int(record, "lineEnd"))),
+        "code-selection" => format!("{title} {}", code_lines(record)),
+        "terminal-selection" => format!("{title} {}", lines(int(record, "lineStart"), int(record, "lineEnd"))),
         "reply-selection" => format!("{title} selection"),
         "chat-quote" => quote_label(record),
         "explainer-selection" => match learn_place(record) {
@@ -123,6 +124,10 @@ pub struct ChipParts {
     pub live: bool,
     pub path: Option<String>,
     pub excerpt: Option<String>,
+    /// A Lucide icon in place of the badge (a citation's quote).
+    pub icon: Option<String>,
+    /// A button at the chip's end (a citation's pencil, which edits its comment).
+    pub action: Option<String>,
 }
 
 /// `chipParts`: the chip for a record, or, without one, for its kind and label.
@@ -153,7 +158,7 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
         } else {
             "note"
         };
-        return ChipParts { badge: badge.into(), title: label.into(), scope: None, live: false, path: None, excerpt: None };
+        return ChipParts { badge: badge.into(), title: label.into(), scope: None, live: false, path: None, excerpt: None, icon: None, action: None };
     };
     let title = record.text("title").unwrap_or("").to_owned();
     let path = record.text("path").map(str::to_owned);
@@ -168,6 +173,8 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
         live,
         path,
         excerpt,
+        icon: None,
+        action: None,
     };
     match record.kind.as_str() {
         "note" => parts("note", Some("live".into()), true, path, ctext("content").map(|c| c.chars().take(280).collect())),
@@ -203,7 +210,7 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
             parts("book", Some(record.text("chapter").filter(|c| !c.is_empty()).unwrap_or("selection").to_owned()), false, path, text)
         }
         "code" => parts("code", Some("live".into()), true, path, first(ctext("content"), 14)),
-        "code-selection" => parts("code", Some(lines(int(record, "lineStart"), int(record, "lineEnd"))), false, path, text),
+        "code-selection" => parts("code", Some(code_lines(record)), false, path, text),
         "terminal" => {
             let excerpt = ctext("text").map(|t| {
                 let lines: Vec<&str> = t.split('\n').collect();
@@ -220,13 +227,17 @@ pub fn chip_parts(record: Option<&ContextRecord>, kind: &str, label: &str) -> Ch
                 Some(comment) => format!("{}\n\nComment: {comment}", text.unwrap_or_default()),
                 None => text.unwrap_or_default(),
             };
+            // T3's `AssistantCitationChip`: the quote mark and the label
+            // (the comment, else the quote), with a pencil that edits the comment.
             ChipParts {
                 badge: "quote".into(),
                 title: quote_label(record),
-                scope: Some(title.clone()).filter(|t| !t.is_empty()),
+                scope: None,
                 live: false,
                 path: None,
                 excerpt: Some(excerpt),
+                icon: Some("quote".into()),
+                action: Some("pencil".into()),
             }
         }
         // Learn's Add to Tutor: a passage of an explainer, and an atom.
@@ -275,6 +286,29 @@ fn collapse_whitespace(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// A sent message's text as its bubble draws it: citations (`chat-quote`
+/// chips) out, since they show as cards above it (T3's
+/// `AssistantCitationEmbed`), with the space after each; `None` when it has
+/// none. Also what find searches in it.
+pub fn without_citations(text: &str) -> Option<String> {
+    let citations: Vec<_> = context_references(text).into_iter().filter(|r| r.kind == "chat-quote").collect();
+    if citations.is_empty() {
+        return None;
+    }
+    let mut out = String::new();
+    let mut cursor = 0;
+    for citation in citations {
+        out.push_str(&text[cursor..citation.start]);
+        cursor = citation.end;
+        // One space or line break after the chip goes with it.
+        if text[cursor..].starts_with([' ', '\n']) {
+            cursor += 1;
+        }
+    }
+    out.push_str(&text[cursor..]);
+    Some(out.trim().to_owned())
+}
+
 /// `plainPrompt`: the prompt as readable text, chips replaced by their labels.
 pub fn plain_prompt(text: &str) -> String {
     let mut result = String::new();
@@ -286,6 +320,15 @@ pub fn plain_prompt(text: &str) -> String {
     }
     result.push_str(&text[cursor..]);
     collapse_whitespace(&result)
+}
+
+/// A code selection's place: its lines, after its cell in a notebook.
+fn code_lines(record: &ContextRecord) -> String {
+    let lines = lines(int(record, "lineStart"), int(record, "lineEnd"));
+    match record.number("cell") {
+        Some(cell) => format!("cell {}, {lines}", cell as i64),
+        None => lines,
+    }
 }
 
 fn lines(from: i64, to: i64) -> String {
@@ -598,6 +641,9 @@ fn payload(record: &ContextRecord) -> String {
         "code-selection" => {
             out.push(format!("path: {}", text("path")));
             out.push(format!("language: {}", text("language")));
+            if record.number("cell").is_some() {
+                out.push(format!("notebook cell: {} (counted from 1; lines are counted within the cell)", int(record, "cell")));
+            }
             out.push(format!("range: {}", lines(int(record, "lineStart"), int(record, "lineEnd"))));
             out.push("selected text:".into());
             out.push(indent(&text("text")));
@@ -941,6 +987,15 @@ mod tests {
     }
 
     #[test]
+    fn sent_citations_leave_the_text() {
+        let text = "[for the north bed](brain-context://v1/chat-quote/chat-quote_ab) Is this enough?";
+        assert_eq!(without_citations(text).as_deref(), Some("Is this enough?"));
+        assert_eq!(without_citations("Plain [Garden](brain-context://v1/note/note_ab)"), None);
+        let between = "See [q](brain-context://v1/chat-quote/chat-quote_cd)\nand why";
+        assert_eq!(without_citations(between).as_deref(), Some("See and why"));
+    }
+
+    #[test]
     fn chips_labels_and_links() {
         let selection = record(
             json!({ "kind": "code-selection", "id": "code-selection_ab", "path": "src/a.rs", "title": "a.rs", "language": "rust", "text": "fn a()", "lineStart": 3, "lineEnd": 5 }),
@@ -951,6 +1006,16 @@ mod tests {
             (parts.badge.as_str(), parts.title.as_str(), parts.scope.as_deref(), parts.live),
             ("code", "a.rs", Some("lines 3–5"), false)
         );
+        // A notebook's: its cell, the lines within it.
+        let cell = record(
+            json!({ "kind": "code-selection", "id": "code-selection_cd", "path": "nb/Fit.ipynb", "title": "Fit.ipynb", "language": "python", "text": "x = 1", "lineStart": 2, "lineEnd": 2, "cell": 4 }),
+        );
+        assert_eq!(record_label(&cell), "Fit.ipynb cell 4, line 2");
+        assert_eq!(chip_parts(Some(&cell), "code-selection", "x").scope.as_deref(), Some("cell 4, line 2"));
+        let projected = project_prompt("[Fit.ipynb cell 4, line 2](brain-context://v1/code-selection/code-selection_cd)", &[cell], None);
+        assert!(projected.contains("path: nb/Fit.ipynb"), "{projected}");
+        assert!(projected.contains("notebook cell: 4"), "{projected}");
+        assert!(projected.contains("range: line 2\nselected text:\n  x = 1"), "{projected}");
         let note = record(json!({ "kind": "note", "id": "note_ab", "path": "Ideas/Garden.md", "title": "Garden" }));
         assert_eq!(chip_parts(Some(&note), "note", "Garden").scope.as_deref(), Some("live"));
         assert_eq!(chip_parts(None, "pdf-selection", "A p. 4").badge, "pdf");

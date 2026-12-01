@@ -286,7 +286,9 @@ pub fn build_index(record: &ThreadRecord, shown: &HashMap<String, String>, cache
                     // A message starts a turn, or a steer's segment: no fold holds it.
                     fold = None;
                 }
-                let text = shown.get(&id).map(String::as_str).unwrap_or(&message.text);
+                // A message's citations are cards, not text (`chat_model::context::without_citations`).
+                let drawn = (message.role == Role::User).then(|| chat_model::context::without_citations(&message.text)).flatten();
+                let text = shown.get(&id).map(String::as_str).or(drawn.as_deref()).unwrap_or(&message.text);
                 if text.trim().is_empty() {
                     continue;
                 }

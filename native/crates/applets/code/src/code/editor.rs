@@ -418,6 +418,17 @@ impl CodeEditor {
             .collect()
     }
 
+    /// What Add to chat takes (⌘L): the first non-empty selection's text
+    /// and its first and last lines, counted from 1 (a selection ending at
+    /// a line's start stops on the line before).
+    pub fn chat_selection(&self, cx: &App) -> Option<(String, usize, usize)> {
+        let selection = self.selections().into_iter().find(|s| !s.is_empty())?;
+        let rope = self.document.read(cx).text();
+        let (start, end) = (selection.start(), selection.end());
+        let last = if end > start && rope.byte(end - 1) == b'\n' { end - 1 } else { end };
+        Some((rope.byte_slice(start..end).to_string(), rope.byte_to_line(start) + 1, rope.byte_to_line(last) + 1))
+    }
+
     /// The selection typing and scrolling follow (the newest one).
     pub fn primary(&self) -> Selection {
         let main = self.state.selection().main();

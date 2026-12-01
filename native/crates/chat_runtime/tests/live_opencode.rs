@@ -68,6 +68,7 @@ fn opencode_runs_a_turn_with_the_app_tools() {
         instructions: "You are a test. Keep answers to one short sentence.".into(),
         auto_compact: None,
         read_dirs: Vec::new(),
+        history: None,
     };
     let started = Instant::now();
     let session = chat_runtime::opencode::OpenCodeSession::start(&launch, &session_spec, sink, tools).expect("the session starts");

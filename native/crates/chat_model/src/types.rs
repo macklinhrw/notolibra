@@ -71,17 +71,21 @@ pub enum ProviderId {
     /// OpenCode (`opencode serve`), with whatever providers it is signed in
     /// to (OpenRouter, OpenCode Zen…); its models are `provider/model`.
     OpenCode,
+    /// Google Antigravity's CLI (`agy acp`, the Agent Client Protocol), with
+    /// the models its Google sign-in offers (Gemini, Claude, GPT-OSS).
+    Antigravity,
 }
 
 impl ProviderId {
     /// The rail's order (`providerIds`).
-    pub const ALL: [ProviderId; 3] = [ProviderId::Codex, ProviderId::Claude, ProviderId::OpenCode];
+    pub const ALL: [ProviderId; 4] = [ProviderId::Codex, ProviderId::Claude, ProviderId::OpenCode, ProviderId::Antigravity];
 
     pub fn key(self) -> &'static str {
         match self {
             ProviderId::Codex => "codex",
             ProviderId::Claude => "claude",
             ProviderId::OpenCode => "opencode",
+            ProviderId::Antigravity => "antigravity",
         }
     }
 
@@ -90,6 +94,7 @@ impl ProviderId {
             ProviderId::Codex => "Codex",
             ProviderId::Claude => "Claude",
             ProviderId::OpenCode => "OpenCode",
+            ProviderId::Antigravity => "Antigravity",
         }
     }
 }

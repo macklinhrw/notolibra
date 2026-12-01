@@ -46,6 +46,7 @@ pub fn link_thread(vault: &str) -> ThreadRecord {
 
 const DOWN: u16 = 125;
 const RETURN: u16 = 36;
+const ESCAPE: u16 = 53;
 
 async fn right_click(r: &Run, at: Point<Pixels>, cx: &mut AsyncApp) {
     r.d.with_window(cx, |window, cx| {
@@ -307,6 +308,31 @@ pub async fn link_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
             && text.starts_with("[for the north bed](brain-context://v1/chat-quote/"),
         format!("{selected:?} {citing} {text:?} {quote:?}"),
     );
+    r.d.ok(
+        "the citation keeps the words either side of the quote, as read (T3's prefix and suffix)",
+        quote.as_ref().is_some_and(|q| q.text("prefix") == Some("The ") && q.text("suffix").is_some_and(|s| s.starts_with(" at the top, tied every forty"))),
+        format!("{quote:?}"),
+    );
+
+    // The chip's pencil opens the comment again; Esc leaves it as it was.
+    let chip_end = chat_model::context::context_references(&text).into_iter().find(|c| c.kind == "chat-quote").map(|c| c.end as u32);
+    let pencil = chip_end.and_then(|end| cx.update(|cx| pane.read(cx).composer.read(cx).caret_point(end)));
+    if let Some(at) = pencil {
+        // The pencil sits at the chip's end, half a line down from the caret's top.
+        crate::checks::chat::check::keys::click(r, point(at.x - px(11.), at.y + px(10.)), cx).await;
+    }
+    r.d.frames(150, cx).await;
+    let reopened = cx.update(|cx| pane.read(cx).citing_for_test());
+    r.d.shot("links-cite-pencil", r.bounds(pane, cx), cx).await;
+    r.d.key(ESCAPE, "\u{1b}", 0);
+    r.d.frames(100, cx).await;
+    let closed = !cx.update(|cx| pane.read(cx).citing_for_test());
+    let kept = r.composer_text(pane, cx);
+    r.d.ok(
+        "the chip's pencil opens its comment again, and Esc closes it unchanged",
+        pencil.is_some() && reopened && closed && kept == text,
+        format!("pencil {pencil:?}; opened {reopened}, closed {closed}; {kept:?}"),
+    );
     r.d.type_text("Is this enough?");
     let before = r.record(pane, cx).map(|t| t.messages.len()).unwrap_or(0);
     r.d.key(RETURN, "\r", 0);
@@ -347,16 +373,18 @@ pub async fn link_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
     r.d.with_window(cx, |window, cx| pane2.update(cx, |pane, cx| pane.close_find(window, cx)));
     pane.update(cx, |pane, cx| pane.scroll_to_end(cx));
     r.d.frames(400, cx).await;
+    // A sent citation is a card above the text (T3's `AssistantCitationEmbed`), the chip out of it.
+    let drawn = sent.as_ref().and_then(|m| cx.update(|cx| pane.read(cx).message_doc(&m.id))).map(|d| d.borrow().text().to_owned());
+    let card = crate::chat::pane::probe::probed("chat-cite-card-0");
+    r.d.shot("links-cite-card", r.bounds(pane, cx), cx).await;
+    r.d.ok(
+        "the sent message shows the citation as a card, its text without the chip",
+        card.is_some() && drawn.as_deref() == Some("Is this enough?"),
+        format!("card {card:?}; drawn {drawn:?}"),
+    );
     let mut clicked = false;
-    if let Some(sent) = &sent
-        && let Some(chip) = chat_model::context::context_references(&sent.text).into_iter().find(|c| c.kind == "chat-quote")
-        && let Some(doc) = cx.update(|cx| pane.read(cx).message_doc(&sent.id))
-        && let Some(at) = {
-            let at = doc.borrow().point_for(chip.start as u32);
-            at
-        }
-    {
-        crate::checks::chat::check::keys::click(r, point(at.x + px(8.), at.y), cx).await;
+    if let Some(card) = card {
+        crate::checks::chat::check::keys::click(r, card.center(), cx).await;
         clicked = true;
     }
     let revealed =
@@ -364,7 +392,7 @@ pub async fn link_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp)
             .await
             .is_some();
     r.d.ok(
-        "clicking the sent citation chip opens the passage it quotes",
+        "clicking the sent citation card opens the passage it quotes",
         clicked && revealed,
         format!("clicked {clicked}; {:?}", cx.update(|cx| pane.read(cx).find_current_for_test())),
     );

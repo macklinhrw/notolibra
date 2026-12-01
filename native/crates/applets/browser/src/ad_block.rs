@@ -35,12 +35,12 @@ const LISTS: &[(&str, &str)] = &[
     ("ublock-unbreak", "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt"),
 ];
 
-/// Twitch's stream ads: TwitchAdSolutions' `vaft` (ryanbr's fork, MIT,
-/// pinned in `assets/twitch-ad-solutions`; Macklin, October 22, 2026), run as
-/// uBlock Origin users run it: the scriptlet `twitch-videoad.js` and this
-/// rule. It goes into twitch.tv's frames before the page's scripts, so it
-/// can wrap the player's worker and `fetch`; the site's ad-block switch turns
-/// it off with the rest.
+/// Twitch's stream ads: TwitchAdSolutions' `vaft` (Helli24's fork of ryanbr's,
+/// MIT, pinned in `assets/twitch-ad-solutions`; Macklin, October 22, 2026;
+/// updated to v68.12.1 November 22, 2026), run as uBlock Origin users run it:
+/// the scriptlet `twitch-videoad.js` and this rule. It goes into twitch.tv's
+/// frames before the page's scripts, so it can wrap the player's worker and
+/// `fetch`; the site's ad-block switch turns it off with the rest.
 const TWITCH_RULES: &str = "twitch.tv##+js(twitch-videoad)";
 const VAFT: &str = include_str!("../assets/twitch-ad-solutions/vaft-ublock-origin.js");
 
@@ -58,6 +58,14 @@ fn twitch_resource() -> adblock::resources::Resource {
         dependencies: Vec::new(),
         permission: Default::default(),
     }
+}
+
+/// A scriptlet engine holding only the built-in rules (`vaft`), installed
+/// synchronously in [`start`] so restored Twitch tabs never miss document-start
+/// injection while filter lists or uBlock Origin's resources are loading or
+/// downloading on the background thread.
+fn builtin_scriptlet_engine() -> Engine {
+    scriptlet_engine(&[("notolibra-twitch", TWITCH_RULES.to_owned())], |_| ParseOptions::default(), &[twitch_resource()]).1
 }
 
 /// uBlock Origin's lists say "Expires: 4–5 days".
@@ -96,7 +104,7 @@ pub fn start(dir: PathBuf, settings_dir: &std::path::Path, test_rules: Option<St
         .unwrap_or_default();
     let state = AD_BLOCK.get_or_init(|| AdBlock {
         engine: RwLock::new(None),
-        scriptlets: RwLock::new(None),
+        scriptlets: RwLock::new(Some(Arc::new(builtin_scriptlet_engine()))),
         allowed: Mutex::new(allowed),
         allowed_path,
     });
@@ -582,12 +590,11 @@ mod tests {
     }
 
     /// `twitch.tv##+js(twitch-videoad)` puts `vaft` into twitch.tv's frames,
-    /// and nowhere else.
+    /// and nowhere else — immediately from `builtin_scriptlet_engine()` before
+    /// any network filter lists or uBlock Origin resources are loaded.
     #[test]
     fn twitch_gets_vaft() {
-        let (rules, engine) =
-            scriptlet_engine(&[("notolibra-twitch", TWITCH_RULES.to_owned())], |_| ParseOptions::default(), &[twitch_resource()]);
-        assert_eq!(rules, 1);
+        let engine = builtin_scriptlet_engine();
         for url in ["https://www.twitch.tv/somechannel", "https://player.twitch.tv/?channel=x"] {
             let script = engine.url_cosmetic_resources(url).injected_script;
             assert!(
@@ -595,6 +602,8 @@ mod tests {
                 "{url}: {}",
                 &script[..script.len().min(200)]
             );
+            assert!(script.contains("scheduleMonitorTick"), "vaft v68.12.1 single-timer buffer monitor");
+            assert!(script.contains("AlignBackupSequence"), "vaft v68.8.0+ backup sequence alignment");
             assert!(!script.contains("twitch-videoad.js text/javascript"), "the resource line is not part of the script");
         }
         assert!(engine.url_cosmetic_resources("https://example.com/").injected_script.trim().is_empty());

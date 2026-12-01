@@ -157,6 +157,23 @@ pub fn resolve_opencode() -> Result<Launch, String> {
     Ok(Launch { program: found, args: Vec::new(), notice: None })
 }
 
+/// Antigravity (D16): `NOTOLIBRA_ANTIGRAVITY_PATH`, else `agy` on the login
+/// PATH (Homebrew's cask and Google's installer both put it there).
+pub fn resolve_antigravity() -> Result<Launch, String> {
+    if let Some(path) = std::env::var_os("NOTOLIBRA_ANTIGRAVITY_PATH").filter(|p| !p.is_empty()) {
+        return Ok(Launch { program: PathBuf::from(path), args: Vec::new(), notice: None });
+    }
+    // Tests and hidden checks run fake CLIs; they never start the real
+    // agy (and the user's Google sign-in) unless asked to.
+    if ["NOTOLIBRA_CODEX_PATH", "NOTOLIBRA_CLAUDE_PATH"].iter().any(|v| std::env::var_os(v).is_some_and(|p| !p.is_empty())) {
+        return Err(
+            "Antigravity isn’t used while the Codex or Claude Code path is overridden (NOTOLIBRA_ANTIGRAVITY_PATH chooses one).".to_owned(),
+        );
+    }
+    let found = find_on_path("agy").ok_or_else(|| "Antigravity isn’t installed. Install Google Antigravity’s CLI (for example `brew install --cask antigravity`), sign in by running `agy`, then check again.".to_owned())?;
+    Ok(Launch { program: found, args: Vec::new(), notice: None })
+}
+
 /// A running CLI in its own process group.
 pub struct Process {
     child: Mutex<Option<Child>>,
@@ -193,6 +210,13 @@ pub fn clean_env(command: &mut Command) {
     command.env("PATH", login_path()).env_remove("ELECTRON_RUN_AS_NODE");
     for name in CLAUDE_HOST_SESSION_VARIABLES {
         command.env_remove(name);
+    }
+    // An Antigravity session's own variables (the app may be started from
+    // an agy terminal): a chat's agy would take itself for part of it.
+    for (name, _) in std::env::vars_os() {
+        if name.to_str().is_some_and(|n| n.starts_with("ANTIGRAVITY_")) {
+            command.env_remove(name);
+        }
     }
 }
 

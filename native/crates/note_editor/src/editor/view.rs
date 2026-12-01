@@ -126,6 +126,9 @@ pub enum EditorEvent {
     Changed,
     /// A rendered link or tag was clicked.
     OpenLink { target: String, new_tab: bool },
+    /// A chip's end button was pressed (`ChipWidget::action`): the chip at
+    /// document offset `at`.
+    ChipAction { at: u32 },
     /// Reveal in Files or Finder, from a link's or embed's right-click menu.
     /// A link's right-click menu row (`file_actions::link_rows`).
     LinkAction { target: String, action: crate::file_actions::LinkAction },
@@ -1519,10 +1522,16 @@ impl NoteEditor {
         self.search_panel.is_some()
     }
 
-    /// Window position of the caret's top at `pos`, for verification runs.
-    pub fn point_for_test(&self, pos: u32) -> Option<Point<Pixels>> {
+    /// Window position of the caret's top at `pos`, as last laid out (to
+    /// anchor a popover to a chip; also the verification runs').
+    pub fn caret_point(&self, pos: u32) -> Option<Point<Pixels>> {
         let (at, _) = self.caret_rect(pos)?;
         Some(self.text_origin + at)
+    }
+
+    /// [`Self::caret_point`], for verification runs.
+    pub fn point_for_test(&self, pos: u32) -> Option<Point<Pixels>> {
+        self.caret_point(pos)
     }
 
     /// Window position of the text column's top-left at the current scroll.
@@ -2689,6 +2698,20 @@ impl NoteEditor {
     }
 
     /// The widget (and its line start) at a window point, if any.
+    /// The document offset of the chip whose end button (`ChipWidget::action`) is under `position`.
+    fn chip_action_at(&self, position: Point<Pixels>) -> Option<u32> {
+        let y = position.y - self.text_origin.y;
+        let x = position.x - self.text_origin.x;
+        let index = self.tops.partition_point(|top| *top <= y).checked_sub(1)?;
+        let layout = self.layouts.get(index)?;
+        let local_y = y - self.tops[index];
+        let row = layout.rows.iter().find(|row| local_y >= row.y && local_y < row.y + row.height)?;
+        let fragment = row.fragments.iter().find(|f| x >= f.x && x < f.x + f.width)?;
+        let (FragmentKind::Chip(chip), SourceMap::Atomic { from, .. }) = (&fragment.kind, &fragment.source) else { return None };
+        let (left, right) = chip.action_bounds(fragment.x + px(super::layout::ContextChip::MARGIN))?;
+        (x >= left && x < right).then(|| self.lines[index].start + from)
+    }
+
     fn widget_at(&self, position: Point<Pixels>) -> Option<(Widget, u32)> {
         let y = position.y - self.text_origin.y;
         let x = position.x - self.text_origin.x;
@@ -2906,6 +2929,11 @@ impl NoteEditor {
             return;
         }
         window.focus(&self.focus_handle, cx);
+        // A chip's end button (a citation's pencil) acts; the caret stays.
+        if let Some(at) = self.chip_action_at(event.position) {
+            cx.emit(EditorEvent::ChipAction { at });
+            return;
+        }
         // Resize handles, Edit embed, players, PDF regions (`super::embed_ui`).
         if self.embed_mouse_down(event, cx) {
             return;
@@ -4646,14 +4674,35 @@ fn paint_context_chip(at: Point<Pixels>, chip: &super::layout::ContextChip, them
         Default::default(),
     ));
     let mut x = at.x + px(1.) + chip.pad_x();
+    let icon = chip.icon_size();
+    let icon_top = top + (chip.box_height() - icon) / 2.;
     // `align-items: baseline`: every part sits on the line's baseline.
-    let badge_ascent = chip.ascent * 0.8;
-    let _ = chip.badge.paint(point(x, at.y - badge_ascent), badge_ascent + chip.descent * 0.8, gpui::TextAlign::Left, None, window, cx);
-    x += chip.badge.width() + chip.gap();
+    match &chip.icon {
+        Some(path) => {
+            let bounds = Bounds::new(point(x, icon_top), size(icon, icon));
+            let _ = window.paint_svg(bounds, path.clone(), None, gpui::TransformationMatrix::unit(), tint.opacity(opacity), cx);
+        }
+        None => {
+            let badge_ascent = chip.ascent * 0.8;
+            let _ =
+                chip.badge.paint(point(x, at.y - badge_ascent), badge_ascent + chip.descent * 0.8, gpui::TextAlign::Left, None, window, cx);
+        }
+    }
+    x += chip.lead_width() + chip.gap();
     let _ = chip.title.paint(point(x, at.y - chip.ascent), chip.ascent + chip.descent, gpui::TextAlign::Left, None, window, cx);
+    x += chip.title.width();
     if let Some(scope) = &chip.scope {
-        x += chip.title.width() + chip.gap();
+        x += chip.gap();
         let _ = scope.paint(point(x, at.y - chip.ascent), chip.ascent + chip.descent, gpui::TextAlign::Left, None, window, cx);
+    }
+    // The end button (`ContextChipAction`): its icon, on a faint wash of
+    // its own so it reads as a button (no pointer read while drawing:
+    // hover is tracked elsewhere).
+    if let (Some(path), Some((left, right))) = (&chip.action, chip.action_bounds(at.x)) {
+        let button = Bounds::new(point(left, top + px(2.)), size(right - left - px(1.), chip.box_height() - px(4.)));
+        window.paint_quad(fill(button, tint.opacity(0.10 * opacity)).corner_radii(px(4.)));
+        let bounds = Bounds::new(point(left + (right - left - icon) / 2., icon_top), size(icon, icon));
+        let _ = window.paint_svg(bounds, path.clone(), None, gpui::TransformationMatrix::unit(), theme.muted, cx);
     }
 }
 

@@ -246,6 +246,10 @@ pub struct NotebookView {
     command: bool,
     /// Cells' scrolled output areas.
     out_scroll: RefCell<HashMap<String, OutputScroll>>,
+    /// The cell whose scrolled output area takes the wheel: one clicked
+    /// into, until a click outside it. The others pass the wheel to the
+    /// notebook, so scrolling through it never gets caught in an output.
+    out_engaged: Option<String>,
     /// The footer: the mode, the active cell, the selection.
     status: Entity<NotebookStatus>,
     /// Markdown cells being edited (the others show rendered).
@@ -372,6 +376,7 @@ impl NotebookView {
             anchor: None,
             command: false,
             out_scroll: RefCell::new(HashMap::new()),
+            out_engaged: None,
             status: cx.new(|_| NotebookStatus { notebook: weak.clone() }),
             editing: HashSet::new(),
             expanded: HashSet::new(),
@@ -672,6 +677,21 @@ impl NotebookView {
         }
         self.focus_cell(&id, window, cx);
         self.run(&id, cx);
+    }
+
+    /// What Add to chat takes from the notebook (⌘L): the selection in the
+    /// active cell (a right-click focuses its cell first), as its cell's
+    /// number (from 1), the cell's language, the text and its lines within
+    /// the cell (from 1).
+    pub fn chat_selection(&self, cx: &App) -> Option<(usize, String, String, usize, usize)> {
+        let id = self.active.as_deref()?;
+        let index = self.index_of(id)?;
+        let (text, start, end) = self.cell_view(id)?.editor.read(cx).chat_selection(cx)?;
+        let language = match self.notebook.cells[index].kind {
+            CellKind::Code => self.notebook.language(),
+            _ => "markdown".to_owned(),
+        };
+        Some((index + 1, language, text, start, end))
     }
 
     fn cell_view(&self, id: &str) -> Option<&CellView> {
@@ -2764,14 +2784,40 @@ impl NotebookView {
         };
         let (wheel_id, wheel) = (id.to_owned(), handle.clone());
         let latest = id.to_owned();
+        let engaged = self.out_engaged.as_deref() == Some(id);
+        let (engage, release) = (id.to_owned(), id.to_owned());
         div()
             .id(SharedString::from(format!("nb-outs-{id}")))
             .relative()
+            // A click into the area lets it take the wheel; a click anywhere
+            // else gives the wheel back to the notebook.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, _, cx| {
+                    if this.out_engaged.as_deref() != Some(engage.as_str()) {
+                        this.out_engaged = Some(engage.clone());
+                        cx.notify();
+                    }
+                }),
+            )
+            .when(engaged, |d| {
+                d.on_mouse_down_out(cx.listener(move |this, _, _, cx| {
+                    if this.out_engaged.as_deref() == Some(release.as_str()) {
+                        this.out_engaged = None;
+                        cx.notify();
+                    }
+                }))
+            })
             // The area's own scrolling ran first (it is drawn later, so it
-            // hears the wheel first): `before` is where it was. It keeps the
-            // wheel even at its edge, as every scroll area does (gpui-fast's
-            // twenty-fifth patch), so the notebook doesn't scroll with it.
+            // hears the wheel first): `before` is where it was. Once clicked
+            // into, it keeps the wheel even at its edge, as every scroll area
+            // does (gpui-fast's twenty-fifth patch), so the notebook doesn't
+            // scroll with it. Before that the wheel passes through it
+            // (twenty-seventh patch) and it doesn't move.
             .on_scroll_wheel(cx.listener(move |this, event: &ScrollWheelEvent, window, cx| {
+                if this.out_engaged.as_deref() != Some(wheel_id.as_str()) {
+                    return;
+                }
                 let delta = f32::from(event.delta.pixel_delta(window.line_height()).y);
                 let max = f32::from(wheel.max_offset().y);
                 let before = -f32::from(wheel.offset().y) + delta;
@@ -2789,6 +2835,7 @@ impl NotebookView {
                     .id(SharedString::from(format!("nb-outs-scroll-{id}")))
                     .max_h(px(SCROLLED_HEIGHT))
                     .overflow_y_scroll()
+                    .scroll_wheel_passthrough(!engaged)
                     .track_scroll(&handle)
                     .child(div().flex().flex_col().gap(px(6.)).pr(px(8.)).children(children)),
             )

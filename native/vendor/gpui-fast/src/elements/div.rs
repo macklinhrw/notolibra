@@ -1547,6 +1547,15 @@ pub trait StatefulInteractiveElement: InteractiveElement {
         self
     }
 
+    /// Notolibra patch: let the wheel pass through this scroll container to
+    /// the ones behind it (`passthrough`), or take it again.
+    ///
+    /// See [`Style::scroll_wheel_passthrough`](crate::Style::scroll_wheel_passthrough).
+    fn scroll_wheel_passthrough(mut self, passthrough: bool) -> Self {
+        self.interactivity().base_style.scroll_wheel_passthrough = Some(passthrough);
+        self
+    }
+
     /// Track the scroll state of this element with the given handle.
     fn track_scroll(mut self, scroll_handle: &ScrollHandle) -> Self {
         self.interactivity().tracked_scroll_handle = Some(scroll_handle.clone());
@@ -3396,6 +3405,10 @@ impl Interactivity {
         window: &mut Window,
         _cx: &mut App,
     ) {
+        // Notolibra patch: a container the wheel passes through hears nothing.
+        if style.scroll_wheel_passthrough {
+            return;
+        }
         if let Some(scroll_offset) = self.scroll_offset.clone() {
             let ongoing_scroll = self.ongoing_scroll.clone();
             let overflow = style.overflow;

@@ -231,6 +231,10 @@ pub struct SessionSpec {
     /// attached files (Claude `--add-dir`, as T3 adds its attachments
     /// folder). The engine leaves it empty; the service fills it in.
     pub read_dirs: Vec<String>,
+    /// Antigravity: the chat's conversation so far, told to a session it
+    /// starts afresh (a rewind, a fork, a lost session), since ACP can't
+    /// cut or fork one (`engine::replay_history`).
+    pub history: Option<String>,
 }
 
 /// What a started session reports.

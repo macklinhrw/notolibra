@@ -1466,6 +1466,53 @@ fn float_at(widget: impl IntoElement, at: Point<Pixels>, anchor: Anchor) -> AnyE
 
 impl Render for CodeEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        use ::ui::menu::ContextMenuExt as _;
+        let root = self.editor_root(window, cx);
+        if !self.features.chat_menu {
+            return root.into_any_element();
+        }
+        // A right-click uses the editor, as VS Code's does: it takes the keys
+        // and a notebook makes its cell the active one (`Used`) before the
+        // menu's Add to chat asks. Focus alone isn't enough: the menu takes
+        // it in the same frame, so the cell's focus listener never runs.
+        let root = root.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(|this, _, window, cx| {
+                window.focus(&this.focus_handle, cx);
+                cx.emit(EditorEvent::Used);
+            }),
+        );
+        let editor = cx.entity();
+        root.context_menu(move |menu, _, cx| CodeEditor::context_menu(&editor, menu, cx)).into_any_element()
+    }
+}
+
+impl CodeEditor {
+    /// The right-click menu ([`super::EditorFeatures::chat_menu`]): Add to
+    /// chat (⌘L, which the workspace answers from the pane: the selection
+    /// with its file and lines, a notebook's with its cell, else the file),
+    /// then the clipboard.
+    fn context_menu(editor: &Entity<CodeEditor>, menu: ::ui::menu::PopupMenu, cx: &App) -> ::ui::menu::PopupMenu {
+        let this = editor.read(cx);
+        let selected = this.selections().iter().any(|s| !s.is_empty());
+        let label = format!("{} to {}", if selected { "Add selection" } else { "Add file" }, crate::host::chat_target(cx));
+        let icon = |name: &str| ::ui::menu::icon(name);
+        let mut menu = menu
+            .action_context(this.focus_handle.clone())
+            .menu_with_icon(label, icon("message-square-plus"), Box::new(crate::host::AddToChat))
+            .separator();
+        if !this.features.read_only {
+            menu = menu.menu_with_icon_and_disabled("Cut", icon("scissors"), Box::new(super::editor::Cut), !selected);
+        }
+        menu = menu.menu_with_icon_and_disabled("Copy", icon("copy"), Box::new(super::editor::Copy), !selected);
+        if !this.features.read_only {
+            menu = menu.menu_with_icon("Paste", icon("clipboard-paste"), Box::new(super::editor::Paste));
+        }
+        menu
+    }
+
+    /// The editor itself: the text, its popups and bars.
+    fn editor_root(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Stateful<Div> {
         if self.completion.stale {
             self.refilter(cx);
         }

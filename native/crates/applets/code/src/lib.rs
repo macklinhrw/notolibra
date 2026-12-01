@@ -9,6 +9,8 @@ use app_core::appearance;
 #[allow(unused_imports)]
 use app_core::clock;
 #[allow(unused_imports)]
+use app_core::host;
+#[allow(unused_imports)]
 use app_core::index;
 #[allow(unused_imports)]
 use app_core::keymap;

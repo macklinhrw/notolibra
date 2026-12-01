@@ -1,0 +1,1941 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tim Gerard Reynolds voice bench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ground: #ECEFF2;
+      --bay: #DFE5EC;
+      --surface: #F8FAFC;
+      --ink: #141C24;
+      --ink-soft: #4A5866;
+      --ink-faint: #6D7B8A;
+      --rule: #CBD3DC;
+      --rule-strong: #B4C0CD;
+      --cobalt: #1E4ED8;
+      --cobalt-soft: #DCE6FB;
+      --brass: #B45309;
+      --brass-soft: #FBE9D2;
+      --signal-ok: #0F766E;
+      --signal-ok-soft: #D7F0EC;
+      --signal-warn: #C2410C;
+      --signal-warn-soft: #FCE4DB;
+      --font-ui: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --font-book: "Newsreader", Georgia, serif;
+      --font-term: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--ground);
+      color: var(--ink);
+      font-family: var(--font-ui);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    a {
+      color: var(--cobalt);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    a:focus-visible, button:focus-visible, input:focus-visible {
+      outline: 2px solid var(--cobalt);
+      outline-offset: 2px;
+    }
+
+    .shell {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+
+    /* Header bar */
+    .topbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 20px;
+      flex-wrap: wrap;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--rule-strong);
+    }
+
+    .brand-title {
+      margin: 0;
+      font-size: 24px;
+      font-weight: 600;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+    }
+
+    .brand-sub {
+      margin: 4px 0 0;
+      color: var(--ink-soft);
+      font-size: 13.5px;
+      max-width: 78ch;
+    }
+
+    .brand-sub .book-title {
+      font-family: var(--font-book);
+      font-style: italic;
+      font-size: 15px;
+      color: var(--ink);
+    }
+
+    .top-instruments {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 5px 11px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      color: var(--ink-soft);
+    }
+
+    .live-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--signal-ok);
+      flex-shrink: 0;
+    }
+    .live-dot.stale { background: var(--brass); }
+    .live-dot.error { background: var(--signal-warn); }
+
+    @keyframes pulse-ring {
+      0% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0.45); }
+      75% { box-shadow: 0 0 0 6px rgba(15, 118, 110, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(15, 118, 110, 0); }
+    }
+    .live-dot.live {
+      animation: pulse-ring 2.2s infinite;
+    }
+
+    .gpu-rack-mini {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 5px 12px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    .gpu-rack-label {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      white-space: nowrap;
+    }
+    .gpu-rack-label strong {
+      color: var(--ink);
+      font-weight: 600;
+    }
+    .gpu-leds {
+      display: flex;
+      gap: 3px;
+      align-items: center;
+    }
+    .gpu-led {
+      width: 7px;
+      height: 14px;
+      border-radius: 2px;
+      background: #D2DAE3;
+      border: 1px solid #BDC7D2;
+    }
+    .gpu-led.tts {
+      background: var(--cobalt);
+      border-color: #173DA8;
+    }
+    .gpu-led.mtga {
+      background: #64748B;
+      border-color: #475569;
+    }
+    .gpu-led.other {
+      background: var(--brass);
+      border-color: #92400E;
+    }
+    .gpu-led-divider {
+      width: 1px;
+      height: 16px;
+      background: var(--rule-strong);
+      margin: 0 2px;
+    }
+
+    /* Pipeline sequence rail (genuine 1-4 sequence) */
+    .stage-rail {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 16px 0 18px;
+    }
+
+    .stage-step {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      position: relative;
+    }
+    .stage-step.running {
+      border-color: var(--cobalt);
+      background: #F4F7FE;
+    }
+    .stage-step.done {
+      border-color: #9FD4CD;
+      background: #F3FAF9;
+    }
+
+    .stage-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 600;
+      flex-shrink: 0;
+      background: var(--bay);
+      color: var(--ink-soft);
+      margin-top: 1px;
+    }
+    .stage-step.running .stage-num {
+      background: var(--cobalt);
+      color: #FFFFFF;
+    }
+    .stage-step.done .stage-num {
+      background: var(--signal-ok);
+      color: #FFFFFF;
+    }
+
+    .stage-text {
+      min-width: 0;
+    }
+    .stage-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.25;
+    }
+    .stage-detail {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      margin-top: 2px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* HERO CENTERPIECE: Recessed 87-Chapter Acoustic Tape Bay */
+    .tape-bay {
+      background: var(--bay);
+      border: 1px solid var(--rule-strong);
+      border-radius: 8px;
+      padding: 18px 20px 16px;
+      margin-bottom: 24px;
+    }
+
+    .tape-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .tape-head-left {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .tape-heading {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .tape-legend {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      flex-wrap: wrap;
+    }
+    .legend-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .swatch.drum { background: var(--cobalt); }
+    .swatch.tos { background: var(--brass); }
+    .swatch.run {
+      background: repeating-linear-gradient(
+        -45deg,
+        var(--cobalt),
+        var(--cobalt) 2px,
+        #FFFFFF 2px,
+        #FFFFFF 4px
+      );
+      border: 1px solid var(--cobalt);
+    }
+    .swatch.queue {
+      background: #CFD8E2;
+      border: 1px solid #AAB7C6;
+    }
+
+    .tape-eta {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .reel-well {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 14px 14px 10px;
+    }
+
+    .reel-scale-row {
+      display: grid;
+      grid-template-columns: 52fr 48fr;
+      gap: 14px;
+      margin-bottom: 8px;
+    }
+
+    .book-strip-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .book-strip-name {
+      font-family: var(--font-book);
+      font-size: 16px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .book-strip-meta {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+
+    .tape-track-wrap {
+      position: relative;
+      height: 112px;
+      background:
+        linear-gradient(to bottom, transparent 24%, rgba(203, 211, 220, 0.45) 25%, transparent 26%,
+          transparent 49%, rgba(203, 211, 220, 0.55) 50%, transparent 51%,
+          transparent 74%, rgba(203, 211, 220, 0.45) 75%, transparent 76%);
+      border-bottom: 1px solid var(--rule-strong);
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      padding-top: 6px;
+    }
+
+    .ch-bar {
+      position: relative;
+      height: 100%;
+      min-width: 4px;
+      display: flex;
+      align-items: flex-end;
+      cursor: pointer;
+      border: 0;
+      padding: 0;
+      background: transparent;
+    }
+
+    .ch-bar-bg {
+      position: absolute;
+      inset: 0;
+      background: #E8EDF3;
+      border-radius: 2px 2px 0 0;
+      border: 1px solid #D5DEE8;
+      border-bottom: 0;
+    }
+
+    .ch-bar-fill {
+      position: relative;
+      width: 100%;
+      border-radius: 2px 2px 0 0;
+      transition: height 280ms ease-out;
+      z-index: 1;
+    }
+    .ch-bar.drumindor .ch-bar-fill {
+      background: var(--cobalt);
+    }
+    .ch-bar.tower_of_silence .ch-bar-fill {
+      background: var(--brass);
+    }
+    .ch-bar.running .ch-bar-bg {
+      background: repeating-linear-gradient(
+        -45deg,
+        #E4ECFB,
+        #E4ECFB 3px,
+        #F8FAFC 3px,
+        #F8FAFC 6px
+      );
+      border-color: var(--cobalt);
+    }
+    .ch-bar.running.tower_of_silence .ch-bar-bg {
+      background: repeating-linear-gradient(
+        -45deg,
+        #FAE8D0,
+        #FAE8D0 3px,
+        #F8FAFC 3px,
+        #F8FAFC 6px
+      );
+      border-color: var(--brass);
+    }
+    .ch-bar.selected .ch-bar-bg,
+    .ch-bar:hover .ch-bar-bg {
+      border-color: var(--ink);
+    }
+    .ch-bar.selected::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -5px;
+      height: 3px;
+      background: var(--ink);
+      border-radius: 1px;
+    }
+
+    .axis-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--ink-faint);
+      margin-top: 6px;
+    }
+
+    /* Inline Chapter Inspector along bottom of tape bay */
+    .inspector-bar {
+      display: grid;
+      grid-template-columns: 1.5fr repeat(5, minmax(84px, 1fr));
+      gap: 12px;
+      align-items: center;
+      margin-top: 12px;
+      padding: 10px 14px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 5px;
+    }
+    .insp-title {
+      font-weight: 600;
+      font-size: 13.5px;
+      color: var(--ink);
+    }
+    .insp-sub {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .insp-kv {
+      display: flex;
+      flex-direction: column;
+    }
+    .insp-k {
+      font-size: 11.5px;
+      color: var(--ink-faint);
+    }
+    .insp-v {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    /* Tape summary ledger strip */
+    .tape-ledger {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(120px, 1fr));
+      gap: 16px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--rule-strong);
+    }
+    .ledger-label {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .ledger-value {
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+      line-height: 1.2;
+      margin-top: 2px;
+    }
+    .ledger-note {
+      font-size: 12px;
+      color: var(--ink-faint);
+      margin-top: 1px;
+    }
+
+    /* Asymmetric two-column studio workbench */
+    .workbench {
+      display: grid;
+      grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+
+    .bench-section {
+      padding-top: 18px;
+      border-top: 1px solid var(--rule-strong);
+      margin-bottom: 26px;
+    }
+    .bench-section:first-child {
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .section-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .section-title {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .section-meta {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+    }
+
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      background: var(--bay);
+      color: var(--ink-soft);
+    }
+    .status-chip.running {
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+    }
+    .status-chip.done {
+      background: var(--signal-ok-soft);
+      color: var(--signal-ok);
+    }
+
+    /* Instrument panel (used selectively for charts, audio console, log feed) */
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+
+    /* Stage 1C voice lock grid */
+    .lock-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    .lock-metric {
+      padding: 12px 14px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    .lock-metric-label {
+      font-size: 12px;
+      color: var(--ink-soft);
+    }
+    .lock-metric-value {
+      font-size: 21px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      margin-top: 3px;
+    }
+    .lock-metric-sub {
+      font-size: 12px;
+      color: var(--ink-faint);
+      margin-top: 2px;
+    }
+
+    .anchor-quote-box {
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-left: 3px solid var(--cobalt);
+      border-radius: 0 6px 6px 0;
+    }
+    .anchor-quote-text {
+      font-family: var(--font-book);
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--ink);
+      margin: 0 0 8px;
+      max-width: 68ch;
+    }
+    .anchor-quote-meta {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      display: flex;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .progress-bar-track {
+      width: 100%;
+      height: 8px;
+      background: var(--bay);
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+    .progress-bar-fill {
+      height: 100%;
+      background: var(--cobalt);
+      border-radius: 4px;
+      transition: width 300ms ease-out;
+    }
+
+    /* Training chart & blueprint */
+    .chart-tabs {
+      display: inline-flex;
+      background: var(--bay);
+      padding: 2px;
+      border-radius: 5px;
+      gap: 2px;
+    }
+    .chart-tab {
+      border: 0;
+      background: transparent;
+      color: var(--ink-soft);
+      font-family: var(--font-ui);
+      font-size: 12.5px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 4px;
+      cursor: pointer;
+    }
+    .chart-tab.active {
+      background: var(--surface);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 210px;
+      display: block;
+    }
+
+    .blueprint-list {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px 18px;
+      margin: 10px 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .blueprint-item dt {
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+    .blueprint-item dd {
+      margin: 2px 0 0;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    /* Consistency scoreboard table */
+    .score-table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+    }
+    table.score-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    .score-table th {
+      text-align: left;
+      font-weight: 600;
+      font-size: 12px;
+      color: var(--ink-soft);
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--rule-strong);
+      background: #F1F4F8;
+      white-space: nowrap;
+    }
+    .score-table td {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--rule);
+      vertical-align: middle;
+    }
+    .score-table tr:last-child td {
+      border-bottom: 0;
+    }
+    .score-table td.num, .score-table th.num {
+      text-align: right;
+    }
+
+    .sim-good { color: var(--signal-ok); font-weight: 600; }
+    .sim-mid { color: var(--brass); font-weight: 600; }
+    .sim-bad { color: var(--signal-warn); font-weight: 600; }
+
+    /* Listening deck */
+    .player-deck {
+      background: var(--surface);
+      border: 1px solid var(--rule);
+      border-radius: 6px;
+      padding: 14px;
+    }
+    .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--rule);
+      margin-bottom: 10px;
+    }
+    .play-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 5px;
+      border: 1px solid var(--cobalt);
+      background: var(--cobalt);
+      color: #FFFFFF;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 14px;
+    }
+    .play-btn:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    .now-playing-info {
+      min-width: 0;
+      flex: 1;
+    }
+    .now-playing-title {
+      font-size: 13.5px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .now-playing-sub {
+      font-size: 12px;
+      color: var(--ink-faint);
+    }
+    .scrubber-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+    }
+    .scrubber {
+      flex: 1;
+      accent-color: var(--cobalt);
+      cursor: pointer;
+    }
+    .time-readout {
+      font-size: 11.5px;
+      color: var(--ink-soft);
+      min-width: 72px;
+      text-align: right;
+    }
+
+    .track-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      max-height: 250px;
+      overflow-y: auto;
+    }
+    .track-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 7px 9px;
+      border-radius: 5px;
+      border: 1px solid transparent;
+      background: transparent;
+      text-align: left;
+      width: 100%;
+      cursor: pointer;
+      font-family: var(--font-ui);
+    }
+    .track-item:hover {
+      background: var(--ground);
+    }
+    .track-item.active {
+      background: var(--cobalt-soft);
+      border-color: #B4C8F5;
+    }
+    .track-name {
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .track-note {
+      font-size: 11.5px;
+      color: var(--ink-faint);
+    }
+    .track-tag {
+      font-size: 11.5px;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--bay);
+      color: var(--ink-soft);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .track-tag.eval {
+      background: var(--signal-ok-soft);
+      color: var(--signal-ok);
+    }
+
+    /* Modal cluster panel */
+    .cluster-slots-bar {
+      display: grid;
+      grid-template-columns: repeat(10, 1fr);
+      gap: 4px;
+      margin: 10px 0 12px;
+    }
+    .slot-cell {
+      height: 22px;
+      border-radius: 3px;
+      background: var(--bay);
+      border: 1px solid var(--rule-strong);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-faint);
+    }
+    .slot-cell.tts {
+      background: var(--cobalt);
+      border-color: #173DA8;
+      color: #FFFFFF;
+    }
+    .slot-cell.mtga {
+      background: #64748B;
+      border-color: #475569;
+      color: #FFFFFF;
+    }
+    .slot-cell.other {
+      background: var(--brass);
+      border-color: #92400E;
+      color: #FFFFFF;
+    }
+
+    .container-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 10px;
+    }
+    .container-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      padding: 6px 8px;
+      background: var(--ground);
+      border-radius: 4px;
+    }
+
+    .grant-banner {
+      margin-top: 12px;
+      padding-top: 10px;
+      border-top: 1px solid var(--rule);
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .grant-banner strong {
+      color: var(--ink);
+    }
+
+    /* Live log stream (the one place monospace is genuinely truthful) */
+    .log-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-subtle {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 5px;
+      border: 1px solid var(--rule-strong);
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+    }
+    .btn-subtle.active {
+      background: var(--cobalt-soft);
+      border-color: var(--cobalt);
+      color: var(--cobalt);
+    }
+    .log-box {
+      background: #18212B;
+      color: #D7E1EC;
+      font-family: var(--font-term);
+      font-size: 11.5px;
+      line-height: 1.5;
+      border-radius: 6px;
+      padding: 12px 14px;
+      height: 290px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .log-line-done { color: #7DD3C7; }
+    .log-line-warn { color: #FDBA74; }
+    .log-line-head { color: #93C5FD; font-weight: 500; }
+
+    .empty-note {
+      font-size: 13px;
+      color: var(--ink-soft);
+      margin: 0;
+      max-width: 66ch;
+    }
+
+    .inline-play-btn {
+      font-family: var(--font-ui);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 3px 9px;
+      border-radius: 4px;
+      border: 1px solid var(--cobalt);
+      background: var(--cobalt-soft);
+      color: var(--cobalt);
+      cursor: pointer;
+    }
+    .inline-play-btn:hover {
+      background: var(--cobalt);
+      color: #FFFFFF;
+    }
+
+    @media (max-width: 1080px) {
+      .workbench { grid-template-columns: 1fr; }
+      .stage-rail { grid-template-columns: repeat(2, 1fr); }
+      .reel-scale-row { grid-template-columns: 1fr; }
+      .inspector-bar { grid-template-columns: repeat(3, 1fr); }
+      .tape-ledger { grid-template-columns: repeat(3, 1fr); }
+    }
+    @media (max-width: 640px) {
+      .shell { padding: 14px 14px 36px; }
+      .stage-rail { grid-template-columns: 1fr; }
+      .lock-grid { grid-template-columns: 1fr; }
+      .blueprint-list { grid-template-columns: 1fr; }
+      .inspector-bar { grid-template-columns: repeat(2, 1fr); }
+      .tape-ledger { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .live-dot.live { animation: none; }
+      .ch-bar-fill, .progress-bar-fill { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div>
+        <h1 class="brand-title">Tim Gerard Reynolds voice bench</h1>
+        <p class="brand-sub">
+          48 kHz <span class="book-title">Drumindor</span> and <span class="book-title">Tower of Silence</span> curation, narrator lock, and dots.tts training
+        </p>
+      </div>
+      <div class="top-instruments">
+        <div class="gpu-rack-mini" title="Modal workspace GPU allocation out of 10-GPU cap">
+          <span class="gpu-rack-label"><strong id="top-gpu-count">0 / 10</strong> GPUs active</span>
+          <div class="gpu-leds" id="top-gpu-leds"></div>
+        </div>
+        <div class="live-pill">
+          <span class="live-dot live" id="live-dot"></span>
+          <span id="live-label">Connecting to live stream</span>
+        </div>
+      </div>
+    </header>
+
+    <nav class="stage-rail" id="stage-rail" aria-label="Pipeline stages"></nav>
+
+    <section class="tape-bay" aria-label="87-chapter acoustic curation reel">
+      <div class="tape-head">
+        <div class="tape-head-left">
+          <h2 class="tape-heading">87-chapter curation reel</h2>
+          <div class="tape-legend">
+            <span class="legend-item"><span class="swatch drum"></span>Drumindor</span>
+            <span class="legend-item"><span class="swatch tos"></span>Tower of Silence</span>
+            <span class="legend-item"><span class="swatch run"></span>Processing now</span>
+            <span class="legend-item"><span class="swatch queue"></span>Queued</span>
+          </div>
+        </div>
+        <div class="tape-eta" id="tape-eta">Measuring throughput</div>
+      </div>
+
+      <div class="reel-well">
+        <div class="reel-scale-row">
+          <div>
+            <div class="book-strip-header">
+              <span class="book-strip-name">Drumindor</span>
+              <span class="book-strip-meta" id="book-meta-drumindor">0 of 41 chapters</span>
+            </div>
+            <div class="tape-track-wrap" id="track-drumindor"></div>
+            <div class="axis-ticks">
+              <span>Author's Note</span>
+              <span>Bar width shows duration, height shows kept audio %</span>
+              <span>Afterword</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="book-strip-header">
+              <span class="book-strip-name">Tower of Silence</span>
+              <span class="book-strip-meta" id="book-meta-tower_of_silence">0 of 46 chapters</span>
+            </div>
+            <div class="tape-track-wrap" id="track-tower_of_silence"></div>
+            <div class="axis-ticks">
+              <span>Chapter 1</span>
+              <span>Click any chapter bar to inspect metrics</span>
+              <span>Epilogue</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="inspector-bar" id="chapter-inspector">
+        <div>
+          <div class="insp-title" id="insp-title">Select a chapter bar</div>
+          <div class="insp-sub" id="insp-sub">Hover or click any bar on the reel above</div>
+        </div>
+        <div class="insp-kv">
+          <span class="insp-k">Duration kept</span>
+          <span class="insp-v" id="insp-dur">-</span>
+        </div>
+        <div class="insp-kv">
+          <span class="insp-k">Retention</span>
+          <span class="insp-v" id="insp-ret">-</span>
+        </div>
+        <div class="insp-kv">
+          <span class="insp-k">Clips kept</span>
+          <span class="insp-v" id="insp-clips">-</span>
+        </div>
+        <div class="insp-kv">
+          <span class="insp-k">Median WER</span>
+          <span class="insp-v" id="insp-wer">-</span>
+        </div>
+        <div class="insp-kv">
+          <span class="insp-k">Isolator floor</span>
+          <span class="insp-v" id="insp-resid">-</span>
+        </div>
+      </div>
+
+      <div class="tape-ledger">
+        <div>
+          <div class="ledger-label">Chapters processed</div>
+          <div class="ledger-value" id="led-chapters">0 / 87</div>
+          <div class="ledger-note" id="led-raw-hrs">0.00 of 36.65 raw hours</div>
+        </div>
+        <div>
+          <div class="ledger-label">Clean audio kept</div>
+          <div class="ledger-value" id="led-kept-hrs">0.00 h</div>
+          <div class="ledger-note" id="led-retention">Waiting for first chapter</div>
+        </div>
+        <div>
+          <div class="ledger-label">Verified clips</div>
+          <div class="ledger-value" id="led-clips">0</div>
+          <div class="ledger-note" id="led-fa-err">0 forced-alignment errors</div>
+        </div>
+        <div>
+          <div class="ledger-label">Granite median WER</div>
+          <div class="ledger-value" id="led-wer">-</div>
+          <div class="ledger-note">Threshold 8.0% with edge check</div>
+        </div>
+        <div>
+          <div class="ledger-label">Booth noise residual</div>
+          <div class="ledger-value" id="led-resid">-</div>
+          <div class="ledger-note">Inworld 48 kHz voice isolator</div>
+        </div>
+      </div>
+    </section>
+
+    <main class="workbench">
+      <div>
+        <!-- Stage 1C: Narrator voice lock -->
+        <section class="bench-section" aria-label="Narrator voice lock and filtering">
+          <div class="section-head">
+            <h2 class="section-title">Narrator voice lock</h2>
+            <span class="status-chip" id="s1c-chip">Queued</span>
+          </div>
+          <div id="s1c-body"></div>
+        </section>
+
+        <!-- Stages 2 & 3: Training & distillation telemetry -->
+        <section class="bench-section" aria-label="Training and distillation telemetry">
+          <div class="section-head">
+            <h2 class="section-title">Training telemetry</h2>
+            <div class="chart-tabs" role="tablist">
+              <button class="chart-tab active" data-stage="soar" type="button">Stage 2 SOAR fine-tune</button>
+              <button class="chart-tab" data-stage="meanflow" type="button">Stage 3 MeanFlow 4-step</button>
+            </div>
+          </div>
+          <div class="panel" id="training-body"></div>
+        </section>
+
+        <!-- Stage 2B: Multi-chunk consistency scoreboard -->
+        <section class="bench-section" aria-label="Multi-chunk consistency scoreboard">
+          <div class="section-head">
+            <h2 class="section-title">Multi-chunk consistency checks</h2>
+            <span class="section-meta">8 sequential held-out chunks, 48 kHz</span>
+          </div>
+          <div id="eval-body"></div>
+        </section>
+
+        <!-- Character voice bank (quote-level deduplicated archetypes) -->
+        <section class="bench-section" aria-label="Character voice bank">
+          <div class="section-head">
+            <h2 class="section-title">Character voice bank</h2>
+            <span class="section-meta" id="char-meta">Quote-level CAM++ archetypes</span>
+          </div>
+          <div id="char-body"></div>
+        </section>
+
+        <!-- Live log tail (wide left column prevents awkward wrapping and balances column height) -->
+        <section class="bench-section" aria-label="Live log output">
+          <div class="section-head">
+            <h2 class="section-title">Live run stream</h2>
+            <div class="log-controls">
+              <span class="section-meta" id="log-source-name"></span>
+              <button class="btn-subtle active" id="btn-autoscroll" type="button">Follow tail</button>
+            </div>
+          </div>
+          <div class="log-box" id="log-box">Waiting for run output...</div>
+        </section>
+      </div>
+
+      <aside>
+        <!-- Listening deck -->
+        <section class="bench-section" aria-label="Reference and evaluation audio player">
+          <div class="section-head">
+            <h2 class="section-title">Listening deck</h2>
+            <span class="section-meta" id="audio-count">Loading clips</span>
+          </div>
+          <div class="player-deck">
+            <div class="now-playing">
+              <button class="play-btn" id="play-toggle" type="button" aria-label="Play or pause selected audio" disabled>&#9654;</button>
+              <div class="now-playing-info">
+                <div class="now-playing-title" id="player-title">Select a clip to listen</div>
+                <div class="now-playing-sub" id="player-sub">2024 source audio ready now; anchor and evals appear as stages complete</div>
+                <div class="scrubber-row">
+                  <input class="scrubber" id="player-scrub" type="range" min="0" max="1000" value="0" aria-label="Audio playback position" />
+                  <span class="time-readout" id="player-time">0:00 / 0:00</span>
+                </div>
+              </div>
+            </div>
+            <div class="track-list" id="track-list"></div>
+          </div>
+          <audio id="audio-el" preload="metadata"></audio>
+        </section>
+
+        <!-- Modal GPU cluster -->
+        <section class="bench-section" aria-label="Modal GPU cluster status">
+          <div class="section-head">
+            <h2 class="section-title">Modal cluster</h2>
+            <span class="section-meta" id="modal-updated">Checking cluster</span>
+          </div>
+          <div class="panel">
+            <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap;">
+              <span style="font-size:13px;color:var(--ink-soft);">10-GPU workspace cap (4 reserved for TTS)</span>
+              <span style="font-size:13px;font-weight:600;" id="cluster-summary">0 active</span>
+            </div>
+            <div class="cluster-slots-bar" id="cluster-slots-bar"></div>
+            <div class="container-list" id="container-list"></div>
+            <div class="grant-banner" id="grant-banner"></div>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script>
+    const state = {
+      data: null,
+      selectedChapterKey: null,
+      pinnedChapterKey: null,
+      activeTrainTab: "soar",
+      followTail: true,
+      currentTrackId: null,
+      lastLogHash: "",
+    };
+
+    const $ = (id) => document.getElementById(id);
+    const audioEl = $("audio-el");
+
+    function fmtDur(sec) {
+      if (sec == null || !isFinite(sec)) return "-";
+      sec = Math.max(0, Math.round(sec));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      if (m >= 60) {
+        const h = Math.floor(m / 60);
+        return `${h}h ${m % 60}m`;
+      }
+      return `${m}m ${String(s).padStart(2, "0")}s`;
+    }
+
+    function fmtClock(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderTopBar(d) {
+      const m = d.modal || {};
+      const cap = m.gpu_cap || 10;
+      const tts = m.tts_active || 0;
+      const mtga = m.mtga_active || 0;
+      const other = m.other_active || 0;
+      const total = m.total_active || 0;
+
+      $("top-gpu-count").textContent = `${total} / ${cap}`;
+      const leds = $("top-gpu-leds");
+      const budget = m.tts_budget || 4;
+      // Place TTS slots left-to-right (0..budget-1), and mtga/other slots right-to-left (cap-1..0)
+      // so the 4-GPU TTS reservation divider stays immediately readable!
+      const slots = Array(cap).fill("free");
+      for (let i = 0; i < Math.min(tts, cap); i++) slots[i] = "tts";
+      let rightIdx = cap - 1;
+      for (let i = 0; i < mtga && rightIdx >= 0; i++) {
+        while (rightIdx >= 0 && slots[rightIdx] !== "free") rightIdx--;
+        if (rightIdx >= 0) slots[rightIdx--] = "mtga";
+      }
+      for (let i = 0; i < other && rightIdx >= 0; i++) {
+        while (rightIdx >= 0 && slots[rightIdx] !== "free") rightIdx--;
+        if (rightIdx >= 0) slots[rightIdx--] = "other";
+      }
+      let html = "";
+      for (let i = 0; i < cap; i++) {
+        if (i === budget) {
+          html += `<span class="gpu-led-divider" title="4-GPU TTS budget boundary"></span>`;
+        }
+        const kind = slots[i];
+        const cls = kind === "free" ? "gpu-led" : `gpu-led ${kind}`;
+        const tip = kind === "tts" ? "tgr-dots container" : kind === "mtga" ? "mtga-es container" : kind === "other" ? "Other container" : "Free GPU slot";
+        html += `<span class="${cls}" title="${tip}"></span>`;
+      }
+      leds.innerHTML = html;
+
+      const dot = $("live-dot");
+      const label = $("live-label");
+      const age = d.log_age_s;
+      if (age == null) {
+        dot.className = "live-dot stale";
+        label.textContent = "Connected, no active log yet";
+      } else if (age < 45) {
+        dot.className = "live-dot live";
+        label.textContent = age < 3 ? "Live stream active" : `Live, log updated ${Math.round(age)}s ago`;
+      } else if (age < 300) {
+        dot.className = "live-dot stale";
+        label.textContent = `Quiet for ${fmtDur(age)}`;
+      } else {
+        dot.className = "live-dot stale";
+        label.textContent = `Last log ${fmtDur(age)} ago`;
+      }
+    }
+
+    function renderStageRail(d) {
+      const rail = $("stage-rail");
+      rail.innerHTML = (d.stages || []).map((st) => {
+        const cls = st.state === "done" ? "done" : st.state === "running" ? "running" : "";
+        const badge = st.state === "done" ? "&#10003;" : String(st.num);
+        return `
+          <div class="stage-step ${cls}">
+            <span class="stage-num">${badge}</span>
+            <div class="stage-text">
+              <div class="stage-title">${esc(st.label)}</div>
+              <div class="stage-detail">${esc(st.detail)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderChapterInspector(ch) {
+      if (!ch) return;
+      const bookName = ch.book === "drumindor" ? "Drumindor" : "Tower of Silence";
+      $("insp-title").textContent = `${bookName}, ${ch.title}`;
+      const statusTxt = ch.status === "done"
+        ? `Processed in ${ch.elapsed_s}s`
+        : ch.status === "running"
+        ? "Currently curating on Modal GPU"
+        : "Queued in Modal map pool";
+      $("insp-sub").textContent = statusTxt;
+
+      if (ch.status === "done") {
+        $("insp-dur").textContent = `${fmtDur(ch.kept_dur_s)} / ${fmtDur(ch.raw_dur_s)}`;
+        $("insp-ret").textContent = `${ch.retention_pct.toFixed(1)}%`;
+        const rejCount = Object.values(ch.rejected || {}).reduce((a, b) => a + b, 0);
+        $("insp-clips").textContent = `${ch.kept} (${rejCount} dropped)`;
+        $("insp-wer").textContent = `${(ch.wer_median * 100).toFixed(2)}%`;
+        $("insp-resid").textContent = ch.resid_db_median < 0 ? `${ch.resid_db_median.toFixed(1)} dB` : "-";
+      } else {
+        $("insp-dur").textContent = `${fmtDur(ch.raw_dur_s)} raw`;
+        $("insp-ret").textContent = ch.status === "running" ? "Running" : "Pending";
+        $("insp-clips").textContent = "-";
+        $("insp-wer").textContent = "-";
+        $("insp-resid").textContent = "-";
+      }
+    }
+
+    function renderTapeReel(d) {
+      const s = d.stage1b;
+      const chapters = s.chapters || [];
+
+      if (s.done_chapters >= s.total_chapters) {
+        $("tape-eta").textContent = "All 87 chapters curated";
+      } else if (s.done_chapters > 0) {
+        $("tape-eta").textContent = `Estimated ${fmtDur(s.eta_s)} left (${s.avg_chapter_s}s avg per chapter)`;
+      } else {
+        $("tape-eta").textContent = "Loading Granite, Qwen3-ForcedAligner, and Inworld models";
+      }
+
+      for (const bookKey of ["drumindor", "tower_of_silence"]) {
+        const bMeta = s.by_book[bookKey];
+        if (bMeta) {
+          const retStr = bMeta.retention_pct != null ? `, ${bMeta.kept_hrs.toFixed(2)} h kept (${bMeta.retention_pct}%)` : "";
+          $(`book-meta-${bookKey}`).textContent = `${bMeta.done} of ${bMeta.total} chapters${retStr}`;
+        }
+
+        const bookChapters = chapters.filter((c) => c.book === bookKey);
+        const track = $(`track-${bookKey}`);
+        track.innerHTML = bookChapters.map((c) => {
+          const flexGrow = Math.max(80, Math.round(c.raw_dur_s));
+          const fillH = c.status === "done" ? Math.max(4, Math.min(100, c.retention_pct)) : 0;
+          const sel = state.selectedChapterKey === c.chapter_key ? "selected" : "";
+          return `
+            <button
+              type="button"
+              class="ch-bar ${bookKey} ${c.status} ${sel}"
+              style="flex:${flexGrow} 1 0;"
+              data-key="${esc(c.chapter_key)}"
+              aria-label="${esc(c.title)}: ${c.status === "done" ? c.retention_pct + "% kept" : c.status}"
+            >
+              <span class="ch-bar-bg"></span>
+              <span class="ch-bar-fill" style="height:${fillH}%;"></span>
+            </button>
+          `;
+        }).join("");
+      }
+
+      // Attach listeners
+      document.querySelectorAll(".ch-bar").forEach((el) => {
+        el.addEventListener("mouseenter", () => {
+          if (state.pinnedChapterKey) return;
+          const key = el.dataset.key;
+          const ch = chapters.find((c) => c.chapter_key === key);
+          if (ch) renderChapterInspector(ch);
+        });
+        el.addEventListener("click", () => {
+          const key = el.dataset.key;
+          state.pinnedChapterKey = state.pinnedChapterKey === key ? null : key;
+          state.selectedChapterKey = state.pinnedChapterKey || key;
+          document.querySelectorAll(".ch-bar.selected").forEach((b) => b.classList.remove("selected"));
+          if (state.pinnedChapterKey) el.classList.add("selected");
+          const ch = chapters.find((c) => c.chapter_key === key);
+          if (ch) renderChapterInspector(ch);
+        });
+      });
+
+      // Default inspector shows pinned chapter or most recently completed chapter
+      if (!state.pinnedChapterKey) {
+        const doneChs = chapters.filter((c) => c.status === "done");
+        const activeCh = doneChs.length ? doneChs[doneChs.length - 1] : chapters[0];
+        if (activeCh) {
+          state.selectedChapterKey = activeCh.chapter_key;
+          renderChapterInspector(activeCh);
+        }
+      } else {
+        const pinned = chapters.find((c) => c.chapter_key === state.pinnedChapterKey);
+        if (pinned) renderChapterInspector(pinned);
+      }
+
+      // Summary ledger
+      $("led-chapters").textContent = `${s.done_chapters} / ${s.total_chapters}`;
+      $("led-raw-hrs").textContent = `${s.raw_done_hrs.toFixed(2)} of ${s.raw_total_hrs.toFixed(2)} raw hours`;
+      $("led-kept-hrs").textContent = `${s.kept_hrs.toFixed(2)} h`;
+      $("led-retention").textContent = s.retention_pct != null ? `${s.retention_pct}% overall retention` : "Waiting for first chapter";
+      $("led-clips").textContent = s.kept_clips.toLocaleString();
+      $("led-fa-err").textContent = `${s.fa_errors} forced-alignment errors`;
+      $("led-wer").textContent = s.wer_median != null ? `${(s.wer_median * 100).toFixed(2)}%` : "-";
+      $("led-resid").textContent = s.resid_db_median != null ? `${s.resid_db_median.toFixed(1)} dB` : "-";
+    }
+
+    function renderStage1C(d) {
+      const s1c = d.stage1c || {};
+      const chip = $("s1c-chip");
+      const body = $("s1c-body");
+      chip.className = "status-chip" + (s1c.state === "done" ? " done" : s1c.state === "running" ? " running" : "");
+      chip.textContent = s1c.state === "done" ? "Complete" : s1c.state === "running" ? "Embedding clips" : "Starts after curation";
+
+      const rep = s1c.report;
+      if (rep) {
+        const rej = rep.reject_counts || {};
+        const totalRej = (rej.sim || 0) + (rej.f0 || 0) + (rej.wer || 0);
+        const anchor = rep.master_anchor;
+        const anchorHtml = anchor ? `
+          <div class="anchor-quote-box">
+            <p class="anchor-quote-text">&ldquo;${esc(anchor.text)}&rdquo;</p>
+            <div class="anchor-quote-meta">
+              <span>Master narrator anchor (${esc(anchor.fid)})</span>
+              <span>CAM++ cosine ${anchor.campp_sim}</span>
+              <span>${anchor.duration_s}s at ${anchor.f0_med_hz} Hz median pitch</span>
+            </div>
+          </div>
+        ` : "";
+
+        body.innerHTML = `
+          <div class="lock-grid">
+            <div class="lock-metric">
+              <div class="lock-metric-label">Cross-book narrator cosine</div>
+              <div class="lock-metric-value" style="color:var(--signal-ok);">${rep.cross_book_campp_cos.toFixed(4)}</div>
+              <div class="lock-metric-sub">Drumindor vs Tower of Silence centroid</div>
+            </div>
+            <div class="lock-metric">
+              <div class="lock-metric-label">Kept training audio</div>
+              <div class="lock-metric-value">${rep.kept_train_hrs.toFixed(2)} h</div>
+              <div class="lock-metric-sub">${rep.kept_train_clips.toLocaleString()} clips plus ${rep.concat_pair_clips.toLocaleString()} pairs (${rep.concat_pair_hrs.toFixed(2)} h)</div>
+            </div>
+            <div class="lock-metric">
+              <div class="lock-metric-label">Narrator F0 pitch band</div>
+              <div class="lock-metric-value">${rep.f0_narr_med_hz} Hz</div>
+              <div class="lock-metric-sub">Kept ${rep.f0_keep_band_hz[0]} to ${rep.f0_keep_band_hz[1]} Hz (${totalRej} clips pruned: ${rej.sim || 0} voice, ${rej.f0 || 0} pitch, ${rej.wer || 0} WER)</div>
+            </div>
+          </div>
+          ${anchorHtml}
+        `;
+        return;
+      }
+
+      const live = s1c.live || {};
+      if (s1c.state === "running") {
+        const hasTotal = live.loaded_clips != null && live.loaded_clips > 0;
+        const cur = live.embedded_clips || 0;
+        const pct = hasTotal ? Math.min(100, Math.round((100 * cur) / live.loaded_clips)) : 6;
+        const rightLabel = hasTotal
+          ? `${cur.toLocaleString()} / ${live.loaded_clips.toLocaleString()} clips`
+          : "Loading dots.tts CAM++ encoder";
+        body.innerHTML = `
+          <div class="panel">
+            <div style="display:flex;justify-content:space-between;font-size:13px;">
+              <span>Extracting frozen CAM++ speaker x-vectors and F0 pitch medians</span>
+              <strong>${rightLabel}</strong>
+            </div>
+            <div class="progress-bar-track"><div class="progress-bar-fill" style="width:${pct}%"></div></div>
+            <p class="empty-note">
+              ${live.cross_book_cos_live ? `Cross-book narrator cosine measured at ${live.cross_book_cos_live.toFixed(4)}. Normalizing kept clips to -20 LUFS and writing training manifests.` : "Computes a zero-quote narration centroid, filters out extreme character voices, normalizes to -20 LUFS, and builds contiguous long-flow training pairs."}
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      body.innerHTML = `
+        <div class="panel">
+          <p class="empty-note">
+            Starts automatically as soon as all 87 chapters finish curation. It runs dots.tts's frozen CAM++ speaker encoder across every clip to verify Drumindor and Tower of Silence sit in one voice cluster, drops exaggerated character voices outside Tim's narrator pitch band, normalizes to -20 LUFS, and picks the cleanest pure-narration Master Anchor.
+          </p>
+        </div>
+      `;
+    }
+
+    function renderTraining(d) {
+      const tab = state.activeTrainTab;
+      const tr = d.training[tab];
+      const box = $("training-body");
+      const pts = tr.points || [];
+
+      if (!pts.length) {
+        const cfg = tr.config_preview || {};
+        const items = Object.entries(cfg).map(([k, v]) => {
+          const prettyNames = {
+            anti_drift: "Anti-drift regularization",
+            learning_rate: "Learning rate",
+            target_runtime: "Target runtime",
+          };
+          const label = prettyNames[k] || k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+          return `<div class="blueprint-item"><dt>${esc(label)}</dt><dd>${esc(v)}</dd></div>`;
+        }).join("");
+        const note = tab === "soar"
+          ? "Ready to launch once Stage 1C dataset filtering and baseline SOAR consistency eval finish."
+          : "Launches after choosing the winning fine-tuned SOAR checkpoint from the consistency checks below.";
+        box.innerHTML = `
+          <p class="empty-note">${note}</p>
+          <dl class="blueprint-list">${items}</dl>
+        `;
+        return;
+      }
+
+      // Render crisp interactive SVG multi-series loss curve (ignore constant-0 ce_loss in y-range)
+      const W = 680, H = 205, padL = 46, padR = 18, padT = 14, padB = 28;
+      const maxStep = Math.max(tr.target_steps || 100, pts[pts.length - 1].step);
+      const lossVals = [];
+      for (const p of pts) {
+        for (const k of ["loss", "fm_loss", "val_loss"]) {
+          if (typeof p[k] === "number" && isFinite(p[k]) && p[k] > 0) lossVals.push(p[k]);
+        }
+      }
+      const minY = lossVals.length ? Math.max(0, Math.min(...lossVals) * 0.94) : 0;
+      const maxY = lossVals.length ? Math.max(minY + 0.08, Math.max(...lossVals) * 1.04) : 1.0;
+
+      const xOf = (step) => padL + ((step / maxStep) * (W - padL - padR));
+      const yOf = (val) => padT + ((maxY - val) / (maxY - minY)) * (H - padT - padB);
+
+      function buildPath(key) {
+        const filtered = pts.filter((p) => typeof p[key] === "number" && p[key] > 0);
+        if (!filtered.length) return "";
+        return filtered.map((p, i) => `${i === 0 ? "M" : "L"}${xOf(p.step).toFixed(1)},${yOf(p[key]).toFixed(1)}`).join(" ");
+      }
+
+      const valDots = pts
+        .filter((p) => typeof p.val_loss === "number" && p.val_loss > 0)
+        .map((p) => `<circle cx="${xOf(p.step).toFixed(1)}" cy="${yOf(p.val_loss).toFixed(1)}" r="3.4" fill="#141C24" stroke="#F8FAFC" stroke-width="1.2"/>`)
+        .join("");
+
+      const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+        const val = maxY - t * (maxY - minY);
+        const y = yOf(val);
+        return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#DCE3EC" stroke-width="1"/>
+                <text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="#6D7B8A" font-size="11">${val.toFixed(2)}</text>`;
+      }).join("");
+
+      const latest = pts[pts.length - 1];
+      const latestVal = [...pts].reverse().find((p) => typeof p.val_loss === "number");
+      const pct = Math.min(100, Math.round((100 * latest.step) / maxStep));
+
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px;margin-bottom:8px;">
+          <div style="font-size:13.5px;font-weight:600;">Step ${latest.step.toLocaleString()} of ${maxStep.toLocaleString()} (${pct}%)${latest.steps_per_second ? ` at ${latest.steps_per_second.toFixed(2)} steps/s` : ""}</div>
+          <div style="display:flex;gap:14px;font-size:12.5px;color:var(--ink-soft);">
+            ${latest.loss != null ? `<span><strong style="color:var(--cobalt);">Train</strong> ${latest.loss.toFixed(4)}</span>` : ""}
+            ${latest.fm_loss != null ? `<span><strong style="color:var(--brass);">Flow</strong> ${latest.fm_loss.toFixed(4)}</span>` : ""}
+            ${latestVal ? `<span><strong>Val (${latestVal.step})</strong> ${latestVal.val_loss.toFixed(4)}</span>` : ""}
+            ${latest.lr != null ? `<span>LR ${latest.lr.toExponential(2)}</span>` : ""}
+          </div>
+        </div>
+        <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+          ${yTicks}
+          <path d="${buildPath("fm_loss")}" fill="none" stroke="#B45309" stroke-width="1.5" stroke-opacity="0.7"/>
+          <path d="${buildPath("loss")}" fill="none" stroke="#1E4ED8" stroke-width="2.1"/>
+          <path d="${buildPath("val_loss")}" fill="none" stroke="#141C24" stroke-width="2" stroke-dasharray="4 3"/>
+          ${valDots}
+          <text x="${padL}" y="${H - 6}" fill="#6D7B8A" font-size="11">0</text>
+          <text x="${W - padR}" y="${H - 6}" text-anchor="end" fill="#6D7B8A" font-size="11">${maxStep} steps</text>
+        </svg>
+      `;
+    }
+
+    function simClass(val) {
+      if (val == null) return "";
+      if (val >= 0.88) return "sim-good";
+      if (val >= 0.80) return "sim-mid";
+      return "sim-bad";
+    }
+
+    function renderEvals(d) {
+      const evals = d.evals || [];
+      const box = $("eval-body");
+      if (!evals.length) {
+        const activeNote = d.eval_running_msg
+          ? `<div style="font-weight:600;color:var(--cobalt);margin-bottom:6px;">${esc(d.eval_running_msg)}</div>`
+          : "";
+        box.innerHTML = `
+          <div class="panel">
+            ${activeNote}
+            <p class="empty-note">
+              Baseline zero-shot evaluation of dots.tts-soar runs immediately after Stage 1C completes. It synthesizes 8 sequential held-out Drumindor chunks under static anchor and hybrid rolling-tail conditioning so every fine-tuned checkpoint can be measured against it for chunk-to-chunk voice stability.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      const audioList = d.audio || [];
+      const rows = [];
+      for (const ev of evals) {
+        const modes = ev.modes || {};
+        for (const [mode, st] of Object.entries(modes)) {
+          const expectedStem = `${ev.tag}_${mode}`;
+          const matchedAudio = audioList.find((a) => a.id.includes(expectedStem));
+          const playCell = matchedAudio
+            ? `<button class="inline-play-btn" type="button" data-audio-id="${esc(matchedAudio.id)}">Listen</button>`
+            : `<span style="color:var(--ink-faint);font-size:12px;">On Modal vol</span>`;
+          rows.push(`
+            <tr>
+              <td><strong>${esc(ev.tag)}</strong></td>
+              <td>${esc(mode.replace(/_/g, " "))}</td>
+              <td class="num ${simClass(st.adj_campp_mean)}">${st.adj_campp_mean != null ? st.adj_campp_mean.toFixed(4) : "-"}</td>
+              <td class="num">${st.adj_campp_min != null ? st.adj_campp_min.toFixed(4) : "-"}</td>
+              <td class="num ${simClass(st.anchor_campp_mean)}">${st.anchor_campp_mean != null ? st.anchor_campp_mean.toFixed(4) : "-"}</td>
+              <td class="num">${st.f0_jump_mean_hz != null ? st.f0_jump_mean_hz.toFixed(1) + " Hz" : "-"}</td>
+              <td class="num">${st.raw_rms_jump_mean_db != null ? st.raw_rms_jump_mean_db.toFixed(2) + " dB" : "-"}</td>
+              <td>${playCell}</td>
+            </tr>
+          `);
+        }
+      }
+
+      box.innerHTML = `
+        <div class="score-table-wrap">
+          <table class="score-table">
+            <thead>
+              <tr>
+                <th>Checkpoint</th>
+                <th>Conditioning</th>
+                <th class="num">Adjacent sim</th>
+                <th class="num">Worst seam</th>
+                <th class="num">Anchor lock</th>
+                <th class="num">Pitch jump</th>
+                <th class="num">RMS jump</th>
+                <th>Audio</th>
+              </tr>
+            </thead>
+            <tbody>${rows.join("")}</tbody>
+          </table>
+        </div>
+      `;
+
+      box.querySelectorAll(".inline-play-btn").forEach((btn) => {
+        btn.addEventListener("click", () => selectAndPlayTrack(btn.dataset.audioId, true));
+      });
+    }
+
+    function renderAudioDeck(d) {
+      const tracks = d.audio || [];
+      $("audio-count").textContent = `${tracks.length} local clips`;
+      const list = $("track-list");
+      list.innerHTML = tracks.map((t) => {
+        const active = state.currentTrackId === t.id ? "active" : "";
+        const tagCls = t.group === "Eval synthesis" || t.group === "Anchor" ? "track-tag eval" : "track-tag";
+        return `
+          <button type="button" class="track-item ${active}" data-id="${esc(t.id)}">
+            <div style="min-width:0;">
+              <div class="track-name">${esc(t.label)}</div>
+              <div class="track-note">${esc(t.note)}</div>
+            </div>
+            <span class="${tagCls}">${esc(t.group)}</span>
+          </button>
+        `;
+      }).join("");
+
+      list.querySelectorAll(".track-item").forEach((btn) => {
+        btn.addEventListener("click", () => selectAndPlayTrack(btn.dataset.id, true));
+      });
+    }
+
+    function selectAndPlayTrack(trackId, autoplay) {
+      if (!state.data) return;
+      const track = (state.data.audio || []).find((a) => a.id === trackId);
+      if (!track) return;
+      const changed = state.currentTrackId !== track.id;
+      state.currentTrackId = track.id;
+      $("player-title").textContent = track.label;
+      $("player-sub").textContent = track.note;
+      $("play-toggle").disabled = false;
+      if (changed) {
+        audioEl.src = track.url;
+        audioEl.load();
+      }
+      if (autoplay) {
+        audioEl.play().catch(() => {});
+      }
+      renderAudioDeck(state.data);
+    }
+
+    function renderCluster(d) {
+      const m = d.modal || {};
+      const cap = m.gpu_cap || 10;
+      const tts = m.tts_active || 0;
+      const mtga = m.mtga_active || 0;
+      const other = m.other_active || 0;
+      const total = m.total_active || 0;
+
+      $("modal-updated").textContent = m.ok ? "Synced with Modal" : (m.error ? "Modal poll retrying" : "Syncing");
+      $("cluster-summary").textContent = `${tts} TTS, ${mtga} mtga-es, ${Math.max(0, cap - total)} free`;
+
+      const bar = $("cluster-slots-bar");
+      let cells = "";
+      for (let i = 0; i < cap; i++) {
+        let cls = "slot-cell";
+        let txt = String(i + 1);
+        if (i < tts) { cls += " tts"; txt = "TTS"; }
+        else if (i < tts + mtga) { cls += " mtga"; txt = "MTG"; }
+        else if (i < tts + mtga + other) { cls += " other"; txt = "GPU"; }
+        cells += `<div class="${cls}">${txt}</div>`;
+      }
+      bar.innerHTML = cells;
+
+      const list = $("container-list");
+      const containers = m.containers || [];
+      if (!containers.length) {
+        list.innerHTML = `<p class="empty-note">No active Modal containers detected right now.</p>`;
+      } else {
+        list.innerHTML = containers.map((c) => {
+          const link = c.url ? `<a href="${esc(c.url)}" target="_blank" rel="noreferrer">${esc(c.app_name)}</a>` : esc(c.app_name);
+          return `
+            <div class="container-row">
+              <span><strong>${link}</strong> <span style="color:var(--ink-faint);">${esc(c.id.slice(-8))}</span></span>
+              <span style="color:var(--ink-soft);">${esc((c.start_time || "").slice(11, 19))}</span>
+            </div>
+          `;
+        }).join("");
+      }
+
+      const g = d.grant || {};
+      const modalLink = (d.modal_urls || []).slice(-1)[0];
+      $("grant-banner").innerHTML = `
+        <span>Grant expires <strong>${esc(g.expires)}</strong> (${g.remaining_days}d ${g.remaining_hours}h left)</span>
+        ${modalLink ? `<a href="${esc(modalLink)}" target="_blank" rel="noreferrer">Open current Modal run</a>` : ""}
+      `;
+    }
+
+    function renderLogTail(d) {
+      $("log-source-name").textContent = d.latest_log_name || "";
+      const tail = d.log_tail || [];
+      const hash = tail.length ? tail[tail.length - 1].text + ":" + tail.length : "";
+      if (hash === state.lastLogHash) return;
+      state.lastLogHash = hash;
+
+      const box = $("log-box");
+      if (!tail.length) {
+        box.textContent = "No run output recorded yet.";
+        return;
+      }
+      box.innerHTML = tail.map((row) => {
+        const t = row.text;
+        let cls = "";
+        if (t.includes("DONE:") || t.includes("====")) cls = "log-line-done";
+        else if (t.includes("error") || t.includes("ERROR") || t.includes("WARNING")) cls = "log-line-warn";
+        else if (t.includes("https://modal.com/") || t.includes("FULL MODE") || t.includes("Launching Stage")) cls = "log-line-head";
+        return `<div class="${cls}">${esc(t)}</div>`;
+      }).join("");
+
+      if (state.followTail) {
+        box.scrollTop = box.scrollHeight;
+      }
+    }
+
+    function renderCharacters(d) {
+      const ch = d.characters;
+      const box = $("char-body");
+      const meta = $("char-meta");
+      if (!ch || !(ch.clusters || []).length) {
+        meta.textContent = "Queued after V1 narrator launch";
+        box.innerHTML = `
+          <div class="panel">
+            <p class="empty-note">
+              Extracts pure single-speaker quoted dialogue spans from Stage 1B, clusters them with CAM++ speaker embeddings and pitch, deduplicates recurring voices across both books, and loads playable anchor samples here for V2 multi-voice fine-tuning.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      meta.textContent = `${ch.clusters_found} clusters, ${ch.clustered_minutes} min across ${ch.clustered_clips.toLocaleString()} pure quotes`;
+      const audioList = d.audio || [];
+      const rows = ch.clusters.map((cl) => {
+        const hints = (cl.top_speaker_hints || []).join(", ") || "Unattributed dialogue";
+        const deltaStr = cl.f0_delta_hz >= 0 ? `+${cl.f0_delta_hz} Hz` : `${cl.f0_delta_hz} Hz`;
+        const sampleBtns = (cl.samples || []).map((s, idx) => {
+          const id = `out/characters/${s.rel_wav}`;
+          const exists = audioList.some((a) => a.id === id);
+          if (!exists) return "";
+          return `<button class="inline-play-btn" type="button" data-audio-id="${esc(id)}" title="${esc(s.text)}">${idx === 0 ? "Anchor" : "Clip " + (idx + 1)}</button>`;
+        }).filter(Boolean).join(" ");
+        return `
+          <tr>
+            <td>
+              <strong>${esc(cl.cluster_id)}</strong>
+              <div style="font-size:12px;color:var(--ink-soft);">${esc(cl.label)}</div>
+            </td>
+            <td style="font-size:12.5px;color:var(--ink-soft);">${esc(hints)}</td>
+            <td class="num">${cl.clip_count} <span style="color:var(--ink-faint);">(${cl.total_minutes}m)</span></td>
+            <td class="num">${cl.f0_med_hz} Hz <span style="color:var(--ink-faint);">(${deltaStr})</span></td>
+            <td class="num">${cl.sim_to_narrator.toFixed(3)}</td>
+            <td style="white-space:nowrap;">${sampleBtns || `<span style="color:var(--ink-faint);font-size:12px;">On Modal vol</span>`}</td>
+          </tr>
+        `;
+      }).join("");
+
+      box.innerHTML = `
+        <div class="score-table-wrap">
+          <table class="score-table">
+            <thead>
+              <tr>
+                <th>Archetype</th>
+                <th>EPUB hints</th>
+                <th class="num">Quotes</th>
+                <th class="num">Pitch (vs narr)</th>
+                <th class="num">Narr sim</th>
+                <th>Listen</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+
+      box.querySelectorAll(".inline-play-btn").forEach((btn) => {
+        btn.addEventListener("click", () => selectAndPlayTrack(btn.dataset.audioId, true));
+      });
+    }
+
+    function applySnapshot(d) {
+      state.data = d;
+      renderTopBar(d);
+      renderStageRail(d);
+      renderTapeReel(d);
+      renderStage1C(d);
+      renderTraining(d);
+      renderEvals(d);
+      renderCharacters(d);
+      renderAudioDeck(d);
+      renderCluster(d);
+      renderLogTail(d);
+    }
+
+    // Audio player controls
+    $("play-toggle").addEventListener("click", () => {
+      if (audioEl.paused) audioEl.play().catch(() => {});
+      else audioEl.pause();
+    });
+    audioEl.addEventListener("play", () => { $("play-toggle").innerHTML = "&#10074;&#10074;"; });
+    audioEl.addEventListener("pause", () => { $("play-toggle").innerHTML = "&#9654;"; });
+    audioEl.addEventListener("ended", () => { $("play-toggle").innerHTML = "&#9654;"; });
+    audioEl.addEventListener("timeupdate", () => {
+      if (!audioEl.duration) return;
+      $("player-scrub").value = String(Math.round((audioEl.currentTime / audioEl.duration) * 1000));
+      $("player-time").textContent = `${fmtClock(audioEl.currentTime)} / ${fmtClock(audioEl.duration)}`;
+    });
+    audioEl.addEventListener("loadedmetadata", () => {
+      $("player-time").textContent = `0:00 / ${fmtClock(audioEl.duration)}`;
+    });
+    $("player-scrub").addEventListener("input", (e) => {
+      if (!audioEl.duration) return;
+      audioEl.currentTime = (Number(e.target.value) / 1000) * audioEl.duration;
+    });
+
+    // Training tabs
+    document.querySelectorAll(".chart-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".chart-tab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        state.activeTrainTab = btn.dataset.stage;
+        if (state.data) renderTraining(state.data);
+      });
+    });
+
+    // Log auto-scroll toggle
+    $("btn-autoscroll").addEventListener("click", (e) => {
+      state.followTail = !state.followTail;
+      e.target.classList.toggle("active", state.followTail);
+      if (state.followTail) {
+        const box = $("log-box");
+        box.scrollTop = box.scrollHeight;
+      }
+    });
+
+    // Real-time SSE with clean polling fallback
+    function startLiveFeed() {
+      fetch("/api/status").then((r) => r.json()).then(applySnapshot).catch(() => {});
+
+      if (typeof EventSource !== "undefined") {
+        const es = new EventSource("/api/events");
+        es.onmessage = (ev) => {
+          try {
+            applySnapshot(JSON.parse(ev.data));
+          } catch {}
+        };
+        es.onerror = () => {
+          $("live-dot").className = "live-dot error";
+          $("live-label").textContent = "Reconnecting stream";
+        };
+      } else {
+        setInterval(() => {
+          fetch("/api/status").then((r) => r.json()).then(applySnapshot).catch(() => {});
+        }, 2000);
+      }
+    }
+
+    startLiveFeed();
+  </script>
+</body>
+</html>

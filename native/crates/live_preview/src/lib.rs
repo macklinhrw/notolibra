@@ -221,4 +221,9 @@ pub struct ChipWidget {
     pub live: bool,
     /// Its record is gone (dimmed).
     pub missing: bool,
+    /// A Lucide icon drawn in place of the badge (a citation's quote).
+    pub icon: Option<String>,
+    /// A Lucide icon for a button at the chip's end (a citation's pencil):
+    /// a press on it is the editor's `ChipAction`, not a caret move.
+    pub action: Option<String>,
 }

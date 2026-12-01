@@ -35,3 +35,9 @@ test = false
 name = "fake-claude"
 path = "src/bin/fake_claude.rs"
 test = false
+
+# Antigravity's `agy acp` (the Agent Client Protocol), scripted, for the same.
+[[bin]]
+name = "fake-agy"
+path = "src/bin/fake_agy.rs"
+test = false

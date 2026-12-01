@@ -180,6 +180,117 @@ pub fn opencode_model_parts(id: &str) -> Option<(&str, &str)> {
     id.split_once('/').filter(|(p, m)| !p.is_empty() && !m.is_empty())
 }
 
+/// The oldest Antigravity CLI the chat runs (T3 Code refuses older ones,
+/// `90a86d5cb`): 1.5 steers a running turn with the next prompt and has
+/// its own Auto mode.
+pub const ANTIGRAVITY_OLDEST: &str = "1.5.0";
+
+/// The thinking levels Antigravity's models are listed with, lowest first.
+const ANTIGRAVITY_LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// Antigravity's models (`agy acp`'s `session/new`, after T3 Code's
+/// `buildAntigravityModelsFromSession`, upstream f10e1eb; behaviour only):
+/// one row per value of the `model` config option, in agy's order, with
+/// the one a new session is on as the default. agy names a model's
+/// thinking levels only while it is selected (`thought_level`), but its
+/// older model list (`models.availableModels`) still has one id per level
+/// (`gemini-4-neon-high`), so each row's levels come from there. A model
+/// runs at High unless told otherwise (agy's default, seen for every model
+/// on 1.5.13).
+pub fn antigravity_models(config_options: &[Value], available: &[Value]) -> Vec<ModelOption> {
+    let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).map(str::to_owned);
+    let Some(config) = config_options.iter().find(|o| text(o, "id").as_deref() == Some("model") || text(o, "category").as_deref() == Some("model"))
+    else {
+        // An agy with no config options: its older list as it is.
+        let current = available.first().and_then(|m| text(m, "modelId"));
+        return available
+            .iter()
+            .filter_map(|m| {
+                let id = text(m, "modelId")?;
+                Some(ModelOption {
+                    label: text(m, "name").unwrap_or_else(|| id.clone()),
+                    description: antigravity_maker(&id).into(),
+                    is_default: current.as_deref() == Some(id.as_str()),
+                    id,
+                    ..Default::default()
+                })
+            })
+            .collect();
+    };
+    let current = text(config, "currentValue");
+    let mut values: Vec<(String, String)> = Vec::new();
+    for entry in config.get("options").and_then(Value::as_array).into_iter().flatten() {
+        // Options may come grouped (`{ group, options }`).
+        let group: Vec<&Value> = match entry.get("options").and_then(Value::as_array) {
+            Some(inner) => inner.iter().collect(),
+            None => vec![entry],
+        };
+        for option in group {
+            let Some(value) = text(option, "value").filter(|v| !v.trim().is_empty()) else { continue };
+            if values.iter().any(|(v, _)| *v == value) {
+                continue;
+            }
+            let name = text(option, "name").filter(|n| !n.trim().is_empty()).unwrap_or_else(|| value.clone());
+            values.push((value, name));
+        }
+    }
+    let ids: Vec<String> = available.iter().filter_map(|m| text(m, "modelId")).collect();
+    let mut rows: Vec<ModelOption> = values
+        .into_iter()
+        .map(|(id, label)| {
+            let efforts: Vec<String> = ANTIGRAVITY_LEVELS
+                .iter()
+                .filter(|level| ids.iter().any(|m| m.strip_prefix(id.as_str()).and_then(|rest| rest.strip_prefix('-')) == Some(**level)))
+                .map(|level| (*level).to_owned())
+                .collect();
+            let default_effort = if efforts.iter().any(|e| e == "high") { Some("high".to_owned()) } else { efforts.last().cloned() };
+            ModelOption {
+                is_default: current.as_deref() == Some(id.as_str()),
+                description: antigravity_maker(&id).into(),
+                default_effort,
+                efforts,
+                label,
+                id,
+                ..Default::default()
+            }
+        })
+        .collect();
+    if !rows.iter().any(|r| r.is_default)
+        && let Some(first) = rows.first_mut()
+    {
+        first.is_default = true;
+    }
+    rows
+}
+
+/// Who makes an Antigravity model, for its row's description.
+fn antigravity_maker(id: &str) -> &'static str {
+    if id.starts_with("claude") {
+        "Anthropic, through Antigravity"
+    } else if id.starts_with("gpt") {
+        "OpenAI, through Antigravity"
+    } else {
+        "Google"
+    }
+}
+
+/// The model value and thinking level a chat's choice is sent as: agy 1.3's
+/// ids carried the level (`gemini-3.8-flash-low`), which 1.4 split into
+/// its own option; an old id is read as its family and level.
+pub fn antigravity_model_parts<'a>(id: &'a str, families: &[&str]) -> (&'a str, Option<&'a str>) {
+    if families.contains(&id) {
+        return (id, None);
+    }
+    for level in ANTIGRAVITY_LEVELS {
+        if let Some(family) = id.strip_suffix(level).and_then(|f| f.strip_suffix('-'))
+            && families.contains(&family)
+        {
+            return (family, Some(level));
+        }
+    }
+    (id, None)
+}
+
 /// The model a chat's settings name in `models`, else the provider's default.
 pub fn chosen<'a>(settings: &ChatSettings, models: &'a [ModelOption]) -> Option<&'a ModelOption> {
     settings
@@ -219,7 +330,8 @@ pub fn claude_permission_mode(mode: RuntimeMode) -> &'static str {
 /// `approvalsReviewer: "auto_review"` was checked in codex-cli 0.164.0's
 /// generated app-server schema (October 28, 2026), the oldest version
 /// checked, so older ones aren't offered it.
-pub const AUTO_SINCE: [(ProviderId, &str); 2] = [(ProviderId::Claude, "2.1.111"), (ProviderId::Codex, "0.164.0")];
+pub const AUTO_SINCE: [(ProviderId, &str); 3] =
+    [(ProviderId::Claude, "2.1.111"), (ProviderId::Codex, "0.164.0"), (ProviderId::Antigravity, ANTIGRAVITY_OLDEST)];
 
 fn version_numbers(version: &str) -> Option<Vec<u32>> {
     version.split_whitespace().next()?.split(['.', '-', '+']).take(3).map(|p| p.parse().ok()).collect()
@@ -326,7 +438,12 @@ pub fn traits(provider: ProviderId, settings: &ChatSettings, model: Option<&Mode
         let value = settings.effort.clone().filter(|e| model.efforts.contains(e)).unwrap_or_else(|| default.clone());
         out.push(Trait {
             kind: TraitKind::Effort,
-            label: if provider == ProviderId::Claude { "Effort" } else { "Reasoning" },
+            label: match provider {
+                ProviderId::Claude => "Effort",
+                // agy's own name for it ("Thinking Level").
+                ProviderId::Antigravity => "Thinking",
+                _ => "Reasoning",
+            },
             value,
             options: model.efforts.iter().map(|e| option(e, &effort_label(e), None)).collect(),
             default: Some(default),
@@ -430,6 +547,43 @@ mod tests {
     }
 
     /// OpenCode 2's `/api/model` rows (shape as 2.2.5 reports them).
+    /// `agy acp` 1.5.13's `session/new` (November 22, 2026), shortened.
+    #[test]
+    fn antigravity_lists_its_config_models_with_their_levels() {
+        let config = serde_json::json!([
+            { "id": "model", "category": "model", "type": "select", "currentValue": "gemini-4-neon", "options": [
+                { "value": "gemini-4-neon", "name": "Gemini 4 Neon" },
+                { "value": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen" },
+                { "value": "gemini-pro-orchestrator", "name": "Orchestrator (Carbon)" },
+                { "value": "claude-opus-5-5", "name": "Claude Opus 5.5" },
+                { "value": "gpt-oss-120b-medium", "name": "GPT-OSS 120B (Medium)" }
+            ] },
+            { "id": "thought_level", "category": "thought_level", "type": "select", "currentValue": "high", "options": [] }
+        ]);
+        let available: Vec<Value> = [
+            "gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
+            "gemini-4-hydrogen-high", "gemini-4-hydrogen-medium", "gemini-4-hydrogen-low",
+            "gemini-pro-orchestrator", "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high", "gpt-oss-120b-medium",
+        ]
+        .iter()
+        .map(|id| serde_json::json!({ "modelId": id, "name": id }))
+        .collect();
+        let rows = antigravity_models(config.as_array().unwrap(), &available);
+        let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["gemini-4-neon", "gemini-4-hydrogen", "gemini-pro-orchestrator", "claude-opus-5-5", "gpt-oss-120b-medium"]);
+        assert!(rows[0].is_default && !rows[1].is_default);
+        assert_eq!(rows[0].efforts, ["low", "medium", "high", "xhigh"]);
+        assert_eq!(rows[0].default_effort.as_deref(), Some("high"));
+        assert_eq!(rows[3].efforts, ["low", "medium", "high"]);
+        assert_eq!(rows[3].description, "Anthropic, through Antigravity");
+        // The orchestrator and GPT-OSS have no levels of their own.
+        assert!(rows[2].efforts.is_empty() && rows[4].efforts.is_empty());
+        let families = ["gemini-3.8-flash", "gpt-oss-120b-medium"];
+        assert_eq!(antigravity_model_parts("gemini-3.8-flash-low", &families), ("gemini-3.8-flash", Some("low")));
+        assert_eq!(antigravity_model_parts("gpt-oss-120b-medium", &families), ("gpt-oss-120b-medium", None));
+        assert_eq!(antigravity_model_parts("gemini-9", &families), ("gemini-9", None));
+    }
+
     #[test]
     fn opencode_lists_current_tool_using_models_with_the_configured_one_first_choice() {
         let model = |provider: &str, id: &str, name: &str, family: &str, released: i64, extra: Value| {
@@ -457,6 +611,8 @@ mod tests {
         assert!(rows[0].efforts.is_empty() && rows[0].default_effort.is_none());
         assert_eq!(opencode_model_parts("openrouter/z-ai/glm-5.2"), Some(("openrouter", "z-ai/glm-5.2")));
         assert!(!auto_supported(ProviderId::OpenCode, Some("2.2.5")));
+        assert!(auto_supported(ProviderId::Antigravity, Some("1.5.13")));
+        assert!(!auto_supported(ProviderId::Antigravity, Some("1.4.2")));
     }
 
     /// T3's `resolveEffortGlyph`: Max is named, not drawn; an off level fills none.

@@ -1942,6 +1942,7 @@ mod tests {
             instructions: "Be brief.".into(),
             auto_compact: Some(200_000),
             read_dirs: Vec::new(),
+            history: None,
         }
     }
 

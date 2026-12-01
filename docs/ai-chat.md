@@ -121,6 +121,7 @@ Every message carries a short `<workspace_state>`: the vault, where new notes go
 | `pdf`/`book Title live` | `@` picker (open readers are listed first) | Path and current reading location at send |
 | `note Title lines 12–18` | Select in Write, Source or Read view → ⌘L or right-click → Add selection to chat | The fixed text and its source range |
 | `pdf Title p. 4` | Select in a PDF → ⌘L, toolbar Add to chat, or right-click | The fixed text, page (and printed label) and a plain page citation `[[…#page=4]]` |
+| `code file.py lines 3–7` | Select in a Code tab or a notebook cell → ⌘L or right-click → Add selection to chat | The path, language, fixed text and line range; a notebook's also names its cell (`cell 2, line 2`, lines counted in the cell) |
 | `book Title · Chapter` | Select in the Ebook reader → Add to chat in the selection menu, or ⌘L | The fixed text, chapter and a plain passage citation `[[…#epubcfi(…)]]` |
 
 Clicking a chip opens its source at the passage. Pending note edits are saved before a message is sent, so Codex reading the vault sees the same text. After ⌘L, focus moves to the chat at once, so the next keystroke can never replace the selection that was quoted.

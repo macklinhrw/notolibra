@@ -23,7 +23,7 @@ use std::path::Path;
 pub fn provider_color(provider: ProviderId, color: Hsla) -> Hsla {
     match provider {
         ProviderId::Claude => rgb(0xd97757).into(),
-        ProviderId::Codex | ProviderId::OpenCode => color,
+        ProviderId::Codex | ProviderId::OpenCode | ProviderId::Antigravity => color,
     }
 }
 
@@ -193,11 +193,14 @@ pub fn provider_notice(provider: ProviderId, status: &ProviderStatus, hub: &Enti
         (ProviderState::Checking, ProviderId::Codex) => ("Checking Codex…".to_owned(), "Looking for the Codex CLI on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::Claude) => ("Checking Claude Code…".to_owned(), "Looking for Claude Code on this computer.".to_owned()),
         (ProviderState::Checking, ProviderId::OpenCode) => ("Checking OpenCode…".to_owned(), "Starting OpenCode on this computer to list its models.".to_owned()),
+        (ProviderState::Checking, ProviderId::Antigravity) => ("Checking Antigravity…".to_owned(), "Starting Antigravity’s CLI on this computer to list its models.".to_owned()),
         (ProviderState::Missing, ProviderId::Codex) => ("Codex isn’t installed".to_owned(), "Chat uses the Codex CLI on this computer. Install it (for example `npm install -g @openai/codex`), then check again.".to_owned()),
         (ProviderState::Missing, ProviderId::Claude) => ("Claude Code isn’t installed".to_owned(), "Chat uses Claude Code on this computer. Install it (for example `npm install -g @anthropic-ai/claude-code`), then check again.".to_owned()),
+        (ProviderState::Missing, ProviderId::Antigravity) => ("Antigravity isn’t installed".to_owned(), "Chat uses Google Antigravity’s CLI (`agy`) on this computer, with your Google sign-in. Install it (for example `brew install --cask antigravity`), sign in by running `agy`, then check again.".to_owned()),
         (ProviderState::Missing, ProviderId::OpenCode) => ("OpenCode isn’t installed".to_owned(), "Chat uses OpenCode 2 on this computer, with the providers it’s signed in to (OpenRouter, for example). Install it (`npm install -g @opencode/cli`), sign in with `opencode auth login`, then check again.".to_owned()),
         (ProviderState::Unauthenticated, ProviderId::Codex) => ("Sign in to Codex".to_owned(), "Run `codex login` in a terminal, then check again.".to_owned()),
         (ProviderState::Unauthenticated, ProviderId::Claude) => ("Sign in to Claude Code".to_owned(), "Run `claude` in a terminal and sign in, then check again.".to_owned()),
+        (ProviderState::Unauthenticated, ProviderId::Antigravity) => ("Sign in to Antigravity".to_owned(), "Run `agy` in a terminal and sign in with Google, then check again.".to_owned()),
         (ProviderState::Unauthenticated, ProviderId::OpenCode) => ("Sign OpenCode in to a model provider".to_owned(), "Run `opencode auth login` in a terminal and choose OpenRouter (or another provider), then check again.".to_owned()),
         (ProviderState::Error, _) => (format!("{name} is unavailable"), status.message.clone().unwrap_or_else(|| format!("{name} did not respond."))),
     };
@@ -239,6 +242,7 @@ pub fn check_again(hub: &Entity<ChatHub>, provider: ProviderId, cx: &mut App) {
             ProviderId::Codex => hub.service.codex = checking,
             ProviderId::Claude => hub.service.claude = checking,
             ProviderId::OpenCode => hub.service.opencode = checking,
+            ProviderId::Antigravity => hub.service.antigravity = checking,
         }
         hub.service.probe_provider(provider);
         cx.notify();
@@ -635,7 +639,7 @@ pub fn new_chat_choices(cx: &mut App) -> Vec<(Option<(ProviderId, String)>, Stri
     let mut choices = vec![(None, "Automatic".to_owned())];
     if let Some(hub) = crate::appearance::vault(cx).map(Path::to_owned).and_then(|vault| super::hub(&vault, cx)) {
         let service = &hub.read(cx).service;
-        for provider in [ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode] {
+        for provider in [ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode, ProviderId::Antigravity] {
             choices.extend(
                 service
                     .status(provider)

@@ -32,6 +32,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+#[path = "check_antigravity.rs"]
+mod antigravity;
 #[path = "check_attachments.rs"]
 mod attachments;
 #[path = "check_code_actions.rs"]
@@ -252,6 +254,12 @@ pub(crate) fn fake_codex() -> Option<PathBuf> {
     }
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent()?.join("fake-codex");
+    beside.is_file().then_some(beside)
+}
+
+/// `fake-agy` beside this executable (`cargo build -p chat_runtime --bin fake-agy`).
+fn fake_agy() -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok()?.parent()?.join("fake-agy");
     beside.is_file().then_some(beside)
 }
 
@@ -564,6 +572,14 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
         if steps == "composer2" {
             std::env::set_var("NOTOLIBRA_CHAT_LOAD_DELAY_MS", "1500");
         }
+        // Antigravity is the fake's only for its own steps (the others run without it), its profile in the scratch folder.
+        if steps == "antigravity"
+            && let Some(agy) = fake_agy()
+        {
+            std::env::set_var("NOTOLIBRA_ANTIGRAVITY_PATH", agy);
+            std::env::set_var("FAKE_AGY_LOG", scratch.join("agy.jsonl"));
+            std::env::set_var("GEMINI_HOME", scratch.join("gemini"));
+        }
         // The keys check's Auto needs a Codex that has it.
         if steps == "keys" {
             std::env::set_var("FAKE_CODEX_VERSION", "0.164.0");
@@ -612,6 +628,11 @@ pub async fn run(workspace: Entity<PaneWorkspace>, window: AnyWindowHandle, path
     }
     if steps == "claude" {
         claude_steps(&mut r, &pane, cx).await;
+        r.d.summary();
+        return;
+    }
+    if steps == "antigravity" {
+        antigravity::antigravity_steps(&mut r, &pane, cx).await;
         r.d.summary();
         return;
     }
@@ -1702,8 +1723,8 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
     let opened =
         r.d.act(cx, |ws, window, cx| ws.open_note(&code, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
     r.d.frames(600, cx).await;
-    if let Some(id) = opened {
-        r.d.act(cx, |ws, window, cx| ws.activate(&id, true, window, cx));
+    if let Some(id) = opened.as_ref() {
+        r.d.act(cx, |ws, window, cx| ws.activate(id, true, window, cx));
         r.d.frames(100, cx).await;
         r.d.key(0, "a", crate::checks::code::check::CMD);
         r.d.frames(50, cx).await;
@@ -1721,6 +1742,81 @@ async fn context_steps(r: &mut Run, pane: &Entity<ChatPane>, cx: &mut AsyncApp) 
         }),
         format!("{records:?}"),
     );
+
+    // The code editor's right-click menu: "Add selection to chat", the second line alone.
+    let editor = opened.as_ref().and_then(|id| r.d.read(cx, |ws, _| ws.code(id))).and_then(|code| cx.update(|cx| code.read(cx).editor()));
+    if let (Some(id), Some(editor)) = (opened.as_ref(), editor) {
+        r.d.act(cx, |ws, window, cx| ws.activate(id, true, window, cx));
+        let line = "def hello():\n".len();
+        code_menu_add(r, &editor, line + 4, line + "    return 'garden'".len(), "code-menu-add-to-chat", cx).await;
+    }
+    let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
+    let menu = records.iter().find(|r| r.kind == "code-selection" && r.text("text") == Some("return 'garden'"));
+    r.d.ok(
+        "the code editor's menu adds the selection with its file and line (Add selection to chat)",
+        menu.is_some_and(|c| c.text("path") == Some("scripts/hello.py") && chat_model::context::record_label(c) == "hello.py line 2"),
+        format!("{records:?}"),
+    );
+
+    // A notebook cell's right-click menu: the selection with its cell and its
+    // lines in the cell, from a cell that wasn't the active one.
+    let notebook = r.vault.join("scripts/fit.ipynb");
+    let _ = std::fs::write(
+        &notebook,
+        r#"{"cells": [{"cell_type": "code", "execution_count": null, "id": "c1", "metadata": {}, "outputs": [], "source": ["import math"]}, {"cell_type": "code", "execution_count": null, "id": "c2", "metadata": {}, "outputs": [], "source": ["x = 1\n", "y = math.sqrt(x)"]}], "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}}, "nbformat": 4, "nbformat_minor": 5}"#,
+    );
+    let opened =
+        r.d.act(cx, |ws, window, cx| ws.open_note(&notebook, None, crate::host::LinkOptions::default(), None, false, window, cx)).flatten();
+    r.d.frames(600, cx).await;
+    let view = opened.as_ref().and_then(|id| r.d.read(cx, |ws, _| ws.code(id))).and_then(|code| cx.update(|cx| code.read(cx).notebook()));
+    if let (Some(id), Some(view)) = (opened.as_ref(), view) {
+        r.d.act(cx, |ws, window, cx| ws.activate(id, true, window, cx));
+        let cells = cx.update(|cx| (view.read(cx).cell_editor_for_test(0), view.read(cx).cell_editor_for_test(1)));
+        if let (Some(first), Some(second)) = cells {
+            r.d.with_window(cx, |window, cx| {
+                let handle = first.read(cx).focus_handle(cx);
+                window.focus(&handle, cx);
+            });
+            r.d.frames(100, cx).await;
+            let start = "x = 1\n".len();
+            code_menu_add(r, &second, start + 4, start + "y = math.sqrt(x)".len(), "notebook-menu-add-to-chat", cx).await;
+        }
+    }
+    let records = chat.as_ref().map(|c| cx.update(|cx| c.read(cx).draft_records(cx))).unwrap_or_default();
+    let cell = records.iter().find(|r| r.kind == "code-selection" && r.text("text") == Some("math.sqrt(x)"));
+    r.d.ok(
+        "a notebook cell's menu adds the selection with its cell and line (Add selection to chat)",
+        cell.is_some_and(|c| {
+            c.text("path") == Some("scripts/fit.ipynb")
+                && c.text("language") == Some("python")
+                && chat_model::context::record_label(c) == "fit.ipynb cell 2, line 2"
+        }),
+        format!("{records:?}"),
+    );
+}
+
+/// Selects `tail..head` in a code editor, right-clicks it and picks the
+/// menu's first row (Add selection to chat) with its keys.
+async fn code_menu_add(r: &Run, editor: &Entity<crate::code::CodeEditor>, tail: usize, head: usize, shot: &str, cx: &mut AsyncApp) {
+    editor.update(cx, |editor, cx| editor.set_selection_for_test(tail, head, cx));
+    r.d.frames(100, cx).await;
+    // AppKit's synthetic events can't carry the right button, so the press goes to gpui.
+    let bounds = cx.update(|cx| editor.read(cx).bounds_for_test());
+    let position = bounds.origin + gpui_kit::point(px(80.), px(8.));
+    r.d.with_window(cx, |window, cx| {
+        let modifiers = Default::default();
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Right, position, modifiers, click_count: 1, first_mouse: false }),
+            cx,
+        );
+        window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Right, position, modifiers, click_count: 1 }), cx);
+    });
+    r.d.frames(200, cx).await;
+    r.d.shot(shot, None, cx).await;
+    r.d.key(125, "\u{F701}", 0);
+    r.d.frames(50, cx).await;
+    r.d.key(36, "\r", 0);
+    r.d.frames(200, cx).await;
 }
 
 /// ⌘L from a terminal (no selection: the whole terminal) and `@`'s

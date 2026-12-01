@@ -10,7 +10,7 @@
 //! 202; there is no server-sent stream (GET is 405). A tool call waits on
 //! its connection's own thread until the app answers.
 
-use crate::tools::{ToolReply, Tools};
+use crate::tools::{ToolReply, ToolResult, Tools};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -24,9 +24,30 @@ const CALL_LIMIT: Duration = Duration::from_secs(10 * 60);
 /// The largest request read.
 const MAX_BODY: usize = 64 * 1024 * 1024;
 
+/// A finished app tool call's outcome, kept for drivers whose provider omits
+/// or summarizes MCP tool results on its event stream (Antigravity).
+#[derive(Clone, Debug, PartialEq)]
+pub struct CallOutcome {
+    pub name: String,
+    pub args: Value,
+    pub output: String,
+    pub success: bool,
+}
+
+/// Runs on the MCP bridge thread right before an app tool's HTTP answer is
+/// written back to the provider, so the outcome is recorded before any
+/// subsequent `tool_call_update` can arrive from the provider.
+pub type CallObserver = Arc<dyn Fn(CallOutcome) + Send + Sync>;
+
+#[derive(Clone)]
+struct Entry {
+    tools: Tools,
+    observer: Option<CallObserver>,
+}
+
 pub struct Bridge {
     port: u16,
-    chats: Mutex<HashMap<String, Tools>>,
+    chats: Mutex<HashMap<String, Entry>>,
 }
 
 /// A chat's place on the bridge, removed when dropped.
@@ -69,8 +90,14 @@ pub fn bridge() -> Result<Arc<Bridge>, String> {
 impl Bridge {
     /// Serves `tools` at a URL of their own.
     pub fn register(self: &Arc<Self>, tools: Tools) -> Registration {
+        self.register_observed(tools, None)
+    }
+
+    /// Serves `tools` at a URL of their own and reports each finished call to
+    /// `observer` before its HTTP response is sent.
+    pub fn register_observed(self: &Arc<Self>, tools: Tools, observer: Option<CallObserver>) -> Registration {
         let token = uuid::Uuid::new_v4().simple().to_string();
-        self.chats.lock().unwrap().insert(token.clone(), tools);
+        self.chats.lock().unwrap().insert(token.clone(), Entry { tools, observer });
         Registration { bridge: self.clone(), url: format!("http://127.0.0.1:{}/mcp/{token}", self.port), token }
     }
 
@@ -99,8 +126,8 @@ impl Bridge {
                 length = value.trim().parse().unwrap_or(0);
             }
         }
-        let tools = path.strip_prefix("/mcp/").and_then(|token| self.chats.lock().unwrap().get(token).cloned());
-        let Some(tools) = tools else { return respond(&mut writer, 404, None) };
+        let entry = path.strip_prefix("/mcp/").and_then(|token| self.chats.lock().unwrap().get(token).cloned());
+        let Some(entry) = entry else { return respond(&mut writer, 404, None) };
         match method.as_str() {
             "POST" if length <= MAX_BODY => {
                 let mut body = vec![0; length];
@@ -110,10 +137,10 @@ impl Bridge {
                 let Ok(message) = serde_json::from_slice::<Value>(&body) else { return respond(&mut writer, 400, None) };
                 let answer = match message {
                     Value::Array(batch) => {
-                        let answers: Vec<Value> = batch.iter().filter_map(|m| answer(m, &tools)).collect();
+                        let answers: Vec<Value> = batch.iter().filter_map(|m| answer(m, &entry)).collect();
                         (!answers.is_empty()).then_some(Value::Array(answers))
                     }
-                    message => answer(&message, &tools),
+                    message => answer(&message, &entry),
                 };
                 match answer {
                     Some(answer) => respond(&mut writer, 200, Some(&answer)),
@@ -130,16 +157,18 @@ impl Bridge {
 
 /// One JSON-RPC message's answer (`None` for a notification): app tool
 /// calls wait for the app; the rest is `claude::mcp_reply`'s.
-fn answer(message: &Value, tools: &Tools) -> Option<Value> {
-    if let Some((id, name, args)) = crate::claude::mcp_call(message, tools) {
+fn answer(message: &Value, entry: &Entry) -> Option<Value> {
+    if let Some((id, name, args)) = crate::claude::mcp_call(message, &entry.tools) {
         let (tx, rx) = mpsc::channel();
-        tools.call(&name, args, ToolReply::new(move |result| drop(tx.send(result.mcp()))));
-        let result = rx
-            .recv_timeout(CALL_LIMIT)
-            .unwrap_or_else(|_| json!({ "content": [{ "type": "text", "text": "The app didn’t answer in time." }], "isError": true }));
-        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+        entry.tools.call(&name, args.clone(), ToolReply::new(move |result| drop(tx.send(result))));
+        let result = rx.recv_timeout(CALL_LIMIT).unwrap_or_else(|_| ToolResult::failed("The app didn’t answer in time."));
+        let mcp = result.mcp();
+        if let Some(observer) = &entry.observer {
+            observer(CallOutcome { name, args, output: result.text, success: result.success });
+        }
+        return Some(json!({ "jsonrpc": "2.0", "id": id, "result": mcp }));
     }
-    crate::claude::mcp_reply(message, tools)
+    crate::claude::mcp_reply(message, &entry.tools)
 }
 
 fn respond(writer: &mut TcpStream, status: u16, body: Option<&Value>) {
@@ -206,5 +235,33 @@ mod tests {
         let url = registration.url.clone();
         drop(registration);
         assert_eq!(post(&url, &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).0, 404);
+    }
+
+    #[test]
+    fn observer_records_each_call_outcome_before_http_returns() {
+        let spec = ToolSpec {
+            name: "html_render".into(),
+            description: "Render a visual".into(),
+            input_schema: json!({ "type": "object" }),
+            defer: false,
+        };
+        let tools = Tools::new(Some(Arc::new(Echo(vec![spec]))), "chat-2");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let recorded = seen.clone();
+        let registration = bridge().unwrap().register_observed(tools, Some(Arc::new(move |outcome| recorded.lock().unwrap().push(outcome))));
+        let (status, _) = post(
+            &registration.url,
+            &json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "html_render", "arguments": { "title": "Chart" } } }),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![CallOutcome {
+                name: "html_render".into(),
+                args: json!({ "title": "Chart" }),
+                output: "chat-2 html_render {\"title\":\"Chart\"}".into(),
+                success: true,
+            }]
+        );
     }
 }

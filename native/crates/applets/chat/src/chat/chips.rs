@@ -22,6 +22,8 @@ pub fn widget(parts: &ChipParts, missing: bool) -> Widget {
         scope: parts.scope.clone(),
         live: parts.live,
         missing,
+        icon: parts.icon.clone(),
+        action: parts.action.clone(),
     })
 }
 

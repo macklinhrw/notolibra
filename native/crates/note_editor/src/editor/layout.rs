@@ -60,6 +60,10 @@ pub struct ContextChip {
     pub scope: Option<ShapedLine>,
     pub live: bool,
     pub missing: bool,
+    /// An icon in place of the badge, and a button's icon at the end
+    /// (`ChipWidget::icon`, `ChipWidget::action`), as `icons/<name>.svg`.
+    pub icon: Option<SharedString>,
+    pub action: Option<SharedString>,
     /// The chip's font size, and its text's ascent and descent.
     pub font_size: Pixels,
     pub ascent: Pixels,
@@ -81,10 +85,33 @@ impl ContextChip {
         self.font_size * 0.35
     }
 
+    /// An icon's size: the text's.
+    pub fn icon_size(&self) -> Pixels {
+        self.font_size * 0.95
+    }
+
+    /// The leading part's width: the icon, else the badge.
+    pub fn lead_width(&self) -> Pixels {
+        if self.icon.is_some() { self.icon_size() } else { self.badge.width() }
+    }
+
+    /// The end button's width (its icon with a little room on each side), or none.
+    pub fn action_width(&self) -> Pixels {
+        if self.action.is_some() { self.icon_size() + self.gap() * 2. } else { px(0.) }
+    }
+
     /// The box's width, border included, without the margins.
     pub fn box_width(&self) -> Pixels {
         let scope = self.scope.as_ref().map_or(px(0.), |s| self.gap() + s.width());
-        px(2.) + self.pad_x() * 2. + self.badge.width() + self.gap() + self.title.width() + scope
+        let action = if self.action.is_some() { self.action_width() - self.pad_x() + self.gap() } else { px(0.) };
+        px(2.) + self.pad_x() * 2. + self.lead_width() + self.gap() + self.title.width() + scope + action
+    }
+
+    /// The end button's box, from the chip's left edge (its margin excluded).
+    pub fn action_bounds(&self, left: Pixels) -> Option<(Pixels, Pixels)> {
+        self.action.as_ref()?;
+        let right = left + self.box_width() - px(1.);
+        Some((right - self.action_width(), right))
     }
 
     /// The box's height: the line-height of 1.1 around the text, padding and border.
@@ -128,6 +155,8 @@ fn context_chip(widget: &live_preview::ChipWidget, body: &Font, metrics: Metrics
         scope: widget.scope.as_ref().map(|scope| shape(ellipsized(scope, 20), font_size, FontWeight::NORMAL, theme.muted)),
         live: widget.live,
         missing: widget.missing,
+        icon: widget.icon.as_ref().map(|name| SharedString::from(format!("icons/{name}.svg"))),
+        action: widget.action.as_ref().map(|name| SharedString::from(format!("icons/{name}.svg"))),
         font_size,
         ascent: text_system.ascent(id, font_size),
         descent: text_system.descent(id, font_size).abs(),

@@ -128,7 +128,8 @@ impl ChatEngine {
         let state = self.threads.get(thread)?;
         // OpenCode's models sit behind many APIs whose caches differ (and a
         // compaction is paid for): it compacts only when asked.
-        if state.record.provider() == ProviderId::OpenCode {
+        // Antigravity's models are as many (Gemini's caching is implicit and unreported).
+        if matches!(state.record.provider(), ProviderId::OpenCode | ProviderId::Antigravity) {
             return None;
         }
         let used = self.idle_compactable(thread, now)?;
@@ -136,7 +137,7 @@ impl ChatEngine {
         let ttl = state.prompt_cache.map(|(_, ttl)| ttl).unwrap_or(match state.record.provider() {
             ProviderId::Claude => CLAUDE_FALLBACK_CACHE_MS,
             ProviderId::Codex => CODEX_CACHE_MS,
-            ProviderId::OpenCode => return None,
+            ProviderId::OpenCode | ProviderId::Antigravity => return None,
         });
         (now - at >= ttl).then_some(used)
     }

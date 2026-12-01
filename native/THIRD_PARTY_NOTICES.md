@@ -25,7 +25,7 @@ Full license texts are beside each component or in `native/LICENSES/` (see its R
 | Foxit fonts (PDF.js `standard_fonts/`) | — | BSD-3-Clause | © 2014 PDFium Authors |
 | Dark Reader | 4.9.133 | MIT | © Dark Reader Ltd. |
 | Defuddle | 0.19.5 | MIT | © 2025 Steph Ango |
-| TwitchAdSolutions `vaft` | v68.5.7 | MIT | © TwitchAdSolutions contributors |
+| TwitchAdSolutions `vaft` | v68.12.1 | MIT | © TwitchAdSolutions contributors |
 | Paradee v2g voice, tokenizer | — | Apache-2.0 | Sahil Mahendrakar (Paradee-8M), distilled from Kokoro-82M (hexgrad) |
 | misaki lexicons (`us_gold`, `us_silver`) | 0.9.4 | Apache-2.0 | hexgrad |
 | CMUdict (subset) | `74790861` | BSD-2-Clause-style | © 1993–2015 Carnegie Mellon University |
@@ -55,6 +55,8 @@ Full license texts are beside each component or in `native/LICENSES/` (see its R
 | `canvas_core::freehand` | perfect-freehand 1.2.3 (Steve Ruiz) | MIT |
 | `canvas_core::fractional` | fractional-indexing 4.0.0 | CC0-1.0 |
 | `chat_model::streaming`; provider icons | T3 Code (`1c8e79e`, `5cc99e1`) | MIT |
+| `app_core::icons::ANTIGRAVITY_SVG` (the mark's silhouette) | lobe-icons, through T3 Code (`f10e1eb`) | MIT |
+| `chat_runtime::antigravity` (translation, permission and model rules, reworked) | Libra `libra-agent-core` (`903a608`, Macklin's own) | Apache-2.0 |
 | `feeds::turndown` | Turndown 7.2.4 + collapse-whitespace | MIT |
 | One Dark theme colours | @codemirror/theme-one-dark | MIT |
 | `tts::phonemes`, `tts::text`, `tts::engine` | paradee-web-v2 (port of misaki `en.py`) | Apache-2.0 |

@@ -182,6 +182,15 @@ pub fn code_selection(path: &str, text: &str, line_start: usize, line_end: usize
     ))
 }
 
+/// Lines selected in a notebook cell: a code selection that names its
+/// cell (from 1), its lines counted within the cell.
+pub fn notebook_selection(path: &str, cell: usize, language: &str, text: &str, line_start: usize, line_end: usize) -> Option<ContextRecord> {
+    let mut record = code_selection(path, text, line_start, line_end)?;
+    record.fields.insert("cell".into(), json!(cell));
+    record.fields.insert("language".into(), json!(language));
+    Some(record)
+}
+
 /// Lines selected in a terminal, counted from the top of its scrollback.
 pub fn terminal_selection(terminal: &str, title: &str, text: &str, line_start: usize, line_end: usize) -> Option<ContextRecord> {
     let text = clean(text);

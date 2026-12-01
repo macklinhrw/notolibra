@@ -706,6 +706,13 @@ impl NotebookView {
         let area = areas.get(id)?;
         Some((area.follow.following, -f32::from(area.handle.offset().y), f32::from(area.handle.max_offset().y), area.handle.bounds()))
     }
+
+    /// How far the cell list is scrolled, and whether the cell at `index`'s
+    /// output area takes the wheel (clicked into).
+    pub fn list_scroll_for_test(&self, index: usize) -> (f32, bool) {
+        let engaged = self.notebook.cells.get(index).is_some_and(|c| self.out_engaged.as_deref() == Some(c.id.as_str()));
+        (-f32::from(self.scroll.offset().y), engaged)
+    }
 }
 
 /// The notebook's footer: its mode (COMMAND or EDIT, a cell's Vim mode in

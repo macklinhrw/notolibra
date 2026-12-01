@@ -16,6 +16,10 @@
 //! - **OpenCode:** a session of the shared server's that may use no tools,
 //!   asked once (`generate`) with the answer's schema in the prompt, and
 //!   deleted after (`opencode::one_shot`).
+//! - **Antigravity:** an `agy acp` session of its own on the model and
+//!   thinking level (`gemini-3.8-flash` at low by default), every request
+//!   refused, the answer's schema in the prompt; closed and removed from
+//!   agy's history after (`antigravity::one_shot`).
 //!
 //! The model is Settings → Text generation's ([`TextModel`],
 //! `chat_model::text_generation`); the constants below are the defaults.
@@ -47,7 +51,7 @@ pub const CODEX_TITLE_EFFORT: &str = chat_model::text_generation::CODEX_TEXT_EFF
 /// good (archive/electron/scripts/research/tag-suggest, "Speed").
 pub const ONE_SHOT: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any, and call StructuredOutput immediately.";
 
-/// [`ONE_SHOT`] for a model told the answer's schema in words (OpenCode).
+/// [`ONE_SHOT`] for a model told the answer's schema in words (OpenCode, Antigravity).
 const ONE_SHOT_PLAIN: &str = "Answer at once: this is a quick, low-stakes request. Do not deliberate; pick from the lists given, if any.";
 
 /// The JSON object in a model's text answer (alone, or in a code fence).
@@ -108,6 +112,7 @@ fn resolve(provider: ProviderId) -> Result<Launch, String> {
         ProviderId::Codex => crate::process::resolve_codex(),
         ProviderId::Claude => crate::process::resolve_claude(),
         ProviderId::OpenCode => crate::process::resolve_opencode(),
+        ProviderId::Antigravity => crate::process::resolve_antigravity(),
     }
 }
 
@@ -131,6 +136,13 @@ fn run_once(launch: &Launch, model: &TextModel, prompt: &str, schema: &str, imag
                 "{ONE_SHOT_PLAIN}\n\n{prompt}\n\nAnswer with only a JSON object matching this JSON Schema, and nothing else: {schema}"
             );
             let reply = crate::opencode::one_shot(launch, &folder.0, &model.model, model.effort.as_deref(), &prompt, limit)?;
+            Ok(json_object(&reply).map(Answer::Object).unwrap_or(Answer::Text(reply)))
+        }
+        ProviderId::Antigravity => {
+            let prompt = format!(
+                "{ONE_SHOT_PLAIN}\n\n{prompt}\n\nAnswer with only a JSON object matching this JSON Schema, and nothing else: {schema}"
+            );
+            let reply = crate::antigravity::one_shot(launch, &folder.0, &model.model, model.effort.as_deref(), &prompt, limit)?;
             Ok(json_object(&reply).map(Answer::Object).unwrap_or(Answer::Text(reply)))
         }
     }

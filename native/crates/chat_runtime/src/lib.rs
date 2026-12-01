@@ -7,7 +7,10 @@
 //!   protocol, our MCP server in the same channel).
 //! - [`opencode`]: the OpenCode driver (one shared `opencode serve`, its
 //!   HTTP API and event stream).
-//! - [`mcp_http`]: the app tools as an MCP server over HTTP, for OpenCode.
+//! - [`antigravity`]: the Antigravity driver (`agy acp`, the Agent Client
+//!   Protocol over stdio).
+//! - [`mcp_http`]: the app tools as an MCP server over HTTP, for OpenCode
+//!   and Antigravity.
 //! - [`service`]: `ChatService`, the engine, store and sessions together.
 //! - [`tools`]: the app tools both drivers serve (`ToolHost`).
 //! - [`titles`]: generated chat titles, one short CLI run each.
@@ -17,6 +20,7 @@
 //! `fake-claude` plays Claude Code's protocol, for tests and the hidden chat
 //! check.
 
+pub mod antigravity;
 pub mod claude;
 pub mod claude_skills;
 pub mod codex;

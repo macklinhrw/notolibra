@@ -219,6 +219,11 @@ pub struct Style {
     /// Ideally we would match the web's behavior and not have a need for this, but right now we're adding this opt-in
     /// style property to limit the potential blast radius.
     pub restrict_scroll_to_axis: bool,
+    /// Notolibra patch: the wheel passes through this scroll container, which
+    /// neither moves nor claims it, so the containers behind it scroll. Its
+    /// offset stays where it is, and it can still be scrolled by its handle
+    /// or its scrollbar.
+    pub scroll_wheel_passthrough: bool,
 
     // Position properties
     /// What should the `position` value of this struct use as a base offset?
@@ -789,6 +794,7 @@ impl Default for Style {
             },
             allow_concurrent_scroll: false,
             restrict_scroll_to_axis: false,
+            scroll_wheel_passthrough: false,
             scrollbar_width: AbsoluteLength::default(),
             position: Position::Relative,
             inset: Edges::auto(),

@@ -1630,13 +1630,14 @@ pub fn shown_model(view: &Entity<ModelDialog>, cx: &App) -> (Provider, String) {
     (dialog.provider, dialog.model.clone())
 }
 
-/// The page's provider for a chat's (OpenCode keeps no transcripts this page reads).
+/// The page's provider for a chat's (OpenCode and Antigravity keep no
+/// transcripts this page reads).
 #[allow(dead_code)]
 fn provider_of(id: ProviderId) -> Option<Provider> {
     match id {
         ProviderId::Codex => Some(Provider::Codex),
         ProviderId::Claude => Some(Provider::Claude),
-        ProviderId::OpenCode => None,
+        ProviderId::OpenCode | ProviderId::Antigravity => None,
     }
 }
 

@@ -1131,6 +1131,8 @@ impl ChatEngine {
             ProviderId::Codex => "codex".into(),
             // OpenCode takes the model and its variant with each prompt.
             ProviderId::OpenCode => "opencode".into(),
+            // Antigravity switches model and thinking level within its session.
+            ProviderId::Antigravity => "antigravity".into(),
             ProviderId::Claude => format!("claude:{:?}:{:?}:{:?}", settings.effort, settings.fast, settings.thinking),
         }
     }
@@ -1138,7 +1140,7 @@ impl ChatEngine {
     /// The session key with this engine's Claude auto-compact size, a launch flag too.
     fn key_of(&self, settings: &ChatSettings) -> String {
         match settings.provider() {
-            ProviderId::Codex | ProviderId::OpenCode => Self::session_key(settings),
+            ProviderId::Codex | ProviderId::OpenCode | ProviderId::Antigravity => Self::session_key(settings),
             ProviderId::Claude => format!("{}:{:?}", Self::session_key(settings), self.config.auto_compact),
         }
     }
@@ -1210,6 +1212,9 @@ impl ChatEngine {
             },
             auto_compact: self.config.auto_compact.filter(|_| meta.settings.provider() == ProviderId::Claude),
             read_dirs: Vec::new(),
+            // Antigravity can't cut or fork its history (ACP has neither): a
+            // session it starts afresh for a chat with replies is told them.
+            history: (meta.settings.provider() == ProviderId::Antigravity && history).then(|| replay_history(&state.record)),
         };
         let generation = self.next_generation;
         self.next_generation += 1;
@@ -1582,6 +1587,14 @@ impl ChatEngine {
                         id,
                     });
                     return self.take();
+                }
+                ProviderId::Antigravity => {
+                    // ACP can't cut a session (T3 Code rolls back the same way): the
+                    // next session starts afresh and is told the conversation kept.
+                    self.retire(thread);
+                    if let Some(state) = self.threads.get_mut(thread) {
+                        state.record.meta.provider_thread_id = None;
+                    }
                 }
                 ProviderId::Claude => {
                     // Claude resumes at the last entry of the turn before; with none kept, it starts afresh.
@@ -3120,11 +3133,43 @@ fn turns_before(turns: &[ChatTurn], turn: Option<&str>) -> Vec<ChatTurn> {
     }
 }
 
+/// The longest conversation a fresh Antigravity session is told (its tail).
+const REPLAY_LIMIT: usize = 200_000;
+
+/// A chat's conversation so far, for a fresh Antigravity session (a rewind,
+/// a fork, a session agy lost): each message under who said it, with the
+/// oldest dropped past [`REPLAY_LIMIT`] characters.
+pub fn replay_history(record: &ThreadRecord) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    let mut size = 0;
+    for message in record.messages.iter().rev() {
+        let text = message.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let who = match message.role {
+            Role::User => "User",
+            Role::Assistant => "Assistant",
+        };
+        let part = format!("{who}:\n{text}");
+        size += part.len() + 2;
+        if size > REPLAY_LIMIT && !parts.is_empty() {
+            break;
+        }
+        parts.push(part);
+    }
+    parts.reverse();
+    format!(
+        "This conversation continues an earlier one, which is below as it stood. Read it as the history so far, then answer the message after it.\n\n<conversation>\n{}\n</conversation>",
+        parts.join("\n\n")
+    )
+}
+
 /// The model a turn asks for: Codex's own id; for Claude, with `[1m]` for
 /// the 1M window (`turnModel`).
 fn turn_model(settings: &ChatSettings) -> Option<String> {
     match settings.provider() {
-        ProviderId::Codex | ProviderId::OpenCode => settings.model.clone(),
+        ProviderId::Codex | ProviderId::OpenCode | ProviderId::Antigravity => settings.model.clone(),
         ProviderId::Claude => crate::models::claude_api_model(settings, &[]),
     }
 }

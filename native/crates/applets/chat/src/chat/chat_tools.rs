@@ -107,7 +107,8 @@ fn settings_from(args: &Args, caller: RuntimeMode, hub: &Entity<ChatHub>, cx: &A
         Some(p) if p == "codex" => ProviderId::Codex,
         Some(p) if p == "claude" => ProviderId::Claude,
         Some(p) if p == "opencode" => ProviderId::OpenCode,
-        Some(other) => return Err(format!("`provider` is codex, claude or opencode, not {other}.")),
+        Some(p) if p == "antigravity" => ProviderId::Antigravity,
+        Some(other) => return Err(format!("`provider` is codex, claude, opencode or antigravity, not {other}.")),
         // A model alone names its provider.
         None => model
             .as_ref()
@@ -1057,7 +1058,7 @@ fn settings_props() -> [(&'static str, Value); 4] {
     [
         (
             "provider",
-            json!({ "type": "string", "enum": ["codex", "claude", "opencode"], "description": "Default: the user's new-chat model's. OpenCode's models are provider/model, e.g. openrouter/z-ai/glm-5.2." }),
+            json!({ "type": "string", "enum": ["codex", "claude", "opencode", "antigravity"], "description": "Default: the user's new-chat model's. OpenCode's models are provider/model, e.g. openrouter/z-ai/glm-5.2; Antigravity's are agy's, e.g. gemini-4-neon." }),
         ),
         ("model", string("A model id; default the user's new-chat model.")),
         ("effort", string("Reasoning effort, e.g. low, medium, high.")),

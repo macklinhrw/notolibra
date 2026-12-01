@@ -26,6 +26,10 @@ pub const CODEX_TEXT_EFFORT: &str = "low";
 /// which OpenCode's text generation in T3 Code also leaves to the user.
 pub const OPENCODE_TEXT_MODEL: &str = "openrouter/openai/gpt-6-luna";
 pub const OPENCODE_TEXT_EFFORT: &str = "low";
+/// Antigravity's small model (T3 Code's Antigravity default family) at its
+/// lowest thinking level.
+pub const ANTIGRAVITY_TEXT_MODEL: &str = "gemini-3.8-flash";
+pub const ANTIGRAVITY_TEXT_EFFORT: &str = "low";
 
 /// A provider, model and effort for a one-shot run.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +48,9 @@ impl TextModel {
             ProviderId::Claude => TextModel { provider, model: CLAUDE_TEXT_MODEL.into(), effort: Some(CLAUDE_TEXT_EFFORT.into()) },
             ProviderId::Codex => TextModel { provider, model: CODEX_TEXT_MODEL.into(), effort: Some(CODEX_TEXT_EFFORT.into()) },
             ProviderId::OpenCode => TextModel { provider, model: OPENCODE_TEXT_MODEL.into(), effort: Some(OPENCODE_TEXT_EFFORT.into()) },
+            ProviderId::Antigravity => {
+                TextModel { provider, model: ANTIGRAVITY_TEXT_MODEL.into(), effort: Some(ANTIGRAVITY_TEXT_EFFORT.into()) }
+            }
         }
     }
 
@@ -74,7 +81,7 @@ pub fn resolve(chosen: Option<&TextModel>, preferred: ProviderId, state: impl Fn
     if usable(state(choice.provider)) {
         return choice;
     }
-    let others = [preferred, ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode];
+    let others = [preferred, ProviderId::Claude, ProviderId::Codex, ProviderId::OpenCode, ProviderId::Antigravity];
     match others.into_iter().find(|p| *p != choice.provider && state(*p) == ProviderState::Ready) {
         Some(provider) => TextModel::default_for(provider),
         None => choice,

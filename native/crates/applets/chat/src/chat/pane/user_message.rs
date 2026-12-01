@@ -56,17 +56,21 @@ impl ChatPane {
         });
         let max = column * 0.8 - 24.;
         let group = SharedString::from(format!("chat-row-{}", message.id));
-        let has_text = !message.text.trim().is_empty();
-        let long = has_text && Self::text_height(&doc, &message.text, max) > CLIP + 8.;
+        // Its citations are cards at the bubble's top (`cite`), out of its text.
+        let drawn = chat_model::context::without_citations(&message.text);
+        let shown_text = drawn.as_deref().unwrap_or(&message.text);
+        let cards = self.citation_cards(message, pal, cx);
+        let has_text = !shown_text.trim().is_empty();
+        let long = has_text && Self::text_height(&doc, shown_text, max) > CLIP + 8.;
         let expanded = self.user_messages.expanded.contains(&message.id);
         let text = has_text
             .then(|| self.selectable(&message.id, MarkdownElement::new(doc, self.theme.clone(), chat_metrics(), px(max)).hug(), cx));
         let images = self.message_images(&message, pal, cx);
         // Files with text ride in the bubble as chips; alone, they are cards.
-        let (files, cards) =
-            if has_text { (self.message_files(&message, pal, cx), None) } else { (None, self.message_file_cards(&message, pal, cx)) };
+        let (files, file_cards) =
+            if has_text || cards.is_some() { (self.message_files(&message, pal, cx), None) } else { (None, self.message_file_cards(&message, pal, cx)) };
         let fill = bubble(&pal);
-        let bubble = (has_text || files.is_some()).then(|| {
+        let bubble = (has_text || files.is_some() || cards.is_some()).then(|| {
             let clipped = long && !expanded;
             div()
                 .relative()
@@ -75,6 +79,7 @@ impl ChatPane {
                 .rounded(px(16.))
                 .bg(fill)
                 .children(files)
+                .children(cards.map(|cards| div().when(has_text, |d| d.mb(px(10.))).child(cards)))
                 .child(div().when(clipped, |d| d.max_h(px(CLIP)).overflow_hidden()).children(text))
                 // The fade over the clipped end, in the bubble's own colour.
                 .when(clipped, |d| {
@@ -110,7 +115,7 @@ impl ChatPane {
             .children(origin)
             .children(steer)
             .children(images)
-            .children(cards)
+            .children(file_cards)
             .children(bubble)
             .children(toggle)
             // `.chat-meta`: time and actions on hover.

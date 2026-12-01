@@ -11,6 +11,7 @@
 //!   every 250 ms (at once, with an fsync, at item and turn ends); snapshots,
 //!   notes, the list index and deletes run there too.
 
+use crate::antigravity::AntigravitySession;
 use crate::claude::ClaudeSession;
 use crate::codex::CodexSession;
 use crate::opencode::OpenCodeSession;
@@ -153,6 +154,7 @@ enum Live {
     Codex(CodexSession),
     Claude(ClaudeSession),
     OpenCode(OpenCodeSession),
+    Antigravity(AntigravitySession),
 }
 
 impl Live {
@@ -161,6 +163,7 @@ impl Live {
             ProviderId::Codex => CodexSession::start(launch, spec, sink, tools).map(Live::Codex),
             ProviderId::Claude => ClaudeSession::start(launch, spec, sink, tools).map(Live::Claude),
             ProviderId::OpenCode => OpenCodeSession::start(launch, spec, sink, tools).map(Live::OpenCode),
+            ProviderId::Antigravity => AntigravitySession::start(launch, spec, sink, tools).map(Live::Antigravity),
         }
     }
 
@@ -169,6 +172,7 @@ impl Live {
             Live::Codex(session) => &session.info,
             Live::Claude(session) => &session.info,
             Live::OpenCode(session) => &session.info,
+            Live::Antigravity(session) => &session.info,
         }
     }
 
@@ -177,6 +181,7 @@ impl Live {
             Live::Codex(session) => session.call(call),
             Live::Claude(session) => session.call(call),
             Live::OpenCode(session) => session.call(call),
+            Live::Antigravity(session) => session.call(call),
         }
     }
 
@@ -185,6 +190,7 @@ impl Live {
             Live::Codex(session) => session.shutdown(grace),
             Live::Claude(session) => session.shutdown(grace),
             Live::OpenCode(session) => session.shutdown(grace),
+            Live::Antigravity(session) => session.shutdown(grace),
         }
     }
 }
@@ -254,6 +260,7 @@ fn resolve(provider: ProviderId) -> Result<Launch, String> {
         ProviderId::Codex => process::resolve_codex(),
         ProviderId::Claude => process::resolve_claude(),
         ProviderId::OpenCode => process::resolve_opencode(),
+        ProviderId::Antigravity => process::resolve_antigravity(),
     }
 }
 
@@ -430,6 +437,7 @@ pub struct ChatService {
     pub codex: ProviderStatus,
     pub claude: ProviderStatus,
     pub opencode: ProviderStatus,
+    pub antigravity: ProviderStatus,
     /// When each provider was last checked (skills are read again on demand).
     checked: HashMap<ProviderId, Instant>,
     /// /usage's answer, for the banner.
@@ -482,6 +490,7 @@ impl ChatService {
             codex: ProviderStatus::checking(),
             claude: ProviderStatus::checking(),
             opencode: ProviderStatus::checking(),
+            antigravity: ProviderStatus::checking(),
             checked: HashMap::new(),
             limits: None,
             limit_reads: HashMap::new(),
@@ -578,6 +587,7 @@ impl ChatService {
             ProviderId::Codex => &self.codex,
             ProviderId::Claude => &self.claude,
             ProviderId::OpenCode => &self.opencode,
+            ProviderId::Antigravity => &self.antigravity,
         }
     }
 
@@ -601,6 +611,7 @@ impl ChatService {
                 (ProviderId::Codex, Ok(launch)) => crate::codex::probe(&launch, &cwd),
                 (ProviderId::Claude, Ok(launch)) => crate::claude::probe(&launch, &cwd),
                 (ProviderId::OpenCode, Ok(launch)) => crate::opencode::probe(&launch, &cwd),
+                (ProviderId::Antigravity, Ok(launch)) => crate::antigravity::probe(&launch, &cwd),
             };
             inbox.push(Item::Status(provider, status));
         });
@@ -625,6 +636,7 @@ impl ChatService {
                 ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
                 ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
                 ProviderId::OpenCode => crate::opencode::limits(),
+                ProviderId::Antigravity => crate::antigravity::limits(),
             });
             inbox.push(Item::Limits(provider, result));
         });
@@ -645,6 +657,7 @@ impl ChatService {
                 ProviderId::Codex => crate::codex::limits(&launch, &cwd, now),
                 ProviderId::Claude => crate::claude::limits(&launch, &cwd, now),
                 ProviderId::OpenCode => crate::opencode::limits(),
+                ProviderId::Antigravity => crate::antigravity::limits(),
             });
             inbox.push(Item::PageLimits(provider, result));
         });
@@ -742,6 +755,7 @@ impl ChatService {
                         ProviderId::Codex => self.codex = status,
                         ProviderId::Claude => self.claude = status,
                         ProviderId::OpenCode => self.opencode = status,
+                        ProviderId::Antigravity => self.antigravity = status,
                     }
                     update.status = true;
                     continue;

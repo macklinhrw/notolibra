@@ -306,14 +306,18 @@ impl PaneWorkspace {
             },
             Some(PaneContent::Code(code)) if !path.is_empty() => {
                 let code = code.read(cx);
-                let selected = code.editor().zip(code.document()).and_then(|(editor, document)| {
-                    let rope = document.read(cx).text();
-                    let selection = editor.read(cx).selections().into_iter().find(|s| !s.is_empty())?;
-                    let (start, end) = (selection.start(), selection.end());
-                    let text = rope.byte_slice(start..end).to_string();
-                    let last = if end > start && rope.byte(end - 1) == b'\n' { end - 1 } else { end };
-                    records::code_selection(&path, &text, rope.byte_to_line(start) + 1, rope.byte_to_line(last) + 1)
-                });
+                // A file's selection with its lines; a notebook's with its
+                // cell and the lines within it.
+                let selected = match (code.editor(), code.notebook()) {
+                    (Some(editor), _) => editor
+                        .read(cx)
+                        .chat_selection(cx)
+                        .and_then(|(text, start, end)| records::code_selection(&path, &text, start, end)),
+                    (None, Some(notebook)) => notebook.read(cx).chat_selection(cx).and_then(|(cell, language, text, start, end)| {
+                        records::notebook_selection(&path, cell, &language, &text, start, end)
+                    }),
+                    _ => None,
+                };
                 vec![selected.unwrap_or_else(|| records::file_mention(&path))]
             }
             _ => Vec::new(),

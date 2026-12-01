@@ -52,6 +52,7 @@ fn installed_claude_initializes_without_a_prompt() {
         // Settings → Chat's size, through `--settings {"autoCompactWindow": …}`.
         auto_compact: Some(200_000),
         read_dirs: Vec::new(),
+        history: None,
     };
     let started = Instant::now();
     let session = ClaudeSession::start(&launch, &spec, sink, chat_runtime::tools::Tools::none()).expect("claude initializes");

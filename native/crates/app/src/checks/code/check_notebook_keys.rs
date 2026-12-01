@@ -393,8 +393,9 @@ async fn long_crossing(run: &mut Run, cx: &mut AsyncApp) {
     run.d.ok("vim: j walks down a long notebook through cells never shown, each in normal mode, typing nothing", pass, detail);
 }
 
-/// A cell printing over time: its output area stays at its end, lets go
-/// when scrolled up, and follows again back at the end.
+/// A cell printing over time: its output area stays at its end, lets the
+/// wheel pass to the notebook until clicked into (and again after a click
+/// outside), lets go when scrolled up, and follows again back at the end.
 async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncApp) {
     let found = run.d.until(20_000, cx, |cx| cx.update(|cx| view.read(cx).kernels_for_test().is_some())).await.is_some();
     if !found || cx.update(|cx| view.read(cx).kernels_for_test().unwrap_or_default().is_empty()) {
@@ -419,9 +420,39 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
     let pinned = area(cx);
     let at_end = pinned.is_some_and(|(following, scrolled, max, _)| following && (max - scrolled).abs() < 3.);
     run.d.ok("a printing cell's output scrolls in its area and stays at the end", tall && at_end, format!("{pinned:?}"));
-    let Some((_, _, _, bounds)) = pinned else { return };
-    let at = point(bounds.origin.x + bounds.size.width / 2., bounds.origin.y + px(40.));
+    if pinned.is_none() {
+        return;
+    }
+    // A point inside the area as it is now drawn (the notebook may have
+    // scrolled it).
+    let spot = |cx: &mut AsyncApp| {
+        area(cx).map(|(_, _, _, b)| point(b.origin.x + b.size.width / 2., b.origin.y + px(40.))).unwrap_or_default()
+    };
+    let list = |cx: &mut AsyncApp| cx.update(|cx| view.read(cx).list_scroll_for_test(index));
+    let press = |at: Point<Pixels>, run: &Run, cx: &mut AsyncApp| {
+        run.d.with_window(cx, |window, cx| {
+            window.dispatch_event(
+                PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseDown(MouseDownEvent {
+                    button: MouseButton::Left,
+                    position: at,
+                    modifiers: Modifiers::default(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position: at, modifiers: Modifiers::default(), click_count: 1 }),
+                cx,
+            );
+        });
+    };
     let wheel = |dy: f32, run: &Run, cx: &mut AsyncApp| {
+        let at = spot(cx);
         run.d.with_window(cx, |window, cx| {
             window.dispatch_event(
                 PlatformInput::MouseMove(MouseMoveEvent { position: at, pressed_button: None, modifiers: Modifiers::default() }),
@@ -438,10 +469,36 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
             );
         });
     };
+    // Not clicked into: the wheel passes over the area to the notebook.
     run.d.frames(50, cx).await;
+    let (list_before, _) = list(cx);
+    wheel(150., run, cx);
+    run.d.frames(100, cx).await;
+    let passed = area(cx);
+    let (list_after, engaged) = list(cx);
+    let untouched = !engaged
+        && passed.is_some_and(|(following, scrolled, max, _)| following && (max - scrolled).abs() < 3.)
+        && ((list_after - list_before).abs() > 1. || list_before < 1.);
+    run.d.ok(
+        "a wheel over an output not clicked into scrolls the notebook, not the output",
+        untouched,
+        format!("{passed:?}; notebook {list_before} → {list_after}; engaged {engaged}"),
+    );
+    // Clicked into, the area takes the wheel.
+    let at = spot(cx);
+    press(at, run, cx);
+    run.d.frames(50, cx).await;
+    let (list_before, engaged) = list(cx);
+    run.d.ok("a click into an output lets it take the wheel", engaged, format!("at {at:?}"));
     wheel(150., run, cx);
     run.d.frames(100, cx).await;
     let up = area(cx);
+    let (list_after, _) = list(cx);
+    run.d.ok(
+        "a wheel over an output clicked into scrolls the output only",
+        up.is_some_and(|(_, scrolled, max, _)| max - scrolled > 100.) && (list_after - list_before).abs() < 1.,
+        format!("{up:?}; notebook {list_before} → {list_after}"),
+    );
     // More lines arrive; the area stays where it was scrolled to.
     run.d.frames(700, cx).await;
     let later = area(cx);
@@ -457,6 +514,19 @@ async fn autoscroll(run: &mut Run, view: &Entity<NotebookView>, cx: &mut AsyncAp
         && following.is_some_and(|(f, scrolled, max, _)| f && (max - scrolled).abs() < 3.)
         && matches!((back, following), (Some((_, _, m1, _)), Some((_, _, m2, _))) if m2 > m1);
     run.d.ok("scrolling back to the end follows the output again", follows, format!("{back:?} → {following:?}"));
+    // A click outside it (the cell's header, above the area) gives the
+    // wheel back to the notebook.
+    let outside = area(cx).map(|(_, _, _, b)| point(b.origin.x + px(40.), b.origin.y - px(30.))).unwrap_or_default();
+    press(outside, run, cx);
+    run.d.frames(50, cx).await;
+    let before = (area(cx), list(cx).0);
+    wheel(150., run, cx);
+    run.d.frames(100, cx).await;
+    let after = (area(cx), list(cx));
+    let released = !after.1.1
+        && after.0.is_some_and(|(following, scrolled, max, _)| following && (max - scrolled).abs() < 3.)
+        && ((after.1.0 - before.1).abs() > 1. || before.1 < 1.);
+    run.d.ok("a click outside an output gives the wheel back to the notebook", released, format!("{before:?} → {after:?}"));
 }
 
 /// A cell printing hundreds of thousands of lines: its output keeps its

@@ -820,6 +820,44 @@ fn rewinding_cuts_the_chat_and_its_note_for_both_providers() {
 }
 
 #[test]
+fn antigravity_rewinds_and_forks_by_telling_a_fresh_session_the_conversation() {
+    // ACP can't cut a session: a rewind retires it, and the next one starts
+    // afresh with the turns kept as its history.
+    let mut h = Harness::new();
+    h.command(Command::Create {
+        id: "a".into(),
+        settings: SettingsPatch { provider: Some(ProviderId::Antigravity), model: Some(Some("gemini-4-neon".into())), ..Default::default() },
+    });
+    turn(&mut h, "a", "u1", "One", "a1");
+    turn(&mut h, "a", "u2", "Two", "a2");
+    h.command(Command::Rewind { thread: "a".into(), message: "u2".into() });
+    assert!(h.error.is_none(), "{:?}", h.error);
+    assert!(h.drain().iter().any(|e| matches!(e, Effect::RetireSession { .. })));
+    let r = h.record("a");
+    assert_eq!((r.messages.len(), r.turns.len(), r.meta.provider_thread_id.as_deref()), (2, 1, None));
+    h.check_journal("a");
+    h.command(Command::Send { thread: "a".into(), client_id: "u3".into(), text: "Three".into(), context: Vec::new(), workspace: None });
+    let spec = starts(&h.drain()).remove(0).1;
+    assert_eq!(spec.resume, None);
+    let history = spec.history.expect("the kept conversation");
+    assert!(history.contains("User:\nOne") && history.contains("Assistant:\nRe: One") && !history.contains("Two"), "{history}");
+    // A fork starts afresh too, told the conversation through its turn.
+    let mut h = Harness::new();
+    h.command(Command::Create { id: "b".into(), settings: SettingsPatch { provider: Some(ProviderId::Antigravity), ..Default::default() } });
+    turn(&mut h, "b", "v1", "One", "b1");
+    turn(&mut h, "b", "v2", "Two", "b2");
+    h.command(Command::Fork { thread: "b".into(), message: "v1".into(), id: "f".into() });
+    h.command(Command::Send { thread: "f".into(), client_id: "v3".into(), text: "Three".into(), context: Vec::new(), workspace: None });
+    let spec = starts(&h.drain()).remove(0).1;
+    assert!(spec.history.as_deref().is_some_and(|h| h.contains("Re: One") && !h.contains("Re: Two")));
+    // Other providers are never told one.
+    let mut h = Harness::new();
+    claude(&mut h, "c");
+    turn(&mut h, "c", "w1", "One", "c1");
+    assert!(restarted(&mut h, "c").history.is_none());
+}
+
+#[test]
 fn forking_copies_the_conversation_through_a_turn() {
     let mut h = Harness::new();
     claude(&mut h, "c");

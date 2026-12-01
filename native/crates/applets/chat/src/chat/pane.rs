@@ -456,6 +456,12 @@ impl ChatPane {
         });
         let mut subscriptions =
             vec![cx.subscribe_in(&hub, window, |this, _, update: &HubUpdate, window, cx| this.hub_update(update, window, cx))];
+        // The pencil on a citation chip edits its comment (`cite`).
+        subscriptions.push(cx.subscribe_in(&composer, window, |this, _, event: &crate::editor::view::EditorEvent, window, cx| {
+            if let crate::editor::view::EditorEvent::ChipAction { at } = event {
+                this.edit_cite_at(*at as usize, window, cx);
+            }
+        }));
         subscriptions.push(cx.observe(&composer, |this, _, cx| {
             this.composer_changed(cx);
             this.draft_changed(cx);
@@ -1230,20 +1236,23 @@ impl ChatPane {
     }
 
     fn doc(&mut self, message: &ChatMessage) -> Rc<RefCell<MessageDoc>> {
+        // Your citations show as cards above your text (`user_message`), not chips in it.
+        let drawn = (message.role == Role::User).then(|| chat_model::context::without_citations(&message.text)).flatten();
+        let text = drawn.as_deref().unwrap_or(&message.text);
         let doc = self
             .docs
             .entry(message.id.clone())
             .or_insert_with(|| {
                 let mut doc = match message.context.as_ref().filter(|c| !c.is_empty()) {
-                    Some(records) => MessageDoc::with_chips(&message.text, super::chips::from_records(records.clone())),
-                    None => MessageDoc::chat(&message.text, message.is_streaming()),
+                    Some(records) => MessageDoc::with_chips(text, super::chips::from_records(records.clone())),
+                    None => MessageDoc::chat(text, message.is_streaming()),
                 };
                 // Settings → Chat, "Wrap code in replies" (T3's `wordWrap`).
                 doc.set_wrap_default(self.code_wrap);
                 Rc::new(RefCell::new(doc))
             })
             .clone();
-        super::perf::timed("update", || doc.borrow_mut().update(&message.text, message.is_streaming()));
+        super::perf::timed("update", || doc.borrow_mut().update(text, message.is_streaming()));
         doc
     }
 
@@ -1887,7 +1896,6 @@ impl ChatPane {
         banners.extend(self.render_usage_banner(pal, cx));
         banners.extend(self.render_limit_banner(pal, cx));
         banners.extend(self.render_closed_banner(pal, cx));
-        banners.extend(self.render_cite_banner(pal, cx));
         // Background work and the queue are at the timeline's end (`status`).
         banners.extend(self.render_rewind_card(pal, cx));
         banners.extend(self.render_tab_request(agent, pal, cx));
@@ -2084,6 +2092,8 @@ impl ChatPane {
             }
         }
         root = root.children(self.render_quote_button(cx));
+        // A citation's comment, under the cited passage (`cite`).
+        root = root.children(self.render_cite_popover(pal, cx));
         root = root.children(self.render_chat_actions(cx));
         root = root.children(self.render_stash_menu(cx));
         // A message to go to, once its chat's rows exist (`reveal`).
